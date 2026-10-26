@@ -14,7 +14,7 @@ import GroupedSelectControl, { GroupedSelectControlProps } from '..';
 // search box can log an un-awaited act() console error, which fails the test.
 const openAndSearch = async ( searchText: string ) => {
 	await userEvent.click( screen.getByRole( 'button' ) );
-	fireEvent.change( screen.getByRole( 'textbox' ), {
+	fireEvent.change( screen.getByRole( 'combobox' ), {
 		target: { value: searchText },
 	} );
 };
@@ -132,7 +132,7 @@ describe( 'Grouped Select Control', () => {
 		const select = screen.getByRole( 'button' );
 		await userEvent.click( select );
 
-		const input = screen.getByRole( 'textbox' );
+		const input = screen.getByRole( 'combobox' );
 
 		fireEvent.change( input, { target: { value: '1' } } );
 		expect( screen.getByText( 'Option 1' ) ).toBeInTheDocument();
@@ -145,7 +145,7 @@ describe( 'Grouped Select Control', () => {
 		const select = screen.getByRole( 'button' );
 		await userEvent.click( select );
 
-		const input = screen.getByRole( 'textbox' );
+		const input = screen.getByRole( 'combobox' );
 
 		fireEvent.change( input, { target: { value: 'z' } } );
 		expect( screen.queryByText( 'Option 1' ) ).not.toBeInTheDocument();
@@ -178,9 +178,12 @@ describe( 'Grouped Select Control', () => {
 
 		await userEvent.keyboard( '{ArrowDown}{ArrowDown}' );
 
-		expect(
-			screen.getByRole( 'option', { name: 'Option 3' } )
-		).toHaveClass( 'is-highlighted' );
+		const highlighted = screen.getByRole( 'option', { name: 'Option 3' } );
+		expect( highlighted ).toHaveClass( 'is-highlighted' );
+		expect( screen.getByRole( 'combobox' ) ).toHaveAttribute(
+			'aria-activedescendant',
+			highlighted.id
+		);
 
 		await userEvent.keyboard( '{Enter}' );
 
@@ -243,7 +246,7 @@ describe( 'Grouped Select Control', () => {
 
 		await userEvent.click( screen.getByRole( 'button' ) );
 		await userEvent.keyboard( '{ArrowDown}{ArrowDown}{ArrowDown}' );
-		fireEvent.change( screen.getByRole( 'textbox' ), {
+		fireEvent.change( screen.getByRole( 'combobox' ), {
 			target: { value: 'Option' },
 		} );
 
@@ -271,6 +274,27 @@ describe( 'Grouped Select Control', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'exposes the search field as a combobox that tracks the highlighted option', async () => {
+		renderControl( { searchable: true } );
+
+		await userEvent.click( screen.getByRole( 'button' ) );
+
+		const input = screen.getByRole( 'combobox', { name: 'Group select' } );
+		expect( input ).toHaveAttribute(
+			'aria-controls',
+			screen.getByRole( 'listbox' ).id
+		);
+		expect( input ).not.toHaveAttribute( 'aria-activedescendant' );
+
+		fireEvent.change( input, { target: { value: 'Option 1' } } );
+		await userEvent.keyboard( '{ArrowDown}' );
+
+		expect( input ).toHaveAttribute(
+			'aria-activedescendant',
+			screen.getByRole( 'option', { name: 'Option 1' } ).id
+		);
+	} );
+
 	it( 'restores visibility state after clearing search', async () => {
 		renderControl( { searchable: true } );
 
@@ -284,7 +308,7 @@ describe( 'Grouped Select Control', () => {
 		expect( screen.queryByText( 'Option 1' ) ).not.toBeInTheDocument();
 		expect( screen.queryByText( 'Option 3' ) ).toBeInTheDocument();
 
-		const input = screen.getByRole( 'textbox' );
+		const input = screen.getByRole( 'combobox' );
 		fireEvent.change( input, { target: { value: 'z' } } );
 		expect( screen.queryByText( 'Option 5' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Option 3' ) ).not.toBeInTheDocument();
