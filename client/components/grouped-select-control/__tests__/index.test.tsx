@@ -194,6 +194,38 @@ describe( 'Grouped Select Control', () => {
 		);
 	} );
 
+	it( 'returns focus to the field after picking an option from the search results', async () => {
+		renderControl( { searchable: true } );
+
+		await openAndSearch( 'Option' );
+		await userEvent.keyboard( '{ArrowDown}{Enter}' );
+
+		expect( screen.getByRole( 'button' ) ).toHaveFocus();
+	} );
+
+	it( 'returns focus to the field when the menu is closed with Escape', async () => {
+		renderControl( { searchable: true } );
+
+		const select = screen.getByRole( 'button' );
+		await userEvent.click( select );
+		await userEvent.keyboard( '{Escape}' );
+
+		expect( select ).toHaveFocus();
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'returns focus to the field after clicking an option', async () => {
+		renderControl( { searchable: true } );
+
+		const select = screen.getByRole( 'button' );
+		await userEvent.click( select );
+		await userEvent.click(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		);
+
+		expect( select ).toHaveFocus();
+	} );
+
 	it( 'selects the clicked option among duplicate names in search results', async () => {
 		const duplicateOptions = [
 			{ key: 'g1', name: 'Group 1', items: [ 'g1__shared' ] },
