@@ -150,6 +150,9 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 			}
 
 			$this->logger->log( sprintf( '---- Subscription #%d migration complete.', $subscription_id ) );
+
+			// The stored count of subscriptions linked to Stripe Billing is now out of date.
+			delete_option( \WCPay\Internal\Service\BundledSubscriptionsStateService::SNAPSHOT_OPTION );
 		} catch ( \Exception $e ) {
 			$this->logger->log( $e->getMessage() );
 

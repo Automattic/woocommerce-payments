@@ -106,4 +106,26 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( [], $migrator->add_manual_migration_tool( [] ) );
 	}
+
+	public function test_a_completed_migration_forgets_the_stored_subscriptions_observation() {
+		update_option( 'wcpay_bundled_subscriptions_snapshot', [ 'checked_at' => time() ], false );
+		$subscription = new WC_Subscription();
+		$subscription->update_meta_data( '_wcpay_subscription_id', 'sub_test_456' );
+		$subscription->save();
+		WC_Subscriptions::set_wcs_get_subscription(
+			function () use ( $subscription ) {
+				return $subscription;
+			}
+		);
+		$this->mock_api_client->method( 'get_subscription' )->willReturn(
+			[
+				'id'     => 'sub_test_456',
+				'status' => 'canceled',
+			]
+		);
+
+		( new WC_Payments_Subscriptions_Migrator( $this->mock_api_client ) )->migrate_wcpay_subscription( $subscription->get_id() );
+
+		$this->assertFalse( get_option( 'wcpay_bundled_subscriptions_snapshot' ) );
+	}
 }

@@ -3049,6 +3049,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 				'enabled_payment_gateways'    => $this->get_store_enabled_gateway_ids(),
 				'wc_subscriptions_active'     => $gateway->is_subscriptions_plugin_active(),
 				'wc_subscriptions_version'    => $gateway->get_subscriptions_plugin_version(),
+				// Whether subscriptions still depend on the built-in subscriptions feature. Runs no count.
+				'subscriptions_snapshot'      => wcpay_get_container()->get( \WCPay\Internal\Service\BundledSubscriptionsStateService::class )->get_report(),
 			],
 		];
 	}

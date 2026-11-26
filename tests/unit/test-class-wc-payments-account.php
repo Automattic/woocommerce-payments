@@ -14,6 +14,7 @@ use WCPay\Core\Server\Response;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Constants\Currency_Code;
 use WCPay\Database_Cache;
+use WCPay\Internal\Service\BundledSubscriptionsStateService;
 use WCPay\Onboarding_Experiment;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -95,7 +96,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	 * Pre-test setup
 	 */
 	public function set_up() {
-		$this->capture_option_cache( Database_Cache::ACCOUNT_KEY, WC_Payments_Onboarding_Service::TEST_MODE_OPTION );
+		$this->capture_option_cache( Database_Cache::ACCOUNT_KEY, WC_Payments_Onboarding_Service::TEST_MODE_OPTION, BundledSubscriptionsStateService::SNAPSHOT_OPTION );
 		parent::set_up();
 		$this->preserve_gateway_settings( WC_Payments::get_gateway(), ...array_values( WC_Payments::get_payment_gateway_map() ) );
 
@@ -4333,6 +4334,24 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		// Set the onboarding to test mode.
 		WC_Payments::mode()->test_mode_onboarding();
 
+		// A recent observation of this site's subscriptions.
+		$subscriptions_state = wcpay_get_container()->get( BundledSubscriptionsStateService::class );
+		$checked_at          = time() - HOUR_IN_SECONDS;
+		$this->restore_captured_option_cache_on_tear_down();
+		update_option(
+			BundledSubscriptionsStateService::SNAPSHOT_OPTION,
+			[
+				'checked_at' => $checked_at,
+				'engine'     => $subscriptions_state->get_engine(),
+				'storage'    => $subscriptions_state->get_storage(),
+				'flag'       => $subscriptions_state->get_flag(),
+				'linked'     => 3,
+				'other_live' => 2,
+				'failed'     => false,
+			],
+			false
+		);
+
 		// Capture the argument passed to send_store_setup.
 		$captured_data = null;
 		$this->mock_api_client
@@ -4457,6 +4476,13 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->assertArrayHasKey( 'enabled_payment_gateways', $captured_data['wc_setup'] );
 		$this->assertArrayHasKey( 'wc_subscriptions_active', $captured_data['wc_setup'] );
 		$this->assertArrayHasKey( 'wc_subscriptions_version', $captured_data['wc_setup'] );
+		$subscriptions_snapshot = $captured_data['wc_setup']['subscriptions_snapshot'];
+		$this->assertSame( $checked_at, $subscriptions_snapshot['checked_at'] );
+		$this->assertSame( 3, $subscriptions_snapshot['linked'] );
+		$this->assertSame( 2, $subscriptions_snapshot['other_live'] );
+		$this->assertArrayHasKey( 'engine', $subscriptions_snapshot );
+		$this->assertArrayHasKey( 'storage', $subscriptions_snapshot );
+		$this->assertArrayHasKey( 'flag', $subscriptions_snapshot );
 	}
 
 	public function test_store_setup_sync_handles_exception_gracefully() {
