@@ -170,13 +170,19 @@ export const getIsCardPresentEligible = ( state ) => {
 	return getSettings( state ).is_card_present_eligible || false;
 };
 
-export const getIsWCPaySubscriptionsEnabled = ( state ) => {
-	return getSettings( state ).is_wcpay_subscriptions_enabled || false;
-};
+/**
+ * @deprecated 11.5.0 WooPayments no longer includes a subscriptions feature.
+ *
+ * @return {boolean} Always false.
+ */
+export const getIsWCPaySubscriptionsEnabled = () => false;
 
-export const getIsWCPaySubscriptionsEligible = ( state ) => {
-	return getSettings( state ).is_wcpay_subscriptions_eligible || false;
-};
+/**
+ * @deprecated 11.5.0 WooPayments no longer includes a subscriptions feature.
+ *
+ * @return {boolean} Always false.
+ */
+export const getIsWCPaySubscriptionsEligible = () => false;
 
 export const getIsSubscriptionsPluginActive = ( state ) => {
 	return getSettings( state ).is_subscriptions_plugin_active || false;
