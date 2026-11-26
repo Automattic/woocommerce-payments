@@ -12,7 +12,7 @@
  */
 class WC_Payments_Bundled_Subscriptions_Deprecations_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
-		delete_option( '_wcpay_feature_subscriptions' );
+		delete_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME );
 		delete_option( 'wcpay_check_subscriptions_eligibility_after_onboarding' );
 		remove_all_filters( 'wcpay_is_wcpay_subscriptions_enabled' );
 		parent::tear_down();
@@ -21,7 +21,7 @@ class WC_Payments_Bundled_Subscriptions_Deprecations_Test extends WCPAY_UnitTest
 	public function test_built_in_subscriptions_are_never_enabled_whatever_the_option_or_filter_says() {
 		$this->setExpectedDeprecated( 'WC_Payments_Features::is_wcpay_subscriptions_enabled' );
 		$this->setExpectedDeprecated( 'wcpay_is_wcpay_subscriptions_enabled' );
-		update_option( '_wcpay_feature_subscriptions', '1' );
+		update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '1' );
 		$received = null;
 		add_filter(
 			'wcpay_is_wcpay_subscriptions_enabled',
@@ -61,7 +61,7 @@ class WC_Payments_Bundled_Subscriptions_Deprecations_Test extends WCPAY_UnitTest
 
 	public function test_updates_keep_the_built_in_subscriptions_option() {
 		$this->setExpectedDeprecated( 'WC_Payments::maybe_disable_wcpay_subscriptions_on_update' );
-		update_option( '_wcpay_feature_subscriptions', '1' );
+		update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '1' );
 
 		WC_Payments::maybe_disable_wcpay_subscriptions_on_update();
 
@@ -72,7 +72,7 @@ class WC_Payments_Bundled_Subscriptions_Deprecations_Test extends WCPAY_UnitTest
 	public function test_the_built_in_engine_loader_is_gone() {
 		$this->setExpectedDeprecated( 'wcpay_init_subscriptions_core' );
 		$this->setExpectedDeprecated( 'wcpay_prepare_subscriptions_copied_data' );
-		update_option( '_wcpay_feature_subscriptions', '1' );
+		update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '1' );
 
 		wcpay_init_subscriptions_core();
 
@@ -80,6 +80,23 @@ class WC_Payments_Bundled_Subscriptions_Deprecations_Test extends WCPAY_UnitTest
 		$this->assertFalse( has_action( 'plugins_loaded', 'wcpay_init_subscriptions_core' ) );
 		$this->assertSame( [ 'key' => '"quoted"' ], wcpay_prepare_subscriptions_copied_data( [ 'key' => '"quoted"' ] ) );
 		$this->assertTrue( defined( 'WCPAY_SUBSCRIPTIONS_ABSPATH' ) );
+	}
+
+	public function test_product_interval_limiters_are_deprecated_and_no_longer_listen() {
+		$this->setExpectedDeprecated( 'WC_Payments_Product_Service::limit_subscription_product_intervals' );
+		$this->setExpectedDeprecated( 'WC_Payments_Product_Service::limit_subscription_variation_intervals' );
+		$product_service = new WC_Payments_Product_Service( $this->createMock( WC_Payments_API_Client::class ), $this->createMock( WC_Payments_Account::class ) );
+		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '1' );
+
+		$product_service->init_hooks();
+		$product_service->limit_subscription_product_intervals( 1 );
+		$product_service->limit_subscription_variation_intervals( 1, 0 );
+
+		$this->assertFalse( has_action( 'save_post', [ $product_service, 'limit_subscription_product_intervals' ] ) );
+		$this->assertFalse( has_action( 'woocommerce_save_product_variation', [ $product_service, 'limit_subscription_variation_intervals' ] ) );
+		$this->assertSame( 12, has_action( 'save_post_product', [ $product_service, 'maybe_schedule_product_create_or_update' ] ) );
+
+		delete_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME );
 	}
 
 	public function test_stripe_billing_note_methods_are_deprecated_and_change_nothing() {
