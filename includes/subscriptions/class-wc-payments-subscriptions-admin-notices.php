@@ -47,13 +47,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	const PRODUCT_URL = 'https://woocommerce.com/products/woocommerce-subscriptions/';
 
 	/**
-	 * WooPayments support.
-	 */
-	const SUPPORT_URL = 'https://woocommerce.com/my-account/contact-support/';
-
-	/**
-	 * The only plugin file WooPayments' built-in engine loader recognizes as WooCommerce Subscriptions. Activating a
-	 * copy in another folder would load both engines in the same request, so the notice does not offer it.
+	 * WooCommerce Subscriptions' standard plugin file, preferred when more than one copy is installed.
 	 */
 	const SUBSCRIPTIONS_PLUGIN_FILE = 'woocommerce-subscriptions/woocommerce-subscriptions.php';
 
@@ -325,23 +319,6 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	 * @return array[]
 	 */
 	protected function get_install_links( ?string $plugin_file ): array {
-		if ( null !== $plugin_file && self::SUBSCRIPTIONS_PLUGIN_FILE !== $plugin_file ) {
-			return [
-				[
-					'url'   => '',
-					'label' => sprintf(
-						/* translators: %s: the folder WooCommerce Subscriptions is installed in. */
-						__( 'WooCommerce Subscriptions is installed in the folder "%s". Rename the folder to "woocommerce-subscriptions" before activating it.', 'woocommerce-payments' ),
-						dirname( $plugin_file )
-					),
-				],
-				[
-					'url'   => self::SUPPORT_URL,
-					'label' => __( 'Contact WooPayments support', 'woocommerce-payments' ),
-				],
-			];
-		}
-
 		if ( null !== $plugin_file ) {
 			if ( ! current_user_can( 'activate_plugin', $plugin_file ) ) {
 				return [

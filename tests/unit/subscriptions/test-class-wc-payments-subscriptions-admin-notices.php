@@ -189,13 +189,14 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 				],
 			],
 			'installed, shop manager'      => [ $standard_file, 'shop_manager', $activate, 'Ask a site administrator to activate it.', [] ],
+			// The folder WooCommerce.com installs create.
 			'installed in another folder'  => [
-				'renamed-folder/woocommerce-subscriptions.php',
+				'woocommerce-com-woocommerce-subscriptions/woocommerce-subscriptions.php',
 				'administrator',
 				$activate,
-				'WooCommerce Subscriptions is installed in the folder "renamed-folder". Rename the folder to "woocommerce-subscriptions" before activating it.',
+				'',
 				[
-					'Contact WooPayments support' => [ 'https://woocommerce.com/my-account/contact-support/', false ],
+					'Activate WooCommerce Subscriptions' => [ 'plugins.php?action=activate&plugin=woocommerce-com-woocommerce-subscriptions/woocommerce-subscriptions.php&_wpnonce=valid', true ],
 				],
 			],
 		];
