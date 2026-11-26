@@ -96,7 +96,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 		}
 
 		$notice = $this->get_notice();
-		if ( null === $notice || $this->is_hidden( $notice['level'] ) ) {
+		if ( null === $notice || ( empty( $notice['persistent'] ) && $this->is_hidden( $notice['level'] ) ) ) {
 			return;
 		}
 
@@ -136,8 +136,8 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	/**
 	 * Builds the notice from the stored observation.
 	 *
-	 * @return array|null `level`, `heading`, `text` and `links` (`url`, `label`, optional `button`), or null when there
-	 *                    is nothing to say.
+	 * @return array|null `level`, `heading`, `text`, `links` (`url`, `label`, optional `button`) and optional
+	 *                    `persistent` (it cannot be hidden), or null when there is nothing to say.
 	 */
 	public function get_notice(): ?array {
 		$state    = $this->get_state_service();
@@ -157,12 +157,34 @@ class WC_Payments_Subscriptions_Admin_Notices {
 		$total              = $linked + (int) $other_live;
 
 		if ( $depends_on_builtin && $total > 0 ) {
-			// When WordPress lists WooCommerce Subscriptions as active but its API is not loaded, it stopped itself, and its
-			// own notice tells administrators what it needs. Saying more here would mean guessing its requirements.
 			$plugin_file = $this->get_subscriptions_plugin_file();
-			return null === $plugin_file || ! $this->is_plugin_active( $plugin_file )
-				? $this->get_install_message( $engine, $linked, $other_live, $plugin_file )
-				: null;
+			if ( null === $plugin_file || ! $this->is_plugin_active( $plugin_file ) ) {
+				return $this->get_install_message( $engine, $linked, $other_live, $plugin_file );
+			}
+
+			// WordPress lists WooCommerce Subscriptions as active but its API is not loaded: it stopped itself, and its own
+			// notice tells administrators what it needs. Saying more would mean guessing its requirements, so there is no
+			// install or activate advice, only the billing warning, which nothing else gives.
+			if ( BundledSubscriptionsStateService::ENGINE_NONE !== $engine || 0 === $linked ) {
+				return null;
+			}
+
+			return [
+				'level'      => self::LEVEL_WARNING,
+				'heading'    => __( 'Renewals of your Stripe Billing subscriptions are not being recorded', 'woocommerce-payments' ),
+				'text'       => sprintf(
+					/* translators: %d: number of subscriptions linked to Stripe Billing. */
+					_n(
+						'%d subscription on this store is linked to Stripe Billing, but WooCommerce Subscriptions isn\'t running, so WooCommerce can\'t record its renewals.',
+						'%d subscriptions on this store are linked to Stripe Billing, but WooCommerce Subscriptions isn\'t running, so WooCommerce can\'t record their renewals.',
+						$linked,
+						'woocommerce-payments'
+					),
+					$linked
+				) . ' ' . $this->get_unrecorded_payments_text(),
+				'links'      => [ $this->get_transactions_link() ],
+				'persistent' => true,
+			];
 		}
 
 		if ( BundledSubscriptionsStateService::ENGINE_WC_SUBSCRIPTIONS === $engine && $linked > 0 && ! WC_Payments_Features::is_stripe_billing_enabled() ) {
@@ -256,11 +278,42 @@ class WC_Payments_Subscriptions_Admin_Notices {
 			);
 		}
 
+		$links         = $this->get_install_links( $plugin_file );
+		$is_unrecorded = BundledSubscriptionsStateService::ENGINE_NONE === $engine && $linked > 0;
+		if ( $is_unrecorded ) {
+			$text   .= ' ' . $this->get_unrecorded_payments_text();
+			$links[] = $this->get_transactions_link();
+		}
+
 		return [
-			'level'   => self::LEVEL_WARNING,
-			'heading' => $heading,
-			'text'    => $text,
-			'links'   => $this->get_install_links( $plugin_file ),
+			'level'      => self::LEVEL_WARNING,
+			'heading'    => $heading,
+			'text'       => $text,
+			'links'      => $links,
+			'persistent' => $is_unrecorded,
+		];
+	}
+
+	/**
+	 * What happens to Stripe Billing payments while no subscriptions engine records them.
+	 *
+	 * The wording says "may": subscriptions on hold have collection paused at Stripe.
+	 *
+	 * @return string
+	 */
+	private function get_unrecorded_payments_text(): string {
+		return __( 'Stripe Billing may continue collecting payments. Check Payments > Transactions for successful charges. WooCommerce won\'t automatically create the missing renewal orders.', 'woocommerce-payments' );
+	}
+
+	/**
+	 * The link to the transactions list, where those payments show.
+	 *
+	 * @return array
+	 */
+	private function get_transactions_link(): array {
+		return [
+			'url'   => admin_url( 'admin.php?page=wc-admin&path=/payments/transactions' ),
+			'label' => __( 'View transactions', 'woocommerce-payments' ),
 		];
 	}
 
@@ -434,11 +487,13 @@ class WC_Payments_Subscriptions_Admin_Notices {
 					<?php endforeach; ?>
 				</p>
 			<?php endif; ?>
-			<p>
-				<a href="<?php echo esc_url( $hide_url ); ?>">
-					<?php echo esc_html( $is_warning ? __( 'Remind me in a week', 'woocommerce-payments' ) : __( 'Hide this message', 'woocommerce-payments' ) ); ?>
-				</a>
-			</p>
+			<?php if ( empty( $notice['persistent'] ) ) : ?>
+				<p>
+					<a href="<?php echo esc_url( $hide_url ); ?>">
+						<?php echo esc_html( $is_warning ? __( 'Remind me in a week', 'woocommerce-payments' ) : __( 'Hide this message', 'woocommerce-payments' ) ); ?>
+					</a>
+				</p>
+			<?php endif; ?>
 		</div>
 		<?php
 	}
