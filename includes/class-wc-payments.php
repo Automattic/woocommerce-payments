@@ -867,6 +867,7 @@ class WC_Payments {
 
 		wcpay_get_container()->get( \WCPay\Internal\PluginManagement\TranslationsLoader::class )->init_hooks();
 		wcpay_get_container()->get( \WCPay\Internal\Service\StripeBillingOrderPaymentGuardService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\SubscriptionProductGuardService::class )->init_hooks();
 	}
 
 	/**
