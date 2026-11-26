@@ -40,8 +40,13 @@ trait WC_Payments_Subscriptions_Utilities {
 	 * @return bool
 	 */
 	public function is_changing_payment_method_for_subscription( $order = null ) {
+		// Without a subscriptions engine there is no subscription to change, and `wcs_is_subscription()` is undefined.
+		if ( ! function_exists( 'wcs_is_subscription' ) ) {
+			return false;
+		}
+
 		// A subscription only ever reaches the gateway to change its payment method.
-		if ( null !== $order && function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ) {
+		if ( null !== $order && wcs_is_subscription( $order ) ) {
 			return true;
 		}
 
