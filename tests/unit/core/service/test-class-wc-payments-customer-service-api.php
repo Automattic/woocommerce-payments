@@ -39,6 +39,13 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 	private $mock_http_client;
 
 	/**
+	 * Guest customer identity and owner before the test.
+	 *
+	 * @var array
+	 */
+	private $original_guest_customer;
+
+	/**
 	 * Filter callback to return the mock http client
 	 *
 	 * @return WC_Payments_Http|MockObject
@@ -52,6 +59,12 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_guest_customer = [];
+		foreach ( [ WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY, WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_OWNER_KEY ] as $key ) {
+			$this->original_guest_customer[ $key ] = WC()->session->get( $key );
+			WC()->session->set( $key, null );
+		}
 
 		// Reset the mode.
 		WC_Payments::mode()->live();
@@ -79,6 +92,10 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 			[ $this, 'replace_http_client' ]
 		);
 
+		foreach ( $this->original_guest_customer as $key => $value ) {
+			WC()->session->set( $key, $value );
+		}
+
 		// Clear the cache after each test.
 		$this->customer_service_api->delete_cached_payment_methods();
 
@@ -99,7 +116,7 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_get_customer_id_by_user_id_with_null_user_id() {
 		$customer_id = $this->customer_service_api->get_customer_id_by_user_id( null );
-		$this->assertEquals( null, $customer_id );
+		$this->assertNull( $customer_id );
 	}
 
 	/**
@@ -201,7 +218,8 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 			$this->get_mock_customer_data()
 		);
 
-		$this->assertEquals( 'cus_test123456', $customer_id );
+		$this->assertSame( 'cus_test123456', $customer_id );
+		$this->assertSame( 'cus_test123456', $this->customer_service_api->get_customer_id_by_user_id( 0 ) );
 	}
 
 	/**
