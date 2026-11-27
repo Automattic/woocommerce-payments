@@ -71,11 +71,44 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	private $mock_order_service;
 
+	private const ORDER_PAY_GET_FIELDS  = [
+		'pay_for_order' => true,
+		'key'           => true,
+	];
+	private const ORDER_PAY_POST_FIELDS = [
+		'check_submission' => true,
+		'email'            => true,
+	];
+
 	/**
-	 * Pre-test setup
+	 * Order-pay request fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_get = [];
+
+	/**
+	 * Email verification fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_post = [];
+
+	/**
+	 * Session entries before this fixture.
+	 *
+	 * @var array
+	 */
+	private $original_session_entries = [];
+
+	/**
+	 * Pre-test setup.
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_get  = array_intersect_key( $_GET, self::ORDER_PAY_GET_FIELDS );
+		$this->original_post = array_intersect_key( $_POST, self::ORDER_PAY_POST_FIELDS );
 
 		global $wp, $wp_query;
 		$this->original_wp_query_vars       = $wp->query_vars ?? [];
@@ -86,13 +119,20 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_session_service = $this->createMock( WC_Payments_Session_Service::class );
 
 		$this->customer_service = new WC_Payments_Customer_Service( $this->mock_api_client, $this->mock_account, $this->mock_session_service, WC_Payments::get_order_service() );
+
+		$session = WC()->session;
+		foreach ( [ WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY, WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_OWNER_KEY ] as $key ) {
+			$this->original_session_entries[ $key ] = $session->get( $key );
+			$session->set( $key, null );
+		}
 	}
 
 	/**
 	 * Post-test teardown
 	 */
 	public function tear_down() {
-		unset( $_GET['pay_for_order'], $_GET['key'], $_POST['check_submission'], $_POST['email'] );
+		$_GET  = array_replace( array_diff_key( $_GET, self::ORDER_PAY_GET_FIELDS ), $this->original_get );
+		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 
 		global $wp, $wp_query;
 		$wp->query_vars       = $this->original_wp_query_vars;
@@ -102,8 +142,9 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 		delete_user_option( 1, self::CUSTOMER_TEST_META_KEY );
 		delete_user_option( 1, '_wcpay_customer_id' );
 		WC_Payments::mode()->live();
-		WC()->session->__unset( WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY );
-		WC()->session->__unset( WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_OWNER_KEY );
+		foreach ( $this->original_session_entries as $key => $value ) {
+			WC()->session->set( $key, $value );
+		}
 		WC_Subscriptions::set_wcs_is_checkout_blocks_api_request( null );
 		parent::tear_down();
 	}
