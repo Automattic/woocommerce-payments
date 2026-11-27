@@ -34,8 +34,8 @@ class WC_REST_Payments_Accounts_Controller_Test extends WCPAY_UnitTestCase {
 
 		wp_set_current_user( 1 );
 		WC_Payments::mode()->test();
-		update_option( 'woocommerce_default_country', Country_Code::UNITED_STATES );
-		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		update_option( 'woocommerce_default_country', Country_Code::CANADA );
+		update_option( 'woocommerce_currency', Currency_Code::CANADIAN_DOLLAR );
 
 		$this->mock_api_client = $this->getMockBuilder( WC_Payments_API_Client::class )
 			->disableOriginalConstructor()
@@ -105,8 +105,8 @@ class WC_REST_Payments_Accounts_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 200, $response->status );
 		$this->assertTrue( $response_data['test_mode'] );
 		$this->assertSame( 'NOACCOUNT', $response_data['status'] );
-		$this->assertSame( 'US', $response_data['country'] );
-		$this->assertSame( 'USD', $response_data['store_currencies']['default'] );
+		$this->assertSame( 'CA', $response_data['country'] );
+		$this->assertSame( 'CAD', $response_data['store_currencies']['default'] );
 	}
 
 	public function test_get_account_data_without_connected_account_and_disabled_onboarding() {
@@ -128,8 +128,8 @@ class WC_REST_Payments_Accounts_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 200, $response->status );
 		$this->assertTrue( $response_data['test_mode'] );
 		$this->assertSame( 'ONBOARDING_DISABLED', $response_data['status'] );
-		$this->assertSame( 'US', $response_data['country'] );
-		$this->assertSame( 'USD', $response_data['store_currencies']['default'] );
+		$this->assertSame( 'CA', $response_data['country'] );
+		$this->assertSame( 'CAD', $response_data['store_currencies']['default'] );
 	}
 
 	public function test_get_account_data_with_card_eligible_present_true() {
