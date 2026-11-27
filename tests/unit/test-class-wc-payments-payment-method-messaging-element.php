@@ -195,9 +195,11 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 		$original_customer = WC()->customer;
 		WC()->customer     = null;
 
-		$result = $this->messaging_element->init();
-
-		WC()->customer = $original_customer;
+		try {
+			$result = $this->messaging_element->init();
+		} finally {
+			WC()->customer = $original_customer;
+		}
 
 		// Should complete without fatal error and return the container div.
 		$this->assertSame( '<div id="payment-method-message"></div>', $result );
@@ -212,9 +214,11 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 		$original_cart = WC()->cart;
 		WC()->cart     = null;
 
-		$result = $this->messaging_element->init();
-
-		WC()->cart = $original_cart;
+		try {
+			$result = $this->messaging_element->init();
+		} finally {
+			WC()->cart = $original_cart;
+		}
 
 		// Should complete without fatal error and return the container div.
 		$this->assertSame( '<div id="payment-method-message"></div>', $result );
