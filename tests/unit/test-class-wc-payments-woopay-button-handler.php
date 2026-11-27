@@ -355,16 +355,22 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	 * @return WP_Scripts The script registry for the simulated request.
 	 */
 	private function load_woopay_scripts(): WP_Scripts {
-		$registry_classes    = [
-			'wp_scripts' => WP_Scripts::class,
-			'wp_styles'  => WP_Styles::class,
+		$registry_names      = [
+			'wp_scripts',
+			'wp_styles',
+			'wp_script_modules',
+			'wp_interactivity',
 		];
-		$previous_registries = array_intersect_key( $GLOBALS, $registry_classes );
+		$previous_registries = array_intersect_key( $GLOBALS, array_flip( $registry_names ) );
 
 		try {
-			foreach ( $registry_classes as $name => $class ) {
-				$GLOBALS[ $name ] = new $class();
+			foreach ( $registry_names as $name ) {
+				unset( $GLOBALS[ $name ] );
 			}
+
+			// WordPress can register default modules and their navigation support while initializing scripts.
+			wp_scripts();
+			wp_styles();
 
 			WC_Payments::set_express_checkout_helper( $this->mock_express_checkout_helper );
 			$this->mock_pr->scripts();
@@ -373,7 +379,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 
 			return wp_scripts();
 		} finally {
-			foreach ( array_keys( $registry_classes ) as $name ) {
+			foreach ( $registry_names as $name ) {
 				if ( array_key_exists( $name, $previous_registries ) ) {
 					$GLOBALS[ $name ] = $previous_registries[ $name ];
 				} else {
