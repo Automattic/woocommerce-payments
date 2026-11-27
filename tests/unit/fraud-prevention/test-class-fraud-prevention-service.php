@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 
 /**
@@ -15,14 +16,14 @@ class Fraud_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * WC_Session mock object.
 	 *
-	 * @var PHPUnit_Framework_MockObject_MockObject|WC_Session
+	 * @var MockObject&WC_Session
 	 */
 	private $session_mock;
 
 	/**
 	 * WC_Payment_Gateway_WCPay mock object.
 	 *
-	 * @var PHPUnit_Framework_MockObject_MockObject|WC_Payment_Gateway_WCPay
+	 * @var MockObject&WC_Payment_Gateway_WCPay
 	 */
 	private $wcpay_gateway_mock;
 
@@ -41,8 +42,7 @@ class Fraud_Prevention_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->wcpay_gateway_mock = $this->createMock( WC_Payment_Gateway_WCPay::class );
 
-		Fraud_Prevention_Service::set_instance( null );
-		$this->fraud_prevention_service = Fraud_Prevention_Service::get_instance( $this->session_mock, $this->wcpay_gateway_mock );
+		$this->fraud_prevention_service = new Fraud_Prevention_Service( $this->session_mock, $this->wcpay_gateway_mock );
 	}
 
 	public function provide_enabled_options() {
