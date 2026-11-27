@@ -176,16 +176,28 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 
 	public function test_a_transport_failure_backs_off_briefly_not_for_the_assignment_ttl() {
 		$this->stub_explat_response( new WP_Error( 'http_request_failed', 'Timed out.' ) );
-		$abtest = new \WCPay\Experimental_Abtest( 'jetpack:anonF', 'woocommerce', true );
+		$abtest      = new \WCPay\Experimental_Abtest( 'jetpack:anonF', 'woocommerce', true );
+		$expirations = [];
+		$record      = static function ( $hook, $value = null, $expiration = null ) use ( &$expirations ) {
+			if ( 0 === strpos( $hook, 'set_transient_' ) ) {
+				$expirations[] = $expiration;
+			}
+		};
 
-		$abtest->get_variation( 'some_test' );
+		// This action fires after a successful write to either transient storage backend.
+		add_action( 'all', $record, 10, 3 );
+		try {
+			$abtest->get_variation( 'some_test' );
+		} finally {
+			remove_action( 'all', $record );
+		}
 
-		$timeout = (int) get_option( '_transient_timeout_' . $this->get_cache_key( $abtest, 'some_test' ) );
-		$this->assertGreaterThan( time(), $timeout );
+		$this->assertCount( 1, $expirations );
+		$this->assertGreaterThan( 0, $expirations[0] );
 		$this->assertLessThanOrEqual(
-			time() + 60,
-			$timeout,
-			'A failure must expire quickly so recovery is picked up, not pin the merchant for hours.'
+			60,
+			$expirations[0],
+			'A failure must expire quickly so the merchant can receive an assignment when ExPlat recovers.'
 		);
 	}
 
@@ -291,19 +303,5 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 		);
 
 		return $counter;
-	}
-
-	/**
-	 * Invoke the protected get_cache_key() on an abtest instance.
-	 *
-	 * @param \WCPay\Experimental_Abtest $abtest    The abtest instance.
-	 * @param string                     $test_name Name of the A/B test.
-	 * @return string
-	 */
-	private function get_cache_key( \WCPay\Experimental_Abtest $abtest, string $test_name ): string {
-		$method = new ReflectionMethod( \WCPay\Experimental_Abtest::class, 'get_cache_key' );
-		$method->setAccessible( true );
-
-		return $method->invoke( $abtest, $test_name );
 	}
 }
