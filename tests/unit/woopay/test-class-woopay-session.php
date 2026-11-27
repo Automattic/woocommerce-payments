@@ -48,6 +48,13 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	private $original_server;
 
 	/**
+	 * Request data after the parent fixture has initialized it.
+	 *
+	 * @var array{array, array, array}
+	 */
+	private $original_request;
+
+	/**
 	 * @var WC_Customer
 	 */
 	private $original_customer;
@@ -64,6 +71,10 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+		$this->original_server  = $_SERVER;
+		$this->original_request = [ $_GET, $_POST, $_REQUEST ];
+		unset( $_SERVER[ WooPay_Session::VOUCH_HEADER ] );
+
 		$this->preserve_gateway_settings( WC_Payments::get_gateway() );
 
 		$this->original_customer         = WC()->customer;
@@ -107,7 +118,6 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$this->set_is_woopay_eligible( true );
 		WC_Payments::get_gateway()->update_option( 'platform_checkout', 'yes' );
 
-		$this->original_server      = $_SERVER;
 		$_SERVER['HTTP_USER_AGENT'] = 'WooPay';
 		$_SERVER['REQUEST_URI']     = '/wp-json/wc/store/v1/checkout';
 
@@ -122,14 +132,12 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		// The request context this class fakes must not outlive it: suites that run later
 		// read $_SERVER['REQUEST_URI'] to decide whether they are serving the Store API.
-		$_SERVER = $this->original_server;
+		$_SERVER                     = $this->original_server;
+		[ $_GET, $_POST, $_REQUEST ] = $this->original_request;
 
 		WC_Payments::set_customer_service( $this->original_customer_service );
 
 		wp_set_current_user( 0 );
-
-		unset( $_SERVER[ WooPay_Session::VOUCH_HEADER ] );
-		unset( $_GET['email'], $_POST['email'], $_REQUEST['_ajax_nonce'] );
 
 		remove_filter( 'pre_option_home', [ $this, 'serve_home_on_port_8052' ] );
 		remove_all_filters( 'wcpay_woopay_session_allowed_origins' );
@@ -1722,15 +1730,9 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 * @return array The decoded response.
 	 */
 	private function post_save_user_choice( string $nonce ): array {
-		$_SERVER['REQUEST_METHOD'] = 'POST';
-		$_REQUEST['_ajax_nonce']   = $nonce;
-		$_POST                     = [
-			'save_user_in_woopay'     => '1',
-			'woopay_source_url'       => 'https://example.org/checkout/',
-			'woopay_is_blocks'        => '1',
-			'woopay_viewport'         => '1280x720',
-			'woopay_user_phone_field' => [ 'full' => '+14155550123' ],
-		];
+		$original_server  = $_SERVER;
+		$original_request = $_REQUEST;
+		$original_post    = $_POST;
 
 		// wp_send_json_*() only goes through wp_die(), which can be intercepted, on AJAX requests.
 		$die_handler = function () {
@@ -1743,15 +1745,25 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		ob_start();
 		try {
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$_REQUEST['_ajax_nonce']   = $nonce;
+			$_POST                     = [
+				'save_user_in_woopay'     => '1',
+				'woopay_source_url'       => 'https://example.org/checkout/',
+				'woopay_is_blocks'        => '1',
+				'woopay_viewport'         => '1280x720',
+				'woopay_user_phone_field' => [ 'full' => '+14155550123' ],
+			];
 			WooPay_Session::ajax_set_woopay_phone_number();
 		} catch ( WPDieException $e ) {
 			unset( $e );
 		} finally {
+			$_SERVER  = $original_server;
+			$_REQUEST = $original_request;
+			$_POST    = $original_post;
 			$response = json_decode( ob_get_clean(), true );
 			remove_filter( 'wp_doing_ajax', '__return_true' );
 			remove_filter( 'wp_die_ajax_handler', $die_handler );
-			unset( $_REQUEST['_ajax_nonce'] );
-			$_POST = [];
 		}
 
 		return $response;
@@ -1939,16 +1951,11 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 * @return array The decoded response, and the bodies of the session requests sent to WooPay.
 	 */
 	private function post_pay_for_order_session( int $order_id, ?string $key, ?string $billing_email = null, ?callable $order_route = null ): array {
-		$_SERVER['REQUEST_METHOD'] = 'POST';
-		$_SERVER['HTTP_ORIGIN']    = home_url();
-		$_REQUEST['_ajax_nonce']   = wp_create_nonce( 'wcpay_init_woopay_nonce' );
-		$_POST                     = array_filter(
-			[
-				'order_id'      => (string) $order_id,
-				'key'           => $key,
-				'billing_email' => $billing_email,
-			]
-		);
+		$original_server  = $_SERVER;
+		$original_request = $_REQUEST;
+		$original_post    = $_POST;
+		$origin           = home_url();
+		$nonce            = wp_create_nonce( 'wcpay_init_woopay_nonce' );
 
 		// Jetpack only sends the request for a connected site, with a blog token in its
 		// key.secret form.
@@ -1975,13 +1982,25 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		add_filter( 'rest_pre_dispatch', $stub_order_route, 10, 3 );
 
 		try {
-			$response = $this->call_ajax_handler( 'ajax_init_woopay' );
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$_SERVER['HTTP_ORIGIN']    = $origin;
+			$_REQUEST['_ajax_nonce']   = $nonce;
+			$_POST                     = array_filter(
+				[
+					'order_id'      => (string) $order_id,
+					'key'           => $key,
+					'billing_email' => $billing_email,
+				]
+			);
+			$response                  = $this->call_ajax_handler( 'ajax_init_woopay' );
 		} finally {
+			$_SERVER  = $original_server;
+			$_REQUEST = $original_request;
+			$_POST    = $original_post;
 			remove_filter( 'pre_http_request', $record, 1 );
 			remove_filter( 'rest_pre_dispatch', $stub_order_route, 10 );
 			false === $original_blog_id ? Jetpack_Options::delete_option( 'id' ) : Jetpack_Options::update_option( 'id', $original_blog_id );
 			Jetpack_Options::update_option( 'blog_token', $original_blog_token );
-			$_POST = [];
 		}
 
 		return [ $response, $sent ];
