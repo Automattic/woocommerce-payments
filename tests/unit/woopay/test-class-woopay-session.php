@@ -926,7 +926,9 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		// sequential replay is caught by the read. It is here so the object cache path is
 		// exercised at all — nothing else covers it — and so a change that leaves the claim
 		// working only on the database path fails.
-		$was_using_ext_object_cache = wp_using_ext_object_cache( true );
+		$had_cache_mode      = array_key_exists( '_wp_using_ext_object_cache', $GLOBALS );
+		$previous_cache_mode = $GLOBALS['_wp_using_ext_object_cache'] ?? null;
+		wp_using_ext_object_cache( true );
 
 		try {
 			$woopay_request = $this->attested_request( $this->build_envelope( 'shopper@example.com' ) );
@@ -937,7 +939,13 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 			$this->assertNull( WooPay_Session::get_woopay_attestation( $woopay_request ) );
 		} finally {
-			wp_using_ext_object_cache( $was_using_ext_object_cache );
+			if ( null === $previous_cache_mode ) {
+				unset( $GLOBALS['_wp_using_ext_object_cache'] );
+			}
+			if ( $had_cache_mode ) {
+				// A null argument reads an unset flag and WordPress initializes it to null.
+				wp_using_ext_object_cache( $previous_cache_mode );
+			}
 		}
 	}
 
