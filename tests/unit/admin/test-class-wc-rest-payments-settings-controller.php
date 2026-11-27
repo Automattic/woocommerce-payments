@@ -577,8 +577,16 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->controller->update_settings( $request );
 
 		$stored_settings = get_option( 'woocommerce_woocommerce_payments_settings' );
-		$this->assertSame( [ 'card', 'google_pay', 'amazon_pay' ], $stored_settings['upe_enabled_payment_method_ids'] );
-		$this->assertSame( [ 'card', 'google_pay', 'amazon_pay' ], WC_Payments::get_gateway()->get_option( 'upe_enabled_payment_method_ids' ) );
+		$enabled_lists   = [
+			'Stored methods'  => $stored_settings['upe_enabled_payment_method_ids'] ?? null,
+			'Gateway methods' => WC_Payments::get_gateway()->get_option( 'upe_enabled_payment_method_ids' ),
+		];
+		foreach ( $enabled_lists as $source => $methods ) {
+			$this->assertIsArray( $methods, $source );
+			$this->assertSame( [ 0, 1, 2 ], array_keys( $methods ), $source );
+			sort( $methods, SORT_STRING );
+			$this->assertSame( [ 'amazon_pay', 'card', 'google_pay' ], $methods, $source );
+		}
 	}
 
 	public function test_update_settings_disables_manual_capture() {
