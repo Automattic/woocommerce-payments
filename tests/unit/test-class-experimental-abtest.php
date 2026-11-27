@@ -212,7 +212,8 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 		// The expiration filter also runs when WordPress updates only the timeout of an existing value.
 		add_action( 'all', $observe_transient );
 		try {
-			$failed = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+			$failed         = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+			$during_backoff = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
 		} finally {
 			remove_action( 'all', $observe_transient );
 			foreach ( array_keys( $observed_hooks ) as $hook ) {
@@ -220,7 +221,6 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 			}
 		}
 
-		$during_backoff = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
 		$this->assertSame( 'control', $failed );
 		$this->assertSame( 'control', $during_backoff, 'The lookup should use the cached failure before expiry.' );
 
