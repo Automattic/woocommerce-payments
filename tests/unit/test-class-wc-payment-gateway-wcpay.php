@@ -3951,12 +3951,27 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_add_payment_method_success() {
-		$_POST = [ 'wcpay-setup-intent' => 'sti_mock' ];
+		$customer = wp_set_current_user( 1 );
+		$_POST    = [ 'wcpay-setup-intent' => 'sti_mock' ];
 
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_customer_id_by_user_id' )
-			->will( $this->returnValue( 'cus_12345' ) );
+			->with( 1 )
+			->willReturn( 'cus_12345' );
+
+		$requested_intent_id = null;
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $request_class, $id ) use ( &$requested_intent_id ) {
+				if ( Get_Setup_Intention::class === $request_class ) {
+					$requested_intent_id = $id;
+				}
+				return $request;
+			},
+			10,
+			3
+		);
 
 		$request = $this->mock_wcpay_request( Get_Setup_Intention::class, 1, 'sti_mock' );
 
@@ -3975,11 +3990,12 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->mock_token_service
 			->expects( $this->once() )
 			->method( 'add_payment_method_to_user' )
-			->with( 'pm_mock', wp_get_current_user() );
+			->with( 'pm_mock', $customer );
 
 		$result = $this->card_gateway->add_payment_method();
 
-		$this->assertEquals( 'success', $result['result'] );
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( 'sti_mock', $requested_intent_id );
 	}
 
 	public function test_add_payment_method_rejects_intent_for_another_customer() {

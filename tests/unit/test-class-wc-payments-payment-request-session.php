@@ -33,6 +33,13 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	private $previous_cart;
 
 	/**
+	 * Server, cookie, and request globals before the simulated checkout.
+	 *
+	 * @var array
+	 */
+	private $previous_request_globals;
+
+	/**
 	 * Names of the cookies WooCommerce tried to set, in order.
 	 * @var string[]
 	 */
@@ -43,6 +50,17 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->previous_request_globals = [ $_SERVER, $_COOKIE, $_REQUEST ];
+		unset(
+			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'],
+			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'],
+			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'],
+			$_COOKIE['woocommerce_items_in_cart'],
+			$_COOKIE['woocommerce_cart_hash'],
+			$_REQUEST['rest_route']
+		);
+		$_SERVER['REQUEST_URI'] = '/index.php';
 
 		// Setting the admin as the current user.
 		$this->previous_user_id = get_current_user_id();
@@ -61,13 +79,8 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	public function tear_down() {
 		wp_set_current_user( $this->previous_user_id );
-		unset( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] );
-		unset( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'] );
-		unset( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'] );
-		unset( $_COOKIE['woocommerce_items_in_cart'] );
-		unset( $_COOKIE['woocommerce_cart_hash'] );
-		unset( $_SERVER['REQUEST_URI'] );
-		unset( $_REQUEST['rest_route'] );
+		[ $_SERVER, $_COOKIE, $_REQUEST ] = $this->previous_request_globals;
+
 		WC()->session = $this->previous_session;
 		WC()->cart    = $this->previous_cart;
 
