@@ -124,8 +124,24 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 */
 	private $mock_utils;
 
+	/**
+	 * Server and request parameters before the test sets its request context.
+	 *
+	 * @var array|null
+	 */
+	private $original_request_context;
+
+	/**
+	 * REST server and hooks replaced while dispatching fixture routes.
+	 *
+	 * @var array|null
+	 */
+	private $original_rest_context;
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_request_context = [ $_SERVER, $_GET, $_POST, $_REQUEST ];
 
 		// Isolate the cache-mode auto-detection state per test. Other suites (e.g. the WC_Payments
 		// upgrade test) fire woocommerce_woocommerce_payments_updated, which runs the cache
@@ -296,9 +312,14 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		delete_option( 'wcpay_multi_currency_cache_autodetect_done' );
 		delete_option( 'wcpay_multi_currency_cache_recommendation_dismissed' );
 		delete_option( '_wcpay_feature_customer_multi_currency' );
-		unset( $_SERVER['HTTP_REFERER'] );
 		delete_option( 'wcpay_multi_currency_store_currency' );
 		Utils::set_matched_store_api_route( false );
+
+		$this->restore_rest_server();
+
+		if ( null !== $this->original_request_context ) {
+			[ $_SERVER, $_GET, $_POST, $_REQUEST ] = $this->original_request_context;
+		}
 
 		parent::tear_down();
 	}
@@ -580,15 +601,17 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			return $other_session_class;
 		};
 		add_filter( 'woocommerce_session_handler', $filter );
-		add_filter( 'woocommerce_store_api_disable_nonce_check', '__return_true' );
 
 		$request = new WP_REST_Request( 'POST', '/wc/store/v1/batch' );
+		$nonce   = wp_create_nonce( 'wc_store_api' );
+		$request->set_header( 'Nonce', $nonce );
 		$request->set_param(
 			'requests',
 			[
 				[
-					'path' => '/wc/store/v1/cart/add-item',
-					'body' => [
+					'path'    => '/wc/store/v1/cart/add-item',
+					'headers' => [ 'Nonce' => $nonce ],
+					'body'    => [
 						'id'       => $product->get_id(),
 						'quantity' => 1,
 					],
@@ -597,14 +620,14 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		);
 
 		try {
-			$response = rest_get_server()->dispatch( $request );
+			$response = $this->start_rest_server()->dispatch( $request );
 			$totals   = $response->get_data()['responses'][0]['body']['totals'];
 
 			$this->assertSame( 'BIF', $totals->currency_code );
 			$this->assertSame( '19800', $totals->total_price );
 		} finally {
 			remove_filter( 'woocommerce_session_handler', $filter );
-			remove_filter( 'woocommerce_store_api_disable_nonce_check', '__return_true' );
+			$this->restore_rest_server();
 			WC()->session = $session;
 			WC()->cart->empty_cart();
 		}
@@ -858,24 +881,26 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * @return mixed The callback's return value.
 	 */
 	private function as_request( string $kind, callable $callback ) {
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? null;
+		$original_server  = $_SERVER;
+		$original_request = $_REQUEST;
+		$is_rest_request  = static function () {
+			return true;
+		};
+
 		$_SERVER['REQUEST_URI'] = self::STOREFRONT_REQUEST_URI;
+		unset( $_REQUEST['rest_route'] );
 		if ( 'rest_route' === $kind ) {
 			$_REQUEST['rest_route'] = self::STORE_API_CART_ROUTE;
 		} elseif ( 'rest_filter' === $kind ) {
-			add_filter( 'woocommerce_is_rest_api_request', '__return_true' );
+			add_filter( 'woocommerce_is_rest_api_request', $is_rest_request );
 		}
 
 		try {
 			return $callback();
 		} finally {
-			unset( $_REQUEST['rest_route'] );
-			remove_filter( 'woocommerce_is_rest_api_request', '__return_true' );
-			if ( null === $original_request_uri ) {
-				unset( $_SERVER['REQUEST_URI'] );
-			} else {
-				$_SERVER['REQUEST_URI'] = $original_request_uri;
-			}
+			remove_filter( 'woocommerce_is_rest_api_request', $is_rest_request );
+			$_SERVER  = $original_server;
+			$_REQUEST = $original_request;
 		}
 	}
 
@@ -898,14 +923,19 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * @return mixed The callback's return value.
 	 */
 	private function as_wc_ajax_request( string $action, callable $callback ) {
+		$original_get = $_GET;
+		$is_ajax      = static function () {
+			return true;
+		};
+
 		$_GET['wc-ajax'] = $action;
-		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_doing_ajax', $is_ajax );
 
 		try {
 			return $this->as_request( 'page', $callback );
 		} finally {
-			unset( $_GET['wc-ajax'] );
-			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'wp_doing_ajax', $is_ajax );
+			$_GET = $original_get;
 		}
 	}
 
@@ -1074,17 +1104,16 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * currency. The recalculation must not be registered outside currency-aware contexts.
 	 */
 	public function test_init_hooks_skips_stale_totals_recalculation_in_admin() {
-		set_current_screen( 'dashboard' );
+		$this->with_admin_screen(
+			'dashboard',
+			function () {
+				$this->multi_currency->init_hooks();
 
-		try {
-			$this->multi_currency->init_hooks();
-
-			$this->assertFalse( has_action( 'woocommerce_cart_loaded_from_session', [ $this->multi_currency, 'maybe_recalculate_cart_for_currency' ] ) );
-			// Only the recalculation is gated out of admin; the stamp hook stays registered everywhere.
-			$this->assertNotFalse( has_action( 'woocommerce_after_calculate_totals', [ $this->multi_currency, 'record_cart_totals_currency' ] ) );
-		} finally {
-			set_current_screen( 'front' );
-		}
+				$this->assertFalse( has_action( 'woocommerce_cart_loaded_from_session', [ $this->multi_currency, 'maybe_recalculate_cart_for_currency' ] ) );
+				// Only the recalculation is gated out of admin; the stamp hook stays registered everywhere.
+				$this->assertNotFalse( has_action( 'woocommerce_after_calculate_totals', [ $this->multi_currency, 'record_cart_totals_currency' ] ) );
+			}
+		);
 	}
 
 	/**
@@ -1419,6 +1448,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * @return int The number of cart calculations during the page view.
 	 */
 	private function load_page_with_currency_url( string $currency ): int {
+		$original_get     = $_GET;
 		$_GET['currency'] = $currency;
 
 		try {
@@ -1438,7 +1468,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 		} finally {
-			unset( $_GET['currency'] );
+			$_GET = $original_get;
 		}
 	}
 
@@ -1991,6 +2021,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_selected_currency_by_url_does_not_set_session_when_parameter_not_set() {
+		unset( $_GET['currency'] );
 		$this->multi_currency->update_selected_currency_by_url();
 
 		$this->assertNull( WC()->session->get( WCPay\MultiCurrency\MultiCurrency::CURRENCY_SESSION_KEY ) );
@@ -2172,8 +2203,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->init_multi_currency();
 
 		// Save state — WC()->is_store_api_request() may swap the session handler.
-		$original_request_uri = $_SERVER['REQUEST_URI'] ?? '';
-		$original_session     = WC()->session;
+		$original_server  = $_SERVER;
+		$original_session = WC()->session;
 
 		try {
 			// Simulate a Store API request (no session cookie, but Cart-Token based).
@@ -2192,8 +2223,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->assertSame( 'CAD', WC()->session->get( WCPay\MultiCurrency\MultiCurrency::CURRENCY_SESSION_KEY ) );
 		} finally {
 			// Restore state to avoid polluting subsequent tests.
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-			WC()->session           = $original_session;
+			$_SERVER      = $original_server;
+			WC()->session = $original_session;
 		}
 	}
 
@@ -2209,7 +2240,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		update_option( 'wcpay_multi_currency_rendering_mode', $rendering_mode );
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
 
-		$original_request_uri    = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server         = $_SERVER;
 		$_SERVER['REQUEST_URI']  = $request_uri;
 		$_SERVER['HTTP_REFERER'] = $referer;
 
@@ -2232,7 +2263,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->assertSame( 99, has_filter( 'woocommerce_product_get_price', [ $this->multi_currency->get_frontend_prices(), 'get_product_price_string' ] ) );
 			$this->assertSame( 10, has_action( 'woocommerce_created_customer', [ $this->multi_currency, 'set_new_customer_currency_meta' ] ) );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER = $original_server;
 		}
 	}
 
@@ -2255,7 +2286,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	public function test_dispatched_store_api_route_runs_in_the_selected_currency( $request_uri, $referer, $dispatch ) {
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
 
-		$original_request_uri    = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server         = $_SERVER;
 		$_SERVER['REQUEST_URI']  = $request_uri;
 		$_SERVER['HTTP_REFERER'] = $referer;
 
@@ -2273,8 +2304,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				$this->assertSame( 'USD', $seen['merchant_before'] );
 			}
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-			$this->reset_rest_server();
+			$_SERVER = $original_server;
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2299,7 +2330,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$original_request_uri    = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server         = $_SERVER;
 		$_SERVER['REQUEST_URI']  = '/wp-json/batch/v1';
 		$_SERVER['HTTP_REFERER'] = 'http://example.org/wp-admin/';
 
@@ -2316,8 +2347,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->assertSame( 'GBP', WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY ) );
 			$this->assertSame( 'GBP', $seen['store'] );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-			$this->reset_rest_server();
+			$_SERVER = $original_server;
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2332,7 +2363,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		remove_all_filters( 'woocommerce_product_get_price' );
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
 
-		$original_request_uri    = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server         = $_SERVER;
+		$original_request        = $_REQUEST;
 		$_SERVER['REQUEST_URI']  = '/wp-json/';
 		$_SERVER['HTTP_REFERER'] = 'http://example.org/wp-admin/';
 		$_REQUEST['rest_route']  = '/wc/store/v1/batch';
@@ -2348,10 +2380,10 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// look like a plain batch call, so the cart runs in the shopper's currency rather than the store default.
 			$this->assertSame( 'GBP', $seen['store'] );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-			unset( $_REQUEST['rest_route'] );
+			$_SERVER  = $original_server;
+			$_REQUEST = $original_request;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2370,7 +2402,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$original_request_uri    = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server         = $_SERVER;
 		$_SERVER['REQUEST_URI']  = '/wp-json/batch/v1';
 		$_SERVER['HTTP_REFERER'] = 'http://example.org/shop/';
 
@@ -2387,9 +2419,9 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->assertSame( 'GBP', WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY ) );
 			$this->assertSame( 'GBP', $seen['store'] );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2398,7 +2430,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * to a Store API route (e.g. WooPay building its session) should not leave the surrounding request reclassified.
 	 */
 	public function test_matched_store_api_route_flag_does_not_outlive_the_request() {
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server        = $_SERVER;
 		$_SERVER['REQUEST_URI'] = '/wp-json/'; // Not a Store API URL, so only the flag can make it look like one.
 
 		$seen_during = null;
@@ -2408,8 +2440,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			add_action(
-				'rest_api_init',
+			$this->start_rest_server(
 				function () use ( &$seen_during ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2426,10 +2457,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 
-			global $wp_rest_server;
-			$wp_rest_server = null;
-			rest_get_server();
-
 			$this->assertFalse( Utils::is_store_api_request() );
 
 			rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-reset-stub' ) );
@@ -2439,9 +2466,9 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// ...but the flag was reset once its callbacks finished, so the surrounding request is not reclassified.
 			$this->assertFalse( Utils::is_store_api_request() );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2452,7 +2479,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * flag clears it, when it finishes.
 	 */
 	public function test_matched_store_api_route_flag_survives_a_nested_request() {
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server        = $_SERVER;
 		$_SERVER['REQUEST_URI'] = '/wp-json/'; // Not a Store API URL, so only the flag can make it look like one.
 
 		$seen_before_nested = null;
@@ -2463,8 +2490,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			add_action(
-				'rest_api_init',
+			$this->start_rest_server(
 				function () use ( &$seen_before_nested, &$seen_after_nested ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2497,10 +2523,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 
-			global $wp_rest_server;
-			$wp_rest_server = null;
-			rest_get_server();
-
 			$this->assertFalse( Utils::is_store_api_request() );
 
 			rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-nested-outer' ) );
@@ -2512,9 +2534,9 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// ...and the outer route's own completion did.
 			$this->assertFalse( Utils::is_store_api_request() );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2534,7 +2556,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server        = $_SERVER;
 		$_SERVER['REQUEST_URI'] = '/wp-json/'; // Not a Store API URL, so only a matched route triggers the restore.
 
 		$hook         = 'woocommerce_cart_loaded_from_session';
@@ -2566,8 +2588,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// Going by the `/wp-json/` URL, `init_hooks()` didn't register the callbacks that select a currency.
 			$this->assertNull( WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY ) );
 
-			add_action(
-				'rest_api_init',
+			$this->start_rest_server(
 				function () use ( &$seen_armed, &$seen_at_load, $is_armed ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2590,10 +2611,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 
-			global $wp_rest_server;
-			$wp_rest_server = null;
-			rest_get_server();
-
 			$this->assertFalse( $is_armed() );
 
 			rest_do_request( new WP_REST_Request( 'GET', '/wc/store/v1/mc-defer-stub' ) );
@@ -2605,9 +2622,9 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// ...and `reset_matched_store_api_route()` detached it once the callbacks finished.
 			$this->assertFalse( $is_armed() );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2624,7 +2641,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		remove_all_filters( 'woocommerce_currency' );
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, $pre_dispatch_currency );
 
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server        = $_SERVER;
 		$_SERVER['REQUEST_URI'] = '/wp-json/'; // Not a Store API URL, so only a matched route triggers the restore.
 
 		$seen_before_load = null;
@@ -2635,8 +2652,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			add_action(
-				'rest_api_init',
+			$this->start_rest_server(
 				function () use ( &$seen_before_load, &$seen_after_load, $cart_token_currency ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2667,18 +2683,14 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 
-			global $wp_rest_server;
-			$wp_rest_server = null;
-			rest_get_server();
-
 			rest_do_request( new WP_REST_Request( 'GET', $route ) );
 
 			$this->assertSame( 'GBP', $seen_before_load );
 			$this->assertSame( 'CAD', $seen_after_load );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2692,8 +2704,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		remove_all_filters( 'woocommerce_product_get_price' );
 		remove_all_actions( 'woocommerce_cart_loaded_from_session' );
 
-		$original_request_uri = $_SERVER['REQUEST_URI'] ?? '';
-		$original_referer     = $_SERVER['HTTP_REFERER'] ?? null;
+		$original_server = $_SERVER;
 
 		$_SERVER['REQUEST_URI']  = '/wp-json/'; // Not a Store API URL, so only a matched route triggers the restore.
 		$_SERVER['HTTP_REFERER'] = admin_url();
@@ -2715,8 +2726,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			);
 			$this->assertEquals( 100, (float) WC()->session->get( 'cart_totals' )['total'] );
 
-			add_action(
-				'rest_api_init',
+			$this->start_rest_server(
 				function () use ( &$total_after_load ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2734,23 +2744,14 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 
-			global $wp_rest_server;
-			$wp_rest_server = null;
-			rest_get_server();
-
 			rest_do_request( new WP_REST_Request( 'GET', '/wc/store/v1/mc-stale-totals-stub' ) );
 
 			// 100 USD at 0.708099, rounded up to 0.50 and charmed by -0.1.
 			$this->assertEqualsWithDelta( 70.90, $total_after_load, 0.001 );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-			if ( null === $original_referer ) {
-				unset( $_SERVER['HTTP_REFERER'] );
-			} else {
-				$_SERVER['HTTP_REFERER'] = $original_referer;
-			}
+			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 			WC()->cart->empty_cart();
 		}
 	}
@@ -2774,7 +2775,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		update_option( 'wcpay_multi_currency_rendering_mode', 'cache' );
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, $pre_dispatch_currency );
 
-		$original_request_uri = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server = $_SERVER;
+		$original_post   = $_POST;
 
 		$_SERVER['REQUEST_URI'] = '/';
 		$_POST['rest_route']    = $rest_route_in_body;
@@ -2787,8 +2789,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			add_action(
-				'rest_api_init',
+			$this->start_rest_server(
 				function () use ( &$seen_store_api_request, &$seen_after_load, $cart_token_currency ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2809,20 +2810,16 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 
-			global $wp_rest_server;
-			$wp_rest_server = null;
-			rest_get_server();
-
 			rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-non-rest-url-stub' ) );
 
 			$this->assertSame( $expected_store_api_request, $seen_store_api_request );
 			$this->assertSame( $expected_currency_after_load, $seen_after_load );
 			$this->assertFalse( Utils::is_store_api_request() );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-			unset( $_POST['rest_route'] );
+			$_SERVER = $original_server;
+			$_POST   = $original_post;
 			Utils::set_matched_store_api_route( false );
-			$this->reset_rest_server();
+			$this->restore_rest_server();
 		}
 	}
 
@@ -2842,7 +2839,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	public function test_store_api_route_reached_through_another_url_keeps_the_query_param_currency() {
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
 
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server        = $_SERVER;
+		$original_get           = $_GET;
 		$_SERVER['REQUEST_URI'] = '/wp-json/batch/v1?currency=cad';
 		$_GET['currency']       = 'cad';
 
@@ -2864,8 +2862,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// init:11, so the Store API route runs in CAD; the restore does not revert to the prior GBP session value.
 			$this->assertSame( 'CAD', $this->multi_currency->get_selected_currency()->get_code() );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
-			unset( $_GET['currency'] );
+			$_SERVER = $original_server;
+			$_GET    = $original_get;
 		}
 	}
 
@@ -2873,7 +2871,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		remove_all_filters( 'woocommerce_currency' );
 		update_option( '_wcpay_feature_customer_multi_currency', '0' );
 
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? '';
+		$original_server        = $_SERVER;
 		$_SERVER['REQUEST_URI'] = '/wp-json/batch/v1';
 
 		try {
@@ -2885,7 +2883,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 
 			$this->assertFalse( has_filter( 'woocommerce_currency' ) );
 		} finally {
-			$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER = $original_server;
 		}
 	}
 
@@ -3532,21 +3530,17 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_init_rest_api_registers_routes_when_admin_screen_is_set() {
-		global $wp_rest_server, $current_screen;
-		$previous_server = $wp_rest_server;
-		$previous_screen = $current_screen;
-		$wp_rest_server  = null;
-
-		set_current_screen( 'edit-page' );
-
-		try {
-			$routes = rest_get_server()->get_routes( 'wc/v3' );
-			$this->assertArrayHasKey( '/wc/v3/payments/multi-currency/currencies', $routes );
-		} finally {
-			$wp_rest_server = $previous_server;
-			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the screen snapshot taken above.
-			$current_screen = $previous_screen;
-		}
+		$this->with_admin_screen(
+			'edit-page',
+			function () {
+				try {
+					$routes = $this->start_rest_server()->get_routes( 'wc/v3' );
+					$this->assertArrayHasKey( '/wc/v3/payments/multi-currency/currencies', $routes );
+				} finally {
+					$this->restore_rest_server();
+				}
+			}
+		);
 	}
 
 	public function test_enabled_currencies_option_as_string_does_not_fatal() {
@@ -3662,6 +3656,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_multi_currency_onboarding_simulation_variables() {
+		$_GET = [];
+		unset( $_SERVER['HTTP_REFERER'] );
 		wp_set_current_user( self::LOGGED_IN_USER_ID );
 		$this->assertFalse( $this->multi_currency->is_simulation_enabled() );
 
@@ -4366,8 +4362,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * @return array The currencies seen by the `merchant_before` and `store` routes.
 	 */
 	private function dispatch_stub_routes( string $dispatch ): array {
-		global $wp_rest_server;
-
 		$seen     = [];
 		$recorder = function ( $key ) use ( &$seen ) {
 			return function () use ( $key, &$seen ) {
@@ -4376,8 +4370,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			};
 		};
 
-		add_action(
-			'rest_api_init',
+		$this->start_rest_server(
 			function () use ( $recorder ) {
 				foreach ( [
 					'wc/v3'       => 'merchant_before',
@@ -4396,10 +4389,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				}
 			}
 		);
-
-		// A fresh server registers the default routes (`batch/v1`) and fires `rest_api_init` for the stubs.
-		$wp_rest_server = null;
-		rest_get_server();
 
 		if ( 'batch' === $dispatch ) {
 			$request = new WP_REST_Request( 'POST', '/batch/v1' );
@@ -4440,8 +4429,10 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$request = new WP_REST_Request( 'POST', '/wc/Store/v1/mc-stub' );
 		}
 
-		// WooCommerce 11.3.1+ refuses Store API routes in `batch/v1`; older versions still send them to our code.
-		remove_filter( 'rest_request_before_callbacks', [ \Automattic\WooCommerce\StoreApi\StoreApi::container()->get( \Automattic\WooCommerce\StoreApi\Authentication::class ), 'sanitize_batch_request' ] );
+		if ( 'batch' === $dispatch ) {
+			// WooCommerce 11.3.1+ refuses Store API routes in `batch/v1`; older versions still send them to our code.
+			remove_filter( 'rest_request_before_callbacks', [ \Automattic\WooCommerce\StoreApi\StoreApi::container()->get( \Automattic\WooCommerce\StoreApi\Authentication::class ), 'sanitize_batch_request' ] );
+		}
 		$response = rest_do_request( $request );
 		$this->assertContains( $response->get_status(), [ 200, 207 ], wp_json_encode( $response->get_data() ) );
 		if ( 'batch' === $dispatch ) {
@@ -4453,12 +4444,79 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		return $seen;
 	}
 
-	private function reset_rest_server() {
-		global $wp_rest_server;
+	/**
+	 * Bootstraps a separate WordPress REST registry for a fixture.
+	 *
+	 * @param callable|null $register_routes Registers fixture routes on the new server.
+	 * @return WP_REST_Server
+	 */
+	private function start_rest_server( ?callable $register_routes = null ): WP_REST_Server {
+		$hook_registry   = &$GLOBALS['wp_filter'];
+		$original_server = array_intersect_key( $GLOBALS, [ 'wp_rest_server' => true ] );
+		$original_hooks  = [];
+		// Keep the original hook objects and callback order when REST bootstrap amends the registry.
+		foreach ( [ 'rest_api_init', 'rest_request_before_callbacks' ] as $hook ) {
+			$original_hooks[ $hook ] = $hook_registry[ $hook ] ?? null;
+			if ( null !== $original_hooks[ $hook ] ) {
+				$hook_registry[ $hook ] = clone $original_hooks[ $hook ];
+			}
+		}
+		$this->original_rest_context = [ $original_server, $original_hooks ];
 
-		$wp_rest_server = null;
-		remove_all_actions( 'rest_api_init' );
-		remove_all_filters( 'rest_request_before_callbacks' );
+		$GLOBALS['wp_rest_server'] = null;
+		$server                    = rest_get_server();
+
+		if ( null !== $register_routes ) {
+			$register_routes();
+		}
+		return $server;
+	}
+
+	private function restore_rest_server(): void {
+		if ( null === $this->original_rest_context ) {
+			return;
+		}
+
+		[ $original_server, $original_hooks ] = $this->original_rest_context;
+		if ( array_key_exists( 'wp_rest_server', $original_server ) ) {
+			$GLOBALS['wp_rest_server'] = $original_server['wp_rest_server'];
+		} else {
+			unset( $GLOBALS['wp_rest_server'] );
+		}
+
+		$hook_registry = &$GLOBALS['wp_filter'];
+		foreach ( $original_hooks as $hook => $original_hook ) {
+			if ( null === $original_hook ) {
+				unset( $hook_registry[ $hook ] );
+			} else {
+				$hook_registry[ $hook ] = $original_hook;
+			}
+		}
+		$this->original_rest_context = null;
+	}
+
+	/**
+	 * Runs a test with a WordPress admin screen and restores the surrounding screen context.
+	 *
+	 * @param string   $id       Admin screen identifier.
+	 * @param callable $callback The test actions that need the screen.
+	 * @return void
+	 */
+	private function with_admin_screen( string $id, callable $callback ): void {
+		$keys     = [ 'current_screen', 'typenow', 'taxnow' ];
+		$original = array_intersect_key( $GLOBALS, array_fill_keys( $keys, true ) );
+		try {
+			set_current_screen( $id );
+			$callback();
+		} finally {
+			foreach ( $keys as $key ) {
+				if ( array_key_exists( $key, $original ) ) {
+					$GLOBALS[ $key ] = $original[ $key ];
+				} else {
+					unset( $GLOBALS[ $key ] );
+				}
+			}
+		}
 	}
 
 	private function match_rest_route( $route ) {

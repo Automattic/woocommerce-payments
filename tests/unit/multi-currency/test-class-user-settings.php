@@ -79,11 +79,17 @@ class WCPay_Multi_Currency_User_Settings_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_presentment_currency() {
+		$original_post                    = $_POST;
 		$_POST['wcpay_selected_currency'] = 'GBP';
-		$this->mock_multi_currency
-			->expects( $this->once() )
-			->method( 'update_selected_currency' )
-			->with( 'GBP' );
-		$this->user_settings->save_presentment_currency();
+
+		try {
+			$this->mock_multi_currency
+				->expects( $this->once() )
+				->method( 'update_selected_currency' )
+				->with( 'GBP' );
+			$this->user_settings->save_presentment_currency();
+		} finally {
+			$_POST = $original_post;
+		}
 	}
 }
