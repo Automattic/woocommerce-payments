@@ -2266,11 +2266,11 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$admin = 'http://example.org/wp-admin/';
 
 		return [
-			'mixed-case rest_route parameter'      => [ '/wp-json/', '/wc/Store/v1/cart/update-item', $shop, 'speed' ],
-			'rest_route parameter'                 => [ '/wp-json/', '/wc/store/v1/cart/update-item', $shop, 'speed' ],
-			'from a merchant REST request'         => [ '/wp-json/wc/v3/products', '/wc/store/v1/cart/update-item', $shop, 'speed' ],
-			'merchant REST request, admin referer' => [ '/wp-json/wc/v3/products', '/wc/store/v1/cart/update-item', $admin, 'speed' ],
-			'merchant REST request, cache mode'    => [ '/wp-json/wc/v3/products', '/wc/store/v1/cart/update-item', $shop, 'cache' ],
+			'mixed-case rest_route parameter'   => [ '/wp-json/', '/wc/Store/v1/cart/update-item', $shop, 'speed' ],
+			'rest_route parameter'              => [ '/wp-json/', '/wc/store/v1/cart/update-item', $shop, 'speed' ],
+			'from a core batch request'         => [ '/wp-json/batch/v1', '/wc/store/v1/cart/update-item', $shop, 'speed' ],
+			'core batch request, admin referer' => [ '/wp-json/batch/v1', '/wc/store/v1/cart/update-item', $admin, 'speed' ],
+			'core batch request, cache mode'    => [ '/wp-json/batch/v1', '/wc/store/v1/cart/update-item', $shop, 'cache' ],
 		];
 	}
 
@@ -2278,7 +2278,9 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_store_api_route_dispatched_through_another_url
 	 */
 	public function test_dispatched_store_api_route_runs_in_the_selected_currency( $request_uri, $referer, $dispatch ) {
-		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
+		$original_session  = WC()->session;
+		$original_currency = $original_session->get( MultiCurrency::CURRENCY_SESSION_KEY );
+		$original_session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
 
 		$original_server         = $_SERVER;
 		$_SERVER['REQUEST_URI']  = $request_uri;
@@ -2297,6 +2299,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			}
 		} finally {
 			$_SERVER = $original_server;
+			$original_session->set( MultiCurrency::CURRENCY_SESSION_KEY, $original_currency );
+			WC()->session = $original_session;
 		}
 	}
 
@@ -2305,10 +2309,10 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$admin = 'http://example.org/wp-admin/';
 
 		return [
-			'mixed-case rest_route parameter'      => [ '/wp-json/', $shop, 'direct' ],
-			'mixed-case rest_route, admin referer' => [ '/wp-json/', $admin, 'direct' ],
-			'merchant REST then Store API batch'   => [ '/wp-json/wc/v3/mc-stub', $shop, 'merchant_then_store_batch' ],
-			'merchant REST then Store API batch, admin referer' => [ '/wp-json/wc/v3/mc-stub', $admin, 'merchant_then_store_batch' ],
+			'mixed-case rest_route parameter'          => [ '/wp-json/', $shop, 'direct' ],
+			'mixed-case rest_route, admin referer'     => [ '/wp-json/', $admin, 'direct' ],
+			'merchant core batch then Store API batch' => [ '/wp-json/batch/v1', $shop, 'merchant_then_store_batch' ],
+			'merchant core batch then Store API batch, admin referer' => [ '/wp-json/batch/v1', $admin, 'merchant_then_store_batch' ],
 		];
 	}
 
@@ -4338,7 +4342,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	/**
 	 * Records the currencies seen by authorized test routes.
 	 *
-	 * @param string $dispatch Dispatch mode: direct Store API, Store API batch, or a merchant request followed by batch.
+	 * @param string $dispatch Dispatch mode: direct Store API, Store API batch, or a merchant core batch followed by Store API batch.
 	 * @return array The currencies seen by the merchant and shopper routes.
 	 */
 	private function dispatch_stub_routes( string $dispatch ): array {
@@ -4366,26 +4370,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				);
 
 				if ( 'merchant_then_store_batch' === $dispatch ) {
-					register_rest_route(
-						'wc/v3',
-						'/mc-stub',
-						[
-							'methods'             => 'GET',
-							'callback'            => $recorder( 'merchant_before' ),
-							'permission_callback' => static function () {
-								return current_user_can( 'manage_woocommerce' );
-							},
-						]
-					);
-
-					$original_user = get_current_user_id();
-					wp_set_current_user( self::LOGGED_IN_USER_ID );
-					try {
-						$merchant_response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/mc-stub' ) );
-						$this->assertSame( 200, $merchant_response->get_status(), wp_json_encode( $merchant_response->get_data() ) );
-					} finally {
-						wp_set_current_user( $original_user );
-					}
+					$this->dispatch_merchant_batch( $recorder( 'merchant_before' ) );
 				}
 
 				$nonce = wp_create_nonce( 'wc_store_api' );
@@ -4421,6 +4406,54 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				return $seen;
 			}
 		);
+	}
+
+	/**
+	 * Runs a core batch containing only a permitted merchant route.
+	 *
+	 * @param callable $record_currency Records the currency seen by the merchant.
+	 */
+	private function dispatch_merchant_batch( callable $record_currency ): void {
+		register_rest_route(
+			'wc/v3',
+			'/mc-stub',
+			[
+				'methods'             => 'POST',
+				'callback'            => $record_currency,
+				'permission_callback' => static function () {
+					return current_user_can( 'manage_woocommerce' );
+				},
+				'allow_batch'         => [ 'v1' => true ],
+			]
+		);
+
+		$request = new WP_REST_Request( 'POST', '/batch/v1' );
+		$request->set_param(
+			'requests',
+			[
+				[
+					'method' => 'POST',
+					'path'   => '/wc/v3/mc-stub',
+				],
+			]
+		);
+
+		$merchant = self::factory()->user->create( [ 'role' => 'shop_manager' ] );
+		update_user_meta( $merchant, MultiCurrency::CURRENCY_META_KEY, Currency_Code::POUND_STERLING );
+
+		$original_user    = wp_get_current_user();
+		$user_slot        = &$GLOBALS['current_user'];
+		$original_session = WC()->session;
+		try {
+			wp_set_current_user( $merchant );
+			$response = rest_do_request( $request );
+			$this->assertSame( 207, $response->get_status(), wp_json_encode( $response->get_data() ) );
+			$this->assertSame( [ 200 ], wp_list_pluck( $response->get_data()['responses'], 'status' ), wp_json_encode( $response->get_data() ) );
+		} finally {
+			wp_set_current_user( $original_user->ID );
+			$user_slot    = $original_user;
+			WC()->session = $original_session;
+		}
 	}
 
 	/**
