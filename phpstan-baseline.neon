@@ -433,12 +433,6 @@ parameters:
 			path: includes/class-wc-payments-customer-service.php
 
 		-
-			rawMessage: 'Call to function is_countable() with array<WC_Subscription> will always evaluate to true.'
-			identifier: function.alreadyNarrowedType
-			count: 1
-			path: includes/class-wc-payments-features.php
-
-		-
 			rawMessage: 'Call to function is_callable() with ''\\Automattic…'' will always evaluate to true.'
 			identifier: function.alreadyNarrowedType
 			count: 1

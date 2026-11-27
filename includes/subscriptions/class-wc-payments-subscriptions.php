@@ -78,7 +78,6 @@ class WC_Payments_Subscriptions {
 		include_once __DIR__ . '/class-wc-payments-subscriptions-event-handler.php';
 		include_once __DIR__ . '/class-wc-payments-subscriptions-onboarding-handler.php';
 		include_once __DIR__ . '/class-wc-payments-subscription-minimum-amount-handler.php';
-		include_once __DIR__ . '/class-wc-payments-subscriptions-disabler.php';
 
 		// Instantiate additional classes.
 		self::$product_service      = new WC_Payments_Product_Service( $api_client, $account );
@@ -90,15 +89,14 @@ class WC_Payments_Subscriptions {
 		self::$invoice_service->init_hooks();
 		self::$subscription_service->init_hooks();
 
-		( new WC_Payments_Subscription_Change_Payment_Method_Handler() )->init_hooks();
+		// Not without a running subscriptions engine (its API loaded; a stopped WooCommerce Subscriptions still defines its
+		// classes): customers then cannot pay invoice-linked orders at all, see StripeBillingOrderPaymentGuardService.
+		if ( function_exists( 'wcs_get_subscriptions' ) ) {
+			( new WC_Payments_Subscription_Change_Payment_Method_Handler() )->init_hooks();
+		}
 		( new WC_Payments_Subscriptions_Plugin_Notice_Manager() )->init_hooks();
 		( new WC_Payments_Subscriptions_Onboarding_Handler( $account ) )->init_hooks();
 		( new WC_Payments_Subscription_Minimum_Amount_Handler( $api_client ) )->init_hooks();
-
-		// Only disable bundled subscriptions UI when the full WooCommerce Subscriptions plugin is not active.
-		if ( ! class_exists( 'WC_Subscriptions' ) ) {
-			( new WC_Payments_Subscriptions_Disabler() )->init_hooks();
-		}
 
 		if ( class_exists( 'WCS_Background_Repairer' ) && function_exists( 'wcs_get_orders_with_meta_query' ) ) {
 			include_once __DIR__ . '/class-wc-payments-subscriptions-migrator.php';

@@ -150,6 +150,11 @@ trait WC_Payments_Subscriptions_Utilities {
 	 * @return null|string The version number of subscriptions-core or null if not active.
 	 */
 	public function get_subscriptions_core_version() {
+		// WooCommerce Subscriptions loads the library; WooPayments no longer bundles it.
+		if ( ! class_exists( 'WC_Subscriptions_Core_Plugin' ) ) {
+			return null;
+		}
+
 		$subscriptions_core_instance = WC_Subscriptions_Core_Plugin::instance();
 
 		// For backwards compatibility with older versions of WC Subscriptions, we need to do an existence check.
