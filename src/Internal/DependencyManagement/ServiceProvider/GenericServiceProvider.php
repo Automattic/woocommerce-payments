@@ -23,6 +23,7 @@ use WCPay\Internal\Service\Level3Service;
 use WCPay\Internal\Service\OrderService;
 use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
 use WCPay\Internal\Service\SessionService;
+use WCPay\Internal\Service\StripeBillingOrderPaymentGuardService;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
 /**
@@ -45,6 +46,7 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		SessionService::class,
 		TranslationsLoader::class,
 		KlarnaAutoEnablementService::class,
+		StripeBillingOrderPaymentGuardService::class,
 	];
 
 	/**
@@ -97,5 +99,8 @@ class GenericServiceProvider extends AbstractServiceProvider {
 			->addArgument( Mode::class )
 			->addArgument( LegacyProxy::class )
 			->addArgument( Logger::class );
+
+		$container->addShared( StripeBillingOrderPaymentGuardService::class )
+			->addArgument( LegacyProxy::class );
 	}
 }
