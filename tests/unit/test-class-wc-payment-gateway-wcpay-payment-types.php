@@ -91,6 +91,13 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 	 */
 	private $token;
 
+	/**
+	 * Posted fields before the test arranges a checkout request.
+	 *
+	 * @var array
+	 */
+	private $original_post;
+
 	const USER_ID           = 1;
 	const PAYMENT_METHOD_ID = 'pm_mock';
 
@@ -179,7 +186,8 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 		WC_Payments::set_gateway( $this->mock_wcpay_gateway );
 		// Arrange: Define a $_POST array which includes the payment method,
 		// so that get_payment_method_from_request() does not throw error.
-		$_POST = [
+		$this->original_post = $_POST;
+		$_POST               = [
 			'wcpay-payment-method' => 'pm_mock',
 			'payment_method'       => WC_Payment_Gateway_WCPay::GATEWAY_ID,
 		];
@@ -194,6 +202,8 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 	 * Cleanup after each test.
 	 */
 	public function tear_down() {
+		$_POST = $this->original_post;
+
 		parent::tear_down();
 		WC_Payments::set_gateway( $this->wcpay_gateway );
 		Fraud_Prevention_Service::set_instance( null );
