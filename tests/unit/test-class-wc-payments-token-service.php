@@ -1561,19 +1561,6 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	 * Ensures get_account_saved_payment_methods_list_item_wallet returns wallet display name.
 	 */
 	public function test_get_account_saved_payment_methods_list_item_wallet_google_pay() {
-		// Create a mock payment method that returns the title.
-		$mock_payment_method = $this->createMock( WCPay\Payment_Methods\UPE_Payment_Method::class );
-		$mock_payment_method->method( 'get_title' )->willReturn( 'Google Pay' );
-
-		// Use Reflection to inject the mock into WC_Payments' payment method map.
-		$reflection = new ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_method_map' );
-		$property->setAccessible( true );
-		$original_map          = $property->getValue();
-		$new_map               = $original_map;
-		$new_map['google_pay'] = $mock_payment_method;
-		$property->setValue( null, $new_map );
-
 		$token = new WC_Payment_Token_CC();
 		$token->set_gateway_id( 'woocommerce_payments' );
 		$token->set_token( 'pm_mock' );
@@ -1595,28 +1582,12 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$result = $this->token_service->get_account_saved_payment_methods_list_item_wallet( $item, $token );
 
 		$this->assertEquals( 'Google Pay Visa', $result['method']['brand'] );
-
-		// Restore original payment method map.
-		$property->setValue( null, $original_map );
 	}
 
 	/**
 	 * Ensures get_account_saved_payment_methods_list_item_wallet returns wallet display name for Apple Pay.
 	 */
 	public function test_get_account_saved_payment_methods_list_item_wallet_apple_pay() {
-		// Create a mock payment method that returns the title.
-		$mock_payment_method = $this->createMock( WCPay\Payment_Methods\UPE_Payment_Method::class );
-		$mock_payment_method->method( 'get_title' )->willReturn( 'Apple Pay' );
-
-		// Use Reflection to inject the mock into WC_Payments' payment method map.
-		$reflection = new ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_method_map' );
-		$property->setAccessible( true );
-		$original_map         = $property->getValue();
-		$new_map              = $original_map;
-		$new_map['apple_pay'] = $mock_payment_method;
-		$property->setValue( null, $new_map );
-
 		$token = new WC_Payment_Token_CC();
 		$token->set_gateway_id( 'woocommerce_payments' );
 		$token->set_token( 'pm_mock' );
@@ -1638,9 +1609,6 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$result = $this->token_service->get_account_saved_payment_methods_list_item_wallet( $item, $token );
 
 		$this->assertEquals( 'Apple Pay Mastercard', $result['method']['brand'] );
-
-		// Restore original payment method map.
-		$property->setValue( null, $original_map );
 	}
 
 	/**
