@@ -106,8 +106,18 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	 */
 	private $token;
 
+	/**
+	 * WooCommerce notices before the subscription payment request.
+	 *
+	 * @var array|null
+	 */
+	private $original_notices;
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_notices = WC()->session->get( 'wc_notices' );
+		WC()->session->set( 'wc_notices', null );
 
 		wp_set_current_user( self::USER_ID );
 		$this->payment_intent = WC_Helper_Intention::create_intention();
@@ -203,6 +213,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	}
 
 	public function tear_down() {
+		WC()->session->set( 'wc_notices', $this->original_notices );
 		$_GET     = [];
 		$_POST    = [];
 		$_REQUEST = [];
@@ -628,6 +639,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			->with( null );
 
 		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( [ 'Your card was declined.' ], array_column( wc_get_notices( 'error' ), 'notice' ) );
 	}
 
 	public function test_card_is_saved_when_updating_subscription_using_saved_payment_method() {

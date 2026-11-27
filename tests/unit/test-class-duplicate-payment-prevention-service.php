@@ -54,10 +54,33 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	private $mock_gateway;
 
 	/**
+	 * Session values before the duplicate-payment attempt.
+	 *
+	 * @var array
+	 */
+	private $original_session_values;
+
+	/**
+	 * Posted fields before the duplicate-payment attempt.
+	 *
+	 * @var array
+	 */
+	private $original_post;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_post = $_POST;
+		unset( $_POST['platform-checkout-intent'] );
+
+		$this->original_session_values = [];
+		foreach ( [ 'wc_notices', Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER, Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER_OWNER ] as $key ) {
+			$this->original_session_values[ $key ] = WC()->session->get( $key );
+			WC()->session->set( $key, null );
+		}
 
 		$this->mock_order_service = $this->createMock( WC_Payments_Order_Service::class );
 		$this->mock_gateway       = $this->createMock( WC_Payment_Gateway_WCPay::class );
@@ -69,10 +92,10 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 * Post-test teardown
 	 */
 	public function tear_down() {
-		unset( $_POST['platform-checkout-intent'] );
-		wc_clear_notices();
-		WC()->session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER, null );
-		WC()->session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER_OWNER, null );
+		$_POST = $this->original_post;
+		foreach ( $this->original_session_values as $key => $value ) {
+			WC()->session->set( $key, $value );
+		}
 		parent::tear_down();
 	}
 
@@ -376,10 +399,10 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$result = $this->service->check_payment_intent_attached_to_order_succeeded( $order );
+		$result  = $this->service->check_payment_intent_attached_to_order_succeeded( $order );
+		$notices = wc_get_notices( 'error' );
 		$this->service->check_payment_intent_attached_to_order_succeeded( $order );
 
-		$notices = wc_get_notices( 'error' );
 		$this->assertSame( 'fail', $result['result'] );
 		$this->assertStringContainsString( 'earlier payment attempt for this order is still in progress', $notices[0]['notice'] );
 		$this->assertStringContainsString( 'earlier payment attempt for this order is still in progress', $messages_for_the_block_checkout[0] );

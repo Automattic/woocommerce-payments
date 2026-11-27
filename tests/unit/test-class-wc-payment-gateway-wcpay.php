@@ -238,12 +238,21 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	private $original_request_globals;
 
 	/**
+	 * WooCommerce notices before this test.
+	 *
+	 * @var array|null
+	 */
+	private $original_notices;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
 
 		$this->original_request_globals = [ $_GET, $_POST, $_REQUEST, $_SERVER ];
+		$this->original_notices         = WC()->session->get( 'wc_notices' );
+		WC()->session->set( 'wc_notices', null );
 		update_option( 'woocommerce_store_postcode', '94110' );
 		update_option( 'woocommerce_woocommerce_payments_settings', [ 'saved_cards' => 'yes' ] );
 
@@ -360,7 +369,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		[ $_GET, $_POST, $_REQUEST, $_SERVER ] = $this->original_request_globals;
 
 		wcpay_get_test_container()->reset_all_replacements();
-		WC()->session->set( 'wc_notices', [] );
+		WC()->session->set( 'wc_notices', $this->original_notices );
 		WC()->countries->locale = $this->locale_backup;
 
 		global $wp;
