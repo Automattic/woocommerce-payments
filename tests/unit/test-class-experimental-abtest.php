@@ -37,16 +37,50 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 0, $requests->count );
 	}
 
-	public function test_cache_key_is_scoped_to_the_anon_id() {
-		$first  = $this->get_cache_key( new \WCPay\Experimental_Abtest( 'woo:cJ8kL2mN', 'woocommerce', true ), 'some_test' );
-		$second = $this->get_cache_key( new \WCPay\Experimental_Abtest( 'woo:pQ4rS6tU', 'woocommerce', true ), 'some_test' );
+	public function test_cached_assignments_are_scoped_to_the_participant() {
+		$first_participant  = 'woo:cJ8kL2mN';
+		$second_participant = 'woo:pQ4rS6tU';
+		$assignments        = [
+			$first_participant  => 'treatment_a',
+			$second_participant => 'treatment_b',
+		];
+		$requested          = [];
 
-		$this->assertNotSame(
-			$first,
-			$second,
-			'The transient is site-wide, so two admins on one store must not share a cached variation.'
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( $assignments, &$requested ) {
+				if ( false === strpos( $url, 'experiments/0.1.0/assignments' ) ) {
+					return $pre;
+				}
+
+				$query = [];
+				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+				$participant = $query['anon_id'] ?? '';
+				$requested[] = $participant;
+
+				return [
+					'body' => wp_json_encode(
+						[
+							'variations' => [ 'some_test' => $assignments[ $participant ] ?? null ],
+							'ttl'        => 7200,
+						]
+					),
+				];
+			},
+			10,
+			3
 		);
-		$this->assertStringStartsWith( 'abtest_variation_some_test_', $first );
+
+		$first         = ( new \WCPay\Experimental_Abtest( $first_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$second        = ( new \WCPay\Experimental_Abtest( $second_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$cached_first  = ( new \WCPay\Experimental_Abtest( $first_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$cached_second = ( new \WCPay\Experimental_Abtest( $second_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+
+		$this->assertSame( 'treatment_a', $first );
+		$this->assertSame( 'treatment_b', $second );
+		$this->assertSame( 'treatment_a', $cached_first );
+		$this->assertSame( 'treatment_b', $cached_second );
+		$this->assertSame( [ 'woo:cJ8kL2mN', 'woo:pQ4rS6tU' ], $requested );
 	}
 
 	public function test_empty_variations_response_is_cached_so_it_is_not_re_requested() {
