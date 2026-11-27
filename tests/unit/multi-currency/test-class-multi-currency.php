@@ -131,13 +131,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 */
 	private $original_request_context;
 
-	/**
-	 * REST server and hooks replaced while dispatching fixture routes.
-	 *
-	 * @var array|null
-	 */
-	private $original_rest_context;
-
 	public function set_up() {
 		parent::set_up();
 
@@ -314,8 +307,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		delete_option( '_wcpay_feature_customer_multi_currency' );
 		delete_option( 'wcpay_multi_currency_store_currency' );
 		Utils::set_matched_store_api_route( false );
-
-		$this->restore_rest_server();
 
 		if ( null !== $this->original_request_context ) {
 			[ $_SERVER, $_GET, $_POST, $_REQUEST ] = $this->original_request_context;
@@ -620,14 +611,17 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		);
 
 		try {
-			$response = $this->start_rest_server()->dispatch( $request );
+			$response = $this->with_rest_server(
+				static function ( WP_REST_Server $server ) use ( $request ) {
+					return $server->dispatch( $request );
+				}
+			);
 			$totals   = $response->get_data()['responses'][0]['body']['totals'];
 
 			$this->assertSame( 'BIF', $totals->currency_code );
 			$this->assertSame( '19800', $totals->total_price );
 		} finally {
 			remove_filter( 'woocommerce_session_handler', $filter );
-			$this->restore_rest_server();
 			WC()->session = $session;
 			WC()->cart->empty_cart();
 		}
@@ -2303,7 +2297,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			}
 		} finally {
 			$_SERVER = $original_server;
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2346,7 +2339,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->assertSame( 'GBP', $seen['store'] );
 		} finally {
 			$_SERVER = $original_server;
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2381,7 +2373,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$_SERVER  = $original_server;
 			$_REQUEST = $original_request;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2419,7 +2410,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		} finally {
 			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2438,7 +2428,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			$this->start_rest_server(
+			$this->with_rest_server(
 				function () use ( &$seen_during ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2452,21 +2442,20 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							'permission_callback' => '__return_true',
 						]
 					);
+
+					$this->assertFalse( Utils::is_store_api_request() );
+
+					rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-reset-stub' ) );
+
+					// The matched route itself ran as a Store API request...
+					$this->assertTrue( $seen_during );
+					// ...but the flag was reset once its callbacks finished, so the surrounding request is not reclassified.
+					$this->assertFalse( Utils::is_store_api_request() );
 				}
 			);
-
-			$this->assertFalse( Utils::is_store_api_request() );
-
-			rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-reset-stub' ) );
-
-			// The matched route itself ran as a Store API request...
-			$this->assertTrue( $seen_during );
-			// ...but the flag was reset once its callbacks finished, so the surrounding request is not reclassified.
-			$this->assertFalse( Utils::is_store_api_request() );
 		} finally {
 			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2488,7 +2477,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			$this->start_rest_server(
+			$this->with_rest_server(
 				function () use ( &$seen_before_nested, &$seen_after_nested ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2518,23 +2507,22 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							'permission_callback' => '__return_true',
 						]
 					);
+
+					$this->assertFalse( Utils::is_store_api_request() );
+
+					rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-nested-outer' ) );
+
+					// The matched outer route ran as a Store API request...
+					$this->assertTrue( $seen_before_nested );
+					// ...the nested request completing inside it did not clear the flag...
+					$this->assertTrue( $seen_after_nested );
+					// ...and the outer route's own completion did.
+					$this->assertFalse( Utils::is_store_api_request() );
 				}
 			);
-
-			$this->assertFalse( Utils::is_store_api_request() );
-
-			rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-nested-outer' ) );
-
-			// The matched outer route ran as a Store API request...
-			$this->assertTrue( $seen_before_nested );
-			// ...the nested request completing inside it did not clear the flag...
-			$this->assertTrue( $seen_after_nested );
-			// ...and the outer route's own completion did.
-			$this->assertFalse( Utils::is_store_api_request() );
 		} finally {
 			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2586,7 +2574,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// Going by the `/wp-json/` URL, `init_hooks()` didn't register the callbacks that select a currency.
 			$this->assertNull( WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY ) );
 
-			$this->start_rest_server(
+			$this->with_rest_server(
 				function () use ( &$seen_armed, &$seen_at_load, $is_armed ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2606,23 +2594,22 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							'permission_callback' => '__return_true',
 						]
 					);
+
+					$this->assertFalse( $is_armed() );
+
+					rest_do_request( new WP_REST_Request( 'GET', '/wc/store/v1/mc-defer-stub' ) );
+
+					// The restore handler for the matched route armed the deferred selection while its callbacks ran...
+					$this->assertTrue( $seen_armed );
+					// ...firing the cart-load hook ran it, selecting the geolocated currency on the loaded session...
+					$this->assertSame( 'GBP', $seen_at_load );
+					// ...and `reset_matched_store_api_route()` detached it once the callbacks finished.
+					$this->assertFalse( $is_armed() );
 				}
 			);
-
-			$this->assertFalse( $is_armed() );
-
-			rest_do_request( new WP_REST_Request( 'GET', '/wc/store/v1/mc-defer-stub' ) );
-
-			// The restore handler for the matched route armed the deferred selection while its callbacks ran...
-			$this->assertTrue( $seen_armed );
-			// ...firing the cart-load hook ran it, selecting the geolocated currency on the loaded session...
-			$this->assertSame( 'GBP', $seen_at_load );
-			// ...and `reset_matched_store_api_route()` detached it once the callbacks finished.
-			$this->assertFalse( $is_armed() );
 		} finally {
 			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2650,8 +2637,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			$this->start_rest_server(
-				function () use ( &$seen_before_load, &$seen_after_load, $cart_token_currency ) {
+			$this->with_rest_server(
+				function () use ( &$seen_before_load, &$seen_after_load, $cart_token_currency, $route ) {
 					register_rest_route(
 						'wc/store/v1',
 						'/mc-session-stub',
@@ -2678,17 +2665,16 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							'permission_callback' => '__return_true',
 						]
 					);
+
+					rest_do_request( new WP_REST_Request( 'GET', $route ) );
+
+					$this->assertSame( 'GBP', $seen_before_load );
+					$this->assertSame( 'CAD', $seen_after_load );
 				}
 			);
-
-			rest_do_request( new WP_REST_Request( 'GET', $route ) );
-
-			$this->assertSame( 'GBP', $seen_before_load );
-			$this->assertSame( 'CAD', $seen_after_load );
 		} finally {
 			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 		}
 	}
 
@@ -2724,7 +2710,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			);
 			$this->assertEquals( 100, (float) WC()->session->get( 'cart_totals' )['total'] );
 
-			$this->start_rest_server(
+			$this->with_rest_server(
 				function () use ( &$total_after_load ) {
 					register_rest_route(
 						'wc/store/v1',
@@ -2739,17 +2725,16 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							'permission_callback' => '__return_true',
 						]
 					);
+
+					rest_do_request( new WP_REST_Request( 'GET', '/wc/store/v1/mc-stale-totals-stub' ) );
+
+					// 100 USD at 0.708099, rounded up to 0.50 and charmed by -0.1.
+					$this->assertEqualsWithDelta( 70.90, $total_after_load, 0.001 );
 				}
 			);
-
-			rest_do_request( new WP_REST_Request( 'GET', '/wc/store/v1/mc-stale-totals-stub' ) );
-
-			// 100 USD at 0.708099, rounded up to 0.50 and charmed by -0.1.
-			$this->assertEqualsWithDelta( 70.90, $total_after_load, 0.001 );
 		} finally {
 			$_SERVER = $original_server;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 			WC()->cart->empty_cart();
 		}
 	}
@@ -2787,8 +2772,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->multi_currency->init_hooks();
 			$this->multi_currency->init();
 
-			$this->start_rest_server(
-				function () use ( &$seen_store_api_request, &$seen_after_load, $cart_token_currency ) {
+			$this->with_rest_server(
+				function () use ( &$seen_store_api_request, &$seen_after_load, $cart_token_currency, $expected_store_api_request, $expected_currency_after_load ) {
 					register_rest_route(
 						'wc/store/v1',
 						'/mc-non-rest-url-stub',
@@ -2805,19 +2790,18 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							'permission_callback' => '__return_true',
 						]
 					);
+
+					rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-non-rest-url-stub' ) );
+
+					$this->assertSame( $expected_store_api_request, $seen_store_api_request );
+					$this->assertSame( $expected_currency_after_load, $seen_after_load );
+					$this->assertFalse( Utils::is_store_api_request() );
 				}
 			);
-
-			rest_do_request( new WP_REST_Request( 'POST', '/wc/store/v1/mc-non-rest-url-stub' ) );
-
-			$this->assertSame( $expected_store_api_request, $seen_store_api_request );
-			$this->assertSame( $expected_currency_after_load, $seen_after_load );
-			$this->assertFalse( Utils::is_store_api_request() );
 		} finally {
 			$_SERVER = $original_server;
 			$_POST   = $original_post;
 			Utils::set_matched_store_api_route( false );
-			$this->restore_rest_server();
 		}
 	}
 
@@ -3531,12 +3515,12 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->with_admin_screen(
 			'edit-page',
 			function () {
-				try {
-					$routes = $this->start_rest_server()->get_routes( 'wc/v3' );
-					$this->assertArrayHasKey( '/wc/v3/payments/multi-currency/currencies', $routes );
-				} finally {
-					$this->restore_rest_server();
-				}
+				$this->with_rest_server(
+					function ( WP_REST_Server $server ) {
+						$routes = $server->get_routes( 'wc/v3' );
+						$this->assertArrayHasKey( '/wc/v3/payments/multi-currency/currencies', $routes );
+					}
+				);
 			}
 		);
 	}
@@ -4358,16 +4342,16 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * @return array The currencies seen by the merchant and shopper routes.
 	 */
 	private function dispatch_stub_routes( string $dispatch ): array {
-		$seen     = [];
-		$recorder = function ( $key ) use ( &$seen ) {
-			return function () use ( $key, &$seen ) {
-				$seen[ $key ] = get_woocommerce_currency();
-				return rest_ensure_response( [ 'ok' => true ] );
-			};
-		};
+		return $this->with_rest_server(
+			function () use ( $dispatch ) {
+				$seen     = [];
+				$recorder = function ( $key ) use ( &$seen ) {
+					return function () use ( $key, &$seen ) {
+						$seen[ $key ] = get_woocommerce_currency();
+						return rest_ensure_response( [ 'ok' => true ] );
+					};
+				};
 
-		$this->start_rest_server(
-			function () use ( $recorder, $dispatch ) {
 				register_rest_route(
 					'wc/store/v1',
 					'/mc-stub',
@@ -4393,103 +4377,89 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							},
 						]
 					);
+
+					$original_user = get_current_user_id();
+					wp_set_current_user( self::LOGGED_IN_USER_ID );
+					try {
+						$merchant_response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/mc-stub' ) );
+						$this->assertSame( 200, $merchant_response->get_status(), wp_json_encode( $merchant_response->get_data() ) );
+					} finally {
+						wp_set_current_user( $original_user );
+					}
 				}
-			}
-		);
 
-		if ( 'merchant_then_store_batch' === $dispatch ) {
-			$original_user = get_current_user_id();
-			wp_set_current_user( self::LOGGED_IN_USER_ID );
-			try {
-				$merchant_response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/mc-stub' ) );
-				$this->assertSame( 200, $merchant_response->get_status(), wp_json_encode( $merchant_response->get_data() ) );
-			} finally {
-				wp_set_current_user( $original_user );
-			}
-		}
+				$nonce = wp_create_nonce( 'wc_store_api' );
+				if ( 'direct' === $dispatch ) {
+					$request = new WP_REST_Request( 'POST', '/wc/Store/v1/mc-stub' );
+					$request->set_header( 'Nonce', $nonce );
+					$response = rest_do_request( $request );
+					$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
 
-		$nonce = wp_create_nonce( 'wc_store_api' );
-		if ( 'direct' === $dispatch ) {
-			$request = new WP_REST_Request( 'POST', '/wc/Store/v1/mc-stub' );
-			$request->set_header( 'Nonce', $nonce );
-			$response = rest_do_request( $request );
-			$this->assertSame( 200, $response->get_status(), wp_json_encode( $response->get_data() ) );
+					return $seen;
+				}
 
-			return $seen;
-		}
-
-		$request = new WP_REST_Request( 'POST', '/wc/store/v1/batch' );
-		$request->set_header( 'Nonce', $nonce );
-		$request->set_header( 'Content-Type', 'application/json' );
-		$request->set_body(
-			wp_json_encode(
-				[
-					'requests' => [
+				$request = new WP_REST_Request( 'POST', '/wc/store/v1/batch' );
+				$request->set_header( 'Nonce', $nonce );
+				$request->set_header( 'Content-Type', 'application/json' );
+				$request->set_body(
+					wp_json_encode(
 						[
-							'method'  => 'POST',
-							'path'    => '/wc/store/v1/mc-stub',
-							'headers' => [ 'Nonce' => $nonce ],
-						],
-					],
-				]
-			)
-		);
-		$response = rest_do_request( $request );
-		$this->assertSame( 207, $response->get_status(), wp_json_encode( $response->get_data() ) );
-		$this->assertSame( [ 200 ], wp_list_pluck( $response->get_data()['responses'], 'status' ), wp_json_encode( $response->get_data() ) );
+							'requests' => [
+								[
+									'method'  => 'POST',
+									'path'    => '/wc/store/v1/mc-stub',
+									'headers' => [ 'Nonce' => $nonce ],
+								],
+							],
+						]
+					)
+				);
+				$response = rest_do_request( $request );
+				$this->assertSame( 207, $response->get_status(), wp_json_encode( $response->get_data() ) );
+				$this->assertSame( [ 200 ], wp_list_pluck( $response->get_data()['responses'], 'status' ), wp_json_encode( $response->get_data() ) );
 
-		return $seen;
+				return $seen;
+			}
+		);
 	}
 
 	/**
-	 * Bootstraps a separate WordPress REST registry for a fixture.
+	 * Runs a fixture on a separate REST server with its own hook registry.
 	 *
-	 * @param callable|null $register_routes Registers fixture routes on the new server.
-	 * @return WP_REST_Server
+	 * @template T
+	 * @param callable(WP_REST_Server): T $callback Test logic using the fixture server.
+	 * @return T
 	 */
-	private function start_rest_server( ?callable $register_routes = null ): WP_REST_Server {
-		$hook_registry   = &$GLOBALS['wp_filter'];
-		$original_server = array_intersect_key( $GLOBALS, [ 'wp_rest_server' => true ] );
-		$original_hooks  = [];
-		// Keep the original hook objects and callback order when REST bootstrap amends the registry.
-		foreach ( [ 'rest_api_init', 'rest_request_before_callbacks' ] as $hook ) {
-			$original_hooks[ $hook ] = $hook_registry[ $hook ] ?? null;
-			if ( null !== $original_hooks[ $hook ] ) {
-				$hook_registry[ $hook ] = clone $original_hooks[ $hook ];
+	private function with_rest_server( callable $callback ) {
+		$keys     = [ 'wp_rest_server', 'wp_filter', 'wp_actions', 'wp_filters', 'wp_current_filter' ];
+		$original = [];
+		foreach ( $keys as $key ) {
+			if ( array_key_exists( $key, $GLOBALS ) ) {
+				$original[ $key ] = $GLOBALS[ $key ];
 			}
 		}
-		$this->original_rest_context = [ $original_server, $original_hooks ];
 
-		$GLOBALS['wp_rest_server'] = null;
-		$server                    = rest_get_server();
+		try {
+			// REST initialization runs extensible actions that can register callbacks on any hook.
+			$hooks                     = &$GLOBALS['wp_filter'];
+			$hooks                     = array_map(
+				static function ( WP_Hook $hook ): WP_Hook {
+					return clone $hook;
+				},
+				$hooks
+			);
+			$GLOBALS['wp_rest_server'] = null;
 
-		if ( null !== $register_routes ) {
-			$register_routes();
-		}
-		return $server;
-	}
-
-	private function restore_rest_server(): void {
-		if ( null === $this->original_rest_context ) {
-			return;
-		}
-
-		[ $original_server, $original_hooks ] = $this->original_rest_context;
-		if ( array_key_exists( 'wp_rest_server', $original_server ) ) {
-			$GLOBALS['wp_rest_server'] = $original_server['wp_rest_server'];
-		} else {
-			unset( $GLOBALS['wp_rest_server'] );
-		}
-
-		$hook_registry = &$GLOBALS['wp_filter'];
-		foreach ( $original_hooks as $hook => $original_hook ) {
-			if ( null === $original_hook ) {
-				unset( $hook_registry[ $hook ] );
-			} else {
-				$hook_registry[ $hook ] = $original_hook;
+			return $callback( rest_get_server() );
+		} finally {
+			foreach ( $keys as $key ) {
+				if ( array_key_exists( $key, $original ) ) {
+					$GLOBALS[ $key ] = $original[ $key ];
+				} else {
+					unset( $GLOBALS[ $key ] );
+				}
 			}
 		}
-		$this->original_rest_context = null;
 	}
 
 	/**
