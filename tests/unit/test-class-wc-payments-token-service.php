@@ -54,6 +54,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function set_up() {
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway() );
 
 		// The failure paths under test log through wc_get_logger(). Returning null from this
 		// filter stops the handlers, so the tests do not write into wp-content/uploads/wc-logs.

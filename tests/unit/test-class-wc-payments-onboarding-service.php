@@ -136,6 +136,7 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function set_up() {
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway(), ...array_values( WC_Payments::get_payment_gateway_map() ) );
 
 		$this->mock_api_client      = $this->createMock( WC_Payments_API_Client::class );
 		$this->mock_database_cache  = $this->createMock( Database_Cache::class );

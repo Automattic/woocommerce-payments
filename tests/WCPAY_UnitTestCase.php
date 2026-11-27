@@ -40,6 +40,24 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 */
 	private $payment_method_registry_backup;
 
+	/**
+	 * Settings on the real gateway instances that a fixture intends to change.
+	 *
+	 * @var array<int, array{WC_Payment_Gateway_WCPay, array, string}>
+	 */
+	private $gateway_settings_backup = [];
+
+	/**
+	 * Preserve live gateway settings before changing them in a fixture. WordPress rolls back the option rows.
+	 *
+	 * @param WC_Payment_Gateway_WCPay ...$gateways Gateway instances the fixture touches.
+	 */
+	protected function preserve_gateway_settings( WC_Payment_Gateway_WCPay ...$gateways ): void {
+		foreach ( $gateways as $gateway ) {
+			$this->gateway_settings_backup[ spl_object_id( $gateway ) ] ??= [ $gateway, $gateway->settings, $gateway->enabled ];
+		}
+	}
+
 	public function set_up() {
 		parent::set_up();
 
@@ -68,6 +86,12 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		remove_filter( 'pre_http_request', [ $this, 'filter_intercept_external_requests' ], 9, 3 );
 		remove_filter( 'woocommerce_get_geolocation', [ $this, 'filter_mock_wc_geolocation' ], 9, 2 );
 		remove_filter( 'woocommerce_email_log_add_order_note', '__return_false', 9 );
+
+		foreach ( $this->gateway_settings_backup as [ $gateway, $settings, $enabled ] ) {
+			$gateway->settings = $settings;
+			$gateway->enabled  = $enabled;
+		}
+		$this->gateway_settings_backup = [];
 
 		$this->restore_mode();
 		$this->reset_subscriptions_function_stubs();
