@@ -21,6 +21,8 @@ use WCPay\MultiCurrency\MultiCurrency;
  * Analytics unit tests.
  */
 class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
+	const SCREEN_GLOBALS = [ 'current_screen', 'typenow', 'taxnow' ];
+
 	/**
 	 * Analytics instance.
 	 *
@@ -64,17 +66,25 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	private $mock_localization_service;
 
 	/**
+	 * Request and screen state before the report fixture was installed.
+	 *
+	 * @var array|null
+	 */
+	private $original_context;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
 
+		$screen_globals         = array_intersect_key( $GLOBALS, array_fill_keys( self::SCREEN_GLOBALS, true ) );
+		$this->original_context = [ $_SERVER, $_GET, $screen_globals ];
+		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
+		unset( $_GET['currency'], $_GET['currency_is'], $_GET['currency_is_not'] );
+		set_current_screen( 'dashboard' );
+
 		$this->add_mock_order_with_meta();
-		$this->set_is_admin( true );
-		add_filter( 'woocommerce_is_rest_api_request', '__return_true' );
-		// Add manage_woocommerce capability to user.
-		$cb = $this->create_can_manage_woocommerce_cap_override( true );
-		add_filter( 'user_has_cap', $cb );
 
 		$mock_api_client   = $this->createMock( MultiCurrencyApiClientInterface::class );
 		$mock_account      = $this->createMock( MultiCurrencyAccountInterface::class );
@@ -95,25 +105,40 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 			->willReturn( $this->get_mock_available_currencies() );
 
 		$this->analytics = new Analytics( $this->mock_multi_currency, $mock_settings );
-		$this->analytics->init_hooks();
+		$cb              = $this->create_can_manage_woocommerce_cap_override( true );
+		add_filter( 'user_has_cap', $cb );
+		try {
+			$this->analytics->init_hooks();
+		} finally {
+			remove_filter( 'user_has_cap', $cb );
+		}
 
 		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
 		$this->mock_localization_service->expects( $this->any() )
 			->method( 'get_currency_format' )
 			->willReturn( [ 'num_decimals' => 2 ] );
-
-		remove_filter( 'user_has_cap', $cb );
 	}
 
 	/**
 	 * Post-test tear down.
 	 */
 	public function tear_down() {
-		$this->delete_mock_orders();
+		try {
+			$this->delete_mock_orders();
+		} finally {
+			if ( null !== $this->original_context ) {
+				[ $_SERVER, $_GET, $screen ] = $this->original_context;
+				foreach ( self::SCREEN_GLOBALS as $key ) {
+					if ( array_key_exists( $key, $screen ) ) {
+						$GLOBALS[ $key ] = $screen[ $key ];
+					} else {
+						unset( $GLOBALS[ $key ] );
+					}
+				}
+			}
 
-		remove_filter( 'woocommerce_is_rest_api_request', '__return_true' );
-
-		parent::tear_down();
+			parent::tear_down();
+		}
 	}
 
 	/**
@@ -728,25 +753,6 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 			'net_total'      => $net_total,
 		];
 	}
-	/**
-	 * @param bool $is_admin
-	 */
-	private function set_is_admin( bool $is_admin ) {
-		global $current_screen;
-
-		if ( ! $is_admin ) {
-			$current_screen = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-			return;
-		}
-
-		// phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-		$current_screen = $this->getMockBuilder( \stdClass::class )
-			->setMethods( [ 'in_admin' ] )
-			->getMock();
-
-		$current_screen->method( 'in_admin' )->willReturn( $is_admin );
-	}
-
 	/**
 	 * @param bool $can_manage_woocommerce
 	 *
