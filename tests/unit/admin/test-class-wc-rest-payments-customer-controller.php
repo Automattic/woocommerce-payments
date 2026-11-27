@@ -81,34 +81,51 @@ class WC_REST_Payments_Customer_Controller_Test extends WCPAY_UnitTestCase {
 		$response = $this->controller->get_customer_payment_methods( $request );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame(
-			[
-				[
-					'id'              => 'pm_mock',
-					'type'            => 'card',
-					'billing_details' => [
-						'address' => [
-							'city'        => 'Los Angeles',
-							'country'     => 'US',
-							'line1'       => '123 Sunset Blvd',
-							'line2'       => 'Apt 456',
-							'postal_code' => '90028',
-							'state'       => 'CA',
-						],
-						'email'   => 'john.doe@example.com',
-						'name'    => 'John Doe',
-						'phone'   => '1234567890',
-					],
-					'card'            => [
-						'brand'     => 'mastercard',
-						'last4'     => '5678',
-						'exp_month' => 11,
-						'exp_year'  => 2030,
-					],
+		$data = $response->get_data();
+		$this->assertIsArray( $data );
+		$this->assertSame( [ 0 ], array_keys( $data ) );
+
+		$expected_card = [
+			'id'              => 'pm_mock',
+			'type'            => 'card',
+			'billing_details' => [
+				'address' => [
+					'city'        => 'Los Angeles',
+					'country'     => 'US',
+					'line1'       => '123 Sunset Blvd',
+					'line2'       => 'Apt 456',
+					'postal_code' => '90028',
+					'state'       => 'CA',
 				],
+				'email'   => 'john.doe@example.com',
+				'name'    => 'John Doe',
+				'phone'   => '1234567890',
 			],
-			$response->get_data()
-		);
+			'card'            => [
+				'brand'     => 'mastercard',
+				'last4'     => '5678',
+				'exp_month' => 11,
+				'exp_year'  => 2030,
+			],
+		];
+		$this->assertSame( $this->sort_response_keys( $expected_card ), $this->sort_response_keys( $data[0] ) );
+	}
+
+	/**
+	 * Sort the fields of a response object and its nested objects for strict comparisons.
+	 *
+	 * @param mixed $value Response object or field value.
+	 * @return mixed
+	 */
+	private function sort_response_keys( $value ) {
+		if ( is_array( $value ) ) {
+			ksort( $value, SORT_STRING );
+			foreach ( $value as $key => $field ) {
+				$value[ $key ] = $this->sort_response_keys( $field );
+			}
+		}
+
+		return $value;
 	}
 
 	/**
