@@ -175,30 +175,65 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_a_transport_failure_backs_off_briefly_not_for_the_assignment_ttl() {
-		$this->stub_explat_response( new WP_Error( 'http_request_failed', 'Timed out.' ) );
-		$abtest      = new \WCPay\Experimental_Abtest( 'jetpack:anonF', 'woocommerce', true );
-		$expirations = [];
-		$record      = static function ( $hook, $value = null, $expiration = null ) use ( &$expirations ) {
-			if ( 0 === strpos( $hook, 'set_transient_' ) ) {
-				$expirations[] = $expiration;
+		$participant = 'jetpack:anonF';
+		$requests    = 0;
+
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( &$requests ) {
+				if ( false === strpos( $url, 'experiments/0.1.0/assignments' ) ) {
+					return $pre;
+				}
+
+				++$requests;
+				if ( 1 === $requests ) {
+					return new WP_Error( 'http_request_failed', 'Timed out.' );
+				}
+
+				return [ 'body' => '{"variations":{"some_test":"treatment"},"ttl":7200}' ];
+			},
+			10,
+			3
+		);
+
+		$expirations       = [];
+		$observed_hooks    = [];
+		$record_expiration = static function ( $expiration, $value, $transient ) use ( &$expirations ) {
+			$expirations[ $transient ] = $expiration;
+			return $expiration;
+		};
+		$observe_transient = static function ( $hook ) use ( $record_expiration, &$observed_hooks ) {
+			if ( 0 === strpos( $hook, 'expiration_of_transient_' ) ) {
+				$observed_hooks[ $hook ] = true;
+				add_filter( $hook, $record_expiration, PHP_INT_MAX, 3 );
 			}
 		};
 
-		// This action fires after a successful write to either transient storage backend.
-		add_action( 'all', $record, 10, 3 );
+		// The expiration filter also runs when WordPress updates only the timeout of an existing value.
+		add_action( 'all', $observe_transient );
 		try {
-			$abtest->get_variation( 'some_test' );
+			$failed = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
 		} finally {
-			remove_action( 'all', $record );
+			remove_action( 'all', $observe_transient );
+			foreach ( array_keys( $observed_hooks ) as $hook ) {
+				remove_filter( $hook, $record_expiration, PHP_INT_MAX );
+			}
 		}
 
-		$this->assertCount( 1, $expirations );
-		$this->assertGreaterThan( 0, $expirations[0] );
-		$this->assertLessThanOrEqual(
-			60,
-			$expirations[0],
-			'A failure must expire quickly so the merchant can receive an assignment when ExPlat recovers.'
-		);
+		$during_backoff = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$this->assertSame( 'control', $failed );
+		$this->assertSame( 'control', $during_backoff, 'The lookup should use the cached failure before expiry.' );
+
+		// Simulate one minute passing by deleting only the entries due to expire within that window.
+		foreach ( $expirations as $transient => $expiration ) {
+			if ( $expiration > 0 && $expiration <= 60 ) {
+				delete_transient( $transient );
+			}
+		}
+
+		$after_backoff = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$this->assertSame( 'treatment', $after_backoff, 'The lookup should recover after the short-lived entries expire.' );
+		$this->assertSame( 2, $requests );
 	}
 
 	public function test_a_cached_transport_failure_is_not_mistaken_for_an_answer() {
