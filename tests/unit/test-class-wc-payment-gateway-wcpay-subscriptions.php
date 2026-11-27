@@ -113,8 +113,19 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	 */
 	private $mock_duplicates_detection_service;
 
+	/**
+	 * @var WC_Payment_Gateway_WCPay
+	 */
+	private $original_gateway;
+
+	/**
+	 * @var bool|null
+	 */
+	private $original_cart_contains_subscription;
+
 	public function set_up() {
 		parent::set_up();
+		$this->original_cart_contains_subscription = WC_Subscriptions_Cart::cart_contains_subscription();
 
 		wp_set_current_user( self::USER_ID );
 
@@ -172,6 +183,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 			$this->mock_session_rate_limiter
 		);
 		$this->wcpay_gateway->init_hooks();
+		$this->original_gateway = WC_Payments::get_gateway();
 		WC_Payments::set_gateway( $this->wcpay_gateway );
 
 		// Mock the level3 service to always return an empty array.
@@ -187,6 +199,13 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 			->method( 'get_payment_metadata' )
 			->willReturn( [] );
 		wcpay_get_test_container()->replace( OrderService::class, $mock_order_service );
+	}
+
+	public function tear_down() {
+		WC_Payments::set_gateway( $this->original_gateway );
+		WC_Subscriptions_Cart::set_cart_contains_subscription( $this->original_cart_contains_subscription );
+
+		parent::tear_down();
 	}
 
 	public static function tear_down_after_class() {
