@@ -10,6 +10,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Payment_Method;
+use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 use WCPay\WooPay\WooPay_Utilities;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
@@ -1489,8 +1490,25 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		update_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME, $flag_value );
 		wp_deregister_script( 'stripe' );
 
-		$this->system_under_test->register_scripts();
+		// Script registration resolves fraud eligibility through the global gateway and session.
+		$fraud_service_instance = new ReflectionProperty( Fraud_Prevention_Service::class, 'instance' );
+		$fraud_service_instance->setAccessible( true );
+		$previous_fraud_service = $fraud_service_instance->getValue();
+		$previous_session       = WC()->session;
 
+		WC()->session = new WC_Session_Handler();
+		WC_Payments::set_gateway( $this->default_gateway );
+		Fraud_Prevention_Service::set_instance();
+
+		try {
+			$this->system_under_test->register_scripts();
+		} finally {
+			Fraud_Prevention_Service::set_instance( $previous_fraud_service );
+			WC_Payments::set_gateway( $this->mock_wcpay_gateway );
+			WC()->session = $previous_session;
+		}
+
+		$this->assertArrayHasKey( 'stripe', wp_scripts()->registered );
 		$this->assertSame( $expected_src, wp_scripts()->registered['stripe']->src );
 		$this->assertSame( $expected_ver, wp_scripts()->registered['stripe']->ver );
 	}
