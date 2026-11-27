@@ -1354,7 +1354,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Sets the amount read by the real checkout availability checks without changing the shared cart.
+	 * Arranges a checkout total and a product line for a paid cart without changing the shared cart.
 	 *
 	 * @param int $total Cart total in major currency units.
 	 */
@@ -1362,8 +1362,36 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		if ( null === $this->original_checkout_cart ) {
 			$this->original_checkout_cart = WC()->cart;
 			WC()->cart                    = clone WC()->cart;
-			WC()->cart->set_cart_contents( [] );
 		}
+
+		$items = [];
+		if ( $total > 0 ) {
+			$product = new WC_Product_Simple();
+			$product->set_name( 'Checkout product' );
+			$product->set_regular_price( (string) $total );
+			$product->set_price( (string) $total );
+			$product_id = $product->save();
+			$item_key   = WC()->cart->generate_cart_id( $product_id );
+
+			$items[ $item_key ] = [
+				'key'               => $item_key,
+				'product_id'        => $product_id,
+				'variation_id'      => 0,
+				'variation'         => [],
+				'quantity'          => 1,
+				'data'              => $product,
+				'data_hash'         => wc_get_cart_item_data_hash( $product ),
+				'line_subtotal'     => $total,
+				'line_subtotal_tax' => 0,
+				'line_total'        => $total,
+				'line_tax'          => 0,
+				'line_tax_data'     => [
+					'subtotal' => [],
+					'total'    => [],
+				],
+			];
+		}
+		WC()->cart->set_cart_contents( $items );
 		WC()->cart->set_totals( [ 'total' => $total ] );
 	}
 
