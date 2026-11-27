@@ -34,6 +34,7 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	 */
 	public function set_up() {
 		parent::set_up();
+		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
 
 		// Set the user so that we can pass the authentication.
 		wp_set_current_user( 1 );
@@ -63,16 +64,7 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 		];
 	}
 
-	/**
-	 * Post test cleanup
-	 */
-	public function tear_down() {
-		parent::tear_down();
-		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
-	}
-
 	public function test_emits_error_when_address_not_populated() {
-		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
 
 		// Set the store location settings for running the test case as intended.
 		delete_option( 'woocommerce_store_city' );
@@ -97,7 +89,6 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	}
 
 	public function test_emits_error_when_country_is_empty() {
-		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
 
 		// Remove the country setting so array_filter() strips the key.
 		update_option( 'woocommerce_default_country', '' );
@@ -118,7 +109,6 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	}
 
 	public function test_emits_error_when_address_is_incorrect() {
-		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
 
 		// Set the store location settings for running the test case as intended.
 		update_option( 'woocommerce_default_country', 'US:InvalidState' );
@@ -228,7 +218,6 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	}
 
 	public function test_uses_existing_location_without_cache() {
-		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
 		$request = $this->mock_wcpay_request( Get_Request::class );
 
 		$request->expects( $this->once() )
@@ -450,7 +439,6 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	}
 
 	public function test_handles_puerto_rico_as_us_state() {
-		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
 
 		// Set the store location for Puerto Rico.
 		update_option( 'woocommerce_store_city', 'San Juan' );

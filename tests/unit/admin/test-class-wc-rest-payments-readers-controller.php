@@ -46,19 +46,14 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 	 */
 	private $mock_account_service;
 
-	/**
-	 * @var WC_Payments_Account
-	 */
-	private $original_account_service;
-
 	public function set_up() {
 		parent::set_up();
+		delete_transient( Controller::STORE_READERS_TRANSIENT_KEY );
 
-		$this->mock_api_client          = $this->createMock( WC_Payments_API_Client::class );
-		$this->mock_wcpay_gateway       = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$this->mock_receipts_service    = $this->createMock( WC_Payments_In_Person_Payments_Receipts_Service::class );
-		$this->mock_account_service     = $this->createMock( WC_Payments_Account::class );
-		$this->original_account_service = WC_Payments::get_account_service();
+		$this->mock_api_client       = $this->createMock( WC_Payments_API_Client::class );
+		$this->mock_wcpay_gateway    = $this->createMock( WC_Payment_Gateway_WCPay::class );
+		$this->mock_receipts_service = $this->createMock( WC_Payments_In_Person_Payments_Receipts_Service::class );
+		$this->mock_account_service  = $this->createMock( WC_Payments_Account::class );
 		WC_Payments::set_account_service( $this->mock_account_service );
 		$this->controller = new WC_REST_Payments_Reader_Controller( $this->mock_api_client, $this->mock_wcpay_gateway, $this->mock_receipts_service );
 
@@ -72,15 +67,6 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 			'status'      => 'online',
 			'is_active'   => true,
 		];
-	}
-
-	/**
-	 * Post test cleanup
-	 */
-	public function tear_down() {
-		parent::tear_down();
-		WC_Payments::set_account_service( $this->original_account_service );
-		delete_transient( Controller::STORE_READERS_TRANSIENT_KEY );
 	}
 
 	public function test_get_summary_no_transaction() {

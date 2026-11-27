@@ -231,10 +231,21 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	private $original_payment_method_map;
 
 	/**
+	 * Request globals before the test arranges HTTP input.
+	 *
+	 * @var array
+	 */
+	private $original_request_globals;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_request_globals = [ $_GET, $_POST, $_REQUEST, $_SERVER ];
+		update_option( 'woocommerce_store_postcode', '94110' );
+		update_option( 'woocommerce_woocommerce_payments_settings', [ 'saved_cards' => 'yes' ] );
 
 		$this->reset_payment_method_registry();
 
@@ -328,8 +339,6 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		parent::tear_down();
 
-		delete_option( 'woocommerce_woocommerce_payments_settings' );
-
 		// Restore the cache service in the main class.
 		WC_Payments::set_database_cache( $this->_cache );
 
@@ -348,35 +357,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		// Restore the original payment method map to prevent test pollution.
 		$this->set_payment_method_map( $this->original_payment_method_map );
 
-		// Fall back to an US store.
-		update_option( 'woocommerce_store_postcode', '94110' );
-		// Saving through the gateway would also save every setting this test changed, after the rollback.
-		update_option( 'woocommerce_woocommerce_payments_settings', [ 'saved_cards' => 'yes' ] );
-
-		// Some tests simulate payment method parameters.
-		$payment_method_keys = [
-			'payment_method',
-			'wc-woocommerce_payments-payment-token',
-			'wc-woocommerce_payments-new-payment-method',
-			'wcpay-express-payment-method-types',
-			'order_id',
-			'intent_id',
-			'is_changing_payment',
-			'_wpnonce',
-		];
-		foreach ( $payment_method_keys as $key ) {
-			// phpcs:disable WordPress.Security.NonceVerification.Missing
-			if ( isset( $_POST[ $key ] ) ) {
-				unset( $_POST[ $key ] );
-			}
-			// phpcs:enable WordPress.Security.NonceVerification.Missing
-		}
-
-		$_REQUEST = [];
-
-		// Restore the request IP address that WC_Helper_Order::create_order() depends on,
-		// in case a test simulated a context with no HTTP request.
-		$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+		[ $_GET, $_POST, $_REQUEST, $_SERVER ] = $this->original_request_globals;
 
 		wcpay_get_test_container()->reset_all_replacements();
 		WC()->session->set( 'wc_notices', [] );
