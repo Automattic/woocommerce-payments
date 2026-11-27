@@ -42,7 +42,17 @@ class Fraud_Prevention_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->wcpay_gateway_mock = $this->createMock( WC_Payment_Gateway_WCPay::class );
 
-		$this->fraud_prevention_service = new Fraud_Prevention_Service( $this->session_mock, $this->wcpay_gateway_mock );
+		// Exercise the factory with both fixtures while preserving the request's cached service.
+		$instance = new ReflectionProperty( Fraud_Prevention_Service::class, 'instance' );
+		$instance->setAccessible( true );
+		$previous_instance = $instance->getValue();
+		Fraud_Prevention_Service::set_instance();
+
+		try {
+			$this->fraud_prevention_service = Fraud_Prevention_Service::get_instance( $this->session_mock, $this->wcpay_gateway_mock );
+		} finally {
+			Fraud_Prevention_Service::set_instance( $previous_instance );
+		}
 	}
 
 	public function provide_enabled_options() {
