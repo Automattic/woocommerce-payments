@@ -47,8 +47,28 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_server;
 
+	/**
+	 * @var WC_Customer
+	 */
+	private $original_customer;
+
+	/**
+	 * @var WCPay\Database_Cache
+	 */
+	private $original_cache;
+
+	/**
+	 * @var array|null
+	 */
+	private $original_session_customer;
+
 	public function set_up() {
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway() );
+
+		$this->original_customer         = WC()->customer;
+		$this->original_session_customer = WC()->session->get( 'customer' );
+		WC()->customer                   = clone $this->original_customer;
 
 		// Clear any existing test products and their lookup table entries.
 		global $wpdb;
@@ -79,8 +99,8 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		wp_cache_delete( 'wc_product_meta_lookup', 'woocommerce' );
 
 		// Mock the main class's cache service.
-		$this->_cache     = WC_Payments::get_database_cache();
-		$this->mock_cache = $this->createMock( WCPay\Database_Cache::class );
+		$this->original_cache = WC_Payments::get_database_cache();
+		$this->mock_cache     = $this->createMock( WCPay\Database_Cache::class );
 		WC_Payments::set_database_cache( $this->mock_cache );
 
 		// Enable woopay.
@@ -126,7 +146,9 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		// one authenticated by a signature.
 		remove_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
 
-		WC_Payments::set_database_cache( new WCPay\Database_Cache() );
+		WC_Payments::set_database_cache( $this->original_cache );
+		WC()->customer = $this->original_customer;
+		WC()->session->set( 'customer', $this->original_session_customer );
 
 		parent::tear_down();
 	}

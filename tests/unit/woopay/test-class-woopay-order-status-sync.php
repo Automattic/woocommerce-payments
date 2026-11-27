@@ -43,6 +43,11 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	 */
 	private $mock_cache;
 
+	/**
+	 * @var array
+	 */
+	private $original_gateway_settings;
+
 	public function set_up() {
 		parent::set_up();
 
@@ -58,12 +63,15 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 
 		// Enable woopay.
 		$this->set_is_woopay_eligible( true );
-		WC_Payments::get_gateway()->update_option( 'platform_checkout', 'yes' );
+		$gateway                         = WC_Payments::get_gateway();
+		$this->original_gateway_settings = $gateway->settings;
+		$gateway->update_option( 'platform_checkout', 'yes' );
 	}
 
 	public function tear_down() {
 		// Restore the cache service in the main class.
 		WC_Payments::set_database_cache( $this->cache );
+		WC_Payments::get_gateway()->settings = $this->original_gateway_settings;
 		parent::tear_down();
 	}
 
