@@ -928,28 +928,29 @@ class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
 		$gateway = WC_Payments::get_gateway();
 		WC_Payments::set_gateway( $mock_upe_gateway );
+		try {
+			$mock_upe_gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
 
-		$mock_upe_gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
+			$payment_methods = $mock_upe_gateway->get_payment_methods_from_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::BANCONTACT );
+			$this->assertSame( [ 'bancontact' ], $payment_methods );
 
-		$payment_methods = $mock_upe_gateway->get_payment_methods_from_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::BANCONTACT );
-		$this->assertSame( [ Payment_Method::BANCONTACT ], $payment_methods );
+			$mock_upe_gateway->expects( $this->any() )
+				->method( 'get_payment_method_ids_enabled_at_checkout' )
+				->will(
+					$this->onConsecutiveCalls(
+						[ Payment_Method::CARD, Payment_Method::LINK ],
+						[ Payment_Method::CARD ]
+					)
+				);
 
-		$mock_upe_gateway->expects( $this->any() )
-			->method( 'get_payment_method_ids_enabled_at_checkout' )
-			->will(
-				$this->onConsecutiveCalls(
-					[ Payment_Method::CARD, Payment_Method::LINK ],
-					[ Payment_Method::CARD ]
-				)
-			);
+			$payment_methods = $mock_upe_gateway->get_payment_methods_from_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+			$this->assertSame( [ 'card', 'link' ], $payment_methods );
 
-		$payment_methods = $mock_upe_gateway->get_payment_methods_from_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$this->assertSame( [ Payment_Method::CARD, Payment_Method::LINK ], $payment_methods );
-
-		$payment_methods = $mock_upe_gateway->get_payment_methods_from_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$this->assertSame( [ Payment_Method::CARD ], $payment_methods );
-
-		WC_Payments::set_gateway( $gateway );
+			$payment_methods = $mock_upe_gateway->get_payment_methods_from_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+			$this->assertSame( [ 'card' ], $payment_methods );
+		} finally {
+			WC_Payments::set_gateway( $gateway );
+		}
 	}
 
 	/**

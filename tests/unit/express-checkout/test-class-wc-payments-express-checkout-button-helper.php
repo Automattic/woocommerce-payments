@@ -1589,19 +1589,6 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_get_enabled_express_checkout_methods_for_context_returns_amazon_pay_when_enabled() {
-		add_filter(
-			'pre_option__wcpay_feature_amazon_pay',
-			function () {
-				return '1';
-			}
-		);
-
-		// is_amazon_pay_enabled() internally checks is_ece_confirmation_tokens_enabled() which reads from cache.
-		$mock_cache = $this->createMock( WCPay\Database_Cache::class );
-		$mock_cache->method( 'get' )->willReturn( [ 'ece_confirmation_tokens_disabled' => false ] );
-		$original_cache = WC_Payments::get_database_cache();
-		WC_Payments::set_database_cache( $mock_cache );
-
 		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_gateway->method( 'is_payment_request_enabled' )->willReturn( false );
 		$mock_gateway->method( 'get_option' )
@@ -1628,25 +1615,9 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$enabled_methods = $helper->get_enabled_express_checkout_methods_for_context();
 
 		$this->assertContains( 'amazon_pay', $enabled_methods );
-
-		remove_all_filters( 'pre_option__wcpay_feature_amazon_pay' );
-		WC_Payments::set_database_cache( $original_cache );
 	}
 
 	public function test_get_enabled_express_checkout_methods_for_context_returns_both_when_both_enabled() {
-		add_filter(
-			'pre_option__wcpay_feature_amazon_pay',
-			function () {
-				return '1';
-			}
-		);
-
-		// is_amazon_pay_enabled() internally checks is_ece_confirmation_tokens_enabled() which reads from cache.
-		$mock_cache = $this->createMock( WCPay\Database_Cache::class );
-		$mock_cache->method( 'get' )->willReturn( [ 'ece_confirmation_tokens_disabled' => false ] );
-		$original_cache = WC_Payments::get_database_cache();
-		WC_Payments::set_database_cache( $mock_cache );
-
 		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_gateway->method( 'is_payment_request_enabled' )->willReturn( true );
 		$mock_gateway->method( 'get_option' )
@@ -1674,9 +1645,6 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 
 		$this->assertContains( 'payment_request', $enabled_methods );
 		$this->assertContains( 'amazon_pay', $enabled_methods );
-
-		remove_all_filters( 'pre_option__wcpay_feature_amazon_pay' );
-		WC_Payments::set_database_cache( $original_cache );
 	}
 
 	public function test_get_enabled_express_checkout_methods_for_context_returns_empty_when_no_valid_context() {
@@ -1751,21 +1719,10 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_get_enabled_express_checkout_methods_for_context_excludes_amazon_pay_when_currency_not_supported() {
-		add_filter(
-			'pre_option__wcpay_feature_amazon_pay',
-			function () {
-				return '1';
-			}
-		);
-
 		// is_amazon_pay_enabled() internally checks is_ece_confirmation_tokens_enabled() which reads from cache.
 		$mock_cache = $this->createMock( WCPay\Database_Cache::class );
 		$mock_cache->method( 'get' )->willReturn( [ 'ece_confirmation_tokens_disabled' => false ] );
 		$original_cache = WC_Payments::get_database_cache();
-		WC_Payments::set_database_cache( $mock_cache );
-
-		// EUR is not supported for US merchants.
-		add_filter( 'woocommerce_currency', [ $this, 'return_eur_currency' ] );
 
 		$mock_account = $this->createMock( WC_Payments_Account::class );
 		$mock_account->method( 'get_account_country' )->willReturn( 'US' );
@@ -1793,13 +1750,23 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$helper->method( 'is_checkout' )->willReturn( false );
 		$helper->method( 'is_pay_for_order_page' )->willReturn( false );
 
-		$enabled_methods = $helper->get_enabled_express_checkout_methods_for_context();
+		$amazon_pay_flag = static function () {
+			return '1';
+		};
+		try {
+			WC_Payments::set_database_cache( $mock_cache );
+			add_filter( 'pre_option_' . WC_Payments_Features::AMAZON_PAY_FLAG_NAME, $amazon_pay_flag );
+			// EUR is not supported for US merchants.
+			add_filter( 'woocommerce_currency', [ $this, 'return_eur_currency' ] );
 
-		$this->assertNotContains( 'amazon_pay', $enabled_methods );
+			$enabled_methods = $helper->get_enabled_express_checkout_methods_for_context();
 
-		remove_all_filters( 'pre_option__wcpay_feature_amazon_pay' );
-		remove_filter( 'woocommerce_currency', [ $this, 'return_eur_currency' ] );
-		WC_Payments::set_database_cache( $original_cache );
+			$this->assertNotContains( 'amazon_pay', $enabled_methods );
+		} finally {
+			remove_filter( 'woocommerce_currency', [ $this, 'return_eur_currency' ] );
+			remove_filter( 'pre_option_' . WC_Payments_Features::AMAZON_PAY_FLAG_NAME, $amazon_pay_flag );
+			WC_Payments::set_database_cache( $original_cache );
+		}
 	}
 
 	/**
@@ -1865,58 +1832,55 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	 * @dataProvider amazon_pay_availability_provider
 	 */
 	public function test_amazon_pay_availability( $feature_flag_enabled, $gateway_enabled, $gateway_available, $tax_on_billing, $expected_enabled_by_merchant, $expected_can_use ) {
-		$original_gateway_map     = WC_Payments::get_payment_gateway_map();
-		$original_account_service = WC_Payments::get_account_service();
-		$original_cache           = WC_Payments::get_database_cache();
+		$original_gateway_map = WC_Payments::get_payment_gateway_map();
+		$original_cache       = WC_Payments::get_database_cache();
 
-		// is_amazon_pay_enabled() internally checks is_ece_confirmation_tokens_enabled() which reads from cache.
+		// The Amazon Pay flag also requires confirmation tokens to be enabled for the account.
 		$mock_cache = $this->createMock( WCPay\Database_Cache::class );
 		$mock_cache->method( 'get' )->willReturn( [ 'ece_confirmation_tokens_disabled' => false ] );
-		WC_Payments::set_database_cache( $mock_cache );
-
-		add_filter(
-			'pre_option__wcpay_feature_amazon_pay',
-			function () use ( $feature_flag_enabled ) {
-				return $feature_flag_enabled ? '1' : '0';
-			}
-		);
 
 		$mock_amazon_pay_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_amazon_pay_gateway->method( 'is_enabled' )->willReturn( $gateway_enabled );
 		$mock_amazon_pay_gateway->method( 'is_available_for_express_checkout' )->willReturn( $gateway_available );
-		$this->set_payment_gateway_map( [ 'amazon_pay' => $mock_amazon_pay_gateway ] );
-
-		$mock_account = $this->createMock( WC_Payments_Account::class );
-		$mock_account->method( 'get_account_country' )->willReturn( 'US' );
-		$mock_account->method( 'get_cached_account_data' )->willReturn( [ 'country' => 'US' ] );
-
-		WC_Payments::set_account_service( $mock_account );
-
-		if ( $tax_on_billing ) {
-			add_filter( 'wc_tax_enabled', '__return_true' );
-			update_option( 'woocommerce_tax_based_on', 'billing' );
-		} else {
-			add_filter( 'wc_tax_enabled', '__return_false' );
-		}
 
 		$helper = $this->getMockBuilder( WC_Payments_Express_Checkout_Button_Helper::class )
-			->setConstructorArgs( [ $this->mock_wcpay_gateway, $mock_account ] )
+			->setConstructorArgs( [ $this->mock_wcpay_gateway, $this->mock_wcpay_account ] )
 			->onlyMethods( [ 'is_pay_for_order_page' ] )
 			->getMock();
 		$helper->method( 'is_pay_for_order_page' )->willReturn( false );
 
-		$this->assertSame( $expected_enabled_by_merchant, $helper->is_amazon_pay_enabled_by_merchant() );
-		$this->assertSame( $expected_can_use, $helper->can_use_amazon_pay() );
+		$amazon_pay_flag       = static function () use ( $feature_flag_enabled ) {
+			return $feature_flag_enabled ? '1' : '0';
+		};
+		$tax_enabled           = static function () use ( $tax_on_billing ) {
+			return $tax_on_billing;
+		};
+		$original_tax_based_on = get_option( 'woocommerce_tax_based_on' );
 
-		remove_all_filters( 'pre_option__wcpay_feature_amazon_pay' );
-		$this->set_payment_gateway_map( $original_gateway_map );
-		if ( $original_account_service ) {
-			WC_Payments::set_account_service( $original_account_service );
+		try {
+			WC_Payments::set_database_cache( $mock_cache );
+			$this->set_payment_gateway_map( [ 'amazon_pay' => $mock_amazon_pay_gateway ] );
+			add_filter( 'pre_option_' . WC_Payments_Features::AMAZON_PAY_FLAG_NAME, $amazon_pay_flag );
+			add_filter( 'wc_tax_enabled', $tax_enabled );
+			if ( $tax_on_billing ) {
+				update_option( 'woocommerce_tax_based_on', 'billing' );
+			}
+
+			$this->assertSame( $expected_enabled_by_merchant, $helper->is_amazon_pay_enabled_by_merchant() );
+			$this->assertSame( $expected_can_use, $helper->can_use_amazon_pay() );
+		} finally {
+			remove_filter( 'wc_tax_enabled', $tax_enabled );
+			remove_filter( 'pre_option_' . WC_Payments_Features::AMAZON_PAY_FLAG_NAME, $amazon_pay_flag );
+			$this->set_payment_gateway_map( $original_gateway_map );
+			WC_Payments::set_database_cache( $original_cache );
+			if ( $tax_on_billing ) {
+				if ( false === $original_tax_based_on ) {
+					delete_option( 'woocommerce_tax_based_on' );
+				} else {
+					update_option( 'woocommerce_tax_based_on', $original_tax_based_on );
+				}
+			}
 		}
-		WC_Payments::set_database_cache( $original_cache );
-		remove_filter( 'wc_tax_enabled', '__return_true' );
-		remove_filter( 'wc_tax_enabled', '__return_false' );
-		delete_option( 'woocommerce_tax_based_on' );
 	}
 
 	public function test_can_use_amazon_pay_returns_false_when_express_checkout_in_payment_methods_enabled() {
@@ -1925,15 +1889,15 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		WC_Payments::mode()->dev();
 		update_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME, '1' );
 		$this->mock_wcpay_gateway->update_option( 'express_checkout_in_payment_methods', 'yes' );
+
 		WC_Payments::set_gateway( $this->mock_wcpay_gateway );
+		try {
+			$result = $this->system_under_test->can_use_amazon_pay();
 
-		$result = $this->system_under_test->can_use_amazon_pay();
-
-		$this->assertFalse( $result );
-
-		WC_Payments::set_gateway( $original_gateway );
-		delete_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME );
-		WC_Payments::mode()->live();
+			$this->assertFalse( $result );
+		} finally {
+			WC_Payments::set_gateway( $original_gateway );
+		}
 	}
 
 	public function test_should_show_express_checkout_button_returns_false_when_express_checkout_in_payment_methods_enabled() {
@@ -1942,15 +1906,15 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 
 		update_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME, '1' );
 		$this->mock_wcpay_gateway->update_option( 'express_checkout_in_payment_methods', 'yes' );
+
 		WC_Payments::set_gateway( $this->mock_wcpay_gateway );
+		try {
+			$result = $helper->should_show_express_checkout_button();
 
-		$result = $helper->should_show_express_checkout_button();
-
-		$this->assertFalse( $result );
-
-		WC_Payments::set_gateway( $original_gateway );
-		delete_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME );
-		WC_Payments::mode()->live();
+			$this->assertFalse( $result );
+		} finally {
+			WC_Payments::set_gateway( $original_gateway );
+		}
 	}
 
 	/**
