@@ -238,6 +238,13 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	private $original_request_globals;
 
 	/**
+	 * Cart before a payment-method availability test arranges an amount.
+	 *
+	 * @var WC_Cart|null
+	 */
+	private $original_checkout_cart;
+
+	/**
 	 * WooCommerce notices before this test.
 	 *
 	 * @var array|null
@@ -370,6 +377,10 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		wcpay_get_test_container()->reset_all_replacements();
 		WC()->session->set( 'wc_notices', $this->original_notices );
+		if ( null !== $this->original_checkout_cart ) {
+			WC()->cart                    = $this->original_checkout_cart;
+			$this->original_checkout_cart = null;
+		}
 		WC()->countries->locale = $this->locale_backup;
 
 		global $wp;
@@ -1171,6 +1182,8 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_payment_methods_show_correct_default_outputs() {
+		$this->set_checkout_cart_total( 0 );
+
 		$mock_token = WC_Helper_Token::create_token( 'pm_mock' );
 		$this->mock_token_service->expects( $this->any() )
 			->method( 'add_payment_method_to_user' )
@@ -1340,14 +1353,25 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $grabpay_method->is_enabled_at_checkout( 'SG' ) );
 	}
 
+	/**
+	 * Sets the amount read by the real checkout availability checks without changing the shared cart.
+	 *
+	 * @param int $total Cart total in major currency units.
+	 */
+	private function set_checkout_cart_total( int $total ): void {
+		if ( null === $this->original_checkout_cart ) {
+			$this->original_checkout_cart = WC()->cart;
+			WC()->cart                    = clone WC()->cart;
+			WC()->cart->set_cart_contents( [] );
+		}
+		WC()->cart->set_totals( [ 'total' => $total ] );
+	}
+
 	public function test_payment_methods_enabled_based_on_currency_limits() {
 		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
 
-		WC()->session->init();
-		WC()->cart->empty_cart();
 		// Total is 10 USD, which is below Affirm minimum but above AfterPay minimum.
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
-		WC()->cart->calculate_totals();
+		$this->set_checkout_cart_total( 10 );
 
 		$affirm_method   = $this->payment_methods['affirm'];
 		$afterpay_method = $this->payment_methods['afterpay_clearpay'];
@@ -1358,10 +1382,8 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		// Currency Limits check for affirm can be skipped by passing a second parameter (this is a workaround for the blocks editor).
 		$this->assertTrue( $affirm_method->is_enabled_at_checkout( 'US', true ) );
 
-		WC()->cart->empty_cart();
 		// Total is 100 USD, which is above both payment methods (Affirm and AfterPay) minimums.
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 10 );
-		WC()->cart->calculate_totals();
+		$this->set_checkout_cart_total( 100 );
 
 		$this->assertTrue( $affirm_method->is_enabled_at_checkout( 'US' ) );
 		$this->assertTrue( $afterpay_method->is_enabled_at_checkout( 'US' ) );
@@ -1370,11 +1392,8 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	public function test_payment_methods_disabled_based_on_currency_limits() {
 		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
 
-		WC()->session->init();
-		WC()->cart->empty_cart();
 		// Total is 30 USD, which is below Affirm minimum.
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 3 );
-		WC()->cart->calculate_totals();
+		$this->set_checkout_cart_total( 30 );
 
 		$affirm_method   = $this->payment_methods['affirm'];
 		$afterpay_method = $this->payment_methods['afterpay_clearpay'];
@@ -1445,16 +1464,11 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			);
 		$this->card_gateway->settings['upe_enabled_payment_method_ids'] = [ Payment_Method::CARD, Payment_Method::AFFIRM ];
 
-		WC()->session->init();
-		WC()->cart->empty_cart();
 		// Total is 10 USD, below Affirm's 35 USD minimum.
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
-		WC()->cart->calculate_totals();
+		$this->set_checkout_cart_total( 10 );
 
 		$this->assertSame( [ 'card' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
 		$this->assertSame( [ 'card', 'affirm' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits() ) );
-
-		WC()->cart->empty_cart();
 	}
 
 	/**
@@ -1462,32 +1476,29 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @param string $account_country Merchant's account country.
 	 * @param string $billing_country Customer's billing country.
-	 * @param int    $quantity        Quantity of a 10 EUR product in the cart.
+	 * @param int    $cart_total      Cart total in euros.
 	 * @param bool   $expected        Whether Klarna should be enabled at checkout.
 	 */
-	public function test_klarna_limits_follow_customer_billing_country( string $account_country, string $billing_country, int $quantity, bool $expected ) {
+	public function test_klarna_limits_follow_customer_billing_country( string $account_country, string $billing_country, int $cart_total, bool $expected ) {
 		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::EURO;
 
 		$this->original_customer_billing_country = WC()->customer->get_billing_country();
 		WC()->customer->set_billing_country( $billing_country );
 
-		WC()->session->init();
-		WC()->cart->empty_cart();
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), $quantity );
-		WC()->cart->calculate_totals();
+		$this->set_checkout_cart_total( $cart_total );
 
 		$this->assertSame( $expected, $this->payment_methods['klarna']->is_enabled_at_checkout( $account_country ) );
 	}
 
 	public function provider_klarna_limits_follow_customer_billing_country(): array {
 		return [
-			'DE merchant, FR customer over the FR limit'  => [ Country_Code::GERMANY, Country_Code::FRANCE, 450, false ],
-			'DE merchant, FR customer within FR limit'    => [ Country_Code::GERMANY, Country_Code::FRANCE, 350, true ],
-			'DE merchant, DE customer over the FR limit'  => [ Country_Code::GERMANY, Country_Code::GERMANY, 450, true ],
-			'FR merchant, DE customer over the FR limit'  => [ Country_Code::FRANCE, Country_Code::GERMANY, 450, true ],
-			'DE merchant, unknown customer country'       => [ Country_Code::GERMANY, '', 450, true ],
-			'FR merchant, unknown customer country'       => [ Country_Code::FRANCE, '', 450, false ],
-			'DE merchant, customer country without limit' => [ Country_Code::GERMANY, Country_Code::PORTUGAL, 450, true ],
+			'DE merchant, FR customer over the FR limit'  => [ Country_Code::GERMANY, Country_Code::FRANCE, 4500, false ],
+			'DE merchant, FR customer within FR limit'    => [ Country_Code::GERMANY, Country_Code::FRANCE, 3500, true ],
+			'DE merchant, DE customer over the FR limit'  => [ Country_Code::GERMANY, Country_Code::GERMANY, 4500, true ],
+			'FR merchant, DE customer over the FR limit'  => [ Country_Code::FRANCE, Country_Code::GERMANY, 4500, true ],
+			'DE merchant, unknown customer country'       => [ Country_Code::GERMANY, '', 4500, true ],
+			'FR merchant, unknown customer country'       => [ Country_Code::FRANCE, '', 4500, false ],
+			'DE merchant, customer country without limit' => [ Country_Code::GERMANY, Country_Code::PORTUGAL, 4500, true ],
 		];
 	}
 
