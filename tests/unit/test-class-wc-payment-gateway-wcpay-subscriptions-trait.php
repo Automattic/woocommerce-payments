@@ -446,4 +446,15 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 
 		$this->assertSame( [ false, false ], json_decode( $output, true ) );
 	}
+
+	/**
+	 * WooPayments no longer bundles the subscriptions library, and only WooCommerce Subscriptions loads it now.
+	 */
+	public function test_get_subscriptions_core_version_is_null_without_the_subscriptions_library() {
+		$utilities = new class() {
+			use WC_Payments_Subscriptions_Utilities;
+		};
+
+		$this->assertNull( $utilities->get_subscriptions_core_version() );
+	}
 }

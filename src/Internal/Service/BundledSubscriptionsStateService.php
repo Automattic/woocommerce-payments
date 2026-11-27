@@ -112,7 +112,8 @@ class BundledSubscriptionsStateService {
 			return self::ENGINE_NONE;
 		}
 
-		// WooPayments' loader registers this filter right after it starts the core, whichever copy it started.
+		// WooPayments' loader registered this filter right after it started the core. WooPayments 11.5.0 removed the
+		// loader, so a core that runs now was started by something else.
 		if ( false !== $this->legacy_proxy->call_function( 'has_filter', 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data' ) ) {
 			return self::ENGINE_WOOPAYMENTS_CORE;
 		}

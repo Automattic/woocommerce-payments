@@ -289,27 +289,6 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $this->render() );
 	}
 
-	public function test_stays_off_the_page_that_says_built_in_subscriptions_are_no_longer_available() {
-		$this->given_snapshot( BundledSubscriptionsStateService::ENGINE_WOOPAYMENTS_CORE, 1, 0 );
-		$this->assertStringContainsString( 'notice-warning', $this->render() );
-
-		$previous_get = $_GET;
-		// Where WC_Payments_Subscriptions_Disabler sends old subscription screens.
-		$_GET = [
-			'page'                        => 'wc-settings',
-			'tab'                         => 'checkout',
-			'section'                     => 'woocommerce_payments',
-			'wcpay_subscription_disabled' => '1',
-		];
-		try {
-			$output = $this->render();
-		} finally {
-			$_GET = $previous_get;
-		}
-
-		$this->assertSame( '', $output );
-	}
-
 	public function test_says_stripe_billing_may_keep_collecting_when_no_engine_records_linked_subscriptions() {
 		$this->given_snapshot( BundledSubscriptionsStateService::ENGINE_NONE, 2, 1 );
 

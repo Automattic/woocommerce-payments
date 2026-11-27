@@ -446,18 +446,12 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	}
 
 	/**
-	 * Whether the notice stays off this screen: plugin installs and updates run their own flows, and the page old
-	 * subscription screens redirect to shows the subscriptions disabler's own notice.
+	 * Whether the notice stays off this screen: plugin installs and updates run their own flows.
 	 *
 	 * @return bool
 	 */
 	protected function is_excluded_screen(): bool {
 		global $pagenow;
-
-		// Set by WC_Payments_Subscriptions_Disabler::redirect_to_admin_overview().
-		if ( ! empty( $_GET['wcpay_subscription_disabled'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			return true;
-		}
 
 		return in_array( $pagenow, [ 'update.php', 'update-core.php', 'plugin-install.php' ], true );
 	}
@@ -548,7 +542,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	 * @return bool
 	 */
 	protected function is_bundled_subscriptions_enabled() {
-		$has_bundled_subs = WC_Payments_Features::is_wcpay_subscriptions_enabled() || WC_Payments_Features::is_stripe_billing_enabled();
+		$has_bundled_subs = '1' === get_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' ) || WC_Payments_Features::is_stripe_billing_enabled();
 
 		return $has_bundled_subs && ! class_exists( 'WC_Subscriptions' );
 	}

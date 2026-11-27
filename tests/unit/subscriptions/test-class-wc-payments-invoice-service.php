@@ -55,6 +55,62 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * With WooCommerce Subscriptions active (the suite defines it), payment recording registers as before the
+	 * built-in engine was removed: only with the Stripe Billing setting on. The retry callback is always registered.
+	 *
+	 * @return array
+	 */
+	public function provide_settings_with_woocommerce_subscriptions(): array {
+		return [
+			'Stripe Billing setting on'             => [ '1', '0', true ],
+			'built-in option still on, setting off' => [ '0', '1', false ],
+			'neither'                               => [ '0', '0', false ],
+		];
+	}
+
+	/**
+	 * @dataProvider provide_settings_with_woocommerce_subscriptions
+	 */
+	public function test_invoice_hooks_register_as_before_on_stores_running_woocommerce_subscriptions( string $stripe_billing, string $built_in, bool $registered ) {
+		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, $stripe_billing );
+		update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, $built_in );
+
+		$this->invoice_service->init_hooks();
+
+		$this->assertSame( 10, has_action( 'wcpay_record_invoice_payment_retry', [ $this->invoice_service, 'retry_record_invoice_payment' ] ) );
+		$this->assertSame( $registered, (bool) has_action( 'woocommerce_order_payment_status_changed', [ $this->invoice_service, 'maybe_record_invoice_payment' ] ) );
+		$this->assertSame( $registered, (bool) has_action( 'woocommerce_renewal_order_payment_complete', [ $this->invoice_service, 'maybe_record_invoice_payment' ] ) );
+
+		delete_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME );
+		delete_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME );
+	}
+
+	public function test_a_queued_retry_without_a_subscriptions_engine_goes_back_in_the_queue_for_a_day() {
+		$payload = [
+			'order_id'        => 123,
+			'subscription_id' => 456,
+			'invoice_id'      => 'in_test_retry',
+			'attempt'         => 2,
+		];
+		$service = $this->getMockBuilder( WC_Payments_Invoice_Service::class )
+			->setConstructorArgs( [ $this->mock_api_client, $this->mock_order_service ] )
+			->onlyMethods( [ 'has_subscriptions_api' ] )
+			->getMock();
+		$service->method( 'has_subscriptions_api' )->willReturn( false );
+		$this->mock_api_client->expects( $this->never() )->method( 'charge_invoice' );
+
+		try {
+			$service->retry_record_invoice_payment( $payload );
+
+			$next = as_next_scheduled_action( 'wcpay_record_invoice_payment_retry', [ $payload ] );
+			$this->assertIsInt( $next );
+			$this->assertEqualsWithDelta( time() + 86400, $next, 60 );
+		} finally {
+			as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK, [ $payload ] );
+		}
+	}
+
+	/**
 	 * Tests for WC_Payments_Invoice_Service::mark_pending_invoice_for_subscription()
 	 */
 	public function test_mark_pending_invoice_for_subscription() {

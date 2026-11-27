@@ -840,12 +840,6 @@ class WC_Payments {
 		include_once WCPAY_ABSPATH . '/includes/subscriptions/class-wc-payments-subscriptions.php';
 		WC_Payments_Subscriptions::init( self::$api_client, self::$customer_service, self::$order_service, self::$account, self::$token_service );
 
-		if ( defined( 'WC_VERSION' ) && version_compare( WC_VERSION, '7.9.0', '<' ) ) {
-			add_action( 'woocommerce_onboarding_profile_data_updated', 'WC_Payments_Features::maybe_enable_wcpay_subscriptions_after_onboarding', 10, 2 );
-		}
-
-		add_action( 'woocommerce_woocommerce_payments_updated', [ __CLASS__, 'maybe_disable_wcpay_subscriptions_on_update' ] );
-
 		add_action( 'rest_api_init', [ __CLASS__, 'init_rest_api' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ __CLASS__, 'set_plugin_activation_timestamp' ] );
 
@@ -2038,10 +2032,13 @@ class WC_Payments {
 		$is_subscription            = false;
 		$cart_contains_subscription = false;
 		$are_subscriptions_enabled  = class_exists( 'WC_Subscriptions' ) || class_exists( 'WC_Subscriptions_Core_Plugin' );
+		global $product;
 		if ( $are_subscriptions_enabled ) {
-			global $product;
 			$is_subscription            = $product && WC_Subscriptions_Product::is_subscription( $product );
 			$cart_contains_subscription = is_cart() && WC_Subscriptions_Cart::cart_contains_subscription();
+		} elseif ( $product instanceof WC_Product ) {
+			// Without a subscriptions engine, subscription products stay on the store but can't be bought.
+			$is_subscription = wcpay_get_container()->get( \WCPay\Internal\Service\SubscriptionProductGuardService::class )->is_unavailable( $product );
 		}
 
 		if ( ! $is_subscription && ! $cart_contains_subscription ) {
@@ -2168,14 +2165,12 @@ class WC_Payments {
 	}
 
 	/**
-	 * Disable the WCPay Subscriptions feature on WooPayments plugin update if it's enabled and the store is no longer eligible.
+	 * Turned the built-in subscriptions option off on plugin update once the store no longer needed it.
 	 *
-	 * @see WC_Payments_Features::is_wcpay_subscriptions_eligible() for eligibility criteria.
+	 * @deprecated 11.5.0 WooPayments no longer includes a subscriptions feature. The option is kept as it is.
 	 */
 	public static function maybe_disable_wcpay_subscriptions_on_update() {
-		if ( WC_Payments_Features::is_wcpay_subscriptions_enabled() && ( class_exists( 'WC_Subscriptions' ) || ! WC_Payments_Features::is_wcpay_subscriptions_eligible() ) ) {
-			update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' );
-		}
+		wc_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**

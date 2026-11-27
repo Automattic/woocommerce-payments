@@ -52,5 +52,8 @@ class Bundled_Subscriptions_Leftovers_Removal {
 		if ( class_exists( Notes::class ) ) {
 			Notes::delete_notes_with_name( self::NOTE_NAME );
 		}
+
+		// Set on activation from the WooCommerce onboarding wizard, so a later request could turn the feature on.
+		delete_option( 'wcpay_check_subscriptions_eligibility_after_onboarding' );
 	}
 }
