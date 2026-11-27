@@ -124,12 +124,6 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		// read $_SERVER['REQUEST_URI'] to decide whether they are serving the Store API.
 		$_SERVER = $this->original_server;
 
-		// Leave an ordinary front-end request behind rather than no request at all —
-		// WordPress always defines this, and code under test dereferences it directly.
-		if ( ! isset( $_SERVER['REQUEST_URI'] ) ) {
-			$_SERVER['REQUEST_URI'] = '/';
-		}
-
 		WC_Payments::set_customer_service( $this->original_customer_service );
 
 		wp_set_current_user( 0 );
