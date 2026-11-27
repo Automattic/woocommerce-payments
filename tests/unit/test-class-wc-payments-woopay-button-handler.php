@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
@@ -26,7 +27,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Payment request mock instance.
 	 *
-	 * @var Mock_WC_Payments_WooPay_Button_Handler
+	 * @var WC_Payments_WooPay_Button_Handler&MockObject
 	 */
 	private $mock_pr;
 
@@ -47,7 +48,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	/**
 	 * WooPay_Utilities instance.
 	 *
-	 * @var WooPay_Utilities
+	 * @var WooPay_Utilities&MockObject
 	 */
 	private $mock_woopay_utilities;
 
@@ -299,6 +300,9 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_should_only_load_common_config_script() {
+		$this->mock_pr->method( 'is_woopay_enabled' )->willReturn( true );
+		$this->mock_woopay_utilities->method( 'is_country_available' )->willReturn( true );
+
 		// Ensure we are on the cart page.
 		$this->mock_express_checkout_helper
 			->method( 'is_cart' )
@@ -310,24 +314,10 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'cart', 'woopay' )
 			->willReturn( false );
 
-		WC_Payments::set_express_checkout_helper( $this->mock_express_checkout_helper );
+		$scripts = $this->load_woopay_scripts();
 
-		// Since the express button is not available in the cart page, the
-		// WCPAY_WOOPAY_EXPRESS_BUTTON handle should not be enqueued.
-		$this->mock_pr->scripts();
-
-		// Since the express button is not available in the cart page, the
-		// WCPAY_WOOPAY_COMMON_CONFIG handle should be enqueued.
-		$is_direct_checkout_enabled = true;
-		WC_Payments::maybe_enqueue_woopay_common_config_script( $is_direct_checkout_enabled );
-		wp_enqueue_scripts();
-
-		$this->assertFalse( wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( wp_script_is( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
-
-		// Cleanup.
-		wp_dequeue_script( 'WCPAY_WOOPAY_COMMON_CONFIG' );
-		wp_deregister_script( 'WCPAY_WOOPAY_COMMON_CONFIG' );
+		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
 	}
 
 	public function test_should_not_load_common_config_script() {
@@ -353,20 +343,44 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'cart', 'woopay' )
 			->willReturn( true );
 
-		WC_Payments::set_express_checkout_helper( $this->mock_express_checkout_helper );
+		$scripts = $this->load_woopay_scripts();
 
-		// Since the express button is available in the cart page, the
-		// WCPAY_WOOPAY_EXPRESS_BUTTON handle should be enqueued.
-		$this->mock_pr->scripts();
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
+		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
+	}
 
-		// Since the express button is available in the cart page, the
-		// WCPAY_WOOPAY_COMMON_CONFIG handle should not be enqueued.
-		$is_direct_checkout_enabled = true;
-		WC_Payments::maybe_enqueue_woopay_common_config_script( $is_direct_checkout_enabled );
-		wp_enqueue_scripts();
+	/**
+	 * Runs the enqueue hooks with fresh registries so each case observes its own assets.
+	 *
+	 * @return WP_Scripts The script registry for the simulated request.
+	 */
+	private function load_woopay_scripts(): WP_Scripts {
+		$registry_classes    = [
+			'wp_scripts' => WP_Scripts::class,
+			'wp_styles'  => WP_Styles::class,
+		];
+		$previous_registries = array_intersect_key( $GLOBALS, $registry_classes );
 
-		$this->assertTrue( wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertFalse( wp_script_is( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
+		try {
+			foreach ( $registry_classes as $name => $class ) {
+				$GLOBALS[ $name ] = new $class();
+			}
+
+			WC_Payments::set_express_checkout_helper( $this->mock_express_checkout_helper );
+			$this->mock_pr->scripts();
+			WC_Payments::maybe_enqueue_woopay_common_config_script( true );
+			wp_enqueue_scripts();
+
+			return wp_scripts();
+		} finally {
+			foreach ( array_keys( $registry_classes ) as $name ) {
+				if ( array_key_exists( $name, $previous_registries ) ) {
+					$GLOBALS[ $name ] = $previous_registries[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+		}
 	}
 
 	/**
