@@ -1267,47 +1267,45 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 * @dataProvider rest_api_ensure_filter_vals_provider
 	 */
 	public function test_rest_api_ensure_should_return_store_currency_and_should_convert_product_price_vals( $request_uri, $store_currency_args, $product_price_args ) {
-		// Arrange.
-		$original_request_uri   = $_SERVER['REQUEST_URI'];
-		$_SERVER['REQUEST_URI'] = $request_uri;
-
-		$mccy = new WCPay\MultiCurrency\MultiCurrency(
-			WC_Payments::get_settings_service(),
-			WC_Payments::get_payments_api_client(),
-			WC_Payments::get_account_service(),
-			WC_Payments::get_localization_service(),
-			WC_Payments::get_database_cache()
-		);
-		$mccy->init_hooks();
-
-		$price        = 10.0;
-		$mock_product = new WC_Product();
-		$mock_product->set_price( $price );
-		$mock_product->save();
-
-		$fn_pass_param = function ( $value ) {
+		$original_server = $_SERVER;
+		$fn_pass_param   = static function ( $value ) {
 			return $value;
 		};
 
 		$spy_return_store_currency    = PHPUnit_Utils::function_spy();
 		$should_return_store_currency = ( $spy_return_store_currency->computed_fn )( $fn_pass_param );
-		add_filter( 'wcpay_multi_currency_should_return_store_currency', $should_return_store_currency, 999 );
-
 		$spy_convert_product_price    = PHPUnit_Utils::function_spy();
 		$should_convert_product_price = ( $spy_convert_product_price->computed_fn )( $fn_pass_param );
-		add_filter( 'wcpay_multi_currency_should_convert_product_price', $should_convert_product_price, 999 );
 
-		// Act.
-		$mock_product->get_price_html();
+		$_SERVER['REQUEST_URI'] = $request_uri;
 
-		// Assert.
-		$this->assertEquals( $store_currency_args, ( $spy_return_store_currency->received_args )() );
-		$this->assertEquals( $product_price_args, ( $spy_convert_product_price->received_args )() );
+		try {
+			$mccy = new MultiCurrency(
+				WC_Payments::get_settings_service(),
+				WC_Payments::get_payments_api_client(),
+				WC_Payments::get_account_service(),
+				WC_Payments::get_localization_service(),
+				WC_Payments::get_database_cache()
+			);
+			$mccy->init_hooks();
 
-		// Clean up.
-		remove_filter( 'wcpay_multi_currency_should_return_store_currency', $should_return_store_currency, 999 );
-		remove_filter( 'wcpay_multi_currency_should_convert_product_price', $should_convert_product_price, 999 );
-		$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$price        = 10.0;
+			$mock_product = new WC_Product();
+			$mock_product->set_price( $price );
+			$mock_product->save();
+
+			add_filter( 'wcpay_multi_currency_should_return_store_currency', $should_return_store_currency, 999 );
+			add_filter( 'wcpay_multi_currency_should_convert_product_price', $should_convert_product_price, 999 );
+
+			$mock_product->get_price_html();
+
+			$this->assertEquals( $store_currency_args, ( $spy_return_store_currency->received_args )() );
+			$this->assertEquals( $product_price_args, ( $spy_convert_product_price->received_args )() );
+		} finally {
+			remove_filter( 'wcpay_multi_currency_should_return_store_currency', $should_return_store_currency, 999 );
+			remove_filter( 'wcpay_multi_currency_should_convert_product_price', $should_convert_product_price, 999 );
+			$_SERVER = $original_server;
+		}
 	}
 
 	public function test_maybe_clear_order_currrency_after_formatted_order_total() {
