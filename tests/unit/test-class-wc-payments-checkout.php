@@ -102,8 +102,31 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_wp_query_query_vars;
 
+	private const ORDER_PAY_GET_FIELDS  = [ 'key' => true ];
+	private const ORDER_PAY_POST_FIELDS = [
+		'check_submission' => true,
+		'email'            => true,
+	];
+
+	/**
+	 * Order-pay request fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_get = [];
+
+	/**
+	 * Email verification fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_post = [];
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_get  = array_intersect_key( $_GET, self::ORDER_PAY_GET_FIELDS );
+		$this->original_post = array_intersect_key( $_POST, self::ORDER_PAY_POST_FIELDS );
 
 		global $wp, $wp_query;
 		$this->original_wp_query_vars       = isset( $wp->query_vars ) ? $wp->query_vars : null;
@@ -172,7 +195,8 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 
 	public function tear_down() {
 		WC_Payments::set_gateway( $this->default_gateway );
-		unset( $_GET['key'], $_POST['check_submission'], $_POST['email'] );
+		$_GET  = array_replace( array_diff_key( $_GET, self::ORDER_PAY_GET_FIELDS ), $this->original_get );
+		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 		wp_dequeue_script( 'wcpay-upe-checkout' );
 		// Deregister too, so localized wcpay_upe_config data does not leak into later tests.
@@ -1245,11 +1269,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$mock_google_pay_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_google_pay_gateway->method( 'is_enabled' )->willReturn( true );
 
-		$reflection = new \ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_gateway_map' );
-		$property->setAccessible( true );
-		$original_map = $property->getValue( null );
-
 		// Add gateways for card, google_pay, and apple_pay.
 		$mock_card_gateway     = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_card_gateway->id = 'woocommerce_payments';
@@ -1259,15 +1278,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$mock_apple_pay_gateway->method( 'should_use_stripe_platform_on_checkout_page' )->willReturn( false );
 		$mock_google_pay_gateway->id = 'woocommerce_payments_google_pay';
 		$mock_google_pay_gateway->method( 'should_use_stripe_platform_on_checkout_page' )->willReturn( false );
-
-		$property->setValue(
-			null,
-			[
-				'card'       => $mock_card_gateway,
-				'google_pay' => $mock_google_pay_gateway,
-				'apple_pay'  => $mock_apple_pay_gateway,
-			]
-		);
 
 		// Mock payment method lookups.
 		$card_pm = new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class );
@@ -1305,18 +1315,25 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 				}
 			);
 
-		$config = $this->system_under_test->get_enabled_payment_method_config();
+		$original_map = WC_Payments::get_payment_gateway_map();
+		$this->set_payment_gateway_map(
+			[
+				'card'       => $mock_card_gateway,
+				'google_pay' => $mock_google_pay_gateway,
+				'apple_pay'  => $mock_apple_pay_gateway,
+			]
+		);
+		try {
+			$config = $this->system_under_test->get_enabled_payment_method_config();
 
-		$this->assertArrayHasKey( 'card', $config );
-		$this->assertArrayHasKey( 'apple_pay', $config );
-		$this->assertArrayHasKey( 'google_pay', $config );
-		$this->assertTrue( $config['apple_pay']['isExpressCheckout'] );
-		$this->assertTrue( $config['google_pay']['isExpressCheckout'] );
-
-		$property->setValue( null, $original_map );
-		$property->setAccessible( false );
-		delete_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME );
-		WC_Payments::mode()->live();
+			$this->assertArrayHasKey( 'card', $config );
+			$this->assertArrayHasKey( 'apple_pay', $config );
+			$this->assertArrayHasKey( 'google_pay', $config );
+			$this->assertTrue( $config['apple_pay']['isExpressCheckout'] );
+			$this->assertTrue( $config['google_pay']['isExpressCheckout'] );
+		} finally {
+			$this->set_payment_gateway_map( $original_map );
+		}
 	}
 
 	public function test_get_enabled_payment_method_config_excludes_express_methods_when_feature_disabled() {
@@ -1392,11 +1409,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ 'card' ] );
 
 		// Set up payment gateway map so is_payment_request_enabled() returns true.
-		$reflection = new \ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_gateway_map' );
-		$property->setAccessible( true );
-		$original_map = $property->getValue( null );
-
 		$mock_google_pay_gateway     = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_google_pay_gateway->id = 'woocommerce_payments_google_pay';
 		$mock_google_pay_gateway->method( 'is_enabled' )->willReturn( true );
@@ -1409,15 +1421,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$mock_card_gateway     = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_card_gateway->id = 'woocommerce_payments';
 		$mock_card_gateway->method( 'should_use_stripe_platform_on_checkout_page' )->willReturn( false );
-
-		$property->setValue(
-			null,
-			[
-				'card'       => $mock_card_gateway,
-				'google_pay' => $mock_google_pay_gateway,
-				'apple_pay'  => $mock_apple_pay_gateway,
-			]
-		);
 
 		// Mock payment method lookups.
 		$card_pm = new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class );
@@ -1450,15 +1453,22 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			'.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment">Payment</div>',
 		];
 
-		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+		$original_map = WC_Payments::get_payment_gateway_map();
+		$this->set_payment_gateway_map(
+			[
+				'card'       => $mock_card_gateway,
+				'google_pay' => $mock_google_pay_gateway,
+				'apple_pay'  => $mock_apple_pay_gateway,
+			]
+		);
+		try {
+			$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
 
-		$this->assertStringContainsString( 'apple_pay', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'google_pay', $result['.woocommerce-checkout-payment'] );
-
-		$property->setValue( null, $original_map );
-		$property->setAccessible( false );
-		delete_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME );
-		WC_Payments::mode()->live();
+			$this->assertStringContainsString( 'apple_pay', $result['.woocommerce-checkout-payment'] );
+			$this->assertStringContainsString( 'google_pay', $result['.woocommerce-checkout-payment'] );
+		} finally {
+			$this->set_payment_gateway_map( $original_map );
+		}
 	}
 
 	public function test_payment_method_config_includes_is_express_checkout() {
