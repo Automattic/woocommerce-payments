@@ -129,12 +129,19 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 			}
 			return $result;
 		};
+		// This fixture owns the diagnostic from the synthetic abilities error.
+		$discard_ability_log = static function ( $message, $level, $context ) {
+			$fixture_message = 'AbilitiesRegistrar delegation failed [GET /wc/v3/payments/transactions]: Intentional test failure (wcpay_test_error)';
+			return 'woopayments-abilities' === ( $context['source'] ?? null ) && $fixture_message === $message ? null : $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $discard_ability_log, 10, 3 );
 		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
 		try {
 			$result = GetTransactions::execute( [] );
 		} finally {
 			remove_filter( 'rest_pre_dispatch', $filter, 10 );
+			remove_filter( 'woocommerce_logger_log_message', $discard_ability_log );
 		}
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
