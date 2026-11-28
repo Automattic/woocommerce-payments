@@ -333,15 +333,19 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		return base64_encode( wp_json_encode( $envelope ) );
 	}
 
-	/**
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
-	 */
 	public function test_get_user_id_from_cart_token_with_guest_user() {
-		define( 'REST_REQUEST', true );
-
 		$woopay_store_api_token = WooPay_Store_Api_Token::init();
-		$guest_cart_token       = $woopay_store_api_token->get_cart_token();
+		$cart                   = WC()->cart;
+		$cart_properties        = get_object_vars( $cart );
+		try {
+			$guest_cart_token = $woopay_store_api_token->get_cart_token();
+		} finally {
+			if ( array_key_exists( 'cart_context', $cart_properties ) ) {
+				$cart->cart_context = $cart_properties['cart_context'];
+			} else {
+				unset( $cart->cart_context );
+			}
+		}
 
 		$_SERVER['HTTP_CART_TOKEN'] = $guest_cart_token;
 
