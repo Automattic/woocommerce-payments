@@ -327,7 +327,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	 * Invoke the dashboard link with the normal request data and the given user.
 	 *
 	 * @param int $user_id The requesting user's ID.
-	 * @return string[] Observed destinations.
+	 * @return string[] Requested destinations.
 	 */
 	private function run_dashboard_login( int $user_id ): array {
 		$request_keys     = [ 'current_screen', '_GET', '_REQUEST' ];
@@ -351,7 +351,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			];
 			$_REQUEST = $_GET;
 
-			return $this->observe_wordpress_redirect( static fn ( $account ) => $account->maybe_handle_onboarding() );
+			return $this->capture_redirect_requests( static fn ( $account ) => $account->maybe_handle_onboarding() );
 		} finally {
 			$this->restore_request_globals( $previous_request, ...$request_keys );
 			wp_set_current_user( $previous_user_id );
@@ -1980,7 +1980,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	 * @param int    $user_id The requesting user's ID.
 	 * @param string $path The WooCommerce Admin page path.
 	 * @param bool   $is_ajax Whether the request is AJAX.
-	 * @return string[] Observed destinations.
+	 * @return string[] Requested destinations.
 	 */
 	private function run_connect_reminder( int $user_id, string $path, bool $is_ajax ): array {
 		$previous_request = array_intersect_key( $GLOBALS, [ '_GET' => true ] );
@@ -1996,7 +1996,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 				'wcpay-connect-redirect' => '1',
 			];
 
-			return $this->observe_wordpress_redirect( static fn ( $account ) => $account->maybe_redirect_by_get_param() );
+			return $this->capture_redirect_requests( static fn ( $account ) => $account->maybe_redirect_by_get_param() );
 		} finally {
 			remove_filter( 'wp_doing_ajax', $ajax, PHP_INT_MAX );
 			$this->restore_request_globals( $previous_request, '_GET' );
@@ -2021,32 +2021,24 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Stop the real redirect before WordPress sends headers and the service exits.
+	 * Capture the destination requested from the redirect service before the terminal redirect.
 	 *
 	 * @param callable $act Account action under test.
-	 * @return array Observed WordPress redirect destinations.
-	 * @throws Error If the action is interrupted by a different error.
+	 * @return string[] Requested destinations.
 	 */
-	private function observe_wordpress_redirect( callable $act ): array {
-		$redirect_service = new WC_Payments_Redirect_Service( $this->mock_api_client );
-		$account          = new WC_Payments_Account( $this->mock_api_client, $this->mock_database_cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $redirect_service );
+	private function capture_redirect_requests( callable $act ): array {
 		$locations        = [];
-		$stop_redirect    = new Error();
-		$observe          = static function ( $location ) use ( &$locations, $stop_redirect ) {
-			$locations[] = $location;
-			throw $stop_redirect;
-		};
-		add_filter( 'wp_redirect', $observe, PHP_INT_MAX );
-
-		try {
-			$act( $account );
-		} catch ( Error $error ) {
-			if ( $error !== $stop_redirect ) {
-				throw $error;
+		$redirect_service = $this->getMockBuilder( WC_Payments_Redirect_Service::class )
+			->onlyMethods( [ 'redirect_to' ] )
+			->setConstructorArgs( [ $this->mock_api_client ] )
+			->getMock();
+		$redirect_service->method( 'redirect_to' )->willReturnCallback(
+			static function ( string $location ) use ( &$locations ): void {
+				$locations[] = $location;
 			}
-		} finally {
-			remove_filter( 'wp_redirect', $observe, PHP_INT_MAX );
-		}
+		);
+
+		$act( new WC_Payments_Account( $this->mock_api_client, $this->mock_database_cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $redirect_service ) );
 
 		return $locations;
 	}
