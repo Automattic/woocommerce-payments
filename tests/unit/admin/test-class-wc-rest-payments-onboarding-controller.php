@@ -204,9 +204,14 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_finalize_embedded_kyc() {
+		$gateway = WC_Payments::get_gateway();
+		$this->preserve_gateway_settings( $gateway );
+		$gateway->disable();
+		$gateway->update_option( 'test_mode', 'no' );
+
 		$response_data = [
 			'success'           => true,
-			'account_id'        => 'acct_1PvxJQQujq4nxoo6',
+			'account_id'        => 'acct_test_embedded_onboarding',
 			'details_submitted' => true,
 			'mode'              => 'test',
 			'promotion_id'      => null,
@@ -226,7 +231,21 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 			]
 		);
 
-		$response = $this->controller->finalize_embedded_kyc( $request );
+		// Exercise a fresh connection without carrying wallet settings over from a prior test drive.
+		$test_drive_key      = WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT;
+		$test_drive_settings = get_transient( $test_drive_key );
+		if ( false !== $test_drive_settings ) {
+			set_transient( $test_drive_key, [] );
+		}
+
+		try {
+			$response = $this->controller->finalize_embedded_kyc( $request );
+		} finally {
+			// Replacing an existing value preserves its timeout and avoids a negative option cache entry.
+			if ( false !== $test_drive_settings ) {
+				set_transient( $test_drive_key, $test_drive_settings );
+			}
+		}
 		$this->assertSame( 200, $response->status );
 		$this->assertSame(
 			array_merge(
@@ -242,5 +261,10 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 			),
 			$response->get_data()
 		);
+
+		$stored_settings = get_option( $gateway->get_option_key() );
+		$this->assertSame( 'yes', $stored_settings['enabled'] ?? null );
+		$this->assertSame( 'yes', $stored_settings['test_mode'] ?? null );
+		$this->assertTrue( $gateway->is_enabled() );
 	}
 }
