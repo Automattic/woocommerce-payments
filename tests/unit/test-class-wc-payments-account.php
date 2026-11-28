@@ -4331,9 +4331,21 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client->expects( $this->once() )->method( 'send_store_setup' )
 			->willThrowException( $exception );
 
-		// Act: Call store_setup_sync - it should not throw the exception.
-		// The exception should be caught and logged internally.
-		$this->wcpay_account->store_setup_sync();
+		WC_Payments::mode()->dev();
+		$messages = [];
+		$observe  = static function ( $message, $level ) use ( &$messages ) {
+			$messages[] = [ $level, $message ];
+			return $message;
+		};
+
+		add_filter( 'woocommerce_logger_log_message', $observe, 10, 2 );
+		try {
+			$this->wcpay_account->store_setup_sync();
+		} finally {
+			remove_filter( 'woocommerce_logger_log_message', $observe );
+		}
+
+		$this->assertContains( [ 'error', 'Failed to sync store setup state with the Transact Platform: API Error' ], $messages );
 	}
 
 	public function test_store_setup_sync_handles_gateway_not_available() {
