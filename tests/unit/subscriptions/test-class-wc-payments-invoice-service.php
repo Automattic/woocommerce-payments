@@ -55,14 +55,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Removes retries scheduled by a test so they do not leak into the next one.
-	 */
-	public function tear_down() {
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
-		parent::tear_down();
-	}
-
-	/**
 	 * Tests for WC_Payments_Invoice_Service::mark_pending_invoice_for_subscription()
 	 */
 	public function test_mark_pending_invoice_for_subscription() {
@@ -357,8 +349,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $sub->get_meta( '_cancelled' . self::SUBSCRIPTION_ID_META_KEY, true ) );
 		$this->assertTrue( WC_Payments_Subscription_Service::is_wcpay_subscription( $sub ) );
 		$this->assertNotFalse( $this->get_scheduled_retry( $order, $sub, $invoice_id, 2 ) );
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -411,8 +401,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Action_Scheduler_Service::GROUP_ID
 			)
 		);
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -454,8 +442,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Action_Scheduler_Service::GROUP_ID
 			)
 		);
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -480,12 +466,13 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client->expects( $this->never() )->method( 'get_subscription' );
 		$this->mock_api_client->expects( $this->never() )->method( 'cancel_subscription' );
 
+		$retries_before = $this->get_retry_action_ids();
 		$this->run_retry_attempt( $order, $sub, $invoice_id, 1 );
 
 		// Link kept untouched, and no retry scheduled.
 		$this->assertSame( 'sub_mode', $sub->get_meta( self::SUBSCRIPTION_ID_META_KEY, true ) );
 		$this->assertTrue( WC_Payments_Subscription_Service::is_wcpay_subscription( $sub ) );
-		$this->assertFalse( (bool) as_next_scheduled_action( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK ) );
+		$this->assertSame( $retries_before, $this->get_retry_action_ids() );
 
 		// A durable, merchant-visible note explains why reconciliation was skipped and points at the store's mode.
 		$this->assertStringContainsString( 'different WooPayments mode', implode( "\n", $sub->order_notes ) );
@@ -528,8 +515,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Action_Scheduler_Service::GROUP_ID
 			)
 		);
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -729,6 +714,7 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client->expects( $this->never() )
 			->method( 'cancel_subscription' );
 
+		$retries_before = $this->get_retry_action_ids();
 		$this->invoice_service->retry_record_invoice_payment(
 			[
 				'order_id'        => $order->get_id(),
@@ -740,7 +726,7 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 
 		// Left active and linked, not suspended, and no further retry is scheduled (the loop stops at the bound).
 		$this->assertTrue( WC_Payments_Subscription_Service::is_wcpay_subscription( $sub ) );
-		$this->assertFalse( (bool) as_next_scheduled_action( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK ) );
+		$this->assertSame( $retries_before, $this->get_retry_action_ids() );
 
 		// A durable, merchant-visible note records the exhausted state for manual review.
 		$this->assertStringContainsString( 'could not record the payment for invoice in_exhaust123', implode( "\n", $sub->order_notes ) );
@@ -764,10 +750,11 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client->expects( $this->never() )->method( 'charge_invoice' );
 		$this->mock_api_client->expects( $this->never() )->method( 'get_subscription' );
 
+		$retries_before = $this->get_retry_action_ids();
 		$this->run_retry_attempt( $order, $sub, $invoice_id, 1 );
 
 		$this->assertSame( 'sub_ended', $sub->get_meta( self::SUBSCRIPTION_ID_META_KEY, true ) );
-		$this->assertFalse( (bool) as_next_scheduled_action( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK ) );
+		$this->assertSame( $retries_before, $this->get_retry_action_ids() );
 		$this->assertSame( [], (array) $sub->order_notes );
 	}
 
@@ -839,6 +826,23 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				'attempt'         => $attempt,
 			]
 		);
+	}
+
+	/**
+	 * Read the real retry entries. The WordPress test transaction rolls back Action Scheduler writes.
+	 *
+	 * @return array
+	 */
+	private function get_retry_action_ids(): array {
+		$ids = as_get_scheduled_actions(
+			[
+				'hook'     => WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK,
+				'per_page' => -1,
+			],
+			'ids'
+		);
+		sort( $ids );
+		return $ids;
 	}
 
 	/**
