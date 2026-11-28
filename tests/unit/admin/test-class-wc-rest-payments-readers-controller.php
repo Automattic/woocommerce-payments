@@ -275,7 +275,11 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 
 		$charge = $this->mock_charge( $order->get_id() );
 
-		$settings = $this->mock_settings();
+		$settings                  = $this->mock_settings();
+		$settings['branding_logo'] = [
+			'content_type' => 'image/png',
+			'file_content' => 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQUPgPAAGjAUAM0U2zAAAAAElFTkSuQmCC',
+		];
 
 		$receipt = 'receipt';
 
@@ -291,7 +295,10 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( $charge );
 
-		$this->mock_receipt_gateway_options( $settings );
+		$this->mock_receipt_gateway_options( $settings, 'file_fixture_logo' );
+		$this->mock_api_client
+			->method( 'get_file_contents' )
+			->willReturnMap( [ [ 'file_fixture_logo', false, $settings['branding_logo'] ] ] );
 
 		$this->mock_receipts_service
 			->expects( $this->once() )
@@ -627,11 +634,12 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Populate the gateway settings used to print a receipt.
 	 *
-	 * @param array $settings The merchant settings expected on the receipt.
+	 * @param array  $settings The merchant settings expected on the receipt.
+	 * @param string $logo_file_id The stored branding logo file ID.
 	 */
-	private function mock_receipt_gateway_options( array $settings ): void {
+	private function mock_receipt_gateway_options( array $settings, string $logo_file_id = '' ): void {
 		$options = [
-			'account_branding_logo'            => '',
+			'account_branding_logo'            => $logo_file_id,
 			'account_business_name'            => $settings['business_name'],
 			'account_business_support_address' => $settings['support_info']['address'],
 			'account_business_support_phone'   => $settings['support_info']['phone'],
