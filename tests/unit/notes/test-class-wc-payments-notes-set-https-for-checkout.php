@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\Admin\Notes\DataStore;
+
 /**
  * Class WC_Payments_Notes_Set_Https_For_Checkout tests.
  */
@@ -31,7 +33,7 @@ class WC_Payments_Notes_Set_Https_For_Checkout_Test extends WCPAY_UnitTestCase {
 		}
 
 		require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-set-https-for-checkout.php';
-		$data_store = WC_Data_Store::load( 'admin-note' );
+		$data_store = new DataStore();
 		$note_name  = WC_Payments_Notes_Set_Https_For_Checkout::NOTE_NAME;
 		$this->assertSame( [], $data_store->get_notes_with_name( $note_name ) );
 
