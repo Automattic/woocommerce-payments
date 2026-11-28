@@ -3567,12 +3567,15 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->with( $action_hook )
 			->willReturn( false );
 
+		$scheduled_at = null;
 		$this->mock_action_scheduler_service
 			->expects( $this->once() )
 			->method( 'schedule_job' )
-			->with(
-				$this->greaterThan( time() ),
-				$action_hook
+			->with( $this->anything(), 'wcpay_instant_deposit_reminder' )
+			->willReturnCallback(
+				static function ( int $timestamp ) use ( &$scheduled_at ) {
+					$scheduled_at = $timestamp;
+				}
 			);
 
 		$account = [
@@ -3583,7 +3586,12 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		// Ensure option is not set before.
 		delete_option( 'wcpay_instant_deposits_previously_eligible' );
 
+		$before = time();
 		$this->wcpay_account->handle_instant_deposits_inbox_note( $account );
+		$after = time();
+
+		$this->assertGreaterThanOrEqual( $before + 90 * DAY_IN_SECONDS, $scheduled_at );
+		$this->assertLessThanOrEqual( $after + 90 * DAY_IN_SECONDS, $scheduled_at );
 
 		$note_id = WC_Payments_Notes_Instant_Deposits_Eligible::NOTE_NAME;
 		$this->assertNotSame( [], ( WC_Data_Store::load( 'admin-note' ) )->get_notes_with_name( $note_id ) );
@@ -3649,15 +3657,23 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->with( WC_Payments_Account::INSTANT_DEPOSITS_REMINDER_ACTION )
 			->willReturn( false );
 
+		$scheduled_at = null;
 		$this->mock_action_scheduler_service
 			->expects( $this->once() )
 			->method( 'schedule_job' )
-			->with(
-				$this->greaterThan( time() ),
-				'wcpay_instant_deposit_reminder'
+			->with( $this->anything(), 'wcpay_instant_deposit_reminder' )
+			->willReturnCallback(
+				static function ( int $timestamp ) use ( &$scheduled_at ) {
+					$scheduled_at = $timestamp;
+				}
 			);
 
+		$before = time();
 		$this->wcpay_account->handle_instant_deposits_inbox_reminder();
+		$after = time();
+
+		$this->assertGreaterThanOrEqual( $before + 90 * DAY_IN_SECONDS, $scheduled_at );
+		$this->assertLessThanOrEqual( $after + 90 * DAY_IN_SECONDS, $scheduled_at );
 	}
 
 	public function loan_approved_no_action_account_states() {
