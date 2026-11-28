@@ -94,6 +94,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	 * Pre-test setup
 	 */
 	public function set_up() {
+		$this->capture_option_cache( Database_Cache::ACCOUNT_KEY, WC_Payments_Onboarding_Service::TEST_MODE_OPTION );
 		parent::set_up();
 		$this->preserve_gateway_settings( WC_Payments::get_gateway(), ...array_values( WC_Payments::get_payment_gateway_map() ) );
 
@@ -3416,6 +3417,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_refresh_account_data_replaces_cached_account_data() {
+		$this->restore_captured_option_cache_on_tear_down();
 		$this->mock_jetpack_connection();
 		$cache   = new Database_Cache();
 		$account = $this->create_account_with_cache( $cache );
@@ -3448,6 +3450,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_stripe_account() {
+		$this->restore_captured_option_cache_on_tear_down();
 		$cache   = new Database_Cache();
 		$account = $this->create_account_with_cache( $cache );
 		$cache->add(

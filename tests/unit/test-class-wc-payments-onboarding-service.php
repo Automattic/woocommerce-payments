@@ -8,6 +8,8 @@
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Payment_Method;
+use WCPay\PaymentMethods\Configs\Definitions\ApplePayDefinition;
+use WCPay\PaymentMethods\Configs\Definitions\GooglePayDefinition;
 use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
@@ -137,6 +139,14 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	 * Pre-test setup
 	 */
 	public function set_up() {
+		$option_names = [ WC_Payments::get_gateway()->get_option_key() ];
+		foreach ( [ Payment_Method::CARD, LinkDefinition::get_id(), ApplePayDefinition::get_id(), GooglePayDefinition::get_id() ] as $id ) {
+			$gateway = WC_Payments::get_payment_gateway_by_id( $id );
+			if ( $gateway ) {
+				$option_names[] = $gateway->get_option_key();
+			}
+		}
+		$this->capture_option_cache( ...array_unique( $option_names ) );
 		parent::set_up();
 		$this->preserve_gateway_settings( WC_Payments::get_gateway(), ...array_values( WC_Payments::get_payment_gateway_map() ) );
 
@@ -1050,6 +1060,7 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	 * @param string $woopay          Saved WooPay setting.
 	 */
 	private function set_initial_wallet_settings( array $payment_methods, string $woopay ): WC_Payment_Gateway_WCPay {
+		$this->restore_captured_option_cache_on_tear_down();
 		$gateway      = WC_Payments::get_gateway();
 		$link_gateway = WC_Payments::get_payment_gateway_map()[ LinkDefinition::get_id() ];
 		$gateway->update_option( 'upe_enabled_payment_method_ids', $payment_methods );

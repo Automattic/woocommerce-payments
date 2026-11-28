@@ -48,6 +48,20 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	private $gateway_settings_backup = [];
 
 	/**
+	 * Option cache slots owned by a fixture that writes shared options.
+	 *
+	 * @var array
+	 */
+	private $option_cache_backup = [];
+
+	/**
+	 * Whether the current case writes the captured options.
+	 *
+	 * @var bool
+	 */
+	private $restore_captured_option_cache = false;
+
+	/**
 	 * Prior values of the public subscription test stubs.
 	 *
 	 * @var array<string, array>
@@ -62,6 +76,70 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	protected function preserve_gateway_settings( WC_Payment_Gateway_WCPay ...$gateways ): void {
 		foreach ( $gateways as $gateway ) {
 			$this->gateway_settings_backup[ spl_object_id( $gateway ) ] ??= [ $gateway, $gateway->settings, $gateway->enabled ];
+		}
+	}
+
+	/**
+	 * Capture selected option cache slots before the WordPress setup flush.
+	 *
+	 * @param string ...$names Option names the fixture writes.
+	 */
+	protected function capture_option_cache( string ...$names ): void {
+		$alloptions = wp_cache_get( 'alloptions', 'options' );
+		if ( ! is_array( $alloptions ) ) {
+			$alloptions = wp_load_alloptions();
+		}
+
+		$owned                     = array_fill_keys( $names, true );
+		$notoptions                = wp_cache_get( 'notoptions', 'options' );
+		$this->option_cache_backup = [
+			'owned'      => $owned,
+			'alloptions' => array_intersect_key( $alloptions, $owned ),
+			'notoptions' => array_intersect_key( is_array( $notoptions ) ? $notoptions : [], $owned ),
+			'individual' => [],
+		];
+
+		foreach ( $names as $name ) {
+			$found = false;
+			$value = wp_cache_get( $name, 'options', false, $found );
+			if ( $found ) {
+				$this->option_cache_backup['individual'][ $name ] = $value;
+			}
+		}
+	}
+
+	/**
+	 * Restore the captured slots when this case writes options.
+	 */
+	protected function restore_captured_option_cache_on_tear_down(): void {
+		$this->restore_captured_option_cache = true;
+	}
+
+	/**
+	 * Restore the fixture's cache slots after database rollback.
+	 */
+	private function restore_option_cache(): void {
+		$backup = $this->option_cache_backup;
+		$owned  = $backup['owned'];
+		foreach ( [ 'alloptions', 'notoptions' ] as $bucket ) {
+			$cached = wp_cache_get( $bucket, 'options' );
+			if ( 'alloptions' === $bucket && ! is_array( $cached ) ) {
+				$cached = wp_load_alloptions();
+			}
+
+			$cached  = is_array( $cached ) ? $cached : [];
+			$initial = $backup[ $bucket ];
+			if ( array_intersect_key( $cached, $owned ) !== $initial ) {
+				wp_cache_set( $bucket, array_replace( array_diff_key( $cached, $owned ), $initial ), 'options' );
+			}
+		}
+
+		foreach ( array_keys( $owned ) as $name ) {
+			if ( array_key_exists( $name, $backup['individual'] ) ) {
+				wp_cache_set( $name, $backup['individual'][ $name ], 'options' );
+			} else {
+				wp_cache_delete( $name, 'options' );
+			}
 		}
 	}
 
@@ -130,6 +208,14 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		$this->payment_method_registry_backup = null;
 
 		parent::tear_down();
+
+		if ( $this->option_cache_backup ) {
+			if ( $this->restore_captured_option_cache ) {
+				$this->restore_option_cache();
+			}
+			$this->option_cache_backup           = [];
+			$this->restore_captured_option_cache = false;
+		}
 	}
 
 	/**
