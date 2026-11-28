@@ -3974,16 +3974,20 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_account_details_returns_null_when_missing_key() {
-		$cached_account_data = [
-			'is_live'        => true,
-			'some_other_key' => 'some_value',
-		];
+		$this->mock_jetpack_connection();
+		$cache   = new Database_Cache();
+		$account = $this->create_account_with_cache( $cache );
+		$cache->add(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'account_id' => 'acct_test_missing_details',
+				'is_live'    => true,
+			]
+		);
+		$this->mock_wcpay_request( Get_Account::class, 0 );
 
-		$this->cache_account_details( $cached_account_data );
-
-		$result = $this->wcpay_account->get_account_details();
-
-		$this->assertNull( $result );
+		$this->assertSame( 'acct_test_missing_details', $account->get_cached_account_data()['account_id'] ?? null );
+		$this->assertNull( $account->get_account_details() );
 	}
 
 	public function test_get_account_details_returns_null_when_invalid_structure() {
