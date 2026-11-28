@@ -42,19 +42,24 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Creates the test double for the disabler.
 	 */
 	public function set_up() {
-		foreach ( self::ADMIN_GLOBALS as $name ) {
-			if ( array_key_exists( $name, $GLOBALS ) ) {
-				$this->admin_globals[ $name ] = $GLOBALS[ $name ];
-			}
-		}
-
-		parent::set_up();
-
-		require_once WCPAY_ABSPATH . 'includes/subscriptions/class-wc-payments-subscriptions-disabler.php';
-
 		if ( ! class_exists( 'WP_Screen' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
 		}
+
+		foreach ( self::ADMIN_GLOBALS as $name ) {
+			if ( ! array_key_exists( $name, $GLOBALS ) ) {
+				continue;
+			}
+
+			$this->admin_globals[ $name ] = $GLOBALS[ $name ];
+			if ( 'current_screen' === $name && $GLOBALS[ $name ] instanceof WP_Screen ) {
+				$GLOBALS[ $name ] = clone $GLOBALS[ $name ];
+			}
+		}
+
+		// Reuse the active clone only for registry entries that originally held that same object.
+		$original_screen = $this->admin_globals['current_screen'] ?? null;
+		$case_screen     = $GLOBALS['current_screen'] ?? null;
 
 		$this->screen_registry_property = new ReflectionProperty( WP_Screen::class, '_registry' );
 		$this->screen_registry_property->setAccessible( true );
@@ -62,12 +67,16 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		$this->screen_registry_property->setValue(
 			null,
 			array_map(
-				static function ( WP_Screen $screen ): WP_Screen {
-					return clone $screen;
+				static function ( WP_Screen $screen ) use ( $original_screen, $case_screen ): WP_Screen {
+					return $case_screen instanceof WP_Screen && $screen === $original_screen ? $case_screen : clone $screen;
 				},
 				$this->screen_registry
 			)
 		);
+
+		parent::set_up();
+
+		require_once WCPAY_ABSPATH . 'includes/subscriptions/class-wc-payments-subscriptions-disabler.php';
 
 		$this->disabler = new class() extends WC_Payments_Subscriptions_Disabler {
 			/**
