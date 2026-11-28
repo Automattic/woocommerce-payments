@@ -247,6 +247,25 @@ class WC_Subscriptions {
 	public static $wcs_is_checkout_blocks_api_request = null;
 
 	/**
+	 * Finds the slot of the card gateway that registered a Subscriptions callback.
+	 *
+	 * @param string $hook Hook name.
+	 * @param string $method Gateway method.
+	 * @return string|null Callback slot on the integration's default priority.
+	 */
+	public static function find_gateway_hook_slot( string $hook, string $method ): ?string {
+		foreach ( $GLOBALS['wp_filter'][ $hook ]->callbacks[10] ?? [] as $slot => $entry ) {
+			$callback = $entry['function'];
+			if ( is_array( $callback ) && $callback[0] instanceof WC_Payment_Gateway_WCPay &&
+				WC_Payment_Gateway_WCPay::GATEWAY_ID === $callback[0]->id && $method === $callback[1] ) {
+				return $slot;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Exercise an extension-presence variant in a PHP process that loads only the classes it uses.
 	 * Starting a WordPress test process would install tables and clear uploads in the parent's fixture.
 	 *

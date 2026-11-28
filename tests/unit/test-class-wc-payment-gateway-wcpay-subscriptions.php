@@ -6,17 +6,17 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Base_Constant;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Internal\Service\Level3Service;
 use WCPay\Internal\Service\OrderService;
-use WCPay\PaymentMethods\Configs\Definitions\AmazonPayDefinition;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
-use WCPay\PaymentMethods\Configs\Interfaces\PaymentMethodDefinitionInterface;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\Session_Rate_Limiter;
 
@@ -1432,9 +1432,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_adds_custom_payment_meta_input_for_all_versions() {
-		$this->assertSame(
-			10,
-			has_action( 'woocommerce_admin_order_data_after_billing_address', [ $this->original_gateway, 'add_payment_method_select_to_subscription_edit' ] )
+		$this->assertNotNull(
+			WC_Subscriptions::find_gateway_hook_slot( 'woocommerce_admin_order_data_after_billing_address', 'add_payment_method_select_to_subscription_edit' )
 		);
 	}
 
@@ -1734,28 +1733,104 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	public function test_init_hooks_registers_single_payment_meta_filters() {
 		$query = 'WHERE post_id = 1';
 		foreach ( [ 'wcs_renewal_order_meta_query', 'wcs_subscription_meta_query' ] as $hook ) {
-			$this->assertSame( 10, has_filter( $hook, [ $this->original_gateway, 'update_renewal_meta_data' ] ) );
+			$this->assertNotNull( WC_Subscriptions::find_gateway_hook_slot( $hook, 'update_renewal_meta_data' ) );
 			$filtered_query = apply_filters( $hook, $query, null, null ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-			$this->assertStringStartsWith(
-				"WHERE post_id = 1 AND `meta_key` NOT IN ('_new_order_tracking_complete', '_intent_id',",
-				$filtered_query
-			);
+			$has_exclusions = preg_match( '/^WHERE post_id = 1 AND `?meta_key`? NOT IN\s*\((.+)\)$/is', $filtered_query, $matches );
+			$this->assertSame( 1, $has_exclusions );
+			$excluded_keys = str_getcsv( $matches[1], ',', "'", '' );
+			$this->assertContains( '_new_order_tracking_complete', $excluded_keys );
+			$this->assertContains( '_intent_id', $excluded_keys );
+			$this->assertNotContains( '_payment_method_id', $excluded_keys );
+			$this->assertNotContains( '_stripe_customer_id', $excluded_keys );
 		}
 
-		// PHP cannot unload a class. Load the copier stand-in and the real gateway hook code without installing WordPress.
+		// The copier declaration belongs to a PHP process with WordPress API files and in-memory options.
+		$classes     = [
+			WC_Settings_API::class,
+			WC_Payment_Gateway::class,
+			WC_Payment_Gateway_CC::class,
+			WC_Payments_Subscriptions_Utilities::class,
+			WC_Payment_Gateway_WCPay_Subscriptions_Trait::class,
+			WC_Payment_Gateway_WCPay::class,
+			WC_Payments_Features::class,
+			WC_Payments_API_Client::class,
+			WC_Payments_Account::class,
+			WC_Payments_Customer_Service::class,
+			Base_Constant::class,
+			Intent_Status::class,
+			Payment_Method::class,
+			WC_Payments_Token_Service::class,
+			WC_Payments_Action_Scheduler_Service::class,
+			WC_Payments_Order_Service::class,
+			Duplicate_Payment_Prevention_Service::class,
+			WC_Payments_Localization_Service::class,
+			WC_Payments_Fraud_Service::class,
+			Duplicates_Detection_Service::class,
+			Session_Rate_Limiter::class,
+			UPE_Payment_Method::class,
+			\WCPay\WooPay\WooPay_Utilities::class,
+			WC_Subscriptions::class,
+		];
+		$class_paths = array_map(
+			static function ( string $type ): string {
+				return ( new ReflectionClass( $type ) )->getFileName();
+			},
+			$classes
+		);
+
 		$modern = WC_Subscriptions::run_in_fresh_process(
 			<<<'PHP'
 			define( 'ABSPATH', $argv[1] );
+			define( 'WPINC', 'wp-includes' );
+			define( 'WCPAY_PLUGIN_FILE', $argv[2] . '/woocommerce-payments.php' );
+			define( 'WP_PLUGIN_DIR', dirname( $argv[2] ) );
+			define( 'WPMU_PLUGIN_DIR', ABSPATH . 'wp-content/mu-plugins' );
+			define( 'WP_PLUGIN_URL', 'https://example.test/wp-content/plugins' );
 
-			foreach ( array_slice( $argv, 2 ) as $file ) {
+			foreach ( [ 'compat', 'plugin', 'load', 'functions', 'link-template' ] as $file ) {
+				require ABSPATH . WPINC . '/' . $file . '.php';
+			}
+			require $argv[2] . '/vendor/autoload.php';
+			foreach ( array_slice( $argv, 3 ) as $file ) {
 				require_once $file;
 			}
 
 			class WC_Subscriptions_Data_Copier {}
 
-			$gateway = ( new ReflectionClass( WC_Payment_Gateway_WCPay::class ) )->newInstanceWithoutConstructor();
-			$gateway->id = WC_Payment_Gateway_WCPay::GATEWAY_ID;
-			$gateway->maybe_init_subscriptions_hooks();
+			$wp_plugin_paths = [];
+			$options = [
+				'woocommerce_woocommerce_payments_settings' => [ 'enabled' => 'yes', 'saved_cards' => 'yes' ],
+				'wcpay_check_subscriptions_eligibility_after_onboarding' => '0',
+				'_wcpay_feature_subscriptions'   => '1',
+				'_wcpay_feature_stripe_billing'  => '0',
+			];
+			foreach ( $options as $option => $value ) {
+				add_filter( 'pre_option_' . $option, static function () use ( $value ) {
+					return $value;
+				} );
+			}
+
+			// Registration needs typed collaborators. The metadata callbacks do not use their state.
+			$dependency = static function ( string $class ) {
+				return ( new ReflectionClass( $class ) )->newInstanceWithoutConstructor();
+			};
+			$token_service = $dependency( WC_Payments_Token_Service::class );
+			$card = new \WCPay\Payment_Methods\UPE_Payment_Method( $token_service, \WCPay\PaymentMethods\Configs\Definitions\CardDefinition::class );
+			$gateway = new WC_Payment_Gateway_WCPay(
+				$dependency( WC_Payments_API_Client::class ),
+				$dependency( WC_Payments_Account::class ),
+				$dependency( WC_Payments_Customer_Service::class ),
+				$token_service,
+				$dependency( WC_Payments_Action_Scheduler_Service::class ),
+				$card,
+				[ 'card' => $card ],
+				$dependency( WC_Payments_Order_Service::class ),
+				$dependency( \WCPay\Duplicate_Payment_Prevention_Service::class ),
+				$dependency( WC_Payments_Localization_Service::class ),
+				$dependency( WC_Payments_Fraud_Service::class ),
+				$dependency( \WCPay\Duplicates_Detection_Service::class )
+			);
+			$gateway->init_hooks();
 
 			$data = [
 				'_new_order_tracking_complete' => 'yes',
@@ -1766,6 +1841,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 			$object_hook = 'wc_subscriptions_object_data';
 
 			echo json_encode( [
+				$gateway->supports( 'subscriptions' ),
+				has_action( 'init', [ $gateway, 'maybe_update_properties_with_country' ] ),
 				has_filter( $renewal_hook, [ $gateway, 'remove_data_renewal_order' ] ),
 				has_filter( $object_hook, [ $gateway, 'remove_single_payment_data' ] ),
 				apply_filters( $renewal_hook, $data, null, null ),
@@ -1773,22 +1850,14 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 			], JSON_THROW_ON_ERROR );
 			PHP,
 			ABSPATH,
-			ABSPATH . 'wp-includes/plugin.php',
-			( new ReflectionClass( WC_Settings_API::class ) )->getFileName(),
-			( new ReflectionClass( WC_Payment_Gateway::class ) )->getFileName(),
-			( new ReflectionClass( WC_Payment_Gateway_CC::class ) )->getFileName(),
-			( new ReflectionClass( WC_Payments_Subscriptions_Utilities::class ) )->getFileName(),
-			( new ReflectionClass( WC_Payment_Gateway_WCPay_Subscriptions_Trait::class ) )->getFileName(),
-			( new ReflectionClass( WC_Payment_Gateway_WCPay::class ) )->getFileName(),
-			( new ReflectionClass( WC_Payments_Order_Service::class ) )->getFileName(),
-			( new ReflectionClass( Session_Rate_Limiter::class ) )->getFileName(),
-			( new ReflectionClass( PaymentMethodDefinitionInterface::class ) )->getFileName(),
-			( new ReflectionClass( AmazonPayDefinition::class ) )->getFileName(),
-			( new ReflectionClass( WC_Subscriptions::class ) )->getFileName()
+			dirname( __DIR__, 2 ),
+			...$class_paths
 		);
 
 		$this->assertSame(
 			[
+				true,
+				10,
 				10,
 				10,
 				[

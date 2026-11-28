@@ -635,16 +635,15 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	 * @return string The updated note title.
 	 */
 	private function apply_note_filter_on_test_gateway( string $hook, string $method, ...$args ): string {
-		$callback = [ WC_Payments::get_gateway(), $method ];
-		$priority = has_filter( $hook, $callback );
-		$this->assertSame( 10, $priority );
+		$slot = WC_Subscriptions::find_gateway_hook_slot( $hook, $method );
+		$this->assertNotNull( $slot );
 
-		$original                      = $GLOBALS['wp_filter'][ $hook ];
-		$GLOBALS['wp_filter'][ $hook ] = clone $original; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Keep the registered hook intact.
+		$original     = $GLOBALS['wp_filter'][ $hook ];
+		$fixture_hook = clone $original;
+		$fixture_hook->callbacks[10][ $slot ]['function'] = [ $this->wcpay_gateway, $method ];
+		$GLOBALS['wp_filter'][ $hook ]                    = $fixture_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Keep the registered hook intact.
 
 		try {
-			remove_filter( $hook, $callback, $priority );
-			add_filter( $hook, [ $this->wcpay_gateway, $method ], $priority, 3 );
 			return (string) apply_filters( $hook, ...$args ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		} finally {
 			$GLOBALS['wp_filter'][ $hook ] = $original; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original hook.
