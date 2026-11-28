@@ -9,9 +9,12 @@ use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Intent_Status;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
+use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\API_Merchant_Exception;
+use WCPay\Internal\DependencyManagement\ExtendedContainer;
 use WCPay\Internal\Logger;
+use WCPay\Internal\LoggerContext;
 use WCPay\Exceptions\Connection_Exception;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -121,22 +124,15 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				'evidence' => [ 'customer_purchase_ip' => '203.0.113.9' ],
 			]
 		);
-		$mock_cache = $this->createMock( \WCPay\Database_Cache::class );
-		wcpay_get_test_container()->replace( \WCPay\Database_Cache::class, $mock_cache );
+		$dispute = $this->payments_api_client->get_dispute( 'dp_test123' );
+		$updated = $this->update_dispute_with_fresh_cache( 'dp_test123', [ 'receipt' => 'file_receipt' ], false, [] );
+		$charge  = $this->payments_api_client->add_additional_info_to_charge( [ 'id' => 'ch_test123' ] );
 
-		try {
-			$dispute = $this->payments_api_client->get_dispute( 'dp_test123' );
-			$updated = $this->payments_api_client->update_dispute( 'dp_test123', [ 'receipt' => 'file_receipt' ], false, [] );
-			$charge  = $this->payments_api_client->add_additional_info_to_charge( [ 'id' => 'ch_test123' ] );
-
-			$this->assertSame( '', $dispute['order']['ip_address'] );
-			$this->assertSame( '', $updated['order']['ip_address'] );
-			$this->assertSame( '', $charge['order']['ip_address'] );
-			$this->assertSame( '203.0.113.9', $dispute['evidence']['customer_purchase_ip'] );
-			$this->assertSame( '203.0.113.9', $updated['evidence']['customer_purchase_ip'] );
-		} finally {
-			wcpay_get_test_container()->reset_all_replacements();
-		}
+		$this->assertSame( '', $dispute['order']['ip_address'] );
+		$this->assertSame( '', $updated['order']['ip_address'] );
+		$this->assertSame( '', $charge['order']['ip_address'] );
+		$this->assertSame( '203.0.113.9', $dispute['evidence']['customer_purchase_ip'] );
+		$this->assertSame( '203.0.113.9', $updated['evidence']['customer_purchase_ip'] );
 	}
 
 	/**
@@ -781,9 +777,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			->setMethods( [ 'log' ] )
 			->getMock();
 		$mock_internal_logger = new Logger( $mock_logger, WC_Payments::mode() );
-		wcpay_get_test_container()->replace( Logger::class, $mock_internal_logger );
-
-		WC_Payments::mode()->dev();
 
 		$mock_logger
 			->expects( $this->exactly( $logger_num_calls ) )
@@ -816,15 +809,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$reflection     = new ReflectionClass( $this->payments_api_client );
-		$request_method = $reflection->getMethod( 'request' );
-		$request_method->setAccessible( true );
-		$request_method->invokeArgs( $this->payments_api_client, $request_arguments );
-		$request_method->setAccessible( false );
-
-		// clean up.
-		WC_Payments::mode()->live();
-		wcpay_get_test_container()->reset_all_replacements();
+		$this->request_with_logger( $mock_internal_logger, $request_arguments );
 	}
 
 	/**
@@ -858,9 +843,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			->setMethods( [ 'log' ] )
 			->getMock();
 		$mock_internal_logger = new Logger( $mock_logger, WC_Payments::mode() );
-		wcpay_get_test_container()->replace( Logger::class, $mock_internal_logger );
-
-		WC_Payments::mode()->dev();
 
 		$logged_entries = [];
 		$mock_logger
@@ -887,20 +869,12 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$reflection     = new ReflectionClass( $this->payments_api_client );
-		$request_method = $reflection->getMethod( 'request' );
-		$request_method->setAccessible( true );
-		$request_method->invokeArgs( $this->payments_api_client, [ $payload, 'abc', 'POST' ] );
-		$request_method->setAccessible( false );
+		$this->request_with_logger( $mock_internal_logger, [ $payload, 'abc', 'POST' ] );
 
 		foreach ( $logged_entries as $entry ) {
 			$this->assertStringContainsString( '(redacted)', $entry );
 			$this->assertStringNotContainsString( 'some-secret', $entry );
 		}
-
-		// clean up.
-		WC_Payments::mode()->live();
-		wcpay_get_test_container()->reset_all_replacements();
 	}
 
 	/**
@@ -927,9 +901,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			->setMethods( [ 'log' ] )
 			->getMock();
 		$mock_internal_logger = new Logger( $mock_logger, WC_Payments::mode() );
-		wcpay_get_test_container()->replace( Logger::class, $mock_internal_logger );
-
-		WC_Payments::mode()->dev();
 
 		$captured_context = null;
 		$mock_logger
@@ -958,27 +929,50 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$reflection     = new ReflectionClass( $this->payments_api_client );
-		$request_method = $reflection->getMethod( 'request' );
-		$request_method->setAccessible( true );
-		$request_method->invokeArgs(
-			$this->payments_api_client,
-			[ [ 'email' => 'customer@example.com' ], 'abc', 'GET' ]
-		);
-		$request_method->setAccessible( false );
+		$this->request_with_logger( $mock_internal_logger, [ [ 'email' => 'customer@example.com' ], 'abc', 'GET' ] );
 
 		$this->assertNotNull( $captured_context, 'API REQUEST log entry was not captured.' );
 		$this->assertArrayHasKey( 'request', $captured_context );
 		$this->assertArrayHasKey( 'url', $captured_context['request'] );
-		$this->assertStringNotContainsString(
-			'customer@example.com',
-			$captured_context['request']['url'],
-			'Raw email address must not appear in the log context URL.'
+		parse_str( (string) wp_parse_url( $captured_context['request']['url'], PHP_URL_QUERY ), $query );
+		$this->assertSame(
+			'(redacted)',
+			$query['email'] ?? null,
+			'The email query value must be redacted in the log context URL.'
 		);
+	}
 
-		// clean up.
-		WC_Payments::mode()->live();
-		wcpay_get_test_container()->reset_all_replacements();
+	/**
+	 * Captures API diagnostics using the case's logger during the request.
+	 *
+	 * @param Logger $logger Logger that captures the messages for this case.
+	 * @param array  $arguments API request arguments.
+	 */
+	private function request_with_logger( Logger $logger, array $arguments ): void {
+		$container    = wcpay_get_test_container();
+		$replacements = new ReflectionProperty( ExtendedContainer::class, 'replacements' );
+		$replacements->setAccessible( true );
+		$original_replacements = $replacements->getValue( $container );
+		$fixture_services      = [
+			Logger::class        => $logger,
+			LoggerContext::class => new LoggerContext(),
+		];
+
+		try {
+			// The first log entry initializes context from the request and mode.
+			foreach ( $fixture_services as $service => $instance ) {
+				$container->replace( $service, $instance );
+			}
+			WC_Payments::mode()->dev();
+
+			$request_method = new ReflectionMethod( $this->payments_api_client, 'request' );
+			$request_method->setAccessible( true );
+			$request_method->invokeArgs( $this->payments_api_client, $arguments );
+		} finally {
+			$current_replacements  = array_diff_key( $replacements->getValue( $container ) ?? [], $fixture_services );
+			$current_replacements += array_intersect_key( $original_replacements ?? [], $fixture_services );
+			$replacements->setValue( $container, [] === $current_replacements && null === $original_replacements ? null : $current_replacements );
+		}
 	}
 
 	/**
@@ -1706,14 +1700,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$submit     = true;
 		$metadata   = [ 'order_id' => '123' ];
 
-		// Mock the dispute cache to avoid errors.
-		$mock_cache = $this->createMock( \WCPay\Database_Cache::class );
-		$mock_cache->method( 'delete_dispute_caches' )
-			->willReturn( null );
-
-		// Replace the database cache in the container.
-		wcpay_get_test_container()->replace( \WCPay\Database_Cache::class, $mock_cache );
-
 		// Mock the HTTP client to first return dispute details, then accept the update.
 		$this->mock_http_client
 			->expects( $this->exactly( 2 ) )
@@ -1802,13 +1788,31 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			);
 
 		// Call the method under test.
-		$result = $this->payments_api_client->update_dispute( $dispute_id, $evidence, $submit, $metadata );
+		$result = $this->update_dispute_with_fresh_cache( $dispute_id, $evidence, $submit, $metadata );
 
 		// Assert the response is correct.
 		$this->assertEquals( $dispute_id, $result['id'] );
+	}
 
-		// Clean up.
-		wcpay_get_test_container()->reset_all_replacements();
+	/**
+	 * Uses a real cache so the dispute update can invalidate it without clearing
+	 * the caller's in-memory values.
+	 *
+	 * @param string $dispute_id Dispute ID.
+	 * @param array  $evidence Merchant evidence.
+	 * @param bool   $submit Whether to submit the evidence.
+	 * @param array  $metadata Dispute metadata.
+	 * @return array Updated dispute.
+	 */
+	private function update_dispute_with_fresh_cache( string $dispute_id, array $evidence, bool $submit, array $metadata ) {
+		$original_cache = WC_Payments::get_database_cache();
+		WC_Payments::set_database_cache( new Database_Cache() );
+
+		try {
+			return $this->payments_api_client->update_dispute( $dispute_id, $evidence, $submit, $metadata );
+		} finally {
+			WC_Payments::set_database_cache( $original_cache );
+		}
 	}
 
 	/**
