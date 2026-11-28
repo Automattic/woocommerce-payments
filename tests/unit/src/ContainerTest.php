@@ -57,13 +57,24 @@ class ContainerTest extends WCPAY_UnitTestCase {
 	 */
 	private $mock_legacy_container;
 
+	private const CONTAINER_GLOBALS = [
+		'wcpay_container'      => true,
+		'wcpay_test_container' => true,
+	];
+
+	/**
+	 * @var array
+	 */
+	private $original_containers;
+
 	/**
 	 * Sets up the container.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
 
-		// Setup the mock, and make sure the globals are fresh.
+		$this->original_containers = array_intersect_key( $GLOBALS, self::CONTAINER_GLOBALS );
+		// Each case uses its own container and delegates.
 		$this->mock_woo_container        = $this->createMock( WooContainer::class );
 		$this->mock_legacy_container     = $this->createMock( LegacyContainer::class );
 		$GLOBALS['wcpay_container']      = new Container( $this->mock_legacy_container, $this->mock_woo_container );
@@ -74,15 +85,20 @@ class ContainerTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Cleans up global replacements after the class.
-	 *
-	 * Without this, other `src` tests will fail.
+	 * Restores the caller's container slots after each case.
 	 */
-	public static function tearDownAfterClass(): void {
-		parent::tearDownAfterClass();
-
-		$GLOBALS['wcpay_container']      = null;
-		$GLOBALS['wcpay_test_container'] = null;
+	protected function tearDown(): void {
+		try {
+			parent::tearDown();
+		} finally {
+			foreach ( self::CONTAINER_GLOBALS as $name => $unused ) {
+				if ( array_key_exists( $name, $this->original_containers ) ) {
+					$GLOBALS[ $name ] = $this->original_containers[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+		}
 	}
 
 	/**
