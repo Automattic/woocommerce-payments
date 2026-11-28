@@ -47,6 +47,13 @@ class WC_Payments_Account_Server_Links_Test extends WCPAY_UnitTestCase {
 	private $previous_get;
 
 	/**
+	 * Whether the caller had a GET slot, including a present null value.
+	 *
+	 * @var bool
+	 */
+	private $had_get;
+
+	/**
 	 * Test-owned request mode filter.
 	 *
 	 * @var Closure
@@ -78,17 +85,18 @@ class WC_Payments_Account_Server_Links_Test extends WCPAY_UnitTestCase {
 	 * Pre-test setup
 	 */
 	public function set_up() {
-		parent::set_up();
-
+		$this->had_get          = array_key_exists( '_GET', $GLOBALS );
+		$this->previous_get     = $GLOBALS['_GET'] ?? null;
 		$this->previous_user_id = get_current_user_id();
+		parent::set_up();
 		// Set admin as the current user.
 		wp_set_current_user( 1 );
 
 		// Set the request as if the user is requesting to access a server link.
-		$this->previous_get = $_GET ?? null;
-		$this->non_ajax     = static fn () => false;
+		$this->non_ajax = static fn () => false;
 		add_filter( 'wp_doing_ajax', $this->non_ajax, PHP_INT_MAX );
-		$_GET               = [
+
+		$_GET = [
 			'wcpay-link-handler' => '',
 			'type'               => 'login_link',
 			'id'                 => 'link_id',
@@ -110,16 +118,18 @@ class WC_Payments_Account_Server_Links_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
-		wp_set_current_user( $this->previous_user_id );
-
-		if ( null === $this->previous_get ) {
-			unset( $_GET );
-		} else {
-			$_GET = $this->previous_get;
-		}
 		remove_filter( 'wp_doing_ajax', $this->non_ajax, PHP_INT_MAX );
 
-		parent::tear_down();
+		try {
+			parent::tear_down();
+		} finally {
+			wp_set_current_user( $this->previous_user_id );
+			if ( $this->had_get ) {
+				$_GET = $this->previous_get;
+			} else {
+				unset( $_GET );
+			}
+		}
 	}
 
 	public function test_maybe_redirect_to_server_link_skips_ajax_requests() {

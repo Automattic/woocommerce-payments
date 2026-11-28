@@ -330,11 +330,12 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	 * @return string[] Observed destinations.
 	 */
 	private function run_dashboard_login( int $user_id ): array {
-		global $current_screen;
-		$previous_screen  = $current_screen;
+		$had_screen       = array_key_exists( 'current_screen', $GLOBALS );
+		$had_request      = array_key_exists( '_REQUEST', $GLOBALS );
+		$previous_screen  = $GLOBALS['current_screen'] ?? null;
 		$previous_user_id = get_current_user_id();
 		$previous_get     = $_GET;
-		$previous_request = $_REQUEST ?? null;
+		$previous_request = $GLOBALS['_REQUEST'] ?? null;
 		$locations        = [];
 
 		$this->mock_jetpack_connection();
@@ -358,13 +359,17 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 
 			$account->maybe_handle_onboarding();
 		} finally {
-			$current_screen = $previous_screen; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			if ( $had_screen ) {
+				$GLOBALS['current_screen'] = $previous_screen; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			} else {
+				unset( $GLOBALS['current_screen'] );
+			}
 			wp_set_current_user( $previous_user_id );
 			$_GET = $previous_get;
-			if ( null === $previous_request ) {
-				unset( $_REQUEST );
-			} else {
+			if ( $had_request ) {
 				$_REQUEST = $previous_request;
+			} else {
+				unset( $_REQUEST );
 			}
 		}
 
