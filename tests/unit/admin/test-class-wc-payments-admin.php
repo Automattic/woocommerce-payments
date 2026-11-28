@@ -18,6 +18,8 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		'current_screen' => true,
 		'menu'           => true,
 		'submenu'        => true,
+		'taxnow'         => true,
+		'typenow'        => true,
 	];
 
 	private const SCREEN_ID = 'woocommerce_page_wc-settings';
@@ -110,10 +112,14 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		unset( $registry[ self::SCREEN_ID ] );
 		$this->screen_registry->setValue( null, $registry );
 
+		$screen = WP_Screen::get( self::SCREEN_ID );
+
 		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
 		$GLOBALS['menu']           = null;
 		$GLOBALS['submenu']        = null;
-		$GLOBALS['current_screen'] = WP_Screen::get( self::SCREEN_ID );
+		$GLOBALS['current_screen'] = $screen;
+		$GLOBALS['typenow']        = $screen->post_type;
+		$GLOBALS['taxnow']         = $screen->taxonomy;
 		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		if ( ! did_action( 'current_screen' ) ) {
@@ -318,13 +324,13 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$enable_reports = static function () {
 			return '1';
 		};
-		add_filter( $flag_hook, $enable_reports );
 
 		$this->mock_current_user_is_admin();
 
 		$this->mock_account->method( 'is_stripe_account_valid' )->willReturn( false );
 		$this->mock_account->method( 'has_working_jetpack_connection' )->willReturn( true );
 
+		add_filter( $flag_hook, $enable_reports );
 		try {
 			$this->payments_admin->add_payments_menu();
 
@@ -351,13 +357,13 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$enable_reports = static function () {
 			return '1';
 		};
-		add_filter( $flag_hook, $enable_reports );
 
 		$this->mock_current_user_is_admin();
 
 		$this->mock_account->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->mock_account->method( 'has_working_jetpack_connection' )->willReturn( true );
 
+		add_filter( $flag_hook, $enable_reports );
 		try {
 			$this->payments_admin->add_payments_menu();
 
@@ -700,6 +706,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$previous_registries = array_intersect_key( $GLOBALS, array_flip( $registry_names ) );
 		$previous_request    = array_intersect_key( $GLOBALS, [ '_REQUEST' => true ] );
 		$previous_version    = array_intersect_key( Constants::$set_constants, [ 'WC_VERSION' => true ] );
+		$scripts             = null;
 
 		try {
 			foreach ( $registry_names as $name ) {
@@ -709,6 +716,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 			Constants::set_constant( 'WC_VERSION', $wc_version );
 			$this->mock_pm_promotions_service->method( 'get_visible_promotions' )->willReturn( [ [ 'type' => 'spotlight' ] ] );
 
+			$scripts = wp_scripts();
 			wp_register_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0', true );
 			wp_register_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0' );
 
@@ -717,6 +725,10 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 			$this->assertSame( $should_enqueue, wp_script_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
 			$this->assertSame( $should_enqueue, wp_style_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
 		} finally {
+			if ( $scripts ) {
+				remove_action( 'init', [ $scripts, 'init' ], 0 );
+			}
+
 			foreach ( $registry_names as $name ) {
 				if ( array_key_exists( $name, $previous_registries ) ) {
 					$GLOBALS[ $name ] = $previous_registries[ $name ];

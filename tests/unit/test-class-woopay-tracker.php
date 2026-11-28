@@ -38,10 +38,16 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 
 	private const TRACKER_ADMIN_SCREEN = 'wcpay-tracker-admin';
 
+	private const SCREEN_GLOBALS = [
+		'current_screen' => true,
+		'typenow'        => true,
+		'taxnow'         => true,
+	];
+
 	/**
-	 * @var array|null
+	 * @var array
 	 */
-	private $previous_screen;
+	private $previous_screen_globals;
 
 	/**
 	 * @var ReflectionProperty|null
@@ -61,6 +67,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	];
 
 	public function setUp(): void {
+		$this->previous_screen_globals = array_intersect_key( $GLOBALS, self::SCREEN_GLOBALS );
 		parent::setUp();
 
 		$this->http_client_stub = $this->createMock( WC_Payments_Http::class );
@@ -92,11 +99,11 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 				$this->screen_registry->setValue( null, $registry + $this->previous_screen_entry );
 			}
 
-			if ( null !== $this->previous_screen ) {
-				if ( array_key_exists( 'current_screen', $this->previous_screen ) ) {
-					$GLOBALS['current_screen'] = $this->previous_screen['current_screen']; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			foreach ( self::SCREEN_GLOBALS as $name => $unused ) {
+				if ( array_key_exists( $name, $this->previous_screen_globals ) ) {
+					$GLOBALS[ $name ] = $this->previous_screen_globals[ $name ];
 				} else {
-					unset( $GLOBALS['current_screen'] );
+					unset( $GLOBALS[ $name ] );
 				}
 			}
 		}
@@ -495,24 +502,26 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	 * @param bool $is_admin
 	 */
 	private function set_is_admin( bool $is_admin ) {
-		$this->previous_screen = array_intersect_key( $GLOBALS, [ 'current_screen' => true ] );
+		$screen = null;
+		if ( $is_admin ) {
+			if ( ! class_exists( WP_Screen::class ) ) {
+				require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+			}
 
-		if ( ! $is_admin ) {
-			$GLOBALS['current_screen'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			return;
+			$this->screen_registry = new ReflectionProperty( WP_Screen::class, '_registry' );
+			$this->screen_registry->setAccessible( true );
+			$registry                    = $this->screen_registry->getValue();
+			$this->previous_screen_entry = array_intersect_key( $registry, [ self::TRACKER_ADMIN_SCREEN => true ] );
+			unset( $registry[ self::TRACKER_ADMIN_SCREEN ] );
+			$this->screen_registry->setValue( null, $registry );
+			$screen = WP_Screen::get( self::TRACKER_ADMIN_SCREEN );
 		}
 
-		if ( ! class_exists( WP_Screen::class ) ) {
-			require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
-		}
-
-		$this->screen_registry = new ReflectionProperty( WP_Screen::class, '_registry' );
-		$this->screen_registry->setAccessible( true );
-		$registry                    = $this->screen_registry->getValue();
-		$this->previous_screen_entry = array_intersect_key( $registry, [ self::TRACKER_ADMIN_SCREEN => true ] );
-		unset( $registry[ self::TRACKER_ADMIN_SCREEN ] );
-		$this->screen_registry->setValue( null, $registry );
-		$GLOBALS['current_screen'] = WP_Screen::get( self::TRACKER_ADMIN_SCREEN ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['current_screen'] = $screen;
+		$GLOBALS['typenow']        = $screen->post_type ?? null;
+		$GLOBALS['taxnow']         = $screen->taxonomy ?? null;
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 
 	/**
