@@ -130,18 +130,10 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function tear_down() {
-		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
-		WC_Subscriptions::wcs_cart_contains_renewal( null );
-		WC_Subscriptions::wcs_cart_contains_resubscribe( null );
-		WC_Subscriptions::wcs_cart_contains_switches( null );
-		WC_Subscriptions::set_wcs_order_contains_subscription( null );
-		WC_Subscriptions::wcs_order_contains_renewal( null );
 		unset( $GLOBALS['wp']->query_vars['order-pay'] );
 		unset( $_GET['key'], $_GET['pay_for_order'] );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 		wp_set_current_user( 0 );
-		WC_Subscriptions_Product::$is_subscription = true;
-		WC_Subscriptions_Product::$trial_length    = 0;
 		WC()->cart->empty_cart();
 		WC()->session->cleanup_sessions();
 		$this->zone->delete();

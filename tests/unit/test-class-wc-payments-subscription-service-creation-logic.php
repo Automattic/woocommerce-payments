@@ -57,13 +57,6 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 	 */
 	private $mock_subscription_product;
 
-	/**
-	 * Mock callback for woocommerce_get_product_from_item filter.
-	 *
-	 * @var callable
-	 */
-	private $mock_get_product_from_item_callback;
-
 	public function set_up() {
 		parent::set_up();
 
@@ -74,8 +67,6 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		$this->subscription_service  = new WC_Payments_Subscription_Service( $this->mock_api_client, $this->mock_customer_service, $this->mock_product_service, $this->mock_invoice_service );
 
 		$this->mock_subscription_product = new WC_Subscriptions_Product();
-		WC_Subscriptions_Product::set_period( 'month' );
-		WC_Subscriptions_Product::set_interval( 1 );
 		$this->mock_subscription_product->set_props(
 			[
 				'regular_price' => 10,
@@ -84,11 +75,12 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		);
 		$this->mock_subscription_product->save();
 
-		$this->mock_get_product_from_item_callback = function () {
-			return $this->mock_subscription_product;
-		};
-
-		add_filter( 'woocommerce_get_product_from_item', $this->mock_get_product_from_item_callback );
+		add_filter(
+			'woocommerce_get_product_from_item',
+			function () {
+				return $this->mock_subscription_product;
+			}
+		);
 	}
 
 	/**
@@ -281,11 +273,5 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 
 		// Assert - Verify that create_subscription was NOT called since subscription is automatic.
 		// The mock expectation for never() will verify this.
-	}
-
-	public function tear_down() {
-		parent::tear_down();
-		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order( null );
-		remove_filter( 'woocommerce_get_product_from_item', $this->mock_get_product_from_item_callback );
 	}
 }

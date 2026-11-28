@@ -78,8 +78,6 @@ class WC_Payments_Product_Service_Test extends WCPAY_UnitTestCase {
 			->method( 'get_stripe_account_id' )
 			->willReturn( $account_id );
 
-		$this->mock_get_period( 'month' );
-		$this->mock_get_interval( 3 );
 		$this->product_service->create_product( $this->mock_product );
 
 		$this->assertSame( $product_id, $this->mock_product->get_meta( self::LIVE_PRODUCT_ID_KEY ) );
@@ -115,8 +113,6 @@ class WC_Payments_Product_Service_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		$this->mock_get_period( 'month' );
-		$this->mock_get_interval( 3 );
 		$this->product_service->update_products( $this->mock_product );
 	}
 
@@ -158,8 +154,6 @@ class WC_Payments_Product_Service_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		$this->mock_get_period( 'month' );
-		$this->mock_get_interval( 3 );
 		$this->product_service->update_products( $this->mock_product );
 	}
 
@@ -271,24 +265,6 @@ class WC_Payments_Product_Service_Test extends WCPAY_UnitTestCase {
 			],
 			$overrides
 		);
-	}
-
-	/**
-	 * Mock get_period static method.
-	 *
-	 * @param string $period Subscription period.
-	 */
-	private function mock_get_period( $period ) {
-		WC_Subscriptions_Product::set_period( $period );
-	}
-
-	/**
-	 * Mock get_interval static method.
-	 *
-	 * @param int $interval Subscription interval.
-	 */
-	private function mock_get_interval( $interval ) {
-		WC_Subscriptions_Product::set_interval( $interval );
 	}
 
 	public function test_get_or_create_wcpay_product_id_for_test() {

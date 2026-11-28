@@ -48,6 +48,13 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	private $gateway_settings_backup = [];
 
 	/**
+	 * Prior values of the public subscription test stubs.
+	 *
+	 * @var array<string, array>
+	 */
+	private $subscription_helper_state = [];
+
+	/**
 	 * Preserve live gateway settings before changing them in a fixture. WordPress rolls back the option rows.
 	 *
 	 * @param WC_Payment_Gateway_WCPay ...$gateways Gateway instances the fixture touches.
@@ -60,6 +67,18 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+
+		foreach ( [
+			WC_Subscriptions::class,
+			WC_Subscriptions_Cart::class,
+			WC_Subscriptions_Product::class,
+			WC_Subscriptions_Synchroniser::class,
+			WC_Subscriptions_Change_Payment_Gateway::class,
+		] as $helper ) {
+			if ( class_exists( $helper, false ) ) {
+				$this->subscription_helper_state[ $helper ] = ( new ReflectionClass( $helper ) )->getStaticProperties();
+			}
+		}
 
 		$this->mode_backup                 = WC_Payments::mode() ? clone WC_Payments::mode() : null;
 		$this->wc_payments_services_backup = [
@@ -93,8 +112,14 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		}
 		$this->gateway_settings_backup = [];
 
+		foreach ( $this->subscription_helper_state as $helper => $properties ) {
+			foreach ( $properties as $name => $value ) {
+				$helper::${$name} = $value;
+			}
+		}
+		$this->subscription_helper_state = [];
+
 		$this->restore_mode();
-		$this->reset_subscriptions_function_stubs();
 		$this->restore_wc_payments_services();
 
 		if ( class_exists( \WCPay\Payment_Methods\WC_Helper_Site_Currency::class ) ) {
@@ -150,22 +175,6 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		$property->setAccessible( true );
 
 		return $property;
-	}
-
-	/**
-	 * Clears the `wcs_*` callbacks that tests set on the `WC_Subscriptions` test helper, so a stub
-	 * such as `wcs_order_contains_subscription` returning true doesn't apply to later tests.
-	 */
-	private function reset_subscriptions_function_stubs() {
-		if ( ! class_exists( 'WC_Subscriptions' ) ) {
-			return;
-		}
-
-		foreach ( ( new ReflectionClass( 'WC_Subscriptions' ) )->getProperties( ReflectionProperty::IS_STATIC ) as $property ) {
-			if ( 0 === strpos( $property->getName(), 'wcs_' ) ) {
-				$property->setValue( null, null );
-			}
-		}
 	}
 
 	/**

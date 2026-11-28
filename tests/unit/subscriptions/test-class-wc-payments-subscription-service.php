@@ -82,30 +82,9 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		global $theorder;
 
-		// Reset the global function stubs and global state so they cannot leak into other tests.
-		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
-		WC_Subscriptions::set_wcs_is_subscription( null );
 		$theorder = null;
 
 		parent::tear_down();
-	}
-
-	/**
-	 * Mock get_period static method.
-	 *
-	 * @param string $period Subscription period.
-	 */
-	private function mock_get_period( $period ) {
-		WC_Subscriptions_Product::set_period( $period );
-	}
-
-	/**
-	 * Mock get_interval static method.
-	 *
-	 * @param int $interval Subscription interval.
-	 */
-	private function mock_get_interval( $interval ) {
-		WC_Subscriptions_Product::set_interval( $interval );
 	}
 
 	/**
@@ -133,8 +112,6 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_create_subscription() {
 		$mock_subscription_product = new WC_Subscriptions_Product();
-		$this->mock_get_period( 'month' );
-		$this->mock_get_interval( 1 );
 		$mock_subscription_product->set_props(
 			[
 				'regular_price' => 10,
@@ -444,8 +421,6 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_subscription            = new WC_Subscription();
 		$mock_subscription->trial_end = 0;
 		$mock_subscription_product    = new WC_Subscriptions_Product();
-		$this->mock_get_period( 'month' );
-		$this->mock_get_interval( 1 );
 		$mock_subscription_product->set_props(
 			[
 				'regular_price' => 10,
@@ -782,15 +757,22 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->subscription_service,
-			'maybe_attempt_payment_for_subscription',
-			[ $mock_subscription, new WC_Payment_Token_CC() ]
-		);
+		$original_session = WC()->session;
+		WC()->session     = new WC_Session_Handler();
 
-		$stored_order = wc_get_order( $mock_renewal_order->get_id() );
-		$this->assertSame( 'processing', $stored_order->get_status() );
-		$this->assertTrue( $stored_order->is_paid() );
+		try {
+			$this->subscription_service->maybe_attempt_payment_for_subscription( $mock_subscription, new WC_Payment_Token_CC() );
+
+			$stored_order = wc_get_order( $mock_renewal_order->get_id() );
+			$this->assertSame( 'processing', $stored_order->get_status() );
+			$this->assertTrue( $stored_order->is_paid() );
+			$this->assertSame(
+				[ "We've successfully collected payment for your subscription using your new payment method." ],
+				array_column( wc_get_notices( 'success' ), 'notice' )
+			);
+		} finally {
+			WC()->session = $original_session;
+		}
 	}
 
 	/**

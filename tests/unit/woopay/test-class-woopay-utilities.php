@@ -151,10 +151,13 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 		wp_set_current_user( 0 );
 
+		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
+
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -166,10 +169,13 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 		wp_set_current_user( 1 );
 
+		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
+
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -182,10 +188,11 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 0 );
 		WC_Subscriptions_Cart::set_cart_contains_subscription( true );
 
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertFalse( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -198,10 +205,11 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 1 );
 		WC_Subscriptions_Cart::set_cart_contains_subscription( true );
 
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -214,10 +222,11 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 0 );
 		update_option( 'woocommerce_enable_guest_checkout', 'no' );
 
+		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertFalse( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -235,13 +244,6 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		} finally {
 			$_POST = $original_post;
 		}
-	}
-
-	private function clean_up_should_enable_woopay_tests() {
-		remove_filter( 'woocommerce_is_checkout', '__return_true' );
-		wp_set_current_user( 0 );
-		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
-		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
 	}
 
 	/**

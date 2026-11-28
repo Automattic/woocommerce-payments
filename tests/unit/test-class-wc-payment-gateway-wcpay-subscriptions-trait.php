@@ -121,13 +121,26 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		WC_Subscriptions_Change_Payment_Gateway::$update_all_calls            = [];
 		WC_Subscriptions_Change_Payment_Gateway::$will_update_all_return      = false;
 
-		wc_clear_notices();
-		$this->mock_wcpay_subscriptions_trait->maybe_update_subscription_payment_method( $order );
+		$original_session = WC()->session;
+		WC()->session     = new WC_Session_Handler();
 
-		$this->assertCount( 1, WC_Subscriptions_Change_Payment_Gateway::$update_payment_method_calls );
-		$this->assertSame( $payment_token->get_gateway_id(), WC_Subscriptions_Change_Payment_Gateway::$update_payment_method_calls[0]['gateway_id'] );
-		$this->assertCount( 0, WC_Subscriptions_Change_Payment_Gateway::$update_all_calls );
-		$this->assertContains( 'Payment method updated.', array_column( wc_get_notices( 'success' ), 'notice' ) );
+		try {
+			$this->mock_wcpay_subscriptions_trait->maybe_update_subscription_payment_method( $order );
+
+			$this->assertSame(
+				[
+					[
+						'order'      => $order,
+						'gateway_id' => 'woocommerce_payments',
+					],
+				],
+				WC_Subscriptions_Change_Payment_Gateway::$update_payment_method_calls
+			);
+			$this->assertSame( [], WC_Subscriptions_Change_Payment_Gateway::$update_all_calls );
+			$this->assertSame( [ 'Payment method updated.' ], array_column( wc_get_notices( 'success' ), 'notice' ) );
+		} finally {
+			WC()->session = $original_session;
+		}
 	}
 
 	public function test_maybe_update_subscription_payment_method_updates_all_subscriptions() {
@@ -144,12 +157,34 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		WC_Subscriptions_Change_Payment_Gateway::$will_update_all_return      = true;
 		WC_Subscriptions_Change_Payment_Gateway::$update_all_return           = true;
 
-		wc_clear_notices();
-		$this->mock_wcpay_subscriptions_trait->maybe_update_subscription_payment_method( $order );
+		$original_session = WC()->session;
+		WC()->session     = new WC_Session_Handler();
 
-		$this->assertCount( 1, WC_Subscriptions_Change_Payment_Gateway::$update_all_calls );
-		$this->assertSame( $payment_token->get_gateway_id(), WC_Subscriptions_Change_Payment_Gateway::$update_all_calls[0]['gateway_id'] );
-		$this->assertContains( 'Payment method updated for all your current subscriptions.', array_column( wc_get_notices( 'success' ), 'notice' ) );
+		try {
+			$this->mock_wcpay_subscriptions_trait->maybe_update_subscription_payment_method( $order );
+
+			$this->assertSame(
+				[
+					[
+						'order'      => $order,
+						'gateway_id' => 'woocommerce_payments',
+					],
+				],
+				WC_Subscriptions_Change_Payment_Gateway::$update_payment_method_calls
+			);
+			$this->assertSame(
+				[
+					[
+						'order'      => $order,
+						'gateway_id' => 'woocommerce_payments',
+					],
+				],
+				WC_Subscriptions_Change_Payment_Gateway::$update_all_calls
+			);
+			$this->assertSame( [ 'Payment method updated for all your current subscriptions.' ], array_column( wc_get_notices( 'success' ), 'notice' ) );
+		} finally {
+			WC()->session = $original_session;
+		}
 	}
 
 	/**
