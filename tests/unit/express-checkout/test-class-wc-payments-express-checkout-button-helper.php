@@ -1993,20 +1993,19 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_can_use_amazon_pay_returns_false_when_express_checkout_in_payment_methods_enabled() {
-		$original_gateway = WC_Payments::get_gateway();
+		$this->with_amazon_pay_cart(
+			function ( WC_Payments_Express_Checkout_Button_Helper $helper, WC_Payment_Gateway_WCPay $card_gateway ) {
+				$this->assertTrue( $helper->can_use_amazon_pay() );
 
-		WC_Payments::mode()->dev();
-		update_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME, '1' );
-		$this->mock_wcpay_gateway->update_option( 'express_checkout_in_payment_methods', 'yes' );
-
-		WC_Payments::set_gateway( $this->mock_wcpay_gateway );
-		try {
-			$result = $this->system_under_test->can_use_amazon_pay();
-
-			$this->assertFalse( $result );
-		} finally {
-			WC_Payments::set_gateway( $original_gateway );
-		}
+				$card_gateway->update_option( 'express_checkout_in_payment_methods', 'yes' );
+				if ( WC_Payments::mode()->is_dev() || version_compare( WC_VERSION, '10.6.0', '>=' ) ) {
+					$this->assertFalse( $helper->can_use_amazon_pay() );
+				} else {
+					// WooCommerce versions without the custom place-order button keep Amazon Pay separate.
+					$this->assertTrue( $helper->can_use_amazon_pay() );
+				}
+			}
+		);
 	}
 
 	public function test_should_show_express_checkout_button_returns_false_when_express_checkout_in_payment_methods_enabled() {
