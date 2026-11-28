@@ -117,6 +117,17 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 			}
 		}
 		parent::tear_down();
+
+		// SQL rolls back the option, but WordPress caches its value and its absence separately.
+		$option = WC_Payments_Apple_Pay_Registration::APPLE_PAY_DOMAIN_ERROR_OPTION;
+		wp_cache_delete( $option, 'options' );
+		foreach ( [ 'alloptions', 'notoptions' ] as $cache_key ) {
+			$cached_options = wp_cache_get( $cache_key, 'options' );
+			if ( is_array( $cached_options ) && array_key_exists( $option, $cached_options ) ) {
+				unset( $cached_options[ $option ] );
+				wp_cache_set( $cache_key, $cached_options, 'options' );
+			}
+		}
 	}
 
 	public function test_verify_domain_on_new_settings_when_enabled() {
