@@ -10,6 +10,15 @@
  */
 class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 
+	private const ADMIN_GLOBALS = [ 'current_screen', 'taxnow', 'typenow', 'wp_meta_boxes' ];
+
+	/**
+	 * Admin globals that were defined before the case.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private $admin_globals = [];
+
 	/**
 	 * Test double that allows intercepting redirects.
 	 *
@@ -21,6 +30,12 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Creates the test double for the disabler.
 	 */
 	public function set_up() {
+		foreach ( self::ADMIN_GLOBALS as $name ) {
+			if ( array_key_exists( $name, $GLOBALS ) ) {
+				$this->admin_globals[ $name ] = $GLOBALS[ $name ];
+			}
+		}
+
 		parent::set_up();
 
 		require_once WCPAY_ABSPATH . 'includes/subscriptions/class-wc-payments-subscriptions-disabler.php';
@@ -79,12 +94,21 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Reset redirect capture after each test.
+	 * Restore the original admin screen and meta boxes after WordPress resets its globals.
 	 */
 	public function tear_down() {
-		$this->disabler->redirected_to = null;
-		$this->disabler->set_should_match_endpoint( false );
-		parent::tear_down();
+		try {
+			parent::tear_down();
+		} finally {
+			foreach ( self::ADMIN_GLOBALS as $name ) {
+				if ( array_key_exists( $name, $this->admin_globals ) ) {
+					$GLOBALS[ $name ] = $this->admin_globals[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+			$this->admin_globals = [];
+		}
 	}
 
 	/**
@@ -231,8 +255,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			),
 			$this->disabler->redirected_to
 		);
-
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -286,8 +308,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			$this->disabler->redirected_to,
 			'Should block editing individual subscriptions (HPOS)'
 		);
-
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -331,7 +351,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		// Clean up.
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $subscription_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -379,7 +398,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		// Clean up.
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $product_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -410,7 +428,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		// Clean up.
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $product_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -588,9 +605,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			$hook_priority,
 			'Disabler should hook into init to remove subscription display sections'
 		);
-
-		// Clean up.
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -651,8 +665,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $this->disabler->redirected_to, 'Should not redirect during AJAX requests' );
 
 		remove_filter( 'wp_doing_ajax', '__return_true' );
-
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -685,7 +697,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $subscription_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -1135,54 +1146,43 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 
 	/**
 	 * Verify that the Related Orders meta box is removed from order edit screens.
-	 *
-	 * Runs in a separate process because it defines wcs_get_page_screen_id(), which
-	 * test_remove_related_orders_meta_box_does_nothing_without_wcs() needs to be absent.
-	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
 	 */
 	public function test_remove_related_orders_meta_box_removes_subscription_meta_box() {
-		global $wp_meta_boxes;
+		$result = WC_Subscriptions::run_in_fresh_process(
+			<<<'PHP'
+			define( 'ABSPATH', $argv[1] );
+			define( 'WPINC', 'wp-includes' );
 
-		// Mock the wcs_get_page_screen_id function.
-		if ( ! function_exists( 'wcs_get_page_screen_id' ) ) {
-			function wcs_get_page_screen_id( $_unused_type ) {
-				return 'wc-orders--shop_order';
+			require ABSPATH . 'wp-includes/compat.php';
+			require ABSPATH . 'wp-includes/plugin.php';
+			require ABSPATH . 'wp-includes/formatting.php';
+			require ABSPATH . 'wp-includes/post.php';
+			require ABSPATH . 'wp-includes/class-wp-walker.php';
+			require ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+			require ABSPATH . 'wp-admin/includes/screen.php';
+			require ABSPATH . 'wp-admin/includes/template.php';
+			require $argv[2];
+
+			function wcs_get_page_screen_id( $type ) {
+				return 'wc-orders--' . $type;
 			}
-		}
 
-		$screen_id = 'wc-orders--shop_order';
+			$screen_id = 'wc-orders--shop_order';
+			add_meta_box( 'subscription_renewal_orders', 'Related Orders', '__return_true', $screen_id, 'normal', 'low' );
+			$was_added = isset( $wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'] );
 
-		// Simulate WCS adding the Related Orders meta box.
-		add_meta_box(
-			'subscription_renewal_orders',
-			'Related Orders',
-			'__return_true',
-			$screen_id,
-			'normal',
-			'low'
+			( new WC_Payments_Subscriptions_Disabler() )->remove_related_orders_meta_box( 'shop_order', null );
+
+			echo json_encode( [
+				$was_added,
+				$wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'],
+			], JSON_THROW_ON_ERROR );
+			PHP,
+			ABSPATH,
+			( new ReflectionClass( WC_Payments_Subscriptions_Disabler::class ) )->getFileName()
 		);
 
-		// Verify the meta box was added.
-		$this->assertArrayHasKey(
-			'subscription_renewal_orders',
-			$wp_meta_boxes[ $screen_id ]['normal']['low'],
-			'Related Orders meta box should be added by WCS'
-		);
-
-		// Call our remove method.
-		$this->disabler->remove_related_orders_meta_box( 'shop_order', null );
-
-		// Verify the meta box was removed (marked as false by remove_meta_box).
-		// WordPress's remove_meta_box() sets the meta box to false rather than unsetting it.
-		$this->assertFalse(
-			$wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'],
-			'Related Orders meta box should be removed (set to false) by disabler'
-		);
-
-		// Clean up global.
-		unset( $wp_meta_boxes[ $screen_id ] );
+		$this->assertSame( [ true, false ], json_decode( $result, true, 512, JSON_THROW_ON_ERROR ) );
 	}
 
 	/**
@@ -1224,8 +1224,5 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			$wp_meta_boxes[ $screen_id ]['normal']['low'],
 			'Related Orders meta box should remain when WCS functions not available'
 		);
-
-		// Clean up global.
-		unset( $wp_meta_boxes[ $screen_id ] );
 	}
 }
