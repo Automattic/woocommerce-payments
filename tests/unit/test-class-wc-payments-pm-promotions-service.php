@@ -15,6 +15,12 @@ use WCPay\Core\Server\Request\Activate_PM_Promotion;
  * Tests validation, filtering, normalization, and action methods for PM promotions.
  */
 class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
+	private const PROMOTION_OPTIONS = [
+		WC_Payments_PM_Promotions_Service::PROMOTION_DISMISSALS_OPTION,
+		'_transient_' . WC_Payments_PM_Promotions_Service::PROMOTIONS_CACHE_KEY,
+		'_transient_timeout_' . WC_Payments_PM_Promotions_Service::PROMOTIONS_CACHE_KEY,
+	];
+
 	/**
 	 * Service under test.
 	 *
@@ -36,8 +42,21 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_gateway_map;
 
+	/**
+	 * The cached values for the three option names owned by this fixture.
+	 *
+	 * @var array
+	 */
+	private $original_promotion_cache = [];
+
 	public function set_up() {
+		$this->remember_promotion_option_cache();
 		parent::set_up();
+
+		// The class reuses promotion IDs across cases. Start with no dismissals inside the transaction.
+		if ( [] !== get_option( WC_Payments_PM_Promotions_Service::PROMOTION_DISMISSALS_OPTION, [] ) ) {
+			update_option( WC_Payments_PM_Promotions_Service::PROMOTION_DISMISSALS_OPTION, [] );
+		}
 
 		// Store original gateway map to restore in tear_down.
 		$reflection = new ReflectionClass( WC_Payments::class );
@@ -79,23 +98,53 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 			wp_cache_delete( $cache_key, 'transient' );
 		}
 
-		// WordPress rolls back the database but these option caches can still hold fixture values.
-		$options = [
-			WC_Payments_PM_Promotions_Service::PROMOTION_DISMISSALS_OPTION,
-			'_transient_' . $cache_key,
-			'_transient_timeout_' . $cache_key,
-		];
-		wp_cache_delete_multiple( $options, 'options' );
+		$this->restore_promotion_option_cache();
+		$this->service->reset_memo();
+	}
 
-		$owned_options = array_fill_keys( $options, true );
+	/**
+	 * Capture only the option slots that this fixture can write.
+	 */
+	private function remember_promotion_option_cache(): void {
+		$owned_options                  = array_fill_keys( self::PROMOTION_OPTIONS, true );
+		$notoptions                     = wp_cache_get( 'notoptions', 'options' );
+		$this->original_promotion_cache = [
+			'alloptions' => array_intersect_key( wp_load_alloptions(), $owned_options ),
+			'notoptions' => array_intersect_key( is_array( $notoptions ) ? $notoptions : [], $owned_options ),
+			'individual' => [],
+		];
+		foreach ( self::PROMOTION_OPTIONS as $name ) {
+			$found = false;
+			$value = wp_cache_get( $name, 'options', false, $found );
+			if ( $found ) {
+				$this->original_promotion_cache['individual'][ $name ] = $value;
+			}
+		}
+	}
+
+	/**
+	 * Restore cached option slots after rollback and keep unrelated entries in each bucket.
+	 */
+	private function restore_promotion_option_cache(): void {
+		$owned_options = array_fill_keys( self::PROMOTION_OPTIONS, true );
 		foreach ( [ 'alloptions', 'notoptions' ] as $bucket ) {
-			$cached = wp_cache_get( $bucket, 'options' );
-			if ( is_array( $cached ) && array_intersect_key( $owned_options, $cached ) ) {
-				wp_cache_set( $bucket, array_diff_key( $cached, $owned_options ), 'options' );
+			$cached   = 'alloptions' === $bucket ? wp_load_alloptions() : wp_cache_get( $bucket, 'options' );
+			$cached   = is_array( $cached ) ? $cached : [];
+			$original = $this->original_promotion_cache[ $bucket ];
+			if ( array_intersect_key( $cached, $owned_options ) !== $original ) {
+				wp_cache_set( $bucket, array_replace( array_diff_key( $cached, $owned_options ), $original ), 'options' );
 			}
 		}
 
-		$this->service->reset_memo();
+		foreach ( self::PROMOTION_OPTIONS as $name ) {
+			if ( array_key_exists( $name, $this->original_promotion_cache['individual'] ) ) {
+				wp_cache_set( $name, $this->original_promotion_cache['individual'][ $name ], 'options' );
+			} else {
+				wp_cache_delete( $name, 'options' );
+			}
+		}
+
+		$this->original_promotion_cache = [];
 	}
 
 	/**
@@ -905,7 +954,6 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	public function test_dismiss_promotion_allows_multiple_dismissals() {
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
-		update_option( WC_Payments_PM_Promotions_Service::PROMOTION_DISMISSALS_OPTION, [] );
 
 		// Set up cache with multiple promotions.
 		$promotions = [
