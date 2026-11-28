@@ -69,83 +69,61 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 	 * Test that trigger skips sending when the order has mobile_pos ipp_channel.
 	 */
 	public function test_trigger_skips_sending_for_pos_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, 'mobile_pos' );
-		$order->save();
+		$order = $this->create_receipt_order( 'mobile_pos' );
 
-		$merchant_settings = [
-			'business_name' => 'Test Store',
-			'support_info'  => [
-				'address' => [],
-				'phone'   => '',
-				'email'   => '',
-			],
-		];
-		$charge            = [
-			'amount_captured'        => 1000,
-			'payment_method_details' => [
-				'card_present' => [
-					'brand'   => 'visa',
-					'last4'   => '4242',
-					'receipt' => [
-						'application_preferred_name' => 'Test',
-						'dedicated_file_name'        => 'Test',
-						'account_type'               => 'credit',
-					],
-				],
-			],
-		];
+		$recipients = $this->trigger_receipt_and_capture_recipients( $order );
 
-		$this->email->trigger( $order, $merchant_settings, $charge );
-
-		$this->assertEmpty( $order->get_meta( '_new_receipt_email_sent' ) );
+		$this->assertSame( [], $recipients );
+		$this->assertSame( '', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
 	}
 
 	/**
 	 * Test that trigger does not skip for mobile_store_management ipp_channel.
 	 */
 	public function test_trigger_sends_for_store_management_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, 'mobile_store_management' );
-		$order->set_billing_email( 'test@example.com' );
-		$order->save();
+		$order = $this->create_receipt_order( 'mobile_store_management' );
 
-		$merchant_settings = [
-			'business_name' => 'Test Store',
-			'support_info'  => [
-				'address' => [],
-				'phone'   => '',
-				'email'   => '',
-			],
-		];
-		$charge            = [
-			'amount_captured'        => 1000,
-			'payment_method_details' => [
-				'card_present' => [
-					'brand'   => 'visa',
-					'last4'   => '4242',
-					'receipt' => [
-						'application_preferred_name' => 'Test',
-						'dedicated_file_name'        => 'Test',
-						'account_type'               => 'credit',
-					],
-				],
-			],
-		];
+		$recipients = $this->trigger_receipt_and_capture_recipients( $order );
 
-		$this->email->trigger( $order, $merchant_settings, $charge );
-
-		$this->assertEquals( 'true', $order->get_meta( '_new_receipt_email_sent' ) );
+		$this->assertSame( [ 'ipp-receipt@example.org' ], $recipients );
+		$this->assertSame( 'true', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
 	}
 
 	/**
 	 * Test that trigger sends the email for non-POS card-present orders.
 	 */
 	public function test_trigger_sends_for_non_pos_card_present_order() {
+		$order = $this->create_receipt_order();
+
+		$recipients = $this->trigger_receipt_and_capture_recipients( $order );
+
+		$this->assertSame( [ 'ipp-receipt@example.org' ], $recipients );
+		$this->assertSame( 'true', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
+	}
+
+	/**
+	 * Create an order with a shopper eligible to receive the receipt.
+	 *
+	 * @param string $channel The IPP channel, if recorded.
+	 */
+	private function create_receipt_order( string $channel = '' ): WC_Order {
 		$order = WC_Helper_Order::create_order();
-		$order->set_billing_email( 'test@example.com' );
+		if ( '' !== $channel ) {
+			$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, $channel );
+		}
+		$order->set_billing_email( 'ipp-receipt@example.org' );
 		$order->save();
 
+		return $order;
+	}
+
+	/**
+	 * Capture attempts by this email instance at WooCommerce's delivery boundary.
+	 *
+	 * @param WC_Order $order The order being receipted.
+	 * @return string[] Recipients from the delivery callback invocations.
+	 */
+	private function trigger_receipt_and_capture_recipients( WC_Order $order ): array {
 		$merchant_settings = [
 			'business_name' => 'Test Store',
 			'support_info'  => [
@@ -169,9 +147,22 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 			],
 		];
 
-		$this->email->trigger( $order, $merchant_settings, $charge );
+		$recipients    = [];
+		$record        = static function ( $to ) use ( &$recipients ): bool {
+			$recipients[] = $to;
+			return true;
+		};
+		$select_mailer = fn ( $callback, $email ) => $email === $this->email ? $record : $callback;
+		add_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX, 2 );
 
-		$this->assertEquals( 'true', $order->get_meta( '_new_receipt_email_sent' ) );
+		try {
+			$this->email->enabled = 'yes';
+			$this->email->trigger( $order, $merchant_settings, $charge );
+		} finally {
+			remove_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX );
+		}
+
+		return $recipients;
 	}
 
 	public function test_compliance_details_displays_terminal_card_brand_name() {
