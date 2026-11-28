@@ -3411,21 +3411,45 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	public function test_is_account_partially_onboarded_returns_false_if_account_not_connected() {
-		// The Jetpack connection is in working order.
+	/**
+	 * Creates an account using a real cache and the existing outbound test fixtures.
+	 *
+	 * @param Database_Cache $cache Cache used by the account.
+	 */
+	private function create_account_with_cache( Database_Cache $cache ): WC_Payments_Account {
+		return new WC_Payments_Account( $this->mock_api_client, $cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $this->mock_redirect_service );
+	}
+
+	public function test_refresh_account_data_replaces_cached_account_data() {
 		$this->mock_jetpack_connection();
+		$cache   = new Database_Cache();
+		$account = $this->create_account_with_cache( $cache );
+		$cache->add(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'account_id'           => 'acct_test_refresh',
+				'is_live'              => true,
+				'statement_descriptor' => 'PREVIOUS BUSINESS',
+			]
+		);
+		$this->assertSame( 'PREVIOUS BUSINESS', $account->get_statement_descriptor() );
 
-		$this->mock_database_cache
-			->expects( $this->once() )
-			->method( 'get_or_add' )
-			->with(
-				Database_Cache::ACCOUNT_KEY,
-				$this->isType( 'callable' ),
-				$this->isType( 'callable' ),
-				true
-			);
+		$this->mock_wcpay_request(
+			Get_Account::class,
+			1,
+			null,
+			[
+				'account_id'           => 'acct_test_refresh',
+				'is_live'              => true,
+				'statement_descriptor' => 'CURRENT BUSINESS',
+			]
+		);
 
-		$this->wcpay_account->refresh_account_data();
+		$refreshed = $account->refresh_account_data();
+		$this->assertSame( 'CURRENT BUSINESS', $refreshed['statement_descriptor'] ?? null );
+
+		$persisted = ( new Database_Cache() )->get( Database_Cache::ACCOUNT_KEY );
+		$this->assertSame( 'CURRENT BUSINESS', $persisted['statement_descriptor'] ?? null );
 	}
 
 	public function test_update_stripe_account() {
