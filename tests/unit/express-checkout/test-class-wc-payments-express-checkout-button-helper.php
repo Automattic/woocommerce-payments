@@ -1775,32 +1775,20 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			new WC_Payments_Redirect_Service( $api_client )
 		);
 
-		$card_settings_key       = self::AMAZON_PAY_GATEWAY_OPTION_PREFIX . WC_Payment_Gateway_WCPay::GATEWAY_ID . '_settings';
-		$amazon_pay_settings_key = self::AMAZON_PAY_GATEWAY_OPTION_PREFIX . WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::AMAZON_PAY . '_settings';
-		$fixture_options         = [
+		$fixture_options      = [
 			WC_Payments_Features::AMAZON_PAY_FLAG_NAME => '1',
 			WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME => '1',
 			WC_Payments_Onboarding_Service::TEST_MODE_OPTION => 'yes',
 			'woocommerce_currency'                     => Currency_Code::UNITED_STATES_DOLLAR,
 			'woocommerce_tax_based_on'                 => 'shipping',
-			$card_settings_key                         => [
-				'enabled'                             => 'yes',
-				'upe_enabled_payment_method_ids'      => [ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
-				'express_checkout_cart_methods'       => [ Payment_Method::AMAZON_PAY ],
-				'express_checkout_in_payment_methods' => 'no',
-			],
-			$amazon_pay_settings_key                   => [
-				'enabled'                        => 'yes',
-				'upe_enabled_payment_method_ids' => [ Payment_Method::AMAZON_PAY ],
-			],
 		];
-		$original_options        = [];
-		$original_gateway        = WC_Payments::get_gateway();
-		$original_gateway_map    = WC_Payments::get_payment_gateway_map();
-		$original_account        = WC_Payments::get_account_service();
-		$original_cache          = WC_Payments::get_database_cache();
-		$original_https          = array_intersect_key( $_SERVER, [ 'HTTPS' => true ] );
-		$original_post           = array_intersect_key( $GLOBALS, [ 'post' => true ] );
+		$original_options     = [];
+		$original_gateway     = WC_Payments::get_gateway();
+		$original_gateway_map = WC_Payments::get_payment_gateway_map();
+		$original_account     = WC_Payments::get_account_service();
+		$original_cache       = WC_Payments::get_database_cache();
+		$original_https       = array_intersect_key( $_SERVER, [ 'HTTPS' => true ] );
+		$original_post        = array_intersect_key( $GLOBALS, [ 'post' => true ] );
 
 		try {
 			add_filter( 'pre_option_' . Database_Cache::ACCOUNT_KEY, $cached_account );
@@ -1824,12 +1812,33 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 				Payment_Method::CARD       => new UPE_Payment_Method( $token_service, CardDefinition::class ),
 				Payment_Method::AMAZON_PAY => new UPE_Payment_Method( $token_service, AmazonPayDefinition::class ),
 			];
-			$card_gateway    = $this->make_merchant_gateway( $api_client, $account, $payment_methods[ Payment_Method::CARD ], $payment_methods );
+			$card_gateway    = $this->make_merchant_gateway(
+				$api_client,
+				$account,
+				$payment_methods[ Payment_Method::CARD ],
+				$payment_methods,
+				[
+					'enabled'                             => 'yes',
+					'upe_enabled_payment_method_ids'      => [ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+					'express_checkout_cart_methods'       => [ Payment_Method::AMAZON_PAY ],
+					'express_checkout_in_payment_methods' => 'no',
+				]
+			);
 			WC_Payments::set_gateway( $card_gateway );
+			$amazon_pay_gateway = $this->make_merchant_gateway(
+				$api_client,
+				$account,
+				$payment_methods[ Payment_Method::AMAZON_PAY ],
+				$payment_methods,
+				[
+					'enabled'                        => 'yes',
+					'upe_enabled_payment_method_ids' => [ Payment_Method::AMAZON_PAY ],
+				]
+			);
 			$this->set_payment_gateway_map(
 				[
 					Payment_Method::CARD       => $card_gateway,
-					Payment_Method::AMAZON_PAY => $this->make_merchant_gateway( $api_client, $account, $payment_methods[ Payment_Method::AMAZON_PAY ], $payment_methods ),
+					Payment_Method::AMAZON_PAY => $amazon_pay_gateway,
 				]
 			);
 
@@ -1868,9 +1877,10 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	 * @param WC_Payments_Account    $account         Synthetic merchant account.
 	 * @param UPE_Payment_Method     $payment_method  Method for this gateway instance.
 	 * @param UPE_Payment_Method[]   $payment_methods Merchant's active gateway methods.
+	 * @param array                  $settings        Initial settings for this fixture gateway.
 	 * @return WC_Payment_Gateway_WCPay
 	 */
-	private function make_merchant_gateway( WC_Payments_API_Client $api_client, WC_Payments_Account $account, UPE_Payment_Method $payment_method, array $payment_methods ): WC_Payment_Gateway_WCPay {
+	private function make_merchant_gateway( WC_Payments_API_Client $api_client, WC_Payments_Account $account, UPE_Payment_Method $payment_method, array $payment_methods, array $settings ): WC_Payment_Gateway_WCPay {
 		$gateway = new WC_Payment_Gateway_WCPay(
 			$api_client,
 			$account,
@@ -1886,9 +1896,8 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			new Duplicates_Detection_Service()
 		);
 
-		// Use real gateway options without notifying listeners for the store's gateways.
-		$gateway->plugin_id = self::AMAZON_PAY_GATEWAY_OPTION_PREFIX;
-		$gateway->init_settings();
+		$gateway->settings = $settings;
+		$gateway->enabled  = $settings['enabled'];
 
 		return $gateway;
 	}
@@ -2003,12 +2012,28 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			function ( WC_Payments_Express_Checkout_Button_Helper $helper, WC_Payment_Gateway_WCPay $card_gateway ) {
 				$this->assertTrue( $helper->can_use_amazon_pay() );
 
-				$card_gateway->update_option( 'express_checkout_in_payment_methods', 'yes' );
-				if ( WC_Payments::mode()->is_dev() || version_compare( WC_VERSION, '10.6.0', '>=' ) ) {
-					$this->assertFalse( $helper->can_use_amazon_pay() );
-				} else {
-					// WooCommerce versions without the custom place-order button keep Amazon Pay separate.
-					$this->assertTrue( $helper->can_use_amazon_pay() );
+				// Give the native save its own option without changing the autoload policy of any existing row.
+				$missing_option = new stdClass();
+				do {
+					$card_gateway->plugin_id = self::AMAZON_PAY_GATEWAY_OPTION_PREFIX . wp_generate_uuid4() . '_';
+					$option_key              = $card_gateway->get_option_key();
+				} while ( get_option( $option_key, $missing_option ) !== $missing_option );
+
+				try {
+					$card_gateway->update_option( 'express_checkout_in_payment_methods', 'yes' );
+					if ( WC_Payments::mode()->is_dev() || version_compare( WC_VERSION, '10.6.0', '>=' ) ) {
+						$this->assertFalse( $helper->can_use_amazon_pay() );
+					} else {
+						// WooCommerce versions without the custom place-order button keep Amazon Pay separate.
+						$this->assertTrue( $helper->can_use_amazon_pay() );
+					}
+				} finally {
+					delete_option( $option_key );
+					$notoptions = wp_cache_get( 'notoptions', 'options' );
+					if ( isset( $notoptions[ $option_key ] ) ) {
+						unset( $notoptions[ $option_key ] );
+						wp_cache_set( 'notoptions', $notoptions, 'options' );
+					}
 				}
 			}
 		);
