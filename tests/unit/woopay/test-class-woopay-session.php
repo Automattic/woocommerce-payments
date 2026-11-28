@@ -69,8 +69,19 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_session_customer;
 
+	/**
+	 * Attestations resolved before this test's simulated request.
+	 *
+	 * @var array<string, array|null>
+	 */
+	private $original_resolved_attestations;
+
 	public function set_up() {
 		parent::set_up();
+
+		$attestations                         = $this->resolved_attestations_property();
+		$this->original_resolved_attestations = $attestations->getValue();
+		$attestations->setValue( null, [] );
 		$this->original_server  = $_SERVER;
 		$this->original_request = [ $_GET, $_POST, $_REQUEST ];
 		unset( $_SERVER[ WooPay_Session::VOUCH_HEADER ] );
@@ -130,6 +141,8 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
+		$this->resolved_attestations_property()->setValue( null, $this->original_resolved_attestations );
+
 		// The request context this class fakes must not outlive it: suites that run later
 		// read $_SERVER['REQUEST_URI'] to decide whether they are serving the Store API.
 		$_SERVER                     = $this->original_server;
@@ -1809,9 +1822,17 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 * to be asserted across requests rather than within one.
 	 */
 	private function reset_resolved_attestations() {
+		$this->resolved_attestations_property()->setValue( null, [] );
+	}
+
+	/**
+	 * Accesses the request memo so the fixture can start a fresh simulated request.
+	 */
+	private function resolved_attestations_property(): ReflectionProperty {
 		$property = new ReflectionProperty( WooPay_Session::class, 'resolved_attestations' );
 		$property->setAccessible( true );
-		$property->setValue( null, [] );
+
+		return $property;
 	}
 
 	/**
