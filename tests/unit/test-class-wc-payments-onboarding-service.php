@@ -7,6 +7,8 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
+use WCPay\Constants\Payment_Method;
+use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
 
@@ -1005,45 +1007,77 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_enabled_payment_methods_ids_keeps_woopay_off_when_link_explicitly_enabled() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card', 'link' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD, LinkDefinition::get_id() ], 'yes' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( false );
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, [ 'woopay' => true ] );
 
-		$this->onboarding_service->update_enabled_payment_methods_ids( $mock_gateway, [ 'woopay' => true ] );
+		$this->assert_wallet_settings( $gateway, [ 'card', 'link' ], 'no' );
 	}
 
 	public function test_update_enabled_payment_methods_ids_keeps_woopay_off_when_link_enabled_via_capabilities() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD ], 'yes' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( false );
+		$capabilities = [
+			'woopay'                 => true,
+			LinkDefinition::get_id() => true,
+		];
 
-		$this->onboarding_service->update_enabled_payment_methods_ids(
-			$mock_gateway,
-			[
-				'woopay' => true,
-				'link'   => true,
-			]
-		);
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, $capabilities );
+
+		$this->assert_wallet_settings( $gateway, [ 'card', 'link' ], 'no' );
 	}
 
 	public function test_update_enabled_payment_methods_ids_enables_woopay_when_link_not_enabled() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD ], 'no' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( true );
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, [ 'woopay' => true ] );
 
-		$this->onboarding_service->update_enabled_payment_methods_ids( $mock_gateway, [ 'woopay' => true ] );
+		$this->assert_wallet_settings( $gateway, [ 'card' ], 'yes' );
 	}
 
 	public function test_update_enabled_payment_methods_ids_disables_woopay_when_capability_absent() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card', 'link' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD ], 'yes' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( false );
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, [] );
 
-		$this->onboarding_service->update_enabled_payment_methods_ids( $mock_gateway, [] );
+		$this->assert_wallet_settings( $gateway, [ 'card' ], 'no' );
+	}
+
+	/**
+	 * Creates the initial wallet choices on the real gateways captured in setup.
+	 *
+	 * @param array  $payment_methods Enabled payment method IDs.
+	 * @param string $woopay          Saved WooPay setting.
+	 */
+	private function set_initial_wallet_settings( array $payment_methods, string $woopay ): WC_Payment_Gateway_WCPay {
+		$gateway      = WC_Payments::get_gateway();
+		$link_gateway = WC_Payments::get_payment_gateway_map()[ LinkDefinition::get_id() ];
+		$gateway->update_option( 'upe_enabled_payment_method_ids', $payment_methods );
+		$gateway->update_option( 'platform_checkout', $woopay );
+		$link_gateway->update_option( 'enabled', in_array( LinkDefinition::get_id(), $payment_methods, true ) ? 'yes' : 'no' );
+
+		return $gateway;
+	}
+
+	/**
+	 * Checks the saved wallet choice and the state the live gateways expose.
+	 *
+	 * @param WC_Payment_Gateway_WCPay $gateway         The card gateway.
+	 * @param array                    $payment_methods Expected enabled payment method IDs.
+	 * @param string                   $woopay          Expected WooPay setting.
+	 */
+	private function assert_wallet_settings( WC_Payment_Gateway_WCPay $gateway, array $payment_methods, string $woopay ): void {
+		$stored_settings = get_option( $gateway->get_option_key() );
+		$this->assertSame( $payment_methods, $stored_settings['upe_enabled_payment_method_ids'] ?? null );
+		$this->assertSame( $woopay, $stored_settings['platform_checkout'] ?? null );
+		$this->assertSame( $payment_methods, $gateway->get_upe_enabled_payment_method_ids() );
+		$this->assertSame( $woopay, $gateway->get_option( 'platform_checkout' ) );
+
+		$link_gateway    = WC_Payments::get_payment_gateway_map()[ LinkDefinition::get_id() ];
+		$link_is_enabled = in_array( 'link', $payment_methods, true );
+		$link_settings   = get_option( $link_gateway->get_option_key() );
+		$this->assertSame( $link_is_enabled ? 'yes' : 'no', $link_settings['enabled'] ?? null );
+		$this->assertSame( $link_is_enabled, $link_gateway->is_enabled() );
 	}
 
 	public function test_maybe_add_test_drive_settings_adds_capabilities_and_keeps_transient() {
