@@ -652,12 +652,29 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 	public function test_it_adds_plugin_links() {
 		$links = $this->payments_admin_settings->add_plugin_links( [ '<a href="#some-link">Mock link</a>' ] );
 
+		$this->assertCount( 2, $links );
+		$this->assertSame( '<a href="#some-link">Mock link</a>', $links[1] );
+
+		$document = new DOMDocument();
+		$document->loadHTML( $links[0] );
+		$anchors = $document->getElementsByTagName( 'a' );
+		$this->assertCount( 1, $anchors );
+		$link = $anchors->item( 0 );
+		$this->assertInstanceOf( DOMElement::class, $link );
+		$xpath = new DOMXPath( $document );
+		$this->assertSame( 'Settings', $xpath->evaluate( 'normalize-space(.)', $link ) );
+
+		[ $destination, $query ] = array_pad( explode( '?', $link->getAttribute( 'href' ), 2 ), 2, '' );
+		$this->assertSame( admin_url( 'admin.php' ), $destination );
+		parse_str( $query, $arguments );
+		ksort( $arguments );
 		$this->assertSame(
 			[
-				'<a href="' . admin_url( 'admin.php' ) . '?page=wc-settings&amp;tab=checkout&amp;section=woocommerce_payments">Settings</a>',
-				'<a href="#some-link">Mock link</a>',
+				'page'    => 'wc-settings',
+				'section' => 'woocommerce_payments',
+				'tab'     => 'checkout',
 			],
-			$links
+			$arguments
 		);
 	}
 
