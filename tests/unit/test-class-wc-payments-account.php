@@ -13,6 +13,7 @@ use WCPay\Core\Server\Response;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Constants\Currency_Code;
 use WCPay\Database_Cache;
+use WCPay\Internal\Logger;
 use WCPay\Onboarding_Experiment;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -4326,23 +4327,33 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		// Replace the real gateway with the mock.
 		WC_Payments::set_gateway( $mock_gateway );
 
-		// Mock send_store_setup to throw an exception.
+		$logger = wcpay_get_container()->get( Logger::class );
+		$sink   = new ReflectionProperty( Logger::class, 'wc_logger' );
+		$sink->setAccessible( true );
+		$previous_sink = $sink->getValue( $logger );
+
+		$messages       = [];
+		$recording_sink = $this->createMock( WC_Logger_Interface::class );
+		$recording_sink->method( 'log' )->willReturnCallback(
+			static function ( $level, $message ) use ( &$messages ) {
+				$messages[] = [ $level, $message ];
+			}
+		);
+
 		$exception = new Exception( 'API Error' );
-		$this->mock_api_client->expects( $this->once() )->method( 'send_store_setup' )
-			->willThrowException( $exception );
+		$this->mock_api_client->expects( $this->once() )->method( 'send_store_setup' )->willReturnCallback(
+			static function () use ( $sink, $logger, $recording_sink, $exception ) {
+				// Route only the failed send's application diagnostic to memory.
+				$sink->setValue( $logger, $recording_sink );
+				WC_Payments::mode()->dev();
+				throw $exception;
+			}
+		);
 
-		WC_Payments::mode()->dev();
-		$messages = [];
-		$observe  = static function ( $message, $level ) use ( &$messages ) {
-			$messages[] = [ $level, $message ];
-			return $message;
-		};
-
-		add_filter( 'woocommerce_logger_log_message', $observe, 10, 2 );
 		try {
 			$this->wcpay_account->store_setup_sync();
 		} finally {
-			remove_filter( 'woocommerce_logger_log_message', $observe );
+			$sink->setValue( $logger, $previous_sink );
 		}
 
 		$this->assertContains( [ 'error', 'Failed to sync store setup state with the Transact Platform: API Error' ], $messages );
