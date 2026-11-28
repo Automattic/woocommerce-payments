@@ -318,9 +318,9 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_handle_onboarding_stripe_login_links() {
-		$this->mock_wcpay_request( Get_Account_Login_Data::class, 1, null, [ 'url' => 'https://example.org/synthetic-dashboard' ] );
+		$this->mock_wcpay_request( Get_Account_Login_Data::class, 1, null, [ 'url' => 'https://connect.stripe.com/synthetic-dashboard' ] );
 
-		$this->assertSame( [ 'https://example.org/synthetic-dashboard' ], $this->run_dashboard_login( 1 ) );
+		$this->assertSame( [ 'https://connect.stripe.com/synthetic-dashboard' ], $this->run_dashboard_login( 1 ) );
 	}
 
 	/**
@@ -330,13 +330,9 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	 * @return string[] Observed destinations.
 	 */
 	private function run_dashboard_login( int $user_id ): array {
-		$had_screen       = array_key_exists( 'current_screen', $GLOBALS );
-		$had_request      = array_key_exists( '_REQUEST', $GLOBALS );
-		$previous_screen  = $GLOBALS['current_screen'] ?? null;
+		$request_keys     = [ 'current_screen', '_GET', '_REQUEST' ];
+		$previous_request = array_intersect_key( $GLOBALS, array_fill_keys( $request_keys, true ) );
 		$previous_user_id = get_current_user_id();
-		$previous_get     = $_GET;
-		$previous_request = $GLOBALS['_REQUEST'] ?? null;
-		$locations        = [];
 
 		$this->mock_jetpack_connection();
 		$this->cache_account_details(
@@ -346,8 +342,6 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 				'details_submitted' => true,
 			]
 		);
-		$account = $this->create_account_recording_redirects( $locations );
-
 		try {
 			$this->set_is_admin( true );
 			wp_set_current_user( $user_id );
@@ -357,23 +351,11 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			];
 			$_REQUEST = $_GET;
 
-			$account->maybe_handle_onboarding();
+			return $this->observe_wordpress_redirect( static fn ( $account ) => $account->maybe_handle_onboarding() );
 		} finally {
-			if ( $had_screen ) {
-				$GLOBALS['current_screen'] = $previous_screen; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-			} else {
-				unset( $GLOBALS['current_screen'] );
-			}
+			$this->restore_request_globals( $previous_request, ...$request_keys );
 			wp_set_current_user( $previous_user_id );
-			$_GET = $previous_get;
-			if ( $had_request ) {
-				$_REQUEST = $previous_request;
-			} else {
-				unset( $_REQUEST );
-			}
 		}
-
-		return $locations;
 	}
 
 	public function test_maybe_handle_onboarding_wpcom_reconnection() {
@@ -2001,11 +1983,9 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	 * @return string[] Observed destinations.
 	 */
 	private function run_connect_reminder( int $user_id, string $path, bool $is_ajax ): array {
-		$previous_get     = $_GET;
+		$previous_request = array_intersect_key( $GLOBALS, [ '_GET' => true ] );
 		$previous_user_id = get_current_user_id();
 		$ajax             = static fn () => $is_ajax;
-		$locations        = [];
-		$account          = $this->create_account_recording_redirects( $locations );
 		add_filter( 'wp_doing_ajax', $ajax, PHP_INT_MAX );
 
 		try {
@@ -2016,33 +1996,59 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 				'wcpay-connect-redirect' => '1',
 			];
 
-			$account->maybe_redirect_by_get_param();
+			return $this->observe_wordpress_redirect( static fn ( $account ) => $account->maybe_redirect_by_get_param() );
 		} finally {
-			$_GET = $previous_get;
-			wp_set_current_user( $previous_user_id );
 			remove_filter( 'wp_doing_ajax', $ajax, PHP_INT_MAX );
+			$this->restore_request_globals( $previous_request, '_GET' );
+			wp_set_current_user( $previous_user_id );
 		}
-
-		return $locations;
 	}
 
 	/**
-	 * Use the real redirect builder while intercepting its terminal exit.
+	 * Restore the request slots, including ones that were absent or present with null.
 	 *
-	 * @param string[] $locations The captured destinations.
+	 * @param array  $previous Captured request globals.
+	 * @param string ...$keys Names of the globals this fixture owns.
 	 */
-	private function create_account_recording_redirects( array &$locations ): WC_Payments_Account {
-		$redirect_service = $this->getMockBuilder( WC_Payments_Redirect_Service::class )
-			->onlyMethods( [ 'redirect_to' ] )
-			->setConstructorArgs( [ $this->mock_api_client ] )
-			->getMock();
-		$redirect_service->method( 'redirect_to' )->willReturnCallback(
-			static function ( string $location ) use ( &$locations ): void {
-				$locations[] = $location;
+	private function restore_request_globals( array $previous, string ...$keys ): void {
+		foreach ( $keys as $key ) {
+			if ( array_key_exists( $key, $previous ) ) {
+				$GLOBALS[ $key ] = $previous[ $key ];
+			} else {
+				unset( $GLOBALS[ $key ] );
 			}
-		);
+		}
+	}
 
-		return new WC_Payments_Account( $this->mock_api_client, $this->mock_database_cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $redirect_service );
+	/**
+	 * Stop the real redirect before WordPress sends headers and the service exits.
+	 *
+	 * @param callable $act Account action under test.
+	 * @return array Observed WordPress redirect destinations.
+	 * @throws Error If the action is interrupted by a different error.
+	 */
+	private function observe_wordpress_redirect( callable $act ): array {
+		$redirect_service = new WC_Payments_Redirect_Service( $this->mock_api_client );
+		$account          = new WC_Payments_Account( $this->mock_api_client, $this->mock_database_cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $redirect_service );
+		$locations        = [];
+		$stop_redirect    = new Error();
+		$observe          = static function ( $location ) use ( &$locations, $stop_redirect ) {
+			$locations[] = $location;
+			throw $stop_redirect;
+		};
+		add_filter( 'wp_redirect', $observe, PHP_INT_MAX );
+
+		try {
+			$act( $account );
+		} catch ( Error $error ) {
+			if ( $error !== $stop_redirect ) {
+				throw $error;
+			}
+		} finally {
+			remove_filter( 'wp_redirect', $observe, PHP_INT_MAX );
+		}
+
+		return $locations;
 	}
 
 	/**
