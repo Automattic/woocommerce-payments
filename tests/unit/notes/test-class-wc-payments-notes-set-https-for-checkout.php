@@ -32,9 +32,8 @@ class WC_Payments_Notes_Set_Https_For_Checkout_Test extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'The used WC components are not backward compatible' );
 		}
 
-		require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-set-https-for-checkout.php';
 		$data_store = new DataStore();
-		$note_name  = WC_Payments_Notes_Set_Https_For_Checkout::NOTE_NAME;
+		$note_name  = 'wc-payments-notes-set-https-for-checkout';
 		$this->assertSame( [], $data_store->get_notes_with_name( $note_name ) );
 
 		$this->add_notes_for_checkout( 'https://example.org', 'no' );
