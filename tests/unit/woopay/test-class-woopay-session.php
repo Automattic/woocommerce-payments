@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils;
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Internal\Logger as InternalLogger;
 use WCPay\WooPay\WooPay_Session;
 use WCPay\Platform_Checkout\WooPay_Store_Api_Token;
 use WCPay\Platform_Checkout\SessionHandler;
@@ -1596,61 +1597,68 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @param string   $prefix Prefix of the diagnostic owned by this case.
 	 * @param callable $request Request to run while capturing diagnostics.
-	 * @return array{mixed, list<string>, list<string>} Response, owned messages by handler, and all observed messages.
+	 * @return array{mixed, list<string>, list<string>} Response, owned logical messages, and all observed deliveries.
 	 */
 	private function capture_woopay_diagnostics( string $prefix, callable $request ): array {
-		$messages              = [];
-		$all_messages          = [];
-		$first_deliveries      = new SplObjectStorage();
-		$registers_per_message = method_exists( WC_Logger::class, 'get_handlers' );
-
-		// Current WooCommerce fetches a fresh ordered handler list for each message.
-		$remember_first_handler = static function ( $handlers ) use ( $first_deliveries ) {
-			foreach ( $handlers as $handler ) {
-				if ( $handler instanceof WC_Log_Handler_Interface ) {
-					$pending                      = $first_deliveries->contains( $handler ) ? $first_deliveries[ $handler ] : 0;
-					$first_deliveries[ $handler ] = $pending + 1;
-					break;
-				}
-			}
-			return $handlers;
+		$messages     = [];
+		$all_messages = [];
+		$is_owned     = static function ( string $message, array $context ) use ( $prefix ): bool {
+			return 'woopayments' === ( $context['source'] ?? null ) && 0 === strpos( $message, $prefix );
 		};
-		$capture                = static function ( $message, $level, $context, $handler ) use ( $prefix, $first_deliveries, $registers_per_message, &$messages, &$all_messages ) {
-			$first_delivery = $first_deliveries->contains( $handler );
-			if ( $first_delivery ) {
-				$pending = $first_deliveries[ $handler ];
-				if ( 1 === $pending ) {
-					$first_deliveries->detach( $handler );
-				} else {
-					$first_deliveries[ $handler ] = $pending - 1;
-				}
-			}
-
+		$capture      = static function ( $message, $level, $context ) use ( $is_owned, &$all_messages ) {
 			if ( ! is_string( $message ) ) {
 				return $message;
 			}
 
 			$all_messages[] = $message;
-			if ( 'woopayments' !== ( $context['source'] ?? null ) || 0 !== strpos( $message, $prefix ) ) {
-				return $message;
-			}
+			return $is_owned( $message, $context ) ? null : $message;
+		};
 
-			// WooCommerce 7.6 propagates the first handler's null to subsequent handlers.
-			if ( ! $registers_per_message || $first_delivery ) {
+		$internal_logger = wcpay_get_container()->get( InternalLogger::class );
+		$property        = new ReflectionProperty( InternalLogger::class, 'wc_logger' );
+		$property->setAccessible( true );
+		$configured_logger = $property->getValue( $internal_logger );
+		$observe           = static function ( string $message, array $context ) use ( $is_owned, &$messages ): void {
+			if ( $is_owned( $message, $context ) ) {
 				$messages[] = $message;
 			}
-			return null;
 		};
-		if ( $registers_per_message ) {
-			add_filter( 'woocommerce_register_log_handlers', $remember_first_handler, PHP_INT_MAX );
-		}
-		add_filter( 'woocommerce_logger_log_message', $capture, 10, 4 );
 
+		// Count once at WooPayments' logger boundary, then let the configured logger dispatch to its handlers.
+		$logger = new class( $configured_logger, $observe ) extends WC_Logger {
+			/** @var WC_Logger_Interface The configured WooCommerce logger. */
+			private $delegate;
+
+			/** @var callable Observer of each logical log call. */
+			private $observe;
+
+			/**
+			 * @param WC_Logger_Interface $delegate Configured WooCommerce logger.
+			 * @param callable            $observe Logical log call observer.
+			 */
+			public function __construct( WC_Logger_Interface $delegate, callable $observe ) {
+				$this->delegate = $delegate;
+				$this->observe  = $observe;
+			}
+
+			/**
+			 * @param string $level Message severity.
+			 * @param string $message Log message.
+			 * @param array  $context Log context.
+			 */
+			public function log( $level, $message, $context = [] ) {
+				( $this->observe )( $message, $context );
+				$this->delegate->log( $level, $message, $context );
+			}
+		};
+
+		add_filter( 'woocommerce_logger_log_message', $capture, 10, 3 );
+		$property->setValue( $internal_logger, $logger );
 		try {
 			$response = $request();
 		} finally {
+			$property->setValue( $internal_logger, $configured_logger );
 			remove_filter( 'woocommerce_logger_log_message', $capture );
-			remove_filter( 'woocommerce_register_log_handlers', $remember_first_handler, PHP_INT_MAX );
 		}
 
 		return [ $response, $messages, $all_messages ];
