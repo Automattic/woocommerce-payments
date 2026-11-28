@@ -178,10 +178,18 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments', 'yes' );
 		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version', 2 );
 
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		$gateway = WC_Payments::get_gateway();
+		$gateway->update_option( 'test_mode', 'yes' );
+
 		// Act.
 		$this->onboarding_service->cleanup_on_account_reset();
 
 		// Assert.
+		$saved_onboarding_mode  = get_option( WC_Payments_Onboarding_Service::TEST_MODE_OPTION );
+		$saved_gateway_settings = get_option( $gateway->get_option_key() );
+		$this->assertSame( 'no', $saved_onboarding_mode );
+		$this->assertSame( 'no', $saved_gateway_settings['test_mode'] ?? null );
 		$this->assertFalse( get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments' ) );
 		$this->assertFalse( get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version' ) );
 	}

@@ -894,9 +894,6 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Onboarding_Service::FROM_RESET_ACCOUNT,
 				WC_Payments_Onboarding_Service::SOURCE_WCPAY_RESET_ACCOUNT,
 			);
-		// We should be in live mode now.
-		$this->assertFalse( WC_Payments_Onboarding_Service::is_test_mode_enabled() );
-
 		// Act.
 		$this->wcpay_account->maybe_handle_onboarding();
 	}
@@ -937,9 +934,6 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Onboarding_Service::FROM_RESET_ACCOUNT,
 				WC_Payments_Onboarding_Service::SOURCE_WCPAY_RESET_ACCOUNT
 			);
-		// We should be in live mode now.
-		$this->assertFalse( WC_Payments_Onboarding_Service::is_test_mode_enabled() );
-
 		// Act.
 		$this->wcpay_account->maybe_handle_onboarding();
 	}
