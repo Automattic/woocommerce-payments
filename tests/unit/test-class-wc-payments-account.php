@@ -3448,44 +3448,51 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_stripe_account() {
-		$account = [
-			'account_id'               => 'acc_test',
-			'live_publishable_key'     => 'pk_test_',
-			'test_publishable_key'     => 'pk_live_',
-			'has_pending_requirements' => true,
-			'current_deadline'         => 12345,
-			'is_live'                  => true,
-			'statement_descriptor'     => 'WCPAY',
-		];
-
-		$this->mock_database_cache
-			->expects( $this->once() )
-			->method( 'get' )
-			->with( Database_Cache::ACCOUNT_KEY )
-			->willReturn( $account );
-
-		$new_descriptor   = 'WCPAY_DEV';
-		$expected_account = array_merge(
-			$account,
-			[ 'statement_descriptor' => $new_descriptor ]
+		$cache   = new Database_Cache();
+		$account = $this->create_account_with_cache( $cache );
+		$cache->add(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'account_id'           => 'acct_test_update',
+				'is_live'              => true,
+				'statement_descriptor' => 'WCPAY',
+			]
 		);
 
-		$request = $this->mock_wcpay_request( Update_Account::class );
-
+		$request = $this->mock_wcpay_request(
+			Update_Account::class,
+			1,
+			null,
+			[
+				'account_id'               => 'acct_test_update',
+				'live_publishable_key'     => 'pk_test_',
+				'test_publishable_key'     => 'pk_live_',
+				'has_pending_requirements' => true,
+				'current_deadline'         => 12345,
+				'is_live'                  => true,
+				'statement_descriptor'     => 'WCPAY_DEV',
+			]
+		);
 		$request->expects( $this->once() )
 			->method( 'set_statement_descriptor' )
-			->with( $new_descriptor );
+			->with( 'WCPAY_DEV' );
 
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( new Response( $expected_account ) );
+		$result = $account->update_stripe_account( [ 'statement_descriptor' => 'WCPAY_DEV' ] );
 
-		$this->mock_database_cache
-			->expects( $this->once() )
-			->method( 'add' )
-			->with( Database_Cache::ACCOUNT_KEY, $expected_account );
-
-		$this->wcpay_account->update_stripe_account( [ 'statement_descriptor' => $new_descriptor ] );
+		$this->assertNull( $result );
+		$persisted = ( new Database_Cache() )->get( Database_Cache::ACCOUNT_KEY );
+		$this->assertSame(
+			[
+				'account_id'               => 'acct_test_update',
+				'live_publishable_key'     => 'pk_test_',
+				'test_publishable_key'     => 'pk_live_',
+				'has_pending_requirements' => true,
+				'current_deadline'         => 12345,
+				'is_live'                  => true,
+				'statement_descriptor'     => 'WCPAY_DEV',
+			],
+			$persisted
+		);
 	}
 
 	public function test_update_stripe_account_skipped() {
@@ -3530,12 +3537,15 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$request->expects( $this->once() )
 			->method( 'format_response' )
 			->willThrowException(
-				new API_Exception( 'test', 'bad_request', 400 )
+				new API_Exception( 'Invalid statement descriptor.', 'bad_request', 400, null, null, 0, null, 'statement_descriptor' )
 			);
 
 		$result = $this->wcpay_account->update_stripe_account( [ 'statement_descriptor' => 'WCPAY_DEV' ] );
 
 		$this->assertInstanceOf( WP_Error::class, $result );
+		$this->assertSame( 'wcpay_failed_to_update_stripe_account', $result->get_error_code() );
+		$this->assertSame( 'Invalid statement descriptor.', $result->get_error_message() );
+		$this->assertSame( [ 'param' => 'statement_descriptor' ], $result->get_error_data() );
 	}
 
 	/**
