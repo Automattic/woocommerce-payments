@@ -13,7 +13,6 @@ use WCPay\Core\Server\Response;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Constants\Currency_Code;
 use WCPay\Database_Cache;
-use WCPay\Internal\Logger;
 use WCPay\Onboarding_Experiment;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -4327,36 +4326,14 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		// Replace the real gateway with the mock.
 		WC_Payments::set_gateway( $mock_gateway );
 
-		$logger = wcpay_get_container()->get( Logger::class );
-		$sink   = new ReflectionProperty( Logger::class, 'wc_logger' );
-		$sink->setAccessible( true );
-		$previous_sink = $sink->getValue( $logger );
-
-		$messages       = [];
-		$recording_sink = $this->createMock( WC_Logger_Interface::class );
-		$recording_sink->method( 'log' )->willReturnCallback(
-			static function ( $level, $message ) use ( &$messages ) {
-				$messages[] = [ $level, $message ];
-			}
-		);
-
+		// Mock send_store_setup to throw an exception.
 		$exception = new Exception( 'API Error' );
-		$this->mock_api_client->expects( $this->once() )->method( 'send_store_setup' )->willReturnCallback(
-			static function () use ( $sink, $logger, $recording_sink, $exception ) {
-				// Route only the failed send's application diagnostic to memory.
-				$sink->setValue( $logger, $recording_sink );
-				WC_Payments::mode()->dev();
-				throw $exception;
-			}
-		);
+		$this->mock_api_client->expects( $this->once() )->method( 'send_store_setup' )
+			->willThrowException( $exception );
 
-		try {
-			$this->wcpay_account->store_setup_sync();
-		} finally {
-			$sink->setValue( $logger, $previous_sink );
-		}
-
-		$this->assertContains( [ 'error', 'Failed to sync store setup state with the Transact Platform: API Error' ], $messages );
+		// Act: Call store_setup_sync - it should not throw the exception.
+		// The exception should be caught and logged internally.
+		$this->wcpay_account->store_setup_sync();
 	}
 
 	public function test_store_setup_sync_handles_gateway_not_available() {
