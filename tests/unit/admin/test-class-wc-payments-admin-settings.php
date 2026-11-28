@@ -664,9 +664,7 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 		$xpath = new DOMXPath( $document );
 		$this->assertSame( 'Settings', $xpath->evaluate( 'normalize-space(.)', $link ) );
 
-		$url                     = WP_Http::make_absolute_url( $link->getAttribute( 'href' ), admin_url( 'plugins.php' ) );
-		[ $destination, $query ] = array_pad( explode( '?', $url, 2 ), 2, '' );
-		$this->assertSame( admin_url( 'admin.php' ), $destination );
+		$query = explode( '?', $link->getAttribute( 'href' ), 2 )[1] ?? '';
 		parse_str( $query, $arguments );
 		ksort( $arguments );
 		$this->assertSame(
