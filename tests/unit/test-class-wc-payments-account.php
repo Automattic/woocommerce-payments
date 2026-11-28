@@ -4276,16 +4276,12 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 
 		// Mock send_store_setup to throw an exception.
 		$exception = new Exception( 'API Error' );
-		$this->mock_api_client->method( 'send_store_setup' )
+		$this->mock_api_client->expects( $this->once() )->method( 'send_store_setup' )
 			->willThrowException( $exception );
 
 		// Act: Call store_setup_sync - it should not throw the exception.
 		// The exception should be caught and logged internally.
 		$this->wcpay_account->store_setup_sync();
-
-		// Assert: If we reach here without an exception being thrown, the test passes.
-		// The method should handle the exception gracefully.
-		$this->assertTrue( true );
 	}
 
 	public function test_store_setup_sync_handles_gateway_not_available() {
