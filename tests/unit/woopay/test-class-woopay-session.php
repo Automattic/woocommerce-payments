@@ -1458,10 +1458,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		);
 		$this->assertStringNotContainsString( 'checkout-key', implode( "\n", $all_messages ) );
 		$this->assertStringNotContainsString( 'shopper-user-session', implode( "\n", $all_messages ) );
-		$this->assertNotEmpty( $messages );
-		foreach ( $messages as $handler_messages ) {
-			$this->assertSame( [ 'WooPay init result: success' ], $handler_messages );
-		}
+		$this->assertSame( [ 'WooPay init result: success' ], $messages );
 	}
 
 	public function test_ajax_set_woopay_phone_number_refuses_a_cross_origin_post() {
@@ -1588,13 +1585,10 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->assertNotEmpty( $messages );
-		foreach ( $messages as $handler_messages ) {
-			$this->assertSame(
-				[ 'WooPay session request rejected: origin https://shop.example:443 is not allowed. See the wcpay_woopay_session_allowed_origins filter.' ],
-				$handler_messages
-			);
-		}
+		$this->assertSame(
+			[ 'WooPay session request rejected: origin https://shop.example:443 is not allowed. See the wcpay_woopay_session_allowed_origins filter.' ],
+			$messages
+		);
 	}
 
 	/**
@@ -1602,13 +1596,36 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @param string   $prefix Prefix of the diagnostic owned by this case.
 	 * @param callable $request Request to run while capturing diagnostics.
-	 * @return array{mixed, array<int, list<string>>, list<string>} Response, owned messages by handler, and all observed messages.
+	 * @return array{mixed, list<string>, list<string>} Response, owned messages by handler, and all observed messages.
 	 */
 	private function capture_woopay_diagnostics( string $prefix, callable $request ): array {
-		$messages     = [];
-		$all_messages = [];
-		// WooCommerce applies the filter once per handler for each log call.
-		$capture = static function ( $message, $level, $context, $handler ) use ( $prefix, &$messages, &$all_messages ) {
+		$messages              = [];
+		$all_messages          = [];
+		$first_deliveries      = new SplObjectStorage();
+		$registers_per_message = method_exists( WC_Logger::class, 'get_handlers' );
+
+		// Current WooCommerce fetches a fresh ordered handler list for each message.
+		$remember_first_handler = static function ( $handlers ) use ( $first_deliveries ) {
+			foreach ( $handlers as $handler ) {
+				if ( $handler instanceof WC_Log_Handler_Interface ) {
+					$pending                      = $first_deliveries->contains( $handler ) ? $first_deliveries[ $handler ] : 0;
+					$first_deliveries[ $handler ] = $pending + 1;
+					break;
+				}
+			}
+			return $handlers;
+		};
+		$capture                = static function ( $message, $level, $context, $handler ) use ( $prefix, $first_deliveries, $registers_per_message, &$messages, &$all_messages ) {
+			$first_delivery = $first_deliveries->contains( $handler );
+			if ( $first_delivery ) {
+				$pending = $first_deliveries[ $handler ];
+				if ( 1 === $pending ) {
+					$first_deliveries->detach( $handler );
+				} else {
+					$first_deliveries[ $handler ] = $pending - 1;
+				}
+			}
+
 			if ( ! is_string( $message ) ) {
 				return $message;
 			}
@@ -1618,15 +1635,22 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 				return $message;
 			}
 
-			$messages[ spl_object_id( $handler ) ][] = $message;
+			// WooCommerce 7.6 propagates the first handler's null to subsequent handlers.
+			if ( ! $registers_per_message || $first_delivery ) {
+				$messages[] = $message;
+			}
 			return null;
 		};
+		if ( $registers_per_message ) {
+			add_filter( 'woocommerce_register_log_handlers', $remember_first_handler, PHP_INT_MAX );
+		}
 		add_filter( 'woocommerce_logger_log_message', $capture, 10, 4 );
 
 		try {
 			$response = $request();
 		} finally {
 			remove_filter( 'woocommerce_logger_log_message', $capture );
+			remove_filter( 'woocommerce_register_log_handlers', $remember_first_handler, PHP_INT_MAX );
 		}
 
 		return [ $response, $messages, $all_messages ];
