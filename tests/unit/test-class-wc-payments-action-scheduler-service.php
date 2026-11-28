@@ -584,8 +584,9 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	private function with_uninitialized_action_scheduler( callable $callback ) {
 		global $wp_actions, $wp_filter;
 
-		$original_action = $wp_actions['action_scheduler_init'] ?? null;
-		$original_filter = $wp_filter['action_scheduler_init'] ?? null;
+		$had_original_action = array_key_exists( 'action_scheduler_init', $wp_actions );
+		$original_action     = $wp_actions['action_scheduler_init'] ?? null;
+		$original_filter     = $wp_filter['action_scheduler_init'] ?? null;
 
 		unset( $wp_actions['action_scheduler_init'] );
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolating the hook for the duration of this test.
@@ -594,9 +595,11 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		try {
 			$callback();
 		} finally {
-			if ( null !== $original_action ) {
+			if ( $had_original_action ) {
 				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the $wp_actions snapshot taken above.
 				$wp_actions['action_scheduler_init'] = $original_action;
+			} else {
+				unset( $wp_actions['action_scheduler_init'] );
 			}
 			if ( null !== $original_filter ) {
 				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the $wp_filter snapshot taken above.
