@@ -446,18 +446,25 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * In its own process, since the constant can't be undefined afterwards.
-	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * A checkout submission can give the add-payment-method page checkout context.
 	 */
 	public function test_get_payment_fields_js_config_withholds_the_order_on_the_add_payment_method_page_posted_as_a_checkout() {
-		define( 'WOOCOMMERCE_CHECKOUT', true );
-		$this->stub_enabled_payment_methods();
-		$this->open_guest_order_link_on_add_payment_method_page();
+		$checkout_context = static function () {
+			return true;
+		};
+		add_filter( 'woocommerce_is_checkout', $checkout_context );
 
-		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+		try {
+			$this->stub_enabled_payment_methods();
+			$this->open_guest_order_link_on_add_payment_method_page();
 
+			$this->assertTrue( is_add_payment_method_page() );
+			$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+		} finally {
+			remove_filter( 'woocommerce_is_checkout', $checkout_context );
+		}
+
+		$this->assertTrue( $payment_fields['isCheckout'] );
 		$this->assertArrayNotHasKey( 'isOrderPay', $payment_fields );
 		$this->assertArrayNotHasKey( 'orderId', $payment_fields );
 		$this->assertSame( 'USD', $payment_fields['currency'] );

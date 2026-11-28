@@ -1017,18 +1017,25 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * A POST that looks like a checkout defines WOOCOMMERCE_CHECKOUT, and is_checkout() is then true on any page.
-	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * A checkout submission can give the add-payment-method page checkout context.
 	 */
 	public function test_get_prepared_customer_data_withholds_the_order_address_on_the_add_payment_method_page_posted_as_a_checkout() {
-		define( 'WOOCOMMERCE_CHECKOUT', true );
-		$order = $this->create_guest_order( self::INSIDE_GRACE_PERIOD );
-		$this->log_in_another_customer();
-		$this->open_payment_link_on_add_payment_method_page( $order );
+		$checkout_context = static function () {
+			return true;
+		};
+		add_filter( 'woocommerce_is_checkout', $checkout_context );
 
-		$result = $this->customer_service->get_prepared_customer_data();
+		try {
+			$order = $this->create_guest_order( self::INSIDE_GRACE_PERIOD );
+			$this->log_in_another_customer();
+			$this->open_payment_link_on_add_payment_method_page( $order );
+
+			$this->assertTrue( is_checkout() );
+			$this->assertTrue( is_add_payment_method_page() );
+			$result = $this->customer_service->get_prepared_customer_data();
+		} finally {
+			remove_filter( 'woocommerce_is_checkout', $checkout_context );
+		}
 
 		$this->assertSame( 'customer-778@example.com', $result['email'] );
 		$this->assertNull( $result['address'] );
@@ -1194,7 +1201,6 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_guest_order( int $age_in_seconds ): WC_Order {
-		// Not WC_Helper_Order: a test in a separate process doesn't load the helpers.
 		$order = wc_create_order();
 		$order->set_total( '50.00' );
 		$order->set_billing_email( self::ORDER_BILLING_EMAIL );
