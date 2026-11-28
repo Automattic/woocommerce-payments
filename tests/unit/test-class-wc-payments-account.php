@@ -2990,6 +2990,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 					'current_deadline'         => 12345,
 					'is_live'                  => true,
 					'details_submitted'        => false, // Has NOT finished initial KYC.
+					'capabilities'             => [ 'card_payments' => 'requested' ],
 				]
 			);
 
