@@ -64,10 +64,6 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 		$property->setAccessible( true );
 		$this->original_gateway_map = $property->getValue();
 
-		// Create and set an admin user (required for get_visible_promotions capability check).
-		$admin_user = self::factory()->user->create( [ 'role' => 'administrator' ] );
-		wp_set_current_user( $admin_user );
-
 		$this->mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 
 		// Default available payment methods for validation tests.
@@ -100,6 +96,14 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->restore_promotion_option_cache();
 		$this->service->reset_memo();
+	}
+
+	/**
+	 * Log in as a merchant who can view promotions.
+	 */
+	private function log_in_as_admin(): void {
+		$admin_user = self::factory()->user->create( [ 'role' => 'administrator' ] );
+		wp_set_current_user( $admin_user );
 	}
 
 	/**
@@ -855,6 +859,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	 */
 
 	public function test_dismiss_promotion_stores_dismissal_with_id() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -871,6 +877,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_dismiss_promotion_returns_true_on_success() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -885,6 +893,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_dismiss_promotion_returns_false_when_already_dismissed() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -907,6 +917,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_dismiss_promotion_excludes_dismissed_from_visible_promotions() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -952,6 +964,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_dismiss_promotion_allows_multiple_dismissals() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -996,6 +1010,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	 */
 
 	public function test_activate_promotion_returns_false_for_invalid_id() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1008,6 +1024,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_activate_promotion_returns_false_when_promotion_not_visible() {
+		$this->log_in_as_admin();
+
 		// When the PM is enabled, the promotion is not visible.
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [ Payment_Method::KLARNA ] );
@@ -1021,6 +1039,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_activate_promotion_returns_true_for_valid_promotion() {
+		$this->log_in_as_admin();
+
 		// Promotion is visible (PM not enabled) and gateway is available.
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
@@ -1043,6 +1063,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_activate_promotion_clears_cache() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1064,6 +1086,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_activate_promotion_marks_promotion_as_dismissed() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1086,6 +1110,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_activate_promotion_dismisses_even_when_gateway_enablement_fails() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1138,6 +1164,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	 */
 
 	public function test_maybe_activate_promotion_returns_false_when_no_promotion_for_pm() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1151,6 +1179,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_activate_promotion_returns_true_on_success() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1173,6 +1203,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	// testing the "promotion not found" path which returns false.
 
 	public function test_maybe_activate_promotion_enables_gateway_when_should_enable_is_true() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1215,6 +1247,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_activate_promotion_does_not_enable_gateway_when_should_enable_is_false() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1277,6 +1311,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_visible_promotions_returns_null_when_no_promotions() {
+		$this->log_in_as_admin();
+
 		// The mock data has promotions, but they should all be filtered out
 		// when klarna and affirm are enabled.
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
@@ -1288,6 +1324,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_visible_promotions_filters_and_normalizes() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] ); // No PMs enabled, promotions should show.
 
@@ -1321,6 +1359,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_visible_promotions_returns_array_values() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1346,6 +1386,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_visible_promotions_excludes_dismissed_promotions() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1383,6 +1425,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_visible_promotions_returns_null_when_all_dismissed() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
@@ -1491,6 +1535,8 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_reset_memo_allows_refetch() {
+		$this->log_in_as_admin();
+
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
 
