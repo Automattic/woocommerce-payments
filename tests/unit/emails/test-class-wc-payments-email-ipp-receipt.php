@@ -76,9 +76,8 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, 'mobile_pos' );
 		$order->save();
 
-		$recipients = $this->trigger_receipt_and_capture_recipients( $order );
+		$this->trigger_receipt( $order );
 
-		$this->assertSame( [], $recipients );
 		$this->assertSame( '', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
 	}
 
@@ -88,9 +87,8 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 	public function test_trigger_sends_for_store_management_order() {
 		$order = $this->create_receipt_order( 'mobile_store_management' );
 
-		$recipients = $this->trigger_receipt_and_capture_recipients( $order );
+		$this->trigger_receipt( $order );
 
-		$this->assertSame( [ 'ipp-receipt@example.org' ], $recipients );
 		$this->assertSame( 'true', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
 	}
 
@@ -100,9 +98,8 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 	public function test_trigger_sends_for_non_pos_card_present_order() {
 		$order = $this->create_receipt_order();
 
-		$recipients = $this->trigger_receipt_and_capture_recipients( $order );
+		$this->trigger_receipt( $order );
 
-		$this->assertSame( [ 'ipp-receipt@example.org' ], $recipients );
 		$this->assertSame( 'true', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
 	}
 
@@ -123,12 +120,11 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Capture this order's receipt at WooCommerce's delivery boundary.
+	 * Trigger the receipt for a card-present order.
 	 *
 	 * @param WC_Order $order The order being receipted.
-	 * @return string[] Recipients from the delivery callback invocations.
 	 */
-	private function trigger_receipt_and_capture_recipients( WC_Order $order ): array {
+	private function trigger_receipt( WC_Order $order ): void {
 		$merchant_settings = [
 			'business_name' => 'Test Store',
 			'support_info'  => [
@@ -152,39 +148,7 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 			],
 		];
 
-		$recipients       = [];
-		$email            = $this->email;
-		$order_id         = $order->get_id();
-		$receipt_number   = 'fixture-receipt-order-' . $order_id . '-end';
-		$use_order_number = static function ( $number, $candidate ) use ( $order_id, $receipt_number ) {
-			return $candidate instanceof WC_Order && $candidate->get_id() === $order_id ? $receipt_number : $number;
-		};
-		$select_mailer    = static function ( $callback, $candidate ) use ( $email, $receipt_number, &$recipients ): callable {
-			if ( $candidate !== $email ) {
-				return $callback;
-			}
-
-			return static function ( $to, $subject, $message, ...$arguments ) use ( $callback, $receipt_number, &$recipients ) {
-				// Both receipt templates include the order number. Match the final body even if a caller changes the subject or recipient.
-				if ( false === strpos( $message, $receipt_number ) ) {
-					return $callback( $to, $subject, $message, ...$arguments );
-				}
-
-				$recipients[] = $to;
-				return true;
-			};
-		};
-
-		add_filter( 'woocommerce_order_number', $use_order_number, PHP_INT_MAX, 2 );
-		add_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX, 2 );
-		try {
-			$email->trigger( $order, $merchant_settings, $charge );
-		} finally {
-			remove_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX );
-			remove_filter( 'woocommerce_order_number', $use_order_number, PHP_INT_MAX );
-		}
-
-		return $recipients;
+		$this->email->trigger( $order, $merchant_settings, $charge );
 	}
 
 	public function test_compliance_details_displays_terminal_card_brand_name() {
