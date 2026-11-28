@@ -74,6 +74,13 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 	private $original_admin_events;
 
 	/**
+	 * Raw error option entry from the autoloaded options before the case.
+	 *
+	 * @var array
+	 */
+	private $original_autoloaded_error = [];
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -81,6 +88,10 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 
 		$this->original_payment_gateway_map = $this->get_payment_gateway_map();
 		$this->original_admin_events        = Tracker::get_admin_events();
+		$this->original_autoloaded_error    = array_intersect_key(
+			wp_load_alloptions(),
+			[ WC_Payments_Apple_Pay_Registration::APPLE_PAY_DOMAIN_ERROR_OPTION => true ]
+		);
 
 		$this->expected_domain = wp_parse_url( get_site_url(), PHP_URL_HOST );
 
@@ -121,11 +132,24 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 		// SQL rolls back the option, but WordPress caches its value and its absence separately.
 		$option = WC_Payments_Apple_Pay_Registration::APPLE_PAY_DOMAIN_ERROR_OPTION;
 		wp_cache_delete( $option, 'options' );
-		foreach ( [ 'alloptions', 'notoptions' ] as $cache_key ) {
+		$original_entries = [
+			'alloptions' => $this->original_autoloaded_error,
+			'notoptions' => [],
+		];
+		foreach ( $original_entries as $cache_key => $original_entry ) {
 			$cached_options = wp_cache_get( $cache_key, 'options' );
-			if ( is_array( $cached_options ) && array_key_exists( $option, $cached_options ) ) {
-				unset( $cached_options[ $option ] );
-				wp_cache_set( $cache_key, $cached_options, 'options' );
+			if ( ! is_array( $cached_options ) ) {
+				continue;
+			}
+
+			$restored_options = $cached_options;
+			if ( array_key_exists( $option, $original_entry ) ) {
+				$restored_options[ $option ] = $original_entry[ $option ];
+			} else {
+				unset( $restored_options[ $option ] );
+			}
+			if ( $restored_options !== $cached_options ) {
+				wp_cache_set( $cache_key, $restored_options, 'options' );
 			}
 		}
 	}
