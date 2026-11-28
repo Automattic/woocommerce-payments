@@ -57,8 +57,9 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 	 * @return void
 	 */
 	public function test_logger_context_applied( $setup_callback, bool $uses_facade = false ) {
-		$hook          = 'woocommerce_format_log_entry';
-		$original_hook = $GLOBALS['wp_filter'][ $hook ] ?? null;
+		$hook              = 'woocommerce_format_log_entry';
+		$had_original_hook = array_key_exists( $hook, $GLOBALS['wp_filter'] );
+		$original_hook     = $GLOBALS['wp_filter'][ $hook ] ?? null;
 		if ( $original_hook ) {
 			$GLOBALS['wp_filter'][ $hook ] = clone $original_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		}
@@ -126,7 +127,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 				$replacements->setValue( $container, [] === $current_replacements && null === $original_replacements ? null : $current_replacements );
 			}
 
-			if ( $original_hook ) {
+			if ( $had_original_hook ) {
 				$GLOBALS['wp_filter'][ $hook ] = $original_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			} else {
 				unset( $GLOBALS['wp_filter'][ $hook ] );
