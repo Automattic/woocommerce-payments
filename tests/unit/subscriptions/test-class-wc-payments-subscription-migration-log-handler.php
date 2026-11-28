@@ -7,301 +7,309 @@
 
 use Automattic\Jetpack\Constants;
 
+// PHPUnit uses this file as the bootstrap for the two isolated filesystem cases.
+if ( ! class_exists( WCPAY_UnitTestCase::class, false ) ) {
+	$log_directory = getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' );
+	if ( false === $log_directory || ! is_dir( $log_directory ) ) {
+		throw new RuntimeException( 'The migration log test requires a private log directory.' );
+	}
+
+	define( 'WCPAY_MIGRATION_LOG_TEST_CHILD', true );
+	define( 'WC_LOG_DIR', $log_directory );
+	// The parent already installed the WordPress test database.
+	// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv
+	putenv( 'WP_TESTS_SKIP_INSTALL=1' );
+	require dirname( __DIR__ ) . '/bootstrap.php';
+}
+
 /**
  * WC_Payments_Subscription_Migration_Log_Handler_Test unit tests.
  */
 class WC_Payments_Subscription_Migration_Log_Handler_Test extends WCPAY_UnitTestCase {
 
 	/**
-	 * A log source used for testing dummy logs.
+	 * Parent process fixture containing the log directory and the incoming bootstrap settings.
 	 *
-	 * @var string
+	 * @var array{string, string, string|false}|null
 	 */
-	private $test_log_source = 'dummy-log-source';
+	private static $log_fixture;
 
 	/**
-	 * Tear down the test.
+	 * Use the real WooCommerce log directory constant in each isolated filesystem case.
+	 *
+	 * @throws RuntimeException If the private directory cannot be created.
 	 */
-	public function tearDown(): void {
-		global $wpdb;
+	public static function setUpBeforeClass(): void {
+		parent::setUpBeforeClass();
 
-		// Remove all log files.
-		foreach ( $this->get_log_files() as $log_file ) {
-			unlink( $log_file );
+		if ( defined( 'WCPAY_MIGRATION_LOG_TEST_CHILD' ) ) {
+			return;
 		}
 
-		// Remove all log entries.
-		$wpdb->query(
-			$wpdb->prepare(
-				"DELETE FROM {$wpdb->prefix}woocommerce_log
-				WHERE source IN ( %s, %s )",
-				WC_Payments_Subscription_Migration_Log_Handler::HANDLE,
-				$this->test_log_source
-			)
-		);
+		$directory = trailingslashit( get_temp_dir() ) . 'wcpay-migration-' . bin2hex( random_bytes( 12 ) );
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir
+		if ( ! mkdir( $directory, 0700 ) ) {
+			throw new RuntimeException( 'Could not create a private migration log directory.' );
+		}
 
-		Constants::clear_single_constant( 'WC_LOG_HANDLER' );
+		self::$log_fixture              = [ $directory, $GLOBALS['__PHPUNIT_BOOTSTRAP'], getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) ];
+		$GLOBALS['__PHPUNIT_BOOTSTRAP'] = __FILE__;
+		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv
+		putenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY=' . trailingslashit( $directory ) );
+	}
 
-		parent::tearDown();
+	/**
+	 * Release the private files after each child and restore the parent bootstrap.
+	 */
+	public static function tearDownAfterClass(): void {
+		try {
+			if ( defined( 'WCPAY_MIGRATION_LOG_TEST_CHILD' ) ) {
+				self::empty_private_log_directory( getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) );
+			} elseif ( null !== self::$log_fixture ) {
+				[ $directory, $bootstrap, $previous_directory ] = self::$log_fixture;
+				self::$log_fixture                              = null;
+				$GLOBALS['__PHPUNIT_BOOTSTRAP']                 = $bootstrap;
+				// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_putenv
+				putenv( false === $previous_directory ? 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' : 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY=' . $previous_directory );
+				self::empty_private_log_directory( $directory );
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir
+				rmdir( $directory );
+			}
+		} finally {
+			parent::tearDownAfterClass();
+		}
+	}
+
+	/**
+	 * Remove files that belong to the test-owned directory.
+	 *
+	 * @param string $directory Path of the test-owned directory.
+	 */
+	private static function empty_private_log_directory( string $directory ): void {
+		foreach ( new FilesystemIterator( $directory ) as $entry ) {
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink
+			unlink( $entry->getPathname() );
+		}
 	}
 
 	/**
 	 * Test that the logger is called with the correct arguments.
 	 */
 	public function test_log() {
-		// Mock the logger.
 		$mock_logger = $this->getMockBuilder( 'WC_Logger' )
 			->disableOriginalConstructor()
 			->getMock();
 
 		$mock_logger->expects( $this->once() )
 			->method( 'debug' )
-			->with( 'test message', [ 'source' => WC_Payments_Subscription_Migration_Log_Handler::HANDLE ] );
+			->with( 'test message', [ 'source' => 'woopayments-subscription-migration' ] );
 
 		$logger = new WC_Payments_Subscription_Migration_Log_Handler();
-
-		$reflection = new ReflectionClass( $logger );
-		$property   = $reflection->getProperty( 'logger' );
-		$property->setAccessible( true );
-		$property->setValue( $logger, $mock_logger );
+		$this->set_logger_property( $logger, $mock_logger );
 
 		$logger->log( 'test message' );
 	}
 
 	/**
-	 * Tests that migration log files are renamed to today's date when the cleanup action runs.
+	 * Tests that a migration log survives WooCommerce's day-based cleanup.
 	 *
-	 * This ensures our migration files won't be deleted by WC's date-based log cleanup.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_extend_life_of_migration_file_logs() {
-		$message = 'Test message 1234567890';
-		$log_dir = trailingslashit( WC_LOG_DIR );
-
-		// Log a message to create the migration file.
+		$source = WC_Payments_Subscription_Migration_Log_Handler::HANDLE;
 		$logger = new WC_Payments_Subscription_Migration_Log_Handler();
 		$logger->init_hooks();
-		$logger->log( $message );
 
-		$log_files = $this->get_log_files();
-		$this->assertNotEmpty( $log_files, 'Migration log file should be created.' );
+		$file_handler = new WC_Log_Handler_File();
+		$this->set_logger_property( $logger, new WC_Logger( [ $file_handler ] ) );
+		$logger->log( 'Test migration record' );
 
-		// Rename migration file to have an old date in the filename to simulate an aged log file.
-		$old_date = gmdate( 'Y-m-d', time() - YEAR_IN_SECONDS );
-		foreach ( $log_files as $log_file ) {
-			$old_filename  = basename( $log_file );
-			$new_filename  = preg_replace( '/\d{4}-\d{2}-\d{2}/', $old_date, $old_filename );
-			$new_file_path = $log_dir . $new_filename;
+		$written = $this->get_migration_file_names();
+		$this->assertCount( 1, $written );
+		$written_path = getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) . $written[0];
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$written_contents = file_get_contents( $written_path );
+		$this->assertStringContainsString( 'DEBUG Test migration record', $written_contents );
 
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
-			rename( $log_file, $new_file_path );
-		}
+		$hash     = wp_hash( $source );
+		$old_path = getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) . "$source-2000-01-01-$hash.log";
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
+		$this->assertTrue( rename( $written_path, $old_path ) );
+		$recent_date   = gmdate( 'Y-m-d', time() - DAY_IN_SECONDS );
+		$neighbor_path = getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) . "other-woocommerce-source-$recent_date-neighbor.log";
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
+		file_put_contents( $neighbor_path, "Other WooCommerce record\n" );
 
-		// Verify the file now has the old date.
-		$log_files_after_rename = $this->get_log_files();
-		$this->assertNotEmpty( $log_files_after_rename, 'Migration log file should exist after renaming.' );
-		$this->assertStringContainsString( $old_date, basename( $log_files_after_rename[0] ) );
+		$before = gmdate( 'Y-m-d' );
+		/** This action is documented in WooCommerce. */
+		do_action( 'woocommerce_cleanup_logs' );
+		$after = gmdate( 'Y-m-d' );
 
-		// Trigger WC's log cleanup - our handler runs at priority 5 to rename files before WC deletes them.
-		do_action( 'woocommerce_cleanup_logs' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
-
-		// Verify migration file still exists and has been renamed to today's date.
-		$migration_file_found = false;
-		$today                = gmdate( 'Y-m-d' );
-
-		foreach ( WC_Log_Handler_File::get_log_files() as $log_file_name ) {
-			if ( strpos( $log_file_name, WC_Payments_Subscription_Migration_Log_Handler::HANDLE ) === 0 ) {
-				$migration_file_found = true;
-				$migration_file_path  = $log_dir . $log_file_name;
-
-				// Verify file exists and has today's date in the filename.
-				$this->assertFileExists( $migration_file_path );
-				$this->assertStringContainsString( $today, $log_file_name, 'Migration file should be renamed to today\'s date.' );
-				$this->assertStringContainsString( $message, file_get_contents( $migration_file_path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-			}
-		}
-
-		$this->assertTrue( $migration_file_found, 'Migration log file should exist after cleanup.' );
+		$this->assertFileDoesNotExist( $old_path );
+		$this->assertSame(
+			$written_contents,
+			$this->get_migrated_log_contents( $hash, $before, $after )
+		);
+		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+		$this->assertSame( "Other WooCommerce record\n", file_get_contents( $neighbor_path ) );
 	}
 
 	/**
-	 * Tests that when merging log files, chronological order is preserved (old logs first, then new logs).
+	 * Tests that cleanup preserves the exact contents of a pre-existing migration log before the new record.
 	 *
-	 * This ensures memory-efficient stream-based merging maintains proper log order.
+	 * @runInSeparateProcess
+	 * @preserveGlobalState disabled
 	 */
 	public function test_extend_life_of_migration_file_logs_merges_files_in_chronological_order() {
 		$logger = new WC_Payments_Subscription_Migration_Log_Handler();
 		$logger->init_hooks();
 
-		$log_dir       = trailingslashit( WC_LOG_DIR );
-		$old_message   = 'Old message from yesterday';
-		$new_message   = 'New message from today';
-		$today         = gmdate( 'Y-m-d' );
-		$old_date      = gmdate( 'Y-m-d', time() - DAY_IN_SECONDS );
-		$hash          = wp_hash( WC_Payments_Subscription_Migration_Log_Handler::HANDLE );
-		$old_file_name = WC_Payments_Subscription_Migration_Log_Handler::HANDLE . "-{$old_date}-{$hash}.log";
-		$new_file_name = WC_Payments_Subscription_Migration_Log_Handler::HANDLE . "-{$today}-{$hash}.log";
-		$old_file_path = $log_dir . $old_file_name;
-		$new_file_path = $log_dir . $new_file_name;
-
-		// The test writes into WC_LOG_DIR directly, so it must not rely on another test having created it.
-		wp_mkdir_p( $log_dir );
-
-		// Create an "old" log file with old date in filename.
+		$source   = WC_Payments_Subscription_Migration_Log_Handler::HANDLE;
+		$hash     = wp_hash( $source );
+		$old_path = getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) . "$source-2000-01-01-$hash.log";
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-		file_put_contents( $old_file_path, $old_message . "\n" );
+		file_put_contents( $old_path, "Prior migration record one\nPrior migration record two\n" );
 
-		// Create a "new" log file with today's date in filename.
+		$before   = gmdate( 'Y-m-d' );
+		$new_path = getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) . "$source-$before-$hash.log";
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents
-		file_put_contents( $new_file_path, $new_message . "\n" );
+		file_put_contents( $new_path, "New migration record\n" );
 
-		// Verify both files exist before cleanup.
-		$this->assertFileExists( $old_file_path, 'Old log file should exist before cleanup.' );
-		$this->assertFileExists( $new_file_path, 'New log file should exist before cleanup.' );
+		/** This action is documented in WooCommerce. */
+		do_action( 'woocommerce_cleanup_logs' );
+		$after = gmdate( 'Y-m-d' );
 
-		// Trigger WC's log cleanup - our handler merges and renames files.
-		do_action( 'woocommerce_cleanup_logs' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		$this->assertFileDoesNotExist( $old_path );
+		$this->assertSame(
+			"Prior migration record one\nPrior migration record two\nNew migration record\n",
+			$this->get_migrated_log_contents( $hash, $before, $after )
+		);
+	}
 
-		// Old file should be gone (merged into new file).
-		$this->assertFileDoesNotExist( $old_file_path, 'Old log file should be deleted after merge.' );
-
-		// New file should exist with merged content.
-		$this->assertFileExists( $new_file_path, 'New log file should exist after merge.' );
+	/**
+	 * Reads the retained migration file, allowing the date of either end of cleanup.
+	 *
+	 * @param string $hash File hash.
+	 * @param string $before UTC date before cleanup.
+	 * @param string $after UTC date after cleanup.
+	 * @return string|false
+	 */
+	private function get_migrated_log_contents( string $hash, string $before, string $after ) {
+		$source = WC_Payments_Subscription_Migration_Log_Handler::HANDLE;
+		$files  = $this->get_migration_file_names();
+		$this->assertCount( 1, $files );
+		$this->assertContains( $files[0], [ "$source-$before-$hash.log", "$source-$after-$hash.log" ] );
 
 		// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-		$merged_content = file_get_contents( $new_file_path );
-
-		// Verify both messages are present.
-		$this->assertStringContainsString( $old_message, $merged_content, 'Old message should be in merged file.' );
-		$this->assertStringContainsString( $new_message, $merged_content, 'New message should be in merged file.' );
-
-		// Verify chronological order: old message should appear before new message.
-		$old_position = strpos( $merged_content, $old_message );
-		$new_position = strpos( $merged_content, $new_message );
-		$this->assertLessThan( $new_position, $old_position, 'Old logs should appear before new logs in merged file.' );
+		return file_get_contents( getenv( 'WCPAY_MIGRATION_LOG_TEST_DIRECTORY' ) . $files[0] );
 	}
 
 	/**
-	 * Tests that log db entries that a created by WC_Payments_Subscription_Migration_Log_Handler are not deleted by WC's log cleanup.
+	 * Lists the migration files in this case's private log directory.
 	 *
-	 * Confirms that our log entries are not deleted by WC's log cleanup and that mock log entries are deleted.
+	 * @return string[]
 	 */
-	public function test_extend_life_of_migration_db_logs() {
-		global $wpdb;
-
-		$db_logger = $this->get_logger_with_db_log_handler();
-		$logger    = new WC_Payments_Subscription_Migration_Log_Handler();
-		$logger->init_hooks();
-
-		$this->set_logger_property( $logger, $db_logger );
-
-		$message = 'Test message 1234567890';
-
-		// Log messages - Log a migration entry and a dummy log.
-		$logger->log( $message );
-		$db_logger->log( 'debug', $message, [ 'source' => $this->test_log_source ] );
-
-		// Mock the log entries being very old.
-		$wpdb->query(
-			$wpdb->prepare(
-				"UPDATE {$wpdb->prefix}woocommerce_log
-				SET timestamp = DATE_SUB( timestamp, INTERVAL 1 YEAR )
-				WHERE source IN ( %s, %s )",
-				WC_Payments_Subscription_Migration_Log_Handler::HANDLE,
-				$this->test_log_source
+	private function get_migration_file_names(): array {
+		$source = WC_Payments_Subscription_Migration_Log_Handler::HANDLE;
+		return array_values(
+			array_filter(
+				WC_Log_Handler_File::get_log_files(),
+				static function ( $file_name ) use ( $source ) {
+					return 0 === strpos( $file_name, $source . '-' );
+				}
 			)
 		);
-
-		// Confirm initial state.
-		$results = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT source, COUNT(*) as count
-				FROM {$wpdb->prefix}woocommerce_log
-				WHERE source IN ( %s, %s )
-				GROUP BY source",
-				WC_Payments_Subscription_Migration_Log_Handler::HANDLE,
-				$this->test_log_source
-			),
-			ARRAY_A
-		);
-
-		$results = wp_list_pluck( $results, 'count', 'source' );
-
-		// Confirm our migration and dummy entries exist.
-		$this->assertArrayHasKey( WC_Payments_Subscription_Migration_Log_Handler::HANDLE, $results );
-		$this->assertEquals( 1, $results[ WC_Payments_Subscription_Migration_Log_Handler::HANDLE ] );
-		$this->assertArrayHasKey( $this->test_log_source, $results );
-		$this->assertEquals( 1, $results[ $this->test_log_source ] );
-
-		// Trigger WC's log cleanup.
-		do_action( 'woocommerce_cleanup_logs' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
-
-		$results = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT source, COUNT(*) as count
-				FROM {$wpdb->prefix}woocommerce_log
-				WHERE source IN ( %s, %s )
-				GROUP BY source",
-				WC_Payments_Subscription_Migration_Log_Handler::HANDLE,
-				$this->test_log_source
-			),
-			ARRAY_A
-		);
-
-		$results = wp_list_pluck( $results, 'count', 'source' );
-
-		// Assert that the dummy log entries have been deleted.
-		$this->assertFalse( isset( $results[ $this->test_log_source ] ) );
-
-		// Confirm our migration entries are still there.
-		$this->assertArrayHasKey( WC_Payments_Subscription_Migration_Log_Handler::HANDLE, $results );
-		$this->assertEquals( 1, $results[ WC_Payments_Subscription_Migration_Log_Handler::HANDLE ] );
 	}
 
-	// HELPER FUNCTIONS.
-
 	/**
-	 * Get all logs files associated with our log handler or these tests.
+	 * Tests that DB cleanup deletes an expired non-migration log and restores the retained log's timestamp.
 	 */
-	private function get_log_files() {
-		$logs = [];
+	public function test_extend_life_of_migration_db_logs() {
+		global $wpdb, $wp_filter;
 
-		foreach ( WC_Log_Handler_File::get_log_files() as $log_file_name ) {
-			$is_migration_log = strpos( $log_file_name, WC_Payments_Subscription_Migration_Log_Handler::HANDLE ) === 0;
-			$is_test_log      = strpos( $log_file_name, $this->test_log_source ) === 0;
+		// Both cleanup handlers use this table name. The temporary table shadows stored logs only for this connection.
+		$table   = $wpdb->prefix . 'woocommerce_log';
+		$created = $wpdb->query(
+			$wpdb->prepare(
+				'CREATE TEMPORARY TABLE %i (
+					log_id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+					timestamp DATETIME NOT NULL,
+					level SMALLINT NOT NULL,
+					source VARCHAR(200) NOT NULL,
+					message LONGTEXT NOT NULL,
+					context LONGTEXT DEFAULT NULL
+				) ENGINE=InnoDB',
+				$table
+			)
+		);
+		$this->assertNotFalse( $created );
 
-			if ( $is_migration_log || $is_test_log ) {
-				$logs[] = trailingslashit( WC_LOG_DIR ) . $log_file_name;
+		$hook          = 'woocommerce_cleanup_logs';
+		$previous_hook = $wp_filter[ $hook ] ?? null;
+		unset( $wp_filter[ $hook ] );
+
+		try {
+			$db_logger = new WC_Logger( [ new WC_Log_Handler_DB() ] );
+			$logger    = new WC_Payments_Subscription_Migration_Log_Handler();
+			$this->set_logger_property( $logger, $db_logger );
+
+			// Restore the exact previous override, including the absence of an override.
+			$constants = new ReflectionProperty( Constants::class, 'set_constants' );
+			$constants->setAccessible( true );
+			$previous_constants = $constants->getValue();
+			Constants::set_constant( 'WC_LOG_HANDLER', WC_Log_Handler_DB::class );
+			try {
+				$logger->init_hooks();
+			} finally {
+				$constants->setValue( null, $previous_constants );
+			}
+
+			add_action( $hook, [ $db_logger, 'clear_expired_logs' ] );
+			$logger->log( 'Retained migration record' );
+			$db_logger->debug( 'Expired WooCommerce record', [ 'source' => 'other-woocommerce-source' ] );
+			$db_logger->debug( 'Current WooCommerce record', [ 'source' => 'other-woocommerce-source' ] );
+
+			$old_timestamp = gmdate( 'Y-m-d H:i:s', time() - YEAR_IN_SECONDS );
+			$wpdb->query(
+				$wpdb->prepare(
+					'UPDATE %i SET timestamp = %s WHERE message IN ( %s, %s )',
+					$table,
+					$old_timestamp,
+					'Retained migration record',
+					'Expired WooCommerce record'
+				)
+			);
+
+			$before = $wpdb->get_results( $wpdb->prepare( 'SELECT source, message, timestamp, context FROM %i ORDER BY log_id', $table ), ARRAY_A );
+			$this->assertSame( [ 'Retained migration record', 'Expired WooCommerce record', 'Current WooCommerce record' ], array_column( $before, 'message' ) );
+			$this->assertSame( [ 'woopayments-subscription-migration', 'other-woocommerce-source', 'other-woocommerce-source' ], array_column( $before, 'source' ) );
+			$this->assertSame( $old_timestamp, $before[0]['timestamp'] );
+			$this->assertSame( $old_timestamp, $before[1]['timestamp'] );
+
+			/** This action is documented in WooCommerce. */
+			do_action( 'woocommerce_cleanup_logs' );
+
+			$after = $wpdb->get_results( $wpdb->prepare( 'SELECT source, message, timestamp, context FROM %i ORDER BY log_id', $table ), ARRAY_A );
+			$this->assertSame( [ $before[0], $before[2] ], $after );
+		} finally {
+			$wpdb->query( $wpdb->prepare( 'DROP TEMPORARY TABLE %i', $table ) );
+			if ( null === $previous_hook ) {
+				unset( $wp_filter[ $hook ] );
+			} else {
+				$wp_filter[ $hook ] = $previous_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			}
 		}
-
-		return $logs;
 	}
 
 	/**
-	 * Sets up the DB log handler and returns the logger.
+	 * Sets the private logger on a migration log handler.
 	 *
-	 * @return WC_Logger
-	 */
-	private function get_logger_with_db_log_handler() {
-		Constants::set_constant( 'WC_LOG_HANDLER', 'WC_Log_Handler_DB' );
-		$mock_db_log_handler = new WC_Log_Handler_DB();
-		$db_logger           = new WC_Logger( [ $mock_db_log_handler ] );
-
-		add_action( 'woocommerce_cleanup_logs', [ $db_logger, 'clear_expired_logs' ] );
-
-		// Since we changed the default log handler, we need to re-instantiate our log handler.
-		return $db_logger;
-	}
-
-	/**
-	 * Sets the private $logger property of a WC_Payments_Subscription_Migration_Log_Handler instance.
-	 *
-	 * @param WC_Payments_Subscription_Migration_Log_Handler $logger
-	 * @param WC_Logger $wc_logger
+	 * @param WC_Payments_Subscription_Migration_Log_Handler $logger Migration log handler.
+	 * @param WC_Logger                                       $wc_logger WooCommerce logger.
 	 */
 	private function set_logger_property( $logger, $wc_logger ) {
-		$reflection = new ReflectionClass( $logger );
-		$property   = $reflection->getProperty( 'logger' );
+		$property = new ReflectionProperty( $logger, 'logger' );
 		$property->setAccessible( true );
 		$property->setValue( $logger, $wc_logger );
 	}
