@@ -14,7 +14,9 @@ use WCPay\Duplicates_Detection_Service;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Internal\Service\Level3Service;
 use WCPay\Internal\Service\OrderService;
+use WCPay\PaymentMethods\Configs\Definitions\AmazonPayDefinition;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
+use WCPay\PaymentMethods\Configs\Interfaces\PaymentMethodDefinitionInterface;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\Session_Rate_Limiter;
 
@@ -1430,37 +1432,10 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_adds_custom_payment_meta_input_for_all_versions() {
-		remove_all_actions( 'woocommerce_admin_order_data_after_billing_address' );
-
-		$mock_payment_method = $this->getMockBuilder( UPE_Payment_Method::class )
-			->setConstructorArgs( [ $this->mock_token_service, CardDefinition::class ] )
-			->onlyMethods( [ 'is_subscription_item_in_cart' ] )
-			->getMock();
-
-		$payment_gateway = new \WC_Payment_Gateway_WCPay(
-			$this->mock_api_client,
-			$this->mock_wcpay_account,
-			$this->mock_customer_service,
-			$this->mock_token_service,
-			$this->mock_action_scheduler_service,
-			$mock_payment_method,
-			[ 'card' => $mock_payment_method ],
-			$this->order_service,
-			$this->mock_dpps,
-			$this->mock_localization_service,
-			$this->mock_fraud_service,
-			$this->mock_duplicates_detection_service,
-			$this->mock_session_rate_limiter
+		$this->assertSame(
+			10,
+			has_action( 'woocommerce_admin_order_data_after_billing_address', [ $this->original_gateway, 'add_payment_method_select_to_subscription_edit' ] )
 		);
-
-		// Ensure the has_attached_integration_hooks property is set to false so callbacks can be attached in maybe_init_subscriptions().
-		$ref = new ReflectionProperty( $payment_gateway, 'has_attached_integration_hooks' );
-		$ref->setAccessible( true );
-		$ref->setValue( null, false );
-
-		$payment_gateway->init_hooks();
-
-		$this->assertTrue( has_action( 'woocommerce_admin_order_data_after_billing_address' ) );
 	}
 
 	public function test_add_payment_method_select_to_subscription_edit_when_subscription() {
@@ -1469,7 +1444,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		wp_deregister_script( 'WCPAY_SUBSCRIPTION_EDIT_PAGE' );
 		wp_dequeue_script( 'WCPAY_SUBSCRIPTION_EDIT_PAGE' );
 
-		$this->wcpay_gateway->add_payment_method_select_to_subscription_edit( $subscription );
+		do_action( 'woocommerce_admin_order_data_after_billing_address', $subscription ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 
 		$this->assertTrue( wp_script_is( 'WCPAY_SUBSCRIPTION_EDIT_PAGE', 'registered' ) );
 		$this->assertTrue( wp_script_is( 'WCPAY_SUBSCRIPTION_EDIT_PAGE', 'enqueued' ) );
@@ -1757,50 +1732,76 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_init_hooks_registers_single_payment_meta_filters() {
-		$legacy_gateway = $this->create_gateway_with_fresh_hooks();
-
-		$this->assertSame( 10, has_filter( 'wcs_renewal_order_meta_query', [ $legacy_gateway, 'update_renewal_meta_data' ] ) );
-		$this->assertSame( 10, has_filter( 'wcs_subscription_meta_query', [ $legacy_gateway, 'update_renewal_meta_data' ] ) );
-
-		// The test environment doesn't ship Subscriptions, so a stub stands in for versions with the data copier.
-		if ( ! class_exists( 'WC_Subscriptions_Data_Copier' ) ) {
-			eval( 'class WC_Subscriptions_Data_Copier {}' ); // phpcs:ignore Squiz.PHP.Eval.Discouraged
+		$query = 'WHERE post_id = 1';
+		foreach ( [ 'wcs_renewal_order_meta_query', 'wcs_subscription_meta_query' ] as $hook ) {
+			$this->assertSame( 10, has_filter( $hook, [ $this->original_gateway, 'update_renewal_meta_data' ] ) );
+			$filtered_query = apply_filters( $hook, $query, null, null ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			$this->assertStringStartsWith(
+				"WHERE post_id = 1 AND `meta_key` NOT IN ('_new_order_tracking_complete', '_intent_id',",
+				$filtered_query
+			);
 		}
-		$copier_gateway = $this->create_gateway_with_fresh_hooks();
 
-		$this->assertSame( 10, has_filter( 'wc_subscriptions_renewal_order_data', [ $copier_gateway, 'remove_data_renewal_order' ] ) );
-		$this->assertSame( 10, has_filter( 'wc_subscriptions_object_data', [ $copier_gateway, 'remove_single_payment_data' ] ) );
-	}
+		// PHP cannot unload a class. Load the copier stand-in and the real gateway hook code without installing WordPress.
+		$modern = WC_Subscriptions::run_in_fresh_process(
+			<<<'PHP'
+			define( 'ABSPATH', $argv[1] );
 
-	private function create_gateway_with_fresh_hooks() {
-		$payment_method = $this->getMockBuilder( UPE_Payment_Method::class )
-			->setConstructorArgs( [ $this->mock_token_service, CardDefinition::class ] )
-			->onlyMethods( [ 'is_subscription_item_in_cart' ] )
-			->getMock();
+			foreach ( array_slice( $argv, 2 ) as $file ) {
+				require_once $file;
+			}
 
-		$gateway = new \WC_Payment_Gateway_WCPay(
-			$this->mock_api_client,
-			$this->mock_wcpay_account,
-			$this->mock_customer_service,
-			$this->mock_token_service,
-			$this->mock_action_scheduler_service,
-			$payment_method,
-			[ 'card' => $payment_method ],
-			$this->order_service,
-			$this->mock_dpps,
-			$this->mock_localization_service,
-			$this->mock_fraud_service,
-			$this->mock_duplicates_detection_service,
-			$this->mock_session_rate_limiter
+			class WC_Subscriptions_Data_Copier {}
+
+			$gateway = ( new ReflectionClass( WC_Payment_Gateway_WCPay::class ) )->newInstanceWithoutConstructor();
+			$gateway->id = WC_Payment_Gateway_WCPay::GATEWAY_ID;
+			$gateway->maybe_init_subscriptions_hooks();
+
+			$data = [
+				'_new_order_tracking_complete' => 'yes',
+				'_intent_id'                   => 'pi_old_payment',
+				'_payment_method_id'           => 'pm_reusable',
+			];
+			$renewal_hook = 'wc_subscriptions_renewal_order_data';
+			$object_hook = 'wc_subscriptions_object_data';
+
+			echo json_encode( [
+				has_filter( $renewal_hook, [ $gateway, 'remove_data_renewal_order' ] ),
+				has_filter( $object_hook, [ $gateway, 'remove_single_payment_data' ] ),
+				apply_filters( $renewal_hook, $data, null, null ),
+				apply_filters( $object_hook, $data ),
+			], JSON_THROW_ON_ERROR );
+			PHP,
+			ABSPATH,
+			ABSPATH . 'wp-includes/plugin.php',
+			( new ReflectionClass( WC_Settings_API::class ) )->getFileName(),
+			( new ReflectionClass( WC_Payment_Gateway::class ) )->getFileName(),
+			( new ReflectionClass( WC_Payment_Gateway_CC::class ) )->getFileName(),
+			( new ReflectionClass( WC_Payments_Subscriptions_Utilities::class ) )->getFileName(),
+			( new ReflectionClass( WC_Payment_Gateway_WCPay_Subscriptions_Trait::class ) )->getFileName(),
+			( new ReflectionClass( WC_Payment_Gateway_WCPay::class ) )->getFileName(),
+			( new ReflectionClass( WC_Payments_Order_Service::class ) )->getFileName(),
+			( new ReflectionClass( Session_Rate_Limiter::class ) )->getFileName(),
+			( new ReflectionClass( PaymentMethodDefinitionInterface::class ) )->getFileName(),
+			( new ReflectionClass( AmazonPayDefinition::class ) )->getFileName(),
+			( new ReflectionClass( WC_Subscriptions::class ) )->getFileName()
 		);
 
-		$ref = new ReflectionProperty( $gateway, 'has_attached_integration_hooks' );
-		$ref->setAccessible( true );
-		$ref->setValue( null, false );
-
-		$gateway->init_hooks();
-
-		return $gateway;
+		$this->assertSame(
+			[
+				10,
+				10,
+				[
+					'_intent_id'         => 'pi_old_payment',
+					'_payment_method_id' => 'pm_reusable',
+				],
+				[
+					'_new_order_tracking_complete' => 'yes',
+					'_payment_method_id'           => 'pm_reusable',
+				],
+			],
+			json_decode( $modern, true, 512, JSON_THROW_ON_ERROR )
+		);
 	}
 
 	private function mock_wcs_get_subscriptions_for_order( $subscriptions ) {

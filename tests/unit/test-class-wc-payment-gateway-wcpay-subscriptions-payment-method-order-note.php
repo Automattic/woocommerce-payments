@@ -75,19 +75,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	/**
 	 * Mock WC_Payments_Account.
 	 *
-	 * @var WC_Payments_Account|PHPUnit_Framework_MockObject_MockObject
+	 * @var WC_Payments_Account&\PHPUnit\Framework\MockObject\MockObject
 	 */
 	private $mock_wcpay_account;
-
-	public function tear_down() {
-		parent::tear_down();
-
-		// So that the gateway hooks are re-attached for the next test, we need to reset the flag that prevents the integration hooks from being attached.
-		$reflection = new \ReflectionClass( $this->wcpay_gateway );
-		$property   = $reflection->getProperty( 'has_attached_integration_hooks' );
-		$property->setAccessible( true );
-		$property->setValue( $this->wcpay_gateway, false );
-	}
 
 	public function set_up() {
 		parent::set_up();
@@ -145,7 +135,6 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 			$this->createMock( Duplicates_Detection_Service::class ),
 			$this->mock_session_rate_limiter
 		);
-		$this->wcpay_gateway->init_hooks();
 
 		$this->renewal_order = WC_Helper_Order::create_order( self::USER_ID );
 
@@ -245,7 +234,13 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 				]
 			);
 		$old_payment_method_title_modified = (string) apply_filters( 'woocommerce_subscription_note_old_payment_method_title', $old_payment_method_title, $old_payment_method, $this->subscription ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-		$new_payment_method_title_modified = (string) apply_filters( 'woocommerce_subscription_note_new_payment_method_title', $new_payment_method_title, $new_payment_method, $this->subscription ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$new_payment_method_title_modified = $this->apply_note_filter_on_test_gateway(
+			'woocommerce_subscription_note_new_payment_method_title',
+			'get_specific_new_payment_method_title',
+			$new_payment_method_title,
+			$new_payment_method,
+			$this->subscription
+		);
 		$this->assertStringContainsString( $this->last4digits[1], $old_payment_method_title_modified );
 		$this->assertStringContainsString( $this->last4digits[3], $new_payment_method_title_modified );
 	}
@@ -583,7 +578,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	}
 
 	public function test_link_old_payment_method_uses_onelink_for_gb_account() {
-		$this->rebind_subscription_note_filters_to_test_gateway( \WCPay\Constants\Country_Code::UNITED_KINGDOM );
+		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
+		$this->mock_wcpay_account->method( 'get_account_country' )->willReturn( \WCPay\Constants\Country_Code::UNITED_KINGDOM );
 
 		$old_token = WC_Helper_Token::create_link_token( 'pm_link_1', self::USER_ID, 'customer@example.com' );
 
@@ -594,8 +590,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 		$this->renewal_order->add_payment_token( $old_token );
 		$this->renewal_order->add_payment_token( $newer_token );
 
-		$old_payment_method_title_modified = (string) apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$old_payment_method_title_modified = $this->apply_note_filter_on_test_gateway(
 			'woocommerce_subscription_note_old_payment_method_title',
+			'get_specific_old_payment_method_title',
 			'Link',
 			WC_Payment_Gateway_WCPay::GATEWAY_ID,
 			$this->subscription
@@ -606,7 +603,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	}
 
 	public function test_link_new_saved_payment_method_uses_onelink_for_gb_account() {
-		$this->rebind_subscription_note_filters_to_test_gateway( \WCPay\Constants\Country_Code::UNITED_KINGDOM );
+		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
+		$this->mock_wcpay_account->method( 'get_account_country' )->willReturn( \WCPay\Constants\Country_Code::UNITED_KINGDOM );
 
 		$new_token = WC_Helper_Token::create_link_token( 'pm_link_1', self::USER_ID, 'buyer@link.com' );
 
@@ -616,8 +614,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 		$_POST['payment_method']                      = WC_Payment_Gateway_WCPay::GATEWAY_ID;
 		$_POST[ $this->post_payment_token_parameter ] = $new_token->get_id();
 
-		$new_payment_method_title_modified = (string) apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$new_payment_method_title_modified = $this->apply_note_filter_on_test_gateway(
 			'woocommerce_subscription_note_new_payment_method_title',
+			'get_specific_new_payment_method_title',
 			'Link',
 			WC_Payment_Gateway_WCPay::GATEWAY_ID,
 			$this->subscription
@@ -628,17 +627,27 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	}
 
 	/**
-	 * The subscription-note filters are registered once per PHP process via a static guard, so a
-	 * plugin-bootstrap gateway (constructed before set_up) owns them. Point them at this test's
-	 * gateway so our mocked account country drives the branch under test.
+	 * Run the registered note filter against the gateway with the test account or API response.
+	 *
+	 * @param string $hook Note filter.
+	 * @param string $method Gateway callback.
+	 * @param mixed  ...$args Arguments sent by Subscriptions.
+	 * @return string The updated note title.
 	 */
-	private function rebind_subscription_note_filters_to_test_gateway( string $account_country ): void {
-		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
-		$this->mock_wcpay_account->method( 'get_account_country' )->willReturn( $account_country );
+	private function apply_note_filter_on_test_gateway( string $hook, string $method, ...$args ): string {
+		$callback = [ WC_Payments::get_gateway(), $method ];
+		$priority = has_filter( $hook, $callback );
+		$this->assertSame( 10, $priority );
 
-		remove_all_filters( 'woocommerce_subscription_note_old_payment_method_title' );
-		remove_all_filters( 'woocommerce_subscription_note_new_payment_method_title' );
-		add_filter( 'woocommerce_subscription_note_old_payment_method_title', [ $this->wcpay_gateway, 'get_specific_old_payment_method_title' ], 10, 3 );
-		add_filter( 'woocommerce_subscription_note_new_payment_method_title', [ $this->wcpay_gateway, 'get_specific_new_payment_method_title' ], 10, 3 );
+		$original                      = $GLOBALS['wp_filter'][ $hook ];
+		$GLOBALS['wp_filter'][ $hook ] = clone $original; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Keep the registered hook intact.
+
+		try {
+			remove_filter( $hook, $callback, $priority );
+			add_filter( $hook, [ $this->wcpay_gateway, $method ], $priority, 3 );
+			return (string) apply_filters( $hook, ...$args ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		} finally {
+			$GLOBALS['wp_filter'][ $hook ] = $original; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original hook.
+		}
 	}
 }

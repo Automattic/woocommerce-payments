@@ -5,7 +5,10 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Symfony\Component\Process\Process;
+
 // Set up subscriptions mocks.
+
 function wcs_order_contains_subscription( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_subscription ) {
 		return;
@@ -242,6 +245,23 @@ class WC_Subscriptions {
 	 * @var function
 	 */
 	public static $wcs_is_checkout_blocks_api_request = null;
+
+	/**
+	 * Exercise an extension-presence variant in a PHP process that loads only the classes it uses.
+	 * Starting a WordPress test process would install tables and clear uploads in the parent's fixture.
+	 *
+	 * @param string $code Standalone PHP source.
+	 * @param string ...$arguments Paths to the source files to load.
+	 * @return string Output from the child.
+	 * @throws \Symfony\Component\Process\Exception\ExceptionInterface If PHP did not complete the probe successfully.
+	 */
+	public static function run_in_fresh_process( string $code, string ...$arguments ): string {
+		$environment = array_fill_keys( array_keys( getenv() + $_ENV ), false );
+		$process     = new Process( [ PHP_BINARY, '-n', '-d', 'display_errors=stderr', '-r', $code, '--', ...$arguments ], null, $environment );
+		$process->mustRun();
+
+		return $process->getOutput();
+	}
 
 	public static function set_wcs_order_contains_subscription( $callback ) {
 		self::$wcs_order_contains_subscription = $callback;
