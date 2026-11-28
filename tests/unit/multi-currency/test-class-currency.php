@@ -37,7 +37,7 @@ class WCPay_Multi_Currency_Currency_Tests extends WCPAY_UnitTestCase {
 		parent::set_up();
 
 		$this->timestamp_for_testing = strtotime( '1 January 2021' );
-		$this->localization_service  = new WC_Payments_Localization_Service();
+		$this->localization_service  = WC_Payments::get_localization_service();
 		$this->currency              = new Currency( $this->localization_service, 'USD', 1.0, $this->timestamp_for_testing );
 	}
 
