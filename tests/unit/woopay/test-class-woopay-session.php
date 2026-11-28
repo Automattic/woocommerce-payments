@@ -70,6 +70,13 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	private $original_session_customer;
 
 	/**
+	 * WooPay data from the caller's session before the test starts.
+	 *
+	 * @var mixed
+	 */
+	private $original_woopay_session;
+
+	/**
 	 * Attestations resolved before this test's simulated request.
 	 *
 	 * @var array<string, array|null>
@@ -90,7 +97,9 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		$this->original_customer         = WC()->customer;
 		$this->original_session_customer = WC()->session->get( 'customer' );
+		$this->original_woopay_session   = WC()->session->get( WooPay_Session::WOOPAY_SESSION_KEY );
 		WC()->customer                   = clone $this->original_customer;
+		WC()->session->__unset( WooPay_Session::WOOPAY_SESSION_KEY );
 
 		// Clear any existing test products and their lookup table entries.
 		global $wpdb;
@@ -155,7 +164,11 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		remove_filter( 'pre_option_home', [ $this, 'serve_home_on_port_8052' ] );
 		remove_all_filters( 'wcpay_woopay_session_allowed_origins' );
 
-		WC()->session->__unset( WooPay_Session::WOOPAY_SESSION_KEY );
+		if ( null === $this->original_woopay_session ) {
+			WC()->session->__unset( WooPay_Session::WOOPAY_SESSION_KEY );
+		} else {
+			WC()->session->set( WooPay_Session::WOOPAY_SESSION_KEY, $this->original_woopay_session );
+		}
 
 		// Here rather than after each assertion, so a failing test cannot leave every later
 		// one authenticated by a signature.
