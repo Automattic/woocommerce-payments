@@ -5,10 +5,14 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
+use WCPay\Constants\Payment_Method;
+use WCPay\Database_Cache;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
 use WCPay\Payment_Methods\UPE_Payment_Method;
+use WCPay\PaymentMethods\Configs\Definitions\AmazonPayDefinition;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
 use WCPay\Session_Rate_Limiter;
 
@@ -86,6 +90,8 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	const ADDITIONAL_FIELD_ID = 'wcpay-test/purchase-order';
 
 	const WRONG_ORDER_KEY = 'wc_order_notthekey';
+
+	private const AMAZON_PAY_GATEWAY_OPTION_PREFIX = 'wcpay_amazon_cart_test_';
 
 	/**
 	 * Sets up things all tests need.
@@ -1719,63 +1725,166 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_get_enabled_express_checkout_methods_for_context_excludes_amazon_pay_when_currency_not_supported() {
-		// is_amazon_pay_enabled() internally checks is_ece_confirmation_tokens_enabled() which reads from cache.
-		$mock_cache = $this->createMock( WCPay\Database_Cache::class );
-		$mock_cache->method( 'get' )->willReturn( [ 'ece_confirmation_tokens_disabled' => false ] );
-		$original_cache = WC_Payments::get_database_cache();
+		$this->with_amazon_pay_cart(
+			function ( WC_Payments_Express_Checkout_Button_Helper $helper ) {
+				$this->assertSame( [ 'amazon_pay' ], $helper->get_enabled_express_checkout_methods_for_context() );
 
-		$mock_account = $this->createMock( WC_Payments_Account::class );
-		$mock_account->method( 'get_account_country' )->willReturn( 'US' );
-		$mock_account->method( 'get_cached_account_data' )->willReturn( [ 'country' => 'US' ] );
+				update_option( 'woocommerce_currency', Currency_Code::EURO );
+				$this->assertSame( [], $helper->get_enabled_express_checkout_methods_for_context() );
+			}
+		);
+	}
 
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'is_payment_request_enabled' )->willReturn( false );
-		$mock_gateway->method( 'get_option' )
-			->willReturnCallback(
-				function ( $option ) {
-					if ( 'express_checkout_cart_methods' === $option ) {
-						return [ 'amazon_pay' ];
-					}
-					return null;
-				}
+	/**
+	 * Runs a cart assertion with a connected US test-drive merchant offering Amazon Pay.
+	 *
+	 * @param callable $assertions Receives the real express helper and card gateway.
+	 */
+	private function with_amazon_pay_cart( callable $assertions ): void {
+		$cache         = new Database_Cache();
+		$account_cache = [
+			'data'    => [
+				'country'             => Country_Code::UNITED_STATES,
+				'status'              => 'complete',
+				'is_live'             => false,
+				'is_test_drive'       => true,
+				'payments_enabled'    => true,
+				'capabilities'        => [
+					'card_payments'       => 'active',
+					'amazon_pay_payments' => 'active',
+				],
+				// The account accepts both currencies. Amazon Pay still applies its own currency rules.
+				'customer_currencies' => [ 'supported' => [ strtolower( Currency_Code::UNITED_STATES_DOLLAR ), strtolower( Currency_Code::EURO ) ] ],
+			],
+			'fetched' => time(),
+			'errored' => false,
+		];
+		$cached_account = static function () use ( $account_cache ) {
+			return $account_cache;
+		};
+
+		/** @var WC_Payments_Http&\PHPUnit\Framework\MockObject\MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->method( 'is_connected' )->willReturn( true );
+		$api_client = new WC_Payments_API_Client( 'checkout-test', $http, new WC_Payments_DB() );
+		$account    = new WC_Payments_Account(
+			$api_client,
+			$cache,
+			WC_Payments::get_action_scheduler_service(),
+			new WC_Payments_Onboarding_Service( $api_client, $cache, WC_Payments::get_session_service() ),
+			new WC_Payments_Redirect_Service( $api_client )
+		);
+
+		$card_settings_key       = self::AMAZON_PAY_GATEWAY_OPTION_PREFIX . WC_Payment_Gateway_WCPay::GATEWAY_ID . '_settings';
+		$amazon_pay_settings_key = self::AMAZON_PAY_GATEWAY_OPTION_PREFIX . WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::AMAZON_PAY . '_settings';
+		$fixture_options         = [
+			WC_Payments_Features::AMAZON_PAY_FLAG_NAME => '1',
+			WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME => '1',
+			WC_Payments_Onboarding_Service::TEST_MODE_OPTION => 'yes',
+			'woocommerce_currency'                     => Currency_Code::UNITED_STATES_DOLLAR,
+			'woocommerce_tax_based_on'                 => 'shipping',
+			$card_settings_key                         => [
+				'enabled'                             => 'yes',
+				'upe_enabled_payment_method_ids'      => [ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+				'express_checkout_cart_methods'       => [ Payment_Method::AMAZON_PAY ],
+				'express_checkout_in_payment_methods' => 'no',
+			],
+			$amazon_pay_settings_key                   => [
+				'enabled'                        => 'yes',
+				'upe_enabled_payment_method_ids' => [ Payment_Method::AMAZON_PAY ],
+			],
+		];
+		$original_options        = [];
+		$original_gateway        = WC_Payments::get_gateway();
+		$original_gateway_map    = WC_Payments::get_payment_gateway_map();
+		$original_account        = WC_Payments::get_account_service();
+		$original_cache          = WC_Payments::get_database_cache();
+		$original_https          = array_intersect_key( $_SERVER, [ 'HTTPS' => true ] );
+		$original_post           = array_intersect_key( $GLOBALS, [ 'post' => true ] );
+
+		try {
+			add_filter( 'pre_option_' . Database_Cache::ACCOUNT_KEY, $cached_account );
+			WC_Payments::set_database_cache( $cache );
+			WC_Payments::set_account_service( $account );
+			foreach ( $fixture_options as $key => $value ) {
+				$original_options[ $key ] = get_option( $key );
+				update_option( $key, $value );
+			}
+			$_SERVER['HTTPS'] = 'on';
+			$this->set_current_post_content( '<!-- wp:woocommerce/cart /-->' );
+
+			$token_service   = WC_Payments::get_token_service();
+			$payment_methods = [
+				Payment_Method::CARD       => new UPE_Payment_Method( $token_service, CardDefinition::class ),
+				Payment_Method::AMAZON_PAY => new UPE_Payment_Method( $token_service, AmazonPayDefinition::class ),
+			];
+			$card_gateway    = $this->make_merchant_gateway( $api_client, $account, $payment_methods[ Payment_Method::CARD ], $payment_methods );
+			WC_Payments::set_gateway( $card_gateway );
+			$this->set_payment_gateway_map(
+				[
+					Payment_Method::CARD       => $card_gateway,
+					Payment_Method::AMAZON_PAY => $this->make_merchant_gateway( $api_client, $account, $payment_methods[ Payment_Method::AMAZON_PAY ], $payment_methods ),
+				]
 			);
 
-		$helper = $this->getMockBuilder( WC_Payments_Express_Checkout_Button_Helper::class )
-			->setConstructorArgs( [ $mock_gateway, $mock_account ] )
-			->onlyMethods( [ 'is_product', 'is_cart', 'is_checkout', 'is_pay_for_order_page' ] )
-			->getMock();
-
-		$helper->method( 'is_product' )->willReturn( false );
-		$helper->method( 'is_cart' )->willReturn( true );
-		$helper->method( 'is_checkout' )->willReturn( false );
-		$helper->method( 'is_pay_for_order_page' )->willReturn( false );
-
-		$amazon_pay_flag = static function () {
-			return '1';
-		};
-		try {
-			WC_Payments::set_database_cache( $mock_cache );
-			add_filter( 'pre_option_' . WC_Payments_Features::AMAZON_PAY_FLAG_NAME, $amazon_pay_flag );
-			// EUR is not supported for US merchants.
-			add_filter( 'woocommerce_currency', [ $this, 'return_eur_currency' ] );
-
-			$enabled_methods = $helper->get_enabled_express_checkout_methods_for_context();
-
-			$this->assertNotContains( 'amazon_pay', $enabled_methods );
+			$assertions( new WC_Payments_Express_Checkout_Button_Helper( $card_gateway, $account ), $card_gateway );
 		} finally {
-			remove_filter( 'woocommerce_currency', [ $this, 'return_eur_currency' ] );
-			remove_filter( 'pre_option_' . WC_Payments_Features::AMAZON_PAY_FLAG_NAME, $amazon_pay_flag );
+			WC_Payments::set_gateway( $original_gateway );
+			$this->set_payment_gateway_map( $original_gateway_map );
+			WC_Payments::set_account_service( $original_account );
 			WC_Payments::set_database_cache( $original_cache );
+			remove_filter( 'pre_option_' . Database_Cache::ACCOUNT_KEY, $cached_account );
+
+			foreach ( $original_options as $key => $value ) {
+				if ( false === $value ) {
+					delete_option( $key );
+				} else {
+					update_option( $key, $value );
+				}
+			}
+			if ( array_key_exists( 'HTTPS', $original_https ) ) {
+				$_SERVER['HTTPS'] = $original_https['HTTPS'];
+			} else {
+				unset( $_SERVER['HTTPS'] );
+			}
+			if ( array_key_exists( 'post', $original_post ) ) {
+				$GLOBALS['post'] = $original_post['post']; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the prior cart context.
+			} else {
+				unset( $GLOBALS['post'] );
+			}
 		}
 	}
 
 	/**
-	 * Helper function to return EUR currency.
+	 * Builds a real WooPayments gateway for an isolated merchant fixture.
 	 *
-	 * @return string
+	 * @param WC_Payments_API_Client $api_client      Client using the fixture's outgoing transport.
+	 * @param WC_Payments_Account    $account         Synthetic merchant account.
+	 * @param UPE_Payment_Method     $payment_method  Method for this gateway instance.
+	 * @param UPE_Payment_Method[]   $payment_methods Merchant's active gateway methods.
+	 * @return WC_Payment_Gateway_WCPay
 	 */
-	public function return_eur_currency() {
-		return Currency_Code::EURO;
+	private function make_merchant_gateway( WC_Payments_API_Client $api_client, WC_Payments_Account $account, UPE_Payment_Method $payment_method, array $payment_methods ): WC_Payment_Gateway_WCPay {
+		$gateway = new WC_Payment_Gateway_WCPay(
+			$api_client,
+			$account,
+			WC_Payments::get_customer_service(),
+			WC_Payments::get_token_service(),
+			WC_Payments::get_action_scheduler_service(),
+			$payment_method,
+			$payment_methods,
+			WC_Payments::get_order_service(),
+			new Duplicate_Payment_Prevention_Service(),
+			WC_Payments::get_localization_service(),
+			WC_Payments::get_fraud_service(),
+			new Duplicates_Detection_Service()
+		);
+
+		// Use real gateway options without notifying listeners for the store's gateways.
+		$gateway->plugin_id = self::AMAZON_PAY_GATEWAY_OPTION_PREFIX;
+		$gateway->init_settings();
+
+		return $gateway;
 	}
 
 	/**
