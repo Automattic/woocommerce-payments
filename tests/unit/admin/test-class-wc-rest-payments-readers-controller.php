@@ -291,15 +291,12 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( $charge );
 
-		$this->mock_wcpay_gateway
-			->expects( $this->exactly( 5 ) )
-			->method( 'get_option' )
-			->willReturnOnConsecutiveCalls( $settings['branding_logo'], $settings['business_name'], $settings['support_info']['address'], $settings['support_info']['phone'], $settings['support_info']['email'] );
+		$this->mock_receipt_gateway_options( $settings );
 
 		$this->mock_receipts_service
 			->expects( $this->once() )
 			->method( 'get_receipt_markup' )
-			->with( $settings, $this->isInstanceOf( WC_Order::class ), $charge )
+			->with( $settings, $this->callback( static fn ( $receipt_order ) => $receipt_order instanceof WC_Order && $order->get_id() === $receipt_order->get_id() ), $charge )
 			->willReturn( $receipt );
 
 		$request = new WP_REST_Request( 'GET' );
@@ -307,6 +304,7 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 
 		$response = $this->controller->generate_print_receipt( $request );
 
+		$this->assertInstanceOf( WP_REST_Response::class, $response );
 		$this->assertArrayHasKey( 'html_content', $response->get_data() );
 		$this->assertSame( $receipt, $response->get_data()['html_content'] );
 		$this->assertSame( 200, $response->status );
@@ -587,10 +585,7 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( $charge );
 
-		$this->mock_wcpay_gateway
-			->expects( $this->exactly( 5 ) )
-			->method( 'get_option' )
-			->willReturnOnConsecutiveCalls( $settings['branding_logo'], $settings['business_name'], $settings['support_info']['address'], $settings['support_info']['phone'], $settings['support_info']['email'] );
+		$this->mock_receipt_gateway_options( $settings );
 
 		$this->mock_receipts_service
 			->expects( $this->once() )
@@ -627,6 +622,24 @@ class WC_REST_Payments_Reader_Controller_Test extends WCPAY_UnitTestCase {
 				],
 			],
 		];
+	}
+
+	/**
+	 * Populate the gateway settings used to print a receipt.
+	 *
+	 * @param array $settings The merchant settings expected on the receipt.
+	 */
+	private function mock_receipt_gateway_options( array $settings ): void {
+		$options = [
+			'account_branding_logo'            => '',
+			'account_business_name'            => $settings['business_name'],
+			'account_business_support_address' => $settings['support_info']['address'],
+			'account_business_support_phone'   => $settings['support_info']['phone'],
+			'account_business_support_email'   => $settings['support_info']['email'],
+		];
+		$this->mock_wcpay_gateway
+			->method( 'get_option' )
+			->willReturnCallback( static fn ( $key ) => $options[ $key ] ?? null );
 	}
 
 	private function mock_settings(): array {
