@@ -652,7 +652,13 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 	public function test_it_adds_plugin_links() {
 		$links = $this->payments_admin_settings->add_plugin_links( [ '<a href="#some-link">Mock link</a>' ] );
 
-		$this->assertCount( 2, $links );
+		$this->assertSame(
+			[
+				'<a href="' . admin_url( 'admin.php' ) . '?page=wc-settings&amp;tab=checkout&amp;section=woocommerce_payments">Settings</a>',
+				'<a href="#some-link">Mock link</a>',
+			],
+			$links
+		);
 	}
 
 	public function test_maybe_redirect_payment_method_settings_redirects_payment_method_urls() {
