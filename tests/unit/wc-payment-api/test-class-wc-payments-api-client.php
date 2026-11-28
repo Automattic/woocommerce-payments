@@ -934,7 +934,9 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$this->assertNotNull( $captured_context, 'API REQUEST log entry was not captured.' );
 		$this->assertArrayHasKey( 'request', $captured_context );
 		$this->assertArrayHasKey( 'url', $captured_context['request'] );
-		parse_str( (string) wp_parse_url( $captured_context['request']['url'], PHP_URL_QUERY ), $query );
+		$logged_url = $captured_context['request']['url'];
+		$this->assertStringNotContainsString( 'customer@example.com', rawurldecode( $logged_url ) );
+		parse_str( (string) wp_parse_url( $logged_url, PHP_URL_QUERY ), $query );
 		$this->assertSame(
 			'(redacted)',
 			$query['email'] ?? null,
