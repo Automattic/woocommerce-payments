@@ -101,17 +101,12 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 	 * @return void
 	 */
 	public function test_maybe_schedule_events( $account_data, $will_schedule ) {
-		// Set up.
-		$this->mock_action_scheduler_service
-			->expects( $this->exactly( $will_schedule ? 1 : 0 ) )
-			->method( 'schedule_job' )
-			->with(
-				$this->lessThanOrEqual( time() ),
-				WC_Payments_Webhook_Reliability_Service::WEBHOOK_FETCH_EVENTS_ACTION
-			);
-
-		// Act.
-		$this->webhook_reliability_service->maybe_schedule_fetch_events( $account_data );
+		$this->assert_fetch_job_during(
+			function () use ( $account_data ) {
+				$this->webhook_reliability_service->maybe_schedule_fetch_events( $account_data );
+			},
+			$will_schedule
+		);
 	}
 
 	public function provider_maybe_schedule_events(): array {
@@ -159,15 +154,41 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 			->method( 'get_failed_webhook_events' )
 			->willReturn( $payload );
 
+		$this->assert_fetch_job_during(
+			function () {
+				$this->webhook_reliability_service->fetch_events_and_schedule_processing_jobs();
+			},
+			$will_schedule
+		);
+	}
+
+	/**
+	 * Verify the fetch job is scheduled for the time of the service call when requested.
+	 *
+	 * @param callable $fetch         Service call that may schedule a fetch.
+	 * @param bool     $will_schedule Whether the call should schedule a fetch.
+	 */
+	private function assert_fetch_job_during( callable $fetch, bool $will_schedule ): void {
+		$scheduled_at = null;
 		$this->mock_action_scheduler_service
 			->expects( $this->exactly( $will_schedule ? 1 : 0 ) )
 			->method( 'schedule_job' )
-			->with(
-				$this->lessThanOrEqual( time() ),
-				WC_Payments_Webhook_Reliability_Service::WEBHOOK_FETCH_EVENTS_ACTION
+			->with( $this->anything(), 'wcpay_webhook_fetch_events', [], 'woocommerce_payments' )
+			->willReturnCallback(
+				static function ( int $timestamp ) use ( &$scheduled_at ) {
+					$scheduled_at = $timestamp;
+				}
 			);
 
-		$this->webhook_reliability_service->fetch_events_and_schedule_processing_jobs();
+		$before = time();
+		$fetch();
+		$after = time();
+
+		if ( $will_schedule ) {
+			$this->assertNotNull( $scheduled_at );
+			$this->assertGreaterThanOrEqual( $before, $scheduled_at );
+			$this->assertLessThanOrEqual( $after, $scheduled_at );
+		}
 	}
 
 	public function provider_fetch_events_schedule_next_fetch_events(): array {
