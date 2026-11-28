@@ -2162,16 +2162,6 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	/**
-	 * Cleanup after all tests.
-	 */
-	public static function tear_down_after_class() {
-		WC_Subscriptions::set_wcs_order_contains_subscription( null );
-		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
-		WC_Subscriptions::set_wcs_is_manual_renewal_required( null );
-		parent::tear_down_after_class();
-	}
-
 	private function mock_wcs_order_contains_subscription( $value ) {
 		WC_Subscriptions::set_wcs_order_contains_subscription(
 			function ( $_unused_order ) use ( $value ) {
