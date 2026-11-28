@@ -5,13 +5,17 @@
  * @package WooCommerce\\Payments\\Tests
  */
 
+use WCPay\Tracker;
+
 /**
  * WC_Payments_Apple_Pay_Registration unit tests.
- *
- * @runTestsInSeparateProcesses
- * @preserveGlobalState disabled
  */
 class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
+
+	private const REGISTRATION_EVENTS = [
+		'wcpay_apple_pay_domain_registration_success',
+		'wcpay_apple_pay_domain_registration_failure',
+	];
 
 	/**
 	 * System under test.
@@ -63,10 +67,20 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 	private $original_payment_gateway_map;
 
 	/**
+	 * Tracks events queued before this case.
+	 *
+	 * @var array
+	 */
+	private $original_admin_events;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_payment_gateway_map = $this->get_payment_gateway_map();
+		$this->original_admin_events        = Tracker::get_admin_events();
 
 		$this->expected_domain = wp_parse_url( get_site_url(), PHP_URL_HOST );
 
@@ -86,8 +100,6 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 			->disableOriginalConstructor()
 			->getMock();
 
-		$this->original_payment_gateway_map = $this->get_payment_gateway_map();
-
 		$this->wc_apple_pay_registration = new WC_Payments_Apple_Pay_Registration( $this->mock_api_client, $this->mock_account, $this->mock_gateway );
 		$this->wc_apple_pay_registration->init_hooks();
 	}
@@ -97,7 +109,13 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 	 */
 	public function tear_down() {
 		$this->set_payment_gateway_map( $this->original_payment_gateway_map );
-		delete_option( WC_Payments_Apple_Pay_Registration::APPLE_PAY_DOMAIN_ERROR_OPTION );
+		foreach ( self::REGISTRATION_EVENTS as $event ) {
+			if ( array_key_exists( $event, $this->original_admin_events ) ) {
+				Tracker::track_admin( $event, $this->original_admin_events[ $event ] );
+			} else {
+				Tracker::remove_admin_event( $event );
+			}
+		}
 		parent::tear_down();
 	}
 
@@ -260,9 +278,7 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 
 		update_option( WC_Payments_Apple_Pay_Registration::APPLE_PAY_DOMAIN_ERROR_OPTION, 'Test error message' );
 
-		ob_start();
-		$this->wc_apple_pay_registration->display_error_notice();
-		$output = ob_get_clean();
+		$output = $this->capture_error_notice();
 
 		$this->assertStringContainsString( 'Test error message', $output );
 		$this->assertFalse( get_option( WC_Payments_Apple_Pay_Registration::APPLE_PAY_DOMAIN_ERROR_OPTION ) );
@@ -277,10 +293,24 @@ class WC_Payments_Apple_Pay_Registration_Test extends WCPAY_UnitTestCase {
 			->with( 'apple_pay_domain_set' )
 			->willReturn( 'no' );
 
-		ob_start();
-		$this->wc_apple_pay_registration->display_error_notice();
-		$output = ob_get_clean();
+		delete_option( WC_Payments_Apple_Pay_Registration::APPLE_PAY_DOMAIN_ERROR_OPTION );
+		$output = $this->capture_error_notice();
 
 		$this->assertStringContainsString( 'Apple Pay domain verification failed.', $output );
+	}
+
+	/**
+	 * Capture the rendered notice with a buffer owned by this case.
+	 *
+	 * @return string
+	 */
+	private function capture_error_notice(): string {
+		ob_start();
+		try {
+			$this->wc_apple_pay_registration->display_error_notice();
+			return (string) ob_get_contents();
+		} finally {
+			ob_end_clean();
+		}
 	}
 }
