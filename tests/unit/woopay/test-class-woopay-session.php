@@ -1413,44 +1413,41 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		// The Jetpack client signs with a `key.secret` token, so the request reaches the HTTP layer.
 		Jetpack_Options::update_option( 'blog_token', 'test.secret' );
 
-		$messages = [];
-		add_filter(
-			'woocommerce_logger_log_message',
-			function ( $message ) use ( &$messages ) {
-				$messages[] = $message;
-
-				return $message;
-			}
-		);
-
 		// Runs after the handler helper's request block, so WooPay answers.
-		add_filter(
-			'pre_http_request',
-			function () use ( $redirect_url ) {
-				return [
-					'headers'  => [],
-					'body'     => wp_json_encode(
-						[
-							'result' => 'success',
-							'url'    => $redirect_url,
-						]
-					),
-					'response' => [
-						'code'    => 200,
-						'message' => 'OK',
-					],
-					'cookies'  => [],
-					'filename' => null,
-				];
-			},
-			20
-		);
+		$respond = static function () use ( $redirect_url ) {
+			return [
+				'headers'  => [],
+				'body'     => wp_json_encode(
+					[
+						'result' => 'success',
+						'url'    => $redirect_url,
+					]
+				),
+				'response' => [
+					'code'    => 200,
+					'message' => 'OK',
+				],
+				'cookies'  => [],
+				'filename' => null,
+			];
+		};
 
 		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$_SERVER['HTTP_ORIGIN']    = home_url();
 		$_REQUEST['_ajax_nonce']   = wp_create_nonce( 'wcpay_init_woopay_nonce' );
 
-		$response = $this->call_ajax_handler( 'ajax_init_woopay' );
+		add_filter( 'pre_http_request', $respond, 20 );
+
+		try {
+			[ $response, $messages, $all_messages ] = $this->capture_woopay_diagnostics(
+				'WooPay init result:',
+				function () {
+					return $this->call_ajax_handler( 'ajax_init_woopay' );
+				}
+			);
+		} finally {
+			remove_filter( 'pre_http_request', $respond, 20 );
+		}
 
 		$this->assertSame(
 			[
@@ -1459,9 +1456,12 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 			],
 			$response
 		);
-		$this->assertContains( 'WooPay init result: success', $messages );
-		$this->assertStringNotContainsString( 'checkout-key', implode( "\n", $messages ) );
-		$this->assertStringNotContainsString( 'shopper-user-session', implode( "\n", $messages ) );
+		$this->assertStringNotContainsString( 'checkout-key', implode( "\n", $all_messages ) );
+		$this->assertStringNotContainsString( 'shopper-user-session', implode( "\n", $all_messages ) );
+		$this->assertNotEmpty( $messages );
+		foreach ( $messages as $handler_messages ) {
+			$this->assertSame( [ 'WooPay init result: success' ], $handler_messages );
+		}
 	}
 
 	public function test_ajax_set_woopay_phone_number_refuses_a_cross_origin_post() {
@@ -1578,23 +1578,58 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	public function test_is_disallowed_session_request_logs_the_rejected_origin() {
 		WC_Payments::mode()->dev();
 
-		$messages = [];
-		$capture  = function ( $message ) use ( &$messages ) {
-			$messages[] = $message;
-
-			return $message;
-		};
-		add_filter( 'woocommerce_logger_log_message', $capture );
-
 		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$_SERVER['HTTP_ORIGIN']    = 'https://shop.example';
 
-		$this->is_disallowed_session_request();
-
-		$this->assertContains(
-			'WooPay session request rejected: origin https://shop.example:443 is not allowed. See the wcpay_woopay_session_allowed_origins filter.',
-			$messages
+		[ , $messages ] = $this->capture_woopay_diagnostics(
+			'WooPay session request rejected:',
+			function () {
+				$this->is_disallowed_session_request();
+			}
 		);
+
+		$this->assertNotEmpty( $messages );
+		foreach ( $messages as $handler_messages ) {
+			$this->assertSame(
+				[ 'WooPay session request rejected: origin https://shop.example:443 is not allowed. See the wcpay_woopay_session_allowed_origins filter.' ],
+				$handler_messages
+			);
+		}
+	}
+
+	/**
+	 * Observe WooPayments diagnostics without writing them to any handler.
+	 *
+	 * @param string   $prefix Prefix of the diagnostic owned by this case.
+	 * @param callable $request Request to run while capturing diagnostics.
+	 * @return array{mixed, array<int, list<string>>, list<string>} Response, owned messages by handler, and all observed messages.
+	 */
+	private function capture_woopay_diagnostics( string $prefix, callable $request ): array {
+		$messages     = [];
+		$all_messages = [];
+		// WooCommerce applies the filter once per handler for each log call.
+		$capture = static function ( $message, $level, $context, $handler ) use ( $prefix, &$messages, &$all_messages ) {
+			if ( ! is_string( $message ) ) {
+				return $message;
+			}
+
+			$all_messages[] = $message;
+			if ( 'woopayments' !== ( $context['source'] ?? null ) || 0 !== strpos( $message, $prefix ) ) {
+				return $message;
+			}
+
+			$messages[ spl_object_id( $handler ) ][] = $message;
+			return null;
+		};
+		add_filter( 'woocommerce_logger_log_message', $capture, 10, 4 );
+
+		try {
+			$response = $request();
+		} finally {
+			remove_filter( 'woocommerce_logger_log_message', $capture );
+		}
+
+		return [ $response, $messages, $all_messages ];
 	}
 
 	/**
