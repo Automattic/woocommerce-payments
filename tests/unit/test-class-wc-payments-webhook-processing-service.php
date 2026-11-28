@@ -261,10 +261,23 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		WC_Payments::mode()->live();
 	}
 
-	public function tear_down() {
-		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes' );
-		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes_fallback' );
-		parent::tear_down();
+	/**
+	 * Let the webhook enqueue real jobs. WordPress rolls back the rows, while the
+	 * scheduler service's in-memory deduplication state needs explicit restoration.
+	 */
+	private function process_webhook_with_isolated_fee_scheduler(): void {
+		$scheduler            = WC_Payments::get_action_scheduler_service();
+		$scheduled_in_request = new ReflectionProperty( WC_Payments_Action_Scheduler_Service::class, 'scheduled_in_request' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$scheduled_in_request->setAccessible( true );
+		}
+		$previous_jobs = $scheduled_in_request->getValue( $scheduler );
+
+		try {
+			$this->webhook_processing_service->process( $this->event_body );
+		} finally {
+			$scheduled_in_request->setValue( $scheduler, $previous_jobs );
+		}
 	}
 
 	/**
@@ -876,7 +889,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order = $this->create_order_settled_with_another_payment( $order_status, $intent_status, $transaction_id );
 		$this->set_up_late_payment_intent_succeeded( $order, time() );
 
-		$this->webhook_processing_service->process( $this->event_body );
+		$this->process_webhook_with_isolated_fee_scheduler();
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'pi_late_payment', $order->get_meta( '_intent_id' ) );
@@ -893,21 +906,23 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::AMAZON_PAY );
 		$order->save();
 		$this->set_up_late_payment_intent_succeeded( $order, time() );
-		$scheduled = time();
 
-		$this->webhook_processing_service->process( $this->event_body );
+		$before = time();
+		$this->process_webhook_with_isolated_fee_scheduler();
+		$after = time();
 
 		$note_job = as_next_scheduled_action(
 			'wcpay_add_fee_breakdown_to_order_notes',
 			[
 				'order_id'     => $order->get_id(),
-				'intent_id'    => self::LATE_INTENT_ID,
-				'is_test_mode' => WC_Payments::mode()->is_test(),
+				'intent_id'    => 'pi_late_payment',
+				'is_test_mode' => false,
 			],
 			'woocommerce_payments'
 		);
-		$this->assertNotFalse( $note_job );
-		$this->assertLessThan( $scheduled + 3600, $note_job );
+		$this->assertIsInt( $note_job );
+		$this->assertGreaterThanOrEqual( $before, $note_job );
+		$this->assertLessThanOrEqual( $after, $note_job );
 	}
 
 	/**
@@ -956,7 +971,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order->save();
 		$this->set_up_late_payment_intent_succeeded( $order, time() );
 
-		$this->webhook_processing_service->process( $this->event_body );
+		$this->process_webhook_with_isolated_fee_scheduler();
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'pi_late_payment', $order->get_meta( '_intent_id' ) );
@@ -1187,7 +1202,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order->save();
 		$this->set_up_late_payment_intent_succeeded( $order, self::PAYMENT_DETAILS_REMOVED_AT - 60 );
 
-		$this->webhook_processing_service->process( $this->event_body );
+		$this->process_webhook_with_isolated_fee_scheduler();
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'pi_late_payment', $order->get_meta( '_intent_id' ) );
@@ -1207,7 +1222,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order->save();
 		$this->set_up_late_payment_intent_succeeded( $order, self::PAYMENT_DETAILS_REMOVED_AT - 60 );
 
-		$this->webhook_processing_service->process( $this->event_body );
+		$this->process_webhook_with_isolated_fee_scheduler();
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'pi_late_payment', $order->get_meta( '_intent_id' ) );
@@ -1250,7 +1265,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order->save();
 		$this->set_up_late_payment_intent_succeeded( $order, self::PAYMENT_DETAILS_REMOVED_AT - 60 );
 
-		$this->webhook_processing_service->process( $this->event_body );
+		$this->process_webhook_with_isolated_fee_scheduler();
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'pi_late_payment', $order->get_meta( '_intent_id' ) );
@@ -1475,7 +1490,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			->method( 'get_option' );
 
 		// Run the test.
-		$this->webhook_processing_service->process( $this->event_body );
+		$this->process_webhook_with_isolated_fee_scheduler();
 	}
 
 	/**
