@@ -123,7 +123,7 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Capture attempts by this email instance at WooCommerce's delivery boundary.
+	 * Capture this order's receipt at WooCommerce's delivery boundary.
 	 *
 	 * @param WC_Order $order The order being receipted.
 	 * @return string[] Recipients from the delivery callback invocations.
@@ -152,26 +152,22 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 			],
 		];
 
-		$recipients      = [];
-		$receipt_subject = null;
-		$email           = $this->email;
-		$subject_hook    = 'woocommerce_email_subject_' . $email->id;
-
-		$observe_subject = static function ( $subject, $context, $candidate ) use ( $email, $order, &$receipt_subject ) {
-			if ( $candidate === $email && $context === $order ) {
-				$receipt_subject = wp_specialchars_decode( $subject );
-			}
-
-			return $subject;
+		$recipients       = [];
+		$email            = $this->email;
+		$order_id         = $order->get_id();
+		$receipt_number   = 'fixture-receipt-order-' . $order_id . '-end';
+		$use_order_number = static function ( $number, $candidate ) use ( $order_id, $receipt_number ) {
+			return $candidate instanceof WC_Order && $candidate->get_id() === $order_id ? $receipt_number : $number;
 		};
-		$select_mailer   = static function ( $callback, $candidate ) use ( $email, &$receipt_subject, &$recipients ): callable {
+		$select_mailer    = static function ( $callback, $candidate ) use ( $email, $receipt_number, &$recipients ): callable {
 			if ( $candidate !== $email ) {
 				return $callback;
 			}
 
-			return static function ( $to, $subject, ...$arguments ) use ( $callback, &$receipt_subject, &$recipients ) {
-				if ( null === $receipt_subject || $subject !== $receipt_subject ) {
-					return $callback( $to, $subject, ...$arguments );
+			return static function ( $to, $subject, $message, ...$arguments ) use ( $callback, $receipt_number, &$recipients ) {
+				// Both receipt templates include the order number. Match the final body even if a caller changes the subject or recipient.
+				if ( false === strpos( $message, $receipt_number ) ) {
+					return $callback( $to, $subject, $message, ...$arguments );
 				}
 
 				$recipients[] = $to;
@@ -179,13 +175,13 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 			};
 		};
 
-		add_filter( $subject_hook, $observe_subject, PHP_INT_MAX, 3 );
+		add_filter( 'woocommerce_order_number', $use_order_number, PHP_INT_MAX, 2 );
 		add_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX, 2 );
 		try {
 			$email->trigger( $order, $merchant_settings, $charge );
 		} finally {
 			remove_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX );
-			remove_filter( $subject_hook, $observe_subject, PHP_INT_MAX );
+			remove_filter( 'woocommerce_order_number', $use_order_number, PHP_INT_MAX );
 		}
 
 		return $recipients;
