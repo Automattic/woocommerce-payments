@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Admin\Notes\Notes;
 use WCPay\Core\Server\Request\Get_Account;
+use WCPay\Core\Server\Request\Get_Account_Login_Data;
 use WCPay\Core\Server\Request\Get_Request;
 use WCPay\Core\Server\Request\Update_Account;
 use WCPay\Core\Server\Response;
@@ -282,20 +283,10 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_handle_onboarding_unauthorized_user() {
-		// Arrange.
-		// We need to be in the WP admin dashboard.
-		$this->set_is_admin( true );
-		// Test as an editor user.
 		$editor_user = $this->factory()->user->create( [ 'role' => 'editor' ] );
-		wp_set_current_user( $editor_user );
+		$this->mock_wcpay_request( Get_Account_Login_Data::class, 0 );
 
-		$_REQUEST['_wpnonce'] = wp_create_nonce( 'wcpay-login' );
-
-		// Assert.
-		$this->mock_redirect_service->expects( $this->never() )->method( 'redirect_to' );
-
-		// Act.
-		$this->wcpay_account->maybe_handle_onboarding();
+		$this->assertSame( [], $this->run_dashboard_login( $editor_user ) );
 	}
 
 	public function test_maybe_handle_onboarding_stripe_login_links_partially_onboarded_account() {
@@ -327,31 +318,57 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_handle_onboarding_stripe_login_links() {
-		// Arrange.
-		// We need to be in the WP admin dashboard.
-		$this->set_is_admin( true );
-		// Test as an admin user.
-		wp_set_current_user( 1 );
+		$this->mock_wcpay_request( Get_Account_Login_Data::class, 1, null, [ 'url' => 'https://example.org/synthetic-dashboard' ] );
 
-		$_GET['wcpay-login']  = '1';
-		$_REQUEST['_wpnonce'] = wp_create_nonce( 'wcpay-login' );
+		$this->assertSame( [ 'https://example.org/synthetic-dashboard' ], $this->run_dashboard_login( 1 ) );
+	}
 
-		// The WPCOM/Jetpack connection is in working order.
+	/**
+	 * Invoke the dashboard link with the normal request data and the given user.
+	 *
+	 * @param int $user_id The requesting user's ID.
+	 * @return string[] Observed destinations.
+	 */
+	private function run_dashboard_login( int $user_id ): array {
+		global $current_screen;
+		$previous_screen  = $current_screen;
+		$previous_user_id = get_current_user_id();
+		$previous_get     = $_GET;
+		$previous_request = $_REQUEST ?? null;
+		$locations        = [];
+
 		$this->mock_jetpack_connection();
-
 		$this->cache_account_details(
 			[
 				'account_id'        => 'acc_test',
 				'is_live'           => true,
-				'details_submitted' => true, // Has finished initial KYC.
+				'details_submitted' => true,
 			]
 		);
+		$account = $this->create_account_recording_redirects( $locations );
 
-		// Assert.
-		$this->mock_redirect_service->expects( $this->once() )->method( 'redirect_to_login' );
+		try {
+			$this->set_is_admin( true );
+			wp_set_current_user( $user_id );
+			$_GET     = [
+				'wcpay-login' => '1',
+				'_wpnonce'    => wp_create_nonce( 'wcpay-login' ),
+			];
+			$_REQUEST = $_GET;
 
-		// Act.
-		$this->wcpay_account->maybe_handle_onboarding();
+			$account->maybe_handle_onboarding();
+		} finally {
+			$current_screen = $previous_screen; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			wp_set_current_user( $previous_user_id );
+			$_GET = $previous_get;
+			if ( null === $previous_request ) {
+				unset( $_REQUEST );
+			} else {
+				$_REQUEST = $previous_request;
+			}
+		}
+
+		return $locations;
 	}
 
 	public function test_maybe_handle_onboarding_wpcom_reconnection() {
@@ -1938,57 +1955,89 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_redirect_to_wcpay_connect_do_redirect() {
-		// Test as an admin user.
+		$locations = $this->run_connect_reminder( 1, '/payments/connect', false );
+
+		$this->assertCount( 1, $locations );
+		[ $destination, $arguments ] = array_pad( explode( '?', $locations[0], 2 ), 2, '' );
+		$this->assertSame( admin_url( 'admin.php' ), $destination );
+		parse_str( $arguments, $query );
+		$this->assertSame( '1', $query['wcpay-connect'] ?? null );
+		$this->assertSame( 'WCPAY_KYC_REMINDER', $query['from'] ?? null );
+
+		$previous_user_id = get_current_user_id();
 		wp_set_current_user( 1 );
-
-		// Set the redirection parameter.
-		$_GET['wcpay-connect-redirect'] = 1;
-
-		$this->mock_redirect_service->expects( $this->once() )->method( 'redirect_to_wcpay_connect' );
-
-		$this->wcpay_account->maybe_redirect_by_get_param();
+		try {
+			$this->assertNotFalse( wp_verify_nonce( $query['_wpnonce'] ?? '', 'wcpay-connect' ) );
+		} finally {
+			wp_set_current_user( $previous_user_id );
+		}
 	}
 
 	public function test_maybe_redirect_to_wcpay_connect_unauthorized_user() {
-		// Test as an editor user.
 		$editor_user = $this->factory()->user->create( [ 'role' => 'editor' ] );
-		wp_set_current_user( $editor_user );
 
-		$this->mock_redirect_service->expects( $this->never() )->method( 'redirect_to' );
-
-		$this->wcpay_account->maybe_redirect_by_get_param();
+		$this->assertSame( [], $this->run_connect_reminder( $editor_user, '/payments/connect', false ) );
 	}
 
 	public function test_maybe_redirect_to_wcpay_connect_doing_ajax() {
-		// Test as an admin user.
-		wp_set_current_user( 1 );
-
-		// Set the redirection parameter.
-		$_GET['wcpay-connect-redirect'] = 1;
-
-		// Simulate we're in an AJAX request.
-		add_filter( 'wp_doing_ajax', '__return_true' );
-
-		$this->mock_redirect_service->expects( $this->never() )->method( 'redirect_to' );
-
-		$this->wcpay_account->maybe_redirect_by_get_param();
-
-		// Cleaning up.
-		remove_filter( 'wp_doing_ajax', '__return_true' );
+		$this->assertSame( [], $this->run_connect_reminder( 1, '/payments/connect', true ) );
 	}
 
 	public function test_maybe_redirect_to_wcpay_connect_wrong_page() {
-		// Test as an admin user.
-		wp_set_current_user( 1 );
+		$this->assertSame( [], $this->run_connect_reminder( 1, '/payments/overview', false ) );
+	}
 
-		// Set the redirection parameter.
-		$_GET['wcpay-connect-redirect'] = 1;
+	/**
+	 * Invoke the automatic Connect reminder for the given page and user.
+	 *
+	 * @param int    $user_id The requesting user's ID.
+	 * @param string $path The WooCommerce Admin page path.
+	 * @param bool   $is_ajax Whether the request is AJAX.
+	 * @return string[] Observed destinations.
+	 */
+	private function run_connect_reminder( int $user_id, string $path, bool $is_ajax ): array {
+		$previous_get     = $_GET;
+		$previous_user_id = get_current_user_id();
+		$ajax             = static fn () => $is_ajax;
+		$locations        = [];
+		$account          = $this->create_account_recording_redirects( $locations );
+		add_filter( 'wp_doing_ajax', $ajax, PHP_INT_MAX );
 
-		$_GET['path'] = '/payments/overview';
+		try {
+			wp_set_current_user( $user_id );
+			$_GET = [
+				'page'                   => 'wc-admin',
+				'path'                   => $path,
+				'wcpay-connect-redirect' => '1',
+			];
 
-		$this->mock_redirect_service->expects( $this->never() )->method( 'redirect_to' );
+			$account->maybe_redirect_by_get_param();
+		} finally {
+			$_GET = $previous_get;
+			wp_set_current_user( $previous_user_id );
+			remove_filter( 'wp_doing_ajax', $ajax, PHP_INT_MAX );
+		}
 
-		$this->wcpay_account->maybe_redirect_by_get_param();
+		return $locations;
+	}
+
+	/**
+	 * Use the real redirect builder while intercepting its terminal exit.
+	 *
+	 * @param string[] $locations The captured destinations.
+	 */
+	private function create_account_recording_redirects( array &$locations ): WC_Payments_Account {
+		$redirect_service = $this->getMockBuilder( WC_Payments_Redirect_Service::class )
+			->onlyMethods( [ 'redirect_to' ] )
+			->setConstructorArgs( [ $this->mock_api_client ] )
+			->getMock();
+		$redirect_service->method( 'redirect_to' )->willReturnCallback(
+			static function ( string $location ) use ( &$locations ): void {
+				$locations[] = $location;
+			}
+		);
+
+		return new WC_Payments_Account( $this->mock_api_client, $this->mock_database_cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $redirect_service );
 	}
 
 	/**
