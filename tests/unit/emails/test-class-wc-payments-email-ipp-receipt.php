@@ -69,7 +69,12 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 	 * Test that trigger skips sending when the order has mobile_pos ipp_channel.
 	 */
 	public function test_trigger_skips_sending_for_pos_order() {
-		$order = $this->create_receipt_order( 'mobile_pos' );
+		$order = new WC_Order();
+		$order->set_billing_email( 'ipp-receipt@example.org' );
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_total( '10' );
+		$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, 'mobile_pos' );
+		$order->save();
 
 		$recipients = $this->trigger_receipt_and_capture_recipients( $order );
 
@@ -147,19 +152,40 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 			],
 		];
 
-		$recipients    = [];
-		$record        = static function ( $to ) use ( &$recipients ): bool {
-			$recipients[] = $to;
-			return true;
-		};
-		$select_mailer = fn ( $callback, $email ) => $email === $this->email ? $record : $callback;
-		add_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX, 2 );
+		$recipients      = [];
+		$receipt_subject = null;
+		$email           = $this->email;
+		$subject_hook    = 'woocommerce_email_subject_' . $email->id;
 
+		$observe_subject = static function ( $subject, $context, $candidate ) use ( $email, $order, &$receipt_subject ) {
+			if ( $candidate === $email && $context === $order ) {
+				$receipt_subject = wp_specialchars_decode( $subject );
+			}
+
+			return $subject;
+		};
+		$select_mailer   = static function ( $callback, $candidate ) use ( $email, &$receipt_subject, &$recipients ): callable {
+			if ( $candidate !== $email ) {
+				return $callback;
+			}
+
+			return static function ( $to, $subject, ...$arguments ) use ( $callback, &$receipt_subject, &$recipients ) {
+				if ( null === $receipt_subject || $subject !== $receipt_subject ) {
+					return $callback( $to, $subject, ...$arguments );
+				}
+
+				$recipients[] = $to;
+				return true;
+			};
+		};
+
+		add_filter( $subject_hook, $observe_subject, PHP_INT_MAX, 3 );
+		add_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX, 2 );
 		try {
-			$this->email->enabled = 'yes';
-			$this->email->trigger( $order, $merchant_settings, $charge );
+			$email->trigger( $order, $merchant_settings, $charge );
 		} finally {
 			remove_filter( 'woocommerce_mail_callback', $select_mailer, PHP_INT_MAX );
+			remove_filter( $subject_hook, $observe_subject, PHP_INT_MAX );
 		}
 
 		return $recipients;
