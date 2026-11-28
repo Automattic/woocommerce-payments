@@ -24,6 +24,9 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	const NO_REQUIREMENTS      = false;
 	const PENDING_REQUIREMENTS = true;
 
+	private const LOAN_ADVANCE_AMOUNT      = 1234567;
+	private const LOAN_ADVANCE_PAID_OUT_AT = 1700000000;
+
 	/**
 	 * System under test.
 	 *
@@ -3662,6 +3665,24 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
+	/**
+	 * Run the handler and restore the loan details even if note creation fails.
+	 */
+	private function handle_loan_approved_inbox_note_preserving_loan_info(): void {
+		require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-loan-approved.php';
+
+		// The public setter only accepts arrays. The previous value can also be null.
+		$loan_info = new ReflectionProperty( WC_Payments_Notes_Loan_Approved::class, 'loan_info' );
+		$loan_info->setAccessible( true );
+		$previous_loan_info = $loan_info->getValue();
+
+		try {
+			$this->wcpay_account->handle_loan_approved_inbox_note( $this->get_cached_account_loan_data() );
+		} finally {
+			$loan_info->setValue( null, $previous_loan_info );
+		}
+	}
+
 	public function test_handle_loan_approved_inbox_note_not_created_when_loan_summary_throws_exception() {
 		$request = $this->mock_wcpay_request( Get_Request::class );
 		$request->expects( $this->once() )
@@ -3683,15 +3704,12 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( [ 'test' ] );
 
-		$this->wcpay_account->handle_loan_approved_inbox_note( $this->get_cached_account_loan_data() );
+		$this->handle_loan_approved_inbox_note_preserving_loan_info();
 		$note_id = WC_Payments_Notes_Loan_Approved::NOTE_NAME;
 		$this->assertSame( [], ( WC_Data_Store::load( 'admin-note' ) )->get_notes_with_name( $note_id ) );
 	}
 
 	public function test_handle_loan_approved_inbox_note_created_when_loan_summary_returns_valid_data() {
-		$advance_amount = 1234567;
-		$time           = time();
-
 		$request = $this->mock_wcpay_request( Get_Request::class );
 
 		$request->expects( $this->once() )
@@ -3699,53 +3717,50 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->willReturn(
 				[
 					'details' => [
-						'advance_amount'      => $advance_amount,
-						'advance_paid_out_at' => $time,
+						'advance_amount'      => self::LOAN_ADVANCE_AMOUNT,
+						'advance_paid_out_at' => self::LOAN_ADVANCE_PAID_OUT_AT,
 						'currency'            => Currency_Code::UNITED_STATES_DOLLAR,
 					],
 				]
 			);
 
-		$this->wcpay_account->handle_loan_approved_inbox_note( $this->get_cached_account_loan_data() );
+		$this->handle_loan_approved_inbox_note_preserving_loan_info();
 		$note_id    = WC_Payments_Notes_Loan_Approved::NOTE_NAME;
 		$data_store = WC_Data_Store::load( 'admin-note' );
 		$notes      = $data_store->get_notes_with_name( $note_id );
 		$this->assertCount( 1, $notes );
 		$note      = Notes::get_note( $notes[0] );
 		$note_data = (array) $note->get_content_data();
-		$this->assertEquals( 'Your capital loan has been approved!', $note->get_title() );
-		$this->assertEquals( $advance_amount, $note_data['advance_amount'] );
-		$this->assertEquals( $time, $note_data['advance_paid_out_at'] );
+		$this->assertSame( 'Your capital loan has been approved!', $note->get_title() );
+		$this->assertSame( 1234567, $note_data['advance_amount'] );
+		$this->assertSame( 1700000000, $note_data['advance_paid_out_at'] );
 		$this->assertStringContainsString( '$12,345.67', html_entity_decode( $note->get_content() ) );
 	}
 
 	public function test_handle_loan_approved_inbox_note_created_when_loan_summary_returns_valid_data_with_different_currency() {
-		$advance_amount = 1234567;
-		$time           = time();
-
 		$request = $this->mock_wcpay_request( Get_Request::class );
 		$request->expects( $this->once() )
 			->method( 'format_response' )
 			->willReturn(
 				[
 					'details' => [
-						'advance_amount'      => $advance_amount,
-						'advance_paid_out_at' => $time,
+						'advance_amount'      => self::LOAN_ADVANCE_AMOUNT,
+						'advance_paid_out_at' => self::LOAN_ADVANCE_PAID_OUT_AT,
 						'currency'            => Currency_Code::SWISS_FRANC,
 					],
 				]
 			);
 
-		$this->wcpay_account->handle_loan_approved_inbox_note( $this->get_cached_account_loan_data() );
+		$this->handle_loan_approved_inbox_note_preserving_loan_info();
 		$note_id    = WC_Payments_Notes_Loan_Approved::NOTE_NAME;
 		$data_store = WC_Data_Store::load( 'admin-note' );
 		$notes      = $data_store->get_notes_with_name( $note_id );
 		$this->assertCount( 1, $notes );
 		$note      = Notes::get_note( $notes[0] );
 		$note_data = (array) $note->get_content_data();
-		$this->assertEquals( 'Your capital loan has been approved!', $note->get_title() );
-		$this->assertEquals( $advance_amount, $note_data['advance_amount'] );
-		$this->assertEquals( $time, $note_data['advance_paid_out_at'] );
+		$this->assertSame( 'Your capital loan has been approved!', $note->get_title() );
+		$this->assertSame( 1234567, $note_data['advance_amount'] );
+		$this->assertSame( 1700000000, $note_data['advance_paid_out_at'] );
 		$this->assertStringContainsString( 'CHF12,345.67', html_entity_decode( $note->get_content() ) );
 	}
 
