@@ -20,6 +20,18 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	private $admin_globals = [];
 
 	/**
+	 * WordPress can reuse and modify registered screens after switching away from them.
+	 *
+	 * @var array|null
+	 */
+	private $screen_registry;
+
+	/**
+	 * @var ReflectionProperty|null
+	 */
+	private $screen_registry_property;
+
+	/**
 	 * Test double that allows intercepting redirects.
 	 *
 	 * @var WC_Payments_Subscriptions_Disabler
@@ -43,6 +55,19 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		if ( ! class_exists( 'WP_Screen' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
 		}
+
+		$this->screen_registry_property = new ReflectionProperty( WP_Screen::class, '_registry' );
+		$this->screen_registry_property->setAccessible( true );
+		$this->screen_registry = $this->screen_registry_property->getValue();
+		$this->screen_registry_property->setValue(
+			null,
+			array_map(
+				static function ( WP_Screen $screen ): WP_Screen {
+					return clone $screen;
+				},
+				$this->screen_registry
+			)
+		);
 
 		$this->disabler = new class() extends WC_Payments_Subscriptions_Disabler {
 			/**
@@ -100,6 +125,10 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		try {
 			parent::tear_down();
 		} finally {
+			if ( null !== $this->screen_registry ) {
+				$this->screen_registry_property->setValue( null, $this->screen_registry );
+				$this->screen_registry = null;
+			}
 			foreach ( self::ADMIN_GLOBALS as $name ) {
 				if ( array_key_exists( $name, $this->admin_globals ) ) {
 					$GLOBALS[ $name ] = $this->admin_globals[ $name ];
@@ -1191,7 +1220,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	public function test_remove_related_orders_meta_box_does_nothing_without_wcs() {
 		global $wp_meta_boxes;
 
-		// Temporarily rename the function to simulate it not existing.
 		if ( function_exists( 'wcs_get_page_screen_id' ) ) {
 			$this->markTestSkipped( 'Cannot test missing function when it exists in test environment' );
 		}
@@ -1208,21 +1236,18 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			'low'
 		);
 
-		// Verify the meta box was added.
-		$this->assertArrayHasKey(
-			'subscription_renewal_orders',
-			$wp_meta_boxes[ $screen_id ]['normal']['low'],
-			'Related Orders meta box should be added'
-		);
+		$expected = [
+			'id'       => 'subscription_renewal_orders',
+			'title'    => 'Related Orders',
+			'callback' => '__return_true',
+			'args'     => null,
+		];
 
-		// Call our remove method (should do nothing without WCS functions).
+		$registered = $wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'];
+		$this->assertSame( $expected, $registered );
+
 		$this->disabler->remove_related_orders_meta_box( 'shop_order', null );
 
-		// Verify the meta box was NOT removed (function should exit early).
-		$this->assertArrayHasKey(
-			'subscription_renewal_orders',
-			$wp_meta_boxes[ $screen_id ]['normal']['low'],
-			'Related Orders meta box should remain when WCS functions not available'
-		);
+		$this->assertSame( $expected, $wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'] );
 	}
 }
