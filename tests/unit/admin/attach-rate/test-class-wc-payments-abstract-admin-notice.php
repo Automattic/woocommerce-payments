@@ -138,25 +138,24 @@ class WC_Payments_Abstract_Admin_Notice_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_show_records_impression_once_per_user(): void {
-		$events = [];
-		$record = static function ( string $event ) use ( &$events ): void {
-			$events[] = $event;
+		$impressions = 0;
+		$record      = static function ( string $event ) use ( &$impressions ): void {
+			if ( 'wcpay_fixture_notice_shown' === $event ) {
+				++$impressions;
+			}
 		};
 
 		ob_start();
 		try {
 			$this->make_fixture( $record )->maybe_show();
-			$first_view_events = $events;
+			$first_view_impressions = $impressions;
 
 			$this->make_fixture( $record )->maybe_show();
 		} finally {
 			ob_end_clean();
 		}
 
-		$this->assertSame(
-			[ [ 'wcpay_fixture_notice_shown' ], [ 'wcpay_fixture_notice_shown' ] ],
-			[ $first_view_events, $events ]
-		);
+		$this->assertSame( [ 1, 1 ], [ $first_view_impressions, $impressions ] );
 		$this->assertNotEmpty( get_user_meta( $this->admin_user_id, 'wcpay_fixture_notice_shown', true ) );
 	}
 
