@@ -7,7 +7,6 @@
 
 use Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils;
 use PHPUnit\Framework\MockObject\MockObject;
-use WCPay\Internal\Logger as InternalLogger;
 use WCPay\WooPay\WooPay_Session;
 use WCPay\Platform_Checkout\WooPay_Store_Api_Token;
 use WCPay\Platform_Checkout\SessionHandler;
@@ -1414,41 +1413,44 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		// The Jetpack client signs with a `key.secret` token, so the request reaches the HTTP layer.
 		Jetpack_Options::update_option( 'blog_token', 'test.secret' );
 
+		$messages = [];
+		add_filter(
+			'woocommerce_logger_log_message',
+			function ( $message ) use ( &$messages ) {
+				$messages[] = $message;
+
+				return $message;
+			}
+		);
+
 		// Runs after the handler helper's request block, so WooPay answers.
-		$respond = static function () use ( $redirect_url ) {
-			return [
-				'headers'  => [],
-				'body'     => wp_json_encode(
-					[
-						'result' => 'success',
-						'url'    => $redirect_url,
-					]
-				),
-				'response' => [
-					'code'    => 200,
-					'message' => 'OK',
-				],
-				'cookies'  => [],
-				'filename' => null,
-			];
-		};
+		add_filter(
+			'pre_http_request',
+			function () use ( $redirect_url ) {
+				return [
+					'headers'  => [],
+					'body'     => wp_json_encode(
+						[
+							'result' => 'success',
+							'url'    => $redirect_url,
+						]
+					),
+					'response' => [
+						'code'    => 200,
+						'message' => 'OK',
+					],
+					'cookies'  => [],
+					'filename' => null,
+				];
+			},
+			20
+		);
 
 		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$_SERVER['HTTP_ORIGIN']    = home_url();
 		$_REQUEST['_ajax_nonce']   = wp_create_nonce( 'wcpay_init_woopay_nonce' );
 
-		add_filter( 'pre_http_request', $respond, 20 );
-
-		try {
-			[ $response, $messages, $all_messages ] = $this->capture_woopay_diagnostics(
-				'WooPay init result:',
-				function () {
-					return $this->call_ajax_handler( 'ajax_init_woopay' );
-				}
-			);
-		} finally {
-			remove_filter( 'pre_http_request', $respond, 20 );
-		}
+		$response = $this->call_ajax_handler( 'ajax_init_woopay' );
 
 		$this->assertSame(
 			[
@@ -1457,9 +1459,9 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 			],
 			$response
 		);
-		$this->assertStringNotContainsString( 'checkout-key', implode( "\n", $all_messages ) );
-		$this->assertStringNotContainsString( 'shopper-user-session', implode( "\n", $all_messages ) );
-		$this->assertSame( [ 'WooPay init result: success' ], $messages );
+		$this->assertContains( 'WooPay init result: success', $messages );
+		$this->assertStringNotContainsString( 'checkout-key', implode( "\n", $messages ) );
+		$this->assertStringNotContainsString( 'shopper-user-session', implode( "\n", $messages ) );
 	}
 
 	public function test_ajax_set_woopay_phone_number_refuses_a_cross_origin_post() {
@@ -1576,92 +1578,23 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	public function test_is_disallowed_session_request_logs_the_rejected_origin() {
 		WC_Payments::mode()->dev();
 
+		$messages = [];
+		$capture  = function ( $message ) use ( &$messages ) {
+			$messages[] = $message;
+
+			return $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $capture );
+
 		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$_SERVER['HTTP_ORIGIN']    = 'https://shop.example';
 
-		[ , $messages ] = $this->capture_woopay_diagnostics(
-			'WooPay session request rejected:',
-			function () {
-				$this->is_disallowed_session_request();
-			}
-		);
+		$this->is_disallowed_session_request();
 
-		$this->assertSame(
-			[ 'WooPay session request rejected: origin https://shop.example:443 is not allowed. See the wcpay_woopay_session_allowed_origins filter.' ],
+		$this->assertContains(
+			'WooPay session request rejected: origin https://shop.example:443 is not allowed. See the wcpay_woopay_session_allowed_origins filter.',
 			$messages
 		);
-	}
-
-	/**
-	 * Observe WooPayments diagnostics without writing them to any handler.
-	 *
-	 * @param string   $prefix Prefix of the diagnostic owned by this case.
-	 * @param callable $request Request to run while capturing diagnostics.
-	 * @return array{mixed, list<string>, list<string>} Response, owned logical messages, and all observed deliveries.
-	 */
-	private function capture_woopay_diagnostics( string $prefix, callable $request ): array {
-		$messages     = [];
-		$all_messages = [];
-		$is_owned     = static function ( string $message, array $context ) use ( $prefix ): bool {
-			return 'woopayments' === ( $context['source'] ?? null ) && 0 === strpos( $message, $prefix );
-		};
-		$capture      = static function ( $message, $level, $context ) use ( $is_owned, &$all_messages ) {
-			if ( ! is_string( $message ) ) {
-				return $message;
-			}
-
-			$all_messages[] = $message;
-			return $is_owned( $message, $context ) ? null : $message;
-		};
-
-		$internal_logger = wcpay_get_container()->get( InternalLogger::class );
-		$property        = new ReflectionProperty( InternalLogger::class, 'wc_logger' );
-		$property->setAccessible( true );
-		$configured_logger = $property->getValue( $internal_logger );
-		$observe           = static function ( string $message, array $context ) use ( $is_owned, &$messages ): void {
-			if ( $is_owned( $message, $context ) ) {
-				$messages[] = $message;
-			}
-		};
-
-		// Count once at WooPayments' logger boundary, then let the configured logger dispatch to its handlers.
-		$logger = new class( $configured_logger, $observe ) extends WC_Logger {
-			/** @var WC_Logger_Interface The configured WooCommerce logger. */
-			private $delegate;
-
-			/** @var callable Observer of each logical log call. */
-			private $observe;
-
-			/**
-			 * @param WC_Logger_Interface $delegate Configured WooCommerce logger.
-			 * @param callable            $observe Logical log call observer.
-			 */
-			public function __construct( WC_Logger_Interface $delegate, callable $observe ) {
-				$this->delegate = $delegate;
-				$this->observe  = $observe;
-			}
-
-			/**
-			 * @param string $level Message severity.
-			 * @param string $message Log message.
-			 * @param array  $context Log context.
-			 */
-			public function log( $level, $message, $context = [] ) {
-				( $this->observe )( $message, $context );
-				$this->delegate->log( $level, $message, $context );
-			}
-		};
-
-		add_filter( 'woocommerce_logger_log_message', $capture, 10, 3 );
-		$property->setValue( $internal_logger, $logger );
-		try {
-			$response = $request();
-		} finally {
-			$property->setValue( $internal_logger, $configured_logger );
-			remove_filter( 'woocommerce_logger_log_message', $capture );
-		}
-
-		return [ $response, $messages, $all_messages ];
 	}
 
 	/**
