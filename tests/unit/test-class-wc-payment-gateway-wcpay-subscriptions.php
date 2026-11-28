@@ -1731,17 +1731,33 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_init_hooks_registers_single_payment_meta_filters() {
-		$query = 'WHERE post_id = 1';
+		global $wpdb;
+
 		foreach ( [ 'wcs_renewal_order_meta_query', 'wcs_subscription_meta_query' ] as $hook ) {
 			$this->assertNotNull( WC_Subscriptions::find_gateway_hook_slot( $hook, 'update_renewal_meta_data' ) );
-			$filtered_query = apply_filters( $hook, $query, null, null ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-			$has_exclusions = preg_match( '/^WHERE post_id = 1 AND `?meta_key`? NOT IN\s*\((.+)\)$/is', $filtered_query, $matches );
-			$this->assertSame( 1, $has_exclusions );
-			$excluded_keys = str_getcsv( $matches[1], ',', "'", '' );
-			$this->assertContains( '_new_order_tracking_complete', $excluded_keys );
-			$this->assertContains( '_intent_id', $excluded_keys );
-			$this->assertNotContains( '_payment_method_id', $excluded_keys );
-			$this->assertNotContains( '_stripe_customer_id', $excluded_keys );
+			$where = apply_filters( $hook, 'WHERE post_id = 1', null, null ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+			// WCS appends the legacy filter's SQL clause to its SELECT. Limit that substitution to this fixture query.
+			$apply_clause = static function ( string $query ) use ( $where ): string {
+				return 0 === strpos( $query, '/* Legacy subscription metadata filter fixture */' ) ? $query . $where : $query;
+			};
+			add_filter( 'query', $apply_clause );
+			try {
+				$keys = $wpdb->get_col(
+					"/* Legacy subscription metadata filter fixture */
+					SELECT meta_key FROM (
+						SELECT 1 AS post_id, '_new_order_tracking_complete' AS meta_key
+						UNION ALL SELECT 1, '_intent_id'
+						UNION ALL SELECT 1, '_payment_method_id'
+						UNION ALL SELECT 1, '_stripe_customer_id'
+					) AS metadata
+					"
+				);
+			} finally {
+				remove_filter( 'query', $apply_clause );
+			}
+			sort( $keys );
+			$this->assertSame( [ '_payment_method_id', '_stripe_customer_id' ], $keys, $hook );
 		}
 
 		// The copier declaration belongs to a PHP process with WordPress API files and in-memory options.
