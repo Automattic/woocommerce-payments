@@ -305,16 +305,18 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 		$this->assertStringContainsString( '<div id="wcpay-one-and-done-notice">', ob_get_clean() );
 	}
 
-	public function test_maybe_show_records_impression_once_per_user(): void {
+	public function test_maybe_show_records_the_legacy_impression_marker(): void {
 		$this->create_wcpay_live_orders( 1, 8 );
 		$notice = $this->make_notice();
 
 		ob_start();
-		$notice->maybe_show();
-		$notice->maybe_show();
-		ob_end_clean();
+		try {
+			$notice->maybe_show();
+		} finally {
+			ob_end_clean();
+		}
 
-		$this->assertNotEmpty( get_user_meta( $this->admin_user_id, 'wcpay_one_and_done_notice_shown', true ) );
+		$this->assertSame( '1', get_user_meta( $this->admin_user_id, 'wcpay_one_and_done_notice_shown', true ) );
 	}
 
 	// ---- hide_notice / snooze_notice / handle_cta ----------------------------
@@ -368,8 +370,9 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 	// ---- invalidate_cache_on_order -------------------------------------------
 
 	public function test_invalidate_cache_drops_transient_for_live_wcpay_order(): void {
-		set_transient( 'wcpay_one_and_done_eligible', '1', HOUR_IN_SECONDS );
 		$order_id = $this->create_wcpay_order( Order_Mode::PRODUCTION );
+		set_transient( 'wcpay_one_and_done_eligible', '1', HOUR_IN_SECONDS );
+		$this->assertSame( '1', get_transient( 'wcpay_one_and_done_eligible' ) );
 
 		$this->make_notice()->invalidate_cache_on_order( $order_id );
 
@@ -377,8 +380,9 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_invalidate_cache_ignores_test_mode_wcpay_orders(): void {
-		set_transient( 'wcpay_one_and_done_eligible', '1', HOUR_IN_SECONDS );
 		$order_id = $this->create_wcpay_order( Order_Mode::TEST );
+		set_transient( 'wcpay_one_and_done_eligible', '1', HOUR_IN_SECONDS );
+		$this->assertSame( '1', get_transient( 'wcpay_one_and_done_eligible' ) );
 
 		$this->make_notice()->invalidate_cache_on_order( $order_id );
 
@@ -388,8 +392,9 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 	public function test_invalidate_cache_drops_transient_for_non_wcpay_orders(): void {
 		// Non-WCPay orders count toward the "one real-customer order" predicate,
 		// so they must invalidate the cache.
-		set_transient( 'wcpay_one_and_done_eligible', '1', HOUR_IN_SECONDS );
 		$order_id = $this->create_order_with_payment_method( 'cheque' );
+		set_transient( 'wcpay_one_and_done_eligible', '1', HOUR_IN_SECONDS );
+		$this->assertSame( '1', get_transient( 'wcpay_one_and_done_eligible' ) );
 
 		$this->make_notice()->invalidate_cache_on_order( $order_id );
 
