@@ -547,6 +547,39 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	}
 
 	/**
+	 * Runs a routed page fixture with WooCommerce's checkout predicate enabled.
+	 *
+	 * @template TResult
+	 * @param callable(): TResult $callback The fixture that opens the page and reads its result.
+	 * @return TResult The result from the routed page.
+	 */
+	protected function with_checkout_request_context( callable $callback ) {
+		$server_fields    = array_fill_keys( [ 'REQUEST_URI', 'PATH_INFO' ], true );
+		$request_globals  = array_fill_keys( [ '_GET', '_POST', 'pagenow' ], true );
+		$previous_server  = array_intersect_key( $_SERVER, $server_fields );
+		$previous_globals = array_intersect_key( $GLOBALS, $request_globals );
+		$checkout_context = static function () {
+			return true;
+		};
+
+		add_filter( 'woocommerce_is_checkout', $checkout_context );
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'woocommerce_is_checkout', $checkout_context );
+
+			// go_to() replaces the request fields outside the WordPress query objects.
+			$_SERVER = array_replace( array_diff_key( $_SERVER, $server_fields ), $previous_server );
+			foreach ( array_keys( $request_globals ) as $name ) {
+				unset( $GLOBALS[ $name ] );
+			}
+			foreach ( $previous_globals as $name => $value ) {
+				$GLOBALS[ $name ] = $value;
+			}
+		}
+	}
+
+	/**
 	 * Skips a test that needs WooCommerce's pay-page email verification check, public from WooCommerce 8.6.
 	 */
 	protected function skip_without_woocommerce_email_verification(): void {

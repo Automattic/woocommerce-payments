@@ -122,8 +122,28 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_post = [];
 
+	/**
+	 * Script registry present before the test.
+	 *
+	 * @var array
+	 */
+	private $original_script_registry = [];
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_script_registry = array_intersect_key( $GLOBALS, [ 'wp_scripts' => true ] );
+		foreach ( $this->original_script_registry as $name => $scripts ) {
+			if ( null === $scripts ) {
+				continue;
+			}
+			// Detach the checkout handles before they can be enqueued or localized by the test.
+			$GLOBALS[ $name ] = clone $scripts;
+			foreach ( [ 'wcpay-upe-checkout', 'stripe' ] as $handle ) {
+				wp_dequeue_script( $handle );
+				wp_deregister_script( $handle );
+			}
+		}
 
 		$this->original_get  = array_intersect_key( $_GET, self::ORDER_PAY_GET_FIELDS );
 		$this->original_post = array_intersect_key( $_POST, self::ORDER_PAY_POST_FIELDS );
@@ -198,10 +218,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$_GET  = array_replace( array_diff_key( $_GET, self::ORDER_PAY_GET_FIELDS ), $this->original_get );
 		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
-		wp_dequeue_script( 'wcpay-upe-checkout' );
-		// Deregister too, so localized wcpay_upe_config data does not leak into later tests.
-		wp_deregister_script( 'wcpay-upe-checkout' );
-		wp_deregister_script( 'stripe' );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
 
 		global $wp, $wp_query;
@@ -212,8 +228,15 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			$wp_query->query_vars = $this->original_wp_query_query_vars;
 		}
 
-		// Last: a query after the rollback opens a transaction that blocks a separate-process test's install.
-		parent::tear_down();
+		// Keep database calls before the parent rolls back, so a separate-process test can install.
+		try {
+			parent::tear_down();
+		} finally {
+			unset( $GLOBALS['wp_scripts'] );
+			foreach ( $this->original_script_registry as $name => $scripts ) {
+				$GLOBALS[ $name ] = $scripts;
+			}
+		}
 	}
 
 	/**
@@ -449,20 +472,15 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 * A checkout submission can give the add-payment-method page checkout context.
 	 */
 	public function test_get_payment_fields_js_config_withholds_the_order_on_the_add_payment_method_page_posted_as_a_checkout() {
-		$checkout_context = static function () {
-			return true;
-		};
-		add_filter( 'woocommerce_is_checkout', $checkout_context );
+		$payment_fields = $this->with_checkout_request_context(
+			function () {
+				$this->stub_enabled_payment_methods();
+				$this->open_guest_order_link_on_add_payment_method_page();
 
-		try {
-			$this->stub_enabled_payment_methods();
-			$this->open_guest_order_link_on_add_payment_method_page();
-
-			$this->assertTrue( is_add_payment_method_page() );
-			$payment_fields = $this->system_under_test->get_payment_fields_js_config();
-		} finally {
-			remove_filter( 'woocommerce_is_checkout', $checkout_context );
-		}
+				$this->assertTrue( is_add_payment_method_page() );
+				return $this->system_under_test->get_payment_fields_js_config();
+			}
+		);
 
 		$this->assertTrue( $payment_fields['isCheckout'] );
 		$this->assertArrayNotHasKey( 'isOrderPay', $payment_fields );

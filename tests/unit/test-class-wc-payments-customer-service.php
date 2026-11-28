@@ -1020,22 +1020,17 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 * A checkout submission can give the add-payment-method page checkout context.
 	 */
 	public function test_get_prepared_customer_data_withholds_the_order_address_on_the_add_payment_method_page_posted_as_a_checkout() {
-		$checkout_context = static function () {
-			return true;
-		};
-		add_filter( 'woocommerce_is_checkout', $checkout_context );
+		$result = $this->with_checkout_request_context(
+			function () {
+				$order = $this->create_guest_order( self::INSIDE_GRACE_PERIOD );
+				$this->log_in_another_customer();
+				$this->open_payment_link_on_add_payment_method_page( $order );
 
-		try {
-			$order = $this->create_guest_order( self::INSIDE_GRACE_PERIOD );
-			$this->log_in_another_customer();
-			$this->open_payment_link_on_add_payment_method_page( $order );
-
-			$this->assertTrue( is_checkout() );
-			$this->assertTrue( is_add_payment_method_page() );
-			$result = $this->customer_service->get_prepared_customer_data();
-		} finally {
-			remove_filter( 'woocommerce_is_checkout', $checkout_context );
-		}
+				$this->assertTrue( is_checkout() );
+				$this->assertTrue( is_add_payment_method_page() );
+				return $this->customer_service->get_prepared_customer_data();
+			}
+		);
 
 		$this->assertSame( 'customer-778@example.com', $result['email'] );
 		$this->assertNull( $result['address'] );
