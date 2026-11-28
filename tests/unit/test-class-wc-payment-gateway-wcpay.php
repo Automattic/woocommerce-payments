@@ -6953,9 +6953,20 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$gateways                                  = WC()->payment_gateways()->payment_gateways;
 		WC()->payment_gateways()->payment_gateways = [];
 
+		// The checkout trace uses a per-process source and persists beyond the test transaction.
+		$discard_checkout_trace = static function ( $message, $level, $context ) {
+			$is_checkout_trace = 'debug' === $level
+				&& 0 === strpos( $context['source'] ?? '', 'place-order-debug-' )
+				&& is_string( $message ) && 0 === strpos( $message, '[Store API #' );
+
+			return $is_checkout_trace ? null : $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $discard_checkout_trace, 10, 3 );
+
 		try {
 			$response = rest_do_request( $request );
 		} finally {
+			remove_filter( 'woocommerce_logger_log_message', $discard_checkout_trace );
 			WC()->payment_gateways()->payment_gateways = $gateways;
 			$_SERVER                                   = $server;
 			remove_filter( 'woocommerce_store_api_disable_nonce_check', '__return_true' );
