@@ -80,7 +80,7 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Mock WC_Payments_Order_Service.
 	 *
-	 * @var WC_Payments_Order_Service|PHPUnit_Framework_MockObject_MockObject
+	 * @var WC_Payments_Order_Service&MockObject
 	 */
 	private $mock_order_service;
 
@@ -238,7 +238,7 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 			]
 		)[0];
 		$this->assertStringContainsString( 'successfully processed', $note->content );
-		$this->assertStringContainsString( '¥1,250', html_entity_decode( wp_strip_all_tags( $note->content ) ) );
+		$this->assertMatchesRegularExpression( '/(?<![-0-9])¥1,250(?:\.00)?(?![.,]?[0-9])/u', html_entity_decode( wp_strip_all_tags( $note->content ) ) );
 	}
 
 	/**
@@ -766,13 +766,23 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$order->set_total( '50' );
 		$order->set_status( Order_Status::ON_HOLD );
 		$order->update_meta_data( '_intent_id', 'pi_uncaptured_order' );
+		$order->update_meta_data( '_charge_id', 'ch_uncaptured_order' );
 		$order->update_meta_data( '_intention_status', Intent_Status::REQUIRES_CAPTURE );
 		$order->save();
 
+		$order_service = WC_Payments::get_order_service();
 		$this->mock_order_service->method( 'get_intention_status_for_order' )
-			->willReturnCallback( [ WC_Payments::get_order_service(), 'get_intention_status_for_order' ] );
+			->willReturnCallback( [ $order_service, 'get_intention_status_for_order' ] );
+		$this->mock_order_service->method( 'get_intent_id_for_order' )
+			->willReturnCallback( [ $order_service, 'get_intent_id_for_order' ] );
+		$this->mock_order_service->method( 'get_charge_id_for_order' )
+			->willReturnCallback( [ $order_service, 'get_charge_id_for_order' ] );
 		$this->mock_wcpay_request( Refund_Charge::class, 0 );
 		$this->mock_wcpay_request( List_Charge_Refunds::class, 0 );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'pi_uncaptured_order', $this->mock_order_service->get_intent_id_for_order( $order ) );
+		$this->assertSame( 'ch_uncaptured_order', $this->mock_order_service->get_charge_id_for_order( $order ) );
 
 		$result = $this->wcpay_gateway->process_refund( $order->get_id(), 19.99 );
 
