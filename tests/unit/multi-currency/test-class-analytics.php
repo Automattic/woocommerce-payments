@@ -74,17 +74,7 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		$this->mock_multi_currency = $this->getMockBuilder( MultiCurrency::class )->disableOriginalConstructor()->getMock();
 		$this->analytics           = new Analytics( $this->mock_multi_currency, $mock_settings );
 
-		$registry      = Package::container()->get( AssetDataRegistry::class );
-		$property      = $this->get_asset_data_property();
-		$original_data = $property->getValue( $registry );
-		$cb            = $this->create_can_manage_woocommerce_cap_override( true );
-		add_filter( 'user_has_cap', $cb );
-		try {
-			$this->analytics->init_hooks();
-		} finally {
-			remove_filter( 'user_has_cap', $cb );
-			$property->setValue( $registry, $original_data );
-		}
+		$this->with_admin_analytics( fn() => $this->analytics->init_hooks() );
 
 		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
 		$this->mock_localization_service->expects( $this->any() )
@@ -150,64 +140,42 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 			]
 		);
 
-		$analytics     = new Analytics( $currencies, WC_Payments::get_settings_service() );
-		$registry      = Package::container()->get( AssetDataRegistry::class );
-		$property      = $this->get_asset_data_property();
-		$original_data = $property->getValue( $registry );
-		$deferred      = $this->get_asset_data_property( 'lazy_data' );
-		$original_lazy = $deferred->getValue( $registry );
-		$script_key    = 'wp_scripts';
-		$had_scripts   = array_key_exists( $script_key, $GLOBALS );
-		$scripts       = $GLOBALS[ $script_key ] ?? null;
-		try {
-			$property->setValue( $registry, [] );
-			// Avoid executing unrelated deferred WooCommerce settings in the toolbar fixture.
-			$deferred->setValue( $registry, [] );
-			$analytics->register_customer_currencies();
+		$analytics = new Analytics( $currencies, WC_Payments::get_settings_service() );
+		$inline    = $this->with_admin_analytics(
+			static function ( AssetDataRegistry $registry ) use ( $analytics ) {
+				$analytics->init_hooks();
 
-			$GLOBALS[ $script_key ] = clone wp_scripts();
-			wp_dequeue_script( 'wc-settings' );
-			wp_deregister_script( 'wc-settings' );
-			wp_register_script( 'wc-settings', false, [], '1.0', true );
-			wp_enqueue_script( 'wc-settings' );
-			$registry->enqueue_asset_data();
+				$script_key  = 'wp_scripts';
+				$had_scripts = array_key_exists( $script_key, $GLOBALS );
+				$scripts     = $GLOBALS[ $script_key ] ?? null;
+				try {
+					$GLOBALS[ $script_key ] = clone wp_scripts();
+					wp_dequeue_script( 'wc-settings' );
+					wp_deregister_script( 'wc-settings' );
+					wp_register_script( 'wc-settings', false, [], '1.0', true );
+					wp_enqueue_script( 'wc-settings' );
+					$registry->enqueue_asset_data();
 
-			$inline = wp_scripts()->get_data( 'wc-settings', 'before' );
-		} finally {
-			$property->setValue( $registry, $original_data );
-			$deferred->setValue( $registry, $original_lazy );
-			if ( $had_scripts ) {
-				$GLOBALS[ $script_key ] = $scripts;
-			} else {
-				unset( $GLOBALS[ $script_key ] );
-			}
-		}
-
-		$this->assertSame( 1, preg_match( "/decodeURIComponent\( '([^']+)' \)/", implode( '', is_array( $inline ) ? $inline : [] ), $match ) );
-		$data    = json_decode( rawurldecode( $match[1] ), true );
-		$options = $data['customerCurrencies'] ?? [];
-		usort(
-			$options,
-			static function ( $a, $b ) {
-				return $a['value'] <=> $b['value'];
-			}
+					return wp_scripts()->get_data( 'wc-settings', 'before' );
+				} finally {
+					if ( $had_scripts ) {
+						$GLOBALS[ $script_key ] = $scripts;
+					} else {
+						unset( $GLOBALS[ $script_key ] );
+					}
+				}
+			},
+			true
 		);
-		$this->assertSame(
-			[
-				[
-					'label' => 'Canadian dollar',
-					'value' => 'CAD',
-				],
-				[
-					'label' => 'United States (US) dollar',
-					'value' => 'USD',
-				],
-				[
-					'label' => 'Samoan tālā',
-					'value' => 'WST',
-				],
-			],
-			$options
+
+		$this->assertSame( 1, preg_match( "/\bwcSettings\s*=[^;]*?decodeURIComponent\(\s*'([^']+)'\s*\)/", implode( '', is_array( $inline ) ? $inline : [] ), $match ) );
+		$data    = (array) json_decode( rawurldecode( $match[1] ) );
+		$options = $data['customerCurrencies'] ?? null;
+		$this->assertIsArray( $options );
+		usort( $options, static fn( $a, $b ) => $a->value <=> $b->value );
+		$this->assertJsonStringEqualsJsonString(
+			'[{"label":"Canadian dollar","value":"CAD"},{"label":"United States (US) dollar","value":"USD"},{"label":"Samoan tālā","value":"WST"}]',
+			wp_json_encode( $options )
 		);
 	}
 
@@ -797,28 +765,34 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 	/**
-	 * @param bool $can_manage_woocommerce
+	 * Run Analytics initialization as the test administrator with scoped asset data.
 	 *
-	 * @return Closure
+	 * @param callable $run Test initialization and any asset observation.
+	 * @param bool     $clean Start without another component's registered data.
+	 * @return mixed
 	 */
-	private function create_can_manage_woocommerce_cap_override( bool $can_manage_woocommerce ) {
-		return function ( $allcaps ) use ( $can_manage_woocommerce ) {
-			$allcaps['manage_woocommerce'] = $can_manage_woocommerce;
+	private function with_admin_analytics( callable $run, bool $clean = false ) {
+		$registry = Package::container()->get( AssetDataRegistry::class );
+		$user_id  = get_current_user_id();
+		$original = [];
+		try {
+			foreach ( [ 'data', 'lazy_data' ] as $name ) {
+				$property = new ReflectionProperty( AssetDataRegistry::class, $name );
+				$property->setAccessible( true );
+				$original[] = [ $property, $property->getValue( $registry ) ];
+				if ( $clean ) {
+					$property->setValue( $registry, [] );
+				}
+			}
 
-			return $allcaps;
-		};
-	}
-
-	/**
-	 * WooCommerce's registry has no public API for restoring registered data.
-	 *
-	 * @param string $name Name of the data bucket.
-	 * @return ReflectionProperty
-	 */
-	private function get_asset_data_property( string $name = 'data' ): ReflectionProperty {
-		$property = new ReflectionProperty( AssetDataRegistry::class, $name );
-		$property->setAccessible( true );
-		return $property;
+			wp_set_current_user( 1 );
+			return $run( $registry );
+		} finally {
+			foreach ( $original as [ $property, $value ] ) {
+				$property->setValue( $registry, $value );
+			}
+			wp_set_current_user( $user_id );
+		}
 	}
 
 	/**
