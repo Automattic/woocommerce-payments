@@ -144,8 +144,7 @@ class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
 			],
 		];
 
-		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $result ) );
-		$this->assertContainsOnly( 'int', array_column( $result, 'amount' ) );
+		$this->assert_report_rows( $expected, $result );
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response_invalid_response() {
@@ -319,8 +318,7 @@ class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
 			],
 		];
 
-		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $result ) );
-		$this->assertContainsOnly( 'int', array_column( $result, 'amount' ) );
+		$this->assert_report_rows( $expected, $result );
 	}
 
 	/**
@@ -346,6 +344,29 @@ class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
 
 	public function provider_get_api_exception_on_invalid_status(): array {
 		return [ [ 'invalid' ], [ null ] ];
+	}
+
+	/**
+	 * Compares report rows in order while allowing fields within each row to be reordered.
+	 *
+	 * @param array $expected Expected report rows.
+	 * @param mixed $actual Returned report rows.
+	 */
+	private function assert_report_rows( array $expected, $actual ): void {
+		$this->assertIsArray( $actual );
+
+		$sort_fields = static function ( $row ) {
+			if ( is_array( $row ) ) {
+				ksort( $row );
+				if ( is_array( $row['payment_intent'] ?? null ) ) {
+					ksort( $row['payment_intent'] );
+				}
+			}
+
+			return $row;
+		};
+
+		$this->assertSame( array_map( $sort_fields, $expected ), array_map( $sort_fields, $actual ) );
 	}
 
 	/**
