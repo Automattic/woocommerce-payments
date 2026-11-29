@@ -90,22 +90,37 @@ class Create_And_Confirm_Setup_Intention_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_woopay_create_intent_request_will_be_created() {
-
-		$pm      = 'pm_1';
-		$cs      = 'cus_1';
 		$request = new WooPay_Create_And_Confirm_Setup_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client );
 		$request->set_payment_method( 'pm_1' );
 		$request->set_customer( 'cus_1' );
 		$request->set_metadata( [ 'order_number' => 1 ] );
-		$params = $request->get_params();
+		$choices = [
+			'add card from My Account' => [ true, true, false, [ true, 'true', false ] ],
+			'save card at checkout'    => [ true, false, true, [ true, false, true ] ],
+			'merchant payment method'  => [ false, false, false, [ false, false, false ] ],
+		];
 
-		$this->assertIsArray( $params );
-		$this->assertSame( $pm, $params['payment_method'] );
-		$this->assertSame( $cs, $params['customer'] );
-		$this->assertArrayHasKey( 'metadata', $params );
+		foreach ( $choices as $scenario => [ $platform_method, $save_in_account, $save_to_platform, $expected ] ) {
+			$request->set_is_platform_payment_method( $platform_method );
+			$request->set_save_in_platform_account( $save_in_account );
+			$request->set_save_payment_method_to_platform( $save_to_platform );
+			$params = $request->get_params();
+
+			$this->assertSame(
+				$expected,
+				[
+					filter_var( $params['is_platform_payment_method'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ),
+					$params['save_in_platform_account'],
+					filter_var( $params['save_payment_method_to_platform'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ),
+				],
+				$scenario
+			);
+		}
+		$this->assertSame( 'pm_1', $params['payment_method'] );
+		$this->assertSame( 'cus_1', $params['customer'] );
 		$this->assertSame( 1, $params['metadata']['order_number'] );
 		$this->assertSame( 'POST', $request->get_method() );
-		$this->assertSame( WC_Payments_API_Client::SETUP_INTENTS_API, $request->get_api() );
+		$this->assertSame( 'setup_intents', $request->get_api() );
 	}
 
 	public function test_set_fingerprint_without_prior_metadata_does_not_throw() {
@@ -168,6 +183,7 @@ class Create_And_Confirm_Setup_Intention_Test extends WCPAY_UnitTestCase {
 		$request = new Create_And_Confirm_Setup_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client );
 		$request->set_confirmation_token( $confirmation_token );
 		$request->set_customer( $customer_id );
+		update_option( 'siteurl', 'https://shop.example.test' );
 		$request->set_metadata( [ 'order_number' => $order_number ] );
 
 		$params = $request->get_params();
@@ -176,7 +192,8 @@ class Create_And_Confirm_Setup_Intention_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $confirmation_token, $params['confirmation_token'] );
 		$this->assertSame( $customer_id, $params['customer'] );
 		$this->assertArrayHasKey( 'metadata', $params );
-		$this->assertSame( $order_number, $params['metadata']['order_number'] );
-		$this->assertArrayHasKey( 'description', $params );
+		$this->assertSame( 12345, $params['metadata']['order_number'] );
+		$this->assertSame( 'true', $params['confirm'] );
+		$this->assertSame( 'Online Payment for Order #12345 for shop.example.test', $params['description'] );
 	}
 }

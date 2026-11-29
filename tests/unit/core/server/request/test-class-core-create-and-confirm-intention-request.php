@@ -123,30 +123,38 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$request->set_customer( '1' );
 	}
 
-	public function test_exception_will_throw_if_amount_parameter_is_changed_when_filter_is_applied() {
-		$request = new Create_And_Confirm_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->expectException( Immutable_Parameter_Exception::class );
-		$request->set_amount( 2 );
-		$request->set_customer( 'cus_1' );
-		$request->set_metadata( [ 'order_number' => 1 ] );
-		$request->set_payment_method( 'pm_1' );
-		$request->set_currency_code( 'usd' );
-		add_filter(
-			'cac_test_exception_will_throw_if_immutable_parameter_is_changed_when_filter_is_applied',
-			function () {
-				$new_class = new class( $this->mock_api_client, $this->mock_wc_payments_http_client) extends Create_And_Confirm_Intention {
+	public function test_exception_will_throw_if_payment_fields_are_changed_when_filter_is_applied() {
+		$changes = [
+			'amount'         => [ 'set_amount', 3 ],
+			'currency'       => [ 'set_currency_code', 'eur' ],
+			'payment_method' => [ 'set_payment_method', 'pm_2' ],
+		];
+		$hook    = 'cac_test_exception_will_throw_if_immutable_parameter_is_changed_when_filter_is_applied';
 
-				};
-				$new_class->set_amount( 3 );
-				$new_class->set_payment_method( 'pm_2' );
-				$new_class->set_customer( 'cus_2' );
-				$new_class->set_metadata( [ 'order_number' => 2 ] );
-				$new_class->set_currency_code( 'eur' );
+		foreach ( $changes as $field => [ $setter, $value ] ) {
+			$request = new Create_And_Confirm_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client );
+			$request->set_amount( 2 );
+			$request->set_customer( 'cus_1' );
+			$request->set_metadata( [ 'order_number' => 1 ] );
+			$request->set_payment_method( 'pm_1' );
+			$request->set_currency_code( 'usd' );
 
-				return $new_class;
+			$replacement = clone $request;
+			$replace     = static function () use ( $replacement, $setter, $value ) {
+				$replacement->$setter( $value );
+				return $replacement;
+			};
+			add_filter( $hook, $replace );
+
+			try {
+				$request->apply_filters( $hook ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				$this->fail( "The filter changed $field." );
+			} catch ( Immutable_Parameter_Exception $exception ) {
+				$this->assertStringContainsString( "::$field is immutable and cannot be changed.", $exception->getMessage() );
+			} finally {
+				remove_filter( $hook, $replace );
 			}
-		);
-		$request->apply_filters( 'cac_test_exception_will_throw_if_immutable_parameter_is_changed_when_filter_is_applied' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		}
 	}
 
 	public function test_create_intent_request_will_be_created() {
@@ -164,10 +172,21 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$request->set_customer( $cs );
 		$request->set_capture_method( true );
 		$request->setup_future_usage();
+		update_option( 'siteurl', 'https://shop.example.test' );
 		$request->set_metadata( [ 'order_number' => 1 ] );
-		$request->set_level3( [ 'level3' => 'level3' ] );
+		$request->set_level3(
+			[
+				'line_items' => [
+					[
+						'product_code' => 'sku-1',
+						'unit_cost'    => 1,
+						'quantity'     => 1,
+					],
+				],
+			]
+		);
 		$request->set_off_session();
-		$request->set_payment_methods( [ 'pm' => '1' ] );
+		$request->set_payment_methods( [ 'card' ] );
 		$request->set_cvc_confirmation( $cvc );
 		$request->set_return_url( $return_url );
 		$this->assertInstanceOf( Create_And_Confirm_Intention::class, $request );
@@ -178,14 +197,18 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $currency, $params['currency'] );
 		$this->assertSame( $pm, $params['payment_method'] );
 		$this->assertSame( $cs, $params['customer'] );
+		$this->assertSame( 'true', $params['confirm'] );
 		$this->assertSame( 'manual', $params['capture_method'] );
 		$this->assertSame( 'off_session', $params['setup_future_usage'] );
-		$this->assertArrayHasKey( 'description', $params );
-		$this->assertArrayHasKey( 'metadata', $params );
+		$this->assertSame( 'Online Payment for Order #1 for shop.example.test', $params['description'] );
 		$this->assertSame( 1, $params['metadata']['order_number'] );
-		$this->assertArrayHasKey( 'level3', $params );
+		$this->assertCount( 1, $params['level3']['line_items'] );
+		$line = $params['level3']['line_items'][0];
+		$this->assertSame( 'sku-1', $line['product_code'] );
+		$this->assertSame( 1, $line['quantity'] );
+		$this->assertSame( 1, $line['unit_cost'] );
 		$this->assertSame( 'true', $params['off_session'] );
-		$this->assertArrayHasKey( 'payment_method_types', $params );
+		$this->assertSame( [ 'card' ], $params['payment_method_types'] );
 		$this->assertSame( $cvc, $params['cvc_confirmation'] );
 		$this->assertSame( $return_url, $params['return_url'] );
 		$this->assertSame( 'POST', $request->get_method() );
@@ -215,10 +238,21 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$request->set_customer( $customer_id );
 		$request->set_capture_method( true );
 		$request->setup_future_usage();
+		update_option( 'siteurl', 'https://shop.example.test' );
 		$request->set_metadata( [ 'order_number' => 1 ] );
-		$request->set_level3( [ 'level3' => 'level3' ] );
+		$request->set_level3(
+			[
+				'line_items' => [
+					[
+						'product_code' => 'sku-1',
+						'unit_cost'    => 1,
+						'quantity'     => 1,
+					],
+				],
+			]
+		);
 		$request->set_off_session();
-		$request->set_payment_methods( [ 'pm' => '1' ] );
+		$request->set_payment_methods( [ 'card' ] );
 		$request->set_cvc_confirmation( 'cvc' );
 		$request->set_return_url( $return_url );
 		$request->set_is_platform_payment_method();
@@ -230,16 +264,20 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $currency, $params['currency'] );
 		$this->assertSame( $payment_method, $params['payment_method'] );
 		$this->assertSame( $customer_id, $params['customer'] );
+		$this->assertSame( 'true', $params['confirm'] );
 		$this->assertSame( 'manual', $params['capture_method'] );
 		$this->assertSame( 'off_session', $params['setup_future_usage'] );
-		$this->assertArrayHasKey( 'description', $params );
-		$this->assertArrayHasKey( 'metadata', $params );
+		$this->assertSame( 'Online Payment for Order #1 for shop.example.test', $params['description'] );
 		$this->assertSame( 1, $params['metadata']['order_number'] );
-		$this->assertArrayHasKey( 'level3', $params );
+		$this->assertCount( 1, $params['level3']['line_items'] );
+		$line = $params['level3']['line_items'][0];
+		$this->assertSame( 'sku-1', $line['product_code'] );
+		$this->assertSame( 1, $line['quantity'] );
+		$this->assertSame( 1, $line['unit_cost'] );
 		$this->assertSame( 'true', $params['off_session'] );
 		$this->assertSame( 'true', $params['is_platform_payment_method'] );
 		$this->assertSame( 'true', $params['woopay_has_subscription'] );
-		$this->assertArrayHasKey( 'payment_method_types', $params );
+		$this->assertSame( [ 'card' ], $params['payment_method_types'] );
 		$this->assertSame( $cvc, $params['cvc_confirmation'] );
 		$this->assertSame( $return_url, $params['return_url'] );
 		$this->assertSame( 'POST', $request->get_method() );
