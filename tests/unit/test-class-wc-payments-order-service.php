@@ -4227,7 +4227,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		// Assert: Check for created refund, and the amount is correct.
 		$refunds = $this->order->get_refunds();
 		$this->assertCount( 1, $refunds );
-		$this->assertEquals( '-' . $this->order->get_total(), $refunds[0]->get_total() );
+		$this->assertSame( -50.0, (float) $refunds[0]->get_total() );
 
 		// Assert: Applying the same data multiple times does not cause duplicate actions.
 		$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, $status );
