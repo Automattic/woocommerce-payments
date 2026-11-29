@@ -285,9 +285,14 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	public function test_create_subscription_for_manual_renewal_on_existing_wcpay_subscription() {
 		$mock_order        = WC_Helper_Order::create_order();
 		$mock_subscription = new WC_Subscription();
+		$mock_subscription->set_content( 'An existing WooPayments subscription' );
 		$mock_subscription->set_requires_manual_renewal( true );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_test123' );
 		$mock_subscription->set_parent( $mock_order );
+		$mock_subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$token = WC_Helper_Token::create_token( 'pm_manual_renewal' );
+		$mock_subscription->set_payment_tokens( [ $token->get_id() ] );
+		$mock_subscription->save();
 
 		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order(
 			function ( $_unused_id ) use ( $mock_subscription ) {
@@ -295,19 +300,25 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->mock_customer_service->expects( $this->never() )
-			->method( 'get_customer_id_for_order' );
-
-		$this->mock_product_service->expects( $this->never() )
-			->method( 'get_wcpay_price_id' );
-
-		$this->mock_product_service->expects( $this->never() )
-			->method( 'get_wcpay_product_id_for_item' );
-
-		$this->mock_api_client->expects( $this->never() )
-			->method( 'create_subscription' );
+		$this->mock_customer_service->method( 'get_customer_id_for_order' )->willReturn( 'cus_manual_renewal' );
+		$this->mock_product_service->method( 'get_or_create_wcpay_product_id' )->willReturn( 'prod_manual_renewal' );
+		$this->mock_product_service->method( 'get_wcpay_product_id_for_item' )->willReturn( 'prod_shipping' );
+		$this->mock_product_service->method( 'is_valid_billing_cycle' )->willReturn( true );
+		$sent = [];
+		$this->mock_api_client->method( 'create_subscription' )->willReturnCallback(
+			static function ( $data ) use ( &$sent ) {
+				$sent[] = $data;
+				return [
+					'id'    => 'sub_unexpected',
+					'items' => [ 'data' => [] ],
+				];
+			}
+		);
 
 		$this->subscription_service->create_subscription_for_manual_renewal( $mock_order->get_id() );
+
+		$this->assertSame( [], $sent );
+		$this->assertSame( 'sub_test123', get_post_meta( $mock_subscription->get_id(), '_wcpay_subscription_id', true ) );
 	}
 
 	/**
