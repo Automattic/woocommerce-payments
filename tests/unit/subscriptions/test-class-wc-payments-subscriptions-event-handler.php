@@ -300,15 +300,21 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 
 		WC_Subscriptions::set_wcs_get_subscriptions(
 			static function ( $args ) use ( $subscription ) {
-				$stored_id = get_post_meta( $subscription->get_id(), self::SUBSCRIPTION_ID_META_KEY, true );
-				foreach ( $args['meta_query'] ?? [] as $clause ) {
-					if ( self::SUBSCRIPTION_ID_META_KEY === ( $clause['key'] ?? null )
-						&& '=' === ( $clause['compare'] ?? '=' )
-						&& ( $clause['value'] ?? null ) === $stored_id ) {
-						return [ $subscription ];
-					}
+				$meta_query = $args['meta_query'] ?? [];
+				if ( ! is_array( $meta_query ) || empty( $meta_query ) ) {
+					return [];
 				}
-				return [];
+
+				$matching_ids = get_posts(
+					[
+						'post__in'    => [ $subscription->get_id() ],
+						'post_type'   => 'post',
+						'post_status' => 'any',
+						'fields'      => 'ids',
+						'meta_query'  => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Restrict the query to the saved fixture ID.
+					]
+				);
+				return $matching_ids ? [ $subscription ] : [];
 			}
 		);
 		WC_Subscriptions::set_wcs_get_subscription(
