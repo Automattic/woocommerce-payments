@@ -58,22 +58,28 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	 * Tests for WC_Payments_Invoice_Service::mark_pending_invoice_for_subscription()
 	 */
 	public function test_mark_pending_invoice_for_subscription() {
-		$mock_subscription = new WC_Subscription();
-		$invoice_id        = 'in_123abc';
+		$subscription = new WC_Subscription();
+		$subscription->set_content( 'Subscription awaiting payment' );
+		$subscription->save();
 
-		$this->invoice_service->mark_pending_invoice_for_subscription( $mock_subscription, $invoice_id );
-		$this->assertEquals( $invoice_id, $mock_subscription->get_meta( self::PENDING_INVOICE_ID_KEY, true ) );
+		$this->invoice_service->mark_pending_invoice_for_subscription( $subscription, 'in_123abc' );
+
+		$this->assertSame( 'in_123abc', get_post_meta( $subscription->get_id(), self::PENDING_INVOICE_ID_KEY, true ) );
 	}
 
 	/**
 	 * Tests for WC_Payments_Invoice_Service::mark_pending_invoice_paid_for_subscription()
 	 */
 	public function test_mark_pending_invoice_paid_for_subscription() {
-		$mock_subscription = new WC_Subscription();
-		$mock_subscription->update_meta_data( self::PENDING_INVOICE_ID_KEY, 'in_123abc' );
+		$subscription = new WC_Subscription();
+		$subscription->set_content( 'Subscription awaiting payment' );
+		$subscription->update_meta_data( self::PENDING_INVOICE_ID_KEY, 'in_123abc' );
+		$subscription->save();
+		$this->assertSame( 'in_123abc', get_post_meta( $subscription->get_id(), self::PENDING_INVOICE_ID_KEY, true ) );
 
-		$this->invoice_service->mark_pending_invoice_paid_for_subscription( $mock_subscription );
-		$this->assertEquals( '', $mock_subscription->get_meta( self::PENDING_INVOICE_ID_KEY, true ) );
+		$this->invoice_service->mark_pending_invoice_paid_for_subscription( $subscription );
+
+		$this->assertSame( '', get_post_meta( $subscription->get_id(), self::PENDING_INVOICE_ID_KEY, true ) );
 	}
 
 	/**
@@ -86,20 +92,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 
 		$mock_subscription->update_meta_data( self::PENDING_INVOICE_ID_KEY, 'in_test123' );
 		$this->assertEquals( 'in_test123', $this->invoice_service->get_pending_invoice_id( $mock_subscription ) );
-	}
-
-	/**
-	 * Tests for WC_Payments_Invoice_Service::set_pending_invoice_id()
-	 */
-	public function test_set_pending_invoice_id() {
-		$mock_subscription = new WC_Subscription();
-
-		PHPUnit_Utils::call_method(
-			$this->invoice_service,
-			'set_pending_invoice_id',
-			[ $mock_subscription, 'in_test_abc' ]
-		);
-		$this->assertEquals( 'in_test_abc', $mock_subscription->get_meta( self::PENDING_INVOICE_ID_KEY, true ) );
 	}
 
 	/**
