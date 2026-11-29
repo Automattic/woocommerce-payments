@@ -43,7 +43,12 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 		'id'      => 'evt_111',
 		'object'  => 'event',
 		'account' => 'acct_12345',
-		'data'    => [],
+		'data'    => [
+			'object' => [
+				'id'     => 'dp_example',
+				'status' => 'won',
+			],
+		],
 		'type'    => 'charge.dispute.closed',
 	];
 
@@ -200,49 +205,41 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test each data is scheduled
+	 * Schedule one job per valid event and preserve its complete payload for the retry.
 	 *
-	 * @param  array    $payload                     Payload from the API response.
-	 * @param  string[] $expected_schedule_event_ids Event IDs will be scheduled.
+	 * @param array   $payload         Payload from the API response.
+	 * @param array[] $expected_events Event payloads keyed by scheduled event ID.
 	 *
 	 * @dataProvider provider_fetch_events_save_data_and_schedule_jobs
-	 * @return void
 	 */
-	public function test_fetch_events_save_data_and_schedule_process_jobs( array $payload, array $expected_schedule_event_ids ) {
-		// Prepare.
+	public function test_fetch_events_save_data_and_schedule_process_jobs( array $payload, array $expected_events ) {
 		$this->mock_api_client
 			->expects( $this->once() )
 			->method( 'get_failed_webhook_events' )
 			->willReturn( $payload );
 
+		$scheduled_args = [];
 		$this->mock_action_scheduler_service
-			->expects( $this->exactly( count( $expected_schedule_event_ids ) ) )
+			->expects( $this->exactly( count( $expected_events ) ) )
 			->method( 'schedule_job' )
-			->withConsecutive(
-				...array_map(
-					function ( $event_id ) {
-						return [
-							$this->greaterThanOrEqual( time() ),
-							WC_Payments_Webhook_Reliability_Service::WEBHOOK_PROCESS_EVENT_ACTION,
-							$this->callback(
-								function ( $args ) use ( $event_id ) {
-									$this->assertSame( [ 'event_id' => $event_id ], $args );
-									return true;
-								}
-							),
-						];
-					},
-					$expected_schedule_event_ids
-				)
+			->with( $this->greaterThanOrEqual( time() ), 'wcpay_webhook_process_event', $this->anything(), 'woocommerce_payments' )
+			->willReturnCallback(
+				static function ( int $timestamp, string $hook, array $args ) use ( &$scheduled_args ) {
+					$scheduled_args[] = $args;
+				}
 			);
 
-		// Act.
 		$this->webhook_reliability_service->fetch_events_and_schedule_processing_jobs();
 
-		// Assert save_event_data() is executed by checking the existence with get_event_data().
-		foreach ( $expected_schedule_event_ids as $event_id ) {
-			$this->assertNotNull( $this->webhook_reliability_service->get_event_data( $event_id ) );
+		$expected_args = [];
+		foreach ( $expected_events as $event_id => $event ) {
+			$expected_args[] = [ 'event_id' => $event_id ];
+			$this->assertSame( $event, $this->webhook_reliability_service->get_event_data( $event_id ) );
 		}
+
+		sort( $scheduled_args );
+		sort( $expected_args );
+		$this->assertSame( $expected_args, $scheduled_args );
 	}
 
 	public function provider_fetch_events_save_data_and_schedule_jobs(): array {
@@ -252,7 +249,12 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 			'id'      => 'evt_222',
 			'object'  => 'event',
 			'account' => 'acct_12345',
-			'data'    => [],
+			'data'    => [
+				'object' => [
+					'id'     => 'pi_example',
+					'amount' => 2700,
+				],
+			],
 			'type'    => 'payment_intent.succeeded',
 		];
 
@@ -261,6 +263,10 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 			'account' => 'acct_12345',
 			'data'    => [],
 			'type'    => 'payment_intent.payment_failed',
+		];
+		$events_by_id     = [
+			'evt_111' => $event_1,
+			'evt_222' => $event_2,
 		];
 
 		return [
@@ -274,11 +280,11 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 			],
 			'Payload has two valid events' => [
 				[ 'data' => [ $event_1, $event_2 ] ],
-				[ 'evt_111', 'evt_222' ],
+				$events_by_id,
 			],
 			'Payload has two valid events and one event without ID' => [
 				[ 'data' => [ $event_without_id, $event_1, $event_2 ] ],
-				[ 'evt_111', 'evt_222' ],
+				$events_by_id,
 			],
 		];
 	}
@@ -300,13 +306,15 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_webhook_processing_service
 			->expects( $this->exactly( $will_process ? 1 : 0 ) )
 			->method( 'process' )
-			->with( $event_data );
+			->with( $this->identicalTo( $event_data ) );
 
 		// Act.
 		$this->webhook_reliability_service->process_event( $event_id );
 
-		// Assert that the deletion action is always executed.
 		$this->assertNull( $this->webhook_reliability_service->get_event_data( $event_id ) );
+		if ( ! $will_process ) {
+			$this->assertSame( $event_data, $this->webhook_reliability_service->get_event_data( 'evt_111' ) );
+		}
 	}
 
 	public function provider_process_event() {
