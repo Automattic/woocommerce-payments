@@ -183,15 +183,26 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 			),
 			wp_json_encode( $config['defaultCurrency'] )
 		);
+		$sr_text = $config['srText'];
+		foreach ( [
+			'sale_original' => 'CHF 40.50',
+			'sale_current'  => 'CHF 19.00',
+		] as $kind => $price ) {
+			$sr_text[ $kind ] = preg_replace( '/%(?:1\$)?s/', $price, $sr_text[ $kind ], -1, $markers );
+			$this->assertSame( 1, $markers );
+		}
+		$this->assertStringContainsString( '%1$s', $sr_text['range'] );
+		$this->assertStringContainsString( '%2$s', $sr_text['range'] );
+		$sr_text['range'] = strtr(
+			$sr_text['range'],
+			[
+				'%1$s' => 'CHF 10.00',
+				'%2$s' => 'CHF 55.00',
+			]
+		);
 		$this->assertJsonStringEqualsJsonString(
-			wp_json_encode(
-				[
-					'sale_original' => 'Original amount: %1$s.',
-					'sale_current'  => 'Current amount: %s.',
-					'range'         => 'Up to %2$s from %1$s',
-				]
-			),
-			wp_json_encode( $config['srText'] )
+			'{"sale_original":"Original amount: CHF 40.50.","sale_current":"Current amount: CHF 19.00.","range":"Up to CHF 55.00 from CHF 10.00"}',
+			wp_json_encode( $sr_text )
 		);
 		$this->assertTrue( $script_enqueued );
 		$this->assertTrue( $style_enqueued );
