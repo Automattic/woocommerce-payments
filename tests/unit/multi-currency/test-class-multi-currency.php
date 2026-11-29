@@ -3943,7 +3943,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 */
 	public function test_update_single_currency_settings_updates_settings( $exchange_rate_type, $manual_rate, $price_rounding, $price_charm ) {
 		// Arrange: Set the currency code.
-		$currency_code = 'eur';
+		$currency_code = strtolower( Currency_Code::EURO );
+		$this->remove_currency_settings_mock( $currency_code, [ 'exchange_rate', 'manual_rate', 'price_rounding', 'price_charm' ] );
 
 		// Act: Update the currency settings.
 		$this->multi_currency->update_single_currency_settings( strtoupper( $currency_code ), $exchange_rate_type, $price_rounding, $price_charm, $manual_rate );
@@ -3960,9 +3961,14 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 
 		// Assert: Confirm the results are correct.
 		$this->assertSame( $exchange_rate_type, get_option( 'wcpay_multi_currency_exchange_rate_' . $currency_code, false ) );
-		$this->assertEquals( $manual_rate, get_option( 'wcpay_multi_currency_manual_rate_' . $currency_code, false ) );
-		$this->assertEquals( $price_rounding, get_option( 'wcpay_multi_currency_price_rounding_' . $currency_code, false ) );
-		$this->assertEquals( $price_charm, get_option( 'wcpay_multi_currency_price_charm_' . $currency_code, false ) );
+		$stored_manual_rate = get_option( 'wcpay_multi_currency_manual_rate_' . $currency_code, null );
+		if ( false === $manual_rate ) {
+			$this->assertNull( $stored_manual_rate );
+		} else {
+			$this->assertSame( (string) $manual_rate, (string) $stored_manual_rate );
+		}
+		$this->assertSame( (string) $price_rounding, (string) get_option( 'wcpay_multi_currency_price_rounding_' . $currency_code ) );
+		$this->assertSame( (string) $price_charm, (string) get_option( 'wcpay_multi_currency_price_charm_' . $currency_code ) );
 	}
 
 	public function update_single_currency_settings_provider() {
@@ -4001,42 +4007,46 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_single_currency_settings_throws_exception_on_unavailable_currency() {
-		// Arrange: Set the currencies to change to.
-		$currency_code = 'banana';
+		$this->remove_currency_settings_mock( 'banana', [ 'exchange_rate', 'manual_rate', 'price_rounding', 'price_charm' ] );
 
-		// Arrange/Assert: Set expected exception and message.
 		$this->expectException( InvalidCurrencyException::class );
 		$this->expectExceptionMessage( 'Invalid currency passed to update_single_currency_settings: banana' );
 
-		// Act: Set the currencies.
-		$this->multi_currency->update_single_currency_settings( $currency_code, 'manual', (float) 1, (float) 1, (float) 1 );
-
-		// Assert: Confirm the currency settings were not updated.
-		$this->assertFalse( get_option( 'wcpay_multi_currency_exchange_rate_' . $currency_code, false ) );
-		$this->assertFalse( get_option( 'wcpay_multi_currency_manual_rate_' . $currency_code, false ) );
-		$this->assertFalse( get_option( 'wcpay_multi_currency_price_rounding_' . $currency_code, false ) );
-		$this->assertFalse( get_option( 'wcpay_multi_currency_price_charm_' . $currency_code, false ) );
+		try {
+			$this->multi_currency->update_single_currency_settings( 'banana', 'manual', 1.0, 1.0, 1.0 );
+		} finally {
+			$this->assertNull( get_option( 'wcpay_multi_currency_exchange_rate_banana', null ) );
+			$this->assertNull( get_option( 'wcpay_multi_currency_manual_rate_banana', null ) );
+			$this->assertNull( get_option( 'wcpay_multi_currency_price_rounding_banana', null ) );
+			$this->assertNull( get_option( 'wcpay_multi_currency_price_charm_banana', null ) );
+		}
 	}
 
 	/**
 	 * @dataProvider update_single_currency_settings_throws_exception_on_invalid_currency_rate_provider
 	 */
 	public function test_update_single_currency_settings_throws_exception_on_invalid_currency_rate( $manual_rate ) {
-		// Arrange: Set the currencto use.
-		$currency_code = 'usd';
+		$this->mock_currency_settings(
+			Currency_Code::CANADIAN_DOLLAR,
+			[
+				'exchange_rate'  => 'automatic',
+				'manual_rate'    => '1.25',
+				'price_rounding' => '0.50',
+				'price_charm'    => '-0.10',
+			]
+		);
 
-		// Arrange/Assert: Set expected exception and message.
 		$this->expectException( InvalidCurrencyRateException::class );
 		$this->expectExceptionMessage( 'Invalid manual currency rate passed to update_single_currency_settings: ' . $manual_rate );
 
-		// Act: Set the currencies.
-		$this->multi_currency->update_single_currency_settings( $currency_code, 'manual', (float) 1, (float) 1, $manual_rate );
-
-		// Assert: Confirm the currency settings were not updated.
-		$this->assertFalse( get_option( 'wcpay_multi_currency_exchange_rate_' . $currency_code, false ) );
-		$this->assertFalse( get_option( 'wcpay_multi_currency_manual_rate_' . $currency_code, false ) );
-		$this->assertFalse( get_option( 'wcpay_multi_currency_price_rounding_' . $currency_code, false ) );
-		$this->assertFalse( get_option( 'wcpay_multi_currency_price_charm_' . $currency_code, false ) );
+		try {
+			$this->multi_currency->update_single_currency_settings( Currency_Code::CANADIAN_DOLLAR, 'manual', 1.0, 1.0, $manual_rate );
+		} finally {
+			$this->assertSame( 'automatic', get_option( 'wcpay_multi_currency_exchange_rate_cad' ) );
+			$this->assertSame( '1.25', get_option( 'wcpay_multi_currency_manual_rate_cad' ) );
+			$this->assertSame( '0.50', get_option( 'wcpay_multi_currency_price_rounding_cad' ) );
+			$this->assertSame( '-0.10', get_option( 'wcpay_multi_currency_price_charm_cad' ) );
+		}
 	}
 
 	public function update_single_currency_settings_throws_exception_on_invalid_currency_rate_provider() {

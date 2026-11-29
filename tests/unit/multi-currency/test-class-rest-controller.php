@@ -321,30 +321,45 @@ class WCPay_Multi_Currency_Rest_Controller_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_settings_gets_expected_response() {
-		// Arrange: Create expected response.
-		$expected = rest_ensure_response( $this->mock_multi_currency->get_settings() );
+		delete_option( 'wcpay_multi_currency_enable_auto_currency' );
+		update_option( 'wcpay_multi_currency_enable_storefront_switcher', 'yes' );
+		update_option( MultiCurrency::RENDERING_MODE_OPTION, MultiCurrency::RENDERING_MODE_CACHE );
+		update_option( '_wcpay_feature_mc_cache_optimized', '1' );
+		update_option( MultiCurrency::CACHE_RECOMMENDATION_DISMISSED_OPTION, 'yes' );
+		update_option( 'date_format', 'Y-m-d' );
+		update_option( 'time_format', 'H:i' );
 
-		// Act: Get the settings.
 		$response = $this->controller->get_settings();
 
-		// Assert: Confirm the response is what we expected.
-		$this->assertEquals( $expected, $response );
+		$this->assertInstanceOf( WP_REST_Response::class, $response );
+		$this->assertSame( 200, $response->get_status() );
+		$expected = [
+			'wcpay_multi_currency_enable_auto_currency' => false,
+			'wcpay_multi_currency_enable_storefront_switcher' => true,
+			'wcpay_multi_currency_rendering_mode'       => 'cache',
+			'is_cache_optimized_feature_enabled'        => true,
+			'should_recommend_cache_mode'               => false,
+			'cache_recommendation_dismissed'            => true,
+			'site_theme'                                => wp_get_theme()->get( 'Name' ),
+			'date_format'                               => 'Y-m-d',
+			'time_format'                               => 'H:i',
+			'store_url'                                 => (string) get_page_uri( wc_get_page_id( 'shop' ) ),
+		];
+
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $response->get_data() ) );
 	}
 
 	public function test_get_public_config_returns_expected_response() {
-		// Arrange: Enable the feature flag.
 		update_option( '_wcpay_feature_mc_cache_optimized', '1' );
-
-		// Arrange: Set up mock public config data.
-		$mock_config = [
+		$config = [
 			'default_currency'    => 'USD',
-			'selected_currency'   => 'USD',
-			'charm_only_products' => false,
+			'selected_currency'   => 'GBP',
+			'charm_only_products' => true,
 			'currencies'          => [
 				'USD' => [
 					'code'         => 'USD',
 					'symbol'       => '$',
-					'rate'         => 1,
+					'rate'         => 1.0,
 					'decimals'     => 2,
 					'decimal_sep'  => '.',
 					'thousand_sep' => ',',
@@ -352,22 +367,27 @@ class WCPay_Multi_Currency_Rest_Controller_Tests extends WCPAY_UnitTestCase {
 					'rounding'     => 0.0,
 					'charm'        => 0.0,
 				],
+				'GBP' => [
+					'code'         => 'GBP',
+					'symbol'       => '£',
+					'rate'         => 0.75,
+					'decimals'     => 3,
+					'decimal_sep'  => ',',
+					'thousand_sep' => '.',
+					'symbol_pos'   => 'right_space',
+					'rounding'     => 0.5,
+					'charm'        => -0.01,
+				],
 			],
+			'geolocation_notice'  => null,
 		];
-		$this->mock_multi_currency
-			->method( 'get_public_config' )
-			->willReturn( $mock_config );
+		$this->mock_multi_currency->method( 'get_public_config' )->willReturn( $config );
 
-		// Act: Call the endpoint.
 		$response = $this->controller->get_public_config();
 
-		// Assert: Response contains the expected data.
 		$this->assertInstanceOf( WP_REST_Response::class, $response );
-		$data = $response->get_data();
-		$this->assertArrayHasKey( 'default_currency', $data );
-		$this->assertArrayHasKey( 'selected_currency', $data );
-		$this->assertArrayHasKey( 'currencies', $data );
-		$this->assertEquals( 'USD', $data['default_currency'] );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $config ), wp_json_encode( $response->get_data() ) );
 	}
 
 	public function test_get_public_config_sets_cache_control_header() {
@@ -394,31 +414,29 @@ class WCPay_Multi_Currency_Rest_Controller_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_multi_currency_settings() {
-		// Arrange: Add the settings.
-		update_option( 'wcpay_multi_currency_enable_auto_currency', 'yes' );
+		update_option( 'wcpay_multi_currency_enable_auto_currency', 'no' );
 		update_option( 'wcpay_multi_currency_enable_storefront_switcher', 'yes' );
 
-		// Arrange: Create expected response.
-		$expected = rest_ensure_response( $this->mock_multi_currency->get_settings() );
+		$expected = $this->controller->get_settings()->get_data();
+		$expected['wcpay_multi_currency_enable_auto_currency']       = true;
+		$expected['wcpay_multi_currency_enable_storefront_switcher'] = false;
 
-		// Arrange: Now remove all the options.
-		delete_option( 'wcpay_multi_currency_enable_auto_currency' );
-		delete_option( 'wcpay_multi_currency_enable_storefront_switcher' );
-
-		// Arrange: Create the new REST request.
 		$request = new WP_REST_Request( 'POST', self::ROUTE . '/update-settings' );
 		$request->set_body_params(
 			[
 				'wcpay_multi_currency_enable_auto_currency'       => 'yes',
-				'wcpay_multi_currency_enable_storefront_switcher' => 'yes',
+				'wcpay_multi_currency_enable_storefront_switcher' => 'no',
 			]
 		);
 
-		// Act: Update the settings.
 		$response = $this->controller->update_settings( $request );
 
-		// Assert: Confirm the response is what we expected.
-		$this->assertEquals( $expected, $response );
+		$this->assertSame( 'yes', get_option( 'wcpay_multi_currency_enable_auto_currency' ) );
+		$this->assertSame( 'no', get_option( 'wcpay_multi_currency_enable_storefront_switcher' ) );
+		$this->assertInstanceOf( WP_REST_Response::class, $response );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $response->get_data() ) );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $this->controller->get_settings()->get_data() ) );
 	}
 
 	public function test_update_settings_persists_cache_recommendation_dismissed() {
