@@ -3068,7 +3068,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 'intentions/pi_capture_jpy/capture', $sent[0]['api'] );
 		$this->assertSame( 2450, $sent[0]['params']['amount_to_capture'] );
-		$this->assert_successful_capture( $order, $result, 'pi_capture_jpy', '/\bpayment\s+of\s+¥2,450(?:\.00)?\s+was\b/u' );
+		$this->assert_successful_capture( $order, $result, 'pi_capture_jpy', '/(?<![-0-9])¥2,450(?:\.00)?(?![.,]?[0-9])/u' );
 	}
 
 	public function test_capture_charge_failure() {

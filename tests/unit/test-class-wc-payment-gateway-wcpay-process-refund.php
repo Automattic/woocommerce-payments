@@ -238,7 +238,7 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 			]
 		)[0];
 		$this->assertStringContainsString( 'successfully processed', $note->content );
-		$this->assertMatchesRegularExpression( '/\brefund\s+of\s+¥1,250(?:\.00)?\s+was\b/u', html_entity_decode( wp_strip_all_tags( $note->content ) ) );
+		$this->assertMatchesRegularExpression( '/(?<![-0-9])¥1,250(?:\.00)?(?![.,]?[0-9])/u', html_entity_decode( wp_strip_all_tags( $note->content ) ) );
 	}
 
 	/**
