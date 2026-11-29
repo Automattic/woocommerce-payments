@@ -783,13 +783,13 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * The delivery hooks bracket notification handling even if both callbacks throw.
 	 */
 	public function test_action_hook_exception_returns_response() {
+		$before   = 'woocommerce_payments_before_webhook_delivery';
+		$after    = 'woocommerce_payments_after_webhook_delivery';
 		$observed = [];
 		$callback = static function ( string $event_type, array $event ) use ( &$observed ) {
 			$observed[] = [ current_action(), $event_type, $event ];
 			throw new Exception( 'Extension webhook callback failed' );
 		};
-		add_action( 'woocommerce_payments_before_webhook_delivery', $callback, 10, 2 );
-		add_action( 'woocommerce_payments_after_webhook_delivery', $callback, 10, 2 );
 
 		// Setup test request data.
 		$this->event_body['type']     = 'wcpay.notification';
@@ -808,21 +808,31 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 				}
 			);
 
+		$hooks         = &$GLOBALS['wp_filter'];
+		$action_counts = &$GLOBALS['wp_actions'];
+		$active_hooks  = &$GLOBALS['wp_current_filter'];
+		$saved_hooks   = $hooks;
+		$saved_counts  = $action_counts;
+		$saved_active  = $active_hooks;
 		try {
+			// Use fresh hooks so an earlier throwing extension cannot preempt these observers.
+			unset( $hooks[ $before ], $hooks[ $after ] );
+			add_action( $before, $callback, 10, 2 );
+			add_action( $after, $callback, 10, 2 );
 			$this->webhook_processing_service->process( $this->event_body );
 		} finally {
-			remove_action( 'woocommerce_payments_before_webhook_delivery', $callback, 10 );
-			remove_action( 'woocommerce_payments_after_webhook_delivery', $callback, 10 );
+			// WordPress leaves a throwing action on the active stack.
+			$hooks         = $saved_hooks;
+			$action_counts = $saved_counts;
+			$active_hooks  = $saved_active;
 		}
 
-		$this->assertSame(
-			[
-				[ 'woocommerce_payments_before_webhook_delivery', 'wcpay.notification', $this->event_body ],
-				[ 'put_note', $this->event_body['data'] ],
-				[ 'woocommerce_payments_after_webhook_delivery', 'wcpay.notification', $this->event_body ],
-			],
-			$observed
-		);
+		$expected = [
+			[ 'woocommerce_payments_before_webhook_delivery', 'wcpay.notification', $this->event_body ],
+			[ 'put_note', $this->event_body['data'] ],
+			[ 'woocommerce_payments_after_webhook_delivery', 'wcpay.notification', $this->event_body ],
+		];
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $observed ) );
 	}
 
 	/**
@@ -1454,6 +1464,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order     = new WC_Order();
 		$order->set_currency( Currency_Code::EURO );
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_payment_method_title( 'Card' );
 		$order->add_product(
 			$product,
 			1,
@@ -1513,7 +1524,8 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'pm_foo', $paid_order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( 'eur', $paid_order->get_meta( '_wcpay_intent_currency' ) );
 		$this->assertSame( 'succeeded', $paid_order->get_meta( '_intention_status' ) );
-		$this->assertStringContainsString( 'pi_order_payment', $this->get_order_notes_text( $paid_order ) );
+		$notes = wp_list_pluck( wc_get_order_notes( [ 'order_id' => $paid_order->get_id() ] ), 'content' );
+		$this->assertCount( 1, preg_grep( '/\bsuccessfully charged\b.*\bpi_order_payment\b/s', $notes ) );
 
 		$unrelated_order = wc_get_order( $sibling->get_id() );
 		$this->assertSame( 'pending', $unrelated_order->get_status() );
