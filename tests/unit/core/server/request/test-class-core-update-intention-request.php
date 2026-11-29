@@ -57,7 +57,7 @@ class Update_Intention_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_intent_request_will_be_created() {
-		$amount       = 1;
+		$amount       = 38;
 		$currency     = 'usd';
 		$cs           = 'cus_1';
 		$country      = 'usa';
@@ -76,8 +76,8 @@ class Update_Intention_Test extends WCPAY_UnitTestCase {
 				'line_items' => [
 					[
 						'product_code' => 'sku-1',
-						'unit_cost'    => 1,
-						'quantity'     => 1,
+						'unit_cost'    => 19,
+						'quantity'     => 2,
 					],
 				],
 			]
@@ -87,7 +87,7 @@ class Update_Intention_Test extends WCPAY_UnitTestCase {
 		$params = $request->get_params();
 
 		$this->assertIsArray( $params );
-		$this->assertSame( $amount, $params['amount'] );
+		$this->assertSame( 38, $params['amount'] );
 		$this->assertSame( '', $params['receipt_email'] );
 		$this->assertSame( $currency, $params['currency'] );
 		$this->assertSame( $cs, $params['customer'] );
@@ -98,8 +98,8 @@ class Update_Intention_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 1, $params['level3']['line_items'] );
 		$line = $params['level3']['line_items'][0];
 		$this->assertSame( 'sku-1', $line['product_code'] );
-		$this->assertSame( 1, $line['quantity'] );
-		$this->assertSame( 1, $line['unit_cost'] );
+		$this->assertSame( 2, $line['quantity'] );
+		$this->assertSame( 19, $line['unit_cost'] );
 		$this->assertSame( 'POST', $request->get_method() );
 		$this->assertSame( WC_Payments_API_Client::INTENTIONS_API . '/' . $intent_id, $request->get_api() );
 	}

@@ -51,12 +51,7 @@ class Capture_Intention_Test extends WCPAY_UnitTestCase {
 
 		$request = new Capture_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client, $intent_id );
 		$request->set_amount_to_capture( $amount );
-		$request->set_level3(
-			[
-				'merchant_reference' => 'order-1',
-				'line_items'         => [],
-			]
-		);
+		$request->set_level3( [ 'merchant_reference' => 'order-1' ] );
 		$params = $request->get_params();
 
 		$this->assertIsArray( $params );

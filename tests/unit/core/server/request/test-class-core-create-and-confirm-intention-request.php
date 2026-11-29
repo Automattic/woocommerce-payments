@@ -158,7 +158,7 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_create_intent_request_will_be_created() {
-		$amount     = 1;
+		$amount     = 38;
 		$currency   = 'usd';
 		$pm         = 'pm_1';
 		$cs         = 'cus_1';
@@ -179,8 +179,8 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 				'line_items' => [
 					[
 						'product_code' => 'sku-1',
-						'unit_cost'    => 1,
-						'quantity'     => 1,
+						'unit_cost'    => 19,
+						'quantity'     => 2,
 					],
 				],
 			]
@@ -193,7 +193,7 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$params = $request->get_params();
 
 		$this->assertIsArray( $params );
-		$this->assertSame( $amount, $params['amount'] );
+		$this->assertSame( 38, $params['amount'] );
 		$this->assertSame( $currency, $params['currency'] );
 		$this->assertSame( $pm, $params['payment_method'] );
 		$this->assertSame( $cs, $params['customer'] );
@@ -205,8 +205,8 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 1, $params['level3']['line_items'] );
 		$line = $params['level3']['line_items'][0];
 		$this->assertSame( 'sku-1', $line['product_code'] );
-		$this->assertSame( 1, $line['quantity'] );
-		$this->assertSame( 1, $line['unit_cost'] );
+		$this->assertSame( 2, $line['quantity'] );
+		$this->assertSame( 19, $line['unit_cost'] );
 		$this->assertSame( 'true', $params['off_session'] );
 		$this->assertSame( [ 'card' ], $params['payment_method_types'] );
 		$this->assertSame( $cvc, $params['cvc_confirmation'] );
@@ -227,12 +227,11 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 	 *   * @dataProvider create_intent_request_provider
 	 */
 	public function test_woopay_create_intent_request_will_be_created( $payment_method, $customer_id ) {
-		$amount     = 1;
 		$currency   = 'usd';
 		$cvc        = 'cvc';
 		$return_url = 'localhost/order-received/';
 		$request    = new WooPay_Create_And_Confirm_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_amount( 1 );
+		$request->set_amount( 38 );
 		$request->set_currency_code( 'usd' );
 		$request->set_payment_method( $payment_method );
 		$request->set_customer( $customer_id );
@@ -245,8 +244,8 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 				'line_items' => [
 					[
 						'product_code' => 'sku-1',
-						'unit_cost'    => 1,
-						'quantity'     => 1,
+						'unit_cost'    => 19,
+						'quantity'     => 2,
 					],
 				],
 			]
@@ -260,7 +259,7 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$params = $request->get_params();
 
 		$this->assertIsArray( $params );
-		$this->assertSame( $amount, $params['amount'] );
+		$this->assertSame( 38, $params['amount'] );
 		$this->assertSame( $currency, $params['currency'] );
 		$this->assertSame( $payment_method, $params['payment_method'] );
 		$this->assertSame( $customer_id, $params['customer'] );
@@ -272,8 +271,8 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 1, $params['level3']['line_items'] );
 		$line = $params['level3']['line_items'][0];
 		$this->assertSame( 'sku-1', $line['product_code'] );
-		$this->assertSame( 1, $line['quantity'] );
-		$this->assertSame( 1, $line['unit_cost'] );
+		$this->assertSame( 2, $line['quantity'] );
+		$this->assertSame( 19, $line['unit_cost'] );
 		$this->assertSame( 'true', $params['off_session'] );
 		$this->assertSame( 'true', $params['is_platform_payment_method'] );
 		$this->assertSame( 'true', $params['woopay_has_subscription'] );
