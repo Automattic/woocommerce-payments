@@ -41,6 +41,10 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	 * Pre-test setup
 	 */
 	public function set_up() {
+		$this->capture_option_cache(
+			'_transient_' . Controller::STORE_LOCATIONS_TRANSIENT_KEY,
+			'_transient_timeout_' . Controller::STORE_LOCATIONS_TRANSIENT_KEY
+		);
 		parent::set_up();
 		delete_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY );
 
@@ -272,6 +276,7 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	}
 
 	public function test_repopulates_cache_on_successful_delete_request() {
+		$this->restore_captured_option_cache_on_tear_down();
 		$remaining_location = array_replace( $this->location, [ 'id' => 'tml_remaining' ] );
 		set_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY, [ $this->location, $remaining_location ] );
 
@@ -312,6 +317,7 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	}
 
 	public function test_repopulates_cache_on_successful_update_request() {
+		$this->restore_captured_option_cache_on_tear_down();
 		set_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY, [ $this->location ] );
 		$address          = [
 			'city'        => 'Oakland',
@@ -442,6 +448,7 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 	}
 
 	public function test_creating_new_location_repopulates_cache() {
+		$this->restore_captured_option_cache_on_tear_down();
 		set_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY, [ $this->location ] );
 		$address      = [
 			'city'        => 'Berkeley',

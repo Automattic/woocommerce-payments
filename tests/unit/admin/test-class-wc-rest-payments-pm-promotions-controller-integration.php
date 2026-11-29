@@ -32,12 +32,11 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 			'_transient_' . WC_Payments_PM_Promotions_Service::PROMOTIONS_CACHE_KEY,
 			'_transient_timeout_' . WC_Payments_PM_Promotions_Service::PROMOTIONS_CACHE_KEY,
 			Database_Cache::ACCOUNT_KEY,
+			WC_Payments::get_gateway()->get_option_key(),
 		];
-		$gateway_map         = WC_Payments::get_payment_gateway_map();
-		foreach ( [ Payment_Method::CARD, Payment_Method::KLARNA ] as $method ) {
-			if ( isset( $gateway_map[ $method ] ) ) {
-				$option_keys[] = $gateway_map[ $method ]->get_option_key();
-			}
+		$klarna              = WC_Payments::get_payment_gateway_by_id( Payment_Method::KLARNA );
+		if ( $klarna ) {
+			$option_keys[] = $klarna->get_option_key();
 		}
 		$this->capture_option_cache( ...$option_keys );
 		parent::set_up();
