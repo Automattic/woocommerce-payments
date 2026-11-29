@@ -3676,8 +3676,8 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 
 		$this->wcpay_account->handle_instant_deposits_inbox_note( $account );
 
-		$note_id = WC_Payments_Notes_Instant_Deposits_Eligible::NOTE_NAME;
-		$this->assertSame( [], ( WC_Data_Store::load( 'admin-note' ) )->get_notes_with_name( $note_id ) );
+		$note_store = WC_Data_Store::load( 'admin-note' );
+		$this->assertSame( [], $note_store->get_notes_with_name( 'wc-payments-notes-instant-deposits-eligible' ) );
 
 		// Test that the previously eligible option is NOT set when ineligible.
 		$this->assertFalse( get_option( 'wcpay_instant_deposits_previously_eligible', false ) );
