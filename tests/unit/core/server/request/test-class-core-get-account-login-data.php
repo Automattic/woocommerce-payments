@@ -70,9 +70,10 @@ class Get_Account_Login_Data_Test extends WCPAY_UnitTestCase {
 			WC_Payments::mode()->$mode();
 			$request = new Get_Account_Login_Data( $this->mock_api_client, $this->mock_wc_payments_http_client );
 			$request->set_redirect_url( home_url( '/a-valid-url' ) );
-			$params = $request->get_params();
-			$this->assertArrayHasKey( 'test_mode', $params, $mode );
-			$this->assertSame( $expected, filter_var( $params['test_mode'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ), $mode );
+			$params    = json_decode( (string) wp_json_encode( $request->get_params() ), true );
+			$test_mode = $params['test_mode'] ?? null;
+			$this->assertTrue( rest_is_boolean( $test_mode ), "$mode must send an explicit boolean test_mode flag." );
+			$this->assertSame( $expected, rest_sanitize_boolean( $test_mode ), $mode );
 		}
 	}
 

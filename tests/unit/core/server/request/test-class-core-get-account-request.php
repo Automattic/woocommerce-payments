@@ -77,9 +77,10 @@ class Get_Account_Test extends WCPAY_UnitTestCase {
 			WC_Payments::mode()->live();
 			WC_Payments::mode()->$mode();
 			$request = new Get_Account( $this->mock_api_client, $this->mock_wc_payments_http_client );
-			$params  = $request->get_params();
-			$this->assertArrayHasKey( 'test_mode', $params, $mode );
-			$this->assertSame( $expected, filter_var( $params['test_mode'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ), $mode );
+			parse_str( http_build_query( $request->get_params() ), $query );
+			$test_mode = $query['test_mode'] ?? null;
+			$this->assertTrue( rest_is_boolean( $test_mode ), "$mode must send an explicit boolean test_mode flag." );
+			$this->assertSame( $expected, rest_sanitize_boolean( $test_mode ), $mode );
 		}
 	}
 }
