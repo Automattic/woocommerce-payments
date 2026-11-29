@@ -1153,6 +1153,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	public function test_pay_for_order_button_takes_a_saved_required_address_field_into_account() {
 		$this->skip_before_wc_9_9();
 		$this->skip_without_additional_checkout_fields();
+		$original_locale = WC()->countries->locale;
 		woocommerce_register_additional_checkout_field(
 			[
 				'id'       => self::ADDITIONAL_FIELD_ID,
@@ -1163,6 +1164,9 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		);
 
 		try {
+			// The country locale lists address fields and is cached for the request.
+			WC()->countries->locale = [];
+
 			$order = $this->create_fee_only_order( self::COMPLETE_GB_ADDRESS );
 
 			$this->assertFalse( $this->make_helper_for_pay_for_order_page( $order )->should_show_express_checkout_button(), 'Not saved, Store API validation' );
@@ -1177,8 +1181,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			$this->assertTrue( $this->make_helper_for_pay_for_order_page( $order, true )->should_show_express_checkout_button(), 'Saved, fallback validation' );
 		} finally {
 			__internal_woocommerce_blocks_deregister_checkout_field( self::ADDITIONAL_FIELD_ID );
-			// The country locale lists address fields and is cached for the request.
-			WC()->countries->locale = [];
+			WC()->countries->locale = $original_locale;
 		}
 	}
 
