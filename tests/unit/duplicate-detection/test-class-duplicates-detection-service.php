@@ -309,6 +309,11 @@ class Duplicates_Detection_Service_Test extends WCPAY_UnitTestCase {
 	 * @param array $actual Reported gateway IDs by method.
 	 */
 	private function assert_duplicate_groups( array $expected, array $actual ): void {
+		foreach ( $actual as $method => $gateway_ids ) {
+			$this->assertIsArray( $gateway_ids );
+			$this->assertSame( array_values( $gateway_ids ), $gateway_ids, "Gateway IDs for $method must be a list." );
+		}
+
 		$sort_members = static function ( array $gateway_ids ): array {
 			sort( $gateway_ids, SORT_STRING );
 			return $gateway_ids;
