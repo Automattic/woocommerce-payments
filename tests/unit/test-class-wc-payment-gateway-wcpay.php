@@ -3036,7 +3036,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	public function test_capture_charge_success() {
 		$order = $this->create_capture_order();
 		$sent  = [];
-		$this->intercept_capture( $sent, WC_Helper_Intention::create_intention() );
+		$this->intercept_capture( $sent, $order, 5000 );
 
 		$result = $this->card_gateway->capture_charge(
 			$order,
@@ -3055,34 +3055,20 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $order->get_id(), $sent[0]['params']['metadata']['order_id'] );
 		$this->assertSame( 'Test mug', $sent[0]['params']['level3']['line_items'][0]->product_description ?? null );
 		$this->assertSame( 5000, $sent[0]['params']['level3']['line_items'][0]->unit_cost );
-		$this->assert_successful_capture( $order, $result, 'pi_mock', '$50.00' );
+		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![-0-9])\$50\.00(?![.,]?[0-9])/' );
 	}
 
 	public function test_capture_charge_success_non_usd() {
 		$order = $this->create_capture_order( Currency_Code::JAPANESE_YEN, '2450', 'pi_capture_jpy' );
 
 		$sent = [];
-		$this->intercept_capture(
-			$sent,
-			WC_Helper_Intention::create_intention(
-				[
-					'id'       => 'pi_capture_jpy',
-					'amount'   => 2450,
-					'currency' => 'jpy',
-					'charge'   => [
-						'amount'          => 2450,
-						'amount_captured' => 2450,
-						'currency'        => 'jpy',
-					],
-				]
-			)
-		);
+		$this->intercept_capture( $sent, $order, 2450 );
 
 		$result = $this->card_gateway->capture_charge( $order );
 
 		$this->assertSame( 'intentions/pi_capture_jpy/capture', $sent[0]['api'] );
 		$this->assertSame( 2450, $sent[0]['params']['amount_to_capture'] );
-		$this->assert_successful_capture( $order, $result, 'pi_capture_jpy', '¥2,450' );
+		$this->assert_successful_capture( $order, $result, 'pi_capture_jpy', '/(?<![-0-9])¥2,450(?:\.00)?(?![.,]?[0-9])/u' );
 	}
 
 	public function test_capture_charge_failure() {
@@ -3363,25 +3349,25 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	public function test_capture_charge_without_level3() {
 		$order = $this->create_capture_order();
 		$sent  = [];
-		$this->intercept_capture( $sent, WC_Helper_Intention::create_intention() );
+		$this->intercept_capture( $sent, $order, 5000 );
 
 		$result = $this->card_gateway->capture_charge( $order, false );
 
 		$this->assertSame( 'intentions/pi_mock/capture', $sent[0]['api'] );
 		$this->assertSame( 5000, $sent[0]['params']['amount_to_capture'] );
 		$this->assertSame( [], $sent[0]['params']['level3'] );
-		$this->assert_successful_capture( $order, $result, 'pi_mock', '$50.00' );
+		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![-0-9])\$50\.00(?![.,]?[0-9])/' );
 	}
 
 	/**
 	 * Check the merchant's capture result, note and saved order state.
 	 *
-	 * @param WC_Order $order     Captured order.
-	 * @param array    $result    Merchant action response.
-	 * @param string   $intent_id Expected processor intent ID.
-	 * @param string   $amount    Expected formatted note amount.
+	 * @param WC_Order $order          Captured order.
+	 * @param array    $result         Merchant action response.
+	 * @param string   $intent_id      Expected processor intent ID.
+	 * @param string   $amount_pattern Expected formatted note amount.
 	 */
-	private function assert_successful_capture( WC_Order $order, array $result, string $intent_id, string $amount ): void {
+	private function assert_successful_capture( WC_Order $order, array $result, string $intent_id, string $amount_pattern ): void {
 		$order = wc_get_order( $order->get_id() );
 		$notes = wc_get_order_notes(
 			[
@@ -3401,7 +3387,9 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			$result
 		);
 		$this->assertStringContainsString( 'successfully captured', $notes[0]->content );
-		$this->assertStringContainsString( $amount, html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
+		$note_text = html_entity_decode( wp_strip_all_tags( $notes[0]->content ) );
+		$this->assertMatchesRegularExpression( $amount_pattern, $note_text );
+		$this->assertStringContainsString( $intent_id, $note_text );
 		$this->assertSame( 'succeeded', $order->get_meta( '_intention_status', true ) );
 		$this->assertSame( 'processing', $order->get_status() );
 	}
@@ -3452,26 +3440,59 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Supply the processor response while recording the real capture request.
 	 *
-	 * @param array                             $sent   Outgoing capture details.
-	 * @param WC_Payments_API_Payment_Intention $intent Processor response.
+	 * @param array    $sent   Outgoing capture details.
+	 * @param WC_Order $order  Authorized order.
+	 * @param int      $amount Processor amount in minor units.
 	 */
-	private function intercept_capture( array &$sent, WC_Payments_API_Payment_Intention $intent ): void {
-		/** @var WC_Payments_API_Client&MockObject $api_client */
-		$api_client = $this->createMock( WC_Payments_API_Client::class );
+	private function intercept_capture( array &$sent, WC_Order $order, int $amount ): void {
+		$intent_id = $order->get_transaction_id();
+		$currency  = strtolower( $order->get_currency() );
+		$response  = [
+			'id'            => $intent_id,
+			'currency'      => $currency,
+			'amount'        => $amount,
+			'created'       => 1653073538,
+			'status'        => Intent_Status::SUCCEEDED,
+			'client_secret' => 'cs_mock',
+			'metadata'      => [ 'order_key' => $order->get_order_key() ],
+			'charges'       => [
+				'total_count' => 1,
+				'data'        => [
+					[
+						'id'                     => $order->get_meta( '_charge_id', true ),
+						'currency'               => $currency,
+						'amount'                 => $amount,
+						'amount_captured'        => $amount,
+						'created'                => 1653073538,
+						'status'                 => Intent_Status::SUCCEEDED,
+						'captured'               => true,
+						'paid'                   => true,
+						'payment_intent'         => $intent_id,
+						'payment_method_details' => [ 'type' => Payment_Method::CARD ],
+						'application_fee_amount' => 0,
+					],
+				],
+			],
+		];
+
 		/** @var WC_Payments_Http&MockObject $http */
 		$http = $this->createMock( WC_Payments_Http::class );
+		/** @var WC_Payments_API_Client&MockObject $api_client */
+		$api_client = $this->getMockBuilder( WC_Payments_API_Client::class )
+			->setConstructorArgs( [ 'test', $http, new WC_Payments_DB() ] )
+			->onlyMethods( [ 'send_request' ] )
+			->getMock();
 		$api_client->expects( $this->once() )
 			->method( 'send_request' )
 			->willReturnCallback(
-				static function ( Capture_Intention $request ) use ( &$sent ): array {
+				static function ( Capture_Intention $request ) use ( &$sent, $response ): array {
 					$sent[] = [
 						'api'    => $request->get_api(),
 						'params' => $request->get_params(),
 					];
-					return [];
+					return $response;
 				}
 			);
-		$api_client->method( 'deserialize_payment_intention_object_from_array' )->willReturn( $intent );
 
 		add_filter(
 			'wcpay_create_request',
