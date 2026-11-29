@@ -42,6 +42,8 @@ use WCPay\Internal\Service\OrderService;
  */
 class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
+	const SAVED_METHOD_ORDER_TOTAL = '50.00';
+
 	/**
 	 * Mock WC_Payments_Customer_Service.
 	 *
@@ -118,15 +120,6 @@ class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 	 * @var Duplicate_Payment_Prevention_Service|MockObject
 	 */
 	private $mock_dpps;
-
-	/**
-	 * Mocked value of return_url.
-	 * The value is used in the set up and tests, so it's set as a private
-	 * variable for easy reference.
-	 *
-	 * @var string
-	 */
-	private $return_url = 'test_url';
 
 	/**
 	 * @var string Mocked value of return_url.
@@ -302,7 +295,6 @@ class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 				)
 				->setMethods(
 					[
-						'get_return_url',
 						'manage_customer_details_for_order',
 						'parent_process_payment',
 						'get_upe_enabled_payment_method_statuses',
@@ -314,13 +306,6 @@ class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 				)
 				->getMock();
 
-			// Arrange: Set the return value of get_return_url() so it can be used in a test later.
-			$mock_gateway
-				->expects( $this->any() )
-				->method( 'get_return_url' )
-				->will(
-					$this->returnValue( $this->return_url )
-				);
 			$mock_gateway
 				->expects( $this->any() )
 				->method( 'parent_process_payment' )
@@ -423,16 +408,17 @@ class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
 	public function test_process_payment_returns_correct_redirect_when_using_saved_payment() {
 		$mock_card_payment_gateway = $this->mock_payment_gateways[ Payment_Method::CARD ];
+		$_POST                     = $this->setup_saved_payment_method();
 		$user                      = wp_get_current_user();
-		$customer_id               = 'cus_mock';
+		$order                     = new \WC_Order();
+		$order->set_customer_id( $user->ID );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( self::SAVED_METHOD_ORDER_TOTAL );
+		$order->save();
 
-		$order = WC_Helper_Order::create_order();
-		$_POST = $this->setup_saved_payment_method();
 		$mock_card_payment_gateway->expects( $this->once() )
 			->method( 'manage_customer_details_for_order' )
-			->will(
-				$this->returnValue( [ $user, $customer_id ] )
-			);
+			->willReturn( [ $user, 'cus_mock' ] );
 		$mock_card_payment_gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD ] );
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 1 )
 			->expects( $this->once() )
@@ -446,7 +432,8 @@ class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$result = $mock_card_payment_gateway->process_payment( $order->get_id() );
 
 		$this->assertEquals( 'success', $result['result'] );
-		$this->assertEquals( $this->return_url, $result['redirect'] );
+		$this->assertSame( $order->get_checkout_order_received_url(), $result['redirect'] );
+		$this->assertSame( 'on-hold', wc_get_order( $order->get_id() )->get_status() );
 	}
 
 	public function test_upe_process_payment_check_session_order_redirect_to_previous_order() {

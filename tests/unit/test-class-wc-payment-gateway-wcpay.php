@@ -45,6 +45,8 @@ require_once __DIR__ . '/helpers/class-wc-mock-wc-data-store.php';
  * WC_Payment_Gateway_WCPay unit tests.
  */
 class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
+	const REDIRECT_ORDER_TOTAL       = '50.00';
+	const REDIRECT_ORDER_CUSTOMER_ID = 1;
 
 	const NO_REQUIREMENTS      = false;
 	const PENDING_REQUIREMENTS = true;
@@ -7139,7 +7141,11 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_process_payment_returns_correct_redirect() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_customer_id( self::REDIRECT_ORDER_CUSTOMER_ID );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( self::REDIRECT_ORDER_TOTAL );
+		$order->save();
 		$_POST = [
 			'wcpay-payment-method' => 'pm_mock',
 			'payment_method'       => 'woocommerce_payments',
@@ -7165,7 +7171,11 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_process_payment_returns_correct_redirect_when_using_payment_request() {
-		$order                         = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_customer_id( self::REDIRECT_ORDER_CUSTOMER_ID );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( self::REDIRECT_ORDER_TOTAL );
+		$order->save();
 		$_POST['express_payment_type'] = 'google_pay';
 		$_POST                         = [
 			'wcpay-payment-method' => 'pm_mock',
