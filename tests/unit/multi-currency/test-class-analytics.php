@@ -8,11 +8,9 @@
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Assets\AssetDataRegistry;
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Analytics;
 use WCPay\MultiCurrency\Currency;
-use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
-use WCPay\MultiCurrency\Interfaces\MultiCurrencyApiClientInterface;
-use WCPay\MultiCurrency\Interfaces\MultiCurrencyCacheInterface;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencySettingsInterface;
 use WCPay\MultiCurrency\MultiCurrency;
@@ -33,7 +31,7 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	/**
 	 * Mock MultiCurrency
 	 *
-	 * @var MultiCurrency|MockObject
+	 * @var MultiCurrency&MockObject
 	 */
 	private $mock_multi_currency;
 
@@ -43,20 +41,6 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 * @var array An array of order ids.
 	 */
 	private $mock_orders = [];
-
-	/**
-	 * Mock customer currencies
-	 *
-	 * @var array An array of customer currencies.
-	 */
-	private $mock_customer_currencies = [ 'EUR', 'USD', 'GBP', 'ISK' ];
-
-	/**
-	 * Mock available currencies.
-	 *
-	 * @var array An array of available currencies.
-	 */
-	private $mock_available_currencies = [];
 
 	/**
 	 * The localization service.
@@ -86,31 +70,20 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 
 		$this->add_mock_order_with_meta();
 
-		$mock_api_client   = $this->createMock( MultiCurrencyApiClientInterface::class );
-		$mock_account      = $this->createMock( MultiCurrencyAccountInterface::class );
-		$mock_localization = $this->createMock( MultiCurrencyLocalizationInterface::class );
-		$mock_cache        = $this->createMock( MultiCurrencyCacheInterface::class );
-		$mock_settings     = $this->createMock( MultiCurrencySettingsInterface::class );
+		$mock_settings             = $this->createMock( MultiCurrencySettingsInterface::class );
+		$this->mock_multi_currency = $this->getMockBuilder( MultiCurrency::class )->disableOriginalConstructor()->getMock();
+		$this->analytics           = new Analytics( $this->mock_multi_currency, $mock_settings );
 
-		$this->mock_multi_currency = $this->getMockBuilder( MultiCurrency::class )
-			->setConstructorArgs( [ $mock_settings, $mock_api_client, $mock_account, $mock_localization, $mock_cache ] )
-			->getMock();
-
-		$this->mock_multi_currency->expects( $this->any() )
-			->method( 'get_all_customer_currencies' )
-			->willReturn( $this->mock_customer_currencies );
-
-		$this->mock_multi_currency->expects( $this->any() )
-			->method( 'get_available_currencies' )
-			->willReturn( $this->get_mock_available_currencies() );
-
-		$this->analytics = new Analytics( $this->mock_multi_currency, $mock_settings );
-		$cb              = $this->create_can_manage_woocommerce_cap_override( true );
+		$registry      = Package::container()->get( AssetDataRegistry::class );
+		$property      = $this->get_asset_data_property();
+		$original_data = $property->getValue( $registry );
+		$cb            = $this->create_can_manage_woocommerce_cap_override( true );
 		add_filter( 'user_has_cap', $cb );
 		try {
 			$this->analytics->init_hooks();
 		} finally {
 			remove_filter( 'user_has_cap', $cb );
+			$property->setValue( $registry, $original_data );
 		}
 
 		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
@@ -157,15 +130,85 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 
-	/**
-	 * Test for the register_customer_currencies method. Note that this function is called in the constructor,
-	 * and the customerCurrencies data key cannot be re-registered, so this test is only to ensure that it exists.
-	 */
 	public function test_register_customer_currencies() {
-		$data_registry = Package::container()->get(
-			AssetDataRegistry::class
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		update_option( MultiCurrency::CUSTOMER_CURRENCIES_KEY, [ 'cad', Currency_Code::SAMOAN_TALA, Currency_Code::BRAZILIAN_REAL ] );
+
+		$localization = WC_Payments::get_localization_service();
+		$currencies   = $this->getMockBuilder( MultiCurrency::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'get_available_currencies', 'get_default_currency' ] )
+			->getMock();
+		$usd          = new Currency( $localization, Currency_Code::UNITED_STATES_DOLLAR );
+		$currencies->method( 'get_default_currency' )->willReturn( $usd );
+		$currencies->method( 'get_available_currencies' )->willReturn(
+			[
+				'USD' => $usd,
+				'CAD' => new Currency( $localization, Currency_Code::CANADIAN_DOLLAR ),
+				'WST' => new Currency( $localization, Currency_Code::SAMOAN_TALA ),
+				'EUR' => new Currency( $localization, Currency_Code::EURO ),
+			]
 		);
-		$this->assertTrue( $data_registry->exists( 'customerCurrencies' ) );
+
+		$analytics     = new Analytics( $currencies, WC_Payments::get_settings_service() );
+		$registry      = Package::container()->get( AssetDataRegistry::class );
+		$property      = $this->get_asset_data_property();
+		$original_data = $property->getValue( $registry );
+		$deferred      = $this->get_asset_data_property( 'lazy_data' );
+		$original_lazy = $deferred->getValue( $registry );
+		$script_key    = 'wp_scripts';
+		$had_scripts   = array_key_exists( $script_key, $GLOBALS );
+		$scripts       = $GLOBALS[ $script_key ] ?? null;
+		try {
+			$property->setValue( $registry, [] );
+			// Avoid executing unrelated deferred WooCommerce settings in the toolbar fixture.
+			$deferred->setValue( $registry, [] );
+			$analytics->register_customer_currencies();
+
+			$GLOBALS[ $script_key ] = clone wp_scripts();
+			wp_dequeue_script( 'wc-settings' );
+			wp_deregister_script( 'wc-settings' );
+			wp_register_script( 'wc-settings', false, [], '1.0', true );
+			wp_enqueue_script( 'wc-settings' );
+			$registry->enqueue_asset_data();
+
+			$inline = wp_scripts()->get_data( 'wc-settings', 'before' );
+		} finally {
+			$property->setValue( $registry, $original_data );
+			$deferred->setValue( $registry, $original_lazy );
+			if ( $had_scripts ) {
+				$GLOBALS[ $script_key ] = $scripts;
+			} else {
+				unset( $GLOBALS[ $script_key ] );
+			}
+		}
+
+		$this->assertSame( 1, preg_match( "/decodeURIComponent\( '([^']+)' \)/", implode( '', is_array( $inline ) ? $inline : [] ), $match ) );
+		$data    = json_decode( rawurldecode( $match[1] ), true );
+		$options = $data['customerCurrencies'] ?? [];
+		usort(
+			$options,
+			static function ( $a, $b ) {
+				return $a['value'] <=> $b['value'];
+			}
+		);
+		$this->assertSame(
+			[
+				[
+					'label' => 'Canadian dollar',
+					'value' => 'CAD',
+				],
+				[
+					'label' => 'United States (US) dollar',
+					'value' => 'USD',
+				],
+				[
+					'label' => 'Samoan tālā',
+					'value' => 'WST',
+				],
+			],
+			$options
+		);
 	}
 
 
@@ -766,24 +809,16 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		};
 	}
 
-	private function get_mock_available_currencies() {
-		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
-		if ( empty( $this->mock_available_currencies ) ) {
-			$this->mock_localization_service
-				->expects( $this->any() )
-				->method( 'get_currency_format' )
-				->willReturn( [ 'num_decimals' => 2 ] );
-
-			$this->mock_available_currencies = [
-				'GBP' => new Currency( $this->mock_localization_service, 'GBP', 1.2 ),
-				'USD' => new Currency( $this->mock_localization_service, 'USD', 1 ),
-				'EUR' => new Currency( $this->mock_localization_service, 'EUR', 0.9 ),
-				'ISK' => new Currency( $this->mock_localization_service, 'ISK', 30.52 ),
-				'NZD' => new Currency( $this->mock_localization_service, 'NZD', 1.4 ),
-			];
-		}
-
-		return $this->mock_available_currencies;
+	/**
+	 * WooCommerce's registry has no public API for restoring registered data.
+	 *
+	 * @param string $name Name of the data bucket.
+	 * @return ReflectionProperty
+	 */
+	private function get_asset_data_property( string $name = 'data' ): ReflectionProperty {
+		$property = new ReflectionProperty( AssetDataRegistry::class, $name );
+		$property->setAccessible( true );
+		return $property;
 	}
 
 	/**
