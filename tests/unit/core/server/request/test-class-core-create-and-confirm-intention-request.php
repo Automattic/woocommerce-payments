@@ -125,19 +125,15 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 
 	public function test_exception_will_throw_if_payment_fields_are_changed_when_filter_is_applied() {
 		$changes = [
-			'amount'         => [ 'set_amount', 3 ],
-			'currency'       => [ 'set_currency_code', 'eur' ],
-			'payment_method' => [ 'set_payment_method', 'pm_2' ],
+			'amount'         => [ 'set_amount', 2, 3 ],
+			'currency'       => [ 'set_currency_code', 'usd', 'eur' ],
+			'payment_method' => [ 'set_payment_method', 'pm_1', 'pm_2' ],
 		];
 		$hook    = 'cac_test_exception_will_throw_if_immutable_parameter_is_changed_when_filter_is_applied';
 
-		foreach ( $changes as $field => [ $setter, $value ] ) {
+		foreach ( $changes as $field => [ $setter, $initial, $value ] ) {
 			$request = new Create_And_Confirm_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client );
-			$request->set_amount( 2 );
-			$request->set_customer( 'cus_1' );
-			$request->set_metadata( [ 'order_number' => 1 ] );
-			$request->set_payment_method( 'pm_1' );
-			$request->set_currency_code( 'usd' );
+			$request->$setter( $initial );
 
 			$replacement = clone $request;
 			$replace     = static function () use ( $replacement, $setter, $value ) {
