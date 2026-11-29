@@ -414,29 +414,33 @@ class WCPay_Multi_Currency_Rest_Controller_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_multi_currency_settings() {
-		update_option( 'wcpay_multi_currency_enable_auto_currency', 'no' );
-		update_option( 'wcpay_multi_currency_enable_storefront_switcher', 'yes' );
+		$auto_currency = 'wcpay_multi_currency_enable_auto_currency';
+		$switcher      = 'wcpay_multi_currency_enable_storefront_switcher';
+		delete_option( $auto_currency );
+		delete_option( $switcher );
 
 		$expected = $this->controller->get_settings()->get_data();
-		$expected['wcpay_multi_currency_enable_auto_currency']       = true;
-		$expected['wcpay_multi_currency_enable_storefront_switcher'] = false;
+		$request  = new WP_REST_Request( 'POST', self::ROUTE . '/update-settings' );
 
-		$request = new WP_REST_Request( 'POST', self::ROUTE . '/update-settings' );
-		$request->set_body_params(
-			[
-				'wcpay_multi_currency_enable_auto_currency'       => 'yes',
-				'wcpay_multi_currency_enable_storefront_switcher' => 'no',
-			]
-		);
+		// Create both options, turn them both off, then save distinct values.
+		foreach ( [ [ true, true ], [ false, false ], [ true, false ] ] as [ $auto_enabled, $switcher_enabled ] ) {
+			$payload = [
+				$auto_currency => $auto_enabled ? 'yes' : 'no',
+				$switcher      => $switcher_enabled ? 'yes' : 'no',
+			];
+			$request->set_body_params( $payload );
+			$expected[ $auto_currency ] = $auto_enabled;
+			$expected[ $switcher ]      = $switcher_enabled;
 
-		$response = $this->controller->update_settings( $request );
+			$response = $this->controller->update_settings( $request );
 
-		$this->assertSame( 'yes', get_option( 'wcpay_multi_currency_enable_auto_currency' ) );
-		$this->assertSame( 'no', get_option( 'wcpay_multi_currency_enable_storefront_switcher' ) );
-		$this->assertInstanceOf( WP_REST_Response::class, $response );
-		$this->assertSame( 200, $response->get_status() );
-		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $response->get_data() ) );
-		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $this->controller->get_settings()->get_data() ) );
+			$this->assertSame( $payload[ $auto_currency ], get_option( $auto_currency ) );
+			$this->assertSame( $payload[ $switcher ], get_option( $switcher ) );
+			$this->assertInstanceOf( WP_REST_Response::class, $response );
+			$this->assertSame( 200, $response->get_status() );
+			$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $response->get_data() ) );
+			$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $this->controller->get_settings()->get_data() ) );
+		}
 	}
 
 	public function test_update_settings_persists_cache_recommendation_dismissed() {
