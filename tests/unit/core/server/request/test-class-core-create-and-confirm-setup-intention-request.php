@@ -95,23 +95,23 @@ class Create_And_Confirm_Setup_Intention_Test extends WCPAY_UnitTestCase {
 		$request->set_customer( 'cus_1' );
 		$request->set_metadata( [ 'order_number' => 1 ] );
 		$choices = [
-			'add card from My Account' => [ true, true, false, [ true, 'true', false ] ],
-			'save card at checkout'    => [ true, false, true, [ true, false, true ] ],
+			'save in platform account' => [ true, false, true, [ 'true', false, true ] ],
+			'save to WooPay'           => [ false, true, true, [ false, true, true ] ],
 			'merchant payment method'  => [ false, false, false, [ false, false, false ] ],
 		];
 
-		foreach ( $choices as $scenario => [ $platform_method, $save_in_account, $save_to_platform, $expected ] ) {
-			$request->set_is_platform_payment_method( $platform_method );
+		foreach ( $choices as $scenario => [ $save_in_account, $save_to_platform, $platform_method, $expected ] ) {
 			$request->set_save_in_platform_account( $save_in_account );
 			$request->set_save_payment_method_to_platform( $save_to_platform );
+			$request->set_is_platform_payment_method( $platform_method );
 			$params = $request->get_params();
 
 			$this->assertSame(
 				$expected,
 				[
-					filter_var( $params['is_platform_payment_method'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ),
 					$params['save_in_platform_account'],
-					filter_var( $params['save_payment_method_to_platform'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ),
+					filter_var( $params['save_payment_method_to_platform'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ),
+					filter_var( $params['is_platform_payment_method'] ?? false, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ),
 				],
 				$scenario
 			);
