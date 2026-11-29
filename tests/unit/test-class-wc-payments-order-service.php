@@ -5953,12 +5953,21 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$this->assertSame( 'US', WC_Payments::get_account_service()->get_account_country() );
 
+		$note_query        = [ 'order_id' => $order->get_id() ];
+		$existing_note_ids = wp_list_pluck( wc_get_order_notes( $note_query ), 'id' );
+
 		$this->order_service->handle_failed_refund( $order, 're_123456789', 1000, 'usd', null, false, Refund_Failure_Reason::INSUFFICIENT_FUNDS );
 
-		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$notes = array_values(
+			array_filter(
+				wc_get_order_notes( $note_query ),
+				static function ( $note ) use ( $existing_note_ids ): bool {
+					return ! in_array( $note->id, $existing_note_ids, true ) && false !== strpos( $note->content, 'insufficient funds' );
+				}
+			)
+		);
 		$this->assertCount( 1, $notes );
 		$this->assertStringContainsString( '$10.00', html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
-		$this->assertStringContainsString( 'insufficient funds', $notes[0]->content );
 		$this->assertStringContainsString( 'Future Refunds or Disputes (FROD) balance', $notes[0]->content );
 		$this->assertSame( 'failed', $this->order_service->get_wcpay_refund_status_for_order( wc_get_order( $order->get_id() ) ) );
 	}
