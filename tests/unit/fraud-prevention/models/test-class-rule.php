@@ -51,14 +51,14 @@ class Fraud_Prevention_Models_Rule_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 1000, $rule->check->value );
 	}
 
-	public function test_it_fails_to_create_a_rule_instance_from_array_missing_key() {
+	public function test_it_fails_to_create_a_rule_instance_from_array_missing_check() {
 		$this->expectException( Fraud_Ruleset_Exception::class );
 		$this->expectExceptionMessage( 'Rule definition not valid.' );
 
 		Rule::from_array(
 			[
+				'key'     => 'rule_mock',
 				'outcome' => Rule::FRAUD_OUTCOME_ALLOW,
-				'check'   => $this->mock_check,
 			]
 		);
 	}
