@@ -70,6 +70,9 @@ class Get_Transactions_Summary_Test extends WCPAY_UnitTestCase {
 	public function test_get_transactions_summary_request_omits_empty_deposit_id() {
 		$request = new Get_Transactions_Summary( $this->mock_api_client, $this->mock_wc_payments_http_client );
 
+		$request->set_deposit_id( 'po_mock' );
+		$this->assertSame( 'po_mock', $request->get_params()['deposit_id'] );
+
 		$request->set_deposit_id( '' );
 
 		$this->assertArrayNotHasKey( 'deposit_id', $request->get_params() );

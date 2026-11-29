@@ -66,27 +66,17 @@ class Get_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_account_will_be_requested_as_test_mode_only_in_test_mode_onboarding() {
-		// enable test mode.
-		WC_Payments::mode()->test();
-		$request_test = new Get_Account( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertFalse( $request_test->get_default_params()['test_mode'] );
+		$modes = [
+			'test'                 => false,
+			'live'                 => false,
+			'test_mode_onboarding' => 'true',
+			'dev'                  => 'true',
+		];
 
-		// enable live mode.
-		WC_Payments::mode()->live();
-		$request_live = new Get_Account( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertFalse( $request_live->get_default_params()['test_mode'] );
-
-		// enable test mode onboarding.
-		WC_Payments::mode()->test_mode_onboarding();
-		$request_dev = new Get_Account( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertTrue( $request_dev->get_default_params()['test_mode'] );
-
-		// enable dev mode.
-		WC_Payments::mode()->dev();
-		$request_dev = new Get_Account( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertTrue( $request_dev->get_default_params()['test_mode'] );
-
-		// reset the test.
-		WC_Payments::mode()->live();
+		foreach ( $modes as $mode => $expected ) {
+			WC_Payments::mode()->$mode();
+			$request = new Get_Account( $this->mock_api_client, $this->mock_wc_payments_http_client );
+			$this->assertSame( $expected, $request->get_params()['test_mode'], $mode );
+		}
 	}
 }
