@@ -300,9 +300,26 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->mock_customer_service->method( 'get_customer_id_for_order' )->willReturn( 'cus_manual_renewal' );
-		$this->mock_product_service->method( 'get_or_create_wcpay_product_id' )->willReturn( 'prod_manual_renewal' );
-		$this->mock_product_service->method( 'get_wcpay_product_id_for_item' )->willReturn( 'prod_shipping' );
+		$customer_lookups = [];
+		$this->mock_customer_service->method( 'get_customer_id_for_order' )->willReturnCallback(
+			static function () use ( &$customer_lookups ) {
+				$customer_lookups[] = 'get_customer_id_for_order';
+				return 'cus_manual_renewal';
+			}
+		);
+		$product_lookups = [];
+		foreach ( [
+			'get_or_create_wcpay_product_id' => 'prod_manual_renewal',
+			'get_wcpay_product_id_for_item'  => 'prod_shipping',
+			'get_wcpay_price_id'             => 'price_manual_renewal',
+		] as $method => $result ) {
+			$this->mock_product_service->method( $method )->willReturnCallback(
+				static function () use ( &$product_lookups, $method, $result ) {
+					$product_lookups[] = $method;
+					return $result;
+				}
+			);
+		}
 		$this->mock_product_service->method( 'is_valid_billing_cycle' )->willReturn( true );
 		$sent = [];
 		$this->mock_api_client->method( 'create_subscription' )->willReturnCallback(
@@ -318,6 +335,8 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$this->subscription_service->create_subscription_for_manual_renewal( $mock_order->get_id() );
 
 		$this->assertSame( [], $sent );
+		$this->assertSame( [], $customer_lookups, 'An existing subscription needs no customer lookup.' );
+		$this->assertSame( [], $product_lookups, 'An existing subscription needs no product or price lookup.' );
 		$this->assertSame( 'sub_test123', get_post_meta( $mock_subscription->get_id(), '_wcpay_subscription_id', true ) );
 	}
 
