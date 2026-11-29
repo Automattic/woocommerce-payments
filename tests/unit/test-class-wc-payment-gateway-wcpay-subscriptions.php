@@ -381,68 +381,23 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment() {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$order = WC_Helper_Order::create_order( self::USER_ID );
+		$order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ new WC_Subscription() ] );
 
-		$token = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
-		$renewal_order->add_payment_token( $token );
+		$payment = $this->send_scheduled_renewal( $order );
 
-		$mock_subscription = new WC_Subscription();
+		$this->assertArrayNotHasKey( 'setup_future_usage', $payment );
+		$this->assertSame( $order->get_id(), $payment['metadata']['order_id'] );
+		$this->assertSame( 'recurring', $payment['metadata']['payment_type'] );
 
-		$this->mock_wcs_get_subscriptions_for_renewal_order( [ '1' => $mock_subscription ] );
-
-		$this->mock_customer_service
-			->expects( $this->once() )
-			->method( 'get_customer_id_by_user_id' )
-			->with( self::USER_ID )
-			->willReturn( self::CUSTOMER_ID );
-
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
-
-		$request->expects( $this->once() )
-			->method( 'set_customer' )
-			->with( self::CUSTOMER_ID );
-
-		$request->expects( $this->once() )
-			->method( 'set_payment_method' )
-			->with( self::PAYMENT_METHOD_ID );
-
-		$request->expects( $this->once() )
-			->method( 'set_cvc_confirmation' )
-			->with( null );
-
-		$request->expects( $this->once() )
-			->method( 'set_amount' )
-			->with( 5000 )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'set_currency_code' )
-			->with( 'usd' )
-			->willReturn( $request );
-
-		$request->expects( $this->never() )
-			->method( 'setup_future_usage' );
-
-		$request->expects( $this->once() )
-			->method( 'set_capture_method' )
-			->with( false );
-
-		$request->expects( $this->once() )
-			->method( 'set_off_session' )
-			->with( true );
-
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( WC_Helper_Intention::create_intention() );
-
-		$this->mock_customer_service
-			->expects( $this->any() )
-			->method( 'update_customer_for_user' )
-			->willReturn( self::CUSTOMER_ID );
-
-		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
-
-		$this->assertEquals( 'processing', $renewal_order->get_status() );
+		$stored_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'processing', $stored_order->get_status() );
+		$this->assertTrue( $stored_order->is_paid() );
+		$this->assertSame( 'pi_mock', $stored_order->get_transaction_id() );
+		$this->assertSame( 'pi_mock', $stored_order->get_meta( '_intent_id', true ) );
+		$this->assertSame( 'ch_mock', $stored_order->get_meta( '_charge_id', true ) );
+		$this->assertSame( 'txn_mock', $stored_order->get_meta( '_wcpay_payment_transaction_id', true ) );
 	}
 
 	public function test_scheduled_subscription_payment_repairs_missing_renewal_token_from_parent_order() {
@@ -968,70 +923,117 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment_adds_mandate() {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
-		$token         = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
-		$renewal_order->add_payment_token( $token );
+		$order = WC_Helper_Order::create_order( self::USER_ID );
+		$order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
 
-		$subscription_order = WC_Helper_Order::create_order();
-		$subscription_order->add_meta_data( '_stripe_mandate_id', 'mandate_id' );
-		$subscription_order->save_meta_data();
+		$parent_order = new WC_Order();
+		$parent_order->update_meta_data( '_stripe_mandate_id', 'mandate_india' );
+		$parent_order->save();
+		$subscription = new WC_Subscription();
+		$subscription->set_parent( $parent_order );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ $subscription ] );
 
-		$mock_subscription = new WC_Subscription();
-		$mock_subscription->set_parent( $subscription_order );
+		$payment = $this->send_scheduled_renewal( $order );
 
-		$this->mock_wcs_get_subscriptions_for_renewal_order( [ '1' => $mock_subscription ] );
+		$this->assertSame( 'mandate_india', $payment['mandate'] ?? null );
+	}
 
-		$this->mock_customer_service
-			->expects( $this->once() )
+	/**
+	 * Run the real request and decode the local processor reply for one renewal.
+	 *
+	 * @param WC_Order $order Renewal order.
+	 * @return array Payment parameters sent to the processor.
+	 */
+	private function send_scheduled_renewal( WC_Order $order ): array {
+		$this->mock_customer_service->expects( $this->once() )
 			->method( 'get_customer_id_by_user_id' )
-			->with( self::USER_ID )
+			->with( 1 )
 			->willReturn( self::CUSTOMER_ID );
+		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturn( self::CUSTOMER_ID );
 
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$intent = [
+			'id'             => self::PAYMENT_INTENT_ID,
+			'customer'       => self::CUSTOMER_ID,
+			'payment_method' => self::PAYMENT_METHOD_ID,
+			'amount'         => 5000,
+			'currency'       => 'usd',
+			'created'        => 1653073538,
+			'status'         => Intent_Status::SUCCEEDED,
+			'client_secret'  => 'cs_mock',
+			'metadata'       => [ 'order_key' => $order->get_order_key() ],
+			'charges'        => [
+				'total_count' => 1,
+				'data'        => [
+					[
+						'id'                     => self::CHARGE_ID,
+						'amount'                 => 5000,
+						'amount_captured'        => 5000,
+						'application_fee_amount' => 0,
+						'currency'               => 'usd',
+						'created'                => 1653073538,
+						'status'                 => Intent_Status::SUCCEEDED,
+						'captured'               => true,
+						'paid'                   => true,
+						'payment_intent'         => self::PAYMENT_INTENT_ID,
+						'payment_method_details' => [
+							'type' => Payment_Method::CARD,
+							'card' => [
+								'brand' => 'visa',
+								'last4' => '4242',
+							],
+						],
+						'balance_transaction'    => [ 'id' => 'txn_mock' ],
+					],
+				],
+			],
+		];
 
-		$request->expects( $this->once() )
-			->method( 'set_customer' )
-			->with( self::CUSTOMER_ID );
+		$sent = [];
+		/** @var WC_Payments_Http&\PHPUnit\Framework\MockObject\MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->expects( $this->once() )->method( 'remote_request' )->willReturnCallback(
+			static function ( $request, $body ) use ( &$sent, $intent ) {
+				$sent[] = [ $request['method'], wp_parse_url( $request['url'], PHP_URL_PATH ), json_decode( $body, true ) ];
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => wp_json_encode( $intent ),
+				];
+			}
+		);
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $class_name ) use ( $api_client, $http ) {
+				return Create_And_Confirm_Intention::class === $class_name ? new Create_And_Confirm_Intention( $api_client, $http ) : $request;
+			},
+			10,
+			2
+		);
 
-		$request->expects( $this->once() )
-			->method( 'set_payment_method' )
-			->with( self::PAYMENT_METHOD_ID );
+		$container              = wcpay_get_test_container();
+		$original_order_service = $container->get( OrderService::class );
+		$container->reset_replacement( OrderService::class );
+		try {
+			$this->wcpay_gateway->scheduled_subscription_payment( $order->get_total(), $order );
+		} finally {
+			$container->replace( OrderService::class, $original_order_service );
+		}
 
-		$request->expects( $this->once() )
-			->method( 'set_cvc_confirmation' )
-			->with( null );
+		$this->assertCount( 1, $sent );
+		[ $method, $path, $payment ] = $sent[0];
+		$this->assertSame( 'POST', $method );
+		$this->assertStringEndsWith( '/wcpay/intentions', $path );
+		$this->assertSame( 5000, $payment['amount'] );
+		$this->assertSame( 'usd', $payment['currency'] );
+		$this->assertSame( 'pm_mock', $payment['payment_method'] );
+		$this->assertSame( 'cus_mock', $payment['customer'] );
+		$this->assertSame( 'automatic', $payment['capture_method'] );
+		$this->assertSame( 'true', $payment['confirm'] ?? null );
+		$this->assertSame( 'true', $payment['off_session'] ?? null );
+		$this->assertArrayHasKey( 'cvc_confirmation', $payment );
+		$this->assertNull( $payment['cvc_confirmation'] );
 
-		$request->expects( $this->once() )
-			->method( 'set_amount' )
-			->with( 5000 )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'set_currency_code' )
-			->with( 'usd' )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'set_capture_method' )
-			->with( false );
-
-		$request->expects( $this->once() )
-			->method( 'set_off_session' )
-			->with( true );
-
-		$request->expects( $this->once() )
-			->method( 'set_capture_method' )
-			->with( false );
-
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( WC_Helper_Intention::create_intention() );
-
-		$request->expects( $this->once() )
-			->method( 'set_mandate' )
-			->with( 'mandate_id' );
-
-		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
+		return $payment;
 	}
 
 	public function test_subscription_payment_method_filter_bypass_other_payment_methods() {
