@@ -32,6 +32,10 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	const WOOPAY_INTENT_ID = 'pi_woopay_intent_id';
 
+	const RETRY_CART_HASH = 'checkout-retry-cart';
+	const GUEST_EMAIL     = 'guest-checkout@example.org';
+	const ORDER_OWNER_ID  = 1;
+
 	/**
 	 * System under test.
 	 *
@@ -100,34 +104,32 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_check_session_order_redirect_to_previous_order() {
-		$same_cart_hash = 'FAKE_SAME_CART_HASH';
-		$return_url     = 'https://example.com';
+		$shopper_id = self::factory()->user->create( [ 'role' => 'customer' ] );
+		wp_set_current_user( $shopper_id );
+		$this->service->init( WC_Payments::get_gateway(), $this->mock_order_service );
 
 		// Arrange the order saved in the session.
-		$session_order = WC_Helper_Order::create_order();
-		$session_order->set_cart_hash( $same_cart_hash );
+		$session_order = new WC_Order();
+		$session_order->set_customer_id( $shopper_id );
+		$session_order->set_cart_hash( self::RETRY_CART_HASH );
 		$session_order->set_status( Order_Status::COMPLETED );
 		$session_order->save();
 		$this->service->maybe_update_session_processing_order( $session_order->get_id() );
 
 		// Arrange the order is being processed.
-		$current_order = WC_Helper_Order::create_order();
-		$current_order->set_cart_hash( $same_cart_hash );
+		$current_order = new WC_Order();
+		$current_order->set_customer_id( $shopper_id );
+		$current_order->set_cart_hash( self::RETRY_CART_HASH );
 		$current_order->save();
 		$current_order_id = $current_order->get_id();
 
-		// Arrange the redirect URL.
-		$this->mock_gateway
-			->expects( $this->once() )
-			->method( 'get_return_url' )
-			->willReturn( $return_url );
-
-		// Act: process the order but redirect to the previous/session paid order.
 		$result = $this->service->check_against_session_processing_order( $current_order );
 
-		// Assert: the result of check_against_session_processing_order.
 		$this->assertSame( 'success', $result['result'] );
-		$this->assertStringContainsString( $return_url, $result['redirect'] );
+		$this->assertSame(
+			add_query_arg( 'wcpay_paid_for_previous_order', 'yes', $session_order->get_checkout_order_received_url() ),
+			$result['redirect']
+		);
 
 		// Assert: the behaviors of check_against_session_processing_order.
 		$notes = wc_get_order_notes( [ 'order_id' => $session_order->get_id() ] );
@@ -150,7 +152,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		);
 
 		// Arrange the order is being processed.
-		$current_order    = WC_Helper_Order::create_order();
+		$current_order = new WC_Order();
+		$current_order->save();
 		$current_order_id = $current_order->get_id();
 
 		// Act: call maybe_update_session_processing_order to store the order in session.
@@ -177,7 +180,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$same_cart_hash = 'FAKE_SAME_CART_HASH';
 
 		// Arrange a paid processing order whose session ID differs from the current session.
-		$session_order = WC_Helper_Order::create_order();
+		$session_order = new WC_Order();
+		$session_order->set_customer_id( self::ORDER_OWNER_ID );
 		$session_order->set_cart_hash( $same_cart_hash );
 		$session_order->set_status( Order_Status::COMPLETED );
 		$session_order->save();
@@ -185,7 +189,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		WC()->session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER_OWNER, 't_another_session' );
 
 		// Arrange the order is being processed.
-		$current_order = WC_Helper_Order::create_order();
+		$current_order = new WC_Order();
+		$current_order->set_customer_id( self::ORDER_OWNER_ID );
 		$current_order->set_cart_hash( $same_cart_hash );
 		$current_order->save();
 
@@ -201,26 +206,28 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_process_payment_check_session_and_continue_processing
 	 */
 	public function test_check_session_without_redirection( string $session_order_cart_hash, string $session_order_status, string $current_order_cart_hash ) {
+		wp_set_current_user( 0 );
+
 		// Arrange the order saved in the session.
-		$session_order = WC_Helper_Order::create_order();
+		$session_order = new WC_Order();
+		$session_order->set_billing_email( self::GUEST_EMAIL );
 		$session_order->set_cart_hash( $session_order_cart_hash );
 		$session_order->set_status( $session_order_status );
 		$session_order->save();
-		WC()->session->set(
-			Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER,
-			$session_order->get_id()
-		);
+		$this->service->maybe_update_session_processing_order( $session_order->get_id() );
 
 		// Arrange the order is being processed.
-		$current_order = WC_Helper_Order::create_order();
+		$current_order = new WC_Order();
+		$current_order->set_billing_email( self::GUEST_EMAIL );
 		$current_order->set_cart_hash( $current_order_cart_hash );
 		$current_order->save();
 
 		// Act.
 		$result = $this->service->check_against_session_processing_order( $current_order );
 
-		// Assert: no redirect was generated.
 		$this->assertNull( $result );
+		$this->assertSame( 'pending', wc_get_order( $current_order->get_id() )->get_status() );
+		$this->assertSame( $session_order->get_id(), WC()->session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER ) );
 	}
 
 	public function provider_process_payment_check_session_and_continue_processing() {

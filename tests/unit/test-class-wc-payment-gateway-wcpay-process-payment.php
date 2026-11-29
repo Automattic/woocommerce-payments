@@ -29,7 +29,9 @@ require_once __DIR__ . '/helpers/class-wc-mock-wc-data-store.php';
  * WC_Payment_Gateway_WCPay unit tests.
  */
 class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
-	const CUSTOMER_ID = 'cus_mock';
+	const CUSTOMER_ID     = 'cus_mock';
+	const RETRY_CART_HASH = 'checkout-retry-cart';
+	const CHECKOUT_EMAIL  = 'checkout@example.org';
 
 	/**
 	 * Original WCPay gateway.
@@ -1858,29 +1860,46 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_process_payment_check_session_order_redirect_to_previous_order() {
-		// Mock response from the session order check.
-		$response = [
-			'mock_param' => 1,
-		];
+		wp_set_current_user( 0 );
 
-		// Arrange the order is being processed.
-		$current_order    = WC_Helper_Order::create_order();
-		$current_order_id = $current_order->get_id();
+		$paid_order = new WC_Order();
+		$paid_order->set_billing_email( self::CHECKOUT_EMAIL );
+		$paid_order->set_cart_hash( self::RETRY_CART_HASH );
+		$paid_order->set_status( Order_Status::PROCESSING );
+		$paid_order->save();
 
-		// Arrange the DPPS to return the response.
-		$this->mock_dpps->expects( $this->once() )
+		$retry_order = new WC_Order();
+		$retry_order->set_billing_email( self::CHECKOUT_EMAIL );
+		$retry_order->set_cart_hash( self::RETRY_CART_HASH );
+		$retry_order->save();
+
+		$duplicate_prevention = new Duplicate_Payment_Prevention_Service();
+		$duplicate_prevention->init( $this->wcpay_gateway, WC_Payments::get_order_service() );
+		$this->mock_dpps
 			->method( 'check_against_session_processing_order' )
-			->with( wc_get_order( $current_order_id ) )
-			->willReturn( $response );
+			->willReturnCallback( [ $duplicate_prevention, 'check_against_session_processing_order' ] );
 
-		// Assert: no call to the server to confirm the payment.
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+		$this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class, 0 );
 
-		// Act: process the order but redirect to the previous/session paid order.
-		$result = $this->mock_wcpay_gateway->process_payment( $current_order_id );
+		$session        = WC()->session;
+		$previous_order = $session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER );
+		$previous_owner = $session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER_OWNER );
+		try {
+			$duplicate_prevention->maybe_update_session_processing_order( $paid_order->get_id() );
+			$result = $this->mock_wcpay_gateway->process_payment( $retry_order->get_id() );
+		} finally {
+			$session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER, $previous_order );
+			$session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER_OWNER, $previous_owner );
+		}
 
-		// Assert: the result of check_against_session_processing_order.
-		$this->assertSame( $response, $result );
+		$this->assertSame(
+			[
+				'result'   => 'success',
+				'redirect' => add_query_arg( 'wcpay_paid_for_previous_order', 'yes', $paid_order->get_checkout_order_received_url() ),
+			],
+			$result
+		);
 	}
 
 	public function test_process_payment_check_session_with_failed_intent_then_order_id_saved_to_session() {
