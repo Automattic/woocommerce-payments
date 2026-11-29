@@ -8,6 +8,7 @@
 use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\FrontendCurrencies;
 use WCPay\MultiCurrency\FrontendPrices;
+use WCPay\MultiCurrency\Geolocation;
 use WCPay\MultiCurrency\Utils;
 use WCPay\MultiCurrency\CachingEnvironment;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyException;
@@ -92,7 +93,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	/**
 	 * Mock of the MultiCurrencyAccountInterface.
 	 *
-	 * @var MultiCurrencyAccountInterface
+	 * @var MultiCurrencyAccountInterface&\PHPUnit\Framework\MockObject\MockObject
 	 */
 	private $mock_account;
 
@@ -315,15 +316,17 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		parent::tear_down();
 	}
 
-	public function test_available_currencies_uses_wc_currencies_when_no_stripe_account() {
+	public function test_available_currencies_uses_wc_currencies_when_cached_account_is_unavailable() {
 		$this->mock_account->method( 'get_cached_account_data' )->willReturn( false );
-
-		$this->init_multi_currency();
+		$this->mock_account->method( 'get_account_customer_supported_currencies' )->willReturn( [] );
+		$this->init_multi_currency( null, true, $this->mock_account );
 
 		$expected_currencies  = array_keys( get_woocommerce_currencies() );
 		$available_currencies = array_keys( $this->multi_currency->get_available_currencies() );
 
-		$this->assertEquals( sort( $expected_currencies ), sort( $available_currencies ) );
+		sort( $expected_currencies );
+		sort( $available_currencies );
+		$this->assertSame( $expected_currencies, $available_currencies );
 	}
 
 	public function test_registers_settings_with_account() {
@@ -341,38 +344,36 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_available_currencies_uses_wc_currencies_when_stripe_account_has_no_customer_supported_currencies() {
-		$this->mock_account->method( 'get_cached_account_data' )->willReturn( [ 'id' => 'acct' ] );
-
-		$this->init_multi_currency();
+		$this->mock_account->method( 'get_cached_account_data' )->willReturn( [ 'account_id' => 'acct' ] );
+		$this->mock_account->method( 'get_account_customer_supported_currencies' )->willReturn( [] );
+		$this->init_multi_currency( null, true, $this->mock_account );
 
 		$expected_currencies  = array_keys( get_woocommerce_currencies() );
 		$available_currencies = array_keys( $this->multi_currency->get_available_currencies() );
 
-		$this->assertEquals( sort( $expected_currencies ), sort( $available_currencies ) );
+		sort( $expected_currencies );
+		sort( $available_currencies );
+		$this->assertSame( $expected_currencies, $available_currencies );
 	}
 
 	public function test_available_currencies_uses_only_customer_supported_currencies_when_enabled_in_wc() {
-		$this->mock_account
-			->method( 'get_cached_account_data' )
-			->willReturn(
-				[
-					'customer_currencies' => [
-						'supported' => [
-							'usd',
-							'cad',
-							'random',
-							'brl',
-						],
-					],
-				]
-			);
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		$account = $this->getMockBuilder( WC_Payments_Account::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'get_cached_account_data', 'is_provider_connected' ] )
+			->getMock();
+		$account->method( 'get_cached_account_data' )->willReturn(
+			[
+				'account_id'          => 'acct',
+				'customer_currencies' => [ 'supported' => [ 'cad', 'random', 'brl' ] ],
+			]
+		);
+		$this->init_multi_currency( null, true, $account );
 
-		$this->init_multi_currency();
-
-		$expected_currencies  = [ 'USD', 'CAD', 'BRL' ];
 		$available_currencies = array_keys( $this->multi_currency->get_available_currencies() );
+		sort( $available_currencies );
 
-		$this->assertEquals( sort( $expected_currencies ), sort( $available_currencies ) );
+		$this->assertSame( [ 'BRL', 'CAD', 'USD' ], $available_currencies );
 	}
 
 	public function test_get_available_currencies_adds_store_currency() {
@@ -2888,31 +2889,47 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_display_geolocation_currency_update_notice_does_not_display_if_using_default_currency() {
-		WC()->session->set( WCPay\MultiCurrency\MultiCurrency::CURRENCY_SESSION_KEY, 'US' );
-		add_filter(
-			'woocommerce_geolocate_ip',
-			function () {
-				return 'US';
-			}
-		);
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		$original_currency = WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY );
+		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::UNITED_STATES_DOLLAR );
+		$locate_visitor = static function () {
+			return 'US';
+		};
+		add_filter( 'woocommerce_geolocate_ip', $locate_visitor );
 
-		$this->multi_currency->display_geolocation_currency_update_notice();
-
-		$this->expectOutputString( '' );
+		try {
+			$geolocation = new Geolocation( $this->localization_service );
+			$this->assertSame( 'USD', $geolocation->get_currency_by_customer_location() );
+			$selected = $this->multi_currency->get_explicit_selected_currency();
+			$this->assertSame( 'USD', $selected ? $selected->get_code() : null );
+			$this->expectOutputString( '' );
+			$this->multi_currency->display_geolocation_currency_update_notice();
+		} finally {
+			remove_filter( 'woocommerce_geolocate_ip', $locate_visitor );
+			WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, $original_currency );
+		}
 	}
 
 	public function test_display_geolocation_currency_update_notice_does_not_display_if_using_other_currency_than_geolocated() {
-		WC()->session->set( WCPay\MultiCurrency\MultiCurrency::CURRENCY_SESSION_KEY, 'CAD' );
-		add_filter(
-			'woocommerce_geolocate_ip',
-			function () {
-				return 'US';
-			}
-		);
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		$original_currency = WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY );
+		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
+		$locate_visitor = static function () {
+			return 'CA';
+		};
+		add_filter( 'woocommerce_geolocate_ip', $locate_visitor );
 
-		$this->multi_currency->display_geolocation_currency_update_notice();
-
-		$this->expectOutputString( '' );
+		try {
+			$geolocation = new Geolocation( $this->localization_service );
+			$this->assertSame( 'CAD', $geolocation->get_currency_by_customer_location() );
+			$selected = $this->multi_currency->get_explicit_selected_currency();
+			$this->assertSame( 'GBP', $selected ? $selected->get_code() : null );
+			$this->expectOutputString( '' );
+			$this->multi_currency->display_geolocation_currency_update_notice();
+		} finally {
+			remove_filter( 'woocommerce_geolocate_ip', $locate_visitor );
+			WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, $original_currency );
+		}
 	}
 
 	public function test_display_geolocation_currency_update_notice_prints_a_template_in_cache_mode_without_session() {
@@ -3232,23 +3249,17 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider get_raw_conversion_provider
 	 */
-	public function test_get_raw_conversion( $amount, $to_currency, $from_currency ) {
-		// Arrange: Get the expected amount.
-		$expected = $amount;
-		if ( '' !== $from_currency ) {
-			$expected = $expected * ( 1 / $this->mock_available_currencies[ $from_currency ] );
-		}
-		$expected = $expected * $this->mock_available_currencies[ $to_currency ];
+	public function test_get_raw_conversion( $amount, $to_currency, $from_currency, $expected ) {
+		$converted = $this->multi_currency->get_raw_conversion( $amount, $to_currency, $from_currency );
 
-		// Act/Assert: Confirm the expected amount is returned.
-		$this->assertSame( $expected, $this->multi_currency->get_raw_conversion( $amount, $to_currency, $from_currency ) );
+		$this->assertEqualsWithDelta( $expected, $converted, 1e-12 );
 	}
 
 	public function get_raw_conversion_provider() {
 		return [
-			'CAD'     => [ 10.00, 'CAD', '' ],
-			'GBP CAD' => [ 10.00, 'GBP', 'CAD' ],
-			'CAD GBP' => [ 10.00, 'CAD', 'GBP' ],
+			'CAD'     => [ 10.00, Currency_Code::CANADIAN_DOLLAR, '', 12.06823 ],
+			'GBP CAD' => [ 10.00, Currency_Code::POUND_STERLING, Currency_Code::CANADIAN_DOLLAR, 5.867463579994747 ],
+			'CAD GBP' => [ 10.00, Currency_Code::CANADIAN_DOLLAR, Currency_Code::POUND_STERLING, 17.043139448015037 ],
 		];
 	}
 
