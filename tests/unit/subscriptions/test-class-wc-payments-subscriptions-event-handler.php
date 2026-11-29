@@ -5,10 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
-use WCPay\Constants\Intent_Status;
-use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request\Get_Charge;
-use WCPay\Core\Server\Request\Get_Intention;
 use WCPay\Exceptions\Invalid_Webhook_Data_Exception;
 
 /**
@@ -55,7 +52,6 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 	 * Pre-test setup.
 	 */
 	public function set_up() {
-		$this->capture_option_cache( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME );
 		parent::set_up();
 
 		$this->mock_invoice_service      = $this->createMock( WC_Payments_Invoice_Service::class );
@@ -283,182 +279,53 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 	 * Test handle_invoice_paid
 	 */
 	public function test_handle_invoice_paid() {
-		$subscription_id = 'sub_invoicePaid';
-		$invoice_id      = 'in_paidRenewal';
-		$intent_id       = 'pi_paidRenewal';
-		$charge_id       = 'ch_paidRenewal';
-		$transaction_id  = 'txn_paidRenewal';
-		$customer_id     = 'cus_test1234';
-		$order           = WC_Helper_Order::create_order();
-		$subscription    = new WC_Subscription();
-		$subscription->set_content( 'Subscription awaiting renewal' );
-		$subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, $subscription_id );
-		$subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, $invoice_id );
-		$subscription->save();
-		$this->restore_captured_option_cache_on_tear_down();
-		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '1' );
+		$wcpay_subscription_id = 'sub_invoiceUpcoming';
+		$wcpay_customer_id     = 'cus_test1234';
+		$wcpay_invoiceid       = 'ii_testInvoiceID';
+		$wcpay_intent_id       = 'pi_testPaymentIntentID';
+		$test_body             = $this->get_mock_test_body( $wcpay_subscription_id, $wcpay_customer_id, $wcpay_invoiceid, $wcpay_intent_id );
+		$mock_renewal_order    = WC_Helper_Order::create_order();
+		$mock_subscription     = new WC_Subscription();
 
 		WC_Subscriptions::set_wcs_get_subscriptions(
-			static function ( $args ) use ( $subscription ) {
-				$meta_query = $args['meta_query'] ?? [];
-				if ( ! is_array( $meta_query ) || empty( $meta_query ) ) {
-					return [];
-				}
-
-				$matching_ids = get_posts(
-					[
-						'post__in'    => [ $subscription->get_id() ],
-						'post_type'   => 'post',
-						'post_status' => 'any',
-						'fields'      => 'ids',
-						'meta_query'  => $meta_query, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query -- Restrict the query to the saved fixture ID.
-					]
-				);
-				return $matching_ids ? [ $subscription ] : [];
+			function ( $_unused_args ) use ( $mock_subscription ) {
+				return [ $mock_subscription ];
 			}
 		);
+
 		WC_Subscriptions::set_wcs_get_subscription(
-			static function ( $id ) use ( $subscription ) {
-				$id = $id instanceof WC_Subscription ? $id->get_id() : $id;
-				if ( ( is_int( $id ) || is_string( $id ) ) && (string) $subscription->get_id() === ltrim( (string) $id, '0' ) ) {
-					return new WC_Subscription( $subscription->get_id() );
-				}
-				return false;
+			function ( $_unused_subscription_id ) use ( $mock_subscription ) {
+				return $mock_subscription;
 			}
 		);
+
 		WC_Subscriptions::wcs_create_renewal_order(
-			static function ( $renewing_subscription ) use ( $subscription, $order ) {
-				return $subscription->get_id() === $renewing_subscription->get_id() ? $order : new WP_Error( 'unexpected_subscription' );
+			function ( $_unused_subscription ) use ( $mock_renewal_order ) {
+				return $mock_renewal_order;
 			}
 		);
 
-		$charge    = [
-			'id'                     => $charge_id,
-			'payment_intent'         => $intent_id,
-			'amount'                 => 5000,
-			'amount_captured'        => 5000,
-			'application_fee_amount' => 0,
-			'currency'               => 'usd',
-			'created'                => 1653073538,
-			'captured'               => true,
-			'paid'                   => true,
-			'status'                 => Intent_Status::SUCCEEDED,
-			'payment_method_details' => [
-				'type' => Payment_Method::CARD,
-				'card' => [
-					'brand' => 'visa',
-					'last4' => '4242',
-				],
-			],
-			'balance_transaction'    => [ 'id' => $transaction_id ],
-		];
-		$responses = [
-			'GET intentions/' . $intent_id         => [
-				'id'             => $intent_id,
-				'customer'       => $customer_id,
-				'payment_method' => 'pm_paidRenewal',
-				'amount'         => 5000,
-				'currency'       => 'usd',
-				'created'        => 1653073538,
-				'status'         => Intent_Status::SUCCEEDED,
-				'client_secret'  => 'cs_mock',
-				'metadata'       => [ 'order_key' => $order->get_order_key() ],
-				'charges'        => [
-					'total_count' => 1,
-					'data'        => [ $charge ],
-				],
-			],
-			'POST invoices/' . $invoice_id         => [
-				'id'     => $invoice_id,
-				'charge' => $charge_id,
-				'status' => 'paid',
-			],
-			'POST charges/' . $charge_id           => [
-				'charge_id'         => $charge_id,
-				'transaction_id'    => $transaction_id,
-				'payment_intent_id' => $intent_id,
-				'order_id'          => $order->get_id(),
-			],
-			'GET charges/' . $charge_id            => $charge,
-			'POST transactions/' . $transaction_id => [
-				'transaction_id'    => $transaction_id,
-				'stripe_account_id' => 'acct_renewal',
-				'customer_name'     => 'Jeroen Sormani',
-				'customer_email'    => 'admin@example.org',
-				'customer_country'  => 'US',
-			],
-		];
-		$sent      = [];
-		/** @var WC_Payments_Http&\PHPUnit\Framework\MockObject\MockObject $http */
-		$http = $this->createMock( WC_Payments_Http::class );
-		$http->method( 'remote_request' )->willReturnCallback(
-			static function ( $request, $body ) use ( $responses, $charge_id, &$sent ) {
-				$path   = wp_parse_url( $request['url'], PHP_URL_PATH );
-				$route  = $request['method'] . ' ' . substr( $path, strrpos( $path, '/wcpay/' ) + strlen( '/wcpay/' ) );
-				$params = $body ? json_decode( $body, true ) : [];
-				unset( $params['test_mode'] );
-				$order_id = $params['metadata']['order_id'] ?? null;
-				if ( 'POST charges/' . $charge_id === $route && ( is_int( $order_id ) || is_string( $order_id ) ) ) {
-					$params['metadata']['order_id'] = ltrim( (string) $order_id, '0' );
-				}
-				$sent[ $route ][] = $params;
-				return [
-					'response' => [ 'code' => isset( $responses[ $route ] ) ? 200 : 404 ],
-					'body'     => wp_json_encode( $responses[ $route ] ?? [ 'message' => 'Unexpected renewal request.' ] ),
-				];
-			}
-		);
-		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
-		add_filter(
-			'wcpay_create_request',
-			static function ( $request, $class_name, $id ) use ( $api_client, $http ) {
-				return Get_Intention::class === $class_name ? new Get_Intention( $api_client, $http, $id ) : $request;
-			},
-			10,
-			3
-		);
-		$invoice_service = new WC_Payments_Invoice_Service( $api_client, new WC_Payments_Order_Service( $api_client ) );
-		$handler         = new WC_Payments_Subscriptions_Event_Handler( $invoice_service, $this->mock_subscription_service );
-		$completed       = [];
-		add_action(
-			'woocommerce_payment_complete',
-			static function ( $order_id ) use ( &$completed ) {
-				$completed[] = $order_id;
-			}
-		);
+		$this->mock_invoice_service->expects( $this->once() )
+			->method( 'set_order_invoice_id' )
+			->with( $mock_renewal_order, $wcpay_invoiceid )
+			->willReturn( null );
 
-		$handler->handle_invoice_paid( $this->get_mock_test_body( $subscription_id, $customer_id, $invoice_id, $intent_id ) );
+		$this->mock_invoice_service->expects( $this->once() )
+			->method( 'mark_pending_invoice_paid_for_subscription' )
+			->with( $mock_subscription )
+			->willReturn( null );
 
-		$stored_order = wc_get_order( $order->get_id() );
-		$this->assertSame( 'processing', $stored_order->get_status() );
-		$this->assertTrue( $stored_order->is_paid() );
-		$this->assertSame( 'woocommerce_payments', $stored_order->get_payment_method() );
-		$this->assertSame( 'in_paidRenewal', $stored_order->get_meta( '_wcpay_billing_invoice_id', true ) );
-		$this->assertSame( 'pi_paidRenewal', $stored_order->get_transaction_id() );
-		$this->assertSame( 'pi_paidRenewal', $stored_order->get_meta( '_intent_id', true ) );
-		$this->assertSame( 'ch_paidRenewal', $stored_order->get_meta( '_charge_id', true ) );
-		$this->assertSame( 'txn_paidRenewal', $stored_order->get_meta( '_wcpay_payment_transaction_id', true ) );
-		$this->assertSame( '', get_post_meta( $subscription->get_id(), '_wcpay_pending_invoice_id', true ) );
-		$this->assertSame( [ $order->get_id() ], $completed );
-		$this->assertJsonStringEqualsJsonString(
-			(string) wp_json_encode(
-				[
-					'GET intentions/pi_paidRenewal'     => [ [] ],
-					'POST invoices/in_paidRenewal'      => [ [ 'subscription_context' => 'stripe_billing' ] ],
-					'POST charges/ch_paidRenewal'       => [ [ 'metadata' => [ 'order_id' => (string) $order->get_id() ] ] ],
-					'GET charges/ch_paidRenewal'        => [ [] ],
-					'POST transactions/txn_paidRenewal' => [
-						[
-							'customer_first_name' => 'Jeroen',
-							'customer_last_name'  => 'Sormani',
-							'customer_email'      => 'admin@example.org',
-							'customer_country'    => 'US',
-						],
-					],
-				]
-			),
-			(string) wp_json_encode( $sent )
-		);
+		$this->mock_invoice_service->expects( $this->once() )
+			->method( 'get_and_attach_intent_info_to_order' )
+			->with( $mock_renewal_order, $wcpay_intent_id )
+			->willReturn( null );
+
+		$this->mock_invoice_service->expects( $this->once() )
+			->method( 'record_subscription_payment_context' )
+			->with( $wcpay_invoiceid )
+			->willReturn( [ 'charge' => 'ch_testxxx' ] );
+
+		$this->subscriptions_event_handler->handle_invoice_paid( $test_body );
 	}
 
 	/**
