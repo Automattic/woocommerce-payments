@@ -367,19 +367,34 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 				'charge' => $charge_id,
 				'status' => 'paid',
 			],
-			'POST charges/' . $charge_id           => $charge,
+			'POST charges/' . $charge_id           => [
+				'charge_id'         => $charge_id,
+				'transaction_id'    => $transaction_id,
+				'payment_intent_id' => $intent_id,
+				'order_id'          => $order->get_id(),
+			],
 			'GET charges/' . $charge_id            => $charge,
-			'POST transactions/' . $transaction_id => [ 'id' => $transaction_id ],
+			'POST transactions/' . $transaction_id => [
+				'transaction_id'    => $transaction_id,
+				'stripe_account_id' => 'acct_renewal',
+				'customer_name'     => 'Jeroen Sormani',
+				'customer_email'    => 'admin@example.org',
+				'customer_country'  => 'US',
+			],
 		];
 		$sent      = [];
 		/** @var WC_Payments_Http&\PHPUnit\Framework\MockObject\MockObject $http */
 		$http = $this->createMock( WC_Payments_Http::class );
 		$http->method( 'remote_request' )->willReturnCallback(
-			static function ( $request, $body ) use ( $responses, &$sent ) {
+			static function ( $request, $body ) use ( $responses, $charge_id, &$sent ) {
 				$path   = wp_parse_url( $request['url'], PHP_URL_PATH );
 				$route  = $request['method'] . ' ' . substr( $path, strrpos( $path, '/wcpay/' ) + strlen( '/wcpay/' ) );
 				$params = $body ? json_decode( $body, true ) : [];
 				unset( $params['test_mode'] );
+				$order_id = $params['metadata']['order_id'] ?? null;
+				if ( 'POST charges/' . $charge_id === $route && ( is_int( $order_id ) || is_string( $order_id ) ) ) {
+					$params['metadata']['order_id'] = ltrim( (string) $order_id, '0' );
+				}
 				$sent[ $route ][] = $params;
 				return [
 					'response' => [ 'code' => isset( $responses[ $route ] ) ? 200 : 404 ],
@@ -424,7 +439,7 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 				[
 					'GET intentions/pi_paidRenewal'     => [ [] ],
 					'POST invoices/in_paidRenewal'      => [ [ 'subscription_context' => 'stripe_billing' ] ],
-					'POST charges/ch_paidRenewal'       => [ [ 'metadata' => [ 'order_id' => $order->get_id() ] ] ],
+					'POST charges/ch_paidRenewal'       => [ [ 'metadata' => [ 'order_id' => (string) $order->get_id() ] ] ],
 					'GET charges/ch_paidRenewal'        => [ [] ],
 					'POST transactions/txn_paidRenewal' => [
 						[

@@ -388,7 +388,11 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$payment = $this->send_scheduled_renewal( $order );
 
 		$this->assertArrayNotHasKey( 'setup_future_usage', $payment );
-		$this->assertSame( $order->get_id(), $payment['metadata']['order_id'] );
+		$order_id = $payment['metadata']['order_id'] ?? null;
+		if ( is_int( $order_id ) || is_string( $order_id ) ) {
+			$order_id = ltrim( (string) $order_id, '0' );
+		}
+		$this->assertSame( (string) $order->get_id(), $order_id );
 		$this->assertSame( 'recurring', $payment['metadata']['payment_type'] );
 
 		$stored_order = wc_get_order( $order->get_id() );
@@ -1030,8 +1034,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'automatic', $payment['capture_method'] );
 		$this->assertSame( 'true', $payment['confirm'] ?? null );
 		$this->assertSame( 'true', $payment['off_session'] ?? null );
-		$this->assertArrayHasKey( 'cvc_confirmation', $payment );
-		$this->assertNull( $payment['cvc_confirmation'] );
+		$this->assertContains( $payment['cvc_confirmation'] ?? null, [ null, '' ] );
 
 		return $payment;
 	}

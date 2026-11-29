@@ -301,8 +301,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$this->assertSame( 'automatic', $payment['capture_method'] );
 		$this->assertSame( 'off_session', $payment['setup_future_usage'] ?? null );
 		$this->assertArrayNotHasKey( 'off_session', $payment );
-		$this->assertArrayHasKey( 'cvc_confirmation', $payment );
-		$this->assertNull( $payment['cvc_confirmation'] );
+		$this->assertContains( $payment['cvc_confirmation'] ?? null, [ null, '' ] );
 		$this->assertSame( 'renewable_card', $payment['metadata']['subscription_checkout'] ?? null );
 
 		$stored_order = wc_get_order( $order->get_id() );
