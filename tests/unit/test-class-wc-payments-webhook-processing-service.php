@@ -1514,6 +1514,8 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_wcpay_gateway->expects( $this->never() )->method( 'get_option' );
 
 		$this->use_persisted_webhook_orders();
+		$note_query     = [ 'order_id' => $order->get_id() ];
+		$existing_notes = wp_list_pluck( wc_get_order_notes( $note_query ), 'id', 'id' );
 		$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), $intent_id );
 
 		$paid_order = wc_get_order( $order->get_id() );
@@ -1524,8 +1526,15 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'pm_foo', $paid_order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( 'eur', $paid_order->get_meta( '_wcpay_intent_currency' ) );
 		$this->assertSame( 'succeeded', $paid_order->get_meta( '_intention_status' ) );
-		$notes = wp_list_pluck( wc_get_order_notes( [ 'order_id' => $paid_order->get_id() ] ), 'content' );
-		$this->assertCount( 1, preg_grep( '/\bsuccessfully charged\b.*\bpi_order_payment\b/s', $notes ) );
+		$notes        = wp_list_pluck( wc_get_order_notes( $note_query ), 'content', 'id' );
+		$charge_notes = array_filter(
+			array_diff_key( $notes, $existing_notes ),
+			static function ( string $note ): bool {
+				$text = html_entity_decode( wp_strip_all_tags( $note ) );
+				return preg_match( '/\bsuccessfully\s+charged\b/u', $text ) && preg_match( '/\bpi_order_payment\b/', $text );
+			}
+		);
+		$this->assertCount( 1, $charge_notes );
 
 		$unrelated_order = wc_get_order( $sibling->get_id() );
 		$this->assertSame( 'pending', $unrelated_order->get_status() );
