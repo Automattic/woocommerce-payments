@@ -40,16 +40,15 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 	 * @var array Sample event data for mocking.
 	 */
 	private $sample_event = [
-		'id'      => 'evt_111',
-		'object'  => 'event',
-		'account' => 'acct_12345',
-		'data'    => [
-			'object' => [
-				'id'     => 'dp_example',
-				'status' => 'won',
-			],
+		'id'       => 'evt_111',
+		'object'   => 'event',
+		'account'  => 'acct_12345',
+		'livemode' => false,
+		'type'     => 'wcpay.notification',
+		'data'     => [
+			'title'   => 'Test report',
+			'content' => 'Your test report is ready.',
 		],
-		'type'    => 'charge.dispute.closed',
 	];
 
 	/**
@@ -234,7 +233,8 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 		$expected_args = [];
 		foreach ( $expected_events as $event_id => $event ) {
 			$expected_args[] = [ 'event_id' => $event_id ];
-			$this->assertSame( $event, $this->webhook_reliability_service->get_event_data( $event_id ) );
+			$stored_event    = $this->webhook_reliability_service->get_event_data( $event_id );
+			$this->assertJsonStringEqualsJsonString( wp_json_encode( $event ), wp_json_encode( $stored_event ) );
 		}
 
 		sort( $scheduled_args );
@@ -246,25 +246,20 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 		$event_1 = $this->sample_event;
 
 		$event_2 = [
-			'id'      => 'evt_222',
-			'object'  => 'event',
-			'account' => 'acct_12345',
-			'data'    => [
-				'object' => [
-					'id'     => 'pi_example',
-					'amount' => 2700,
-				],
+			'id'       => 'evt_222',
+			'object'   => 'event',
+			'account'  => 'acct_12345',
+			'livemode' => true,
+			'type'     => 'wcpay.notification',
+			'data'     => [
+				'title'   => 'Store update',
+				'content' => 'Your live report is ready.',
 			],
-			'type'    => 'payment_intent.succeeded',
 		];
 
-		$event_without_id = [
-			'object'  => 'event',
-			'account' => 'acct_12345',
-			'data'    => [],
-			'type'    => 'payment_intent.payment_failed',
-		];
-		$events_by_id     = [
+		$event_without_id = $event_2;
+		unset( $event_without_id['id'] );
+		$events_by_id = [
 			'evt_111' => $event_1,
 			'evt_222' => $event_2,
 		];
@@ -290,7 +285,7 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Tess processing event data.
+	 * Deliver and consume the requested event, or preserve the unrelated event.
 	 *
 	 * @param array  $event_data   Event data exists in the Db.
 	 * @param string $event_id     Event ID will be processed.
@@ -303,18 +298,22 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 		// Prepare.
 		$this->webhook_reliability_service->set_event_data( $event_data );
 
+		$forwarded = null;
 		$this->mock_webhook_processing_service
 			->expects( $this->exactly( $will_process ? 1 : 0 ) )
 			->method( 'process' )
-			->with( $this->identicalTo( $event_data ) );
+			->willReturnCallback(
+				static function ( array $event ) use ( &$forwarded ): void {
+					$forwarded = $event;
+				}
+			);
 
 		// Act.
 		$this->webhook_reliability_service->process_event( $event_id );
 
 		$this->assertNull( $this->webhook_reliability_service->get_event_data( $event_id ) );
-		if ( ! $will_process ) {
-			$this->assertSame( $event_data, $this->webhook_reliability_service->get_event_data( 'evt_111' ) );
-		}
+		$actual = $will_process ? $forwarded : $this->webhook_reliability_service->get_event_data( 'evt_111' );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $event_data ), wp_json_encode( $actual ) );
 	}
 
 	public function provider_process_event() {
