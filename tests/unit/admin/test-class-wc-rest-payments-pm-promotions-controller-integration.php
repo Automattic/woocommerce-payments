@@ -515,6 +515,7 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 		$keys = [ 'wp_rest_server', 'wp_current_filter', 'wp_actions', 'wp_filters' ];
 		if ( null === $controller ) {
 			$keys[] = 'wp_filter';
+			$keys[] = 'wp_rest_additional_fields';
 		}
 		$original = [];
 		foreach ( $keys as $key ) {
