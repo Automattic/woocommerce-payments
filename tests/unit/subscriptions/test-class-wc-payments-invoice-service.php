@@ -1209,9 +1209,11 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_order_with_two_lines( $total, string $currency ): WC_Order {
-		$order = WC_Helper_Order::create_order( 1, $total );
+		$order = new WC_Order();
+		$order->add_item( new WC_Order_Item_Product() );
+		$order->add_item( new WC_Order_Item_Shipping() );
+		$order->set_total( (string) $total );
 		$order->set_currency( $currency );
-		$order->save();
 
 		return $order;
 	}
