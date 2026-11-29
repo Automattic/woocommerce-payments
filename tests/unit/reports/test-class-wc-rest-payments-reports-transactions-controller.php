@@ -91,11 +91,7 @@ class WC_REST_Payments_Reports_Transactions_Controller_Test extends WCPAY_UnitTe
 		$request = new WP_REST_Request( 'POST' );
 		$request->set_param( 'order_id', 123 );
 
-		$params = $this->get_outgoing_transaction_params( $request );
-
-		$this->assertSame( 123, $params['order_id_is'] ?? null );
-		$this->assertArrayNotHasKey( 'customer_email_is', $params );
-		$this->assertArrayNotHasKey( 'source_is', $params );
+		$this->assertSame( [ 'order_id_is' => 123 ], $this->get_outgoing_transaction_filters( $request ) );
 	}
 
 	public function test_get_transactions_filter_all() {
@@ -104,20 +100,23 @@ class WC_REST_Payments_Reports_Transactions_Controller_Test extends WCPAY_UnitTe
 		$request->set_param( 'customer_email', 'test@example.org' );
 		$request->set_param( 'payment_method_type', 'visa' );
 
-		$params = $this->get_outgoing_transaction_params( $request );
-
-		$this->assertSame( 345, $params['order_id_is'] ?? null );
-		$this->assertSame( 'test@example.org', $params['customer_email_is'] ?? null );
-		$this->assertSame( 'visa', $params['source_is'] ?? null );
+		$this->assertSame(
+			[
+				'customer_email_is' => 'test@example.org',
+				'order_id_is'       => 345,
+				'source_is'         => 'visa',
+			],
+			$this->get_outgoing_transaction_filters( $request )
+		);
 	}
 
 	/**
-	 * Gets the parameters sent by the reporting controller's real transaction request.
+	 * Gets the active filters sent by the reporting controller's real transaction request.
 	 *
 	 * @param WP_REST_Request $request Report filters submitted by the merchant.
 	 * @return array
 	 */
-	private function get_outgoing_transaction_params( WP_REST_Request $request ): array {
+	private function get_outgoing_transaction_filters( WP_REST_Request $request ): array {
 		$params        = [];
 		$http          = new WC_Payments_Http( new Automattic\Jetpack\Connection\Manager( 'woocommerce-payments' ) );
 		$transactions  = new List_Transactions( $this->mock_api_client, $http );
@@ -141,7 +140,14 @@ class WC_REST_Payments_Reports_Transactions_Controller_Test extends WCPAY_UnitTe
 			remove_filter( 'wcpay_create_request', $create_filter, 10 );
 		}
 
-		return $params;
+		$filters = array_diff_key( $params, array_flip( [ 'page', 'pagesize', 'sort', 'direction', 'limit' ] ) );
+		foreach ( [ 'type_is_in', 'search' ] as $list_filter ) {
+			if ( [] === ( $filters[ $list_filter ] ?? null ) ) {
+				unset( $filters[ $list_filter ] );
+			}
+		}
+		ksort( $filters );
+		return $filters;
 	}
 
 	public function test_get_transaction_success() {
