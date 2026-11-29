@@ -290,7 +290,7 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 		];
 		$service    = $this->prepare_promotions( $promotions );
 
-		$this->with_promotions_routes(
+		$this->with_rest_server(
 			function ( WP_REST_Server $server ) use ( $service, $promotions ) {
 				$response = $server->dispatch( new WP_REST_Request( 'GET', self::ROUTE ) );
 				$this->assertSame( 200, $response->get_status() );
@@ -341,7 +341,7 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 				$this->assertSame( 200, $response->get_status() );
 				$this->assertSame( [ 'march-klarna__badge' ], array_column( $response->get_data(), 'id' ) );
 			},
-			$service
+			$this->controller( $service )
 		);
 	}
 
@@ -393,11 +393,11 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 					Payment_Method::KLARNA => $klarna,
 				]
 			);
-			$response = $this->with_promotions_routes(
+			$response = $this->with_rest_server(
 				static function ( WP_REST_Server $server ) {
 					return $server->dispatch( new WP_REST_Request( 'POST', self::ROUTE . '/march-klarna__spotlight/activate' ) );
 				},
-				$service
+				$this->controller( $service )
 			);
 		} finally {
 			$this->set_payment_gateway_map( $gateway_map );
@@ -430,7 +430,7 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 	 * @param string $callback Controller method serving the route.
 	 */
 	private function assert_registered_route( string $route, string $verb, string $callback ): void {
-		$this->with_promotions_routes(
+		$this->with_rest_server(
 			function ( WP_REST_Server $server ) use ( $route, $verb, $callback ) {
 				$routes = $server->get_routes();
 				$this->assertArrayHasKey( $route, $routes );
@@ -438,8 +438,7 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 				$this->assertArrayHasKey( $verb, $routes[ $route ][0]['methods'] );
 				$this->assertInstanceOf( WC_REST_Payments_PM_Promotions_Controller::class, $routes[ $route ][0]['callback'][0] );
 				$this->assertSame( $callback, $routes[ $route ][0]['callback'][1] );
-			},
-			new WC_Payments_PM_Promotions_Service()
+			}
 		);
 	}
 
@@ -474,61 +473,68 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 	 * @return WP_REST_Response
 	 */
 	private function dispatch_as_guest( WP_REST_Request $request ): WP_REST_Response {
-		return $this->with_promotions_routes(
+		return $this->with_rest_server(
 			static function ( WP_REST_Server $server ) use ( $request ) {
 				return $server->dispatch( $request );
-			}
+			},
+			$this->controller()
 		);
 	}
 
 	/**
-	 * Uses WordPress's normal REST bootstrap in a fresh registry for the scenario.
+	 * Runs the scenario in a fresh registry. Registration checks use the full WordPress bootstrap.
 	 *
-	 * @param callable                              $run     Scenario to run with the REST server.
-	 * @param WC_Payments_PM_Promotions_Service|null $service Test promotions service for the bootstrap.
-	 * @return mixed
+	 * @template T
+	 * @param callable(WP_REST_Server): T                    $run        Scenario to run with the REST server.
+	 * @param WC_REST_Payments_PM_Promotions_Controller|null $controller Controller for dispatching a specific workflow.
+	 * @return T
 	 */
-	private function with_promotions_routes( callable $run, ?WC_Payments_PM_Promotions_Service $service = null ) {
-		$previous_init = $GLOBALS['wp_filter']['rest_api_init']->callbacks ?? [];
-		$registration  = [ WC_Payments::class, 'init_rest_api' ];
-		if ( null === $service ) {
-			$registration = [ $this->controller(), 'register_routes' ];
-		} else {
-			$this->assertNotFalse( has_action( 'rest_api_init', $registration ) );
+	private function with_rest_server( callable $run, ?WC_REST_Payments_PM_Promotions_Controller $controller = null ) {
+		$keys = [ 'wp_rest_server', 'wp_current_filter', 'wp_actions', 'wp_filters' ];
+		if ( null === $controller ) {
+			$keys[] = 'wp_filter';
 		}
-
-		$has_server = array_key_exists( 'wp_rest_server', $GLOBALS );
-		$prior      = $GLOBALS['wp_rest_server'] ?? null;
-		$property   = new ReflectionProperty( WC_Payments::class, 'pm_promotions_service' );
-		$property->setAccessible( true );
-		$original_service = $property->getValue();
-		if ( null !== $service ) {
-			$property->setValue( null, $service );
+		$original = [];
+		foreach ( $keys as $key ) {
+			if ( array_key_exists( $key, $GLOBALS ) ) {
+				$original[ $key ] = $GLOBALS[ $key ];
+			}
 		}
-
-		// Use the production registrar without building WooCommerce's unrelated routes.
-		remove_all_actions( 'rest_api_init' );
-		add_action( 'rest_api_init', $registration );
-		$GLOBALS['wp_rest_server'] = null;
+		$hooks = &$GLOBALS['wp_filter'];
 		try {
-			try {
+			$GLOBALS['wp_rest_server'] = null;
+			if ( null === $controller ) {
+				// Bootstrap can mutate hooks. Retain all callbacks and leave the caller's objects intact.
+				$hooks  = array_map(
+					static function ( WP_Hook $hook ): WP_Hook {
+						return clone $hook;
+					},
+					$hooks
+				);
 				$server = rest_get_server();
-			} finally {
-				remove_all_actions( 'rest_api_init' );
-				foreach ( $previous_init as $priority => $callbacks ) {
-					foreach ( $callbacks as $callback ) {
-						add_action( 'rest_api_init', $callback['function'], $priority, $callback['accepted_args'] );
+			} else {
+				$registration           = $hooks['rest_api_init'] ?? null;
+				$hooks['rest_api_init'] = new WP_Hook();
+				add_action( 'rest_api_init', [ $controller, 'register_routes' ] );
+				try {
+					$server = rest_get_server();
+				} finally {
+					if ( null === $registration ) {
+						unset( $hooks['rest_api_init'] );
+					} else {
+						$hooks['rest_api_init'] = $registration;
 					}
 				}
 			}
 
 			return $run( $server );
 		} finally {
-			$property->setValue( null, $original_service );
-			if ( $has_server ) {
-				$GLOBALS['wp_rest_server'] = $prior;
-			} else {
-				unset( $GLOBALS['wp_rest_server'] );
+			foreach ( $keys as $key ) {
+				if ( array_key_exists( $key, $original ) ) {
+					$GLOBALS[ $key ] = $original[ $key ];
+				} else {
+					unset( $GLOBALS[ $key ] );
+				}
 			}
 		}
 	}
