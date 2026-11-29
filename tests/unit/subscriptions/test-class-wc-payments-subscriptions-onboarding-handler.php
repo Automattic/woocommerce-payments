@@ -9,6 +9,11 @@
  * WC_Payments_Subscriptions_Onboarding_Handler unit tests.
  */
 class WC_Payments_Subscriptions_Onboarding_Handler_Test extends WCPAY_UnitTestCase {
+	public function set_up() {
+		$this->capture_option_cache( WC_Payments_Subscriptions_Onboarding_Handler::WCPAY_SUBSCRIPTION_AUTO_PUBLISH_PRODUCTS );
+		parent::set_up();
+	}
+
 	public function test_payments_subscriptions_onboarding_handler_product_save() {
 		$account = $this->createMock( WC_Payments_Account::class );
 		$account->method( 'is_stripe_connected' )->willReturn( true );
@@ -39,6 +44,7 @@ class WC_Payments_Subscriptions_Onboarding_Handler_Test extends WCPAY_UnitTestCa
 		$product->set_name( 'Subscription awaiting onboarding' );
 		$product->set_status( 'draft' );
 		$product_id = $product->save();
+		$this->restore_captured_option_cache_on_tear_down();
 		update_option( WC_Payments_Subscriptions_Onboarding_Handler::WCPAY_SUBSCRIPTION_AUTO_PUBLISH_PRODUCTS, [ $product_id ] );
 
 		return $product_id;

@@ -55,6 +55,7 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 	 * Pre-test setup.
 	 */
 	public function set_up() {
+		$this->capture_option_cache( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME );
 		parent::set_up();
 
 		$this->mock_invoice_service      = $this->createMock( WC_Payments_Invoice_Service::class );
@@ -294,6 +295,7 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 		$subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, $subscription_id );
 		$subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, $invoice_id );
 		$subscription->save();
+		$this->restore_captured_option_cache_on_tear_down();
 		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '1' );
 
 		WC_Subscriptions::set_wcs_get_subscriptions(
