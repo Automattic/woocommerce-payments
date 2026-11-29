@@ -34,6 +34,8 @@ require_once __DIR__ . '/helpers/class-wc-mock-wc-data-store.php';
 class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	const CUSTOMER_ID             = 'cus_mock';
 	const RETRY_CART_HASH         = 'checkout-retry-cart';
+	const RETRY_ORDER_TOTAL       = '50.00';
+	const OPT_OUT_SHOPPER_ID      = 1;
 	const FOREIGN_CURRENCY        = Currency_Code::BURUNDIAN_FRANC;
 	const FOREIGN_RATE            = 1974.0;
 	const FOREIGN_TOTAL           = 19740;
@@ -1786,14 +1788,16 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_not_saved_card_at_checkout() {
-		$order = $this->create_billing_order( get_current_user_id() );
+		$shopper = wp_set_current_user( self::OPT_OUT_SHOPPER_ID );
+		$order   = $this->create_billing_order( $shopper->ID );
 
 		$intent = WC_Helper_Intention::create_intention();
 
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_customer_id_by_user_id' )
-			->willReturn( 'cus_mock' );
+			->with( $shopper->ID )
+			->willReturn( self::CUSTOMER_ID );
 
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 
@@ -1805,7 +1809,9 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->expects( $this->never() )
 			->method( 'add_payment_method_to_user' );
 
-		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
+		$result = $this->checkout_gateway( $this->mock_order_service )->process_payment( $order->get_id() );
+
+		$this->assertSame( 'success', $result['result'] );
 	}
 
 	public function test_does_not_update_new_payment_method() {
@@ -1817,6 +1823,9 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->mock_customer_service
 			->expects( $this->never() )
 			->method( 'update_payment_method_with_billing_details_from_order' );
+		$this->mock_order_service
+			->method( 'get_billing_data_from_order' )
+			->willReturnCallback( [ WC_Payments::get_order_service(), 'get_billing_data_from_order' ] );
 
 		$sent = [];
 		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
@@ -1907,12 +1916,16 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$paid_order = new WC_Order();
 		$paid_order->set_billing_email( self::CHECKOUT_EMAIL );
 		$paid_order->set_cart_hash( self::RETRY_CART_HASH );
+		$paid_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$paid_order->set_total( self::RETRY_ORDER_TOTAL );
 		$paid_order->set_status( Order_Status::PROCESSING );
 		$paid_order->save();
 
 		$retry_order = new WC_Order();
 		$retry_order->set_billing_email( self::CHECKOUT_EMAIL );
 		$retry_order->set_cart_hash( self::RETRY_CART_HASH );
+		$retry_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$retry_order->set_total( self::RETRY_ORDER_TOTAL );
 		$retry_order->save();
 
 		$duplicate_prevention = new Duplicate_Payment_Prevention_Service();
