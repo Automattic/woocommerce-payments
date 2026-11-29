@@ -242,15 +242,28 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 	}
 
 	public function test_register_routes_creates_get_endpoint() {
-		$this->assert_registered_route( '/wc/v3/payments/pm-promotions', 'GET', 'get_promotions' );
+		// Use one full WordPress bootstrap to detect conflicting registrations for all three routes.
+		$this->assert_registered_routes(
+			[
+				'/wc/v3/payments/pm-promotions' => [ 'GET', 'get_promotions' ],
+				'/wc/v3/payments/pm-promotions/(?P<id>[a-zA-Z0-9_-]+)/activate' => [ 'POST', 'activate_promotion' ],
+				'/wc/v3/payments/pm-promotions/(?P<id>[a-zA-Z0-9_-]+)/dismiss' => [ 'POST', 'dismiss_promotion' ],
+			]
+		);
 	}
 
 	public function test_register_routes_creates_activate_endpoint() {
-		$this->assert_registered_route( '/wc/v3/payments/pm-promotions/(?P<id>[a-zA-Z0-9_-]+)/activate', 'POST', 'activate_promotion' );
+		$this->assert_registered_routes(
+			[ '/wc/v3/payments/pm-promotions/(?P<id>[a-zA-Z0-9_-]+)/activate' => [ 'POST', 'activate_promotion' ] ],
+			$this->controller()
+		);
 	}
 
 	public function test_register_routes_creates_dismiss_endpoint() {
-		$this->assert_registered_route( '/wc/v3/payments/pm-promotions/(?P<id>[a-zA-Z0-9_-]+)/dismiss', 'POST', 'dismiss_promotion' );
+		$this->assert_registered_routes(
+			[ '/wc/v3/payments/pm-promotions/(?P<id>[a-zA-Z0-9_-]+)/dismiss' => [ 'POST', 'dismiss_promotion' ] ],
+			$this->controller()
+		);
 	}
 
 	public function test_check_permission_returns_true_for_admin() {
@@ -430,22 +443,24 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 	}
 
 	/**
-	 * Verifies the WooPayments bootstrap registers one handler for the route.
+	 * Verifies each expected route has exactly one registered handler.
 	 *
-	 * @param string $route Route pattern.
-	 * @param string $verb HTTP method advertised by the route.
-	 * @param string $callback Controller method serving the route.
+	 * @param array<string, array{string, string}>          $expected   Expected route patterns and their HTTP and controller methods.
+	 * @param WC_REST_Payments_PM_Promotions_Controller|null $controller Controller to register in an otherwise empty registry.
 	 */
-	private function assert_registered_route( string $route, string $verb, string $callback ): void {
+	private function assert_registered_routes( array $expected, ?WC_REST_Payments_PM_Promotions_Controller $controller = null ): void {
 		$this->with_rest_server(
-			function ( WP_REST_Server $server ) use ( $route, $verb, $callback ) {
-				$routes = $server->get_routes();
-				$this->assertArrayHasKey( $route, $routes );
-				$this->assertCount( 1, $routes[ $route ] );
-				$this->assertArrayHasKey( $verb, $routes[ $route ][0]['methods'] );
-				$this->assertInstanceOf( WC_REST_Payments_PM_Promotions_Controller::class, $routes[ $route ][0]['callback'][0] );
-				$this->assertSame( $callback, $routes[ $route ][0]['callback'][1] );
-			}
+			function ( WP_REST_Server $server ) use ( $expected ) {
+				$routes = $server->get_routes( 'wc/v3' );
+				foreach ( $expected as $route => [ $verb, $callback ] ) {
+					$this->assertArrayHasKey( $route, $routes );
+					$this->assertCount( 1, $routes[ $route ], "Expected one handler for $route." );
+					$this->assertArrayHasKey( $verb, $routes[ $route ][0]['methods'] );
+					$this->assertInstanceOf( WC_REST_Payments_PM_Promotions_Controller::class, $routes[ $route ][0]['callback'][0] );
+					$this->assertSame( $callback, $routes[ $route ][0]['callback'][1] );
+				}
+			},
+			$controller
 		);
 	}
 
