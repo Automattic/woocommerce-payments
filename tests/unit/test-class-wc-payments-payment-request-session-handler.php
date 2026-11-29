@@ -68,8 +68,7 @@ class WC_Payments_Payment_Request_Session_Handler_Test extends WCPAY_UnitTestCas
 		$session = WC()->session;
 		if ( $session instanceof WC_Session_Handler ) {
 			$callback = [ $session, 'set_customer_session_cookie' ];
-			$priority = has_action( self::CART_COOKIE_ACTION, $callback );
-			if ( false !== $priority ) {
+			foreach ( array_keys( $wp_filter[ self::CART_COOKIE_ACTION ]->callbacks ?? [] ) as $priority ) {
 				remove_action( self::CART_COOKIE_ACTION, $callback, $priority );
 			}
 		}
