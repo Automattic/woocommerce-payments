@@ -365,20 +365,25 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 				'currency_code' => 'usd',
 			]
 		);
-		$this->gateway->update_option(
-			'available_payment_method_ids',
-			[
-				Payment_Method::CARD,
-				Payment_Method::SEPA,
-			]
-		);
+		$this->capture_option_cache( $this->gateway->get_option_key() );
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
+		$this->assertSame( [ 'card', 'link' ], $this->gateway->get_upe_enabled_payment_method_ids() );
 
-		$request = new WP_REST_Request();
-		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
+		$exclude_link = static function ( array $methods ): array {
+			return array_diff( $methods, [ Payment_Method::LINK ] );
+		};
+		add_filter( 'wcpay_upe_available_payment_methods', $exclude_link );
+		try {
+			$response = $this->controller->get_settings();
+		} finally {
+			remove_filter( 'wcpay_upe_available_payment_methods', $exclude_link );
+		}
 
-		$response = $this->controller->get_settings( $request );
-
-		$this->assertSame( [ Payment_Method::CARD ], $response->get_data()['enabled_payment_method_ids'] );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertContains( 'card', $response->get_data()['available_payment_method_ids'] );
+		$this->assertNotContains( 'link', $response->get_data()['available_payment_method_ids'] );
+		$this->assertSame( [ 'card' ], $response->get_data()['enabled_payment_method_ids'] );
 	}
 
 	public function test_update_settings_request_returns_status_code_200() {
