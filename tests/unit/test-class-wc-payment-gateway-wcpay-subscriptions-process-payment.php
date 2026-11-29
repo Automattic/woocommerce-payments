@@ -10,6 +10,7 @@ use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Create_Setup_Intention;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
 use WCPay\Exceptions\API_Exception;
@@ -181,7 +182,6 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			->setMethods(
 				[
 					'get_return_url',
-					'mark_payment_complete_for_order',
 					'get_level3_data_from_order', // To avoid needing to mock the order items.
 					'get_metadata_from_order',
 				]
@@ -206,10 +206,10 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			'payment_method'       => WC_Payment_Gateway_WCPay::GATEWAY_ID,
 		];
 
-		// Intent metadata is generated elsewhere, use empty arrays here.
+		// Give both checkout cases metadata that must reach the payment request.
 		$this->mock_wcpay_gateway->expects( $this->any() )
 			->method( 'get_metadata_from_order' )
-			->willReturn( [] );
+			->willReturn( [ 'subscription_checkout' => 'renewable_card' ] );
 	}
 
 	public function tear_down() {
@@ -221,87 +221,97 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	}
 
 	public function test_new_card_subscription() {
-		$order         = WC_Helper_Order::create_order( self::USER_ID );
-		$subscriptions = [ new WC_Subscription() ];
-		$subscriptions[0]->set_parent( $order );
-
+		$order        = WC_Helper_Order::create_order( self::USER_ID );
+		$subscription = new WC_Subscription();
+		$subscription->set_parent( $order );
 		$this->mock_wcs_order_contains_subscription( true );
-		$this->mock_wcs_get_subscriptions_for_order( $subscriptions );
-
-		$this->mock_customer_service
-			->expects( $this->once() )
-			->method( 'get_customer_id_by_user_id' )
-			->with( self::USER_ID )
-			->willReturn( self::CUSTOMER_ID );
-
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
-
-		$request->expects( $this->once() )
-			->method( 'set_customer' )
-			->with( self::CUSTOMER_ID );
-
-		$request->expects( $this->once() )
-			->method( 'set_payment_method' )
-			->with( self::PAYMENT_METHOD_ID );
-
-		$request->expects( $this->once() )
-			->method( 'set_cvc_confirmation' )
-			->with( null );
-
-		$request->expects( $this->once() )
-			->method( 'set_amount' )
-			->with( 5000 )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'set_currency_code' )
-			->with( 'usd' )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'setup_future_usage' );
-
-		$request->expects( $this->once() )
-			->method( 'set_capture_method' )
-			->with( false );
-
-		$request->expects( $this->once() )
-			->method( 'set_off_session' )
-			->with( false );
-
-		$request->expects( $this->once() )
-			->method( 'set_capture_method' )
-			->with( false )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'set_metadata' )
-			->with( [] );
-
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $this->payment_intent );
-
-		$this->mock_token_service
-			->expects( $this->once() )
+		$this->mock_wcs_get_subscriptions_for_order( [ $subscription ] );
+		$this->mock_token_service->expects( $this->once() )
 			->method( 'add_payment_method_to_user' )
-			->with( $this->payment_intent->get_payment_method_id(), $order->get_user() )
+			->with( 'pm_mock', $order->get_user() )
 			->willReturn( $this->token );
 
-		$result       = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
-		$result_order = wc_get_order( $order->get_id() );
+		$intent = [
+			'id'             => self::PAYMENT_INTENT_ID,
+			'amount'         => 5000,
+			'currency'       => 'usd',
+			'status'         => Intent_Status::SUCCEEDED,
+			'customer'       => self::CUSTOMER_ID,
+			'payment_method' => self::PAYMENT_METHOD_ID,
+			'client_secret'  => 'cs_mock',
+			'created'        => 1653073538,
+			'metadata'       => [ 'order_key' => $order->get_order_key() ],
+			'charges'        => [
+				'total_count' => 1,
+				'data'        => [
+					[
+						'id'                     => self::CHARGE_ID,
+						'created'                => 1653073538,
+						'amount'                 => 5000,
+						'amount_captured'        => 5000,
+						'application_fee_amount' => 0,
+						'currency'               => 'usd',
+						'status'                 => Intent_Status::SUCCEEDED,
+						'captured'               => true,
+						'paid'                   => true,
+						'payment_intent'         => self::PAYMENT_INTENT_ID,
+						'payment_method_details' => [
+							'type' => Payment_Method::CARD,
+							'card' => [
+								'brand' => 'visa',
+								'last4' => '4242',
+							],
+						],
+					],
+				],
+			],
+		];
+		$sent   = [];
+		/** @var WC_Payments_Http&\PHPUnit\Framework\MockObject\MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->expects( $this->once() )->method( 'remote_request' )->willReturnCallback(
+			static function ( $request, $body ) use ( $intent, &$sent ) {
+				$sent[] = [ $request['method'], wp_parse_url( $request['url'], PHP_URL_PATH ), json_decode( $body, true ) ];
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => wp_json_encode( $intent ),
+				];
+			}
+		);
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $class_name ) use ( $api_client, $http ) {
+				return Create_And_Confirm_Intention::class === $class_name ? new Create_And_Confirm_Intention( $api_client, $http ) : $request;
+			},
+			10,
+			2
+		);
 
-		$this->assertEquals( Order_Status::PROCESSING, $result_order->get_status() );
-		$this->assertEquals( 'success', $result['result'] );
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
 
-		// Expect add token to order to be called, so it can be reused in renewals.
-		// This is an integration test, different scenarios for add_token_to_order method
-		// are tested in WC_Payment_Gateway_WCPay_Subscriptions_Test.
-		$orders = array_merge( [ $order ], $subscriptions );
-		foreach ( $orders as $order ) {
-			$payment_tokens = $order->get_payment_tokens();
-			$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
-		}
+		$this->assertCount( 1, $sent );
+		[ $method, $path, $payment ] = $sent[0];
+		$this->assertSame( 'POST', $method );
+		$this->assertStringEndsWith( '/wcpay/intentions', $path );
+		$this->assertSame( 5000, $payment['amount'] );
+		$this->assertSame( 'usd', $payment['currency'] );
+		$this->assertSame( 'cus_mock', $payment['customer'] );
+		$this->assertSame( 'pm_mock', $payment['payment_method'] );
+		$this->assertSame( 'automatic', $payment['capture_method'] );
+		$this->assertSame( 'off_session', $payment['setup_future_usage'] ?? null );
+		$this->assertArrayNotHasKey( 'off_session', $payment );
+		$this->assertArrayHasKey( 'cvc_confirmation', $payment );
+		$this->assertNull( $payment['cvc_confirmation'] );
+		$this->assertSame( 'renewable_card', $payment['metadata']['subscription_checkout'] ?? null );
+
+		$stored_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( 'processing', $stored_order->get_status() );
+		$this->assertSame( 'pi_mock', $stored_order->get_transaction_id() );
+		$this->assertSame( 'ch_mock', $stored_order->get_meta( '_charge_id', true ) );
+		$this->assertSame( [ $this->token->get_id() ], $stored_order->get_payment_tokens() );
+		$this->assertSame( [ $this->token->get_id() ], $subscription->get_payment_tokens() );
 	}
 
 	public function test_new_card_zero_dollar_subscription() {
@@ -496,7 +506,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 
 		$request->expects( $this->once() )
 			->method( 'set_metadata' )
-			->with( [] );
+			->with( [ 'subscription_checkout' => 'renewable_card' ] );
 
 		$request->expects( $this->once() )
 			->method( 'format_response' )
