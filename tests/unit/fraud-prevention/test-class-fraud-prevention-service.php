@@ -90,31 +90,42 @@ class Fraud_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_it_generates_token_on_first_page_load() {
+		$session = new WC_Session_Handler();
+
 		$this->session_mock
 			->expects( $this->once() )
 			->method( 'get' )
-			->with( Fraud_Prevention_Service::TOKEN_NAME )
-			->willReturn( null );
+			->with( 'wcpay-fraud-prevention-token' )
+			->willReturnCallback( [ $session, 'get' ] );
 
 		$this->session_mock
 			->expects( $this->once() )
 			->method( 'set' )
-			->with( Fraud_Prevention_Service::TOKEN_NAME, $this->isType( 'string' ) );
+			->with( 'wcpay-fraud-prevention-token', $this->isType( 'string' ) )
+			->willReturnCallback( [ $session, 'set' ] );
 
 		$token_value = $this->fraud_prevention_service->get_token();
 
-		$this->assertIsString( $token_value );
+		$this->assertNotSame( '', $token_value );
+		$this->assertSame( $token_value, $session->get( 'wcpay-fraud-prevention-token' ) );
 	}
 
 	public function test_it_can_regenerate_token() {
+		$session       = new WC_Session_Handler();
+		$initial_token = 'cached-fixture-token';
+		$session->set( Fraud_Prevention_Service::TOKEN_NAME, $initial_token );
+
 		$this->session_mock
 			->expects( $this->once() )
 			->method( 'set' )
-			->with( Fraud_Prevention_Service::TOKEN_NAME, $this->isType( 'string' ) );
+			->with( 'wcpay-fraud-prevention-token', $this->isType( 'string' ) )
+			->willReturnCallback( [ $session, 'set' ] );
 
 		$token_value = $this->fraud_prevention_service->regenerate_token();
 
-		$this->assertIsString( $token_value );
+		$this->assertNotSame( '', $token_value );
+		$this->assertNotSame( $initial_token, $token_value );
+		$this->assertSame( $token_value, $session->get( 'wcpay-fraud-prevention-token' ) );
 	}
 
 	public function test_it_can_verify_token_is_not_null() {
