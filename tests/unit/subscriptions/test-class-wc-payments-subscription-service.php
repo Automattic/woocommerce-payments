@@ -623,46 +623,18 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test WC_Payments_Subscription_Service->maybe_attempt_payment_for_subscription()
-	 */
-	public function test_maybe_attempt_payment_for_subscription() {
-		$mock_subscription       = new WC_Subscription();
-		$mock_pending_invoice_id = 'wcpay_pending_invoice_idtest123';
-
-		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service_Test::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
-		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123' );
-		$mock_subscription->payment_method = 'woocommerce_payments';
-		$mock_subscription->save();
-
-		WC_Subscriptions::set_wcs_is_subscription(
-			function ( $_unused_subscription ) {
-				return true;
-			}
-		);
-
-		$this->mock_api_client->expects( $this->once() )
-			->method( 'charge_invoice' )
-			->with( $mock_pending_invoice_id )
-			->willReturn( [ 'invoice_paid' ] );
-
-		PHPUnit_Utils::call_method(
-			$this->subscription_service,
-			'maybe_attempt_payment_for_subscription',
-			[ $mock_subscription, new WC_Payment_Token_CC() ]
-		);
-	}
-
-	/**
-	 * Keeps the successful token without completing an order the paid invoice does not match.
+	 * Leaves the order pending and stores the new token only when the invoice is paid.
 	 *
 	 * @dataProvider provider_invoice_payments_that_cannot_complete_order
 	 *
-	 * @param array $response The paid invoice response.
+	 * @param array $response The invoice payment response.
+	 * @param bool  $paid     Whether the response confirmed payment.
 	 */
-	public function test_maybe_attempt_payment_for_subscription_does_not_complete_order_without_matching_invoice( array $response ) {
+	public function test_maybe_attempt_payment_for_subscription_does_not_complete_order_without_matching_invoice( array $response, bool $paid = true ) {
 		$mock_subscription       = new WC_Subscription();
 		$mock_pending_invoice_id = 'wcpay_pending_invoice_idtest123';
 
+		$mock_subscription->set_content( 'Subscription with an outstanding renewal' );
 		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123' );
 		$mock_subscription->payment_method = WC_Payment_Gateway_WCPay::GATEWAY_ID;
@@ -696,8 +668,11 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			$stored_order = wc_get_order( $mock_renewal_order->get_id() );
 			$this->assertSame( 'pending', $stored_order->get_status() );
 			$this->assertFalse( $stored_order->is_paid() );
-			$this->assertSame( [ $new_token->get_id() ], $stored_order->get_payment_tokens() );
-			$this->assertSame( '', $mock_subscription->get_meta( '_wcpay_pending_invoice_id', true ) );
+			$this->assertSame( $paid ? [ $new_token->get_id() ] : [], $stored_order->get_payment_tokens() );
+			$this->assertSame(
+				$paid ? '' : 'wcpay_pending_invoice_idtest123',
+				get_post_meta( $mock_subscription->get_id(), '_wcpay_pending_invoice_id', true )
+			);
 			$this->assertSame( [], wc_get_notices( 'success' ) );
 		} finally {
 			WC()->session = $original_session;
@@ -705,7 +680,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Paid invoices that cannot establish whether the 50 USD order is covered.
+	 * Invoice replies that cannot establish whether the 50 USD order was paid.
 	 *
 	 * @return array
 	 */
@@ -731,6 +706,13 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 				],
 			],
 			'missing both fields'      => [ [ 'status' => 'paid' ] ],
+			'missing payment status'   => [
+				[
+					'amount_paid' => 5000,
+					'currency'    => 'usd',
+				],
+				false,
+			],
 		];
 	}
 
@@ -759,7 +741,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'charge_invoice' )
-			->with( $mock_pending_invoice_id )
+			->with( 'wcpay_pending_invoice_idtest123' )
 			->willReturn(
 				[
 					'status'      => 'paid',
