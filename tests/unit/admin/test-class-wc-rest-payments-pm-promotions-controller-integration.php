@@ -293,38 +293,46 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 			function ( WP_REST_Server $server ) use ( $service, $promotions ) {
 				$response = $server->dispatch( new WP_REST_Request( 'GET', self::ROUTE ) );
 				$this->assertSame( 200, $response->get_status() );
+				$promotions_data = $response->get_data();
+				$this->assertIsArray( $promotions_data );
 				$this->assertSame(
 					[
 						[
+							'badge_type'           => 'success',
+							'cta_label'            => 'Enable Klarna',
+							'description'          => 'Offer installment payments.',
+							'footnote'             => '<strong>Subject to approval</strong>',
 							'id'                   => 'march-klarna__spotlight',
-							'promo_id'             => 'march-klarna',
+							'image'                => 'https://example.org/klarna.png',
 							'payment_method'       => 'klarna',
 							'payment_method_title' => 'Klarna',
-							'type'                 => 'spotlight',
-							'title'                => 'Pay over time',
-							'description'          => 'Offer installment payments.',
-							'cta_label'            => 'Enable Klarna',
-							'tc_url'               => 'https://example.org/terms',
+							'promo_id'             => 'march-klarna',
 							'tc_label'             => 'See terms',
-							'footnote'             => '<strong>Subject to approval</strong>',
-							'image'                => 'https://example.org/klarna.png',
-							'badge_type'           => 'success',
+							'tc_url'               => 'https://example.org/terms',
+							'title'                => 'Pay over time',
+							'type'                 => 'spotlight',
 						],
 						[
+							'badge_type'           => 'primary',
+							'cta_label'            => 'View offer',
+							'description'          => 'Offer details',
 							'id'                   => 'march-klarna__badge',
-							'promo_id'             => 'march-klarna',
 							'payment_method'       => 'klarna',
 							'payment_method_title' => 'Klarna',
-							'type'                 => 'badge',
-							'title'                => 'Klarna offer',
-							'description'          => 'Offer details',
-							'cta_label'            => 'View offer',
-							'tc_url'               => 'https://example.org/badge-terms',
+							'promo_id'             => 'march-klarna',
 							'tc_label'             => 'Badge terms',
-							'badge_type'           => 'primary',
+							'tc_url'               => 'https://example.org/badge-terms',
+							'title'                => 'Klarna offer',
+							'type'                 => 'badge',
 						],
 					],
-					$response->get_data()
+					array_map(
+						static function ( array $promotion ): array {
+							ksort( $promotion );
+							return $promotion;
+						},
+						$promotions_data
+					)
 				);
 
 				$id       = $response->get_data()[0]['id'];

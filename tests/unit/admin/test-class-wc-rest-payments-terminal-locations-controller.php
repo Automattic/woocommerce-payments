@@ -307,11 +307,11 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
 			[
+				'deleted' => true,
 				'id'      => 'tml_XXXXXX',
 				'object'  => 'terminal.location',
-				'deleted' => true,
 			],
-			$response->get_data()
+			$this->get_sorted_location_response( $response )
 		);
 		$this->assertSame( [ $remaining_location ], get_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY ) );
 	}
@@ -371,7 +371,6 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
 			[
-				'id'           => 'tml_XXXXXX',
 				'address'      => [
 					'city'        => 'Oakland',
 					'country'     => 'US',
@@ -380,9 +379,10 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 					'state'       => 'CA',
 				],
 				'display_name' => 'Market counter',
+				'id'           => 'tml_XXXXXX',
 				'livemode'     => true,
 			],
-			$response->get_data()
+			$this->get_sorted_location_response( $response )
 		);
 		$this->assertSame( [ $updated_location ], get_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY ) );
 	}
@@ -499,7 +499,6 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
 			[
-				'id'           => 'tml_new',
 				'address'      => [
 					'city'        => 'Berkeley',
 					'country'     => 'US',
@@ -508,11 +507,28 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 					'state'       => 'CA',
 				],
 				'display_name' => 'Second counter',
+				'id'           => 'tml_new',
 				'livemode'     => false,
 			],
-			$response->get_data()
+			$this->get_sorted_location_response( $response )
 		);
 		$this->assertSame( [ $this->location, $new_location ], get_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY ) );
+	}
+
+	/**
+	 * Orders the response's JSON object members for a strict value comparison.
+	 *
+	 * @param WP_REST_Response $response Terminal REST response.
+	 * @return array
+	 */
+	private function get_sorted_location_response( WP_REST_Response $response ): array {
+		$data = $response->get_data();
+		$this->assertIsArray( $data );
+		ksort( $data );
+		if ( isset( $data['address'] ) && is_array( $data['address'] ) ) {
+			ksort( $data['address'] );
+		}
+		return $data;
 	}
 
 	public function test_fetching_all_uses_cache_for_existing_locations() {
