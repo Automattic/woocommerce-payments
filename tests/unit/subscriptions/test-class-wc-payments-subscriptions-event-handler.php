@@ -299,13 +299,25 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '1' );
 
 		WC_Subscriptions::set_wcs_get_subscriptions(
-			static function ( $args ) use ( $subscription, $subscription_id ) {
-				return ( $args['meta_query'][0]['value'] ?? '' ) === $subscription_id ? [ $subscription ] : [];
+			static function ( $args ) use ( $subscription ) {
+				$stored_id = get_post_meta( $subscription->get_id(), self::SUBSCRIPTION_ID_META_KEY, true );
+				foreach ( $args['meta_query'] ?? [] as $clause ) {
+					if ( self::SUBSCRIPTION_ID_META_KEY === ( $clause['key'] ?? null )
+						&& '=' === ( $clause['compare'] ?? '=' )
+						&& ( $clause['value'] ?? null ) === $stored_id ) {
+						return [ $subscription ];
+					}
+				}
+				return [];
 			}
 		);
 		WC_Subscriptions::set_wcs_get_subscription(
 			static function ( $id ) use ( $subscription ) {
-				return $subscription->get_id() === $id ? new WC_Subscription( $id ) : false;
+				$id = $id instanceof WC_Subscription ? $id->get_id() : $id;
+				if ( ( is_int( $id ) || is_string( $id ) ) && (string) $subscription->get_id() === ltrim( (string) $id, '0' ) ) {
+					return new WC_Subscription( $subscription->get_id() );
+				}
+				return false;
 			}
 		);
 		WC_Subscriptions::wcs_create_renewal_order(

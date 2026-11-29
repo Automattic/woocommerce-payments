@@ -29,7 +29,11 @@ class WC_Payments_Non_Reusable_Payment_Methods_Integration_Test extends WCPAY_Un
 
 		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
 			static function ( $related_order ) use ( $order, $subscription ) {
-				return $order->get_id() === ( $related_order instanceof WC_Order ? $related_order->get_id() : $related_order ) ? [ $subscription ] : [];
+				$id = $related_order instanceof WC_Order ? $related_order->get_id() : $related_order;
+				if ( ( is_int( $id ) || is_string( $id ) ) && (string) $order->get_id() === ltrim( (string) $id, '0' ) ) {
+					return [ $subscription ];
+				}
+				return [];
 			}
 		);
 
