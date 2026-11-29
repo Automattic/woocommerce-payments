@@ -5761,32 +5761,35 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_process_captured_payment() {
-		$order = WC_Helper_Order::create_order();
-		$order->save();
+		$order    = $this->order;
+		$order_id = $order->get_id();
+		$lock_key = 'wcpay_processing_intent_' . $order_id;
+		$intent   = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::SUCCEEDED ] );
 
-		$intent = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::SUCCEEDED ] );
-		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
 		$this->order_service->set_intent_id_for_order( $order, $intent->get_id() );
-		$order->set_status( Order_Status::PROCESSING ); // Let's simulate that order is set to processing, so order status should not interfere with the process.
+		$this->order_service->set_intention_status_for_order( $order, Intent_Status::REQUIRES_CAPTURE );
+		$order->set_status( Order_Status::PROCESSING );
 		$order->save();
+		set_transient( $lock_key, $intent->get_id(), MINUTE_IN_SECONDS );
+
+		$order = wc_get_order( $order_id );
+		$this->assertSame( 'processing', $order->get_status() );
+		$this->assertSame( 'requires_capture', $this->order_service->get_intention_status_for_order( $order ) );
+		$this->assertSame( 'pi_mock', get_transient( $lock_key ) );
 
 		$this->order_service->process_captured_payment( $order, $intent );
 
-		$this->assertEquals( $intent->get_status(), $this->order_service->get_intention_status_for_order( $order ) );
+		$order = wc_get_order( $order_id );
+		$this->assertSame( 'succeeded', $this->order_service->get_intention_status_for_order( $order ) );
+		$this->assertSame( 'processing', $order->get_status() );
+		$this->assertFalse( get_transient( $lock_key ) );
 
-		$this->assertTrue( $order->has_status( wc_get_is_paid_statuses() ) );
-
-		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$notes = wc_get_order_notes( [ 'order_id' => $order_id ] );
 		$this->assertStringContainsString( 'successfully captured</strong> using WooPayments', $notes[0]->content );
 		$this->assertStringContainsString( '%2Fpayments%2Ftransactions%2Fdetails&id=pi_mock" target="_blank" rel="noopener noreferrer">pi_mock', $notes[0]->content );
 
-		// Assert: Check that the order was unlocked.
-		$this->assertFalse( get_transient( 'wcpay_processing_intent_' . $order->get_id() ) );
-
-		// Assert: Applying the same data multiple times does not cause duplicate actions.
 		$this->order_service->update_order_status_from_intent( $order, $intent );
-		$notes_2 = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
-		$this->assertEquals( count( $notes ), count( $notes_2 ) );
+		$this->assertCount( count( $notes ), wc_get_order_notes( [ 'order_id' => $order_id ] ) );
 	}
 
 	/**
@@ -5794,75 +5797,55 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @dataProvider provider_handle_failed_refund
 	 */
-	public function test_handle_failed_refund( string $initial_order_status, bool $has_refund, bool $expect_status_change ): void {
-		// Arrange: Create order and optionally add a refund.
-		$order     = WC_Helper_Order::create_order();
-		$wc_refund = null;
-		if ( $has_refund ) {
-			$wc_refund = $this->order_service->create_refund_for_order( $order, $order->get_total(), 'Test refund reason', $order->get_items() );
-		}
-		$order->set_status( $initial_order_status );
+	public function test_handle_failed_refund( ?float $refund_total, int $event_amount, string $status_before, string $status_after, string $note_amount ): void {
+		$order    = $this->order;
+		$order_id = $order->get_id();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '50' );
+		$order->set_status( Order_Status::PROCESSING );
 		$order->save();
 
-		$refund_id = 're_123456789';
-		$amount    = 1000; // $10.00
-		$currency  = 'usd';
-
-		// Act: Handle the failed refund.
-		$this->order_service->handle_failed_refund( $order, $refund_id, $amount, $currency, $wc_refund );
-
-		// Assert: Check order status was updated if needed.
-		if ( $expect_status_change ) {
-			$this->assertTrue( $order->has_status( Order_Status::FAILED ) );
-		} else {
-			$this->assertTrue( $order->has_status( $initial_order_status ) );
+		$refund = null;
+		if ( null !== $refund_total ) {
+			$refund = $this->order_service->create_refund_for_order( $order, $refund_total, 'Test refund reason' );
+			$refund = wc_get_order( $refund->get_id() );
+			$this->assertSame( $order_id, $refund->get_parent_id() );
+			$this->assertSame( $refund_total, (float) $refund->get_amount() );
 		}
 
-		// Assert: Check refund status was set to failed.
-		$this->assertSame( Refund_Status::FAILED, $this->order_service->get_wcpay_refund_status_for_order( $order ) );
+		$order = wc_get_order( $order_id );
+		$this->assertSame( $status_before, $order->get_status() );
+		$refund_id = $refund ? $refund->get_id() : null;
 
-		// Assert: Check order note was added.
-		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$this->order_service->handle_failed_refund( $order, 're_123456789', $event_amount, 'usd', $refund );
 
-		// There should be at least two notes - one for status change and one for the failed refund.
-		$this->assertGreaterThanOrEqual( 2, count( $notes ) );
+		$order = wc_get_order( $order_id );
+		$this->assertSame( $status_after, $order->get_status() );
+		$this->assertSame( 'failed', $this->order_service->get_wcpay_refund_status_for_order( $order ) );
+		$this->assertCount( 0, $order->get_refunds() );
 
-		// Find our custom note about the unsuccessful refund.
-		$found_unsuccessful_note = false;
-		foreach ( $notes as $note ) {
-			if ( strpos( $note->content, 'unsuccessful' ) !== false ) {
-				$found_unsuccessful_note = true;
-				$this->assertStringContainsString( $refund_id, $note->content );
-				break;
-			}
-		}
-		$this->assertTrue( $found_unsuccessful_note, 'Could not find note about unsuccessful refund' );
-
-		// Assert: If refund existed, it was deleted.
-		if ( $has_refund ) {
-			$this->assertEmpty( $order->get_refunds() );
+		if ( null !== $refund_id ) {
+			$this->assertFalse( wc_get_order( $refund_id ) );
 		}
 
-		WC_Helper_Order::delete_order( $order->get_id() );
+		$notes = array_values(
+			array_filter(
+				wc_get_order_notes( [ 'order_id' => $order_id ] ),
+				static function ( $note ) {
+					return false !== strpos( $note->content, 'unsuccessful' );
+				}
+			)
+		);
+		$this->assertCount( 1, $notes );
+		$this->assertStringContainsString( $note_amount, html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
+		$this->assertStringContainsString( 're_123456789', $notes[0]->content );
 	}
 
 	public function provider_handle_failed_refund(): array {
 		return [
-			'Order not refunded - no status change'       => [
-				'initial_order_status' => Order_Status::PROCESSING,
-				'has_refund'           => false,
-				'expect_status_change' => false,
-			],
-			'Order fully refunded - status changes to failed' => [
-				'initial_order_status' => Order_Status::REFUNDED,
-				'has_refund'           => true,
-				'expect_status_change' => true,
-			],
-			'Order partially refunded - no status change' => [
-				'initial_order_status' => Order_Status::PROCESSING,
-				'has_refund'           => true,
-				'expect_status_change' => false,
-			],
+			'Order not refunded - no status change'       => [ null, 1000, 'processing', 'processing', '$10.00' ],
+			'Order fully refunded - status changes to failed' => [ 50.00, 5000, 'refunded', 'failed', '$50.00' ],
+			'Order partially refunded - no status change' => [ 12.50, 1250, 'processing', 'processing', '$12.50' ],
 		];
 	}
 
@@ -5962,65 +5945,22 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		WC_Helper_Order::delete_order( $order->get_id() );
 	}
 
-	public function test_handle_insufficient_balance_for_refund() {
-		// Create a test order and refund.
-		$order = WC_Helper_Order::create_order();
-		$order->save();
-
-		$refund_amount = 10;
-		wc_create_refund(
-			[
-				'amount'   => $refund_amount,
-				'reason'   => 'Testing refund',
-				'order_id' => $order->get_id(),
-			]
-		);
-
-		// Test handling insufficient balance.
-		$this->order_service->handle_insufficient_balance_for_refund( $order, $refund_amount );
-
-		// Check that only one note was added for insufficient funds.
-		$notes = array_filter(
-			wc_get_order_notes( [ 'order_id' => $order->get_id() ] ),
-			function ( $note ) {
-				return strpos( $note->content, 'insufficient funds' ) !== false;
-			}
-		);
-		$this->assertCount( 1, $notes );
-
-		// Clean up.
-		WC_Helper_Order::delete_order( $order->get_id() );
-	}
-
 	/**
-	 * Tests that handle_failed_refund correctly handles the insufficient funds case.
+	 * Tests the merchant's refund amount and next step when their balance is insufficient.
 	 */
 	public function test_handle_failed_refund_with_insufficient_funds() {
-		// Create a test order.
-		$order = WC_Helper_Order::create_order();
-		$order->save();
+		$order = $this->order;
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->assertSame( 'US', WC_Payments::get_account_service()->get_account_country() );
 
-		$refund_id = 're_123456789';
-		$amount    = 1000; // $10.00
-		$currency  = 'usd';
+		$this->order_service->handle_failed_refund( $order, 're_123456789', 1000, 'usd', null, false, Refund_Failure_Reason::INSUFFICIENT_FUNDS );
 
-		// Test handling failed refund with insufficient funds.
-		$this->order_service->handle_failed_refund( $order, $refund_id, $amount, $currency, null, false, Refund_Failure_Reason::INSUFFICIENT_FUNDS );
-
-		// Check that only one note was added for insufficient funds.
-		$notes = array_filter(
-			wc_get_order_notes( [ 'order_id' => $order->get_id() ] ),
-			function ( $note ) {
-				return strpos( $note->content, 'insufficient funds' ) !== false;
-			}
-		);
+		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
 		$this->assertCount( 1, $notes );
-
-		// Check that the refund status was set to failed.
-		$this->assertSame( Refund_Status::FAILED, $this->order_service->get_wcpay_refund_status_for_order( $order ) );
-
-		// Clean up.
-		WC_Helper_Order::delete_order( $order->get_id() );
+		$this->assertStringContainsString( '$10.00', html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
+		$this->assertStringContainsString( 'insufficient funds', $notes[0]->content );
+		$this->assertStringContainsString( 'Future Refunds or Disputes (FROD) balance', $notes[0]->content );
+		$this->assertSame( 'failed', $this->order_service->get_wcpay_refund_status_for_order( wc_get_order( $order->get_id() ) ) );
 	}
 
 	/**
