@@ -188,10 +188,14 @@ class WC_REST_Payments_Survey_Controller_Test extends WP_UnitTestCase {
 		);
 
 		$response = $this->controller->submit_reports_feedback_survey( $request );
-		$data     = $response->get_data();
-
 		$this->assertSame( 500, $response->get_status() );
-		$this->assertNotEmpty( $data['err'] );
+		$this->assertSame(
+			[
+				'success' => false,
+				'err'     => 'Connection timeout',
+			],
+			$response->get_data()
+		);
 	}
 
 	public function test_check_permission_rejects_logged_out_users() {
