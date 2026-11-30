@@ -98,13 +98,13 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 	}
 
 	public function test_does_not_throw_when_currencies_match_case_insensitively() {
-		$req   = $this->build_request( [ 'X-WooPayments-Payment-Currency' => 'usd' ] );
+		$req   = $this->build_request( [ 'X-WooPayments-Payment-Currency' => 'uSd' ] );
 		$order = $this->build_order( Currency_Code::UNITED_STATES_DOLLAR );
 
 		$this->guard->assert_currency_matches_element( $order, $req );
 
 		$this->assertSame( 'USD', $order->get_currency() );
-		$this->assertSame( 'usd', $req->get_header( 'X-WooPayments-Payment-Currency' ) );
+		$this->assertSame( 'uSd', $req->get_header( 'X-WooPayments-Payment-Currency' ) );
 	}
 
 	public function test_register_hooks_the_assertion_on_store_api_order_build() {
