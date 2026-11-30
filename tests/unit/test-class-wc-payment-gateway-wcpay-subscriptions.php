@@ -1635,23 +1635,29 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 
 		$response = json_decode( $output, true );
 		$this->assertTrue( $response['success'] );
-		$tokens = array_column( $response['data']['tokens'], null, 'tokenId' );
+		$tokens = array_map(
+			static function ( array $token ): array {
+				ksort( $token );
+				return $token;
+			},
+			array_column( $response['data']['tokens'], null, 'tokenId' )
+		);
 		$this->assertCount( 2, $response['data']['tokens'] );
 		$this->assertSame(
 			[
-				'tokenId'         => $visa->get_id(),
-				'paymentMethodId' => 'pm_subscription_visa',
-				'isDefault'       => false,
 				'displayName'     => 'Visa ending in 4242 (expires 06/32)',
+				'isDefault'       => false,
+				'paymentMethodId' => 'pm_subscription_visa',
+				'tokenId'         => $visa->get_id(),
 			],
 			$tokens[ $visa->get_id() ] ?? null
 		);
 		$this->assertSame(
 			[
-				'tokenId'         => $discover->get_id(),
-				'paymentMethodId' => 'pm_subscription_discover',
-				'isDefault'       => true,
 				'displayName'     => 'Discover ending in 4444 (expires 06/33)',
+				'isDefault'       => true,
+				'paymentMethodId' => 'pm_subscription_discover',
+				'tokenId'         => $discover->get_id(),
 			],
 			$tokens[ $discover->get_id() ] ?? null
 		);

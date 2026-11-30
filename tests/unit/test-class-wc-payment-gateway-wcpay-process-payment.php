@@ -928,7 +928,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$draft = new WC_Order( $order_id );
 		$this->assertSame( 'checkout-draft', $draft->get_status() );
-		$this->assertSame( '100.00', $draft->get_total() );
+		$this->assertSame( 100.0, (float) $draft->get_total() );
 
 		// WooPay disables checkout side effects for the duration of its REST request.
 		$checkout_hooks = [

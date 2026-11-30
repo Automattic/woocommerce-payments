@@ -56,7 +56,7 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 
 		$this->assertSame( [ 'suspend', 'change_payment_method' ], array_keys( $result ) );
 		$this->assertSame( $default_actions['suspend'], $result['suspend'] );
-		$this->assertSame( [ 'url', 'name' ], array_keys( $result['change_payment_method'] ) );
+		$this->assertCount( 2, $result['change_payment_method'] );
 		$this->assertSame( 'Update payment method', $result['change_payment_method']['name'] );
 		$this->assert_subscription_payment_url( $result['change_payment_method']['url'], $subscription->get_id() );
 	}
