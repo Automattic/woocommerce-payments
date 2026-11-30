@@ -263,7 +263,7 @@ Builds the plugin distribution zip, then runs E2E tests against the packaged art
 - **Reporters:** CTRF, JSON, Blob, HTML, Allure
 - **Retries:** 1 on CI only
 - **Base URL:** `QIT_SITE_URL` or `http://localhost:8080`
-- **CI matrix:** WC L-1 + latest x 3 projects (shopper, merchant, subscriptions) = 6 combinations
+- **CI matrix:** WC L-1 + latest on PHP 8.4 x 3 projects (shopper, merchant, subscriptions) = 6 combinations
 
 QIT (Quality Insights Testing) runs tests on a WordPress.com cloud environment, validating the plugin in a more production-like setup.
 
