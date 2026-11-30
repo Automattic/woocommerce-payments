@@ -1312,7 +1312,6 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$original_subscription_cart = WC_Subscriptions_Cart::cart_contains_subscription();
 		$original_manual_renewal    = WC_Subscriptions::$wcs_is_manual_renewal_enabled;
 		$account_country            = Country_Code::UNITED_STATES;
-		$grabpay_country            = Country_Code::SINGAPORE;
 
 		unset( $_GET['change_payment_method'] );
 		WC_Subscriptions::set_wcs_is_manual_renewal_enabled( '__return_false' );
@@ -1322,15 +1321,22 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			$this->assertTrue( $this->payment_methods['bancontact']->is_enabled_at_checkout( $account_country ) );
 
 			WC_Subscriptions_Cart::set_cart_contains_subscription( true );
-			$this->assertTrue( $this->payment_methods['card']->is_enabled_at_checkout( $account_country ) );
-			foreach ( [ 'bancontact', 'eps', 'sepa_debit', 'p24', 'ideal', 'au_becs_debit', 'affirm', 'afterpay_clearpay' ] as $method ) {
-				$this->assertFalse( $this->payment_methods[ $method ]->is_enabled_at_checkout( $account_country ), $method );
-			}
-			$this->assertFalse( $this->payment_methods['grabpay']->is_enabled_at_checkout( $grabpay_country ) );
+			$this->assert_only_reusable_methods_available_for_subscriptions();
 		} finally {
 			WC_Subscriptions_Cart::set_cart_contains_subscription( $original_subscription_cart );
 			WC_Subscriptions::set_wcs_is_manual_renewal_enabled( $original_manual_renewal );
 		}
+	}
+
+	/**
+	 * Checks the method decisions when a subscription requires a reusable payment method.
+	 */
+	private function assert_only_reusable_methods_available_for_subscriptions(): void {
+		$this->assertTrue( $this->payment_methods['card']->is_enabled_at_checkout( 'US' ) );
+		foreach ( [ Payment_Method::BANCONTACT, Payment_Method::EPS, Payment_Method::SEPA, Payment_Method::P24, Payment_Method::IDEAL, Payment_Method::BECS, Payment_Method::AFFIRM, Payment_Method::AFTERPAY ] as $method ) {
+			$this->assertFalse( $this->payment_methods[ $method ]->is_enabled_at_checkout( 'US' ), $method );
+		}
+		$this->assertFalse( $this->payment_methods['grabpay']->is_enabled_at_checkout( 'SG' ), 'grabpay' );
 	}
 
 	/**
@@ -5315,6 +5321,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 				}
 			);
 
+			$this->assert_only_reusable_methods_available_for_subscriptions();
 			foreach ( $this->get_gateways_excluding( [ Payment_Method::CARD ] ) as $gateway ) {
 				$this->assertFalse( $gateway->is_available(), $gateway->id );
 			}
