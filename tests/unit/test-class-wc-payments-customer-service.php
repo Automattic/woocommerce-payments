@@ -7,6 +7,7 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
+use WCPay\Constants\Order_Status;
 use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
 
@@ -868,20 +869,60 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 * Test get_prepared_customer_data returns order data when the user can pay for the order.
 	 */
 	public function test_get_prepared_customer_data_returns_order_data_when_user_can_pay() {
-		$order = WC_Helper_Order::create_order();
+		$customer_id = $this->factory->user->create(
+			[
+				'role'       => 'customer',
+				'first_name' => 'Profile',
+				'last_name'  => 'Name',
+				'user_email' => self::CUSTOMER_EMAIL,
+				'meta_input' => [
+					'billing_email'     => 'profile-billing@example.com',
+					'billing_address_1' => '12 Profile Road',
+					'billing_country'   => Country_Code::UNITED_STATES,
+				],
+			]
+		);
+		$order       = new WC_Order();
+		$order->set_customer_id( $customer_id );
+		$order->set_status( Order_Status::PENDING );
+		$order->set_total( '18.40' );
+		$order->set_address(
+			[
+				'first_name' => 'Rowan',
+				'last_name'  => 'Price',
+				'email'      => 'rowan.order@example.com',
+				'address_1'  => '48 Order Lane',
+				'address_2'  => 'Unit 7',
+				'city'       => 'Toronto',
+				'state'      => 'ON',
+				'postcode'   => 'M5V 1A1',
+				'country'    => Country_Code::CANADA,
+			]
+		);
 		$order->save();
 
-		// Set the current user to the order owner so current_user_can( 'pay_for_order' ) passes.
-		wp_set_current_user( $order->get_customer_id() );
+		wp_set_current_user( $customer_id );
 		$this->setup_pay_for_order_request( $order );
 
 		$result = $this->customer_service->get_prepared_customer_data();
 
 		$this->assertIsArray( $result );
-		$this->assertNotEmpty( $result['name'] );
-		$this->assertNotEmpty( $result['email'] );
-		$this->assertIsArray( $result['address'] );
-		$this->assertNotEmpty( $result['address']['country'] );
+		$this->assertSame( 'Rowan Price', $result['name'] );
+		$this->assertSame( 'rowan.order@example.com', $result['email'] );
+		$this->assertSame( 'CA', $result['billing_country'] );
+		$address = $result['address'];
+		ksort( $address );
+		$this->assertSame(
+			[
+				'city'        => 'Toronto',
+				'country'     => 'CA',
+				'line1'       => '48 Order Lane',
+				'line2'       => 'Unit 7',
+				'postal_code' => 'M5V 1A1',
+				'state'       => 'ON',
+			],
+			$address
+		);
 	}
 
 	/**
@@ -905,20 +946,46 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 * Test get_prepared_customer_data returns order data for a guest order (no user assigned).
 	 */
 	public function test_get_prepared_customer_data_returns_order_data_for_guest_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( 0 );
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_total( '50.00' );
+		$order->set_address(
+			[
+				'first_name' => 'Mina',
+				'last_name'  => 'Lee',
+				'email'      => self::ORDER_BILLING_EMAIL,
+				'country'    => Country_Code::UNITED_STATES,
+				'address_1'  => '25 Market Street',
+				'address_2'  => 'Unit 3',
+				'city'       => 'Portland',
+				'state'      => 'OR',
+				'postcode'   => '97201',
+			]
+		);
 		$order->save();
 
-		// Any logged-in user can pay for a guest order per WooCommerce's pay_for_order capability.
-		$user_id = $this->factory->user->create( [ 'role' => 'customer' ] );
-		wp_set_current_user( $user_id );
+		$this->log_in_another_customer();
 		$this->setup_pay_for_order_request( $order );
 
 		$result = $this->customer_service->get_prepared_customer_data();
 
 		$this->assertIsArray( $result );
-		$this->assertNotEmpty( $result['email'] );
-		$this->assertIsArray( $result['address'] );
+		$this->assertSame( 'Mina Lee', $result['name'] );
+		$this->assertSame( 'guest-778@example.com', $result['email'] );
+		$this->assertSame( 'US', $result['billing_country'] );
+		$address = $result['address'];
+		ksort( $address );
+		$this->assertSame(
+			[
+				'city'        => 'Portland',
+				'country'     => 'US',
+				'line1'       => '25 Market Street',
+				'line2'       => 'Unit 3',
+				'postal_code' => '97201',
+				'state'       => 'OR',
+			],
+			$address
+		);
 	}
 
 	/**
