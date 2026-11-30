@@ -4071,13 +4071,30 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		wc_clear_notices();
 	}
 
+	/**
+	 * Creates the persisted order fields used by order tracking.
+	 *
+	 * @param string $gateway Payment gateway on the order.
+	 * @param string $payment_method_id Identifier from the payment provider.
+	 * @param string $tracking_complete Whether the new order was already tracked.
+	 * @return WC_Order
+	 */
+	private function create_order_for_tracking( string $gateway = WC_Payment_Gateway_WCPay::GATEWAY_ID, string $payment_method_id = 'pm_123', string $tracking_complete = '' ): WC_Order {
+		$order = new WC_Order();
+		$order->set_payment_method( $gateway );
+		if ( '' !== $payment_method_id ) {
+			$order->update_meta_data( '_payment_method_id', $payment_method_id );
+		}
+		if ( '' !== $tracking_complete ) {
+			$order->update_meta_data( '_new_order_tracking_complete', $tracking_complete );
+		}
+		$order->save();
+
+		return $order;
+	}
+
 	public function test_schedule_order_tracking_with_wrong_payment_gateway() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'square' );
-		$order->update_meta_data( '_payment_method_id', 'pm_123' );
-		$order->update_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'test' : 'prod' );
-		$order->delete_meta_data( '_new_order_tracking_complete' );
-		$order->save_meta_data();
+		$order = $this->create_order_for_tracking( 'square' );
 
 		// If the payment gateway isn't WC Pay, this function should never get called.
 		$this->mock_action_scheduler_service
@@ -4098,7 +4115,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_schedule_order_tracking_with_sift_disabled() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_order_for_tracking();
 
 		$this->mock_action_scheduler_service
 			->expects( $this->never() )
@@ -4117,9 +4134,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_schedule_order_tracking_with_no_payment_method_id() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'woocommerce_payments' );
-		$order->delete_meta_data( '_new_order_tracking_complete' );
+		$order = $this->create_order_for_tracking( WC_Payment_Gateway_WCPay::GATEWAY_ID, '' );
 
 		$this->mock_action_scheduler_service
 			->expects( $this->never() )
@@ -4139,15 +4154,12 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_schedule_order_tracking() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'woocommerce_payments' );
-		$order->update_meta_data( '_payment_method_id', 'pm_123' );
-		$order->update_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'test' : 'prod' );
-		$order->delete_meta_data( '_new_order_tracking_complete' );
-		$order->save_meta_data();
+		$order = $this->create_order_for_tracking();
+
 		$this->mock_action_scheduler_service
 			->expects( $this->once() )
-			->method( 'schedule_job' );
+			->method( 'schedule_job' )
+			->with( $this->anything(), 'wcpay_track_new_order', $this->identicalTo( [ 'order_id' => $order->get_id() ] ) );
 
 		$this->mock_fraud_service
 			->expects( $this->once() )
@@ -4159,19 +4171,16 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		$this->card_gateway->schedule_order_tracking( $order->get_id(), $order );
+		$this->card_gateway->schedule_order_tracking( $order->get_id() );
 	}
 
 	public function test_schedule_order_tracking_on_already_created_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'woocommerce_payments' );
-		$order->add_meta_data( '_new_order_tracking_complete', 'yes' );
-		$order->update_meta_data( '_payment_method_id', 'pm_123' );
-		$order->save_meta_data();
+		$order = $this->create_order_for_tracking( WC_Payment_Gateway_WCPay::GATEWAY_ID, 'pm_123', 'yes' );
 
 		$this->mock_action_scheduler_service
 			->expects( $this->once() )
-			->method( 'schedule_job' );
+			->method( 'schedule_job' )
+			->with( $this->anything(), 'wcpay_track_update_order', $this->identicalTo( [ 'order_id' => $order->get_id() ] ) );
 
 		$this->mock_fraud_service
 			->expects( $this->once() )
@@ -4187,10 +4196,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_schedule_order_tracking_skips_during_new_order_tracking_action() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'woocommerce_payments' );
-		$order->update_meta_data( '_payment_method_id', 'pm_123' );
-		$order->save_meta_data();
+		$order = $this->create_order_for_tracking();
 
 		$this->mock_action_scheduler_service
 			->expects( $this->never() )
@@ -4213,10 +4219,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_schedule_order_tracking_skips_during_update_order_tracking_action() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'woocommerce_payments' );
-		$order->update_meta_data( '_payment_method_id', 'pm_123' );
-		$order->save_meta_data();
+		$order = $this->create_order_for_tracking();
 
 		$this->mock_action_scheduler_service
 			->expects( $this->never() )
