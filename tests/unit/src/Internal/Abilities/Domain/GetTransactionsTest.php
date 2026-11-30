@@ -19,8 +19,8 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 		$args = GetTransactions::get_registration_args();
 
 		// Pagination input properties from the base class.
-		$this->assertArrayHasKey( 'page', $args['input_schema']['properties'] );
-		$this->assertArrayHasKey( 'per_page', $args['input_schema']['properties'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['per_page']['type'] );
 		$this->assertSame( 25, $args['input_schema']['properties']['per_page']['default'] );
 		$this->assertSame( 100, $args['input_schema']['properties']['per_page']['maximum'] );
 		$this->assertSame( 1, $args['input_schema']['properties']['page']['default'] );
@@ -29,9 +29,9 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'object', $args['output_schema']['type'] );
 		$this->assertArrayHasKey( 'transactions', $args['output_schema']['properties'] );
 		$this->assertSame( 'array', $args['output_schema']['properties']['transactions']['type'] );
-		$this->assertArrayHasKey( 'total_pages', $args['output_schema']['properties'] );
-		$this->assertArrayHasKey( 'page', $args['output_schema']['properties'] );
-		$this->assertArrayHasKey( 'per_page', $args['output_schema']['properties'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['total_pages']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['per_page']['type'] );
 		$this->assertFalse( $args['output_schema']['additionalProperties'] );
 	}
 
@@ -42,7 +42,8 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 		$this->assertArrayHasKey( 'match', $properties );
 		$this->assertArrayHasKey( 'date_before', $properties );
 		$this->assertArrayHasKey( 'date_after', $properties );
-		$this->assertArrayHasKey( 'date_between', $properties );
+		$this->assertSame( 'array', $properties['date_between']['type'] );
+		$this->assertSame( 'string', $properties['date_between']['items']['type'] );
 		$this->assertArrayHasKey( 'type_is', $properties );
 		$this->assertArrayHasKey( 'source_device_is', $properties );
 		$this->assertArrayHasKey( 'channel_is', $properties );
@@ -50,9 +51,13 @@ class GetTransactionsTest extends WCPAY_UnitTestCase {
 		$this->assertArrayHasKey( 'risk_level_is', $properties );
 		$this->assertArrayHasKey( 'store_currency_is', $properties );
 		$this->assertArrayHasKey( 'customer_currency_is', $properties );
-		$this->assertArrayHasKey( 'search', $properties );
-		$this->assertArrayHasKey( 'orderby', $properties );
-		$this->assertArrayHasKey( 'order', $properties );
+		$this->assertSame( 'array', $properties['search']['type'] );
+		$this->assertSame( 'string', $properties['search']['items']['type'] );
+		$this->assertSame( 'string', $properties['orderby']['type'] );
+		$this->assertSame( 'string', $properties['order']['type'] );
+		$directions = $properties['order']['enum'];
+		sort( $directions, SORT_STRING );
+		$this->assertSame( [ 'asc', 'desc' ], $directions );
 		$this->assertArrayHasKey( 'deposit_id', $properties );
 	}
 

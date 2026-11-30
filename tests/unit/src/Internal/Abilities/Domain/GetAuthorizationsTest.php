@@ -19,8 +19,8 @@ class GetAuthorizationsTest extends WCPAY_UnitTestCase {
 		$args = GetAuthorizations::get_registration_args();
 
 		// Pagination input properties from the base class.
-		$this->assertArrayHasKey( 'page', $args['input_schema']['properties'] );
-		$this->assertArrayHasKey( 'per_page', $args['input_schema']['properties'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['per_page']['type'] );
 		$this->assertSame( 25, $args['input_schema']['properties']['per_page']['default'] );
 		$this->assertSame( 100, $args['input_schema']['properties']['per_page']['maximum'] );
 		$this->assertSame( 1, $args['input_schema']['properties']['page']['default'] );
@@ -29,9 +29,9 @@ class GetAuthorizationsTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'object', $args['output_schema']['type'] );
 		$this->assertArrayHasKey( 'authorizations', $args['output_schema']['properties'] );
 		$this->assertSame( 'array', $args['output_schema']['properties']['authorizations']['type'] );
-		$this->assertArrayHasKey( 'total_pages', $args['output_schema']['properties'] );
-		$this->assertArrayHasKey( 'page', $args['output_schema']['properties'] );
-		$this->assertArrayHasKey( 'per_page', $args['output_schema']['properties'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['total_pages']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['per_page']['type'] );
 		$this->assertFalse( $args['output_schema']['additionalProperties'] );
 	}
 
@@ -41,8 +41,11 @@ class GetAuthorizationsTest extends WCPAY_UnitTestCase {
 
 		// Authorizations uses pagination only — no domain-specific filter properties.
 		// Sort properties are still present.
-		$this->assertArrayHasKey( 'orderby', $properties );
-		$this->assertArrayHasKey( 'order', $properties );
+		$this->assertSame( 'string', $properties['orderby']['type'] );
+		$this->assertSame( 'string', $properties['order']['type'] );
+		$directions = $properties['order']['enum'];
+		sort( $directions, SORT_STRING );
+		$this->assertSame( [ 'asc', 'desc' ], $directions );
 	}
 
 	public function test_execute_defaults_page_and_per_page_when_input_is_empty(): void {
