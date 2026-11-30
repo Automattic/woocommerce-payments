@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Fraud_Meta_Box_Type;
 use WCPay\Constants\Order_Status;
@@ -1895,15 +1896,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * @param string $intent_id_at_load      The intent the order names when the request loads it.
 	 * @param string $intent_status_at_load  Its stored status then.
 	 * @param string $paid_intent_id         The intent the other request writes, with a status that went through.
-	 * @param bool   $hpos_with_data_caching Whether orders are in HPOS tables with data caching on.
+	 * @param bool   $hpos_with_data_caching Whether to use HPOS and enable data caching where available.
 	 * @param bool   $loaded_again           Whether the request loads the order again before the other request
 	 *                                       writes, as a plugin checking the pay form can.
 	 * @param string $expected_intent_id     The intent the order names afterwards.
 	 */
 	public function test_pay_action_keeps_a_payment_that_went_through_and_takes_no_other_payment( string $intent_id_at_load, string $intent_status_at_load, string $paid_intent_id, bool $hpos_with_data_caching, bool $loaded_again, string $expected_intent_id ) {
-		if ( $hpos_with_data_caching ) {
-			$this->store_orders_in_hpos_with_data_caching();
-		}
+		$this->use_order_storage_for_race( $hpos_with_data_caching );
 		$order = $this->create_order_with_payment_details( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$order->update_meta_data( '_intent_id', $intent_id_at_load );
 		$order->update_meta_data( '_intention_status', $intent_status_at_load );
@@ -1948,7 +1947,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$card_reader = self::CARD_READER_INTENT_ID;
 		$waiting     = self::EARLIER_ATTEMPT_INTENT_STATUS;
 
-		return [
+		$cases = [
 			'3DS finished, posts table'                   => [ $attempt, $waiting, $attempt, false, false, 'pi_test_payment_details' ],
 			'3DS finished, HPOS with data caching'        => [ $attempt, $waiting, $attempt, true, false, 'pi_test_payment_details' ],
 			'3DS finished, posts table, loaded again'     => [ $attempt, $waiting, $attempt, false, true, 'pi_test_payment_details' ],
@@ -1958,6 +1957,18 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			'card reader capture, posts table, loaded again' => [ '', '', $card_reader, false, true, 'pi_test_card_reader' ],
 			'card reader capture, HPOS with data caching, loaded again' => [ '', '', $card_reader, true, true, 'pi_test_card_reader' ],
 		];
+
+		if ( $this->supports_hpos_data_caching() ) {
+			return $cases;
+		}
+
+		// Without HPOS data caching, the pay-action fixtures keep only their posts cases.
+		return array_filter(
+			$cases,
+			static function ( array $scenario ): bool {
+				return ! $scenario[3];
+			}
+		);
 	}
 
 	/**
@@ -2305,14 +2316,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * a retry in another tab does. The attempt the order names when it is saved is the one removed and
 	 * cancelled.
 	 *
-	 * @dataProvider provider_order_storage
+	 * @dataProvider provider_pay_action_order_storage
 	 *
-	 * @param bool $hpos_with_data_caching Whether orders are in HPOS tables with data caching on.
+	 * @param bool $hpos_with_data_caching Whether to use HPOS and enable data caching where available.
 	 */
 	public function test_pay_action_removes_the_attempt_the_order_names_when_it_is_saved( bool $hpos_with_data_caching ) {
-		if ( $hpos_with_data_caching ) {
-			$this->store_orders_in_hpos_with_data_caching();
-		}
+		$this->use_order_storage_for_race( $hpos_with_data_caching );
 		$order = $this->create_order_waiting_for_authentication();
 		$this->hook_only_this_order_service_to_the_pay_action();
 		$this->mock_wcpay_request( Cancel_Intention::class, 1, self::RETRY_ATTEMPT_INTENT_ID );
@@ -5249,19 +5258,19 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @dataProvider provider_order_storage
 	 *
-	 * @param bool $hpos_with_data_caching Whether orders are in HPOS tables with data caching on.
+	 * @param bool $hpos_with_data_caching Whether to use HPOS and enable data caching where available.
 	 */
 	public function test_get_stored_intent_id_reads_what_another_request_wrote( bool $hpos_with_data_caching ) {
-		if ( $hpos_with_data_caching ) {
-			$this->store_orders_in_hpos_with_data_caching();
-		}
-		$order = WC_Helper_Order::create_order();
+		$this->use_order_storage_for_race( $hpos_with_data_caching );
+		$order = new WC_Order();
 		$order->update_meta_data( '_intent_id', self::PAYMENT_DETAILS_INTENT_ID );
 		$order->save();
 		$order = wc_get_order( $order->get_id() );
+		$order->read_meta_data();
 
 		$this->write_intent_id_in_another_request( $order->get_id(), self::LATE_PAYMENT_INTENT_ID );
 
+		$this->assertSame( 'pi_test_payment_details', $order->get_meta( '_intent_id' ) );
 		$this->assertSame( 'pi_test_late_payment', $this->order_service->get_stored_intent_id( $order ) );
 	}
 
@@ -5270,12 +5279,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @dataProvider provider_order_storage
 	 *
-	 * @param bool $hpos_with_data_caching Whether orders are in HPOS tables with data caching on.
+	 * @param bool $hpos_with_data_caching Whether to use HPOS and enable data caching where available.
 	 */
 	public function test_get_stored_intent_id_is_empty_for_an_order_naming_no_payment( bool $hpos_with_data_caching ) {
-		if ( $hpos_with_data_caching ) {
-			$this->store_orders_in_hpos_with_data_caching();
-		}
+		$this->use_order_storage_for_race( $hpos_with_data_caching );
 		$order_that_never_named_one = WC_Helper_Order::create_order();
 		$order_emptied_by_a_retry   = WC_Helper_Order::create_order();
 		$order_emptied_by_a_retry->update_meta_data( '_intent_id', self::PAYMENT_DETAILS_INTENT_ID );
@@ -5287,15 +5294,50 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Selects the backend before the order is created.
+	 *
+	 * @param bool $hpos Whether to use HPOS.
+	 */
+	private function use_order_storage_for_race( bool $hpos ): void {
+		$this->set_order_storage( $hpos );
+		if ( $hpos && $this->supports_hpos_data_caching() ) {
+			$this->store_orders_in_hpos_with_data_caching();
+			$this->assertTrue( wc_get_container()->get( CustomOrdersTableController::class )->hpos_data_caching_is_enabled() );
+		}
+	}
+
+	/**
+	 * Whether WooCommerce can exercise HPOS data caching.
+	 */
+	private function supports_hpos_data_caching(): bool {
+		return defined( CustomOrdersTableController::class . '::HPOS_DATASTORE_CACHING_ENABLED_OPTION' );
+	}
+
+	/**
 	 * Where orders are stored.
 	 *
 	 * @return array
 	 */
 	public function provider_order_storage(): array {
+		$hpos = $this->supports_hpos_data_caching() ? 'HPOS with data caching on' : 'HPOS';
+
 		return [
-			'the posts table'           => [ false ],
-			'HPOS with data caching on' => [ true ],
+			'the posts table' => [ false ],
+			$hpos             => [ true ],
 		];
+	}
+
+	/**
+	 * Storage configurations for pay-action fixtures that depend on the cached HPOS data store.
+	 *
+	 * @return array
+	 */
+	public function provider_pay_action_order_storage(): array {
+		if ( $this->supports_hpos_data_caching() ) {
+			return $this->provider_order_storage();
+		}
+
+		return [ 'the posts table' => [ false ] ];
 	}
 
 	public function test_get_intent_id_for_order() {
