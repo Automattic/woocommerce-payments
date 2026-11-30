@@ -68,13 +68,9 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		unset( $_GET['currency'], $_GET['currency_is'], $_GET['currency_is_not'] );
 		set_current_screen( 'dashboard' );
 
-		$this->add_mock_order_with_meta();
-
 		$mock_settings             = $this->createMock( MultiCurrencySettingsInterface::class );
 		$this->mock_multi_currency = $this->getMockBuilder( MultiCurrency::class )->disableOriginalConstructor()->getMock();
 		$this->analytics           = new Analytics( $this->mock_multi_currency, $mock_settings );
-
-		$this->with_admin_analytics( fn() => $this->analytics->init_hooks() );
 
 		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
 		$this->mock_localization_service->expects( $this->any() )
@@ -108,6 +104,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 * @dataProvider woocommerce_filter_provider
 	 */
 	public function test_registers_woocommerce_filters_properly( $filter, $function_name, $expected_priority ) {
+		$this->init_hooks_for_report_request();
+
 		$priority = has_filter( $filter, [ $this->analytics, $function_name ] );
 		$this->assertEquals( $expected_priority, $priority );
 	}
@@ -181,6 +179,7 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 
 
 	public function test_has_multi_currency_orders() {
+		$this->add_mock_order_with_meta();
 
 		// Use reflection to make the private method has_multi_currency_orders accessible.
 		$method = new ReflectionMethod( Analytics::class, 'has_multi_currency_orders' );
@@ -376,6 +375,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 * @dataProvider select_clause_provider
 	 */
 	public function test_filter_select_clauses( $context, $clauses, $expected ) {
+		$this->init_hooks_for_report_request();
+
 		$this->assertEquals( $expected, $this->analytics->filter_select_clauses( $clauses, $context ) );
 	}
 
@@ -799,7 +800,15 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * This will create a mock order with the appropriate Multi-Currency meta data.
+	 * Enable the report SQL hooks using a real saved foreign-currency order.
+	 */
+	private function init_hooks_for_report_request() {
+		$this->add_mock_order_with_meta();
+		$this->with_admin_analytics( fn() => $this->analytics->init_hooks() );
+	}
+
+	/**
+	 * Save an order with the Multi-Currency exchange rate and keep it for cleanup.
 	 */
 	private function add_mock_order_with_meta() {
 		$order = new WC_Order();
