@@ -264,11 +264,25 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		parent::set_up();
 
 		$this->order_service = new WC_Payments_Order_Service( $this->createMock( WC_Payments_API_Client::class ) );
-		$this->order         = WC_Helper_Order::create_order();
+		$this->order         = new WC_Order();
+		$this->order->set_status( Order_Status::PENDING );
+		$this->order->set_customer_id( 1 );
+		$this->order->set_currency( get_woocommerce_currency() );
+		$this->order->set_total( '50' );
+		$this->order->set_created_via( 'checkout' );
+		$this->order->set_cart_hash( 'test_cart_hash' );
 
-		$gateways = WC()->payment_gateways->payment_gateways();
-		$this->order->set_payment_method( $gateways[ WC_Payment_Gateway_WCPay::GATEWAY_ID ] );
+		$gateway = WC_Payments::get_gateway();
+		$this->order->set_payment_method( $gateway->id );
+		$this->order->set_payment_method_title( $gateway->get_title() );
 		$this->order->save();
+	}
+
+	/**
+	 * Give the saved order a product that still requires fulfillment after payment.
+	 */
+	private function add_physical_product_to_order(): void {
+		$this->order->add_product( WC_Helper_Product::create_simple_product(), 4 );
 	}
 
 	public function tear_down() {
@@ -378,6 +392,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_mark_payment_completed( $order_status, $intent_args, $expected_note_old, $expected_note_new, $expected_fraud_outcome, $expected_fraud_meta_box ) {
 		// Arrange: Create intention with proper outcome status, update order status if needed.
+		$this->add_physical_product_to_order();
 		$intent = WC_Helper_Intention::create_intention( $intent_args );
 		if ( $order_status ) {
 			$this->order->set_status( $order_status );
@@ -506,6 +521,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_partial_capture_completes_order_despite_amount_below_order_total() {
+		$this->add_physical_product_to_order();
 		$this->order->set_total( 25.19 );
 		$this->order->set_status( Order_Status::ON_HOLD );
 		$this->order->save();
@@ -523,6 +539,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_order_is_completed_when_intent_amount_matches_order_total() {
+		$this->add_physical_product_to_order();
 		$this->order->set_total( 25.19 );
 		$this->order->save();
 		$intent = WC_Helper_Intention::create_intention(
@@ -2549,6 +2566,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_mark_payment_capture_completed( $intent_args, $order_fraud_outcome_meta, $expected_fraud_outcome, $expected_fraud_meta_box ) {
 		// Arrange: Create intention with proper outcome status, update order status to On Hold.
+		$this->add_physical_product_to_order();
 		$intent = WC_Helper_Intention::create_intention( $intent_args );
 		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
 		$this->order->set_status( Order_Status::ON_HOLD );
@@ -4230,6 +4248,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_mark_payment_dispute_closed_with_status_lost() {
 		// Arrange: Set the charge_id, dispute status, the order status, and update the order status.
+		$this->add_physical_product_to_order();
 		$charge_id    = 'ch_123';
 		$status       = 'lost';
 		$order_status = Order_Status::ON_HOLD;
