@@ -1315,13 +1315,16 @@ class WC_Payments_Admin {
 		// Orders saved before the fee's currency was stored fall back to the order's currency.
 		$order_currency = $order->get_currency();
 		$fee_currency   = $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
-		if ( '' === $fee_currency ) {
-			$fee_currency = $order_currency;
-		}
-		$formatted_fee = wc_price( $transaction_fee, [ 'currency' => $fee_currency ] );
-		if ( $order_currency !== $fee_currency ) {
+		if ( '' === $fee_currency || $order_currency === $fee_currency ) {
+			$formatted_fee = wc_price( $transaction_fee, [ 'currency' => $order_currency ] );
+		} else {
+			// The store's decimals setting is for its own currency, so take the fee currency's.
+			$price_args = [
+				'currency' => $fee_currency,
+				'decimals' => WC_Payments_Utils::get_currency_format_for_wc_price( $fee_currency )['decimals'] ?? wc_get_price_decimals(),
+			];
 			// A symbol alone can't tell some currencies apart (WooCommerce gives HKD "$"), so name the currency.
-			$formatted_fee .= ' ' . $fee_currency;
+			$formatted_fee = wc_price( $transaction_fee, $price_args ) . ' ' . $fee_currency;
 		}
 
 		?>

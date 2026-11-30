@@ -684,6 +684,13 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( "-1.167,73\u{a0}$ HKD", $this->render_transaction_fee( $order ) );
 	}
 
+	public function test_transaction_fee_in_another_currency_keeps_its_own_decimals() {
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
 	public function test_transaction_fee_in_the_order_currency_shows_as_before() {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::ORDER_CURRENCY );
 
