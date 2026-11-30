@@ -7,9 +7,9 @@
 
 namespace WCPay\Tests\Internal\Proxy;
 
-use Exception;
 use WCPAY_UnitTestCase;
 use WCPay\Internal\Proxy\LegacyProxy;
+use WCPay\Internal\Proxy\ProxyException;
 use PHPUnit\Framework\MockObject\MockObject;
 
 // We'll have a helper here, which is not used outside of this file.
@@ -153,7 +153,7 @@ class LegacyProxyTest extends WCPAY_UnitTestCase {
 	public function test_get_global_throws_exception() {
 		$name = self::TEST_GLOBAL;
 		unset( $GLOBALS[ $name ] );
-		$this->expectException( Exception::class );
+		$this->expectException( ProxyException::class );
 		$this->sut->get_global( $name );
 	}
 }
