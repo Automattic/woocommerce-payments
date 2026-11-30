@@ -223,23 +223,28 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( false );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
 
+		$data_store = new WC_Webhook_Data_Store();
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
 		$active_webhooks = WooPay_Order_Status_Sync::get_webhook();
 		$this->assertNotEmpty( $active_webhooks );
+		$active_webhook_id = $active_webhooks[0];
 
 		$this->webhook_sync_mock->remove_webhook();
 		$remaining_webhooks = WooPay_Order_Status_Sync::get_webhook();
 		$this->assertEmpty( $remaining_webhooks, 'The saved webhook can be removed while WooPay is enabled.' );
+		$this->assertSame( [], $data_store->search_webhooks( [ 'include' => [ $active_webhook_id ] ] ) );
 
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
 		$replacement_webhooks = WooPay_Order_Status_Sync::get_webhook();
 		$this->assertNotEmpty( $replacement_webhooks );
+		$replacement_webhook_id = $replacement_webhooks[0];
 
 		$this->set_is_woopay_eligible( false );
 		WC_Payments::get_gateway()->update_option( 'platform_checkout', 'no' );
 
 		$this->webhook_sync_mock->remove_webhook();
 		$this->assertEmpty( WooPay_Order_Status_Sync::get_webhook() );
+		$this->assertSame( [], $data_store->search_webhooks( [ 'include' => [ $replacement_webhook_id ] ] ) );
 	}
 
 	/**
