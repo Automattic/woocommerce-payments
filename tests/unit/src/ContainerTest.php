@@ -77,10 +77,10 @@ class ContainerTest extends WCPAY_UnitTestCase {
 		// Each case uses its own container and delegates.
 		$this->mock_woo_container        = $this->createMock( WooContainer::class );
 		$this->mock_legacy_container     = $this->createMock( LegacyContainer::class );
-		$GLOBALS['wcpay_container']      = new Container( $this->mock_legacy_container, $this->mock_woo_container );
+		$this->sut                       = new Container( $this->mock_legacy_container, $this->mock_woo_container );
+		$GLOBALS['wcpay_container']      = $this->sut;
 		$GLOBALS['wcpay_test_container'] = null;
 
-		$this->sut      = wcpay_get_container();
 		$this->test_sut = wcpay_get_test_container();
 	}
 
@@ -110,17 +110,17 @@ class ContainerTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Verifies that the global function returns a container.
+	 * Verifies that the global function returns the installed container.
 	 */
 	public function test_wcpay_get_container_returns_container() {
-		$this->assertInstanceOf( Container::class, $this->sut );
+		$this->assertSame( $this->sut, wcpay_get_container() );
 	}
 
 	/**
 	 * Ensures that the container is available through itself.
 	 */
 	public function test_container_contains_itself() {
-		$this->assertInstanceOf( Container::class, $this->sut->get( Container::class ) );
+		$this->assertSame( $this->sut, $this->sut->get( Container::class ) );
 	}
 
 	/**
