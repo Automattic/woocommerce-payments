@@ -250,12 +250,28 @@ class Duplicate_Payment_Prevention_Service {
 	private function refuse_payment_while_order_is_being_paid( WC_Order $order ): array {
 		\WC_Payments_Utils::log_to_wc( sprintf( 'Order %d was still being paid by another request, so this request did not pay it.', $order->get_id() ), 'warning' );
 
+		return $this->fail_payment(
+			$order,
+			__( 'A payment for this order is already in progress. Please wait a moment, then check your order status before trying again.', 'woocommerce-payments' ),
+			'payment_already_in_progress'
+		);
+	}
+
+	/**
+	 * Shows the shopper why the payment did not start, on either checkout, and returns the failed result.
+	 *
+	 * @param WC_Order $order      The order being paid.
+	 * @param string   $message    The translated message for the shopper.
+	 * @param string   $error_code The error code for the payment result.
+	 *
+	 * @return array The failed payment result.
+	 */
+	private function fail_payment( WC_Order $order, string $message, string $error_code ): array {
 		// The classic checkout shows the notice. The block checkout shows what the gateway's error action puts
 		// on the payment result.
-		$message = __( 'A payment for this order is already in progress. Please wait a moment, then check your order status before trying again.', 'woocommerce-payments' );
 		wc_add_notice( $message, 'error' );
 		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php */
-		do_action( 'wcpay_update_payment_result_on_error', new Process_Payment_Exception( $message, 'payment_already_in_progress' ), $order );
+		do_action( 'wcpay_update_payment_result_on_error', new Process_Payment_Exception( $message, $error_code ), $order );
 
 		return [
 			'result'   => 'fail',
@@ -518,17 +534,11 @@ class Duplicate_Payment_Prevention_Service {
 			$intent_id
 		);
 
-		// The classic checkout shows the notice. The block checkout shows what the gateway's error action puts
-		// on the payment result.
-		$message = __( 'Your earlier payment attempt for this order is still in progress. Please wait a moment and try again.', 'woocommerce-payments' );
-		wc_add_notice( $message, 'error' );
-		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php */
-		do_action( 'wcpay_update_payment_result_on_error', new Process_Payment_Exception( $message, 'earlier_payment_attempt_in_progress' ), $order );
-
-		return [
-			'result'   => 'fail',
-			'redirect' => '',
-		];
+		return $this->fail_payment(
+			$order,
+			__( 'Your earlier payment attempt for this order is still in progress. Please wait a moment and try again.', 'woocommerce-payments' ),
+			'earlier_payment_attempt_in_progress'
+		);
 	}
 
 	/**
