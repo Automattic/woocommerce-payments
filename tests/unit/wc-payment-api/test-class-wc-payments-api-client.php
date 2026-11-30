@@ -9,6 +9,8 @@ use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Intent_Status;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
+use WCPay\Core\Server\Request\Create_Intention;
+use WCPay\Core\Server\Request\Refund_Charge;
 use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\API_Merchant_Exception;
@@ -1133,7 +1135,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$this->mock_http_client
 			->expects( $this->exactly( 4 ) )
 			->method( 'remote_request' )
-			->with( $this->capture_idempotency_keys( $keys ) )
+			->with( $this->capture_post_idempotency_keys( 'intentions', $keys ) )
 			->willReturn(
 				[
 					'body'     => wp_json_encode( [ 'result' => 'error' ] ),
@@ -1144,15 +1146,16 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		$result = $this->payments_api_client->update_compatibility_data( [ 'woocommerce_core_version' => WC_VERSION ] );
+		$request = $this->create_intention_request();
+		$result  = $this->payments_api_client->send_request( $request );
 
-		$this->assertSame( 'error', $result['result'] ?? null );
+		$this->assertSame( [ 'result' => 'error' ], $result );
 		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 
 	/**
 	 * Test that API client will retry request in case of network error
-	 * indiciated by Connection_Exception.
+	 * indicated by Connection_Exception.
 	 *
 	 * POST calls have `Idempotency-Key` set in the `request`, thus are
 	 * possible to retry.
@@ -1160,19 +1163,21 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @throws Exception in case of the test failure.
 	 */
 	public function test_request_retries_post_on_network_failure_exception() {
-		$keys = [];
+		$keys        = [];
+		$early_error = $this->throwException( new Connection_Exception( 'Http request failed. Reason: Connection reset', 'wcpay_http_request_failed', 500 ) );
+		$last_error  = $this->throwException( new Connection_Exception( 'Http request failed. Reason: Connection timed out', 'wcpay_http_request_failed', 500 ) );
 		$this->mock_http_client
 			->expects( $this->exactly( 4 ) )
 			->method( 'remote_request' )
-			->with( $this->capture_idempotency_keys( $keys ) )
-			->willThrowException(
-				new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
-			);
+			->with( $this->capture_post_idempotency_keys( 'intentions', $keys ) )
+			->willReturnOnConsecutiveCalls( $early_error, $early_error, $early_error, $last_error );
 
+		$request = $this->create_intention_request();
 		try {
-			$this->payments_api_client->update_compatibility_data( [ 'woocommerce_core_version' => WC_VERSION ] );
+			$this->payments_api_client->send_request( $request );
 		} catch ( Connection_Exception $exception ) {
 			$this->assertSame( 'wcpay_http_request_failed', $exception->get_error_code() );
+			$this->assertSame( 'Http request failed. Reason: Connection timed out', $exception->getMessage() );
 			$this->assert_retries_used_one_idempotency_key( $keys );
 			return;
 		}
@@ -1194,7 +1199,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$this->mock_http_client
 			->expects( $this->exactly( 3 ) )
 			->method( 'remote_request' )
-			->with( $this->capture_idempotency_keys( $keys ) )
+			->with( $this->capture_post_idempotency_keys( 'intentions', $keys ) )
 			->willReturnOnConsecutiveCalls(
 				$this->throwException(
 					new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
@@ -1205,8 +1210,12 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				[
 					'body'     => wp_json_encode(
 						[
-							'id'   => 'cus_recovered123',
-							'type' => 'customer',
+							'id'            => 'pi_recovered123',
+							'object'        => 'payment_intent',
+							'amount'        => 1250,
+							'currency'      => strtolower( Currency_Code::UNITED_STATES_DOLLAR ),
+							'status'        => Intent_Status::REQUIRES_PAYMENT_METHOD,
+							'client_secret' => 'pi_recovered123_secret_example',
 						]
 					),
 					'response' => [
@@ -1216,14 +1225,21 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		$customer_id = $this->payments_api_client->create_customer(
-			[
-				'name'  => 'Recovery Example',
-				'email' => 'recovery@example.com',
-			]
-		);
+		$request = $this->create_intention_request();
+		$result  = $this->payments_api_client->send_request( $request );
+		ksort( $result );
 
-		$this->assertSame( 'cus_recovered123', $customer_id );
+		$this->assertSame(
+			[
+				'amount'        => 1250,
+				'client_secret' => 'pi_recovered123_secret_example',
+				'currency'      => 'usd',
+				'id'            => 'pi_recovered123',
+				'object'        => 'payment_intent',
+				'status'        => 'requires_payment_method',
+			],
+			$result
+		);
 		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 
@@ -2164,15 +2180,14 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_request_auto_generates_idempotency_key_when_caller_omits_it(): void {
-		$keys               = [];
-		$compatibility_data = [ 'woocommerce_core_version' => WC_VERSION ];
+		$keys = [];
 		$this->mock_http_client
 			->expects( $this->exactly( 2 ) )
 			->method( 'remote_request' )
-			->with( $this->capture_idempotency_keys( $keys ) )
+			->with( $this->capture_post_idempotency_keys( 'refunds', $keys ) )
 			->willReturn(
 				[
-					'body'     => wp_json_encode( [ 'result' => 'success' ] ),
+					'body'     => wp_json_encode( [ 'id' => 're_test123' ] ),
 					'response' => [
 						'code'    => 200,
 						'message' => 'OK',
@@ -2180,9 +2195,13 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		// Independent updates can send the same data.
-		$this->payments_api_client->update_compatibility_data( $compatibility_data );
-		$this->payments_api_client->update_compatibility_data( $compatibility_data );
+		// Separate partial refunds can carry identical data.
+		for ( $i = 0; $i < 2; ++$i ) {
+			$request = new Refund_Charge( $this->payments_api_client, $this->mock_http_client );
+			$request->set_charge( 'ch_test123' );
+			$request->set_amount( 500 );
+			$this->payments_api_client->send_request( $request );
+		}
 
 		foreach ( $keys as $key ) {
 			$this->assertIsString( $key );
@@ -2192,14 +2211,30 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Records the key sent with every outgoing attempt.
+	 * Creates a payment intention request for the retry scenarios.
 	 *
-	 * @param array $keys Captured request keys.
+	 * @return Create_Intention
+	 */
+	private function create_intention_request(): Create_Intention {
+		$request = new Create_Intention( $this->payments_api_client, $this->mock_http_client );
+		$request->set_amount( 1250 );
+		$request->set_currency_code( strtolower( Currency_Code::UNITED_STATES_DOLLAR ) );
+
+		return $request;
+	}
+
+	/**
+	 * Verifies the outgoing POST route and records every attempt's key.
+	 *
+	 * @param string $endpoint Expected endpoint path.
+	 * @param array  $keys     Captured request keys.
 	 * @return \PHPUnit\Framework\Constraint\Callback
 	 */
-	private function capture_idempotency_keys( array &$keys ) {
+	private function capture_post_idempotency_keys( string $endpoint, array &$keys ) {
 		return $this->callback(
-			function ( $request ) use ( &$keys ) {
+			function ( $request ) use ( $endpoint, &$keys ) {
+				$this->assertSame( 'POST', $request['method'] );
+				$this->assertSame( 'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/' . $endpoint, $request['url'] );
 				$keys[] = $request['headers']['Idempotency-Key'] ?? null;
 				return true;
 			}
