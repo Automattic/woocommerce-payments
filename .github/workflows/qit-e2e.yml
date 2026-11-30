@@ -84,9 +84,9 @@ jobs:
             done
           fi
 
-          # Add WP nightly tests (WP nightly + WC latest stable + PHP 8.3 only)
+          # Add WP nightly tests (WP nightly + WC latest stable + PHP 8.4 only)
           for project in "shopper" "merchant" "subscriptions"; do
-            MATRIX_ENTRIES+=("{\"woocommerce\":\"$LATEST_WC_VERSION\",\"wordpress\":\"nightly\",\"php\":\"8.3\",\"project\":\"$project\"}")
+            MATRIX_ENTRIES+=("{\"woocommerce\":\"$LATEST_WC_VERSION\",\"wordpress\":\"nightly\",\"php\":\"8.4\",\"project\":\"$project\"}")
           done
 
           # Add PHP 8.3 tests (WC nightly + PHP 8.3, so 8.3 still runs on every push)
