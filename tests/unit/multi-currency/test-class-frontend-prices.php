@@ -1117,20 +1117,34 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	public function test_maybe_modify_price_ranges_rest_response_non_target_route() {
 		$response = new \WP_REST_Response(
 			[
-				'price_range' => (object) [
+				'price_range'      => (object) [
 					'min_price' => '10',
 					'max_price' => '100',
 				],
+				'attribute_counts' => [
+					[
+						'term'  => 7,
+						'count' => 3,
+					],
+				],
 			]
 		);
-		$server   = $this->createMock( \WP_REST_Server::class );
-		$request  = $this->createMock( \WP_REST_Request::class );
-
-		// Simulate a route we don't care about.
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/cart' );
-
+		$server   = new \WP_REST_Server();
+		$request  = new \WP_REST_Request( 'GET', '/wc/store/v1/cart' );
 		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Response should remain unchanged for non-target routes.' );
+		$data     = $modified->get_data();
+
+		$this->assertSame( '10', $data['price_range']->min_price );
+		$this->assertSame( '100', $data['price_range']->max_price );
+		$this->assertSame(
+			[
+				[
+					'term'  => 7,
+					'count' => 3,
+				],
+			],
+			$data['attribute_counts']
+		);
 	}
 
 	/**
@@ -1138,19 +1152,18 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * if the price_range key is missing or not an object.
 	 */
 	public function test_maybe_modify_price_ranges_rest_response_missing_or_invalid_price_range() {
-		$server  = $this->createMock( \WP_REST_Server::class );
-		$request = $this->createMock( \WP_REST_Request::class );
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/products/collection-data' );
+		$server  = new \WP_REST_Server();
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/products/collection-data' );
 
 		// No price_range at all.
 		$response = new \WP_REST_Response( [ 'some_key' => 123 ] );
 		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Response should be unchanged if price_range is missing.' );
+		$this->assertSame( [ 'some_key' => 123 ], $modified->get_data(), 'Response should be unchanged if price_range is missing.' );
 
 		// price_range is not an object.
-		$response->set_data( [ 'price_range' => 'not-an-object' ] );
+		$response = new \WP_REST_Response( [ 'price_range' => 'not-an-object' ] );
 		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Response should be unchanged if price_range is not an object.' );
+		$this->assertSame( [ 'price_range' => 'not-an-object' ], $modified->get_data(), 'Response should be unchanged if price_range is not an object.' );
 	}
 
 	/**
@@ -1161,26 +1174,42 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		// Store currency = USD, selected currency = USD.
 		$this->mock_multi_currency
 			->method( 'get_default_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
+			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
 		$this->mock_multi_currency
 			->method( 'get_selected_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
+			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
 
-		$request  = $this->createMock( \WP_REST_Request::class );
-		$server   = $this->createMock( \WP_REST_Server::class );
+		$request  = new \WP_REST_Request( 'GET', '/wc/store/v1/products/collection-data' );
+		$server   = new \WP_REST_Server();
 		$response = new \WP_REST_Response(
 			[
-				'price_range' => (object) [
+				'price_range'      => (object) [
 					'min_price' => '10',
 					'max_price' => '100',
+				],
+				'attribute_counts' => [
+					[
+						'term'  => 7,
+						'count' => 3,
+					],
 				],
 			]
 		);
 
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/products/collection-data' );
-
 		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Expected no changes if currencies are the same.' );
+		$data     = $modified->get_data();
+
+		$this->assertSame( '10', $data['price_range']->min_price );
+		$this->assertSame( '100', $data['price_range']->max_price );
+		$this->assertSame(
+			[
+				[
+					'term'  => 7,
+					'count' => 3,
+				],
+			],
+			$data['attribute_counts']
+		);
 	}
 
 	/**
@@ -1191,10 +1220,10 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		// Store currency = USD, selected currency = EUR.
 		$this->mock_multi_currency
 			->method( 'get_default_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
+			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
 		$this->mock_multi_currency
 			->method( 'get_selected_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'EUR' ) );
+			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::EURO ) );
 
 		// Mock the get_price() conversion to always multiply by 2.5 for easy checking.
 		$this->mock_multi_currency
@@ -1205,9 +1234,8 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 				}
 			);
 
-		$request = $this->createMock( \WP_REST_Request::class );
-		$server  = $this->createMock( \WP_REST_Server::class );
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/products/collection-data' );
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/products/collection-data' );
+		$server  = new \WP_REST_Server();
 
 		$response = new \WP_REST_Response(
 			[
