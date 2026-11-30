@@ -7001,7 +7001,11 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	 * Each REST request is checked for its own preflight flag.
 	 */
 	public function test_preflight_flag_is_read_from_each_rest_request() {
-		$this->card_gateway->remove_all_actions_on_preflight_check( null, [], $this->create_woopay_preflight_request() );
+		$first = $this->card_gateway->remove_all_actions_on_preflight_check( null, [], $this->create_woopay_preflight_request() );
+		$this->assertWPError( $first );
+		$this->assertSame( 'wcpay_invalid_woopay_preflight', $first->get_error_code() );
+		$this->assertSame( [ 'status' => 403 ], $first->get_error_data() );
+
 		$request = new WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
 		$this->assertNull( $this->card_gateway->remove_all_actions_on_preflight_check( null, [], $request ) );
 	}
