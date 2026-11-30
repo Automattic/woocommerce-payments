@@ -2065,25 +2065,35 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 
 	/**
 	 * Tests that a payment_intent.succeeded event will add relevant metadata.
+	 *
+	 * @dataProvider provider_payment_intent_successful_fee_data
+	 *
+	 * @param int    $amount               The charge amount, in cents.
+	 * @param array  $fee_data             The charge's fee fields.
+	 * @param float  $expected_fee         The fee saved on the order.
+	 * @param string $expected_fee_currency The fee currency saved on the order.
+	 * @param float  $expected_net         The net saved on the order.
 	 */
-	public function test_payment_intent_successful_adds_relevant_metadata() {
+	public function test_payment_intent_successful_adds_relevant_metadata( int $amount, array $fee_data, float $expected_fee, string $expected_fee_currency, float $expected_net ) {
 		$this->event_body['type']           = 'payment_intent.succeeded';
 		$this->event_body['livemode']       = true;
 		$this->event_body['data']['object'] = [
 			'id'       => $id            = 'pi_123123123123123', // payment_intent's ID.
 			'object'   => 'payment_intent',
-			'amount'   => 1500,
+			'amount'   => $amount,
 			'charges'  => [
 				'data' => [
-					[
-						'id'                     => $charge_id         = 'py_123123123123123',
-						'payment_method'         => $payment_method_id = 'pm_foo',
-						'payment_method_details' => [
-							'type' => 'card',
+					array_merge(
+						[
+							'id'                     => $charge_id         = 'py_123123123123123',
+							'payment_method'         => $payment_method_id = 'pm_foo',
+							'payment_method_details' => [
+								'type' => 'card',
+							],
+							'captured'               => true,
 						],
-						'application_fee_amount' => 100,
-						'captured'               => true,
-					],
+						$fee_data
+					),
 				],
 			],
 			'currency' => $currency      = 'eur',
@@ -2098,7 +2108,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			->willReturn(
 				WC_Helper_Intention::create_intention(
 					[
-						'amount'                 => 1500,
+						'amount'                 => $amount,
 						'currency'               => 'eur',
 						'status'                 => $intent_status,
 						'payment_method_options' => [ 'card' => [ 'request_three_d_secure' => 'automatic' ] ],
@@ -2114,9 +2124,9 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 				[ '_charge_id', $charge_id ],
 				[ '_payment_method_id', $payment_method_id ],
 				[ WC_Payments_Utils::ORDER_INTENT_CURRENCY_META_KEY, $currency ],
-				[ '_wcpay_transaction_fee', 1.0 ],
-				[ '_wcpay_transaction_fee_currency', 'EUR' ],
-				[ '_wcpay_net', 14.00 ],
+				[ '_wcpay_transaction_fee', $expected_fee ],
+				[ '_wcpay_transaction_fee_currency', $expected_fee_currency ],
+				[ '_wcpay_net', $expected_net ],
 				[ '_intention_status', $intent_status ],
 			);
 
@@ -2124,13 +2134,13 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			->expects( $this->exactly( 2 ) )
 			->method( 'save' );
 
-			$this->mock_order
-				->method( 'get_total' )
-				->willReturn( 15.00 );
+		$this->mock_order
+			->method( 'get_total' )
+			->willReturn( $amount / 100 );
 
-			$this->mock_order
-				->method( 'get_currency' )
-				->willReturn( Currency_Code::EURO );
+		$this->mock_order
+			->method( 'get_currency' )
+			->willReturn( Currency_Code::EURO );
 
 		$this->mock_order
 			->expects( $this->exactly( 2 ) )
@@ -2173,126 +2183,31 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->webhook_processing_service->process( $this->event_body );
 	}
 
-	/**
-	 * Tests that a payment_intent.succeeded event saves the fee breakdown's currency beside its fee.
-	 */
-	public function test_payment_intent_successful_saves_the_fee_breakdown_currency_with_the_fee() {
-		$this->event_body['type']           = 'payment_intent.succeeded';
-		$this->event_body['livemode']       = true;
-		$this->event_body['data']['object'] = [
-			'id'       => $id            = 'pi_123123123123123', // payment_intent's ID.
-			'object'   => 'payment_intent',
-			'amount'   => 1700,
-			'charges'  => [
-				'data' => [
-					[
-						'id'                     => $charge_id         = 'py_123123123123123',
-						'payment_method'         => $payment_method_id = 'pm_foo',
-						'payment_method_details' => [
-							'type' => 'card',
-						],
-						'application_fee_amount' => 119,
-						'captured'               => true,
-						'fee_breakdown_v1'       => [
-							'totals' => [
-								'fee' => [
-									'amount'   => 130,
-									'currency' => 'usd',
-								],
-								'net' => [
-									'amount'   => 1725,
-									'currency' => 'usd',
-								],
+	public function provider_payment_intent_successful_fee_data(): array {
+		return [
+			'Application fee, in the charge currency'   => [ 1500, [ 'application_fee_amount' => 100 ], 1.0, 'EUR', 14.00 ],
+			'Fee breakdown, in the settlement currency' => [
+				1700,
+				[
+					'application_fee_amount' => 119,
+					'fee_breakdown_v1'       => [
+						'totals' => [
+							'fee' => [
+								'amount'   => 130,
+								'currency' => 'usd',
+							],
+							'net' => [
+								'amount'   => 1725,
+								'currency' => 'usd',
 							],
 						],
 					],
 				],
+				1.3,
+				'USD',
+				17.25,
 			],
-			'currency' => $currency      = 'eur',
-			'status'   => $intent_status = Intent_Status::SUCCEEDED,
-			'metadata' => [],
 		];
-
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'deserialize_payment_intention_object_from_array' )
-			->with( $this->event_body['data']['object'] )
-			->willReturn(
-				WC_Helper_Intention::create_intention(
-					[
-						'amount'                 => 1700,
-						'currency'               => 'eur',
-						'status'                 => $intent_status,
-						'payment_method_options' => [ 'card' => [ 'request_three_d_secure' => 'automatic' ] ],
-					]
-				)
-			);
-
-		$this->mock_order
-			->expects( $this->exactly( 8 ) )
-			->method( 'update_meta_data' )
-			->withConsecutive(
-				[ '_intent_id', $id ],
-				[ '_charge_id', $charge_id ],
-				[ '_payment_method_id', $payment_method_id ],
-				[ WC_Payments_Utils::ORDER_INTENT_CURRENCY_META_KEY, $currency ],
-				[ '_wcpay_transaction_fee', 1.3 ],
-				[ '_wcpay_transaction_fee_currency', 'USD' ],
-				[ '_wcpay_net', 17.25 ],
-				[ '_intention_status', $intent_status ],
-			);
-
-		$this->mock_order
-			->expects( $this->exactly( 2 ) )
-			->method( 'save' );
-
-			$this->mock_order
-				->method( 'get_total' )
-				->willReturn( 17.00 );
-
-			$this->mock_order
-				->method( 'get_currency' )
-				->willReturn( Currency_Code::EURO );
-
-		$this->mock_order
-			->expects( $this->exactly( 2 ) )
-			->method( 'has_status' )
-			->with(
-				[
-					Order_Status::PROCESSING,
-					Order_Status::COMPLETED,
-				]
-			)
-			->willReturn( false );
-
-		$this->mock_order
-			->expects( $this->once() )
-			->method( 'payment_complete' );
-
-		$this->mock_db_wrapper
-			->expects( $this->once() )
-			->method( 'order_from_intent_id' )
-			->with( 'pi_123123123123123' )
-			->willReturn( $this->mock_order );
-
-		$this->mock_order
-			->method( 'get_data_store' )
-			->willReturn( new \WC_Mock_WC_Data_Store() );
-
-		$this->mock_order
-			->method( 'get_meta' )
-			->willReturn( '' );
-
-		$this->mock_receipt_service
-			->expects( $this->never() )
-			->method( 'send_customer_ipp_receipt_email' );
-
-		$this->mock_wcpay_gateway
-			->expects( $this->never() )
-			->method( 'get_option' );
-
-		// Run the test.
-		$this->webhook_processing_service->process( $this->event_body );
 	}
 
 	/**
