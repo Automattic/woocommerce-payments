@@ -103,65 +103,81 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $this->checkout_service->is_platform_payment_method( $this->payment_information ) );
 	}
 
-	/**
-	 * @dataProvider provide_payment_intention_account
-	 */
-	public function test_create_intention_request_will_create_request( bool $platform_payment ) {
-		$this->set_card_gateway_platform_checkout( $platform_payment );
-		$this->payment_information->get_order()->update_meta_data( '_woopay_has_subscription', '1' );
-		$this->payment_information->must_save_payment_method_to_platform();
-		$this->request->set_amount( 375 );
-		$this->request->set_currency_code( strtolower( Currency_Code::UNITED_STATES_DOLLAR ) );
-		$this->request->set_payment_method( 'pm_mock' );
-		$this->request->set_customer( 'cus_1' );
-		$this->request->set_metadata( [ 'order_number' => 42 ] );
+	public function test_create_intention_request_for_merchant_account() {
+		$this->set_card_gateway_platform_checkout( false );
 
-		$request = $this->request->apply_filters( 'wcpay_create_and_confirm_intent_request', $this->payment_information ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-
-		$this->assertInstanceOf( WooPay_Create_And_Confirm_Intention::class, $request );
-		$this->assertSame( 375, $request->get_param( 'amount' ) );
-		$this->assertSame( 'usd', $request->get_param( 'currency' ) );
-		$this->assertSame( 'pm_mock', $request->get_param( 'payment_method' ) );
-		$this->assertSame( 'cus_1', $request->get_param( 'customer' ) );
-		$this->assertSame( [ 'order_number' => 42 ], $request->get_param( 'metadata' ) );
-		$this->assertSame( $platform_payment, $request->get_param( 'is_platform_payment_method' ) );
-		$this->assertTrue( $request->get_param( 'woopay_has_subscription' ) );
-		$this->assertTrue( $request->get_param( 'save_payment_method_to_platform' ) );
+		$this->assert_payment_intention_request( 'Merchant payment without saving', false, false, false );
 	}
 
-	public function provide_payment_intention_account(): array {
-		return [
-			'merchant account' => [ false ],
-			'platform account' => [ true ],
-		];
+	public function test_create_intention_request_for_platform_account() {
+		$this->set_card_gateway_platform_checkout( true );
+
+		$this->assert_payment_intention_request( 'Platform payment without saving', true, false, false );
+		$this->assert_payment_intention_request( 'Platform subscription without consent', true, true, false );
+		$this->assert_payment_intention_request( 'Platform payment with consent', true, false, true );
 	}
 
-	/**
-	 * @dataProvider provide_setup_intention_choices
-	 */
-	public function test_create_and_confirm_setup_intention_request_will_create_request( bool $platform_payment, bool $save_in_platform_account, bool $save_payment_method_to_platform ) {
-		$this->set_card_gateway_platform_checkout( $platform_payment );
-		$request = new Create_And_Confirm_Setup_Intention( $this->createMock( WC_Payments_API_Client::class ), $this->createMock( WC_Payments_Http_Interface::class ) );
-		$request->set_customer( 'cus_1' );
-		$request->set_metadata( [ 'order_number' => 42 ] );
-		$request->set_payment_method( $this->payment_information->get_payment_method() );
+	private function assert_payment_intention_request( string $scenario, bool $platform_payment, bool $has_subscription, bool $save_payment_method_to_platform ): void {
+		$order = clone $this->payment_information->get_order();
+		if ( $has_subscription ) {
+			$order->update_meta_data( '_woopay_has_subscription', '1' );
+		}
 
-		$request = $request->apply_filters( 'wcpay_create_and_confirm_setup_intention_request', $this->payment_information, $save_in_platform_account, $save_payment_method_to_platform ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$payment_information = new Payment_Information( 'pm_mock', $order, Payment_Type::SINGLE(), null, null, null, null, '', 'card' );
+		if ( $save_payment_method_to_platform ) {
+			$payment_information->must_save_payment_method_to_platform();
+		}
 
-		$this->assertInstanceOf( WooPay_Create_And_Confirm_Setup_Intention::class, $request );
-		$this->assertSame( 'cus_1', $request->get_param( 'customer' ) );
-		$this->assertSame( [ 'order_number' => 42 ], $request->get_param( 'metadata' ) );
-		$this->assertSame( 'pm_mock', $request->get_param( 'payment_method' ) );
-		$this->assertSame( $platform_payment, $request->get_param( 'is_platform_payment_method' ) );
-		$this->assertSame( $save_in_platform_account, $request->get_param( 'save_in_platform_account' ) );
-		$this->assertSame( $save_payment_method_to_platform, $request->get_param( 'save_payment_method_to_platform' ) );
+		$base_request = clone $this->request;
+		$base_request->set_amount( 375 );
+		$base_request->set_currency_code( strtolower( Currency_Code::UNITED_STATES_DOLLAR ) );
+		$base_request->set_payment_method( 'pm_outgoing' );
+		$base_request->set_customer( 'cus_1' );
+		$base_request->set_metadata( [ 'order_number' => 42 ] );
+
+		$request = $base_request->apply_filters( 'wcpay_create_and_confirm_intent_request', $payment_information ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$this->assertInstanceOf( WooPay_Create_And_Confirm_Intention::class, $request, $scenario );
+		$this->assertSame( 375, $request->get_param( 'amount' ), $scenario );
+		$this->assertSame( 'usd', $request->get_param( 'currency' ), $scenario );
+		$this->assertSame( 'pm_outgoing', $request->get_param( 'payment_method' ), $scenario );
+		$this->assertSame( 'cus_1', $request->get_param( 'customer' ), $scenario );
+		$this->assertSame( [ 'order_number' => 42 ], $request->get_param( 'metadata' ), $scenario );
+		$this->assertSame( $platform_payment, $request->get_param( 'is_platform_payment_method' ), $scenario );
+		$this->assertSame( $has_subscription, $request->get_param( 'woopay_has_subscription' ), $scenario );
+		$this->assertSame( $save_payment_method_to_platform, $request->get_param( 'save_payment_method_to_platform' ), $scenario );
 	}
 
-	public function provide_setup_intention_choices(): array {
-		return [
-			'merchant payment with a method saved to the platform'           => [ false, false, true ],
-			'platform payment with the setup saved in the platform account' => [ true, true, false ],
-		];
+	public function test_create_and_confirm_setup_intention_request_for_merchant_account() {
+		$this->set_card_gateway_platform_checkout( false );
+
+		$this->assert_setup_intention_request( 'Merchant setup without saving', false, false, false );
+		$this->assert_setup_intention_request( 'Merchant checkout saves the method to the platform', false, false, true );
+		$this->assert_setup_intention_request( 'My Account saves the setup in the platform account', false, true, false );
+	}
+
+	public function test_create_and_confirm_setup_intention_request_for_platform_account() {
+		$this->set_card_gateway_platform_checkout( true );
+
+		$this->assert_setup_intention_request( 'Platform setup with both save options', true, true, true );
+	}
+
+	private function assert_setup_intention_request( string $scenario, bool $platform_payment, bool $save_in_platform_account, bool $save_payment_method_to_platform ): void {
+		$payment_information = clone $this->payment_information;
+		$base_request        = new Create_And_Confirm_Setup_Intention( $this->createMock( WC_Payments_API_Client::class ), $this->createMock( WC_Payments_Http_Interface::class ) );
+		$base_request->set_customer( 'cus_1' );
+		$base_request->set_metadata( [ 'order_number' => 42 ] );
+		$base_request->set_payment_method( $payment_information->get_payment_method() );
+
+		$request = $base_request->apply_filters( 'wcpay_create_and_confirm_setup_intention_request', $payment_information, $save_in_platform_account, $save_payment_method_to_platform ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$this->assertInstanceOf( WooPay_Create_And_Confirm_Setup_Intention::class, $request, $scenario );
+		$this->assertSame( 'cus_1', $request->get_param( 'customer' ), $scenario );
+		$this->assertSame( [ 'order_number' => 42 ], $request->get_param( 'metadata' ), $scenario );
+		$this->assertSame( 'pm_mock', $request->get_param( 'payment_method' ), $scenario );
+		$this->assertSame( $platform_payment, $request->get_param( 'is_platform_payment_method' ), $scenario );
+		$this->assertSame( $save_in_platform_account, $request->get_param( 'save_in_platform_account' ), $scenario );
+		$this->assertSame( $save_payment_method_to_platform, $request->get_param( 'save_payment_method_to_platform' ), $scenario );
 	}
 
 	/**
