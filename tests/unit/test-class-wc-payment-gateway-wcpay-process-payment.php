@@ -24,6 +24,7 @@ use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\MultiCurrency\Currency;
 use WCPay\MultiCurrency\MultiCurrency;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
+use WCPay\WooPay\WooPay_Session;
 
 // Need to use WC_Mock_Data_Store.
 require_once __DIR__ . '/helpers/class-wc-mock-wc-data-store.php';
@@ -46,6 +47,9 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	const BILLING_STATE           = 'NY';
 	const BILLING_ORDER_TOTAL     = '50.00';
 	const CHECKOUT_EMAIL          = 'checkout@example.org';
+	const WOOPAY_PHONE            = '+12025550129';
+	const WOOPAY_SOURCE_URL       = 'https://store.example.org/checkout/';
+	const WOOPAY_VIEWPORT         = '1365x768';
 
 	/**
 	 * Original WCPay gateway.
@@ -2103,24 +2107,92 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_payment_method_to_platform_for_classic_checkout() {
-		$order = WC_Helper_Order::create_order();
-		$sent  = [];
+		$order = new WC_Order();
+		$order->set_props(
+			[
+				'currency'            => Currency_Code::UNITED_STATES_DOLLAR,
+				'total'               => self::BILLING_ORDER_TOTAL,
+				'created_via'         => 'checkout',
+				'billing_email'       => self::CHECKOUT_EMAIL,
+				'billing_first_name'  => 'Morgan',
+				'billing_last_name'   => 'Lee',
+				'billing_phone'       => '+12025550144',
+				'billing_company'     => 'Example Billing',
+				'shipping_first_name' => 'Cameron',
+				'shipping_last_name'  => 'Wong',
+				'shipping_phone'      => '+12025550153',
+				'shipping_company'    => 'Example Shipping',
+			]
+		);
+		$order->save();
 
-		$_POST['save_user_in_woopay'] = 'true';
-
+		$gateway = $this->checkout_gateway( WC_Payments::get_order_service() );
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_customer_id_by_user_id' )
 			->willReturn( self::CUSTOMER_ID );
 
+		$sent = [];
 		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
 
+		require_once WCPAY_ABSPATH . 'includes/woopay-user/class-woopay-save-user.php';
+		$save_user = new WooPay_Save_User();
+
+		$original_post    = $_POST;
+		$original_session = WC()->session;
+		$original_cart    = WC()->cart;
+		$shipping         = WC()->shipping();
+		$packages         = $shipping->get_packages();
+		$package_state    = new ReflectionProperty( WC_Shipping::class, 'packages' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$package_state->setAccessible( true );
+		}
 		$saves_before = did_action( 'woocommerce_payments_save_user_in_woopay' );
 
-		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
+		try {
+			$_POST['save_user_in_woopay']     = 'true';
+			$_POST['woopay_user_phone_field'] = [ 'full' => self::WOOPAY_PHONE ];
+			$_POST['woopay_source_url']       = self::WOOPAY_SOURCE_URL;
+			$_POST['woopay_viewport']         = self::WOOPAY_VIEWPORT;
+
+			WC()->session = clone $original_session;
+			WC()->session->__unset( WooPay_Session::WOOPAY_SESSION_KEY );
+			WC()->cart = new WC_Cart();
+			$save_user->init_hooks();
+
+			$result = $gateway->process_payment( $order->get_id() );
+		} finally {
+			remove_action( 'wp_enqueue_scripts', [ $save_user, 'register_checkout_page_scripts' ] );
+			remove_filter( 'wcpay_metadata_from_order', [ $save_user, 'maybe_add_userdata_to_metadata' ] );
+			remove_action( 'woocommerce_payment_complete', [ $save_user, 'maybe_clear_session_key' ] );
+			$_POST        = $original_post;
+			WC()->session = $original_session;
+			WC()->cart    = $original_cart;
+			$package_state->setValue( $shipping, $packages );
+		}
 
 		$this->assertSame( 1, did_action( 'woocommerce_payments_save_user_in_woopay' ) - $saves_before );
 		$this->assertSame( 'true', $sent[0]['save_payment_method_to_platform'] ?? null );
+		$this->assertSame( 'success', $result['result'] ?? null );
+		$this->assertSame( $order->get_id(), $sent[0]['metadata']['order_id'] ?? null );
+
+		$expected_enrollment = [
+			'platform_checkout_is_blocks'            => false,
+			'platform_checkout_phone'                => '+12025550129',
+			'platform_checkout_primary_company'      => 'Example Billing',
+			'platform_checkout_primary_first_name'   => 'Morgan',
+			'platform_checkout_primary_last_name'    => 'Lee',
+			'platform_checkout_primary_phone'        => '+12025550144',
+			'platform_checkout_secondary_company'    => 'Example Shipping',
+			'platform_checkout_secondary_first_name' => 'Cameron',
+			'platform_checkout_secondary_last_name'  => 'Wong',
+			'platform_checkout_secondary_phone'      => '+12025550153',
+			'platform_checkout_source_url'           => 'https://store.example.org/checkout/',
+			'platform_checkout_viewport'             => '1365x768',
+		];
+		$enrollment          = array_intersect_key( $sent[0]['metadata'] ?? [], $expected_enrollment );
+		ksort( $enrollment );
+		$this->assertSame( $expected_enrollment, $enrollment );
 	}
 
 	public function test_process_payment_using_platform_payment_method_adds_platform_payment_method_flag_to_request() {
