@@ -157,40 +157,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_order_service = $this->createMock( WC_Payments_Order_Service::class );
 
-		$this->mock_dpps     = $this->createMock( Duplicate_Payment_Prevention_Service::class );
-		$mock_payment_method = $this->createMock( UPE_Payment_Method::class );
-
-		// Arrange: Mock WC_Payment_Gateway_WCPay so that some of its methods can be
-		// mocked, and their return values can be used for testing.
-		$this->mock_wcpay_gateway = $this->getMockBuilder( 'WC_Payment_Gateway_WCPay' )
-			->setConstructorArgs(
-				[
-					$this->mock_api_client,
-					$this->mock_wcpay_account,
-					$this->mock_customer_service,
-					$this->mock_token_service,
-					$this->mock_action_scheduler_service,
-					$mock_payment_method,
-					[ 'card' => $mock_payment_method ],
-					$this->mock_order_service,
-					$this->mock_dpps,
-					$this->createMock( WC_Payments_Localization_Service::class ),
-					$this->createMock( WC_Payments_Fraud_Service::class ),
-					$this->createMock( Duplicates_Detection_Service::class ),
-					$this->mock_rate_limiter,
-				]
-			)
-			->setMethods(
-				[
-					'get_return_url',
-					'mark_payment_complete_for_order',
-					'get_level3_data_from_order', // To avoid needing to mock the order items.
-					'should_use_stripe_platform_on_checkout_page',
-					'get_payment_method_ids_enabled_at_checkout',
-					'get_metadata_from_order',
-				]
-			)
-			->getMock();
+		$this->mock_dpps          = $this->createMock( Duplicate_Payment_Prevention_Service::class );
+		$this->mock_wcpay_gateway = $this->create_gateway( $this->mock_dpps );
 
 		// Arrange: Set the return value of get_return_url() so it can be used in a test later.
 		$this->mock_wcpay_gateway
@@ -240,6 +208,65 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		WC_Payments::set_database_cache( $this->database_cache );
 
 		parent::tear_down();
+	}
+
+	/**
+	 * Mocks WC_Payment_Gateway_WCPay so that some of its methods can be mocked, and their return values can be
+	 * used for testing.
+	 *
+	 * @param Duplicate_Payment_Prevention_Service $dpps The duplicate payment prevention service to use.
+	 *
+	 * @return WC_Payment_Gateway_WCPay|MockObject
+	 */
+	private function create_gateway( Duplicate_Payment_Prevention_Service $dpps ) {
+		$mock_payment_method = $this->createMock( UPE_Payment_Method::class );
+
+		return $this->getMockBuilder( 'WC_Payment_Gateway_WCPay' )
+			->setConstructorArgs(
+				[
+					$this->mock_api_client,
+					$this->mock_wcpay_account,
+					$this->mock_customer_service,
+					$this->mock_token_service,
+					$this->mock_action_scheduler_service,
+					$mock_payment_method,
+					[ 'card' => $mock_payment_method ],
+					$this->mock_order_service,
+					$dpps,
+					$this->createMock( WC_Payments_Localization_Service::class ),
+					$this->createMock( WC_Payments_Fraud_Service::class ),
+					$this->createMock( Duplicates_Detection_Service::class ),
+					$this->mock_rate_limiter,
+				]
+			)
+			->setMethods(
+				[
+					'get_return_url',
+					'mark_payment_complete_for_order',
+					'get_level3_data_from_order', // To avoid needing to mock the order items.
+					'should_use_stripe_platform_on_checkout_page',
+					'get_payment_method_ids_enabled_at_checkout',
+					'get_metadata_from_order',
+				]
+			)
+			->getMock();
+	}
+
+	/**
+	 * Expects the gateway to release its claim on the order once.
+	 *
+	 * @param int $order_id The order.
+	 */
+	private function expect_claim_released( int $order_id ): void {
+		$this->mock_dpps->expects( $this->once() )
+			->method( 'release_order_payment_claim' )
+			->with(
+				$this->callback(
+					function ( $order ) use ( $order_id ) {
+						return $order->get_id() === $order_id;
+					}
+				)
+			);
 	}
 
 	/**
@@ -2043,6 +2070,100 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		// Assert: the result of check_order_already_paid.
 		$this->assertSame( $response, $result );
+	}
+
+	public function test_process_payment_changes_nothing_while_another_request_pays_the_order() {
+		global $wpdb;
+
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( 'checkout-draft' );
+		$order->save();
+		$wpdb->insert(
+			"{$wpdb->prefix}wc_rate_limits",
+			[
+				'rate_limit_key'       => 'wcpay_payment_claim_' . $order->get_id(),
+				'rate_limit_expiry'    => time() + 300,
+				'rate_limit_remaining' => 0,
+			]
+		);
+		$dpps    = new class() extends Duplicate_Payment_Prevention_Service {
+			/**
+			 * Takes no time.
+			 */
+			protected function wait_before_claiming_again(): void {
+			}
+		};
+		$gateway = $this->create_gateway( $dpps );
+		$gateway->method( 'get_metadata_from_order' )->willReturn( [] );
+		$gateway->method( 'get_payment_method_ids_enabled_at_checkout' )->willReturn( [ Payment_Method::CARD ] );
+		$dpps->init( $gateway, $this->mock_order_service );
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+		$notes_before = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+
+		$result = $gateway->process_payment( $order->get_id() );
+
+		$this->assertSame(
+			[
+				'result'   => 'fail',
+				'redirect' => '',
+			],
+			$result
+		);
+		$stored_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'checkout-draft', $stored_order->get_status() );
+		$this->assertSame( '', $stored_order->get_meta( '_intent_id' ) );
+		$this->assertEquals( $notes_before, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+	}
+
+	public function test_process_payment_returns_the_claim_response_before_any_check() {
+		$response = [
+			'result'   => 'fail',
+			'redirect' => '',
+		];
+		$order    = WC_Helper_Order::create_order();
+		$this->mock_dpps->expects( $this->once() )
+			->method( 'claim_order_payment' )
+			->willReturn( $response );
+		$this->mock_dpps->expects( $this->never() )->method( 'check_against_session_processing_order' );
+		$this->mock_dpps->expects( $this->never() )->method( 'check_payment_intent_attached_to_order_succeeded' );
+		$this->mock_dpps->expects( $this->never() )->method( 'check_order_already_paid' );
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( $response, $result );
+	}
+
+	public function test_process_payment_releases_the_order_after_paying() {
+		$order = WC_Helper_Order::create_order();
+		$this->expect_claim_released( $order->get_id() );
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class )
+			->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention() );
+
+		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
+	}
+
+	public function test_process_payment_releases_the_order_after_a_decline() {
+		$order = WC_Helper_Order::create_order();
+		$this->expect_claim_released( $order->get_id() );
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class )
+			->expects( $this->once() )
+			->method( 'format_response' )
+			->willThrowException( new API_Exception( 'Your card was declined.', 'card_declined', 402 ) );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( 'fail', $result['result'] );
+	}
+
+	public function test_process_payment_releases_the_order_when_a_duplicate_check_returns_early() {
+		$order = WC_Helper_Order::create_order();
+		$this->expect_claim_released( $order->get_id() );
+		$this->mock_dpps->method( 'check_order_already_paid' )->willReturn( [ 'dummy_redirect' => 1 ] );
+
+		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
 	}
 
 	public function test_save_payment_method_to_platform_for_classic_checkout() {
