@@ -1949,23 +1949,23 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$attempt     = self::PAYMENT_DETAILS_INTENT_ID;
 		$card_reader = self::CARD_READER_INTENT_ID;
 		$waiting     = self::EARLIER_ATTEMPT_INTENT_STATUS;
+		$hpos        = $this->supports_hpos_data_caching() ? 'HPOS with data caching' : 'HPOS';
 
 		$cases = [
-			'3DS finished, posts table'                   => [ $attempt, $waiting, $attempt, false, false, 'pi_test_payment_details' ],
-			'3DS finished, HPOS with data caching'        => [ $attempt, $waiting, $attempt, true, false, 'pi_test_payment_details' ],
-			'3DS finished, posts table, loaded again'     => [ $attempt, $waiting, $attempt, false, true, 'pi_test_payment_details' ],
-			'3DS finished, HPOS with data caching, loaded again' => [ $attempt, $waiting, $attempt, true, true, 'pi_test_payment_details' ],
-			'card reader capture, posts table'            => [ '', '', $card_reader, false, false, 'pi_test_card_reader' ],
-			'card reader capture, HPOS with data caching' => [ '', '', $card_reader, true, false, 'pi_test_card_reader' ],
+			'3DS finished, posts table'                => [ $attempt, $waiting, $attempt, false, false, 'pi_test_payment_details' ],
+			"3DS finished, $hpos"                      => [ $attempt, $waiting, $attempt, true, false, 'pi_test_payment_details' ],
+			'3DS finished, posts table, loaded again'  => [ $attempt, $waiting, $attempt, false, true, 'pi_test_payment_details' ],
+			"3DS finished, $hpos, loaded again"        => [ $attempt, $waiting, $attempt, true, true, 'pi_test_payment_details' ],
+			'card reader capture, posts table'         => [ '', '', $card_reader, false, false, 'pi_test_card_reader' ],
+			"card reader capture, $hpos"               => [ '', '', $card_reader, true, false, 'pi_test_card_reader' ],
 			'card reader capture, posts table, loaded again' => [ '', '', $card_reader, false, true, 'pi_test_card_reader' ],
-			'card reader capture, HPOS with data caching, loaded again' => [ '', '', $card_reader, true, true, 'pi_test_card_reader' ],
+			"card reader capture, $hpos, loaded again" => [ '', '', $card_reader, true, true, 'pi_test_card_reader' ],
 		];
 
-		if ( $this->supports_hpos_data_caching() ) {
+		if ( $this->hpos_is_available_for_pay_action() ) {
 			return $cases;
 		}
 
-		// Without HPOS data caching, the pay-action fixtures keep only their posts cases.
 		return array_filter(
 			$cases,
 			static function ( array $scenario ): bool {
@@ -5317,6 +5317,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * From WooCommerce 8.0 the storage option alone can select HPOS.
+	 */
+	private function hpos_is_available_for_pay_action(): bool {
+		return version_compare( WC_VERSION, '8.0', '>=' );
+	}
+
+	/**
 	 * Where orders are stored.
 	 *
 	 * @return array
@@ -5331,12 +5338,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Storage configurations for pay-action fixtures that depend on the cached HPOS data store.
+	 * Storage configurations for the pay-action race.
 	 *
 	 * @return array
 	 */
 	public function provider_pay_action_order_storage(): array {
-		if ( $this->supports_hpos_data_caching() ) {
+		if ( $this->hpos_is_available_for_pay_action() ) {
 			return $this->provider_order_storage();
 		}
 
