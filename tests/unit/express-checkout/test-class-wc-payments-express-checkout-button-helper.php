@@ -35,25 +35,18 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	private $mock_wcpay_account;
 
 	/**
-	 * Test shipping zone.
+	 * Caller's cart and session while a case uses its own cart.
 	 *
-	 * @var WC_Shipping_Zone
+	 * @var array{WC_Cart|null, WC_Session|null}|null
 	 */
-	private $zone;
+	private $original_cart_and_session;
 
 	/**
-	 * Flat rate shipping method instance id
+	 * The caller's shipping singleton and its slot while a case uses its own shipping state.
 	 *
-	 * @var int
+	 * @var array{ReflectionProperty, WC_Shipping|null}|null
 	 */
-	private $flat_rate_id;
-
-	/**
-	 * Flat rate shipping method instance id
-	 *
-	 * @var int
-	 */
-	private $local_pickup_id;
+	private $original_shipping;
 
 	/**
 	 * Express Checkout Helper instance.
@@ -61,12 +54,6 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	 * @var WC_Payments_Express_Checkout_Button_Helper
 	 */
 	private $system_under_test;
-
-	/**
-	 * Test product to add to the cart
-	 * @var WC_Product_Simple
-	 */
-	private $simple_product;
 
 	const COMPLETE_GB_ADDRESS = [
 		'first_name' => 'Jane',
@@ -114,26 +101,88 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->mock_wcpay_gateway->update_option( 'express_checkout_checkout_methods', [ 'payment_request', 'woopay' ] );
 
 		$this->system_under_test = new WC_Payments_Express_Checkout_Button_Helper( $this->mock_wcpay_gateway, $this->mock_wcpay_account );
+	}
 
-		WC_Helper_Shipping::delete_simple_flat_rate();
+	/**
+	 * Starts with a real, empty cart without modifying the caller's cart or session.
+	 */
+	private function set_up_cart(): void {
+		if ( null !== $this->original_cart_and_session ) {
+			return;
+		}
+
+		$this->original_cart_and_session = [ WC()->cart, WC()->session ];
+
+		$this->set_up_shipping();
+		WC()->session = new WC_Session_Handler();
+		WC()->session->set( 'cart', [] );
+		WC()->cart = new WC_Cart();
+	}
+
+	/**
+	 * Keeps calculated packages and loaded methods in the test's own shipping object.
+	 */
+	private function set_up_shipping(): void {
+		if ( null !== $this->original_shipping ) {
+			return;
+		}
+
+		$shipping_instance = new ReflectionProperty( WC_Shipping::class, '_instance' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$shipping_instance->setAccessible( true );
+		}
+		$this->original_shipping = [ $shipping_instance, $shipping_instance->getValue() ];
+		$shipping_instance->setValue( null, null );
+	}
+
+	/**
+	 * Provides real configured shipping for the product and cart eligibility paths.
+	 */
+	private function set_up_shipping_zone(): void {
+		$this->set_up_shipping();
+
 		$zone = new WC_Shipping_Zone();
 		$zone->set_zone_name( 'Worldwide' );
 		$zone->set_zone_order( 1 );
 		$zone->save();
 
-		$this->flat_rate_id = $zone->add_shipping_method( 'flat_rate' );
-		self::set_shipping_method_cost( $this->flat_rate_id, '5' );
+		self::set_shipping_method_cost( $zone->add_shipping_method( 'flat_rate' ), '5' );
+		self::set_shipping_method_cost( $zone->add_shipping_method( 'local_pickup' ), '1' );
+	}
 
-		$this->local_pickup_id = $zone->add_shipping_method( 'local_pickup' );
-		self::set_shipping_method_cost( $this->local_pickup_id, '1' );
+	/**
+	 * Sets up a nonempty cart with a purchasable, shippable product and calculated totals.
+	 */
+	private function set_up_paid_cart(): void {
+		$this->set_up_cart();
+		$this->set_up_shipping_zone();
 
-		$this->zone = $zone;
+		$this->put_product_in_cart( WC_Helper_Product::create_simple_product() );
+	}
 
-		$this->simple_product = WC_Helper_Product::create_simple_product();
-
-		WC()->session->init();
-		WC()->cart->add_to_cart( $this->simple_product->get_id(), 1 );
-		WC()->cart->calculate_totals();
+	/**
+	 * Seeds the cart for an eligibility check and lets WooCommerce calculate the totals.
+	 *
+	 * @param WC_Product $product The product in the cart.
+	 */
+	private function put_product_in_cart( WC_Product $product ): void {
+		$cart = WC()->cart;
+		$cart->get_cart(); // Load the empty session before populating its cart.
+		$key = $cart->generate_cart_id( $product->get_id() );
+		$cart->set_cart_contents(
+			[
+				$key => [
+					'key'          => $key,
+					'data'         => $product,
+					'product_id'   => $product->get_id(),
+					'variation_id' => 0,
+					'variation'    => [],
+					'quantity'     => 1,
+				],
+			]
+		);
+		// Run the cart totals and shipping hooks with the seeded item.
+		$cart->calculate_totals();
 	}
 
 	public function tear_down() {
@@ -141,9 +190,15 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		unset( $_GET['key'], $_GET['pay_for_order'] );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 		wp_set_current_user( 0 );
-		WC()->cart->empty_cart();
-		WC()->session->cleanup_sessions();
-		$this->zone->delete();
+		if ( null !== $this->original_cart_and_session ) {
+			[ WC()->cart, WC()->session ]    = $this->original_cart_and_session;
+			$this->original_cart_and_session = null;
+		}
+		if ( null !== $this->original_shipping ) {
+			[ $shipping_instance, $shipping ] = $this->original_shipping;
+			$shipping_instance->setValue( null, $shipping );
+			$this->original_shipping = null;
+		}
 		remove_filter( 'wc_tax_enabled', '__return_true' );
 		remove_filter( 'wc_tax_enabled', '__return_false' );
 		remove_filter( 'pre_option_woocommerce_tax_display_cart', [ $this, '__return_excl' ] );
@@ -1350,7 +1405,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		wp_set_current_user( $order->get_customer_id() );
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 		// Like a customer opening a payment link.
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 
 		$mocked_methods = [ 'get_enabled_express_checkout_methods_for_context' ];
 		if ( $use_fallback ) {
@@ -1405,6 +1460,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_show_express_checkout_button_for_non_shipping_but_price_includes_tax() {
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account
 			->method( 'is_stripe_connected' )
 			->willReturn( true );
@@ -1433,6 +1489,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_not_show_express_checkout_button_when_no_methods_enabled_at_location() {
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account
 			->method( 'is_stripe_connected' )
 			->willReturn( true );
@@ -1456,6 +1513,11 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_show_express_checkout_button_on_cart() {
+		$this->set_up_paid_cart();
+		// A shippable paid cart still shows Express Checkout when tax is based on billing.
+		add_filter( 'wc_tax_enabled', '__return_true' );
+		update_option( 'woocommerce_tax_based_on', 'billing' );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
 		$helper = $this->create_helper_on_cart_with_express_checkout_enabled();
 
 		$this->assertTrue( $helper->should_show_express_checkout_button() );
@@ -1488,6 +1550,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_show_express_checkout_button_on_product_page_without_cart() {
+		$this->set_up_shipping_zone();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$product = WC_Helper_Product::create_simple_product();
@@ -1525,6 +1588,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_not_show_express_checkout_button_for_non_shipping_but_price_does_not_include_tax() {
+		$this->set_up_paid_cart();
 		$helper = $this->create_helper_on_cart_with_express_checkout_enabled();
 
 		add_filter( 'wc_shipping_enabled', '__return_false' );
@@ -1552,19 +1616,6 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$options         = get_option( $option_key );
 		$options['cost'] = $cost;
 		update_option( $option_key, $options );
-	}
-
-	/**
-	 * Retrieves rate id by shipping method instance id.
-	 *
-	 * @param string $instance_id Shipping method instance id.
-	 *
-	 * @return string Shipping option instance rate id.
-	 */
-	private static function get_shipping_option_rate_id( $instance_id ) {
-		$method = WC_Shipping_Zones::get_shipping_method( $instance_id );
-
-		return $method->get_rate_id();
 	}
 
 	public function test_get_enabled_express_checkout_methods_for_context_returns_payment_request_when_enabled_on_product_page() {
@@ -1727,6 +1778,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_get_enabled_express_checkout_methods_for_context_excludes_amazon_pay_when_currency_not_supported() {
+		$this->set_up_paid_cart();
 		$this->with_amazon_pay_cart(
 			function ( WC_Payments_Express_Checkout_Button_Helper $helper ) {
 				$this->assertSame( [ 'amazon_pay' ], $helper->get_enabled_express_checkout_methods_for_context() );
@@ -2010,6 +2062,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_can_use_amazon_pay_returns_false_when_express_checkout_in_payment_methods_enabled() {
+		$this->set_up_paid_cart();
 		$this->with_amazon_pay_cart(
 			function ( WC_Payments_Express_Checkout_Button_Helper $helper, WC_Payment_Gateway_WCPay $card_gateway ) {
 				$this->assertTrue( $helper->can_use_amazon_pay() );
@@ -2042,6 +2095,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_show_express_checkout_button_returns_false_when_express_checkout_in_payment_methods_enabled() {
+		$this->set_up_paid_cart();
 		$original_gateway = WC_Payments::get_gateway();
 		$helper           = $this->create_helper_on_cart_with_express_checkout_enabled();
 
@@ -2065,7 +2119,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$this->set_current_post_content( $post_content );
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 		$helper = $this->getMockBuilder( WC_Payments_Express_Checkout_Button_Helper::class )
 			->setConstructorArgs( [ $this->mock_wcpay_gateway, $this->mock_wcpay_account ] )
 			->onlyMethods( [ 'get_enabled_express_checkout_methods_for_context' ] )
@@ -2103,7 +2157,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( false );
 		WC_Payments::mode()->dev();
 		$this->set_current_post_content( '<!-- wp:woocommerce/cart /-->' );
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 		$helper = $this->getMockBuilder( WC_Payments_Express_Checkout_Button_Helper::class )
 			->setConstructorArgs( [ $this->mock_wcpay_gateway, $this->mock_wcpay_account ] )
 			->onlyMethods( [ 'get_enabled_express_checkout_methods_for_context' ] )
@@ -2125,7 +2179,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		update_option( 'woocommerce_tax_based_on', 'billing' );
 		update_option( 'woocommerce_prices_include_tax', 'no' );
 		$this->set_current_post_content( '<!-- wp:woocommerce/cart /-->' );
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 		$helper = $this->getMockBuilder( WC_Payments_Express_Checkout_Button_Helper::class )
 			->setConstructorArgs( [ $this->mock_wcpay_gateway, $this->mock_wcpay_account ] )
 			->onlyMethods( [ 'get_enabled_express_checkout_methods_for_context' ] )
@@ -2155,9 +2209,8 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			]
 		);
 		$free_product->save();
-		WC()->cart->empty_cart();
-		WC()->cart->add_to_cart( $free_product->get_id(), 1 );
-		WC()->cart->calculate_totals();
+		$this->set_up_cart();
+		$this->put_product_in_cart( $free_product );
 		$helper = $this->getMockBuilder( WC_Payments_Express_Checkout_Button_Helper::class )
 			->setConstructorArgs( [ $this->mock_wcpay_gateway, $this->mock_wcpay_account ] )
 			->onlyMethods( [ 'get_enabled_express_checkout_methods_for_context' ] )
@@ -2176,7 +2229,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$this->set_current_post_content( '<!-- wp:woocommerce/cart /-->' );
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 		$helper = new class( $this->mock_wcpay_gateway, $this->mock_wcpay_account ) extends WC_Payments_Express_Checkout_Button_Helper {
 			public function should_show_express_checkout_button() {
 				return false;
@@ -2200,7 +2253,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->mock_wcpay_gateway->update_option( 'express_checkout_cart_methods', [] );
 		WC_Payments::mode()->dev();
 		$this->set_current_post_content( '<!-- wp:woocommerce/cart /-->' );
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 
 		try {
 			$this->assertFalse( $this->system_under_test->should_load_express_checkout_scripts() );
@@ -2213,7 +2266,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	public function test_should_not_load_express_checkout_scripts_on_classic_cart_with_empty_cart() {
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 		$helper = $this->get_classic_cart_helper();
 
 		try {
@@ -2224,6 +2277,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_load_express_checkout_scripts_when_buttons_are_shown() {
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$helper = $this->get_classic_cart_helper();
@@ -2240,6 +2294,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	 * @dataProvider provider_block_page_content
 	 */
 	public function test_should_load_express_checkout_scripts_on_block_page_when_the_currency_rules_out_amazon_pay( string $post_content ) {
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$this->set_current_post_content( $post_content );
@@ -2256,6 +2311,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_not_load_express_checkout_scripts_on_block_page_when_the_currency_rules_out_amazon_pay_and_cart_items_are_unsupported() {
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$this->set_current_post_content( '<!-- wp:woocommerce/cart /-->' );
@@ -2271,6 +2327,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_not_load_express_checkout_scripts_on_block_page_when_amazon_pay_is_off_at_this_location() {
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$this->set_current_post_content( '<!-- wp:woocommerce/cart /-->' );
@@ -2286,6 +2343,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	}
 
 	public function test_should_not_load_express_checkout_scripts_on_classic_cart_when_the_currency_rules_out_amazon_pay() {
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$helper = $this->getMockBuilder( WC_Payments_Express_Checkout_Button_Helper::class )
@@ -2310,6 +2368,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		global $wp;
 		global $wp_query;
 
+		$this->set_up_paid_cart();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		WC_Payments::mode()->dev();
 		$_GET['pay_for_order'] = true;
@@ -2394,7 +2453,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 
 	public function test_should_not_show_express_checkout_button_with_zero_total_and_no_trial_subscription() {
 		// Set up a zero-total cart without trial subscriptions.
-		WC()->cart->empty_cart();
+		$this->set_up_cart();
 		$product = new WC_Product_Simple();
 		$product->set_props(
 			[
@@ -2405,8 +2464,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			]
 		);
 		$product->save();
-		WC()->cart->add_to_cart( $product->get_id(), 1 );
-		WC()->cart->calculate_totals();
+		$this->put_product_in_cart( $product );
 
 		$helper = $this->create_helper_on_cart_with_express_checkout_enabled();
 
@@ -2554,6 +2612,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	 * @return int The page ID.
 	 */
 	private function go_to_page_with_content( string $content ): int {
+		$this->set_up_cart();
 		$page_id = wp_insert_post(
 			[
 				'post_title'   => 'Test page',
