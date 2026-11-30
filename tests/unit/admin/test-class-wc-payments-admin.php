@@ -21,6 +21,9 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	const SETTLEMENT_CURRENCY = 'HKD';
 	const FEE                 = 167.73;
 
+	const ZERO_DECIMAL_SETTLEMENT_CURRENCY = 'JPY';
+	const ZERO_DECIMAL_FEE                 = 160;
+
 	/**
 	 * @var WC_Payments_Account|MockObject
 	 */
@@ -689,6 +692,12 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
 
 		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_a_zero_decimal_currency_shows_no_decimals() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::ZERO_DECIMAL_FEE, self::ZERO_DECIMAL_SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-¥160 JPY', $this->render_transaction_fee( $order ) );
 	}
 
 	public function test_transaction_fee_in_the_order_currency_shows_as_before() {
