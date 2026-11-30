@@ -19,7 +19,7 @@ class WCPay_Multi_Currency_WooCommerceProductAddOns_Tests extends WCPAY_UnitTest
 	/**
 	 * Mock WCPay\MultiCurrency\MultiCurrency.
 	 *
-	 * @var WCPay\MultiCurrency\MultiCurrency|PHPUnit_Framework_MockObject_MockObject
+	 * @var MultiCurrency&\PHPUnit\Framework\MockObject\MockObject
 	 */
 	private $mock_multi_currency;
 
@@ -92,6 +92,7 @@ class WCPay_Multi_Currency_WooCommerceProductAddOns_Tests extends WCPAY_UnitTest
 			WC_Payments::get_database_cache()
 		);
 		$yen->set_rounding( '0' );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $yen );
 		// Supply the shopper's currency and run the real conversion and rounding.
 		$this->mock_multi_currency->method( 'get_price' )->with( $this->anything(), 'product' )->willReturnCallback(
 			static function ( $price, $type, ?Currency $currency = null ) use ( $multi_currency, $yen ) {
