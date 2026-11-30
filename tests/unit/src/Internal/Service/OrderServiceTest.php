@@ -10,6 +10,7 @@ namespace WCPay\Tests\Internal\Service;
 use PHPUnit\Framework\MockObject\MockObject;
 use WC_Order;
 use WC_Payments_Subscription_Service;
+use WCPay\Constants\Order_Mode;
 use WCPay\Constants\Payment_Type;
 use WCPay\Exceptions\Order_Not_Found_Exception;
 use WCPay\Internal\Payment\PaymentMethod\NewPaymentMethod;
@@ -411,21 +412,30 @@ class OrderServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_set_mode() {
-		$this->mock_get_order()
-			->expects( $this->once() )
-			->method( 'update_meta_data' )
-			->with( '_wcpay_mode', 'prod' );
-		$this->sut->set_mode( $this->order_id, 'prod' );
+		$order = new WC_Order();
+		$order->save();
+		$service = new OrderService( new LegacyProxy(), new HooksProxy() );
+
+		$service->set_mode( (string) $order->get_id(), Order_Mode::TEST );
+		$this->assertSame( 'test', $this->get_stored_meta( $order->get_id(), '_wcpay_mode' ) );
+
+		$service->set_mode( (string) $order->get_id(), Order_Mode::PRODUCTION );
+		$this->assertSame( 'prod', $this->get_stored_meta( $order->get_id(), '_wcpay_mode' ) );
 	}
 
 	public function test_get_mode() {
-		$this->mock_get_order()
-			->expects( $this->once() )
-			->method( 'get_meta' )
-			->with( '_wcpay_mode', true )
-			->willReturn( 'test' );
-		$result = $this->sut->get_mode( $this->order_id, true );
-		$this->assertSame( 'test', $result );
+		$order = new WC_Order();
+		$order->add_meta_data( '_wcpay_mode', Order_Mode::TEST );
+		$order->save();
+		$service = new OrderService( new LegacyProxy(), new HooksProxy() );
+
+		$mode = $service->get_mode( (string) $order->get_id() );
+		$this->assertSame( 'test', $mode );
+
+		$order->update_meta_data( '_wcpay_mode', Order_Mode::PRODUCTION );
+		$order->save_meta_data();
+		$mode = $service->get_mode( (string) $order->get_id() );
+		$this->assertSame( 'prod', $mode );
 	}
 
 	/**
