@@ -1538,14 +1538,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * the order is left naming no payment, with the paid status. Naming the attempt again keeps that status.
 	 */
 	public function test_reattach_attempt_keeps_the_status_a_webhook_recorded_while_the_cancel_was_out() {
-		$order            = $this->create_order_with_unfinished_attempt( self::PAYMENT_DETAILS_INTENT_ID );
+		$order            = $this->create_order_with_unfinished_attempt( '' );
 		$order_in_webhook = wc_get_order( $order->get_id() );
 		$this->mock_wcpay_request( Cancel_Intention::class, 1, self::PAYMENT_DETAILS_INTENT_ID )
 			->expects( $this->once() )
 			->method( 'format_response' )
 			->willReturnCallback(
 				function () use ( $order_in_webhook ) {
-					$order_in_webhook->update_meta_data( '_intent_id', self::PAYMENT_DETAILS_INTENT_ID );
 					$order_in_webhook->update_meta_data( '_intention_status', Intent_Status::SUCCEEDED );
 					$order_in_webhook->set_transaction_id( self::PAYMENT_DETAILS_INTENT_ID );
 					$order_in_webhook->set_status( Order_Status::PROCESSING );
@@ -1556,13 +1555,17 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			);
 		$this->order_service->cancel_attempt_replaced_by_new_payment( $order, self::PAYMENT_DETAILS_INTENT_ID );
 
+		$order_id = $order->get_id();
+		$this->assertSame( '', (string) $this->get_stored_meta( $order_id, '_intent_id' ) );
+		$this->assertSame( 'succeeded', $this->get_stored_meta( $order_id, '_intention_status' ) );
+		$this->assertSame( 'pi_test_payment_details', wc_get_order( $order_id )->get_transaction_id() );
+
 		$this->order_service->reattach_attempt( $order, self::PAYMENT_DETAILS_INTENT_ID );
 
-		$stored = wc_get_order( $order->get_id() );
-		$this->assertSame( 'pi_test_payment_details', $stored->get_meta( '_intent_id' ) );
-		$this->assertSame( 'succeeded', $stored->get_meta( '_intention_status' ) );
-		$this->assertSame( 'pi_test_payment_details', $stored->get_transaction_id() );
-		$this->assertSame( 'processing', $stored->get_status() );
+		$this->assertSame( 'pi_test_payment_details', $this->get_stored_meta( $order_id, '_intent_id' ) );
+		$this->assertSame( 'succeeded', $this->get_stored_meta( $order_id, '_intention_status' ) );
+		$this->assertSame( 'pi_test_payment_details', wc_get_order( $order_id )->get_transaction_id() );
+		$this->assertSame( 'processing', $this->get_stored_order_status( $order_id ) );
 		$this->assertSame( 'succeeded', $order->get_meta( '_intention_status' ) );
 	}
 
