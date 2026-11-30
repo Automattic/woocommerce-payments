@@ -798,6 +798,7 @@ class WC_Payments_Webhook_Processing_Service {
 				(int) $fee_breakdown_v1['totals']['fee']['amount'],
 				$fee_breakdown_v1['totals']['fee']['currency']
 			);
+			$meta_data_to_update[ WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY ] = strtoupper( $fee_breakdown_v1['totals']['fee']['currency'] );
 			if ( isset( $fee_breakdown_v1['totals']['net']['amount'], $fee_breakdown_v1['totals']['net']['currency'] ) ) {
 				$meta_data_to_update['_wcpay_net'] = WC_Payments_Utils::interpret_stripe_amount(
 					(int) $fee_breakdown_v1['totals']['net']['amount'],
@@ -810,6 +811,7 @@ class WC_Payments_Webhook_Processing_Service {
 			if ( $application_fee_amount ) {
 				$fee = WC_Payments_Utils::interpret_stripe_amount( $application_fee_amount, $currency );
 				$meta_data_to_update['_wcpay_transaction_fee'] = $fee;
+				$meta_data_to_update[ WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY ] = strtoupper( $currency );
 
 				$charge_amount                     = WC_Payments_Utils::interpret_stripe_amount( $charge_amount, $currency );
 				$meta_data_to_update['_wcpay_net'] = $charge_amount - $fee;

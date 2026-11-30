@@ -1312,6 +1312,16 @@ class WC_Payments_Admin {
 			return;
 		}
 
+		// Orders saved before the fee's currency was stored fall back to the order's currency.
+		$order_currency = $order->get_currency();
+		$fee_currency   = $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
+		if ( ! is_string( $fee_currency ) || '' === $fee_currency || strtoupper( $order_currency ) === strtoupper( $fee_currency ) ) {
+			$formatted_fee = wc_price( $transaction_fee, [ 'currency' => $order_currency ] );
+		} else {
+			// A symbol alone can't tell some currencies apart (WooCommerce gives HKD "$"), so name the currency.
+			$formatted_fee = WC_Payments_Utils::format_explicit_currency( (float) $transaction_fee, $fee_currency );
+		}
+
 		?>
 		<tr>
 			<td class="label wcpay-transaction-fee">
@@ -1329,7 +1339,7 @@ class WC_Payments_Admin {
 			</td>
 			<td width="1%"></td>
 			<td class="total">
-				-<?php echo wp_kses( wc_price( $transaction_fee, [ 'currency' => $order->get_currency() ] ), 'post' ); ?>
+				-<?php echo wp_kses( $formatted_fee, 'post' ); ?>
 			</td>
 		</tr>
 		<?php

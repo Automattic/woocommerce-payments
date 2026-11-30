@@ -98,6 +98,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const STORED_STATUS_BEFORE_THE_CANCEL = 'requires_confirmation';
 
 	/**
+	 * The fee and its currency an authorized order holds before its authorization is cancelled.
+	 */
+	const FEE_BEFORE_THE_CANCEL          = 1.3;
+	const FEE_CURRENCY_BEFORE_THE_CANCEL = 'USD';
+
+	/**
 	 * Fee stored with an authorization.
 	 */
 	const AUTHORIZATION_FEE = '0.74';
@@ -5719,6 +5725,41 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->attach_transaction_fee_to_order( $mock_order, $charge );
 	}
 
+	public function test_attach_transaction_fee_to_order_saves_the_legacy_fee_currency() {
+		$order  = WC_Helper_Order::create_order();
+		$charge = new WC_Payments_API_Charge( 'ch_mock', 1500, new DateTime(), null, null, null, null, 113, [], [], 'eur' );
+		$charge->set_captured( true );
+
+		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
+
+		$this->assertSame( 'EUR', $order->get_meta( '_wcpay_transaction_fee_currency', true ) );
+	}
+
+	public function test_attach_transaction_fee_to_order_saves_the_fee_breakdown_currency() {
+		$order  = WC_Helper_Order::create_order();
+		$charge = new WC_Payments_API_Charge( 'ch_mock', 1700, new DateTime(), null, null, null, null, 119, [], [], 'eur' );
+		$charge->set_captured( true );
+		$charge->set_fee_breakdown_v1(
+			[
+				'totals' => [
+					'fee' => [
+						'amount'   => 130,
+						'currency' => 'usd',
+					],
+					'net' => [
+						'amount'   => 1725,
+						'currency' => 'usd',
+					],
+				],
+			]
+		);
+
+		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
+
+		$this->assertEquals( 1.30, $order->get_meta( '_wcpay_transaction_fee', true ) );
+		$this->assertSame( 'USD', $order->get_meta( '_wcpay_transaction_fee_currency', true ) );
+	}
+
 	public function test_add_note_and_metadata_for_created_refund_successful_fully_refunded(): void {
 		$order = WC_Helper_Order::create_order();
 		$order->save();
@@ -7110,6 +7151,39 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			'Processing'              => [ Intent_Status::PROCESSING ],
 			'No cached status yet'    => [ '' ],
 		];
+	}
+
+	public function test_cancelling_an_order_removes_the_fee_currency_with_the_fee_of_a_cancelled_authorization() {
+		$order = $this->create_order_with_payment_details( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$this->order_service->set_intention_status_for_order( $order, Intent_Status::REQUIRES_CAPTURE );
+		$order->update_meta_data( '_wcpay_transaction_fee', self::FEE_BEFORE_THE_CANCEL );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', self::FEE_CURRENCY_BEFORE_THE_CANCEL );
+		$order->save();
+		$this->mock_intent_of_a_cancelled_order(
+			Intent_Status::REQUIRES_CAPTURE,
+			[ 'order_id' => (string) $order->get_id() ],
+			[ 'charge' => [ 'captured' => false ] ]
+		);
+		$this->expect_cancel_of_earlier_attempt();
+
+		$this->order_service->cancel_authorizations_on_order_status_change( $order->get_id() );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee_currency' ) );
+	}
+
+	public function test_an_expired_authorization_removes_the_fee_currency_with_the_fee() {
+		$this->order->update_meta_data( '_wcpay_transaction_fee', self::FEE_BEFORE_THE_CANCEL );
+		$this->order->update_meta_data( '_wcpay_transaction_fee_currency', self::FEE_CURRENCY_BEFORE_THE_CANCEL );
+		$this->order->save();
+		$intent = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::CANCELED ] );
+
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee_currency' ) );
 	}
 
 	/**

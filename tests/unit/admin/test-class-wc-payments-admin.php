@@ -15,6 +15,13 @@ use Automattic\Jetpack\Constants;
 class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 	/**
+	 * An order paid in euros on an account that settles in US dollars, with its fee in US dollars.
+	 */
+	const ORDER_CURRENCY      = 'EUR';
+	const SETTLEMENT_CURRENCY = 'USD';
+	const FEE                 = 1.3;
+
+	/**
 	 * @var WC_Payments_Account|MockObject
 	 */
 	private $mock_account;
@@ -660,6 +667,62 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		wp_deregister_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
 		$_REQUEST = [];
 		Constants::clear_constants();
+	}
+
+	public function test_transaction_fee_shows_its_currency_code_when_it_differs_from_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-$1.30 USD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_the_order_currency_shows_as_before() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::ORDER_CURRENCY );
+
+		$this->assertSame( '-€1.30', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_without_a_saved_currency_shows_in_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, null );
+
+		$this->assertSame( '-€1.30', $this->render_transaction_fee( $order ) );
+	}
+
+	/**
+	 * Creates an order holding a WooPayments transaction fee.
+	 *
+	 * @param string      $order_currency The order's currency.
+	 * @param float       $fee            The fee.
+	 * @param string|null $fee_currency   The fee's saved currency, or null when none was saved.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_order_with_transaction_fee( string $order_currency, float $fee, ?string $fee_currency ): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( $order_currency );
+		$order->update_meta_data( '_wcpay_transaction_fee', $fee );
+		if ( null !== $fee_currency ) {
+			$order->update_meta_data( '_wcpay_transaction_fee_currency', $fee_currency );
+		}
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Renders the order screen's transaction fee row and returns its amount as text.
+	 *
+	 * @param WC_Order $order The order.
+	 *
+	 * @return string
+	 */
+	private function render_transaction_fee( WC_Order $order ): string {
+		ob_start();
+		$this->payments_admin->display_wcpay_transaction_fee( $order->get_id() );
+		$html = ob_get_clean();
+
+		$this->assertSame( 1, preg_match( '#<td class="total">(.*?)</td>#s', $html, $matches ) );
+
+		return trim( html_entity_decode( wp_strip_all_tags( $matches[1] ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
 	}
 
 	/**
