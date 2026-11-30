@@ -159,7 +159,30 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 	 * @throws API_Exception
 	 */
 	public function test_update_customer_for_user() {
-		$user = new WP_User( 0 );
+		$user    = new WP_User( 0 );
+		$request = [];
+
+		$this->mock_http_client
+			->expects( $this->once() )
+			->method( 'remote_request' )
+			->willReturnCallback(
+				static function ( $args, $body ) use ( &$request ) {
+					$request = [ $args['url'], $args['method'], json_decode( $body, true, 512, JSON_THROW_ON_ERROR ) ];
+
+					return [
+						'body'     => wp_json_encode(
+							[
+								'id'   => 'cus_test12345',
+								'type' => 'customer',
+							]
+						),
+						'response' => [
+							'code'    => 200,
+							'message' => 'OK',
+						],
+					];
+				}
+			);
 
 		$customer_id = $this->customer_service_api->update_customer_for_user(
 			'cus_test12345',
@@ -167,7 +190,43 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 			$this->get_mock_customer_data()
 		);
 
-		$this->assertEquals( 'cus_test12345', $customer_id );
+		$this->assertSame( 'cus_test12345', $customer_id );
+		$this->assertSame( 'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/customers/cus_test12345', $request[0] ?? null );
+		$this->assertSame( 'POST', $request[1] );
+		$body = $request[2];
+		ksort( $body );
+		ksort( $body['address'] );
+		ksort( $body['shipping'] );
+		ksort( $body['shipping']['address'] );
+		$this->assertSame(
+			[
+				'address'     => [
+					'city'        => 'City',
+					'country'     => 'US',
+					'line1'       => '1 Street St',
+					'line2'       => '',
+					'postal_code' => '09876',
+					'state'       => 'State',
+				],
+				'description' => 'Name: Test Name, Guest',
+				'email'       => 'test@customer.email',
+				'name'        => 'Test Name',
+				'phone'       => '123456',
+				'shipping'    => [
+					'address' => [
+						'city'        => 'City2',
+						'country'     => 'US',
+						'line1'       => '2 Street St',
+						'line2'       => '',
+						'postal_code' => '76543',
+						'state'       => 'State2',
+					],
+					'name'    => 'Shipping Ship',
+				],
+				'test_mode'   => false,
+			],
+			$body
+		);
 	}
 
 	/**
