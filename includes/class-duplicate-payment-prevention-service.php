@@ -110,8 +110,8 @@ class Duplicate_Payment_Prevention_Service {
 	 *
 	 * The duplicate checks read the order, and two requests paying it at once both find it unpaid. So the claim
 	 * comes first. While another request holds the order, this one waits for it, then pays only if the checks
-	 * still let it. The order's meta is read again once claimed: another request may have saved a payment
-	 * since this one loaded the order.
+	 * still let it. The order's status and meta are read again once claimed: another request may have saved
+	 * a payment since this one loaded the order.
 	 *
 	 * Release the claim with `release_order_payment_claim()`. A request that exits first releases it at
 	 * shutdown. If the claim cannot be stored, the payment goes ahead without one.
@@ -130,7 +130,7 @@ class Duplicate_Payment_Prevention_Service {
 			++$waits;
 		}
 
-		$order->read_meta_data( true );
+		$this->reload_order( $order );
 
 		return null;
 	}
@@ -166,6 +166,27 @@ class Duplicate_Payment_Prevention_Service {
 	 */
 	protected function wait_before_claiming_again(): void {
 		usleep( self::PAYMENT_CLAIM_WAIT_MICROSECONDS );
+	}
+
+	/**
+	 * Reads again the order's status and meta, which another request may have saved since this one loaded it.
+	 *
+	 * Left stale, the status would have a later save undo the other request's payment.
+	 *
+	 * @param WC_Order $order The order being paid.
+	 *
+	 * @return void
+	 */
+	private function reload_order( WC_Order $order ): void {
+		$stored_status = $this->get_stored_order_status( $order->get_id() );
+		if ( null !== $stored_status ) {
+			// Set as loaded rather than changed, so that saving the order records no status transition.
+			$order->set_object_read( false );
+			$order->set_status( $stored_status );
+			$order->set_object_read( true );
+		}
+
+		$order->read_meta_data( true );
 	}
 
 	/**

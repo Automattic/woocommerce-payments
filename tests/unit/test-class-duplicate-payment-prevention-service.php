@@ -1294,6 +1294,21 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'pi_attached_intent_id', $order->get_meta( '_intent_id' ) );
 	}
 
+	public function test_claim_order_payment_reloads_the_status_another_request_saved() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$other_request = wc_get_order( $order->get_id() );
+		$other_request->set_status( Order_Status::PROCESSING );
+		$other_request->save();
+
+		$this->service->claim_order_payment( $order );
+		$order->save();
+
+		$this->assertSame( 'processing', $order->get_status() );
+		$this->assertCount( 1, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+	}
+
 	public function test_released_claim_lets_the_next_request_pay() {
 		$order = WC_Helper_Order::create_order();
 		$this->service->claim_order_payment( $order );
