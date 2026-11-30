@@ -3779,6 +3779,9 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
 		$request->expects( $this->once() )
+			->method( 'set_customer' )
+			->with( 'cus_12345' );
+		$request->expects( $this->once() )
 			->method( 'format_response' )
 			->willReturn(
 				WC_Helper_Intention::create_setup_intention(
@@ -4725,7 +4728,24 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			->will( $this->returnValue( $payment_intent ) );
 
 		$request->expects( $this->once() )
-			->method( 'set_payment_method_update_data' );
+			->method( 'set_payment_method_update_data' )
+			->with(
+				[
+					'billing_details' => [
+						'address' => [
+							'country'     => 'US',
+							'line1'       => 'WooAddress',
+							'line2'       => '',
+							'city'        => 'WooCity',
+							'state'       => 'NY',
+							'postal_code' => '12345',
+						],
+						'phone'   => '555-32123',
+						'email'   => 'admin@example.org',
+						'name'    => 'Jeroen Sormani',
+					],
+				]
+			);
 
 		$this->card_gateway->process_payment_for_order( WC()->cart, $pi );
 	}
@@ -5670,30 +5690,39 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider process_payment_for_order_afterpay_clearpay_provider
 	 */
-	public function test_process_payment_for_order_afterpay_clearpay( array $address, array $locale_data, ?string $expected_exception ) {
-		$payment_method                              = 'woocommerce_payments_afterpay_clearpay';
-		$expected_upe_payment_method_for_pi_creation = 'afterpay_clearpay';
-		$order                                       = WC_Helper_Order::create_order();
+	public function test_process_payment_for_order_afterpay_clearpay( array $billing_address, array $shipping_address, array $locale_data, ?array $expected_shipping ) {
+		$payment_method = Payment_Method::AFTERPAY;
+		$order          = new WC_Order();
 		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->set_total( 100 );
-		$order->set_billing_city( $address['city'] );
-		$order->set_billing_state( $address['state'] );
-		$order->set_billing_postcode( $address['postcode'] );
-		$order->set_billing_country( $address['country'] );
+		$order->set_address(
+			$billing_address + [
+				'first_name' => 'Alex',
+				'last_name'  => 'Hill',
+				'address_1'  => '12 Hill Road',
+				'email'      => 'alex@example.org',
+				'phone'      => '555-32123',
+			],
+			'billing'
+		);
+		$order->set_address( $shipping_address, 'shipping' );
 		$order->save();
 
 		$_POST['wcpay-fraud-prevention-token'] = 'correct-token';
-		$_POST['payment_method']               = $payment_method;
-		$pi                                    = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', 'afterpay_clearpay' );
+		$_POST['payment_method']               = WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . $payment_method;
+		$pi                                    = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', $payment_method );
 
-		if ( $expected_exception ) {
+		if ( null === $expected_shipping ) {
 			$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
-			$this->expectException( $expected_exception );
+			$this->expectException( Invalid_Address_Exception::class );
 		} else {
 			$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 			$request->expects( $this->once() )
 				->method( 'set_payment_methods' )
-				->with( [ $expected_upe_payment_method_for_pi_creation ] );
+				->with( [ 'afterpay_clearpay' ] );
+			$request->expects( $this->once() )
+				->method( 'set_shipping' )
+				->with( $expected_shipping );
 			$request->expects( $this->once() )
 				->method( 'format_response' )
 				->willReturn( WC_Helper_Intention::create_intention( [ 'status' => 'success' ] ) );
@@ -5701,82 +5730,122 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		WC()->countries->locale = $locale_data;
 
-		$afterpay_gateway = current(
-			array_filter(
-				$this->gateways,
-				function ( $gateway ) {
-					return $gateway->get_payment_method()->get_id() === 'afterpay_clearpay';
-				}
-			)
-		);
+		$afterpay_gateway = $this->get_gateway( $payment_method );
 
 		$afterpay_gateway->process_payment_for_order( WC()->cart, $pi );
 	}
 
 	public function process_payment_for_order_afterpay_clearpay_provider() {
 		return [
-			'with valid full address'         => [
-				'address'            => [
+			'valid full billing address used as fallback'  => [
+				'billing_address'   => [
 					'city'     => 'WooCity',
 					'state'    => 'NY',
 					'postcode' => '12345',
 					'country'  => Country_Code::UNITED_STATES,
 				],
+				'shipping_address'  => [
+					'city'    => 'Boston',
+					'country' => Country_Code::UNITED_STATES,
+				],
 				// An empty locale data means all fields should be required.
-				'locale_data'        => [],
-				'expected_exception' => null,
+				'locale_data'       => [],
+				'expected_shipping' => [
+					'name'    => 'Alex Hill',
+					'address' => [
+						'country'     => 'US',
+						'line1'       => '12 Hill Road',
+						'line2'       => '',
+						'city'        => 'WooCity',
+						'state'       => 'NY',
+						'postal_code' => '12345',
+					],
+				],
 			],
-			'with incomplete address'         => [
-				'address'            => [
+			'with incomplete address'                      => [
+				'billing_address'   => [
 					'city'     => 'WooCity',
 					'state'    => '',
 					'postcode' => '12345',
 					'country'  => Country_Code::UNITED_STATES,
 				],
-				'locale_data'        => [
+				'shipping_address'  => [],
+				'locale_data'       => [
 					// A missing `required` attribute means that the field will be required.
 					Country_Code::UNITED_STATES => [ 'state' => [ 'label' => 'State' ] ],
 				],
-				'expected_exception' => Invalid_Address_Exception::class,
+				'expected_shipping' => null,
 			],
-			'optional state'                  => [
-				'address'            => [
+			'valid shipping preferred with optional state' => [
+				'billing_address'   => [
 					'city'     => 'London',
 					'state'    => '',
 					'postcode' => 'HA9 9LY',
 					'country'  => Country_Code::UNITED_KINGDOM,
 				],
-				'locale_data'        => [
+				'shipping_address'  => [
+					'first_name' => 'Jamie',
+					'last_name'  => 'River',
+					'address_1'  => '34 River Street',
+					'address_2'  => 'Unit 2',
+					'city'       => 'Chester',
+					'state'      => '',
+					'postcode'   => 'CH1 1AA',
+					'country'    => Country_Code::UNITED_KINGDOM,
+				],
+				'locale_data'       => [
 					Country_Code::UNITED_KINGDOM => [ 'state' => [ 'required' => false ] ],
 				],
-				'expected_exception' => null,
+				'expected_shipping' => [
+					'name'    => 'Jamie River',
+					'address' => [
+						'country'     => 'GB',
+						'line1'       => '34 River Street',
+						'line2'       => 'Unit 2',
+						'city'        => 'Chester',
+						'state'       => '',
+						'postal_code' => 'CH1 1AA',
+					],
+				],
 			],
-			'optional state and postcode'     => [
-				'address'            => [
+			'optional state and postcode'                  => [
+				'billing_address'   => [
 					'city'     => 'London',
 					'state'    => '',
 					'postcode' => '',
 					'country'  => Country_Code::UNITED_KINGDOM,
 				],
-				'locale_data'        => [
+				'shipping_address'  => [],
+				'locale_data'       => [
 					Country_Code::UNITED_KINGDOM => [
 						'state'    => [ 'required' => false ],
 						'postcode' => [ 'required' => false ],
 					],
 				],
-				'expected_exception' => null,
+				'expected_shipping' => [
+					'name'    => 'Alex Hill',
+					'address' => [
+						'country'     => 'GB',
+						'line1'       => '12 Hill Road',
+						'line2'       => '',
+						'city'        => 'London',
+						'state'       => '',
+						'postal_code' => '',
+					],
+				],
 			],
-			'optional state, invalid address' => [
-				'address'            => [
+			'optional state, invalid address'              => [
+				'billing_address'   => [
 					'city'     => '',
 					'state'    => 'London',
 					'postcode' => 'HA9 9LY',
 					'country'  => Country_Code::UNITED_KINGDOM,
 				],
-				'locale_data'        => [
+				'shipping_address'  => [],
+				'locale_data'       => [
 					Country_Code::UNITED_KINGDOM => [ 'state' => [ 'required' => false ] ],
 				],
-				'expected_exception' => Invalid_Address_Exception::class,
+				'expected_shipping' => null,
 			],
 		];
 	}
