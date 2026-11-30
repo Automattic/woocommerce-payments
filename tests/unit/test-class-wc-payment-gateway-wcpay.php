@@ -2828,8 +2828,13 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_should_not_use_stripe_platform_on_checkout_page_for_non_card() {
+		$this->set_up_paid_platform_checkout();
+		$this->card_gateway->update_option( 'platform_checkout', 'yes' );
+		$this->assertTrue( $this->card_gateway->should_use_stripe_platform_on_checkout_page() );
+
 		foreach ( $this->get_gateways_excluding( [ Payment_Method::CARD ] ) as $gateway ) {
-			$this->assertFalse( $gateway->should_use_stripe_platform_on_checkout_page() );
+			$gateway->update_option( 'platform_checkout', 'yes' );
+			$this->assertFalse( $gateway->should_use_stripe_platform_on_checkout_page(), $gateway->id );
 		}
 	}
 
@@ -2996,13 +3001,8 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_payment_method_checkbox_not_displayed_when_stripe_platform_account_used() {
-		// Setup the test so that should_use_stripe_platform_on_checkout_page returns true.
-		$this->mock_cache->method( 'get' )->willReturn( [ 'platform_checkout_eligible' => true ] );
+		$this->set_up_paid_platform_checkout();
 		$this->card_gateway->update_option( 'platform_checkout', 'yes' );
-		add_filter( 'woocommerce_is_checkout', '__return_true' );
-		WC()->session->init();
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
-		WC()->cart->calculate_totals();
 
 		$this->setOutputCallback(
 			function ( $output ) {
@@ -3015,9 +3015,6 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 
 		$this->card_gateway->save_payment_method_checkbox( false );
-
-		remove_filter( 'woocommerce_is_checkout', '__return_true' );
-		WC()->cart->empty_cart();
 	}
 
 	public function test_capture_charge_success() {
@@ -6611,13 +6608,26 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 	}
 
+	/**
+	 * Arranges a checkout page with a payable cart and the given account eligibility.
+	 *
+	 * @param bool $eligible Whether the account qualifies for platform checkout.
+	 */
+	private function set_up_paid_platform_checkout( bool $eligible = true ): void {
+		$this->mock_cache->method( 'get' )->willReturn( [ 'platform_checkout_eligible' => $eligible ] );
+		add_filter( 'woocommerce_is_checkout', '__return_true' );
+		$this->set_checkout_cart_total( 50 );
+	}
+
 	public function test_should_use_stripe_platform_on_checkout_page_not_woopay_eligible() {
-		$this->mock_cache->method( 'get' )->willReturn( [ 'platform_checkout_eligible' => false ] );
+		$this->set_up_paid_platform_checkout( false );
+		$this->card_gateway->update_option( 'platform_checkout', 'yes' );
+
 		$this->assertFalse( $this->card_gateway->should_use_stripe_platform_on_checkout_page() );
 	}
 
 	public function test_should_use_stripe_platform_on_checkout_page_not_woopay() {
-		$this->mock_cache->method( 'get' )->willReturn( [ 'platform_checkout_eligible' => true ] );
+		$this->set_up_paid_platform_checkout();
 		$this->card_gateway->update_option( 'platform_checkout', 'no' );
 
 		$this->assertFalse( $this->card_gateway->should_use_stripe_platform_on_checkout_page() );
