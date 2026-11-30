@@ -4736,24 +4736,43 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$request->expects( $this->once() )
 			->method( 'set_payment_method_update_data' )
 			->with(
-				[
-					'billing_details' => [
-						'address' => [
-							'country'     => 'US',
-							'line1'       => 'WooAddress',
-							'line2'       => '',
-							'city'        => 'WooCity',
-							'state'       => 'NY',
-							'postal_code' => '12345',
+				$this->matches_payment_address_payload(
+					[
+						'billing_details' => [
+							'address' => [
+								'country'     => 'US',
+								'line1'       => 'WooAddress',
+								'line2'       => '',
+								'city'        => 'WooCity',
+								'state'       => 'NY',
+								'postal_code' => '12345',
+							],
+							'phone'   => '555-32123',
+							'email'   => 'admin@example.org',
+							'name'    => 'Jeroen Sormani',
 						],
-						'phone'   => '555-32123',
-						'email'   => 'admin@example.org',
-						'name'    => 'Jeroen Sormani',
-					],
-				]
+					]
+				)
 			);
 
 		$this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+	}
+
+	/**
+	 * Matches every address field as a string independently of associative key order.
+	 *
+	 * @param array $expected Expected payment request payload.
+	 * @return \PHPUnit\Framework\Constraint\Callback
+	 */
+	private function matches_payment_address_payload( array $expected ): \PHPUnit\Framework\Constraint\Callback {
+		return $this->callback(
+			function ( array $actual ) use ( $expected ): bool {
+				$this->assertEquals( $expected, $actual );
+				$this->assertContainsOnly( 'string', new RecursiveIteratorIterator( new RecursiveArrayIterator( $actual ) ) );
+
+				return true;
+			}
+		);
 	}
 
 	public function test_process_payment_for_order_rejects_with_cached_minimum_amount() {
@@ -5729,7 +5748,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 				->with( [ 'afterpay_clearpay' ] );
 			$request->expects( $this->once() )
 				->method( 'set_shipping' )
-				->with( $expected_shipping );
+				->with( $this->matches_payment_address_payload( $expected_shipping ) );
 			$request->expects( $this->once() )
 				->method( 'format_response' )
 				->willReturn( WC_Helper_Intention::create_intention( [ 'status' => 'success' ] ) );
