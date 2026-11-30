@@ -84,7 +84,26 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	 * Sets up things all tests need.
 	 */
 	public function set_up() {
+		$this->capture_option_cache(
+			'woocommerce_flat_rate_settings',
+			'woocommerce_flat_rate',
+			'_transient_shipping-transient-version',
+			'_transient_timeout_shipping-transient-version',
+			'_transient_wc_shipping_method_count',
+			'_transient_timeout_wc_shipping_method_count',
+			'_transient_wc_shipping_method_count_legacy',
+			'_transient_timeout_wc_shipping_method_count_legacy'
+		);
 		parent::set_up();
+		$this->restore_captured_option_cache_on_tear_down();
+
+		// The order factory loads legacy methods before the cart or product fixture runs.
+		$shipping_instance = new ReflectionProperty( WC_Shipping::class, '_instance' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$shipping_instance->setAccessible( true );
+		}
+		$this->original_shipping = [ $shipping_instance, $shipping_instance->getValue() ];
+		$shipping_instance->setValue( null, null );
 
 		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
 		WC_Subscriptions::wcs_cart_contains_renewal( null );
@@ -113,33 +132,15 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 
 		$this->original_cart_and_session = [ WC()->cart, WC()->session ];
 
-		$this->set_up_shipping();
 		WC()->session = new WC_Session_Handler();
 		WC()->session->set( 'cart', [] );
 		WC()->cart = new WC_Cart();
 	}
 
 	/**
-	 * Keeps calculated packages and loaded methods in the test's own shipping object.
-	 */
-	private function set_up_shipping(): void {
-		if ( null !== $this->original_shipping ) {
-			return;
-		}
-
-		$shipping_instance = new ReflectionProperty( WC_Shipping::class, '_instance' );
-		if ( PHP_VERSION_ID < 80100 ) {
-			$shipping_instance->setAccessible( true );
-		}
-		$this->original_shipping = [ $shipping_instance, $shipping_instance->getValue() ];
-		$shipping_instance->setValue( null, null );
-	}
-
-	/**
 	 * Provides real configured shipping for the product and cart eligibility paths.
 	 */
 	private function set_up_shipping_zone(): void {
-		$this->set_up_shipping();
 
 		$zone = new WC_Shipping_Zone();
 		$zone->set_zone_name( 'Worldwide' );
@@ -194,17 +195,20 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			[ WC()->cart, WC()->session ]    = $this->original_cart_and_session;
 			$this->original_cart_and_session = null;
 		}
-		if ( null !== $this->original_shipping ) {
-			[ $shipping_instance, $shipping ] = $this->original_shipping;
-			$shipping_instance->setValue( null, $shipping );
-			$this->original_shipping = null;
-		}
 		remove_filter( 'wc_tax_enabled', '__return_true' );
 		remove_filter( 'wc_tax_enabled', '__return_false' );
 		remove_filter( 'pre_option_woocommerce_tax_display_cart', [ $this, '__return_excl' ] );
 		remove_filter( 'pre_option_woocommerce_tax_display_cart', [ $this, '__return_incl' ] );
 
-		parent::tear_down();
+		try {
+			parent::tear_down();
+		} finally {
+			if ( null !== $this->original_shipping ) {
+				[ $shipping_instance, $shipping ] = $this->original_shipping;
+				$shipping_instance->setValue( null, $shipping );
+				$this->original_shipping = null;
+			}
+		}
 	}
 
 	public function __return_excl() {
