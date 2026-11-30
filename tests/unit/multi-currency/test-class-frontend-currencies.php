@@ -8,6 +8,7 @@
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WCPay\Constants\Currency_Code;
+use WCPay\Constants\Order_Status;
 use WCPay\MultiCurrency\Currency;
 use WCPay\MultiCurrency\Compatibility;
 use WCPay\MultiCurrency\FrontendCurrencies;
@@ -86,7 +87,12 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$this->mock_compatibility   = $this->createMock( Compatibility::class );
 		$this->mock_multi_currency  = $this->createMock( MultiCurrency::class );
 		$this->mock_utils           = $this->createMock( Utils::class );
-		$this->mock_order           = WC_Helper_Order::create_order();
+
+		$this->mock_order = new WC_Order();
+		$this->mock_order->set_status( Order_Status::PENDING );
+		$this->mock_order->set_currency( get_woocommerce_currency() );
+		$this->mock_order->set_total( '50.00' );
+		$this->mock_order->save();
 
 		$this->mock_multi_currency
 			->method( 'get_default_currency' )
