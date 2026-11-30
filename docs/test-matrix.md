@@ -2,7 +2,7 @@
 
 Structured inventory of every test suite used in the WooPayments plugin — automated, semi-automated, and manual. Covers category, status, trigger, coverage areas, and reliability notes.
 
-**Last updated:** 2026-10-09
+**Last updated:** 2026-11-30
 
 ---
 
@@ -276,7 +276,7 @@ QIT (Quality Insights Testing) runs tests on a WordPress.com cloud environment, 
 | **Category** | E2E |
 | **Specs** | Same QIT specs |
 | **CI Workflow** | `qit-e2e.yml` |
-| **Trigger** | `push` (develop/trunk), `workflow_dispatch` |
+| **Trigger** | `push` (develop/trunk), `schedule` (every 6 hours), `workflow_dispatch` |
 | **Required** | No |
 | **Status** | Active |
 
