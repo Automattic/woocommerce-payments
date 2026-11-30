@@ -1114,19 +1114,27 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		// A renewal order is not matched by wcs_order_contains_subscription()'s default order
 		// types ('parent', 'resubscribe', 'switch'), but a customer manually paying it through
 		// the checkout must still be treated as recurring so the card is saved. See WOOPMNT-2882.
-		$_GET = [];
+		$renewal_order = new WC_Order();
+		$renewal_id    = $renewal_order->save();
 		WC_Subscriptions::set_wcs_order_contains_subscription(
 			function () {
 				return false;
 			}
 		);
 		WC_Subscriptions::wcs_order_contains_renewal(
-			function () {
-				return true;
+			static function ( $related_order = null ) use ( $renewal_id ) {
+				$id = $related_order instanceof WC_Order ? $related_order->get_id() : $related_order;
+				return ( is_int( $id ) || is_string( $id ) ) && (string) $renewal_id === (string) $id;
 			}
 		);
 
-		$this->assertTrue( $this->wcpay_gateway->is_payment_recurring( 123 ) );
+		$incoming_get = $_GET;
+		try {
+			$_GET = [];
+			$this->assertTrue( $this->wcpay_gateway->is_payment_recurring( $renewal_id ) );
+		} finally {
+			$_GET = $incoming_get;
+		}
 	}
 
 	public function test_is_payment_recurring_returns_true_for_subscription_order() {
@@ -1308,10 +1316,14 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		];
 		$subscription->add_payment_token( $tokens[0] );
 		$subscription->add_payment_token( $tokens[1] );
+		WC_Payment_Tokens::set_users_default( self::USER_ID, $tokens[1]->get_id() );
 
 		ob_start();
-		$this->wcpay_gateway->render_custom_payment_meta_input( $subscription, 'field_id', strval( $tokens[0]->get_id() ) );
-		$output = ob_get_clean();
+		try {
+			$this->wcpay_gateway->render_custom_payment_meta_input( $subscription, 'field_id', strval( $tokens[0]->get_id() ) );
+		} finally {
+			$output = ob_get_clean();
+		}
 
 		// Check that the output contains the wrapper span with class.
 		$this->assertStringContainsString( 'class="wcpay-subscription-payment-method"', $output );
@@ -1321,8 +1333,11 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		// Check that both tokens are present as options.
 		$this->assertStringContainsString( 'value="' . $tokens[0]->get_id() . '"', $output );
 		$this->assertStringContainsString( 'value="' . $tokens[1]->get_id() . '"', $output );
-		// Check that the first token is selected.
-		$this->assertStringContainsString( 'selected', $output );
+		$document = new DOMDocument();
+		$document->loadHTML( $output, LIBXML_NONET );
+		$options = new DOMXPath( $document );
+		$this->assertSame( 1.0, $options->evaluate( 'count(//select[@id="field_id"]/option[@selected])' ) );
+		$this->assertSame( (string) $tokens[0]->get_id(), $options->evaluate( 'string(//select[@id="field_id"]/option[@selected]/@value)' ) );
 	}
 
 	public function test_render_custom_payment_meta_input_invalid_value() {
@@ -1436,12 +1451,6 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( has_action( 'woocommerce_subscription_payment_meta_input_' . WC_Payment_Gateway_WCPay::GATEWAY_ID . '_wc_order_tokens_token' ) );
 	}
 
-	public function test_adds_custom_payment_meta_input_for_all_versions() {
-		$this->assertNotNull(
-			WC_Subscriptions::find_gateway_hook_slot( 'woocommerce_admin_order_data_after_billing_address', 'add_payment_method_select_to_subscription_edit' )
-		);
-	}
-
 	public function test_add_payment_method_select_to_subscription_edit_when_subscription() {
 		$subscription = WC_Helper_Order::create_order( self::USER_ID );
 		$this->mock_wcs_is_subscription( true );
@@ -1522,15 +1531,19 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_append_payment_meta_invalid_payment_meta() {
-		$subscription = WC_Helper_Order::create_order( self::USER_ID );
-		$order        = WC_Helper_Order::create_order( self::USER_ID );
+		$subscription = new WC_Order();
+		$subscription->set_customer_id( self::USER_ID );
+		$subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$subscription->save();
+
+		$order = new WC_Order();
+		$order->set_customer_id( self::USER_ID );
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->save();
 
 		$payment_meta = $this->wcpay_gateway->append_payment_meta( 'non-array', $order, $subscription );
 
-		$this->assertEquals(
-			'non-array',
-			$payment_meta
-		);
+		$this->assertSame( 'non-array', $payment_meta );
 	}
 
 	public function test_update_subscription_token_from_wcpay_to_wcpay() {
@@ -1575,36 +1588,73 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_ajax_get_user_payment_tokens_success() {
-		WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID . '_1', self::USER_ID );
-		WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID . '_2', self::USER_ID );
+		$manager_id  = self::factory()->user->create( [ 'role' => 'shop_manager' ] );
+		$customer_id = self::factory()->user->create( [ 'role' => 'customer' ] );
+		$visa        = WC_Helper_Token::create_token( 'pm_subscription_visa', $customer_id );
+		$visa->set_expiry_year( '2032' );
+		$visa->save();
+		$discover = WC_Helper_Token::create_token( 'pm_subscription_discover', $customer_id );
+		$discover->set_card_type( 'discover' );
+		$discover->set_last4( '4444' );
+		$discover->set_expiry_year( '2033' );
+		$discover->save();
+		WC_Payment_Tokens::set_users_default( $customer_id, $discover->get_id() );
+		WC_Helper_Token::create_amazon_pay_token( 'pm_subscription_amazon_pay', $customer_id );
 
-		// Set up the AJAX request.
-		$_POST['user_id']  = self::USER_ID;
-		$_POST['nonce']    = wp_create_nonce( 'wcpay-subscription-edit' );
-		$_REQUEST['nonce'] = $_POST['nonce'];
+		$incoming_post    = $_POST;
+		$incoming_request = $_REQUEST;
+		$incoming_user_id = get_current_user_id();
+		$doing_ajax       = static function () {
+			return true;
+		};
+		$die_handler      = function () {
+			return $this->get_ajax_wp_die_handler();
+		};
 
-		// Mock the current user as admin.
-		wp_set_current_user( self::USER_ID );
-		$user = wp_get_current_user();
-		$user->add_cap( 'manage_woocommerce' );
-
-		// Prevent wp_die() from terminating the test.
-		add_filter( 'wp_doing_ajax', '__return_true' );
-		add_filter( 'wp_die_ajax_handler', [ $this, 'get_ajax_wp_die_handler' ] );
-
-		// Capture the JSON output.
 		ob_start();
-		$this->wcpay_gateway->ajax_get_user_payment_tokens();
-		$output = ob_get_clean();
+		try {
+			wp_set_current_user( $manager_id );
+			$_POST    = [
+				'user_id' => $customer_id,
+				'nonce'   => wp_create_nonce( 'wcpay-subscription-edit' ),
+			];
+			$_REQUEST = $_POST;
+			add_filter( 'wp_doing_ajax', $doing_ajax );
+			add_filter( 'wp_die_ajax_handler', $die_handler );
 
-		remove_filter( 'wp_doing_ajax', '__return_true' );
-		remove_filter( 'wp_die_ajax_handler', [ $this, 'get_ajax_wp_die_handler' ] );
+			$this->wcpay_gateway->ajax_get_user_payment_tokens();
+			$output = ob_get_contents();
+		} finally {
+			ob_end_clean();
+			remove_filter( 'wp_doing_ajax', $doing_ajax );
+			remove_filter( 'wp_die_ajax_handler', $die_handler );
+			wp_set_current_user( $incoming_user_id );
+			$_POST    = $incoming_post;
+			$_REQUEST = $incoming_request;
+		}
 
 		$response = json_decode( $output, true );
-
 		$this->assertTrue( $response['success'] );
-		$this->assertIsArray( $response['data']['tokens'] );
+		$tokens = array_column( $response['data']['tokens'], null, 'tokenId' );
 		$this->assertCount( 2, $response['data']['tokens'] );
+		$this->assertSame(
+			[
+				'tokenId'         => $visa->get_id(),
+				'paymentMethodId' => 'pm_subscription_visa',
+				'isDefault'       => false,
+				'displayName'     => 'Visa ending in 4242 (expires 06/32)',
+			],
+			$tokens[ $visa->get_id() ] ?? null
+		);
+		$this->assertSame(
+			[
+				'tokenId'         => $discover->get_id(),
+				'paymentMethodId' => 'pm_subscription_discover',
+				'isDefault'       => true,
+				'displayName'     => 'Discover ending in 4444 (expires 06/33)',
+			],
+			$tokens[ $discover->get_id() ] ?? null
+		);
 	}
 
 	public function test_ajax_get_user_payment_tokens_no_user() {

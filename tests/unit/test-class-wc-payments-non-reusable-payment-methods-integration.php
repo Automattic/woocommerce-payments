@@ -21,6 +21,8 @@ class WC_Payments_Non_Reusable_Payment_Methods_Integration_Test extends WCPAY_Un
 
 		$subscription = new WC_Subscription();
 		$subscription->set_content( 'Subscription with manual renewals' );
+		$subscription->set_customer_id( $customer_id );
+		$subscription->set_last_order( $order );
 		$subscription->set_requires_manual_renewal( true );
 		$subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$subscription->update_meta_data( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY, 'sub_manual_renewal' );
@@ -28,7 +30,12 @@ class WC_Payments_Non_Reusable_Payment_Methods_Integration_Test extends WCPAY_Un
 		$subscription->save();
 
 		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
-			static function ( $related_order ) use ( $order, $subscription ) {
+			static function ( $related_order, $args = [] ) use ( $order, $subscription ) {
+				$relations = (array) ( $args['order_type'] ?? [] );
+				if ( ! in_array( 'renewal', $relations, true ) && ! in_array( 'any', $relations, true ) ) {
+					return [];
+				}
+
 				$id = $related_order instanceof WC_Order ? $related_order->get_id() : $related_order;
 				if ( ( is_int( $id ) || is_string( $id ) ) && (string) $order->get_id() === ltrim( (string) $id, '0' ) ) {
 					return [ $subscription ];

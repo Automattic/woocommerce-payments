@@ -5,6 +5,9 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
+use WCPay\Constants\Intent_Status;
+use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\PaymentMethods\Configs\Definitions\AmazonPayDefinition;
 
 /**
@@ -187,23 +190,57 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		}
 	}
 
-	/**
-	 * Test that Amazon Pay subscription hooks are registered.
-	 */
-	public function test_amazon_pay_subscription_hooks_are_registered() {
+	public function test_amazon_pay_subscription_hooks_charge_the_renewal_and_update_the_subscription() {
 		$amazon_pay_gateway_id = WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . AmazonPayDefinition::get_id();
+		$customer_id           = self::factory()->user->create( [ 'role' => 'customer' ] );
+		$token                 = WC_Helper_Token::create_amazon_pay_token( 'pm_amazon_renewal', $customer_id );
 
-		// Verify that the scheduled payment hook is registered for Amazon Pay gateway.
-		$this->assertNotFalse(
-			has_action( 'woocommerce_scheduled_subscription_payment_' . $amazon_pay_gateway_id ),
-			'Amazon Pay scheduled subscription payment hook should be registered'
+		$renewal_order = new WC_Order();
+		$renewal_order->set_customer_id( $customer_id );
+		$renewal_order->set_payment_method( $amazon_pay_gateway_id );
+		$renewal_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$renewal_order->set_total( '12.34' );
+		$renewal_order->save();
+		$renewal_order->add_payment_token( $token );
+		WC_Payments::get_order_service()->set_customer_id_for_order( $renewal_order, 'cus_amazon_renewal' );
+
+		$subscription = new WC_Order();
+		$subscription->set_customer_id( $customer_id );
+		$subscription->set_payment_method( $amazon_pay_gateway_id );
+		$subscription->save();
+		WC_Payments::get_order_service()->set_customer_id_for_order( $subscription, 'cus_previous_amazon' );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )->method( 'set_amount' )->with( 1234 )->willReturn( $request );
+		$request->expects( $this->once() )->method( 'set_currency_code' )->with( 'usd' )->willReturn( $request );
+		$request->expects( $this->once() )->method( 'set_payment_method' )->with( 'pm_amazon_renewal' );
+		$request->expects( $this->once() )->method( 'set_customer' )->with( 'cus_amazon_renewal' );
+		$request->expects( $this->once() )->method( 'set_off_session' )->with( true );
+		$request->expects( $this->once() )->method( 'format_response' )->willReturn(
+			WC_Helper_Intention::create_intention(
+				[
+					'id'                   => 'pi_amazon_renewal',
+					'amount'               => 1234,
+					'status'               => Intent_Status::REQUIRES_ACTION,
+					'customer_id'          => 'cus_amazon_renewal',
+					'payment_method_id'    => 'pm_amazon_renewal',
+					'payment_method_types' => [ 'amazon_pay' ],
+				],
+				false
+			)
 		);
 
-		// Verify that the failing payment method hook is registered for Amazon Pay gateway.
-		$this->assertNotFalse(
-			has_action( 'woocommerce_subscription_failing_payment_method_updated_' . $amazon_pay_gateway_id ),
-			'Amazon Pay failing payment method hook should be registered'
-		);
+		do_action( 'woocommerce_scheduled_subscription_payment_' . $amazon_pay_gateway_id, $renewal_order->get_total(), $renewal_order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$saved_renewal = new WC_Order( $renewal_order->get_id() );
+		$this->assertSame( 'pi_amazon_renewal', WC_Payments::get_order_service()->get_intent_id_for_order( $saved_renewal ) );
+		$this->assertSame( 'failed', $saved_renewal->get_status() );
+
+		do_action( 'woocommerce_subscription_failing_payment_method_updated_' . $amazon_pay_gateway_id, $subscription, $saved_renewal ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$saved_subscription = new WC_Order( $subscription->get_id() );
+		$this->assertSame( [ $token->get_id() ], array_map( 'intval', $saved_subscription->get_payment_tokens() ) );
+		$this->assertSame( 'cus_amazon_renewal', WC_Payments::get_order_service()->get_customer_id_for_order( $saved_subscription ) );
 	}
 
 	public function test_is_changing_payment_method_for_subscription_is_true_for_a_subscription_object() {

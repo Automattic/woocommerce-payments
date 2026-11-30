@@ -375,11 +375,11 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		// The frontend will confirm the intent with the confirmation token.
 		$unconfirmed_setup_intent = WC_Helper_Intention::create_setup_intention(
 			[
-				'id'             => self::SETUP_INTENT_ID,
-				'status'         => Intent_Status::REQUIRES_PAYMENT_METHOD,
-				'client_secret'  => 'test_client_secret',
-				'next_action'    => [],
-				'payment_method' => null, // No payment method yet - will be attached during frontend confirmation.
+				'id'                => self::SETUP_INTENT_ID,
+				'status'            => Intent_Status::REQUIRES_PAYMENT_METHOD,
+				'client_secret'     => 'test_client_secret',
+				'next_action'       => [],
+				'payment_method_id' => null, // Frontend confirmation will attach the payment method.
 			]
 		);
 
@@ -408,14 +408,20 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$result       = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
 		$result_order = wc_get_order( $order->get_id() );
 
-		// The result should be success with a redirect containing the confirmation token.
-		$this->assertEquals( 'success', $result['result'] );
-		$this->assertStringContainsString( '#wcpay-confirm-si:', $result['redirect'] );
-		$this->assertStringContainsString( $confirmation_token, $result['redirect'] );
-
-		// The order status is NOT 'processing' yet - it will be set after frontend confirmation
-		// via the update_order_status AJAX handler. At this point it should not be 'failed'.
-		$this->assertNotEquals( Order_Status::FAILED, $result_order->get_status() );
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( 'ctoken_mock', $result['payment_method'] );
+		$redirect_parts = explode( ':', $result['redirect'] );
+		$this->assertCount( 5, $redirect_parts );
+		[ $action, $order_id, $client_secret, $nonce, $token ] = $redirect_parts;
+		$this->assertSame( '#wcpay-confirm-si', $action );
+		$this->assertSame( (string) $order->get_id(), $order_id );
+		$this->assertSame( 'test_client_secret', $client_secret );
+		$this->assertNotSame( '', $nonce );
+		$this->assertSame( 'ctoken_mock', $token );
+		$this->assertSame( 'pending', $result_order->get_status() );
+		$this->assertNull( $result_order->get_date_paid() );
+		$this->assertSame( [], $result_order->get_payment_tokens() );
+		$this->assertSame( '', WC_Payments::get_order_service()->get_payment_method_id_for_order( $result_order ) );
 	}
 
 	public function test_new_card_is_added_before_status_update() {

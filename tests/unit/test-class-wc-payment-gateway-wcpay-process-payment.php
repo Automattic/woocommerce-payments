@@ -918,84 +918,94 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->assertStringContainsString( 'A payment of &#36;50.00 failed to complete because of too many failed transactions. A rate limiter was enabled for the user to prevent more attempts temporarily.', strip_tags( $notes[0]->content, '' ) );
 	}
 
-	/**
-	 * Tests that a draft order is updated to "pending" when the $_POST 'is-woopay-preflight-check' is present.
-	 */
-	public function test_draft_order_is_set_to_pending_for_woopay_preflight_check_request() {
-		$this->simulate_request_signed_by_woopay();
-		$_POST['is-woopay-preflight-check'] = true;
+	public function test_woopay_preflight_persists_pending_without_charging_or_running_pending_callbacks() {
+		global $wp_filter;
 
-		// Arrange: Create an order to test with.
-		$order_data = [
-			'status' => 'draft',
-			'total'  => '100',
-		];
+		$order = new WC_Order();
+		$order->set_status( 'checkout-draft' );
+		$order->set_total( '100.00' );
+		$order_id = $order->save();
 
-		$order = wc_create_order( $order_data );
+		$draft = new WC_Order( $order_id );
+		$this->assertSame( 'checkout-draft', $draft->get_status() );
+		$this->assertSame( '100.00', $draft->get_total() );
 
-		// Act: process payment.
-		$this->mock_wcpay_gateway->process_payment( $order->get_id(), false );
-
-		// Assert: Order status was updated.
-		$this->assertEquals( 'pending', $order->get_status() );
-	}
-
-	/**
-	 * Tests that woocommerce_order_status_pending action is not called when the $_POST 'is-woopay-preflight-check' is present.
-	 */
-	public function test_woopay_preflight_request_does_not_call_woocommerce_order_status_pending() {
-		// Arrange: Add woocommerce_order_status_pending action to check if it's called.
-		$results = [
-			'has_called_woocommerce_order_status_pending' => false,
-		];
-		add_action(
+		// WooPay disables checkout side effects for the duration of its REST request.
+		$checkout_hooks = [
+			'woocommerce_store_api_checkout_update_order_meta',
+			'woocommerce_store_api_checkout_order_processed',
 			'woocommerce_order_status_pending',
-			function () use ( &$results ) {
-				$results['has_called_woocommerce_order_status_pending'] = true;
-			}
-		);
-
-		// Arrange: Add filter to change default order status to 'wc-checkout-draft'.
-		// Needed to avoid a default order status of 'pending'.
-		add_filter(
-			'woocommerce_default_order_status',
-			function () {
-				return 'wc-checkout-draft';
-			}
-		);
-
-		// Arrange: Create a request to simulate a woopay preflight request.
-		$this->simulate_request_signed_by_woopay();
-		$_POST['is-woopay-preflight-check'] = true;
-		$request                            = new WP_REST_Request( 'POST', '' );
-		$request->set_body_params(
-			[
-				'payment_data' => [
-					[
-						'key'   => 'is-woopay-preflight-check',
-						'value' => true,
-					],
-				],
-			]
-		);
-		apply_filters( 'rest_request_before_callbacks', [], [], $request ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-
-		// Arrange: Create an order to test with.
-		$order_data = [
-			'status' => 'wc-checkout-draft',
-			'total'  => '100',
+			'woocommerce_checkout_registration_required',
+			'woocommerce_coupon_hold_minutes',
+			'wcpay_woopay_is_signed_with_blog_token',
+			'wcpay_create_request',
+			'wcpay_create_and_confirm_intent_request',
 		];
-		$order      = wc_create_order( $order_data );
 
-		// Act: process payment.
-		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
+		$incoming_post  = $_POST;
+		$incoming_cache = WC_Payments::get_database_cache();
+		$incoming_hooks = [];
+		$pending_called = false;
+		$sent_intents   = 0;
+		try {
+			foreach ( $checkout_hooks as $hook ) {
+				$incoming_hooks[ $hook ] = $wp_filter[ $hook ]->callbacks ?? [];
+			}
+			add_action(
+				'woocommerce_order_status_pending',
+				static function () use ( &$pending_called ) {
+					$pending_called = true;
+				}
+			);
+			$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+			add_filter(
+				'wcpay_create_and_confirm_intent_request',
+				static function ( $request ) use ( &$sent_intents ) {
+					++$sent_intents;
+					return $request;
+				}
+			);
+			$this->simulate_request_signed_by_woopay();
+			$_POST['is-woopay-preflight-check'] = true;
 
-		// Assert: woocommerce_order_status_pending was not called.
-		$this->assertFalse( $results['has_called_woocommerce_order_status_pending'] );
+			$request = new WP_REST_Request( 'POST', '' );
+			$request->set_body_params(
+				[
+					'payment_data' => [
+						[
+							'key'   => 'is-woopay-preflight-check',
+							'value' => true,
+						],
+					],
+				]
+			);
+			apply_filters( 'rest_request_before_callbacks', [], [], $request ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			$response = $this->mock_wcpay_gateway->process_payment( $order_id );
+		} finally {
+			foreach ( $incoming_hooks as $hook => $priorities ) {
+				remove_all_filters( $hook );
+				foreach ( $priorities as $priority => $callbacks ) {
+					foreach ( $callbacks as $callback ) {
+						add_filter( $hook, $callback['function'], $priority, $callback['accepted_args'] );
+					}
+				}
+			}
+			WC_Payments::set_database_cache( $incoming_cache );
+			$_POST = $incoming_post;
+		}
 
-		remove_all_actions( 'woocommerce_order_status_pending' );
-		remove_all_filters( 'woocommerce_default_order_status' );
-		remove_filter( 'woocommerce_coupon_hold_minutes', '__return_zero', PHP_INT_MAX );
+		$this->assertSame( 0, $sent_intents );
+		$this->assertSame(
+			[
+				'result'   => 'success',
+				'redirect' => '',
+			],
+			$response
+		);
+		$saved_order = new WC_Order( $order_id );
+		$this->assertSame( 'pending', $saved_order->get_status() );
+		$this->assertSame( '', WC_Payments::get_order_service()->get_intent_id_for_order( $saved_order ) );
+		$this->assertFalse( $pending_called );
 	}
 
 	/**
@@ -1046,29 +1056,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				remove_filter( $hook, '__return_true' );
 			}
 		}
-	}
-
-	/**
-	 * Tests that a success response and no redirect is returned when the $_POST 'is-woopay-preflight-check' is present.
-	 */
-	public function test_successful_result_no_redirect_for_woopay_preflight_check_request() {
-		$this->simulate_request_signed_by_woopay();
-		$_POST['is-woopay-preflight-check'] = true;
-
-		// Arrange: Create an order to test with.
-		$order_data = [
-			'status' => 'draft',
-			'total'  => '100',
-		];
-
-		$order = wc_create_order( $order_data );
-
-		// Act: process payment.
-		$response = $this->mock_wcpay_gateway->process_payment( $order->get_id(), false );
-
-		// Assert: No payment was processed.
-		$this->assertEquals( $response['result'], 'success' );
-		$this->assertEmpty( $response['redirect'] );
 	}
 
 	public function test_checkout_draft_order_is_pending_before_its_intent_is_created() {

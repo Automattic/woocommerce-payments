@@ -234,7 +234,7 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 
 	public function test_get_token_from_request_returns_null_when_missing_payment_method() {
 		$token = Payment_Information::get_token_from_request(
-			[ self::CARD_TOKEN_REQUEST_KEY => $this->card_token->get_id() + 1 ]
+			[ self::CARD_TOKEN_REQUEST_KEY => $this->card_token->get_id() ]
 		);
 		$this->assertNull( $token );
 	}
@@ -424,8 +424,8 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_fingerprint_from_request_returns_empty_string_if_invalid() {
-		$result = Payment_Information::get_fingerprint_from_request( [ 'wcpay-fingerprint' => [] ] );
-		$this->assertEquals( '', $result );
+		$result = Payment_Information::get_fingerprint_from_request( [ 'wcpay-fingerprint' => [ '123abc' ] ] );
+		$this->assertSame( '', $result );
 	}
 
 	public function test_get_fingerprint_from_request_returns_empty_string_if_empty() {

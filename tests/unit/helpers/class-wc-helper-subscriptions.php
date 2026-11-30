@@ -16,11 +16,11 @@ function wcs_order_contains_subscription( $order ) {
 	return ( WC_Subscriptions::$wcs_order_contains_subscription )( $order );
 }
 
-function wcs_get_subscriptions_for_order( $order ) {
+function wcs_get_subscriptions_for_order( $order, $args = [] ) {
 	if ( ! WC_Subscriptions::$wcs_get_subscriptions_for_order ) {
 		return [];
 	}
-	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order );
+	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order, $args );
 }
 
 function wcs_get_subscriptions_for_renewal_order( $order ) {
@@ -86,11 +86,11 @@ function wcs_get_subscriptions( $args ) {
 	return ( WC_Subscriptions::$wcs_get_subscriptions )( $args );
 }
 
-function wcs_order_contains_renewal() {
+function wcs_order_contains_renewal( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_renewal ) {
 		return;
 	}
-	return ( WC_Subscriptions::$wcs_order_contains_renewal )();
+	return ( WC_Subscriptions::$wcs_order_contains_renewal )( $order );
 }
 
 function wcs_get_orders_with_meta_query( $args ) {
