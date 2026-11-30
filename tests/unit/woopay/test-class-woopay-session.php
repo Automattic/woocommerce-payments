@@ -1119,6 +1119,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$request = WooPay_Session::get_init_session_request( null, null, null, $woopay_request );
 
 		$this->assertArrayHasKey( 'email_verified_session_nonce', $request );
+		$this->assertIsString( $request['email_verified_session_nonce'] );
 		$this->assertMatchesRegularExpression( '/^[0-9a-f]{10}$/D', $request['email_verified_session_nonce'] );
 	}
 
@@ -1205,6 +1206,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $shopper->user_email, $request['email'] );
 		$this->assert_points_and_rewards_payload( $shopper, $request['adapted_extensions'] );
 		$this->assertArrayHasKey( 'email_verified_session_nonce', $request );
+		$this->assertIsString( $request['email_verified_session_nonce'] );
 		$this->assertMatchesRegularExpression( '/^[0-9a-f]{10}$/D', $request['email_verified_session_nonce'] );
 	}
 
