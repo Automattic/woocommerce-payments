@@ -816,9 +816,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, $stored_status );
 		$order->save();
 
-		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::OLDER_ATTEMPT_INTENT_ID, time() - 60 ) );
-		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::OLDER_ATTEMPT_INTENT_ID, time() + 60 ) );
-		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, time() - 60 ) );
+		$taken_over_at = (int) $order->get_meta( WC_Payments_Order_Service::PAYMENT_DETAILS_REMOVED_META_KEY );
+
+		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::OLDER_ATTEMPT_INTENT_ID, $taken_over_at - 60 ) );
+		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::OLDER_ATTEMPT_INTENT_ID, $taken_over_at + 60 ) );
+		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, $taken_over_at - 60 ) );
 	}
 
 	/**
@@ -852,7 +854,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, $stored_status );
 		$order->save();
 
-		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::REPLACED_ATTEMPT_INTENT_ID, time() - 60 ) );
+		$taken_over_at = (int) $order->get_meta( WC_Payments_Order_Service::PAYMENT_DETAILS_REMOVED_META_KEY );
+		$this->assertGreaterThan( 60, $taken_over_at );
+
+		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::REPLACED_ATTEMPT_INTENT_ID, $taken_over_at - 60 ) );
 	}
 
 	/**
@@ -880,8 +885,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, self::IN_PERSON_INTENT_STATUS );
 		$order->save();
 
-		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, time() - 60 ) );
-		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::OLDER_ATTEMPT_INTENT_ID, time() - 60 ) );
+		$taken_over_at = (int) $order->get_meta( WC_Payments_Order_Service::PAYMENT_DETAILS_REMOVED_META_KEY );
+
+		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, $taken_over_at - 60 ) );
+		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::OLDER_ATTEMPT_INTENT_ID, $taken_over_at - 60 ) );
 	}
 
 	/**
@@ -914,8 +921,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->maybe_remove_payment_details_for_other_gateway( $order );
 		$order = wc_get_order( $order->get_id() );
 
-		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::PAYMENT_DETAILS_INTENT_ID, time() + 60 ) );
-		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, time() + 60 ) );
+		$taken_over_at = (int) $order->get_meta( WC_Payments_Order_Service::PAYMENT_DETAILS_REMOVED_META_KEY );
+
+		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::PAYMENT_DETAILS_INTENT_ID, $taken_over_at + 60 ) );
+		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, $taken_over_at + 60 ) );
 	}
 
 	/**
@@ -930,8 +939,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, self::PAYMENT_DETAILS_MODE );
 		$order->save();
 
-		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, time() - 60 ) );
-		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::PAYMENT_DETAILS_INTENT_ID, time() - 60 ) );
+		$taken_over_at = (int) $order->get_meta( WC_Payments_Order_Service::PAYMENT_DETAILS_REMOVED_META_KEY );
+
+		$this->assertFalse( $this->order_service->is_intent_from_superseded_attempt( $order, self::LATER_PAYMENT_INTENT_ID, $taken_over_at - 60 ) );
+		$this->assertTrue( $this->order_service->is_intent_from_superseded_attempt( $order, self::PAYMENT_DETAILS_INTENT_ID, $taken_over_at - 60 ) );
 	}
 
 	/**
@@ -6328,27 +6339,27 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_completed_amazon_pay_payment_leaves_the_fee_details_note_to_the_webhook() {
 		$this->order->set_payment_method( self::AMAZON_PAY_GATEWAY_ID );
 		$this->order->save();
-		$intent    = WC_Helper_Intention::create_intention( [ 'id' => self::FEE_NOTE_INTENT_ID ] );
-		$scheduled = time();
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::FEE_NOTE_INTENT_ID ] );
 
+		$before = time();
 		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+		$after = time();
 
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order ) );
-		$this->assertGreaterThanOrEqual( $scheduled + 3600, $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $this->order ) );
+		$this->assert_fee_note_job_due_between( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $before + 3600, $after + 3600 );
 	}
 
 	/**
 	 * Other payments keep their Fee details note right after the payment: no fee changes after it.
 	 */
 	public function test_completed_card_payment_adds_the_fee_details_note_right_away() {
-		$intent    = WC_Helper_Intention::create_intention( [ 'id' => self::FEE_NOTE_INTENT_ID ] );
-		$scheduled = time();
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::FEE_NOTE_INTENT_ID ] );
 
+		$before = time();
 		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+		$after = time();
 
-		$note_job = $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order );
-		$this->assertNotFalse( $note_job );
-		$this->assertLessThan( $scheduled + 3600, $note_job );
+		$this->assert_fee_note_job_due_between( 'wcpay_add_fee_breakdown_to_order_notes', $before, $after );
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $this->order ) );
 	}
 
@@ -6358,19 +6369,18 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_completed_card_funded_amazon_pay_payment_adds_the_fee_details_note_right_away() {
 		$this->order->set_payment_method( self::AMAZON_PAY_GATEWAY_ID );
 		$this->order->save();
-		$intent    = WC_Helper_Intention::create_intention(
+		$intent = WC_Helper_Intention::create_intention(
 			[
 				'id'     => self::FEE_NOTE_INTENT_ID,
 				'charge' => [ 'payment_method_details' => self::CARD_FUNDED_AMAZON_PAY_DETAILS ],
 			]
 		);
-		$scheduled = time();
 
+		$before = time();
 		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+		$after = time();
 
-		$note_job = $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order );
-		$this->assertNotFalse( $note_job );
-		$this->assertLessThanOrEqual( $scheduled + 1, $note_job );
+		$this->assert_fee_note_job_due_between( 'wcpay_add_fee_breakdown_to_order_notes', $before, $after );
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $this->order ) );
 	}
 
@@ -6389,9 +6399,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			]
 		);
 
+		$before = time();
 		$this->order_service->process_captured_payment( $this->order, $intent );
+		$after = time();
 
-		$this->assertNotFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order ) );
+		$this->assert_fee_note_job_due_between( 'wcpay_add_fee_breakdown_to_order_notes', $before, $after );
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $this->order ) );
 	}
 
@@ -6405,10 +6417,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
 		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::FEE_NOTE_INTENT_ID ] );
 
+		$before = time();
 		$this->order_service->process_captured_payment( $this->order, $intent );
+		$after = time();
 
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order ) );
-		$this->assertNotFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $this->order ) );
+		$this->assert_fee_note_job_due_between( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $before + 3600, $after + 3600 );
 	}
 
 	/**
@@ -6417,13 +6431,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_amazon_pay_fee_details_note_is_added_from_the_webhook() {
 		$this->order->set_payment_method( self::AMAZON_PAY_GATEWAY_ID );
 		$this->order->save();
-		$scheduled = time();
 
+		$before = time();
 		$this->order_service->enqueue_add_fee_breakdown_to_order_notes_from_webhook( $this->order, self::FEE_NOTE_INTENT_ID );
+		$after = time();
 
-		$note_job = $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order );
-		$this->assertNotFalse( $note_job );
-		$this->assertLessThan( $scheduled + 3600, $note_job );
+		$this->assert_fee_note_job_due_between( 'wcpay_add_fee_breakdown_to_order_notes', $before, $after );
 	}
 
 	/**
@@ -6526,6 +6539,21 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			],
 			'woocommerce_payments'
 		);
+	}
+
+	/**
+	 * Verifies a pending Fee details job has a due time in the act's expected interval.
+	 *
+	 * @param string $hook      The scheduled hook.
+	 * @param int    $earliest  The first valid timestamp.
+	 * @param int    $latest    The last valid timestamp.
+	 * @param string $intent_id The payment intent ID.
+	 */
+	private function assert_fee_note_job_due_between( string $hook, int $earliest, int $latest, string $intent_id = self::FEE_NOTE_INTENT_ID ): void {
+		$timestamp = $this->get_fee_note_job_time( $hook, $this->order, $intent_id );
+		$this->assertIsInt( $timestamp );
+		$this->assertGreaterThanOrEqual( $earliest, $timestamp );
+		$this->assertLessThanOrEqual( $latest, $timestamp );
 	}
 
 	/**
@@ -7211,12 +7239,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$capture_request->expects( $this->once() )
 			->method( 'format_response' )
 			->willReturn( WC_Helper_Intention::create_intention( [ 'amount' => self::AUTHORIZED_AMOUNT ] ) );
-		$scheduled = time();
-
+		$before = time();
 		$this->order_service->capture_authorization_on_order_status_change( $this->order->get_id() );
+		$after = time();
 
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order, 'pi_mock' ) );
-		$this->assertGreaterThanOrEqual( $scheduled + 3600, $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $this->order, 'pi_mock' ) );
+		$this->assert_fee_note_job_due_between( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $before + 3600, $after + 3600, 'pi_mock' );
 	}
 
 	/**
