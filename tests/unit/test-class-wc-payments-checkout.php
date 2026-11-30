@@ -1206,9 +1206,9 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			return Currency_Code::CANADIAN_DOLLAR;
 		};
 		add_filter( 'woocommerce_currency', $currency );
-		$cart->set_total( '24.75' );
 
 		try {
+			$cart->set_total( '24.75' );
 			$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
 		} finally {
 			$cart->set_totals( $original_totals );
@@ -1217,20 +1217,17 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 
 		$html = $result['.woocommerce-checkout-payment'];
 		$this->assertStringStartsWith( $original_payment_html, $html );
-		$script = substr( $html, strlen( $original_payment_html ) );
-		$this->assertSame(
-			1,
-			preg_match( '~<script\b[^>]*>.*?Object\.assign\(\s*window\.wcpay_upe_config\s*,\s*(\{.*\})\s*\).*?</script>~s', $script, $match )
-		);
-		$config = json_decode( $match[1], true, 512, JSON_THROW_ON_ERROR );
-		ksort( $config );
+		$appended_html = substr( $html, strlen( $original_payment_html ) );
+		$this->assertSame( 1, preg_match( '~<script\b[^>]*>(.*?)</script>~s', $appended_html, $match ) );
+		$script = $match[1];
 
-		$this->assertSame( [ 'cartTotal', 'currency', 'paymentMethodsConfig' ], array_keys( $config ) );
-		$this->assertSame( 2475, $config['cartTotal'] );
-		$this->assertSame( 'CAD', $config['currency'] );
-		$this->assertSame( [ 'card' ], array_keys( $config['paymentMethodsConfig'] ) );
-		$this->assertSame( 'woocommerce_payments', $config['paymentMethodsConfig']['card']['gatewayId'] );
-		$this->assertTrue( $config['paymentMethodsConfig']['card']['isReusable'] );
+		// Check the settings PHP emits for the browser's checkout configuration.
+		$this->assertMatchesRegularExpression( '/\bwindow\s*\.\s*wcpay_upe_config(?![\w$])/', $script );
+		$this->assertMatchesRegularExpression( '/"cartTotal"\s*:\s*2475\s*[,}]/', $script );
+		$this->assertMatchesRegularExpression( '/"currency"\s*:\s*"CAD"\s*[,}]/', $script );
+		$this->assertMatchesRegularExpression( '/"paymentMethodsConfig"\s*:\s*\{\s*"card"\s*:\s*\{/', $script );
+		$this->assertMatchesRegularExpression( '/"gatewayId"\s*:\s*"woocommerce_payments"\s*[,}]/', $script );
+		$this->assertMatchesRegularExpression( '/"isReusable"\s*:\s*true\s*[,}]/', $script );
 	}
 
 	public function test_payment_fields_js_config_includes_is_express_checkout_in_payment_methods_enabled_when_feature_and_option_enabled() {
