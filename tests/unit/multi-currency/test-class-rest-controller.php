@@ -422,8 +422,8 @@ class WCPay_Multi_Currency_Rest_Controller_Tests extends WCPAY_UnitTestCase {
 		$expected = $this->controller->get_settings()->get_data();
 		$request  = new WP_REST_Request( 'POST', self::ROUTE . '/update-settings' );
 
-		// Create both options, turn them both off, then save distinct values.
-		foreach ( [ [ true, true ], [ false, false ], [ true, false ] ] as [ $auto_enabled, $switcher_enabled ] ) {
+		// Create and disable both options, then flip both from different stored values.
+		foreach ( [ [ true, true ], [ false, false ], [ false, true ], [ true, false ] ] as [ $auto_enabled, $switcher_enabled ] ) {
 			$payload = [
 				$auto_currency => $auto_enabled ? 'yes' : 'no',
 				$switcher      => $switcher_enabled ? 'yes' : 'no',
