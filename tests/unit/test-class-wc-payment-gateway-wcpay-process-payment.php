@@ -2104,27 +2104,23 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 	public function test_save_payment_method_to_platform_for_classic_checkout() {
 		$order = WC_Helper_Order::create_order();
-
-		$intent = WC_Helper_Intention::create_intention();
+		$sent  = [];
 
 		$_POST['save_user_in_woopay'] = 'true';
 
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_customer_id_by_user_id' )
-			->willReturn( 'cus_mock' );
+			->willReturn( self::CUSTOMER_ID );
 
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
-
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $intent );
+		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
 
 		$saves_before = did_action( 'woocommerce_payments_save_user_in_woopay' );
 
 		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
 
 		$this->assertSame( 1, did_action( 'woocommerce_payments_save_user_in_woopay' ) - $saves_before );
+		$this->assertSame( 'true', $sent[0]['save_payment_method_to_platform'] ?? null );
 	}
 
 	public function test_process_payment_using_platform_payment_method_adds_platform_payment_method_flag_to_request() {
