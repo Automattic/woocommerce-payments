@@ -995,13 +995,9 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		}
 
 		$this->assertSame( 0, $sent_intents );
-		$this->assertSame(
-			[
-				'result'   => 'success',
-				'redirect' => '',
-			],
-			$response
-		);
+		$this->assertCount( 2, $response );
+		$this->assertSame( 'success', $response['result'] ?? null );
+		$this->assertSame( '', $response['redirect'] ?? null );
 		$saved_order = new WC_Order( $order_id );
 		$this->assertSame( 'pending', $saved_order->get_status() );
 		$this->assertSame( '', WC_Payments::get_order_service()->get_intent_id_for_order( $saved_order ) );

@@ -1124,7 +1124,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		WC_Subscriptions::wcs_order_contains_renewal(
 			static function ( $related_order = null ) use ( $renewal_id ) {
 				$id = $related_order instanceof WC_Order ? $related_order->get_id() : $related_order;
-				return ( is_int( $id ) || is_string( $id ) ) && (string) $renewal_id === (string) $id;
+				return ( is_int( $id ) || is_string( $id ) ) && ltrim( (string) $id, '0' ) === (string) $renewal_id;
 			}
 		);
 

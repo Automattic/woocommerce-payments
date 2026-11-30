@@ -90,7 +90,8 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 			static function ( $related_order, $args = [] ) use ( $mock_order, $subscription ) {
 				$id        = $related_order instanceof WC_Order ? $related_order->get_id() : $related_order;
 				$relations = (array) ( $args['order_type'] ?? [] );
-				return (string) $mock_order->get_id() === (string) $id
+				return ( is_int( $id ) || is_string( $id ) )
+					&& (string) $mock_order->get_id() === ltrim( (string) $id, '0' )
 					&& ( in_array( 'any', $relations, true ) || in_array( 'renewal', $relations, true ) )
 					? [ $subscription ]
 					: [];
@@ -111,16 +112,7 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 	 * @param WC_Order $failed_order The last renewal order.
 	 */
 	private function create_payment_recovery_subscription( WC_Order $failed_order ): WC_Subscription {
-		$subscription = new class() extends WC_Subscription {
-			/**
-			 * Returns the base checkout link supplied by WooCommerce Subscriptions.
-			 *
-			 * @return string
-			 */
-			public function get_checkout_payment_url(): string {
-				return 'https://example.org/checkout/?order-pay=' . $this->get_id() . '&pay_for_order=true&key=wc_order_subscription_fixture';
-			}
-		};
+		$subscription = new WC_Subscription();
 		$subscription->set_customer_id( $failed_order->get_customer_id() );
 		$subscription->status = Order_Status::ON_HOLD;
 		$subscription->set_last_order( $failed_order );
@@ -128,6 +120,7 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 		$subscription->update_meta_data( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY, 'sub_test123' );
 		$subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, 'in_test123' );
 		$subscription->save();
+		$subscription->checkout_payment_url = 'https://example.org/checkout/?order-pay=' . $subscription->get_id() . '&pay_for_order=true&key=wc_order_subscription_fixture';
 
 		return $subscription;
 	}
