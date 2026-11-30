@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Print PHP fatals from the WordPress debug log after each QIT E2E run, as the legacy E2E suite does.
