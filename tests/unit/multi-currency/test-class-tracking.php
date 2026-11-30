@@ -266,6 +266,10 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 		];
 
 		$this->assertEquals( $expected, $this->tracking->add_tracker_data( [] ) );
+
+		/** This filter is documented in WooCommerce. */
+		$filtered = apply_filters( 'woocommerce_tracker_data', [] );
+		$this->assertEquals( $expected['wcpay_multi_currency'], $filtered['wcpay_multi_currency'] ?? null );
 	}
 
 	private function set_up_mock_enabled_currencies() {
@@ -290,27 +294,28 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Seed the six currency and gateway groups with real orders for all tracked statuses.
+	 * Seed rated and unrated orders across the eligible statuses and an unknown status.
 	 */
 	private function add_mock_orders_with_meta() {
 		$groups = [
-			[ 'BIF', 'woocommerce_payments', 12345 ],
-			[ 'BIF', 'stripe', 12345 ],
-			[ 'BIF', null, 0 ],
-			[ 'CAD', 'woocommerce_payments', 123.45 ],
-			[ 'CAD', 'stripe', 123.45 ],
-			[ 'CAD', null, 0 ],
+			[ 'BIF', 'woocommerce_payments', 12345, self::POSTED_EXCHANGE_RATE ],
+			[ 'BIF', 'stripe', 12345, self::POSTED_EXCHANGE_RATE ],
+			[ 'BIF', null, 0, self::POSTED_EXCHANGE_RATE ],
+			[ 'CAD', 'woocommerce_payments', 123.45, self::POSTED_EXCHANGE_RATE ],
+			[ 'CAD', 'stripe', 123.45, self::POSTED_EXCHANGE_RATE ],
+			[ 'CAD', null, 0, self::POSTED_EXCHANGE_RATE ],
+			[ 'USD', 'woocommerce_payments', 123.45, null ],
+			[ 'USD', 'stripe', 123.45, null ],
+			[ 'USD', null, 0, null ],
 		];
 
-		foreach ( $groups as [ $currency, $gateway, $total ] ) {
-			foreach ( [ 'wc-processing', 'wc-completed', 'wc-refunded' ] as $status ) {
-				$this->save_order( $status, $currency, $gateway, $total, self::POSTED_EXCHANGE_RATE );
+		foreach ( $groups as [ $currency, $gateway, $total, $rate ] ) {
+			foreach ( [ 'wc-processing', 'wc-completed', 'wc-refunded', 'invalid-status' ] as $status ) {
+				$this->save_order( $status, $currency, $gateway, $total, $rate );
 			}
 		}
 
-		// Each excluded order meets the other inclusion criteria.
 		$this->save_order( 'wc-pending', 'CAD', 'stripe', 123.45, self::POSTED_EXCHANGE_RATE );
-		$this->save_order( 'wc-processing', 'USD', 'stripe', 123.45, null );
 	}
 
 	private function save_order( $status, $currency, $gateway, $total, $rate ) {
