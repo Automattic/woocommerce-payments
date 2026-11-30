@@ -18,10 +18,13 @@ class GetDisputesSummaryTest extends WCPAY_UnitTestCase {
 	public function test_execute_delegates_to_disputes_summary_endpoint(): void {
 		$canned = [
 			'count'    => 10,
-			'currency' => 'usd',
+			'currency' => 'eur',
 		];
 		$filter = function ( $result, $server, $request ) use ( $canned ) {
 			if ( $request->get_route() === '/wc/v3/payments/disputes/summary' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( 'eur', $query['store_currency_is'] ?? null );
 				return new \WP_REST_Response( $canned, 200 );
 			}
 			return $result;
@@ -29,7 +32,7 @@ class GetDisputesSummaryTest extends WCPAY_UnitTestCase {
 		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
 		try {
-			$result = GetDisputesSummary::execute( [] );
+			$result = GetDisputesSummary::execute( [ 'store_currency_is' => 'eur' ] );
 		} finally {
 			remove_filter( 'rest_pre_dispatch', $filter, 10 );
 		}

@@ -22,6 +22,9 @@ class GetDepositsSummaryTest extends WCPAY_UnitTestCase {
 		];
 		$filter = function ( $result, $server, $request ) use ( $canned ) {
 			if ( $request->get_route() === '/wc/v3/payments/deposits/summary' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( 'usd', $query['store_currency_is'] ?? null );
 				return new \WP_REST_Response( $canned, 200 );
 			}
 			return $result;
@@ -29,7 +32,7 @@ class GetDepositsSummaryTest extends WCPAY_UnitTestCase {
 		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
 		try {
-			$result = GetDepositsSummary::execute( [] );
+			$result = GetDepositsSummary::execute( [ 'store_currency_is' => 'usd' ] );
 		} finally {
 			remove_filter( 'rest_pre_dispatch', $filter, 10 );
 		}

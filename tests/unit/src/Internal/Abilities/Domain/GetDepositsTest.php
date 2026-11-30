@@ -57,6 +57,11 @@ class GetDepositsTest extends WCPAY_UnitTestCase {
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/deposits' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( 1, $query['page'] ?? null );
+				$this->assertSame( 25, $query['pagesize'] ?? null );
+				$this->assertArrayNotHasKey( 'per_page', $query );
 				return new \WP_REST_Response( $fixture, 200 );
 			}
 			return $result;
@@ -85,6 +90,11 @@ class GetDepositsTest extends WCPAY_UnitTestCase {
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/deposits' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( 4, $query['page'] ?? null );
+				$this->assertSame( 10, $query['pagesize'] ?? null );
+				$this->assertArrayNotHasKey( 'per_page', $query );
 				return new \WP_REST_Response( $fixture, 200 );
 			}
 			return $result;
@@ -103,6 +113,7 @@ class GetDepositsTest extends WCPAY_UnitTestCase {
 		}
 
 		$this->assertIsArray( $result );
+		$this->assertSame( [ [ 'id' => 'po_x' ] ], $result['deposits'] );
 		$this->assertSame( 4, $result['page'] );
 		$this->assertSame( 10, $result['per_page'] );
 		// total_pages = ceil(100 / 10) = 10.
