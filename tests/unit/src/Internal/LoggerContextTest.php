@@ -56,7 +56,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_logger_context_applied
 	 * @return void
 	 */
-	public function test_logger_context_applied( $setup_callback, bool $uses_facade = false ) {
+	public function test_logger_context_applied( string $scenario ) {
 		$hook              = 'woocommerce_format_log_entry';
 		$had_original_hook = array_key_exists( $hook, $GLOBALS['wp_filter'] );
 		$original_hook     = $GLOBALS['wp_filter'][ $hook ] ?? null;
@@ -83,15 +83,28 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 				}
 			}
 
-			if ( $uses_facade ) {
+			if ( 'facade' === $scenario ) {
 				$container    = wcpay_get_test_container();
 				$replacements = new ReflectionProperty( ExtendedContainer::class, 'replacements' );
 				$replacements->setAccessible( true );
 				$original_replacements = $replacements->getValue( $container );
 				$container->replace( LoggerContext::class, $this->sut );
+				wcpay_get_container()->get( LoggerContext::class )->init_hooks();
+				Logger_Context::set_value( 'foo', 'bar' );
+			} else {
+				$this->sut->init_hooks();
+				if ( 'direct' === $scenario ) {
+					$this->sut->set_value( 'foo', 'bar' );
+				}
 			}
 
-			$setup_callback( $this->sut );
+			if ( 'removal' === $scenario ) {
+				$this->sut->set_value( 'baz', 'qux' );
+				$this->assertSame( 'qux', $this->sut->get_context()['baz'] ?? null );
+				$this->sut->set_value( 'baz', null );
+				$this->assertArrayNotHasKey( 'baz', $this->sut->get_context() );
+			}
+
 			$this->keep_formatter_position( $hook, $before_formatter );
 
 			$entry_time = '2021-01-01 00:00:00 UTC';
@@ -99,24 +112,36 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 			$message    = "Test log entry...\non two lines";
 			$level      = WC_Log_Levels::INFO;
 
-			$filtered_entry = apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-				'woocommerce_format_log_entry',
-				$message,
-				[
-					'timestamp' => $timestamp,
-					'level'     => $level,
-					'message'   => $message,
-					'context'   => [ 'source' => Logger::LOG_FILENAME ],
-				]
-			);
+			$entry_context = [
+				'timestamp' => $timestamp,
+				'level'     => $level,
+				'message'   => $message,
+				'context'   => [ 'source' => Logger::LOG_FILENAME ],
+			];
+			$format_entry  = static function () use ( $hook, $message, $entry_context ) {
+				/**
+				 * Filters a formatted WooCommerce log entry and its raw data.
+				 *
+				 * @since 3.0.0
+				 */
+				return apply_filters( $hook, $message, $entry_context );
+			};
 
-			$this->assertTrue( strpos( $filtered_entry, '2021-01-01T00:00:00+00:00 INFO' ) === 0, 'Each line starts with the timestamp and log level' );
-			$this->assertTrue( preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+\d{2}:\d{2} [A-Z]+ [a-f0-9]+-(\d{4}) /', $filtered_entry, $matches ) === 1, 'Each line contains timestamp, log level, request identifier and entry number' );
-			$entry_number = (int) ltrim( $matches[1], '0' );
-			$this->assertTrue( $entry_number > 0, 'Entry number is a positive integer' );
+			$filtered_entry = $format_entry();
 
-			if ( $uses_facade ) {
+			$this->assertStringStartsWith( '2021-01-01T00:00:00+00:00 INFO ', $filtered_entry );
+			$this->assertSame( 1, preg_match( '/^2021-01-01T00:00:00\+00:00 INFO ([a-f0-9]+)-(\d{4}) /', $filtered_entry, $matches ) );
+			$this->assertGreaterThan( 0, (int) $matches[2], 'Entry number is a positive integer' );
+			if ( in_array( $scenario, [ 'direct', 'facade' ], true ) ) {
 				$this->assertSame( 'bar', $this->sut->get_context()['foo'] ?? null );
+			}
+
+			if ( 'repeated_init' === $scenario ) {
+				$this->sut->init_hooks();
+				$second_entry = $format_entry();
+
+				$this->assertSame( '0001', $matches[2] );
+				$this->assertStringStartsWith( '2021-01-01T00:00:00+00:00 INFO ' . $matches[1] . '-0002 ', $second_entry );
 			}
 		} finally {
 			if ( $container && $replacements ) {
@@ -166,35 +191,10 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 	 */
 	public function provider_logger_context_applied() {
 		return [
-			[
-				function ( $instance ) {
-						$instance->init_hooks();
-						$instance->set_value( 'foo', 'bar' );
-				},
-			],
-			[
-				function ( $_unused_instance ) {
-					wcpay_get_container()->get( LoggerContext::class )->init_hooks();
-					Logger_Context::set_value( 'foo', 'bar' );
-				},
-				true,
-			],
-			[
-				function ( $instance ) {
-						$instance->init_hooks();
-						$instance->set_value( 'foo', 'bar' );
-						// Set a value to be removed.
-						$instance->set_value( 'baz', 'qux' );
-						$instance->set_value( 'baz', null );
-				},
-			],
-			[
-				function ( $instance ) {
-						$instance->init_hooks();
-						$instance->init_hooks();
-						$instance->set_value( 'foo', 'bar' );
-				},
-			],
+			'direct context write' => [ 'direct' ],
+			'legacy facade'        => [ 'facade' ],
+			'null removes context' => [ 'removal' ],
+			'repeated hook initialization preserves sequence' => [ 'repeated_init' ],
 		];
 	}
 
