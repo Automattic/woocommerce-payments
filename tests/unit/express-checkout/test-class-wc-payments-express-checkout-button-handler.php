@@ -79,27 +79,41 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 		$this->mock_ece_button_helper->method( 'is_checkout' )->willReturn( true );
 		$this->mock_ece_button_helper->method( 'has_subscription_product' )->willReturn( true );
 
-		$zone = new WC_Shipping_Zone();
-		$zone->set_zone_name( 'Worldwide' );
-		$zone->save();
-		$flat_rate_id = $zone->add_shipping_method( 'flat_rate' );
+		// An earlier order fixture can leave a legacy method loaded after its option rolls back.
+		$shipping         = WC()->shipping();
+		$shipping_methods = new ReflectionProperty( WC_Shipping::class, 'shipping_methods' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$shipping_methods->setAccessible( true );
+		}
+		$original_methods = $shipping_methods->getValue( $shipping );
 
-		// Older WooCommerce versions use second-resolution shipping cache versions.
-		delete_transient( 'wc_shipping_method_count' );
-		delete_transient( 'wc_shipping_method_count_legacy' );
-		$this->assertTrue(
-			$this->system_under_test->filter_cart_needs_shipping_address( true ),
-			'Should keep requiring a shipping address for a subscription with a shipping method'
-		);
+		try {
+			$shipping->unregister_shipping_methods();
 
-		$zone->delete_shipping_method( $flat_rate_id );
-		delete_transient( 'wc_shipping_method_count' );
-		delete_transient( 'wc_shipping_method_count_legacy' );
+			$zone = new WC_Shipping_Zone();
+			$zone->set_zone_name( 'Worldwide' );
+			$zone->save();
+			$flat_rate_id = $zone->add_shipping_method( 'flat_rate' );
 
-		$this->assertFalse(
-			$this->system_under_test->filter_cart_needs_shipping_address( true ),
-			'Should not require shipping address for subscription without shipping methods'
-		);
+			// Older WooCommerce versions use second-resolution shipping cache versions.
+			delete_transient( 'wc_shipping_method_count' );
+			delete_transient( 'wc_shipping_method_count_legacy' );
+			$this->assertTrue(
+				$this->system_under_test->filter_cart_needs_shipping_address( true ),
+				'Should keep requiring a shipping address for a subscription with a shipping method'
+			);
+
+			$zone->delete_shipping_method( $flat_rate_id );
+			delete_transient( 'wc_shipping_method_count' );
+			delete_transient( 'wc_shipping_method_count_legacy' );
+
+			$this->assertFalse(
+				$this->system_under_test->filter_cart_needs_shipping_address( true ),
+				'Should not require shipping address for subscription without shipping methods'
+			);
+		} finally {
+			$shipping_methods->setValue( $shipping, $original_methods );
+		}
 	}
 
 	public function test_get_express_checkout_params() {
