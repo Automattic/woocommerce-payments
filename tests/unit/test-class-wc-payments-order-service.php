@@ -5211,10 +5211,22 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
+	/**
+	 * Checks that callers holding the object and later requests see the same metadata.
+	 *
+	 * @param WC_Abstract_Order $order    The order or refund supplied to the writer.
+	 * @param string            $key      The historical key.
+	 * @param string            $expected The expected metadata.
+	 */
+	private function assert_order_meta_is_saved( WC_Abstract_Order $order, string $key, string $expected ): void {
+		$this->assertSame( $expected, $order->get_meta( $key, true ) );
+		$this->assertSame( $expected, $this->get_stored_meta( $order->get_id(), $key ) );
+	}
+
 	public function test_set_intent_id_for_order() {
 		$intent_id = 'pi_mock_123';
 		$this->order_service->set_intent_id_for_order( $this->order, $intent_id );
-		$this->assertEquals( $this->order->get_meta( '_intent_id', true ), $intent_id );
+		$this->assert_order_meta_is_saved( $this->order, '_intent_id', 'pi_mock_123' );
 		$this->assertSame( 1, did_action( 'wcpay_order_intent_id_updated' ) );
 		$this->assertSame( 0, did_action( 'wcpay_order_payment_method_id_updated' ) );
 	}
@@ -5294,7 +5306,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_charge_id() {
 		$charge_id = 'ch_mock';
 		$this->order_service->set_charge_id_for_order( $this->order, $charge_id );
-		$this->assertEquals( $this->order->get_meta( '_charge_id', true ), $charge_id );
+		$this->assert_order_meta_is_saved( $this->order, '_charge_id', 'ch_mock' );
 	}
 
 	public function test_get_charge_id() {
@@ -5308,7 +5320,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_intention_status() {
 		$intention_status = 'mock_status';
 		$this->order_service->set_intention_status_for_order( $this->order, $intention_status );
-		$this->assertEquals( $this->order->get_meta( '_intention_status', true ), $intention_status );
+		$this->assert_order_meta_is_saved( $this->order, '_intention_status', 'mock_status' );
 	}
 
 	public function test_get_intention_status() {
@@ -5322,7 +5334,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_customer_id() {
 		$customer_id = 'cus_123';
 		$this->order_service->set_customer_id_for_order( $this->order, $customer_id );
-		$this->assertEquals( $this->order->get_meta( '_stripe_customer_id', true ), $customer_id );
+		$this->assert_order_meta_is_saved( $this->order, '_stripe_customer_id', 'cus_123' );
 	}
 
 	public function test_get_customer_id() {
@@ -5336,7 +5348,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_wcpay_intent_currency() {
 		$wcpay_intent_currency = 'mock_curr';
 		$this->order_service->set_wcpay_intent_currency_for_order( $this->order, $wcpay_intent_currency );
-		$this->assertEquals( $this->order->get_meta( '_wcpay_intent_currency', true ), $wcpay_intent_currency );
+		$this->assert_order_meta_is_saved( $this->order, '_wcpay_intent_currency', 'mock_curr' );
 	}
 
 	public function test_get_wcpay_intent_currency() {
@@ -5348,9 +5360,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_set_wcpay_refund_id() {
-		$wcpay_refund_id = 'ri_mock';
-		$this->order_service->set_wcpay_refund_id_for_refund( $this->order, $wcpay_refund_id );
-		$this->assertEquals( $this->order->get_meta( '_wcpay_refund_id', true ), $wcpay_refund_id );
+		$refund = new WC_Order_Refund();
+		$refund->set_parent_id( $this->order->get_id() );
+		$refund->save();
+
+		$this->order_service->set_wcpay_refund_id_for_refund( $refund, 'ri_mock' );
+
+		$this->assert_order_meta_is_saved( $refund, '_wcpay_refund_id', 'ri_mock' );
 	}
 
 	public function test_set_wcpay_refund_transaction_id_for_order() {
@@ -5362,6 +5378,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			]
 		);
 		$this->order_service->set_wcpay_refund_transaction_id_for_order( $refund, $wcpay_refund_transaction_id );
+		$this->assertSame( 'txn_mock', $this->get_stored_meta( $refund->get_id(), '_wcpay_refund_transaction_id' ) );
 		$this->assertSame( 'txn_mock', wc_get_order( $refund->get_id() )->get_meta( '_wcpay_refund_transaction_id', true ) );
 	}
 
@@ -5376,7 +5393,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_wcpay_refund_status() {
 		$wcpay_refund_status = 'failed';
 		$this->order_service->set_wcpay_refund_status_for_order( $this->order, $wcpay_refund_status );
-		$this->assertEquals( $this->order->get_meta( '_wcpay_refund_status', true ), $wcpay_refund_status );
+		$this->assert_order_meta_is_saved( $this->order, '_wcpay_refund_status', 'failed' );
 	}
 
 	public function test_get_wcpay_refund_status() {
@@ -5390,7 +5407,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_fraud_outcome_status() {
 		$fraud_outcome_status = Rule::FRAUD_OUTCOME_ALLOW;
 		$this->order_service->set_fraud_outcome_status_for_order( $this->order, $fraud_outcome_status );
-		$this->assertEquals( $this->order->get_meta( '_wcpay_fraud_outcome_status', true ), $fraud_outcome_status );
+		$this->assert_order_meta_is_saved( $this->order, '_wcpay_fraud_outcome_status', 'allow' );
 	}
 
 	public function test_get_fraud_outcome_status() {
@@ -5404,7 +5421,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_fraud_meta_box_type_status() {
 		$fraud_meta_box_type = Fraud_Meta_Box_Type::ALLOW;
 		$this->order_service->set_fraud_meta_box_type_for_order( $this->order, $fraud_meta_box_type );
-		$this->assertEquals( $this->order->get_meta( '_wcpay_fraud_meta_box_type', true ), $fraud_meta_box_type );
+		$this->assert_order_meta_is_saved( $this->order, '_wcpay_fraud_meta_box_type', 'allow' );
 	}
 
 	public function test_get_fraud_meta_box_type() {
@@ -5423,7 +5440,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			'created'        => 1719800000,
 		];
 		$this->order_service->set_early_fraud_warning_for_order( $this->order, $early_fraud_warning );
-		$this->assertSame( $this->order->get_meta( '_wcpay_early_fraud_warning', true ), $early_fraud_warning );
+		$this->assertSame( $early_fraud_warning, $this->order->get_meta( '_wcpay_early_fraud_warning', true ) );
+		$stored_warning = $this->get_stored_meta( $this->order->get_id(), '_wcpay_early_fraud_warning' );
+		$this->assertSame( $early_fraud_warning, maybe_unserialize( $stored_warning ) );
 	}
 
 	public function test_get_early_fraud_warning_for_order() {
@@ -5548,7 +5567,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_set_payment_transaction_id_for_order() {
 		$transaction_id = 'txn_mock';
 		$this->order_service->set_payment_transaction_id_for_order( $this->order, $transaction_id );
-		$this->assertSame( $this->order->get_meta( '_wcpay_payment_transaction_id', true ), $transaction_id );
+		$this->assert_order_meta_is_saved( $this->order, '_wcpay_payment_transaction_id', 'txn_mock' );
 	}
 
 	public function test_attach_intent_info_to_order() {
@@ -5556,7 +5575,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$intent    = WC_Helper_Intention::create_intention( [ 'id' => $intent_id ] );
 		$this->order_service->attach_intent_info_to_order( $this->order, $intent );
 
-		$this->assertEquals( $intent_id, $this->order->get_meta( '_intent_id', true ) );
+		$this->assert_order_meta_is_saved( $this->order, '_intent_id', 'pi_mock' );
 	}
 
 	public function test_attach_intent_order_with_allow_update_on_success() {
@@ -5576,7 +5595,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		);
 		$this->order_service->attach_intent_info_to_order( $this->order, $another_intent, true );
 
-		$this->assertEquals( Intent_Status::CANCELED, $this->order->get_meta( '_intention_status', true ) );
+		$this->assertSame( 'pi_mock_2', $this->get_stored_meta( $this->order->get_id(), '_intent_id' ) );
+		$this->assert_order_meta_is_saved( $this->order, '_intention_status', 'canceled' );
 	}
 
 	public function test_attach_intent_info_to_order_after_successful_payment() {
@@ -5596,7 +5616,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		);
 		$this->order_service->attach_intent_info_to_order( $this->order, $another_intent );
 
-		$this->assertEquals( Intent_Status::SUCCEEDED, $this->order->get_meta( '_intention_status', true ) );
+		$this->assertSame( 'pi_mock', $this->get_stored_meta( $this->order->get_id(), '_intent_id' ) );
+		$this->assert_order_meta_is_saved( $this->order, '_intention_status', 'succeeded' );
 	}
 
 	/**
@@ -5610,27 +5631,42 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_attach_transaction_fee_to_order() {
-		$order  = WC_Helper_Order::create_order();
 		$charge = new WC_Payments_API_Charge( 'ch_mock', 1500, new DateTime(), null, null, null, null, 113, [], [], 'usd' );
 		$charge->set_captured( true );
-		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
-		$this->assertEquals( 1.13, $order->get_meta( '_wcpay_transaction_fee', true ) );
+		$this->order_service->attach_transaction_fee_to_order( $this->order, $charge );
+
+		$this->assert_transaction_fee( 1.13 );
 	}
 
 	public function test_attach_transaction_fee_to_order_zero_fee() {
-		$order  = WC_Helper_Order::create_order();
 		$charge = new WC_Payments_API_Charge( 'ch_mock', 1500, new DateTime(), null, null, null, null, 0, [], [], 'eur' );
 		$charge->set_captured( true );
-		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
-		$this->assertEquals( 0, $order->get_meta( '_wcpay_transaction_fee', true ) );
+		$this->order_service->attach_transaction_fee_to_order( $this->order, $charge );
+
+		$this->assert_transaction_fee( 0.0 );
 	}
 
 	public function test_attach_transaction_fee_to_order_zero_decimal_fee() {
-		$order  = WC_Helper_Order::create_order();
 		$charge = new WC_Payments_API_Charge( 'ch_mock', 1500, new DateTime(), null, null, null, null, 30000, [], [], 'jpy' );
 		$charge->set_captured( true );
-		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
-		$this->assertEquals( 30000, $order->get_meta( '_wcpay_transaction_fee', true ) );
+		$this->order_service->attach_transaction_fee_to_order( $this->order, $charge );
+
+		$this->assert_transaction_fee( 30000.0 );
+	}
+
+	/**
+	 * Checks the fee on the caller's order and independently in storage.
+	 *
+	 * @param float $expected The fee in the currency's major units.
+	 */
+	private function assert_transaction_fee( float $expected ): void {
+		$fee        = $this->order->get_meta( '_wcpay_transaction_fee', true );
+		$stored_fee = $this->get_stored_meta( $this->order->get_id(), '_wcpay_transaction_fee' );
+
+		$this->assertTrue( is_numeric( $fee ) );
+		$this->assertTrue( is_numeric( $stored_fee ) );
+		$this->assertSame( $expected, (float) $fee );
+		$this->assertSame( $expected, (float) $stored_fee );
 	}
 
 	public function test_attach_transaction_fee_to_order_null_fee() {
@@ -5676,7 +5712,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertStringContainsString( 'was successfully processed', $order_note, 'Order note should indicate successful processing' );
 
 		$this->assertSame( 'successful', $order->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_STATUS_META_KEY, true ) );
-		$this->assertSame( $refund_id, $wc_refund->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_ID_META_KEY, true ) );
+		$this->assert_order_meta_is_saved( $wc_refund, '_wcpay_refund_id', 're_1J2a3B4c5D6e7F8g9H0' );
 		$this->assertSame( $refund_balance_transaction_id, $order->get_refunds()[0]->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_TRANSACTION_ID_META_KEY, true ) );
 
 		WC_Helper_Order::delete_order( $order->get_id() );
