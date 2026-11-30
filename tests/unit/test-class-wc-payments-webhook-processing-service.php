@@ -952,6 +952,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_payment_intent_succeeded_completes_an_order_not_settled_with_the_payment_it_names( string $order_status, string $intent_status, string $transaction_id ) {
 		$order = $this->create_order_settled_with_another_payment( $order_status, $intent_status, $transaction_id );
+		$order->add_product( WC_Helper_Product::create_simple_product(), 4 );
 		$this->set_up_late_payment_intent_succeeded( $order, time() );
 
 		$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), self::LATE_INTENT_ID );
@@ -968,6 +969,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_payment_intent_succeeded_enqueues_amazon_pay_fee_details() {
 		$order = $this->create_order_settled_with_another_payment( Order_Status::PENDING, Intent_Status::SUCCEEDED, '' );
+		$order->add_product( WC_Helper_Product::create_simple_product(), 4 );
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::AMAZON_PAY );
 		$order->save();
 		$this->set_up_late_payment_intent_succeeded( $order, 1700000000 );
@@ -1027,7 +1029,8 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * @param string $order_status   The order's status.
 	 */
 	public function test_payment_intent_succeeded_attaches_the_payment_to_an_order_naming_a_declined_attempt( string $payment_method, string $order_status ) {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
+		$order->add_product( WC_Helper_Product::create_simple_product(), 4 );
 		$order->set_payment_method( $payment_method );
 		$order->set_status( $order_status );
 		$order->update_meta_data( '_intent_id', self::DECLINED_INTENT_ID );
@@ -1161,6 +1164,26 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Creates a saved pending checkout order for webhook reconciliation.
+	 */
+	private function create_webhook_checkout_order(): WC_Order {
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_customer_id( 1 );
+		$order->set_billing_email( 'admin@example.org' );
+		$order->set_created_via( 'checkout' );
+		$order->set_total( '50' );
+
+		// Load the real gateway status filters used when WooCommerce completes payment.
+		$gateway = WC()->payment_gateways()->payment_gateways()['bacs'];
+		$order->set_payment_method( $gateway->id );
+		$order->set_payment_method_title( $gateway->get_title() );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
 	 * Creates a WooPayments order that names a payment.
 	 *
 	 * @param string $status        The order's status.
@@ -1169,7 +1192,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_order_waiting_on_a_payment( string $status, string $intent_status ): WC_Order {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$order->set_transaction_id( self::ORDER_INTENT_ID );
 		$order->set_status( $status );
@@ -1262,6 +1285,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_payment_intent_succeeded_records_a_new_attempt_the_clocks_put_before_the_takeover() {
 		$order = $this->create_order_taken_over_by_another_gateway( Order_Status::PENDING );
+		$order->add_product( WC_Helper_Product::create_simple_product(), 4 );
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, 'test' );
 		$order->save();
@@ -1281,6 +1305,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_payment_intent_succeeded_records_a_new_attempt_a_declined_retry_replaced_on_the_order() {
 		$order = $this->create_order_taken_over_by_another_gateway( Order_Status::FAILED );
+		$order->add_product( WC_Helper_Product::create_simple_product(), 4 );
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, 'test' );
 		$order->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, self::DECLINED_RETRY_INTENT_ID );
@@ -1323,6 +1348,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_payment_intent_succeeded_records_a_payment_while_a_bank_debit_retry_is_processing() {
 		$order = $this->create_order_taken_over_by_another_gateway( Order_Status::ON_HOLD );
+		$order->add_product( WC_Helper_Product::create_simple_product(), 4 );
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, 'test' );
 		$order->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, self::BANK_DEBIT_RETRY_INTENT_ID );
@@ -1387,7 +1413,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_order_taken_over_by_another_gateway( string $status = Order_Status::PROCESSING ): WC_Order {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->set_payment_method( 'cod' );
 		$order->set_status( $status );
 		$order->update_meta_data( WC_Payments_Order_Service::PAYMENT_DETAILS_REMOVED_META_KEY, (string) self::PAYMENT_DETAILS_REMOVED_AT );
@@ -4739,7 +4765,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * for when the shopper leaves before the browser updates the order after 3DS.
 	 */
 	public function test_amount_capturable_updated_puts_pending_order_on_hold() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$this->set_up_amount_capturable_updated_event( $order );
 
 		$this->webhook_processing_service->process( $this->event_body );
@@ -4756,7 +4782,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * so an authorization after 3DS the browser never reported puts it on hold too.
 	 */
 	public function test_amount_capturable_updated_puts_failed_order_on_hold() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->update_status( Order_Status::FAILED );
 		$this->set_up_amount_capturable_updated_event( $order );
 
@@ -4773,7 +4799,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * A cancelled order is not reopened by an authorization.
 	 */
 	public function test_amount_capturable_updated_leaves_cancelled_order_unchanged() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->update_status( Order_Status::CANCELLED );
 		$this->set_up_amount_capturable_updated_event( $order );
 
@@ -4789,7 +4815,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * payment's own return still matches the order, and the merchant gets a note naming both payments.
 	 */
 	public function test_amount_capturable_updated_ignores_an_attempt_the_order_is_not_waiting_on() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->update_meta_data( '_intent_id', self::CURRENT_INTENT_ID );
 		$order->save();
 		$this->set_up_amount_capturable_updated_event( $order );
@@ -4809,7 +4835,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * An authorization of the payment the order is waiting on puts it on hold.
 	 */
 	public function test_amount_capturable_updated_puts_on_hold_the_order_waiting_on_that_payment() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->update_meta_data( '_intent_id', self::AUTHORIZATION_INTENT_ID );
 		$order->save();
 		$this->set_up_amount_capturable_updated_event( $order );
@@ -4825,7 +4851,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * Tests that an order the browser already put On hold is left as it is.
 	 */
 	public function test_amount_capturable_updated_leaves_on_hold_order_unchanged() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->update_status( Order_Status::ON_HOLD );
 		$notes_before = count( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
 		$this->set_up_amount_capturable_updated_event( $order );
@@ -4846,7 +4872,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * @param string $payment_method_type The in-person payment method type.
 	 */
 	public function test_amount_capturable_updated_ignores_in_person_payments( $payment_method_type ) {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$this->set_up_amount_capturable_updated_event( $order, $payment_method_type );
 
 		$this->webhook_processing_service->process( $this->event_body );
@@ -5139,7 +5165,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_order_for_charge_expired( string $status, string $payment_method, string $charge_id ): WC_Order {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_webhook_checkout_order();
 		$order->set_payment_method( $payment_method );
 		$order->set_status( $status );
 		$order->update_meta_data( '_intent_id', self::EXPIRED_INTENT_ID );
