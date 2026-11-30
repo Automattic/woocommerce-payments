@@ -280,7 +280,7 @@ QIT (Quality Insights Testing) runs tests on a WordPress.com cloud environment, 
 | **Required** | No |
 | **Status** | Active |
 
-Extended matrix including WC L-1, latest, nightly, beta, RC, plus WP nightly and PHP 8.4. ~20+ combinations.
+Extended matrix: WC L-1, latest, nightly, beta and RC on PHP 8.4, plus WC nightly and WP nightly on PHP 8.3. 15 to 21 combinations, depending on whether a beta or RC is out.
 
 ---
 
