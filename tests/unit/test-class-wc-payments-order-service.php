@@ -6568,54 +6568,53 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		delete_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION );
 	}
 
-	public function test_has_live_sale_returns_false_when_no_orders_exist(): void {
+	public function test_has_live_sale_ignores_pending_production_orders(): void {
 		delete_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION );
+		$this->order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::PRODUCTION );
+		$this->order->save_meta_data();
 
 		$this->assertFalse( $this->order_service->has_live_sale() );
+		$this->assertFalse( get_option( 'wcpay_has_live_sale' ) );
 	}
 
 	public function test_has_live_sale_falls_back_to_query_and_writes_option_for_production_order(): void {
 		delete_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION );
 
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'woocommerce_payments' );
-		$order->set_status( 'completed' );
-		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::PRODUCTION );
-		$order->save();
+		$this->order->set_status( Order_Status::COMPLETED );
+		$this->order->save();
+		// A historical sale had no first-sale hook to set the option.
+		$this->order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::PRODUCTION );
+		$this->order->save_meta_data();
 
+		$this->assertFalse( get_option( 'wcpay_has_live_sale' ) );
 		$this->assertTrue( $this->order_service->has_live_sale() );
-		$this->assertSame( '1', get_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION ) );
-
-		$order->delete( true );
+		$this->assertSame( '1', get_option( 'wcpay_has_live_sale' ) );
 		delete_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION );
 	}
 
 	public function test_has_live_sale_ignores_test_mode_wcpay_orders(): void {
 		delete_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION );
 
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'woocommerce_payments' );
-		$order->set_status( 'completed' );
-		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::TEST );
-		$order->save();
+		$this->order->set_status( Order_Status::COMPLETED );
+		$this->order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::TEST );
+		$this->order->save();
 
 		$this->assertFalse( $this->order_service->has_live_sale() );
-		$this->assertFalse( get_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION ) );
-
-		$order->delete( true );
+		$this->assertFalse( get_option( 'wcpay_has_live_sale' ) );
 	}
 
 	public function test_has_live_sale_ignores_non_wcpay_orders(): void {
 		delete_option( WC_Payments_Order_Service::HAS_LIVE_SALE_OPTION );
 
-		$order = WC_Helper_Order::create_order();
-		$order->set_payment_method( 'cheque' );
-		$order->set_status( 'completed' );
-		$order->save();
+		$this->order->set_payment_method( self::OTHER_GATEWAY_ID );
+		$this->order->set_status( Order_Status::COMPLETED );
+		$this->order->save();
+		$this->order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::PRODUCTION );
+		$this->order->save_meta_data();
 
+		$this->assertFalse( get_option( 'wcpay_has_live_sale' ) );
 		$this->assertFalse( $this->order_service->has_live_sale() );
-
-		$order->delete( true );
+		$this->assertFalse( get_option( 'wcpay_has_live_sale' ) );
 	}
 
 	/**
