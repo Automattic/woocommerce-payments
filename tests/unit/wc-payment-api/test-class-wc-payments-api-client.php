@@ -115,19 +115,45 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$order->set_customer_ip_address( 'not an IP address' );
 		$order->save();
 		$this->mock_db_wrapper->method( 'order_from_charge_id' )->with( 'ch_test123' )->willReturn( $order );
-		$this->set_http_mock_response(
-			200,
-			[
-				'id'       => 'dp_test123',
-				'charge'   => 'ch_test123',
-				'reason'   => 'fraudulent',
-				'evidence' => [ 'customer_purchase_ip' => '203.0.113.9' ],
-			]
-		);
+
+		$draft_writes = [];
+		$this->mock_http_client
+			->method( 'remote_request' )
+			->willReturnCallback(
+				function ( $request, $body ) use ( &$draft_writes ) {
+					$dispute = [
+						'id'       => 'dp_test123',
+						'charge'   => 'ch_test123',
+						'reason'   => 'fraudulent',
+						'status'   => 'needs_response',
+						'evidence' => [ 'customer_purchase_ip' => '203.0.113.9' ],
+					];
+					if ( 'POST' === $request['method'] ) {
+						$draft_writes[]                 = [ $request['url'], json_decode( $body, true ) ];
+						$dispute['evidence']['receipt'] = 'file_receipt';
+					}
+
+					return [
+						'body'     => wp_json_encode( $dispute ),
+						'response' => [
+							'code'    => 200,
+							'message' => 'OK',
+						],
+					];
+				}
+			);
+
 		$dispute = $this->payments_api_client->get_dispute( 'dp_test123' );
 		$updated = $this->update_dispute_with_fresh_cache( 'dp_test123', [ 'receipt' => 'file_receipt' ], false, [] );
 		$charge  = $this->payments_api_client->add_additional_info_to_charge( [ 'id' => 'ch_test123' ] );
 
+		$this->assertCount( 1, $draft_writes );
+		[ $draft_url, $draft_body ] = $draft_writes[0];
+		$this->assertSame( 'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/dp_test123', $draft_url );
+		$this->assertSame( [ 'receipt' => 'file_receipt' ], $draft_body['evidence'] ?? null );
+		$this->assertFalse( $draft_body['submit'] ?? null );
+		$this->assertSame( 'needs_response', $updated['status'] ?? null );
+		$this->assertSame( 'file_receipt', $updated['evidence']['receipt'] ?? null );
 		$this->assertSame( '', $dispute['order']['ip_address'] );
 		$this->assertSame( '', $updated['order']['ip_address'] );
 		$this->assertSame( '', $charge['order']['ip_address'] );
@@ -255,17 +281,24 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			'description' => 'Test Customer Description',
 		];
 
-		$this->set_http_mock_response(
-			200,
+		$this->expect_http_request(
+			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/customers',
+			'POST',
 			[
 				'id'   => 'cus_test12345',
 				'type' => 'customer',
+			],
+			200,
+			[
+				'name'        => 'Test Customer',
+				'email'       => 'test.customer@example.com',
+				'description' => 'Test Customer Description',
 			]
 		);
 
 		$customer_id = $this->payments_api_client->create_customer( $customer_data );
 
-		$this->assertEquals( 'cus_test12345', $customer_id );
+		$this->assertSame( 'cus_test12345', $customer_id );
 	}
 
 	/**
@@ -1096,9 +1129,11 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @throws Exception in case of the test failure.
 	 */
 	public function test_request_retries_post_on_network_failure() {
+		$keys = [];
 		$this->mock_http_client
 			->expects( $this->exactly( 4 ) )
 			->method( 'remote_request' )
+			->with( $this->capture_idempotency_keys( $keys ) )
 			->willReturn(
 				[
 					'body'     => wp_json_encode( [ 'result' => 'error' ] ),
@@ -1109,11 +1144,10 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[ [], 'intentions', 'POST' ]
-		);
+		$result = $this->payments_api_client->update_compatibility_data( [ 'woocommerce_core_version' => WC_VERSION ] );
+
+		$this->assertSame( 'error', $result['result'] ?? null );
+		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 
 	/**
@@ -1126,20 +1160,24 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @throws Exception in case of the test failure.
 	 */
 	public function test_request_retries_post_on_network_failure_exception() {
+		$keys = [];
 		$this->mock_http_client
 			->expects( $this->exactly( 4 ) )
 			->method( 'remote_request' )
+			->with( $this->capture_idempotency_keys( $keys ) )
 			->willThrowException(
 				new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
 			);
 
-		$this->expectException( Connection_Exception::class );
+		try {
+			$this->payments_api_client->update_compatibility_data( [ 'woocommerce_core_version' => WC_VERSION ] );
+		} catch ( Connection_Exception $exception ) {
+			$this->assertSame( 'wcpay_http_request_failed', $exception->get_error_code() );
+			$this->assert_retries_used_one_idempotency_key( $keys );
+			return;
+		}
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[ [], 'intentions', 'POST' ]
-		);
+		$this->fail( 'The request should throw a connection error after retries are exhausted.' );
 	}
 
 	/**
@@ -1152,9 +1190,11 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @throws Exception in case of the test failure.
 	 */
 	public function test_request_retries_post_on_network_failure_exception_and_stops_on_success() {
+		$keys = [];
 		$this->mock_http_client
 			->expects( $this->exactly( 3 ) )
 			->method( 'remote_request' )
+			->with( $this->capture_idempotency_keys( $keys ) )
 			->willReturnOnConsecutiveCalls(
 				$this->throwException(
 					new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
@@ -1163,7 +1203,12 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 					new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
 				),
 				[
-					'body'     => wp_json_encode( [ 'result' => 'success' ] ),
+					'body'     => wp_json_encode(
+						[
+							'id'   => 'cus_recovered123',
+							'type' => 'customer',
+						]
+					),
 					'response' => [
 						'code'    => 200,
 						'message' => 'OK',
@@ -1171,11 +1216,15 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[ [], 'intentions', 'POST' ]
+		$customer_id = $this->payments_api_client->create_customer(
+			[
+				'name'  => 'Recovery Example',
+				'email' => 'recovery@example.com',
+			]
 		);
+
+		$this->assertSame( 'cus_recovered123', $customer_id );
+		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 
 	/**
@@ -1507,32 +1556,47 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Expects one request to the given URL and method and returns a 200 response with the given body.
+	 * Expects one request to the given URL and method and returns the given response.
 	 *
-	 * @param string $url    The expected URL.
-	 * @param string $method The expected HTTP method.
-	 * @param array  $body   The response body.
+	 * @param string $url                  The expected URL.
+	 * @param string $method               The expected HTTP method.
+	 * @param array  $body                 The response body.
+	 * @param int    $status_code           The response HTTP status.
+	 * @param array  $expected_json_fields  Fields and values to verify in the request body.
 	 */
-	private function expect_http_request( string $url, string $method, array $body ) {
+	private function expect_http_request( string $url, string $method, array $body, int $status_code = 200, array $expected_json_fields = [] ) {
+		$request_matchers = [
+			$this->callback(
+				function ( $request ) use ( $url, $method ) {
+					$this->assertSame( $url, $request['url'] );
+					$this->assertSame( $method, $request['method'] );
+					return true;
+				}
+			),
+		];
+		if ( $expected_json_fields ) {
+			$request_matchers[] = $this->callback(
+				function ( $json ) use ( $expected_json_fields ) {
+					$fields = json_decode( $json, true );
+					foreach ( $expected_json_fields as $field => $value ) {
+						$this->assertSame( $value, $fields[ $field ] ?? null, $field );
+					}
+					return true;
+				}
+			);
+		}
+
 		$this->mock_http_client
 			->expects( $this->once() )
 			->method( 'remote_request' )
-			->with(
-				$this->callback(
-					function ( $request ) use ( $url, $method ) {
-						$this->assertSame( $url, $request['url'] );
-						$this->assertSame( $method, $request['method'] );
-						return true;
-					}
-				)
-			)
+			->with( ...$request_matchers )
 			->willReturn(
 				[
 					'headers'  => [],
 					'body'     => wp_json_encode( $body ),
 					'response' => [
-						'code'    => 200,
-						'message' => 'OK',
+						'code'    => $status_code,
+						'message' => get_status_header_desc( $status_code ),
 					],
 					'cookies'  => [],
 					'filename' => null,
@@ -1768,7 +1832,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 									'id'       => $dispute_id,
 									'charge'   => 'ch_test123',
 									'reason'   => $dispute_reason,
-									'status'   => 'needs_response',
+									'status'   => 'under_review',
 									'evidence' => $evidence,
 								]
 							),
@@ -1792,8 +1856,8 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		// Call the method under test.
 		$result = $this->update_dispute_with_fresh_cache( $dispute_id, $evidence, $submit, $metadata );
 
-		// Assert the response is correct.
-		$this->assertEquals( $dispute_id, $result['id'] );
+		$this->assertSame( 'dp_test123', $result['id'] );
+		$this->assertSame( 'under_review', $result['status'] ?? null );
 	}
 
 	/**
@@ -2027,22 +2091,28 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_get_dispute_summary_api_error(): void {
 		$dispute_id = 'dp_123456789';
-
-		// Mock an API error response.
-		$error_response = [
-			'error' => [
-				'code'    => 'resource_missing',
-				'message' => 'No such dispute',
+		$this->expect_http_request(
+			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/dp_123456789/summary?test_mode=0',
+			'GET',
+			[
+				'error' => [
+					'code'    => 'resource_missing',
+					'message' => "No such dispute: 'dp_123456789'",
+				],
 			],
-		];
+			404
+		);
 
-		$this->set_http_mock_response( 404, $error_response );
+		try {
+			$this->payments_api_client->get_dispute_summary( $dispute_id );
+		} catch ( API_Exception $exception ) {
+			$this->assertSame( 404, $exception->get_http_code() );
+			$this->assertSame( 'resource_missing', $exception->get_error_code() );
+			$this->assertStringContainsString( "No such dispute: 'dp_123456789'", $exception->getMessage() );
+			return;
+		}
 
-		// Expect an API exception to be thrown.
-		$this->expectException( API_Exception::class );
-
-		// Act: Call the method.
-		$this->payments_api_client->get_dispute_summary( $dispute_id );
+		$this->fail( 'A missing remote dispute should throw an API exception.' );
 	}
 
 	public function test_request_uses_caller_supplied_idempotency_key_and_strips_it_from_body(): void {
@@ -2094,27 +2164,15 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_request_auto_generates_idempotency_key_when_caller_omits_it(): void {
-		$captured_headers = [];
-
+		$keys               = [];
+		$compatibility_data = [ 'woocommerce_core_version' => WC_VERSION ];
 		$this->mock_http_client
-			->expects( $this->once() )
+			->expects( $this->exactly( 2 ) )
 			->method( 'remote_request' )
-			->with(
-				$this->callback(
-					function ( $args ) use ( &$captured_headers ) {
-						$captured_headers = $args['headers'];
-						return true;
-					}
-				),
-				$this->callback(
-					function () {
-						return true;
-					}
-				)
-			)
+			->with( $this->capture_idempotency_keys( $keys ) )
 			->willReturn(
 				[
-					'body'     => wp_json_encode( [ 'id' => 're_1' ] ),
+					'body'     => wp_json_encode( [ 'result' => 'success' ] ),
 					'response' => [
 						'code'    => 200,
 						'message' => 'OK',
@@ -2122,19 +2180,43 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[
-				[ 'charge' => 'ch_1' ],
-				'refunds',
-				'POST',
-			]
-		);
+		// Independent updates can send the same data.
+		$this->payments_api_client->update_compatibility_data( $compatibility_data );
+		$this->payments_api_client->update_compatibility_data( $compatibility_data );
 
-		$this->assertArrayHasKey( 'Idempotency-Key', $captured_headers );
-		$this->assertIsString( $captured_headers['Idempotency-Key'] );
-		$this->assertNotEmpty( $captured_headers['Idempotency-Key'] );
+		foreach ( $keys as $key ) {
+			$this->assertIsString( $key );
+			$this->assertNotSame( '', $key );
+		}
+		$this->assertNotSame( $keys[0], $keys[1] );
+	}
+
+	/**
+	 * Records the key sent with every outgoing attempt.
+	 *
+	 * @param array $keys Captured request keys.
+	 * @return \PHPUnit\Framework\Constraint\Callback
+	 */
+	private function capture_idempotency_keys( array &$keys ) {
+		return $this->callback(
+			function ( $request ) use ( &$keys ) {
+				$keys[] = $request['headers']['Idempotency-Key'] ?? null;
+				return true;
+			}
+		);
+	}
+
+	/**
+	 * Requires every attempt of one write to use its original nonempty key.
+	 *
+	 * @param array $keys Captured request keys in attempt order.
+	 */
+	private function assert_retries_used_one_idempotency_key( array $keys ): void {
+		$this->assertIsString( $keys[0] );
+		$this->assertNotSame( '', $keys[0] );
+		foreach ( array_slice( $keys, 1 ) as $retry_key ) {
+			$this->assertSame( $keys[0], $retry_key );
+		}
 	}
 
 	public function test_upload_evidence_file_contents_posts_base64_payload_to_files_api(): void {
