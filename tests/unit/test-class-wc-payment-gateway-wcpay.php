@@ -73,9 +73,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	private $card_gateway;
 
 	/**
-	 * Arrays of system under test.
-	 *
-	 * Useful when testing operations involving multiple gateways.
+	 * Real gateways requested by the current test, keyed by payment method ID.
 	 *
 	 * @var WC_Payment_Gateway_WCPay[]
 	 */
@@ -312,7 +310,9 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			->setMethods( [ 'is_subscription_item_in_cart' ] )
 			->getMock();
 
-		$this->init_gateways();
+		$this->init_payment_methods();
+		$this->gateways     = [];
+		$this->card_gateway = $this->get_gateway( Payment_Method::CARD );
 
 		// Replace the main class's gateway for testing purposes.
 		$this->_gateway = WC_Payments::get_gateway();
@@ -2819,7 +2819,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_display_gateway_html() {
-		foreach ( $this->gateways as $gateway ) {
+		foreach ( $this->get_gateways() as $gateway ) {
 			/**
 			* This tests each payment method output separately without concatenating the output
 			* into 1 single buffer. Each iteration has 1 assertion.
@@ -2838,7 +2838,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->card_gateway->update_option( 'platform_checkout', 'yes' );
 		$this->assertTrue( $this->card_gateway->should_use_stripe_platform_on_checkout_page() );
 
-		foreach ( $this->get_gateways_excluding( [ Payment_Method::CARD ] ) as $gateway ) {
+		foreach ( $this->get_gateways( [ Payment_Method::CARD ] ) as $gateway ) {
 			$gateway->update_option( 'platform_checkout', 'yes' );
 			$this->assertFalse( $gateway->should_use_stripe_platform_on_checkout_page(), $gateway->id );
 		}
@@ -4992,7 +4992,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_is_mandate_data_required_returns_false() {
-		foreach ( $this->get_gateways_excluding( [ Payment_Method::SEPA, Payment_Method::CARD ] ) as $gateway ) {
+		foreach ( $this->get_gateways( [ Payment_Method::SEPA, Payment_Method::CARD ] ) as $gateway ) {
 			$this->assertFalse( $gateway->is_mandate_data_required() );
 		}
 	}
@@ -5341,7 +5341,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			);
 
 			$this->assert_only_reusable_methods_available_for_subscriptions();
-			foreach ( $this->get_gateways_excluding( [ Payment_Method::CARD ] ) as $gateway ) {
+			foreach ( $this->get_gateways( [ Payment_Method::CARD ] ) as $gateway ) {
 				$this->assertFalse( $gateway->is_available(), $gateway->id );
 			}
 		} finally {
@@ -7590,18 +7590,21 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->set_payment_method_map( array_merge( $current_map, $payment_methods ) );
 	}
 
-	private function init_gateways() {
-		$this->init_payment_methods();
-		$gateways = [];
+	private function get_gateways( array $excluded_payment_method_ids = [] ): array {
+		$payment_method_ids = array_diff( array_keys( $this->payment_methods ), $excluded_payment_method_ids );
 
-		foreach ( $this->payment_methods as $payment_method ) {
-			$gateways[] = new WC_Payment_Gateway_WCPay(
+		return array_map( [ $this, 'get_gateway' ], $payment_method_ids );
+	}
+
+	private function get_gateway( string $payment_method_id ): WC_Payment_Gateway_WCPay {
+		if ( ! isset( $this->gateways[ $payment_method_id ] ) ) {
+			$this->gateways[ $payment_method_id ] = new WC_Payment_Gateway_WCPay(
 				$this->mock_api_client,
 				$this->mock_wcpay_account,
 				$this->mock_customer_service,
 				$this->mock_token_service,
 				$this->mock_action_scheduler_service,
-				$payment_method,
+				$this->payment_methods[ $payment_method_id ],
 				$this->payment_methods,
 				$this->order_service,
 				$this->mock_dpps,
@@ -7612,28 +7615,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			);
 		}
 
-		$this->gateways     = $gateways;
-		$this->card_gateway = $gateways[0];
-	}
-
-	private function get_gateways_excluding( $excluded_payment_method_ids ) {
-		return array_filter(
-			$this->gateways,
-			function ( $gateway ) use ( $excluded_payment_method_ids ) {
-				return ! in_array( $gateway->get_payment_method()->get_id(), $excluded_payment_method_ids, true );
-			}
-		);
-	}
-
-	private function get_gateway( $payment_method_id ): ?WC_Payment_Gateway_WCPay {
-		return ( array_values(
-			array_filter(
-				$this->gateways,
-				function ( $gateway ) use ( $payment_method_id ) {
-					return $payment_method_id === $gateway->get_payment_method()->get_id();
-				}
-			)
-		) )[0] ?? null;
+		return $this->gateways[ $payment_method_id ];
 	}
 
 	public function test_is_payment_request_enabled_returns_true_when_google_pay_enabled() {
