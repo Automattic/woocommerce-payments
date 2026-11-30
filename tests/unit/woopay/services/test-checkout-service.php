@@ -115,6 +115,7 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 		$this->assert_payment_intention_request( 'Platform payment without saving', true, false, false );
 		$this->assert_payment_intention_request( 'Platform subscription without consent', true, true, false );
 		$this->assert_payment_intention_request( 'Platform payment with consent', true, false, true );
+		$this->assert_payment_intention_request( 'Platform subscription with consent', true, true, true );
 	}
 
 	private function assert_payment_intention_request( string $scenario, bool $platform_payment, bool $has_subscription, bool $save_payment_method_to_platform ): void {
@@ -160,6 +161,7 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 		$this->set_card_gateway_platform_checkout( true );
 
 		$this->assert_setup_intention_request( 'Platform setup with both save options', true, true, true );
+		$this->assert_setup_intention_request( 'Platform free-trial setup without WooPay saving', true, false, false );
 	}
 
 	private function assert_setup_intention_request( string $scenario, bool $platform_payment, bool $save_in_platform_account, bool $save_payment_method_to_platform ): void {
