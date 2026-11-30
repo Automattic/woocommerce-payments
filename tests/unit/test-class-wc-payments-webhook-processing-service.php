@@ -5175,6 +5175,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	public function test_charge_expired_removes_fee_from_order_paid_with_another_gateway() {
 		$order = $this->create_order_for_charge_expired( Order_Status::ON_HOLD, 'bacs', self::EXPIRED_CHARGE_ID );
 		$order->update_meta_data( '_wcpay_transaction_fee', 0.59 );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', 'USD' );
 		$order->update_meta_data( '_wcpay_net', 9.41 );
 		$order->save();
 		$this->set_up_charge_expired_event( $order, true );
@@ -5183,6 +5184,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee_currency' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_net' ) );
 	}
 
