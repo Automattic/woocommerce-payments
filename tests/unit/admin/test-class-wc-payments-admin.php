@@ -15,11 +15,11 @@ use Automattic\Jetpack\Constants;
 class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 	/**
-	 * An order paid in euros on an account that settles in US dollars, with its fee in US dollars.
+	 * An order paid in US dollars on an account that settles in Hong Kong dollars, which WooCommerce also shows as "$".
 	 */
-	const ORDER_CURRENCY      = 'EUR';
-	const SETTLEMENT_CURRENCY = 'USD';
-	const FEE                 = 1.3;
+	const ORDER_CURRENCY      = 'USD';
+	const SETTLEMENT_CURRENCY = 'HKD';
+	const FEE                 = 167.73;
 
 	/**
 	 * @var WC_Payments_Account|MockObject
@@ -672,19 +672,19 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	public function test_transaction_fee_shows_its_currency_code_when_it_differs_from_the_order_currency() {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
 
-		$this->assertSame( '-$1.30 USD', $this->render_transaction_fee( $order ) );
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
 	}
 
 	public function test_transaction_fee_in_the_order_currency_shows_as_before() {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::ORDER_CURRENCY );
 
-		$this->assertSame( '-€1.30', $this->render_transaction_fee( $order ) );
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
 	}
 
 	public function test_transaction_fee_without_a_saved_currency_shows_in_the_order_currency() {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, null );
 
-		$this->assertSame( '-€1.30', $this->render_transaction_fee( $order ) );
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
 	}
 
 	/**
