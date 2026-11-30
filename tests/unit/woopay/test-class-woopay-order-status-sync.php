@@ -85,41 +85,41 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	 */
 	public function test_woopay_specific_webhook_payload_is_updated() {
 		wp_set_current_user( self::$admin_user->ID );
-		$pre_processing_payload = [
-			'status'             => 'publish',
-			'average_rating'     => '0.00',
-			'catalog_visibility' => 'visible',
-			'categories'         => [
-				[
-					'id'   => 9,
-					'name' => 'Clothing',
-					'slug' => 'clothing',
-				],
-			],
-		];
-
-		$woopay_specific_payload = [
-			'blog_id'      => false,
-			'order_id'     => 1,
-			'order_status' => 'publish',
-		];
-
 		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( false );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
-
-		// Create the WebHook with WooPay specific delivery URL.
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+		$webhook_id       = current( WooPay_Order_Status_Sync::get_webhook() );
+		$original_blog_id = Jetpack_Options::get_option( 'id' );
+		Jetpack_Options::update_option( 'id', 638 );
 
-		// Look up the webhook ID rather than hardcoding it. Auto-increment counters survive the per-test rollback.
-		$webhook_id = current( WooPay_Order_Status_Sync::get_webhook() );
+		try {
+			$payload = $this->webhook_sync_mock->create_payload(
+				[
+					'status' => 'processing',
+					'total'  => '12.34',
+				],
+				'order',
+				417,
+				$webhook_id
+			);
+		} finally {
+			if ( false === $original_blog_id ) {
+				Jetpack_Options::delete_option( 'id' );
+			} else {
+				Jetpack_Options::update_option( 'id', $original_blog_id );
+			}
+		}
 
-		$post_processing_payload = $this->webhook_sync_mock->create_payload( $pre_processing_payload, 'product', 1, $webhook_id );
-		$this->assertNotEquals( $pre_processing_payload, $post_processing_payload );
-		$this->assertEquals( $post_processing_payload, $woopay_specific_payload );
-
-		$this->webhook_sync_mock->remove_webhook();
-		$this->assertEmpty( WooPay_Order_Status_Sync::get_webhook() );
+		ksort( $payload );
+		$this->assertSame(
+			[
+				'blog_id'      => 638,
+				'order_id'     => 417,
+				'order_status' => 'processing',
+			],
+			$payload
+		);
 	}
 
 	/**
@@ -159,11 +159,27 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( false );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
 
-		$this->assertEmpty( WooPay_Order_Status_Sync::get_webhook() );
+		$updates = [];
+		$this->api_client_mock->method( 'update_woopay' )->willReturnCallback(
+			static function ( array $data ) use ( &$updates ) {
+				$updates[] = $data;
+			}
+		);
+
+		$existing_webhooks = WooPay_Order_Status_Sync::get_webhook();
+		$this->assertEmpty( $existing_webhooks );
 
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
 
-		$this->assertNotEmpty( WooPay_Order_Status_Sync::get_webhook() );
+		$webhooks = WooPay_Order_Status_Sync::get_webhook();
+		$this->assertNotEmpty( $webhooks );
+
+		$webhook = new WC_Webhook( $webhooks[0] );
+		$this->assertSame( 'order.status_changed', $webhook->get_topic() );
+		$host = defined( 'PLATFORM_CHECKOUT_HOST' ) ? PLATFORM_CHECKOUT_HOST : 'https://pay.woo.com';
+		$this->assertSame( $host . '/wp-json/platform-checkout/v1/merchant-notification', $webhook->get_delivery_url() );
+		$this->assertNotSame( '', $webhook->get_secret() );
+		$this->assertSame( [ [ 'webhook_secret' => $webhook->get_secret() ] ], $updates );
 	}
 
 	/**
@@ -208,7 +224,16 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
 
 		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
-		$this->assertNotEmpty( WooPay_Order_Status_Sync::get_webhook() );
+		$active_webhooks = WooPay_Order_Status_Sync::get_webhook();
+		$this->assertNotEmpty( $active_webhooks );
+
+		$this->webhook_sync_mock->remove_webhook();
+		$remaining_webhooks = WooPay_Order_Status_Sync::get_webhook();
+		$this->assertEmpty( $remaining_webhooks, 'The saved webhook can be removed while WooPay is enabled.' );
+
+		$this->webhook_sync_mock->maybe_create_woopay_order_webhook();
+		$replacement_webhooks = WooPay_Order_Status_Sync::get_webhook();
+		$this->assertNotEmpty( $replacement_webhooks );
 
 		$this->set_is_woopay_eligible( false );
 		WC_Payments::get_gateway()->update_option( 'platform_checkout', 'no' );
