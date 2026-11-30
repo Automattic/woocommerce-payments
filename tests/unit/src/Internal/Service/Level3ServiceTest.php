@@ -274,7 +274,7 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 			'shipping_amount'      => 3800,
 			'line_items'           => [
 				(object) [
-					'product_code'        => 123456789123,
+					'product_code'        => '123456789123',
 					'product_description' => 'Beanie with Logo',
 					'unit_cost'           => 1800,
 					'quantity'            => 1,
@@ -296,6 +296,7 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
 
 		$this->assertEquals( $expected_data, $level_3_data );
+		$this->assertSame( '123456789123', $level_3_data['line_items'][0]->product_code );
 	}
 
 	public function test_full_level3_data_with_fee() {
@@ -391,6 +392,11 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
 
 		$this->assertArrayNotHasKey( 'shipping_address_zip', $level_3_data );
+		$this->assertSame( '210', $level_3_data['merchant_reference'] ?? null );
+		$this->assertSame( '210', $level_3_data['customer_reference'] ?? null );
+		$this->assertSame( 3800, $level_3_data['shipping_amount'] );
+		$this->assertCount( 1, $level_3_data['line_items'] );
+		$this->assertSame( 'Beanie with Logo', $level_3_data['line_items'][0]->product_description );
 	}
 
 	public function test_us_customer_level_3_data() {
@@ -700,30 +706,32 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_level3_data_stripe_rejects() {
 		return [
-			'no line items'         => [
+			'no line items'                           => [
 				function () {
 					return [ 'shipping_amount' => 3800 ];
 				},
 			],
-			'negative shipping'     => [
+			'negative shipping with a balanced total' => [
 				function ( $level3_data ) {
-					$level3_data['shipping_amount'] = -100;
+					// Offset the shipping change to keep the order total at 5870 cents.
+					$level3_data['shipping_amount']          = -100;
+					$level3_data['line_items'][0]->unit_cost = 5700;
 					return $level3_data;
 				},
 			],
-			'empty description'     => [
+			'empty description'                       => [
 				function ( $level3_data ) {
 					$level3_data['line_items'][0]->product_description = '';
 					return $level3_data;
 				},
 			],
-			'product code not text' => [
+			'null product code'                       => [
 				function ( $level3_data ) {
 					$level3_data['line_items'][0]->product_code = null;
 					return $level3_data;
 				},
 			],
-			'fractional unit cost'  => [
+			'fractional unit cost'                    => [
 				function ( $level3_data ) {
 					$level3_data['line_items'][0]->unit_cost = 1799.5;
 					return $level3_data;
@@ -741,9 +749,11 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 
 		add_filter( 'wcpay_payment_request_level3_data', $break_level3_data );
 
-		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
-
-		remove_filter( 'wcpay_payment_request_level3_data', $break_level3_data );
+		try {
+			$level_3_data = $this->sut->get_data_from_order( $this->order_id );
+		} finally {
+			remove_filter( 'wcpay_payment_request_level3_data', $break_level3_data );
+		}
 
 		$this->assertSame( [], $level_3_data );
 	}
