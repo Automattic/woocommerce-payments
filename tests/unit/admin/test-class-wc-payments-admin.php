@@ -24,6 +24,8 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	const ZERO_DECIMAL_SETTLEMENT_CURRENCY = 'JPY';
 	const ZERO_DECIMAL_FEE                 = 160;
 
+	const CODE_AS_SYMBOL_CURRENCY = 'CHF';
+
 	/**
 	 * @var WC_Payments_Account|MockObject
 	 */
@@ -698,6 +700,12 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::ZERO_DECIMAL_FEE, self::ZERO_DECIMAL_SETTLEMENT_CURRENCY );
 
 		$this->assertSame( '-¥160 JPY', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_whose_symbol_is_its_code_shows_the_code_once() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::CODE_AS_SYMBOL_CURRENCY );
+
+		$this->assertSame( '-CHF167.73', $this->render_transaction_fee( $order ) );
 	}
 
 	public function test_transaction_fee_in_the_order_currency_shows_as_before() {

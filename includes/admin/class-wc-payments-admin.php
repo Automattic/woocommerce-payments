@@ -1323,8 +1323,11 @@ class WC_Payments_Admin {
 				'currency' => $fee_currency,
 				'decimals' => WC_Payments_Utils::get_currency_format_for_wc_price( $fee_currency )['decimals'] ?? wc_get_price_decimals(),
 			];
-			// A symbol alone can't tell some currencies apart (WooCommerce gives HKD "$"), so name the currency.
-			$formatted_fee = wc_price( $transaction_fee, $price_args ) . ' ' . $fee_currency;
+			// A symbol alone can't tell some currencies apart (WooCommerce gives HKD "$"), so name the currency unless the symbol is the code (CHF).
+			$formatted_fee = wc_price( $transaction_fee, $price_args );
+			if ( false === strpos( WC_Payments_Utils::decode_html_entities( wp_strip_all_tags( $formatted_fee ) ), $fee_currency ) ) {
+				$formatted_fee .= ' ' . $fee_currency;
+			}
 		}
 
 		?>
