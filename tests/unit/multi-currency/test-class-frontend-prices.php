@@ -1114,6 +1114,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * A different route keeps its prices even when the shopper selected a foreign currency.
 	 */
 	public function test_maybe_modify_price_ranges_rest_response_non_target_route() {
+		$this->check_store_api_price_range( '/wc/store/v1/cart', Currency_Code::EURO, '10', '100' );
 		$this->check_store_api_price_range( '/wc/store/v1/cart', Currency_Code::EURO, '10', '100', 409 );
 	}
 
