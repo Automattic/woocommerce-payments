@@ -14,14 +14,6 @@ require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-loan-approv
  */
 class WC_Payments_Notes_Loan_Approved_Test extends WCPAY_UnitTestCase {
 
-	public function set_up() {
-		parent::set_up();
-
-		if ( ! version_compare( WC_VERSION, '4.4.0', '>=' ) ) {
-			$this->markTestSkipped( 'The used WC components are not backward compatible' );
-		}
-	}
-
 	public function test_get_note_generates_content_with_formatted_price() {
 		$loan_info = new ReflectionProperty( WC_Payments_Notes_Loan_Approved::class, 'loan_info' );
 		$loan_info->setAccessible( true );

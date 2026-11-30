@@ -235,51 +235,6 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( '', $order->get_meta( '_wcpay_net', true ) );
 	}
 
-	public function test_remediate_order_deletes_wcpay_refund_objects() {
-		$order = WC_Helper_Order::create_order();
-		$order->save();
-
-		// Create a WCPay refund (has _wcpay_refund_id metadata).
-		$refund = wc_create_refund(
-			[
-				'order_id' => $order->get_id(),
-				'amount'   => 10.00,
-				'reason'   => 'Test refund',
-			]
-		);
-		$refund->update_meta_data( '_wcpay_refund_id', 're_test123' );
-		$refund->save();
-
-		$this->assertCount( 1, $order->get_refunds() );
-
-		$this->remediation->remediate_order( $order );
-
-		$order = wc_get_order( $order->get_id() ); // Refresh.
-		$this->assertCount( 0, $order->get_refunds() );
-	}
-
-	public function test_remediate_order_preserves_non_wcpay_refund_objects() {
-		$order = WC_Helper_Order::create_order();
-		$order->save();
-
-		// Create a non-WCPay refund (no _wcpay_refund_id metadata).
-		wc_create_refund(
-			[
-				'order_id' => $order->get_id(),
-				'amount'   => 10.00,
-				'reason'   => 'Manual refund',
-			]
-		);
-
-		$this->assertCount( 1, $order->get_refunds() );
-
-		$this->remediation->remediate_order( $order );
-
-		$order = wc_get_order( $order->get_id() ); // Refresh.
-		// Non-WCPay refunds should be preserved.
-		$this->assertCount( 1, $order->get_refunds() );
-	}
-
 	public function test_remediate_order_deletes_only_wcpay_refunds_among_mixed() {
 		$order = WC_Helper_Order::create_order();
 		$order->save();
@@ -296,13 +251,16 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$wcpay_refund->save();
 
 		// Create a manual refund.
-		wc_create_refund(
+		$manual_refund = wc_create_refund(
 			[
 				'order_id' => $order->get_id(),
 				'amount'   => 5.00,
 				'reason'   => 'Manual refund',
 			]
 		);
+
+		$wcpay_refund_id  = $wcpay_refund->get_id();
+		$manual_refund_id = $manual_refund->get_id();
 
 		$this->assertCount( 2, $order->get_refunds() );
 
@@ -312,7 +270,9 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		// Only the manual refund should remain.
 		$refunds = $order->get_refunds();
 		$this->assertCount( 1, $refunds );
-		$this->assertEquals( 'Manual refund', $refunds[0]->get_reason() );
+		$this->assertSame( $manual_refund_id, $refunds[0]->get_id() );
+		$this->assertSame( 'Manual refund', $refunds[0]->get_reason() );
+		$this->assertFalse( wc_get_order( $wcpay_refund_id ) );
 	}
 
 	public function test_remediate_order_adds_detailed_note() {

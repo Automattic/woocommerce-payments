@@ -255,14 +255,6 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		WC_Payments::set_gateway( $this->original_gateway );
 	}
 
-	public function test_get_settings_request_returns_status_code_200() {
-		$request = new WP_REST_Request( 'GET', self::$settings_route );
-
-		$response = rest_do_request( $request );
-
-		$this->assertEquals( 200, $response->get_status() );
-	}
-
 	public function test_get_settings_returns_enabled_payment_method_ids() {
 		$this->mock_localization_service->method( 'get_country_locale_data' )->willReturn(
 			[
@@ -346,17 +338,17 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_settings_fails_if_user_cannot_manage_woocommerce() {
-		$cb = $this->create_can_manage_woocommerce_cap_override( false );
+		$cb = $this->create_manage_woocommerce_cap_denial();
 		add_filter( 'user_has_cap', $cb );
-		$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
-		$this->assertEquals( 403, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
+		try {
+			$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
+			$this->assertSame( 403, $response->get_status() );
+		} finally {
+			remove_filter( 'user_has_cap', $cb );
+		}
 
-		$cb = $this->create_can_manage_woocommerce_cap_override( true );
-		add_filter( 'user_has_cap', $cb );
 		$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
-		$this->assertEquals( 200, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
+		$this->assertSame( 200, $response->get_status() );
 	}
 
 	public function test_get_settings_without_error_when_faulty_enabled_payment_methods() {
@@ -384,16 +376,6 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertContains( 'card', $response->get_data()['available_payment_method_ids'] );
 		$this->assertNotContains( 'link', $response->get_data()['available_payment_method_ids'] );
 		$this->assertSame( [ 'card' ], $response->get_data()['enabled_payment_method_ids'] );
-	}
-
-	public function test_update_settings_request_returns_status_code_200() {
-		$request = new WP_REST_Request( 'POST', self::$settings_route );
-		$request->set_param( 'is_wcpay_enabled', true );
-		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD ] );
-
-		$response = rest_do_request( $request );
-
-		$this->assertEquals( 200, $response->get_status() );
 	}
 
 	public function test_update_settings_enables_wcpay() {
@@ -541,17 +523,21 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_settings_fails_if_user_cannot_manage_woocommerce() {
-		$cb = $this->create_can_manage_woocommerce_cap_override( false );
+		$cb = $this->create_manage_woocommerce_cap_denial();
 		add_filter( 'user_has_cap', $cb );
-		$response = rest_do_request( new WP_REST_Request( 'POST', self::$settings_route ) );
-		$this->assertEquals( 403, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
+		try {
+			$response = rest_do_request( new WP_REST_Request( 'POST', self::$settings_route ) );
+			$this->assertSame( 403, $response->get_status() );
+		} finally {
+			remove_filter( 'user_has_cap', $cb );
+		}
 
-		$cb = $this->create_can_manage_woocommerce_cap_override( true );
-		add_filter( 'user_has_cap', $cb );
-		$response = rest_do_request( new WP_REST_Request( 'POST', self::$settings_route ) );
-		$this->assertEquals( 200, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
+		$request = new WP_REST_Request( 'POST', self::$settings_route );
+		$request->set_param( 'is_wcpay_enabled', true );
+		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD ] );
+
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
 	}
 
 	public function test_update_settings_enables_manual_capture() {
@@ -1098,13 +1084,11 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 
 
 	/**
-	 * @param bool $can_manage_woocommerce
-	 *
 	 * @return Closure
 	 */
-	private function create_can_manage_woocommerce_cap_override( bool $can_manage_woocommerce ) {
-		return function ( $allcaps ) use ( $can_manage_woocommerce ) {
-			$allcaps['manage_woocommerce'] = $can_manage_woocommerce;
+	private function create_manage_woocommerce_cap_denial() {
+		return static function ( $allcaps ) {
+			$allcaps['manage_woocommerce'] = false;
 
 			return $allcaps;
 		};

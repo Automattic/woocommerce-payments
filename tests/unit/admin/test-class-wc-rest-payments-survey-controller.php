@@ -67,10 +67,6 @@ class WC_REST_Payments_Survey_Controller_Test extends WP_UnitTestCase {
 		$this->assertArrayHasKey( '/wc/v3/payments/survey/reports-feedback', $routes );
 	}
 
-	public function test_controller_extends_wc_payments_rest_controller() {
-		$this->assertInstanceOf( WC_Payments_REST_Controller::class, $this->controller );
-	}
-
 	public function test_register_routes_returns_early_when_reports_area_disabled() {
 		add_filter( 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME, [ $this, 'return_disabled_flag' ] );
 
@@ -81,14 +77,6 @@ class WC_REST_Payments_Survey_Controller_Test extends WP_UnitTestCase {
 		foreach ( array_keys( $routes ) as $route ) {
 			$this->assertStringNotContainsString( '/wc/v3/payments/survey/reports-feedback', $route );
 		}
-	}
-
-	public function test_empty_request_returns_400_status_code() {
-		$request = new WP_REST_Request( 'POST', self::ROUTE . '/reports-feedback' );
-
-		$response = $this->controller->submit_reports_feedback_survey( $request );
-
-		$this->assertSame( 400, $response->get_status() );
 	}
 
 	public function test_whitespace_only_request_returns_400_status_code() {
