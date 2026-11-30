@@ -4768,7 +4768,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		return $this->callback(
 			function ( array $actual ) use ( $expected ): bool {
 				$this->assertEquals( $expected, $actual );
-				$this->assertContainsOnly( 'string', new RecursiveIteratorIterator( new RecursiveArrayIterator( $actual ) ) );
+				$this->assertContainsOnly( 'string', new RecursiveIteratorIterator( new RecursiveArrayIterator( $actual, RecursiveArrayIterator::CHILD_ARRAYS_ONLY ) ) );
 
 				return true;
 			}
