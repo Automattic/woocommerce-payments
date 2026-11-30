@@ -1111,16 +1111,15 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertArrayNotHasKey( 'email_verified_session_nonce', $request );
 	}
 
-	public function test_nonce_is_minted_for_the_rest_route_when_the_email_is_attested() {
+	public function test_session_payload_includes_nonce_for_an_attested_email() {
 		$shopper = $this->setup_shopper_with_adapted_extension_balance();
 
 		$woopay_request = $this->attested_request( $this->build_envelope( $shopper->user_email ) );
 
 		$request = WooPay_Session::get_init_session_request( null, null, null, $woopay_request );
 
-		// This is the flow the gate exists to permit: WooPay vouched for the email, so the
-		// shopper gets the nonce that unlocks their balance.
 		$this->assertArrayHasKey( 'email_verified_session_nonce', $request );
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{10}$/D', $request['email_verified_session_nonce'] );
 	}
 
 	public function test_nonce_is_minted_without_an_attestation_when_it_is_not_disclosed() {
@@ -1179,20 +1178,18 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		unset( $_POST['email'] );
 	}
 
-	public function test_rest_route_returns_extension_data_for_an_attested_email() {
+	public function test_session_payload_includes_extension_data_for_an_attested_email() {
 		$shopper = $this->setup_shopper_with_adapted_extension_balance();
 
 		$woopay_request = $this->attested_request( $this->build_envelope( $shopper->user_email ) );
 
 		$request = WooPay_Session::get_init_session_request( null, null, null, $woopay_request );
 
-		// The control for the two above: withholding is the point, but not at the cost of the
-		// flow this route exists to serve.
 		$this->assertSame( $shopper->user_email, $request['email'] );
-		$this->assertNotEmpty( $request['adapted_extensions'] );
+		$this->assert_points_and_rewards_payload( $shopper, $request['adapted_extensions'] );
 	}
 
-	public function test_rest_route_returns_extension_data_for_the_email_a_signed_request_names() {
+	public function test_session_payload_includes_extension_data_for_the_email_a_signed_request_names() {
 		$this->set_forced_signed_requests();
 		add_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
 
@@ -1205,12 +1202,40 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		$request = WooPay_Session::get_init_session_request( null, null, null, $woopay_request );
 
-		// The signature is WooPay naming the address, as the envelope is on the unsigned
-		// path, so the shopper's balance and the nonce that unlocks it both come back.
 		$this->assertSame( $shopper->user_email, $request['email'] );
-		$this->assertArrayHasKey( 'adapted_extensions', $request );
-		$this->assertNotEmpty( $request['adapted_extensions'] );
+		$this->assert_points_and_rewards_payload( $shopper, $request['adapted_extensions'] );
 		$this->assertArrayHasKey( 'email_verified_session_nonce', $request );
+		$this->assertMatchesRegularExpression( '/^[0-9a-f]{10}$/D', $request['email_verified_session_nonce'] );
+	}
+
+	/**
+	 * Verify the synthetic registered shopper's balance and redemption terms in the payload.
+	 *
+	 * @param WP_User $shopper Shopper whose fixture points equal their user ID.
+	 * @param array   $extensions Adapted extension data returned to WooPay.
+	 */
+	private function assert_points_and_rewards_payload( WP_User $shopper, array $extensions ): void {
+		$this->assertSame( [ 'points-and-rewards' ], array_keys( $extensions ) );
+		$rewards = $extensions['points-and-rewards'];
+		ksort( $rewards );
+		ksort( $rewards['points_ratio'] );
+
+		$this->assertSame(
+			[
+				'minimum_points_amount'                 => 0,
+				'partial_redemption_enabled'            => true,
+				'points_available'                      => $shopper->ID,
+				'points_label_plural'                   => 'Points',
+				'points_label_singular'                 => 'Point',
+				'points_ratio'                          => [
+					'monetary_value' => 1.0,
+					'points'         => 100.0,
+				],
+				'should_verify_email'                   => true,
+				'woocommerce-points-and-rewards-blocks' => 'active',
+			],
+			$rewards
+		);
 	}
 
 	public function test_rest_route_withholds_extension_data_for_a_signature_off_the_signed_path() {
