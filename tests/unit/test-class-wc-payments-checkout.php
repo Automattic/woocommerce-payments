@@ -160,7 +160,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 					'should_use_stripe_platform_on_checkout_page',
 					'should_support_saved_payments',
 					'is_saved_cards_enabled',
-					'save_payment_method_checkbox',
 					'get_account_statement_descriptor',
 					'get_icon_url',
 					'get_payment_method_ids_enabled_at_checkout',
@@ -203,12 +202,8 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->default_gateway = WC_Payments::get_gateway();
 		WC_Payments::set_gateway( $this->mock_wcpay_gateway );
 
-		// Use a callback to suppresses the output buffering being printed to the CLI.
-		$this->setOutputCallback(
-			function ( $output ) {
-				preg_match_all( '/.*<fieldset.*class="wc-payment-form".*<\/fieldset>.*/s', $output );
-			}
-		);
+		// Discard markup in tests that do not inspect it.
+		$this->setOutputCallback( '__return_empty_string' );
 
 		$this->system_under_test = new WC_Payments_Checkout( $this->mock_wcpay_gateway, $this->mock_woopay_utilities, $this->mock_wcpay_account, $this->mock_customer_service, $this->mock_fraud_service );
 	}
@@ -661,81 +656,65 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_save_payment_method_checkbox_not_called_when_saved_cards_disabled() {
-		// given: prepare the dependencies.
-		wp_set_current_user( 1 );
+	public function test_payment_fields_omit_save_checkbox_when_saved_cards_are_disabled() {
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'customer' ] ) );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( [] );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( false );
+		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
 
-		$this->mock_wcpay_gateway
-			->expects( $this->any() )
-			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
-			->willReturn( [] );
-
-		$this->mock_wcpay_gateway
-			->method( 'is_saved_cards_enabled' )
-			->willReturn( false );
-
-		$this->mock_wcpay_gateway
-			->method( 'should_support_saved_payments' )
-			->willReturn( true );
-
-		// then: check that the save_payment_method_checkbox method was called.
-		$this->mock_wcpay_gateway
-			->expects( $this->never() )
-			->method( 'save_payment_method_checkbox' );
-
-		$this->system_under_test->payment_fields();
+		$this->assert_save_payment_checkbox_visibility( false );
 	}
 
-	public function test_save_payment_method_checkbox_not_called_for_non_logged_in_user() {
-		// given: prepare the dependencies.
+	public function test_payment_fields_omit_save_checkbox_for_logged_out_shopper() {
 		wp_set_current_user( 0 );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( [] );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( true );
+		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
 
-		$this->mock_wcpay_gateway
-			->expects( $this->any() )
-			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
-			->willReturn( [] );
-
-		$this->mock_wcpay_gateway
-			->method( 'is_saved_cards_enabled' )
-			->willReturn( true );
-
-		$this->mock_wcpay_gateway
-			->expects( $this->once() )
-			->method( 'should_support_saved_payments' )
-			->willReturn( true );
-
-		// then: check that the save_payment_method_checkbox method was called.
-		$this->mock_wcpay_gateway
-			->expects( $this->never() )
-			->method( 'save_payment_method_checkbox' );
-
-		$this->system_under_test->payment_fields();
+		$this->assert_save_payment_checkbox_visibility( false );
 	}
 
-	public function test_save_payment_method_checkbox_called() {
-		// given: prepare the dependencies.
-		wp_set_current_user( 1 );
+	public function test_payment_fields_render_save_checkbox_for_eligible_shopper() {
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'customer' ] ) );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( [] );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( true );
+		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
 
-		$this->mock_wcpay_gateway
-			->expects( $this->any() )
-			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
-			->willReturn( [] );
+		$this->assert_save_payment_checkbox_visibility( true );
+	}
 
-		$this->mock_wcpay_gateway
-			->method( 'is_saved_cards_enabled' )
-			->willReturn( true );
+	/**
+	 * Check the save control in the rendered classic checkout form.
+	 *
+	 * @param bool $should_show Whether the shopper should see the checkbox.
+	 */
+	private function assert_save_payment_checkbox_visibility( bool $should_show ): void {
+		ob_start();
+		try {
+			$this->system_under_test->payment_fields();
+		} finally {
+			$html = ob_get_clean();
+		}
 
-		$this->mock_wcpay_gateway
-			->expects( $this->once() )
-			->method( 'should_support_saved_payments' )
-			->willReturn( true );
+		$document = new DOMDocument();
+		$document->loadHTML( '<html><body>' . $html . '</body></html>', LIBXML_NONET );
+		$xpath = new DOMXPath( $document );
+		$this->assertCount( 1, $xpath->query( '//fieldset[contains(concat(" ", normalize-space(@class), " "), " wc-payment-form ")]' ) );
 
-		// then: check that the save_payment_method_checkbox method was called.
-		$this->mock_wcpay_gateway
-			->expects( $this->once() )
-			->method( 'save_payment_method_checkbox' );
+		$checkboxes = $xpath->query( '//input[@name="wc-woocommerce_payments-new-payment-method" or @id="wc-woocommerce_payments-new-payment-method" or parent::*[contains(concat(" ", normalize-space(@class), " "), " woocommerce-SavedPaymentMethods-saveNew ")]]' );
+		$this->assertCount( $should_show ? 1 : 0, $checkboxes );
+		if ( ! $should_show ) {
+			return;
+		}
 
-		$this->system_under_test->payment_fields();
+		$checkbox = $checkboxes->item( 0 );
+		$this->assertInstanceOf( DOMElement::class, $checkbox );
+		$this->assertSame( 'wc-woocommerce_payments-new-payment-method', $checkbox->getAttribute( 'id' ) );
+		$this->assertSame( 'wc-woocommerce_payments-new-payment-method', $checkbox->getAttribute( 'name' ) );
+		$this->assertSame( 'checkbox', $checkbox->getAttribute( 'type' ) );
+		$this->assertSame( 'true', $checkbox->getAttribute( 'value' ) );
+		$this->assertFalse( $checkbox->hasAttribute( 'checked' ) );
+		$this->assertSame( 0.0, $xpath->evaluate( 'count(ancestor-or-self::*[@hidden or contains(translate(@style, " ", ""), "display:none")])', $checkbox ) );
 	}
 
 	public function test_display_gateway_html_called() {
@@ -1211,18 +1190,37 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			'.woocommerce-checkout-payment' => $original_payment_html,
 		];
 
-		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+		$cart            = WC()->cart;
+		$original_totals = $cart->get_totals();
+		$currency        = static function () {
+			return Currency_Code::CANADIAN_DOLLAR;
+		};
+		add_filter( 'woocommerce_currency', $currency );
+		$cart->set_total( '24.75' );
 
-		// The original content should still be there.
-		$this->assertStringContainsString( $original_payment_html, $result['.woocommerce-checkout-payment'] );
-		// A script tag should be appended.
-		$this->assertStringContainsString( '<script>', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'window.wcpay_upe_config', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'Object.assign', $result['.woocommerce-checkout-payment'] );
-		// Check that the script contains the expected dynamic config keys.
-		$this->assertStringContainsString( 'paymentMethodsConfig', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'currency', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'cartTotal', $result['.woocommerce-checkout-payment'] );
+		try {
+			$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+		} finally {
+			$cart->set_totals( $original_totals );
+			remove_filter( 'woocommerce_currency', $currency );
+		}
+
+		$html = $result['.woocommerce-checkout-payment'];
+		$this->assertStringStartsWith( $original_payment_html, $html );
+		$script = substr( $html, strlen( $original_payment_html ) );
+		$this->assertSame(
+			1,
+			preg_match( '~<script\b[^>]*>.*?Object\.assign\(\s*window\.wcpay_upe_config\s*,\s*(\{.*\})\s*\).*?</script>~s', $script, $match )
+		);
+		$config = json_decode( $match[1], true, 512, JSON_THROW_ON_ERROR );
+		ksort( $config );
+
+		$this->assertSame( [ 'cartTotal', 'currency', 'paymentMethodsConfig' ], array_keys( $config ) );
+		$this->assertSame( 2475, $config['cartTotal'] );
+		$this->assertSame( 'CAD', $config['currency'] );
+		$this->assertSame( [ 'card' ], array_keys( $config['paymentMethodsConfig'] ) );
+		$this->assertSame( 'woocommerce_payments', $config['paymentMethodsConfig']['card']['gatewayId'] );
+		$this->assertTrue( $config['paymentMethodsConfig']['card']['isReusable'] );
 	}
 
 	public function test_payment_fields_js_config_includes_is_express_checkout_in_payment_methods_enabled_when_feature_and_option_enabled() {
