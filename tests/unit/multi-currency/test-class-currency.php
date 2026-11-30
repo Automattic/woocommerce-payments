@@ -42,7 +42,10 @@ class WCPay_Multi_Currency_Currency_Tests extends WCPAY_UnitTestCase {
 		update_option( 'woocommerce_currency', Currency_Code::SAMOAN_TALA );
 		$json = wp_json_encode( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1.0, self::SUPPLIED_TIMESTAMP ) );
 
-		$this->assertFalse( json_decode( $json, true )['is_default'] );
+		$this->assertJsonStringEqualsJsonString(
+			'{"code":"USD","rate":1,"name":"United States (US) dollar","id":"usd","is_default":false,"flag":"\ud83c\uddfa\ud83c\uddf8","symbol":"$","symbol_position":"left","is_zero_decimal":false,"last_updated":1609459200}',
+			$json
+		);
 	}
 
 	public function test_should_decode_entities_when_serialized() {
