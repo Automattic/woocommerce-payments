@@ -45,7 +45,7 @@ class WC_REST_Payments_Customer_Controller_Test extends WCPAY_UnitTestCase {
 	public function test_get_customer_payment_methods_endpoint_will_return_correct_response_for_card() {
 
 		$request = new WP_REST_Request( 'GET' );
-		$request->set_param( 'customer_id', 1 );
+		$request->set_param( 'customer_id', 'cus_saved_cards_fixture' );
 		$payment_method         = $this->get_base_payment_method_data();
 		$payment_method['type'] = 'card';
 		$payment_method['card'] = [
@@ -75,7 +75,7 @@ class WC_REST_Payments_Customer_Controller_Test extends WCPAY_UnitTestCase {
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_payment_methods_for_customer' )
-			->with( 1, 'card' )
+			->with( 'cus_saved_cards_fixture', 'card' )
 			->willReturn( [ $payment_method ] );
 
 		$response = $this->controller->get_customer_payment_methods( $request );
