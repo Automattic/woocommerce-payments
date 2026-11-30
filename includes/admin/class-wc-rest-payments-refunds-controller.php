@@ -115,8 +115,9 @@ class WC_REST_Payments_Refunds_Controller extends WC_Payments_REST_Controller {
 				'amount'         => $amount,
 				'reason'         => $reason,
 				'order_id'       => $order->get_id(),
+				'line_items'     => WC_Payments::get_order_service()->get_remaining_refund_line_items( $order, $amount ),
 				'refund_payment' => true,
-				'restock_items'  => true,
+				'restock_items'  => false,
 			]
 		);
 	}
