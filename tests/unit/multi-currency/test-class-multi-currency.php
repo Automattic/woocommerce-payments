@@ -132,6 +132,13 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 */
 	private $original_request_context;
 
+	/**
+	 * The incoming session while a shipping-cache fixture persists its own data.
+	 *
+	 * @var WC_Session|null
+	 */
+	private $original_cart_session;
+
 	public function set_up() {
 		parent::set_up();
 
@@ -313,7 +320,14 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			[ $_SERVER, $_GET, $_POST, $_REQUEST ] = $this->original_request_context;
 		}
 
-		parent::tear_down();
+		try {
+			parent::tear_down();
+		} finally {
+			if ( null !== $this->original_cart_session ) {
+				WC()->session                = $this->original_cart_session;
+				$this->original_cart_session = null;
+			}
+		}
 	}
 
 	public function test_available_currencies_uses_wc_currencies_when_cached_account_is_unavailable() {
@@ -1766,12 +1780,21 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Scopes persisted data and the real handler's request snapshot to this fixture.
+	 */
+	private function use_persisted_cart_session(): void {
+		$this->original_cart_session = WC()->session;
+		WC()->session                = clone $this->original_cart_session;
+	}
+
+	/**
 	 * Shipping rates cached alongside stale totals can be stale too, and WooCommerce's package hash doesn't always tell:
 	 * a rate cached in another currency by code without the currency marker (e.g. an older release the store was rolled
 	 * back to) matches an unmarked store-currency package when the item amounts are equal. Storefront pages don't
 	 * recalculate on load, so the cached rates are dropped instead, without calculating anything.
 	 */
 	public function test_maybe_recalculate_cart_for_currency_drops_shipping_rates_cached_with_stale_totals() {
+		$this->use_persisted_cart_session();
 		wp_set_current_user( self::LOGGED_IN_USER_ID );
 		$this->register_cart_totals_currency_hooks();
 		$this->multi_currency->update_selected_currency( Currency_Code::POUND_STERLING );
@@ -1808,6 +1831,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * dropped once per stale state, so rates rebuilt for the same stale totals stay cached.
 	 */
 	public function test_maybe_recalculate_cart_for_currency_drops_shipping_rates_once_per_stale_state() {
+		$this->use_persisted_cart_session();
 		wp_set_current_user( self::LOGGED_IN_USER_ID );
 		$this->register_cart_totals_currency_hooks();
 		$this->multi_currency->update_selected_currency( Currency_Code::POUND_STERLING );
@@ -1844,6 +1868,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * Once the cart's totals are stamped again, a later stale state drops the cached rates again.
 	 */
 	public function test_record_cart_totals_currency_resets_the_dropped_rates_marker() {
+		$this->use_persisted_cart_session();
 		wp_set_current_user( self::LOGGED_IN_USER_ID );
 		$this->register_cart_totals_currency_hooks();
 		$this->add_product_to_cart();
@@ -1882,6 +1907,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	 * ask live-rate carriers again.
 	 */
 	public function test_maybe_recalculate_cart_for_currency_keeps_shipping_rates_cached_with_current_totals() {
+		$this->use_persisted_cart_session();
 		wp_set_current_user( self::LOGGED_IN_USER_ID );
 		$this->register_cart_totals_currency_hooks();
 		$this->add_product_to_cart();
