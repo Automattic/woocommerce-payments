@@ -24,7 +24,7 @@ All test suites, CI workflows, and release processes are owned and maintained by
 | 6 | [Playwright E2E (Atomic)](#6-playwright-e2e--atomic) | E2E | WooPayments | Manual | No | No |
 | 7 | [Smoke Tests](#7-smoke-tests) | E2E / Release | WooPayments | Release workflow | No | Yes |
 | 8 | [QIT E2E (PR)](#8-qit-e2e--pr) | E2E | WooPayments (platform: QualityOps) | PR (develop/trunk) | Yes | No |
-| 9 | [QIT E2E (Push)](#9-qit-e2e--push) | E2E | WooPayments (platform: QualityOps) | Push (develop/trunk) | No | No |
+| 9 | [QIT E2E (Push)](#9-qit-e2e--push) | E2E | WooPayments (platform: QualityOps) | Push (develop/trunk) + every 6 h | No | No |
 | 10 | [QIT E2E (Pre-release)](#10-qit-e2e--pre-release) | E2E | WooPayments (platform: QualityOps) | Manual | No | Yes |
 | 11 | [QIT Security & Malware](#11-qit-security--malware) | Security | WooPayments (platform: QualityOps) | PR | Yes | No |
 | 12 | [Performance Tests](#12-performance-tests) | Performance | WooPayments | Manual | No | No |
