@@ -765,16 +765,19 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 	/**
-	 * Run Analytics initialization as the test administrator with scoped asset data.
+	 * Run Analytics initialization with a scoped merchant capability and asset data.
 	 *
 	 * @param callable $run Test initialization and any asset observation.
 	 * @param bool     $clean Start without another component's registered data.
 	 * @return mixed
 	 */
 	private function with_admin_analytics( callable $run, bool $clean = false ) {
-		$registry = Package::container()->get( AssetDataRegistry::class );
-		$user_id  = get_current_user_id();
-		$original = [];
+		$registry  = Package::container()->get( AssetDataRegistry::class );
+		$original  = [];
+		$authorize = static function ( $capabilities ) {
+			$capabilities['manage_woocommerce'] = true;
+			return $capabilities;
+		};
 		try {
 			foreach ( [ 'data', 'lazy_data' ] as $name ) {
 				$property = new ReflectionProperty( AssetDataRegistry::class, $name );
@@ -785,13 +788,13 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 				}
 			}
 
-			wp_set_current_user( 1 );
+			add_filter( 'user_has_cap', $authorize );
 			return $run( $registry );
 		} finally {
+			remove_filter( 'user_has_cap', $authorize );
 			foreach ( $original as [ $property, $value ] ) {
 				$property->setValue( $registry, $value );
 			}
-			wp_set_current_user( $user_id );
 		}
 	}
 
