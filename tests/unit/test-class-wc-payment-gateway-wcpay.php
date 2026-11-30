@@ -5867,13 +5867,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			->method( 'is_enabled' )
 			->willReturn( true );
 
-		try {
-			$this->card_gateway->process_payment( $order->get_id() );
-		} catch ( Exception $e ) {
-			$this->assertEquals( 'Exception', get_class( $e ) );
-			$this->assertEquals( "We're not able to process this payment. Please refresh the page and try again.", $e->getMessage() );
-			$this->assertEquals( 'WCPay\Exceptions\Fraud_Prevention_Enabled_Exception', get_class( $e->getPrevious() ) );
-		}
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$result = $this->card_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame(
+			[
+				'result'   => 'fail',
+				'redirect' => '',
+			],
+			$result
+		);
+		$this->assertSame( [ "We're not able to process this payment. Please refresh the page and try again." ], array_column( wc_get_notices( 'error' ), 'notice' ) );
 	}
 
 	public function test_process_payment_still_checks_fraud_when_the_request_only_looks_like_woopay() {
@@ -5938,13 +5943,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		$_POST['wcpay-fraud-prevention-token'] = 'incorrect-token';
 
-		try {
-			$this->card_gateway->process_payment( $order->get_id() );
-		} catch ( Exception $e ) {
-			$this->assertEquals( 'Exception', get_class( $e ) );
-			$this->assertEquals( "We're not able to process this payment. Please refresh the page and try again.", $e->getMessage() );
-			$this->assertEquals( 'WCPay\Exceptions\Fraud_Prevention_Enabled_Exception', get_class( $e->getPrevious() ) );
-		}
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$result = $this->card_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame(
+			[
+				'result'   => 'fail',
+				'redirect' => '',
+			],
+			$result
+		);
+		$this->assertSame( [ "We're not able to process this payment. Please refresh the page and try again." ], array_column( wc_get_notices( 'error' ), 'notice' ) );
 	}
 
 	public function test_process_payment_marks_order_as_blocked_for_fraud() {
@@ -7029,7 +7039,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		wc_clear_notices();
 	}
 
-	public function test_process_payment_rate_limiter_enabled_throw_exception() {
+	public function test_process_payment_returns_failure_when_rate_limited() {
 		$order = WC_Helper_Order::create_order();
 
 		$this->mock_rate_limiter
@@ -7043,13 +7053,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			->expects( $this->once() )
 			->method( 'release' );
 
-		try {
-			$this->card_gateway->process_payment( $order->get_id() );
-		} catch ( Exception $e ) {
-			$this->assertEquals( 'Exception', get_class( $e ) );
-			$this->assertEquals( 'Your payment was not processed.', $e->getMessage() );
-			$this->assertEquals( 'WCPay\Exceptions\Rate_Limiter_Enabled_Exception', get_class( $e->getPrevious() ) );
-		}
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$result = $this->card_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame(
+			[
+				'result'   => 'fail',
+				'redirect' => '',
+			],
+			$result
+		);
+		$this->assertSame( [ 'Your payment was not processed.' ], array_column( wc_get_notices( 'error' ), 'notice' ) );
 	}
 
 	public function test_process_payment_releases_the_reserved_attempt_when_the_payment_is_not_declined() {
