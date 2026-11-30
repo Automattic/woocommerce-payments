@@ -122,16 +122,18 @@ class PaymentMethodDefinitionRegistryTest extends WCPAY_UnitTestCase {
 	public function test_init_registers_all_available_definitions() {
 		update_option( WC_Payments_Features::AMAZON_PAY_FLAG_NAME, '0' );
 		$registry = PaymentMethodDefinitionRegistry::instance();
-		$this->assertSame( [], $registry->get_all_payment_method_definitions() );
+		$registry->register_payment_method( MockPaymentMethodDefinition::class );
+		$expected = [ 'mock_method' => MockPaymentMethodDefinition::class ];
+		$this->assertSame( $expected, $registry->get_all_payment_method_definitions() );
 
-		$expected = [];
-		foreach ( $registry->get_available_definitions() as $definition ) {
+		$available = $registry->get_available_definitions();
+		$this->assertNotEmpty( $available );
+		foreach ( $available as $definition ) {
 			$expected[ $definition::get_id() ] = $definition;
 		}
 
 		$registry->init();
 
-		$this->assertNotEmpty( $expected );
 		$registered = $registry->get_all_payment_method_definitions();
 		ksort( $expected );
 		ksort( $registered );
