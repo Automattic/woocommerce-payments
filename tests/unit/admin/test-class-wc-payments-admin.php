@@ -25,6 +25,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	const ZERO_DECIMAL_FEE                 = 160;
 
 	const CODE_AS_SYMBOL_CURRENCY = 'CHF';
+	const MARKUP_CURRENCY         = '<a href="https://example.com">X</a>';
 
 	/**
 	 * @var WC_Payments_Account|MockObject
@@ -706,6 +707,31 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::CODE_AS_SYMBOL_CURRENCY );
 
 		$this->assertSame( '-CHF167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_lowercase_saved_currency_shows_it_uppercase() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, strtolower( self::SETTLEMENT_CURRENCY ) );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_non_string_saved_currency_shows_in_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, null );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', [ self::SETTLEMENT_CURRENCY ] );
+		$order->save();
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_escapes_markup_in_the_saved_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::MARKUP_CURRENCY );
+
+		ob_start();
+		$this->payments_admin->display_wcpay_transaction_fee( $order->get_id() );
+		$html = ob_get_clean();
+
+		$this->assertStringNotContainsString( '<a ', $html );
+		$this->assertStringContainsString( '&lt;A HREF=', $html );
 	}
 
 	public function test_transaction_fee_in_the_order_currency_shows_as_before() {
