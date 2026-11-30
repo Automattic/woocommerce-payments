@@ -1496,8 +1496,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$previous_intent_id = '';
 
 		try {
-			// Comes before anything that reads or writes the order, so a request that overlaps another payment
-			// of the same order neither charges it again nor changes it.
+			// First, so a request overlapping another payment of this order neither charges nor changes it.
 			$claim_response = $this->duplicate_payment_prevention_service->claim_order_payment( $order );
 			if ( is_array( $claim_response ) ) {
 				return $claim_response;
