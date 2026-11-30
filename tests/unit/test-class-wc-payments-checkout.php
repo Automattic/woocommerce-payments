@@ -678,9 +678,19 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( $this->factory->user->create( [ 'role' => 'customer' ] ) );
 		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( [] );
 		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( true );
-		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
+		$method_supports_saving = true;
+		$this->mock_wcpay_gateway
+			->method( 'should_support_saved_payments' )
+			->willReturnCallback(
+				static function () use ( &$method_supports_saving ): bool {
+					return $method_supports_saving;
+				}
+			);
 
 		$this->assert_save_payment_checkbox_visibility( true );
+
+		$method_supports_saving = false;
+		$this->assert_save_payment_checkbox_visibility( false );
 	}
 
 	/**
