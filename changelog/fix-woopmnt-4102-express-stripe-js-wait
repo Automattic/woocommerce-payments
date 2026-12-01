@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep other payment methods available at block checkout when Stripe.js can't load, for example because of an ad blocker.
