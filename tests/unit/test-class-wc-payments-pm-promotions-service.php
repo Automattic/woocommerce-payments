@@ -15,6 +15,9 @@ use WCPay\Core\Server\Request\Activate_PM_Promotion;
  * Tests validation, filtering, normalization, and action methods for PM promotions.
  */
 class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
+	// The gateway can report an available method before it has a local display definition.
+	private const UNMAPPED_PAYMENT_METHOD = 'partner_pay';
+
 	private const PROMOTION_OPTIONS = [
 		WC_Payments_PM_Promotions_Service::PROMOTION_DISMISSALS_OPTION,
 		'_transient_' . WC_Payments_PM_Promotions_Service::PROMOTIONS_CACHE_KEY,
@@ -68,7 +71,17 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 
 		// Default available payment methods for validation tests.
 		$this->mock_gateway->method( 'get_upe_available_payment_methods' )
-			->willReturn( [ Payment_Method::CARD, Payment_Method::KLARNA, Payment_Method::AFFIRM, Payment_Method::AFTERPAY, Payment_Method::LINK, Payment_Method::SEPA ] );
+			->willReturn(
+				[
+					Payment_Method::CARD,
+					Payment_Method::KLARNA,
+					Payment_Method::AFFIRM,
+					Payment_Method::AFTERPAY,
+					Payment_Method::LINK,
+					Payment_Method::SEPA,
+					self::UNMAPPED_PAYMENT_METHOD,
+				]
+			);
 
 		// Note: get_upe_enabled_payment_method_ids is NOT mocked here by default.
 		// Tests that need it must configure it explicitly via $this->mock_gateway->method().
@@ -1197,13 +1210,14 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 
 		$spotlight = $this->create_valid_promotion(
 			[
-				'id'       => 'Test-Promo__Spotlight!',
-				'promo_id' => 'Test-Promo!',
-				'title'    => '<strong>Intro offer</strong>',
+				'id'             => 'Test-Promo__Spotlight!',
+				'promo_id'       => 'Test-Promo!',
+				'payment_method' => Payment_Method::SEPA,
+				'title'          => '<strong>Intro offer</strong>',
 			]
 		);
 		unset( $spotlight['cta_label'], $spotlight['tc_label'] );
-		$badge = $this->create_valid_promotion(
+		$badge   = $this->create_valid_promotion(
 			[
 				'id'                   => 'affirm-promo__badge',
 				'promo_id'             => 'affirm-promo',
@@ -1215,10 +1229,21 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 				'tc_label'             => 'Custom terms',
 			]
 		);
+		$partner = $this->create_valid_promotion(
+			[
+				'id'             => 'partner-promo__badge',
+				'promo_id'       => 'partner-promo',
+				'payment_method' => self::UNMAPPED_PAYMENT_METHOD,
+				'type'           => 'badge',
+				'title'          => 'Partner fee discount',
+			]
+		);
+		unset( $partner['cta_label'] );
 		$this->set_promotions_cache(
 			[
 				$spotlight,
 				$badge,
+				$partner,
 				$this->create_valid_promotion(
 					[
 						'id'             => 'invalid-type',
@@ -1239,15 +1264,15 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 
 		$promotions = $this->service->get_visible_promotions();
 
-		$this->assertCount( 2, $promotions );
-		$this->assertSame( [ 'test-promo__spotlight', 'affirm-promo__badge' ], array_column( $promotions, 'id' ) );
-		$this->assertSame( [ 'test-promo', 'affirm-promo' ], array_column( $promotions, 'promo_id' ) );
-		$this->assertSame( [ 'klarna', 'affirm' ], array_column( $promotions, 'payment_method' ) );
-		$this->assertSame( [ 'spotlight', 'badge' ], array_column( $promotions, 'type' ) );
-		$this->assertSame( [ 'Intro offer', 'Fee discount' ], array_column( $promotions, 'title' ) );
-		$this->assertSame( [ 'Klarna', 'Custom Affirm Title' ], array_column( $promotions, 'payment_method_title' ) );
-		$this->assertSame( [ 'Enable Klarna', 'Custom CTA' ], array_column( $promotions, 'cta_label' ) );
-		$this->assertSame( [ 'See terms', 'Custom terms' ], array_column( $promotions, 'tc_label' ) );
+		$this->assertCount( 3, $promotions );
+		$this->assertSame( [ 'test-promo__spotlight', 'affirm-promo__badge', 'partner-promo__badge' ], array_column( $promotions, 'id' ) );
+		$this->assertSame( [ 'test-promo', 'affirm-promo', 'partner-promo' ], array_column( $promotions, 'promo_id' ) );
+		$this->assertSame( [ 'sepa_debit', 'affirm', 'partner_pay' ], array_column( $promotions, 'payment_method' ) );
+		$this->assertSame( [ 'spotlight', 'badge', 'badge' ], array_column( $promotions, 'type' ) );
+		$this->assertSame( [ 'Intro offer', 'Fee discount', 'Partner fee discount' ], array_column( $promotions, 'title' ) );
+		$this->assertSame( [ 'SEPA Direct Debit', 'Custom Affirm Title', 'Partner pay' ], array_column( $promotions, 'payment_method_title' ) );
+		$this->assertSame( [ 'Enable SEPA Direct Debit', 'Custom CTA', 'Enable Partner pay' ], array_column( $promotions, 'cta_label' ) );
+		$this->assertSame( [ 'See terms', 'Custom terms', 'See terms' ], array_column( $promotions, 'tc_label' ) );
 	}
 
 	public function test_get_visible_promotions_returns_array_values() {
