@@ -112,7 +112,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 	}
 
 	public function test_maybe_update_subscription_payment_method_updates_single_subscription() {
-		$order         = new WC_Order();
+		$order = new WC_Order();
+		$order->set_payment_method( 'bacs' );
+
 		$payment_token = new WC_Payment_Token_CC();
 		$payment_token->set_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
@@ -148,7 +150,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 	}
 
 	public function test_maybe_update_subscription_payment_method_updates_all_subscriptions() {
-		$order         = new WC_Order();
+		$order = new WC_Order();
+		$order->set_payment_method( 'bacs' );
+
 		$payment_token = new WC_Payment_Token_WCPay_Amazon_Pay();
 		$payment_token->set_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . AmazonPayDefinition::get_id() );
 
