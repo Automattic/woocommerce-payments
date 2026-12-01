@@ -1309,6 +1309,35 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 1, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
 	}
 
+	/**
+	 * @dataProvider provide_claim_statements
+	 */
+	public function test_claim_order_payment_keeps_waiting_when_a_claim_query_fails_after_a_wait( string $statement ) {
+		$order = WC_Helper_Order::create_order();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $statement ) {
+				if ( null === $this->query_breaker ) {
+					$this->break_rate_limit_queries( $statement );
+				}
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->restore_rate_limit_queries();
+		$this->assertSame( 'fail', $result['result'] );
+		$this->assertSame( 20, $service->waits );
+		$this->assertNotNull( $this->get_claim_expiry( $order->get_id() ) );
+	}
+
+	public function provide_claim_statements(): array {
+		return [
+			'insert fails'         => [ 'INSERT' ],
+			'expired delete fails' => [ 'DELETE' ],
+		];
+	}
+
 	public function test_released_claim_lets_the_next_request_pay() {
 		$order = WC_Helper_Order::create_order();
 		$this->service->claim_order_payment( $order );
@@ -1364,8 +1393,9 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->restore_rate_limit_queries();
 		$this->assertNull( $result );
 		$this->assertSame( 0, $service->waits );
-		$this->assertCount( 1, $this->logged );
-		$this->assertStringStartsWith( sprintf( 'Could not claim order %d for payment, so it was paid without a claim: ', $order->get_id() ), $this->logged[0] );
+		$this->assertCount( 2, $this->logged );
+		$this->assertStringStartsWith( sprintf( 'Could not claim order %d for payment: ', $order->get_id() ), $this->logged[0] );
+		$this->assertSame( sprintf( 'Order %d was paid without a claim, which could not be stored.', $order->get_id() ), $this->logged[1] );
 	}
 
 	public function test_failure_to_release_a_claim_is_logged() {

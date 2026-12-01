@@ -121,13 +121,19 @@ class Duplicate_Payment_Prevention_Service {
 	 * @return array|null Null when this request may go on to pay the order, the failed payment result otherwise.
 	 */
 	public function claim_order_payment( WC_Order $order ): ?array {
-		$waits = 0;
-		while ( false === $this->try_to_claim_order_payment( $order ) ) {
+		$claimed = $this->try_to_claim_order_payment( $order );
+		for ( $waits = 0; true !== $claimed; ++$waits ) {
+			// Once another request was seen holding the order, a failed query may be that request's lock, as a
+			// deadlock is, so only a failure on the first try lets the payment go ahead without a claim.
+			if ( null === $claimed && 0 === $waits ) {
+				\WC_Payments_Utils::log_to_wc( sprintf( 'Order %d was paid without a claim, which could not be stored.', $order->get_id() ) );
+				break;
+			}
 			if ( self::PAYMENT_CLAIM_WAITS === $waits ) {
 				return $this->refuse_payment_while_order_is_being_paid( $order );
 			}
 			$this->wait_before_claiming_again();
-			++$waits;
+			$claimed = $this->try_to_claim_order_payment( $order );
 		}
 
 		$this->reload_order( $order );
@@ -224,7 +230,7 @@ class Duplicate_Payment_Prevention_Service {
 			)
 		);
 		if ( false === $claimed ) {
-			\WC_Payments_Utils::log_to_wc( sprintf( 'Could not claim order %d for payment, so it was paid without a claim: %s', $order->get_id(), $wpdb->last_error ) );
+			\WC_Payments_Utils::log_to_wc( sprintf( 'Could not claim order %d for payment: %s', $order->get_id(), $wpdb->last_error ) );
 			return null;
 		}
 		if ( 0 === $claimed ) {
