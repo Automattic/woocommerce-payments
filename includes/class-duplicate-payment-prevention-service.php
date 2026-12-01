@@ -220,8 +220,8 @@ class Duplicate_Payment_Prevention_Service {
 	}
 
 	/**
-	 * Whether another request settled the order after this one loaded it: it is no longer payable, as the other
-	 * request's payment, authorization or voucher left it.
+	 * Whether another request settled the order after this one loaded it: paid it, or put it on hold with an
+	 * authorization or a voucher. A status the store declares payable is not settled.
 	 *
 	 * @param WC_Order $order The order being paid, as stored.
 	 *
@@ -235,8 +235,20 @@ class Duplicate_Payment_Prevention_Service {
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
 		$payable_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment', [ Order_Status::PENDING, Order_Status::FAILED ], $order );
+		if ( $order->has_status( (array) $payable_statuses ) ) {
+			return false;
+		}
 
-		return ! $order->has_status( (array) $payable_statuses );
+		if ( $order->has_status( Order_Status::ON_HOLD ) ) {
+			return true;
+		}
+
+		if ( ! $order->has_status( wc_get_is_paid_statuses() ) ) {
+			return false;
+		}
+
+		/** This filter is documented in includes/class-duplicate-payment-prevention-service.php */
+		return (bool) apply_filters( 'wcpay_should_prevent_payment_for_paid_order', true, $order, $order->get_status() );
 	}
 
 	/**

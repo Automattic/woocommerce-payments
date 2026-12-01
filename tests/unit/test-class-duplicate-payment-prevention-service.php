@@ -1396,6 +1396,52 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $result );
 	}
 
+	public function test_claim_order_payment_leaves_an_order_paid_before_this_request_loaded_it_to_the_checks() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PROCESSING );
+		$order->save();
+
+		$result = $this->service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	public function test_claim_order_payment_lets_a_request_go_on_when_another_request_cancelled_the_order() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::CANCELLED );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	public function test_claim_order_payment_defers_to_an_extension_letting_a_paid_order_be_paid() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		add_filter( 'wcpay_should_prevent_payment_for_paid_order', '__return_false' );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::PROCESSING );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		remove_filter( 'wcpay_should_prevent_payment_for_paid_order', '__return_false' );
+		$this->assertNull( $result );
+	}
+
 	public function test_claim_order_payment_lets_a_subscription_card_change_go_on() {
 		$order = WC_Helper_Order::create_order();
 		$order->set_status( Order_Status::PENDING );
