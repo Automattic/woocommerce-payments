@@ -3601,7 +3601,12 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		</form>
 		</div>';
 
-		$this->assertEquals( $expected, $this->multi_currency->get_switcher_widget_markup() );
+		$this->multi_currency->init_widgets();
+		try {
+			$this->assertEquals( $expected, $this->multi_currency->get_switcher_widget_markup() );
+		} finally {
+			unregister_widget( $this->multi_currency->get_currency_switcher_widget() );
+		}
 	}
 
 	public function test_get_switcher_widget_markup_when_widget_instance_is_null() {
@@ -4380,7 +4385,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$this->mock_utils,
 			$mock_caching_environment
 		);
-		$this->multi_currency->init_widgets();
 		if ( $run_init ) {
 			$this->multi_currency->init();
 		}
