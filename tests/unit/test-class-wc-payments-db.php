@@ -53,14 +53,16 @@ class WC_Payments_DB_Test extends WCPAY_UnitTestCase {
 		$unrequested->save();
 
 		$orders_with_charge_ids = $this->wcpay_db->orders_with_charge_id_from_charge_ids( array_merge( $existing_charge_ids, [ 'ch_12' ] ) );
-		$actual                 = [];
+		$this->assertCount( 11, $orders_with_charge_ids );
+		$this->assertContainsOnly( 'array', $orders_with_charge_ids );
+
+		$actual = [];
 		foreach ( $orders_with_charge_ids as $result ) {
 			$actual[ $result['charge_id'] ] = $result['order']->get_id();
 		}
 		ksort( $expected );
 		ksort( $actual );
 
-		$this->assertCount( 11, $orders_with_charge_ids );
 		$this->assertSame( $expected, $actual );
 	}
 
