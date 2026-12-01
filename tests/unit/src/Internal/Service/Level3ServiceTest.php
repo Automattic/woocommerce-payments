@@ -519,6 +519,7 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 
 		$product = new WC_Order_Item_Product();
 		$product->set_name( 'Beanie with Logo' );
+		$product->set_quantity( 4 );
 		$product->set_subtotal( '19' );
 		$product->set_total( '18' );
 		$product->set_total_tax( '2.7' );
