@@ -255,6 +255,20 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		WC_Payments::set_gateway( $this->original_gateway );
 	}
 
+	public function test_get_settings_fails_if_user_cannot_manage_woocommerce() {
+		$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
+		$this->assertSame( 200, $response->get_status() );
+
+		$cb = $this->create_manage_woocommerce_cap_denial();
+		add_filter( 'user_has_cap', $cb );
+		try {
+			$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
+			$this->assertSame( 403, $response->get_status() );
+		} finally {
+			remove_filter( 'user_has_cap', $cb );
+		}
+	}
+
 	public function test_get_settings_returns_enabled_payment_method_ids() {
 		$this->mock_localization_service->method( 'get_country_locale_data' )->willReturn(
 			[
@@ -335,20 +349,6 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->gateway->disable();
 		$response = $this->controller->get_settings();
 		$this->assertFalse( $response->get_data()['is_wcpay_enabled'] );
-	}
-
-	public function test_get_settings_fails_if_user_cannot_manage_woocommerce() {
-		$cb = $this->create_manage_woocommerce_cap_denial();
-		add_filter( 'user_has_cap', $cb );
-		try {
-			$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
-			$this->assertSame( 403, $response->get_status() );
-		} finally {
-			remove_filter( 'user_has_cap', $cb );
-		}
-
-		$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
-		$this->assertSame( 200, $response->get_status() );
 	}
 
 	public function test_get_settings_without_error_when_faulty_enabled_payment_methods() {
