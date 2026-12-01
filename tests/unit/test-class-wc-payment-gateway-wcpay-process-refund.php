@@ -305,10 +305,11 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$reason    = 'some reason';
 
 		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::EURO );
 		$order->update_meta_data( '_intent_id', $intent_id );
 		$order->update_meta_data( '_charge_id', $charge_id );
 		$order->save();
-		update_post_meta( $order->get_id(), '_order_currency', strtoupper( $currency ) );
+		$this->assertSame( 'EUR', wc_get_order( $order->get_id() )->get_currency() );
 
 		wc_create_refund(
 			[
@@ -833,15 +834,23 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_has_refund_failed
 	 */
 	public function test_has_refund_failed_reflects_the_refund_status( $refund_status, $expected ) {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->save();
 
+		$order_service = WC_Payments::get_order_service();
+		if ( '' !== $refund_status ) {
+			$order_service->set_wcpay_refund_status_for_order( $order, $refund_status );
+		}
+
+		$stored_order = wc_get_order( $order->get_id() );
 		$this->mock_order_service
 			->expects( $this->once() )
 			->method( 'get_wcpay_refund_status_for_order' )
-			->with( $order )
-			->willReturn( $refund_status );
+			->with( $stored_order )
+			->willReturnCallback( [ $order_service, 'get_wcpay_refund_status_for_order' ] );
 
-		$this->assertSame( $expected, $this->wcpay_gateway->has_refund_failed( $order ) );
+		$this->assertSame( $expected, $this->wcpay_gateway->has_refund_failed( $stored_order ) );
 	}
 
 	public function provider_has_refund_failed() {
@@ -857,10 +866,12 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$intent_id = 'pi_xxxxxxxxxxxxx';
 		$charge_id = 'ch_yyyyyyyyyyyyy';
 
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '50' );
 		$order->update_meta_data( '_intent_id', $intent_id );
 		$order->update_meta_data( '_charge_id', $charge_id );
-		$order->update_status( Order_Status::PROCESSING );
+		$order->set_status( Order_Status::PROCESSING );
 		$order->save();
 
 		$request = $this->mock_wcpay_request( Get_Intention::class, 1, $intent_id );
@@ -900,11 +911,13 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$intent_id = 'pi_xxxxxxxxxxxxx';
 		$charge_id = 'ch_yyyyyyyyyyyyy';
 
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '50' );
 		$order->update_meta_data( '_intent_id', $intent_id );
 		$order->update_meta_data( '_charge_id', $charge_id );
 		WC_Payments_Utils::set_order_intent_currency( $order, Currency_Code::EURO );
-		$order->update_status( Order_Status::PROCESSING );
+		$order->set_status( Order_Status::PROCESSING );
 		$order->save();
 
 		$request = $this->mock_wcpay_request( Get_Intention::class, 1, $intent_id );
@@ -919,13 +932,16 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_order_service
 			->method( 'get_wcpay_intent_currency_for_order' )
-			->willReturn( Currency_Code::EURO );
+			->willReturnCallback( [ WC_Payments::get_order_service(), 'get_wcpay_intent_currency_for_order' ] );
 
 		$this->mock_order_service
 			->method( 'get_charge_id_for_order' )
 			->willReturn( $charge_id );
 
-		$order_id = $order->get_id();
+		$order_id     = $order->get_id();
+		$stored_order = wc_get_order( $order_id );
+		$this->assertSame( 'USD', $stored_order->get_currency() );
+		$this->assertSame( 'EUR', WC_Payments::get_order_service()->get_wcpay_intent_currency_for_order( $stored_order ) );
 
 		$request = $this->mock_wcpay_request( Refund_Charge::class );
 
@@ -990,7 +1006,9 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 		$intent_id = 'pi_xxxxxxxxxxxxx';
 		$charge_id = 'ch_yyyyyyyyyyyyy';
 
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '50' );
 		$order->update_meta_data( '_intent_id', $intent_id );
 		$order->update_meta_data( '_charge_id', $charge_id );
 		$order->save();
