@@ -108,10 +108,10 @@ class RefundServiceTest extends WCPAY_UnitTestCase {
 		$sent = [];
 		$this->intercept_refund_http(
 			$sent,
-			400,
+			500,
 			[
-				'code'    => 'balance_unavailable',
-				'message' => 'Insufficient funds for refund.',
+				'code'    => 'server_error',
+				'message' => 'Server unavailable',
 			]
 		);
 
@@ -124,11 +124,11 @@ class RefundServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'refund_source' => 'woopayments_ability' ], $refund['metadata'] );
 		$this->assertInstanceOf( WP_Error::class, $result );
 		$this->assertSame( 'wcpay_refund_failed', $result->get_error_code() );
-		$this->assertSame( 'Error: Insufficient funds for refund.', $result->get_error_message() );
+		$this->assertSame( 'Error: Server unavailable', $result->get_error_message() );
 		$exception = $result->get_error_data()['exception'];
 		$this->assertInstanceOf( API_Exception::class, $exception );
-		$this->assertSame( 'balance_unavailable', $exception->get_error_code() );
-		$this->assertSame( 400, $exception->get_http_code() );
+		$this->assertSame( 'server_error', $exception->get_error_code() );
+		$this->assertSame( 500, $exception->get_http_code() );
 	}
 
 	/**
