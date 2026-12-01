@@ -341,8 +341,35 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			->with( self::PAYMENT_METHOD_ID, $order->get_user() )
 			->willReturn( $this->token );
 
-		$result       = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
-		$result_order = wc_get_order( $order->get_id() );
+		$order_id             = $order->get_id();
+		$tokens_at_processing = [];
+		$capture_tokens       = static function ( $transition_order_id, $processing_order ) use ( $order_id, $subscriptions, &$tokens_at_processing ) {
+			if ( $order_id === $transition_order_id ) {
+				$tokens_at_processing[] = [
+					'order'        => $processing_order->get_payment_tokens(),
+					'subscription' => $subscriptions[0]->get_payment_tokens(),
+				];
+			}
+		};
+
+		add_action( 'woocommerce_order_status_pending_to_processing', $capture_tokens, 10, 2 );
+		try {
+			$result = $this->mock_wcpay_gateway->process_payment( $order_id );
+		} finally {
+			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_tokens );
+		}
+
+		$result_order = wc_get_order( $order_id );
+		$this->assertSame(
+			[
+				[
+					'order'        => [ $this->token->get_id() ],
+					'subscription' => [ $this->token->get_id() ],
+				],
+			],
+			$tokens_at_processing,
+			'The payment token must be available to the order and subscription when the order reaches processing.'
+		);
 
 		$this->assertEquals( Order_Status::PROCESSING, $result_order->get_status() );
 		$this->assertEquals( 'success', $result['result'] );
@@ -422,38 +449,6 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$this->assertNull( $result_order->get_date_paid() );
 		$this->assertSame( [], $result_order->get_payment_tokens() );
 		$this->assertSame( '', WC_Payments::get_order_service()->get_payment_method_id_for_order( $result_order ) );
-	}
-
-	public function test_new_card_is_added_before_status_update() {
-		$order         = WC_Helper_Order::create_order( self::USER_ID, 0 );
-		$subscriptions = [ new WC_Subscription() ];
-		$subscriptions[0]->set_parent( $order );
-
-		$this->mock_wcs_order_contains_subscription( true );
-		$this->mock_wcs_get_subscriptions_for_order( $subscriptions );
-
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
-
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $this->setup_intent );
-
-		$this->mock_token_service
-			->expects( $this->once() )
-			->method( 'add_payment_method_to_user' )
-			->with( self::PAYMENT_METHOD_ID, $order->get_user() )
-			->willReturn( $this->token );
-
-		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
-
-		// Expect add token to order to be called, so it can be reused in renewals.
-		// This is an integration test, different scenarios for add_token_to_order method
-		// are tested in WC_Payment_Gateway_WCPay_Subscriptions_Test.
-		$orders = array_merge( [ $order ], $subscriptions );
-		foreach ( $orders as $order ) {
-			$payment_tokens = $order->get_payment_tokens();
-			$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
-		}
 	}
 
 	public function test_saved_card_subscription() {

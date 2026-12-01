@@ -3187,6 +3187,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->update_order_status_from_intent( $this->order, $intent );
 		$notes_2 = wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] );
 		$this->assertEquals( count( $notes ), count( $notes_2 ) );
+		$this->assertFalse( get_transient( 'wcpay_processing_intent_' . $this->order->get_id() ) );
 	}
 
 	public function mark_payment_started_provider() {
@@ -3205,10 +3206,15 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 				],
 				'expected_fraud_meta_box' => Fraud_Meta_Box_Type::PAYMENT_STARTED,
 			],
+			'mark_payment_started_intent_status_requires_action_without_method_type' => [
+				'intent_args'             => [ 'status' => Intent_Status::REQUIRES_ACTION ],
+				'expected_fraud_meta_box' => Fraud_Meta_Box_Type::NOT_CARD,
+			],
 			'mark_payment_started_intent_status_requires_action_not_card' => [
 				'intent_args'             => [
-					'status'               => Intent_Status::REQUIRES_ACTION,
-					'payment_method_types' => [ 'bancontact' ],
+					'status'                 => Intent_Status::REQUIRES_ACTION,
+					'payment_method_types'   => [ Payment_Method::BANCONTACT ],
+					'payment_method_options' => [ Payment_Method::BANCONTACT => [] ],
 				],
 				'expected_fraud_meta_box' => Fraud_Meta_Box_Type::NOT_CARD,
 			],
@@ -3283,44 +3289,6 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		// Assert: Check that the notes were not updated.
 		$updated_notes = wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] );
 		$this->assertEquals( $expected_notes, $updated_notes );
-
-		// Assert: Check that the order was unlocked.
-		$this->assertFalse( get_transient( 'wcpay_processing_intent_' . $this->order->get_id() ) );
-	}
-
-	/**
-	 * Tests if mark_payment_started does not set the fraud meta box type for the order.
-	 * Public method update_order_status_from_intent calls private method mark_payment_started.
-	 */
-	public function test_mark_payment_started_does_not_add_fraud_meta_box_type_if_fraud_settings_disabled() {
-		// Arrange: Create intention with provided args, turn off fraud settings.
-		$intent = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::REQUIRES_ACTION ] );
-
-		// Act: Attempt to mark the payment started.
-		$this->order_service->update_order_status_from_intent( $this->order, $intent );
-
-		// Assert: Check to make sure the intent_status meta was not set.
-		$this->assertEquals( Intent_Status::REQUIRES_ACTION, $this->order_service->get_intention_status_for_order( $this->order ) );
-
-		// Assert: Confirm that the fraud outcome status was set and the fraud meta box type was not set.
-		$this->assertEquals( false, $this->order_service->get_fraud_outcome_status_for_order( $this->order ) );
-		$this->assertEquals( Fraud_Meta_Box_Type::NOT_CARD, $this->order_service->get_fraud_meta_box_type_for_order( $this->order ) );
-
-		// Assert: Check that the order status was not updated.
-		$this->assertTrue( $this->order->has_status( Order_Status::PENDING ) );
-
-		// Assert: Check that the notes were updated.
-		$notes = wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] );
-		$this->assertStringContainsString( 'started</strong> using WooPayments', $notes[0]->content );
-		$this->assertStringContainsString( 'Payments (<code>pi_mock</code>)', $notes[0]->content );
-
-		// Assert: Check that the order was unlocked.
-		$this->assertFalse( get_transient( 'wcpay_processing_intent_' . $this->order->get_id() ) );
-
-		// Assert: Applying the same data multiple times does not cause duplicate actions.
-		$this->order_service->update_order_status_from_intent( $this->order, $intent );
-		$notes_2 = wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] );
-		$this->assertEquals( count( $notes ), count( $notes_2 ) );
 
 		// Assert: Check that the order was unlocked.
 		$this->assertFalse( get_transient( 'wcpay_processing_intent_' . $this->order->get_id() ) );
@@ -4874,6 +4842,14 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->set_charge_id_for_order( $newer_order, 'ch_newer' );
 		$this->order_service->mark_payment_early_fraud_warning( $newer_order, 'ch_newer', 'issfr_2', true, 'made_with_stolen_card', 1719800000 );
 
+		$all_warnings = $this->with_payments_mode(
+			false,
+			function () {
+				return $this->order_service->get_actionable_early_fraud_warning_orders();
+			}
+		);
+		$this->assertSame( [ 'ch_older', 'ch_newer' ], array_column( $all_warnings, 'charge_id' ) );
+
 		// Act: Fetch with a limit of one.
 		$result = $this->with_payments_mode(
 			false,
@@ -5066,35 +5042,6 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Tests that results are ordered by when the warning arrived, not when the order was placed.
-	 */
-	public function test_get_actionable_early_fraud_warning_orders_sorts_by_warning_date_descending() {
-		// Arrange: The older order carries the newer warning, so the two orderings disagree.
-		$older_order = WC_Helper_Order::create_order();
-		$older_order->set_date_created( '2026-07-01 00:00:00' );
-		$older_order->save();
-		$this->order_service->set_charge_id_for_order( $older_order, 'ch_older_order' );
-		$this->order_service->mark_payment_early_fraud_warning( $older_order, 'ch_older_order', 'issfr_1', true, 'made_with_stolen_card', 1719900000 );
-
-		$newer_order = WC_Helper_Order::create_order();
-		$newer_order->set_date_created( '2026-07-15 00:00:00' );
-		$newer_order->save();
-		$this->order_service->set_charge_id_for_order( $newer_order, 'ch_newer_order' );
-		$this->order_service->mark_payment_early_fraud_warning( $newer_order, 'ch_newer_order', 'issfr_2', true, 'made_with_stolen_card', 1719800000 );
-
-		// Act.
-		$result = $this->with_payments_mode(
-			false,
-			function () {
-				return $this->order_service->get_actionable_early_fraud_warning_orders();
-			}
-		);
-
-		// Assert: The newest warning leads, even though its order is the older one.
-		$this->assertSame( [ 'ch_older_order', 'ch_newer_order' ], array_column( $result, 'charge_id' ) );
-	}
-
-	/**
 	 * Runs a callback with WooPayments forced into the given mode, restoring it afterwards.
 	 *
 	 * @param bool     $test_mode Whether to run the callback in test mode.
@@ -5232,25 +5179,22 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( get_transient( 'wcpay_processing_intent_' . $this->order->get_id() ) );
 	}
 
-	/**
-	 * @dataProvider provider_order_note_exists
-	 */
-	public function test_order_note_exists( array $notes, string $note_to_check, bool $expected ) {
+	public function test_order_note_exists() {
+		$missing = 'check_string';
+		$first   = 'first check_string';
+		$middle  = 'middle check_string';
+		$last    = 'last check_string';
 
-		foreach ( $notes as $note ) {
+		$this->assertFalse( $this->order_service->order_note_exists( $this->order, $missing ) );
+
+		foreach ( [ $first, $middle, $last ] as $note ) {
 			$this->order->add_order_note( $note );
 		}
 
-		$this->assertSame( $expected, $this->order_service->order_note_exists( $this->order, $note_to_check ) );
-	}
-
-	public function provider_order_note_exists(): array {
-		return [
-			'Note does not exist'                        => [ [ 'note 1', 'note 2' ], 'check_string', false ],
-			'Note does not exist when order has no note' => [ [], 'check_string', false ],
-			'Note exists at the beginning'               => [ [ 'check_string', 'note 1', 'note 2' ], 'check_string', true ],
-			'Note exists at the end'                     => [ [ 'note 1', 'note 2', 'check_string' ], 'check_string', true ],
-		];
+		$this->assertTrue( $this->order_service->order_note_exists( $this->order, $first ) );
+		$this->assertTrue( $this->order_service->order_note_exists( $this->order, $middle ) );
+		$this->assertTrue( $this->order_service->order_note_exists( $this->order, $last ) );
+		$this->assertFalse( $this->order_service->order_note_exists( $this->order, $missing ) );
 	}
 
 	/**
@@ -5787,7 +5731,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->order_service->add_note_and_metadata_for_created_refund( $order, $wc_refund, $refund_id, $refund_balance_transaction_id );
 
-		$order_note = wc_get_order_notes( [ 'order_id' => $order->get_id() ] )[0]->content;
+		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$this->assertNotEmpty( $notes );
+
+		$order_note = $notes[0]->content;
 		$this->assertStringContainsString( $refunded_amount, $order_note, 'Order note does not contain expected refund amount' );
 		$this->assertStringContainsString( $refund_id, $order_note, 'Order note does not contain expected refund id' );
 		$this->assertStringContainsString( $refund_reason, $order_note, 'Order note does not contain expected refund reason' );
@@ -5796,6 +5743,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'successful', $order->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_STATUS_META_KEY, true ) );
 		$this->assert_order_meta_is_saved( $wc_refund, '_wcpay_refund_id', 're_1J2a3B4c5D6e7F8g9H0' );
 		$this->assertSame( $refund_balance_transaction_id, $order->get_refunds()[0]->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_TRANSACTION_ID_META_KEY, true ) );
+
+		$this->order_service->add_note_and_metadata_for_created_refund( $order, $wc_refund, $refund_id, $refund_balance_transaction_id );
+		$this->assertEquals( $notes, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
 
 		WC_Helper_Order::delete_order( $order->get_id() );
 	}
@@ -5850,30 +5800,6 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( Refund_Status::PENDING, $order->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_STATUS_META_KEY, true ) );
 		$this->assertSame( $refund_id, $wc_refund->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_ID_META_KEY, true ) );
 		$this->assertSame( $refund_balance_transaction_id, $order->get_refunds()[0]->get_meta( WC_Payments_Order_Service::WCPAY_REFUND_TRANSACTION_ID_META_KEY, true ) );
-
-		WC_Helper_Order::delete_order( $order->get_id() );
-	}
-
-	public function test_add_note_and_metadata_for_created_refund_no_duplicate_notes(): void {
-		$order = WC_Helper_Order::create_order();
-		$order->save();
-
-		$refunded_amount               = 50;
-		$refund_id                     = 're_1J2a3B4c5D6e7F8g9H0';
-		$refund_reason                 = 'Test refund';
-		$refund_balance_transaction_id = 'txn_1J2a3B4c5D6e7F8g9H0';
-
-		$wc_refund = $this->order_service->create_refund_for_order( $order, $refunded_amount, $refund_reason, $order->get_items() );
-
-		// Add note first time.
-		$this->order_service->add_note_and_metadata_for_created_refund( $order, $wc_refund, $refund_id, $refund_balance_transaction_id );
-		$initial_notes_count = count( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
-
-		// Add note second time.
-		$this->order_service->add_note_and_metadata_for_created_refund( $order, $wc_refund, $refund_id, $refund_balance_transaction_id );
-		$final_notes_count = count( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
-
-		$this->assertSame( $initial_notes_count, $final_notes_count, 'Duplicate notes should not be added' );
 
 		WC_Helper_Order::delete_order( $order->get_id() );
 	}
@@ -5971,8 +5897,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * Tests that handle_failed_refund doesn't add duplicate notes.
 	 */
 	public function test_handle_failed_refund_no_duplicate_notes(): void {
-		// Arrange: Create order and handle failed refund twice.
+		// Arrange: The refund failed before the order left pending.
 		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->save();
 
 		$refund_id = 're_123456789';
@@ -5980,13 +5907,14 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$currency  = 'usd';
 
 		$this->order_service->handle_failed_refund( $order, $refund_id, $amount, $currency );
-		$initial_notes_count = count( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$this->assertCount( 1, $notes );
+		$this->assertStringContainsString( 'unsuccessful', $notes[0]->content );
+		$this->assertStringContainsString( '$10.00', html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
+		$this->assertStringContainsString( 're_123456789', $notes[0]->content );
 
 		$this->order_service->handle_failed_refund( $order, $refund_id, $amount, $currency );
-		$final_notes_count = count( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
-
-		// Assert: No duplicate notes were added.
-		$this->assertSame( $initial_notes_count, $final_notes_count );
+		$this->assertEquals( $notes, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
 
 		WC_Helper_Order::delete_order( $order->get_id() );
 	}
@@ -5997,6 +5925,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_handle_failed_refund_cancelled(): void {
 		// Arrange: Create order and handle cancelled refund.
 		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->save();
 
 		$refund_id = 're_123456789';
@@ -6008,35 +5937,16 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		// Assert: Check order note was added with cancelled status.
 		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$this->assertNotEmpty( $notes );
 		$this->assertStringContainsString( 'cancelled', $notes[0]->content );
-		$this->assertStringContainsString( $refund_id, $notes[0]->content );
+		$this->assertStringContainsString( 're_123456789', $notes[0]->content );
+		$this->assertStringContainsString( '$10.00', html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
 
 		// Assert: Check refund status was set to failed.
 		$this->assertSame( Refund_Status::FAILED, $this->order_service->get_wcpay_refund_status_for_order( $order ) );
 
-		WC_Helper_Order::delete_order( $order->get_id() );
-	}
-
-	/**
-	 * Tests that handle_failed_refund doesn't add duplicate notes for cancelled refunds.
-	 */
-	public function test_handle_failed_refund_cancelled_no_duplicate_notes(): void {
-		// Arrange: Create order and handle cancelled refund twice.
-		$order = WC_Helper_Order::create_order();
-		$order->save();
-
-		$refund_id = 're_123456789';
-		$amount    = 1000;
-		$currency  = 'usd';
-
 		$this->order_service->handle_failed_refund( $order, $refund_id, $amount, $currency, null, true );
-		$initial_notes_count = count( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
-
-		$this->order_service->handle_failed_refund( $order, $refund_id, $amount, $currency, null, true );
-		$final_notes_count = count( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
-
-		// Assert: No duplicate notes were added.
-		$this->assertSame( $initial_notes_count, $final_notes_count );
+		$this->assertEquals( $notes, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
 
 		WC_Helper_Order::delete_order( $order->get_id() );
 	}

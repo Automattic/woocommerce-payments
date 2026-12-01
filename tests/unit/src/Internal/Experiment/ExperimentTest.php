@@ -150,23 +150,21 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 	 */
 	public function provider_control_fallback_cases() {
 		return [
-			'without consent'      => [ false, 'store_123', 'treatment_a', null ],
-			'empty assignment key' => [ true, '', 'treatment_a', null ],
-			'unknown variant'      => [ true, 'store_123', 'renamed_arm_typo', 'store_123' ],
-			'non-string variation' => [ true, 'store_123', null, 'store_123' ],
+			'empty assignment key' => [ '', 'treatment_a', null ],
+			'unknown variant'      => [ 'store_123', 'renamed_arm_typo', 'store_123' ],
+			'non-string variation' => [ 'store_123', null, 'store_123' ],
 		];
 	}
 
 	/**
 	 * @dataProvider provider_control_fallback_cases
 	 *
-	 * @param bool        $has_consent       Whether tracking consent is granted.
 	 * @param string      $assignment_key    The assignment key returned by the experiment.
 	 * @param mixed       $abtest_variation  The value returned by ExPlat.
 	 * @param string|null $expected_anon_id  Expected anon_id passed to ExPlat; null when no call is expected.
 	 */
-	public function test_returns_control_for_fallback_cases( bool $has_consent, string $assignment_key, $abtest_variation, ?string $expected_anon_id ) {
-		$this->set_consent( $has_consent );
+	public function test_returns_control_for_fallback_cases( string $assignment_key, $abtest_variation, ?string $expected_anon_id ) {
+		$this->set_consent( true );
 		$captured   = null;
 		$experiment = $this->build_experiment( $abtest_variation, $assignment_key, $captured );
 
@@ -185,7 +183,9 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 
 	public function test_consent_is_checked_before_the_assignment_key_is_resolved() {
 		$this->set_consent( false );
-		$experiment = $this->build_experiment( 'treatment_a', 'store_123' );
+		$captured   = null;
+		$calls      = null;
+		$experiment = $this->build_experiment( 'treatment_a', 'store_123', $captured, $calls );
 
 		$this->assertSame( 'control', $experiment->get_variant() );
 		$this->assertSame(
@@ -193,6 +193,7 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 			$experiment->assignment_key_calls,
 			'assignment_key() can persist identity state, so it must not run without consent.'
 		);
+		$this->assertSame( 0, $calls, 'Experiment assignment must wait for consent.' );
 	}
 
 	public function test_consent_uses_the_event_gating_predicate_not_the_raw_option() {

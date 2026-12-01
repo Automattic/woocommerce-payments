@@ -201,11 +201,11 @@ class OrderServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_subscription_details() {
 		return [
-			// is_renewal and wcpay_subscription.
-			[ false, false ],
-			[ false, true ],
-			[ true, false ],
-			[ true, true ],
+			// A store with Stripe Billing enabled can still have subscriptions that renew on-site.
+			'WooCommerce Subscriptions initial payment' => [ false, false ],
+			'Stripe Billing initial payment'            => [ false, true ],
+			'WooCommerce Subscriptions renewal'         => [ true, false ],
+			'Stripe Billing renewal'                    => [ true, true ],
 		];
 	}
 
@@ -231,43 +231,6 @@ class OrderServiceTest extends WCPAY_UnitTestCase {
 		// The service is not loaded, so it must never be called.
 		$this->mock_legacy_proxy->expects( $this->never() )
 			->method( 'call_static' );
-
-		$this->mock_hooks_proxy->expects( $this->once() )
-			->method( 'apply_filters' )
-			->with( 'wcpay_metadata_from_order', $this->callback( 'is_array' ), $mock_order, Payment_Type::RECURRING() )
-			->willReturnArgument( 1 );
-
-		// Act.
-		$result = $this->sut->get_payment_metadata( $this->order_id, Payment_Type::RECURRING() );
-
-		// Assert.
-		$this->assertEquals( 'regular_subscription', $result['payment_context'] );
-	}
-
-	/**
-	 * The Stripe Billing surcharge must follow whether *this* order's subscription is
-	 * actually billed through Stripe Billing, not whether the store-level feature flag
-	 * happens to be enabled. A store can have the flag on while a subscription created
-	 * before the flag (or migrated off Stripe Billing) still renews on-site.
-	 */
-	public function test_get_payment_metadata_marks_non_stripe_billed_subscription_as_regular() {
-		$mock_order = $this->mock_get_order();
-
-		$this->mock_legacy_proxy->expects( $this->exactly( 4 ) )
-			->method( 'call_function' )
-			->withConsecutive(
-				[ 'function_exists', 'wcs_order_contains_subscription' ],
-				[ 'wcs_order_contains_subscription', $mock_order, 'any' ],
-				[ 'wcs_order_contains_renewal', $mock_order ],
-				[ 'class_exists', WC_Payments_Subscription_Service::class ]
-			)
-			->willReturnOnConsecutiveCalls( true, true, true, true );
-
-		// This subscription is not billed by Stripe Billing, regardless of the store flag.
-		$this->mock_legacy_proxy->expects( $this->once() )
-			->method( 'call_static' )
-			->with( WC_Payments_Subscription_Service::class, 'is_wcpay_subscription_order', $mock_order )
-			->willReturn( false );
 
 		$this->mock_hooks_proxy->expects( $this->once() )
 			->method( 'apply_filters' )

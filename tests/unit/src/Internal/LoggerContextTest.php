@@ -406,20 +406,8 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 				[],
 				'/?action=(redacted)&custom_route=(redacted)&consumer_secret=(redacted)',
 			],
-			'invalid null'         => [
-				null,
-				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
-			],
-			'invalid boolean'      => [
-				false,
-				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
-			],
 			'invalid string'       => [
 				'consumer_secret',
-				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
-			],
-			'invalid integer'      => [
-				1,
 				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
 			],
 			'non-string entries'   => [

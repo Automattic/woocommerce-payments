@@ -223,63 +223,6 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test WC_Payments_Subscription_Service->create_subscription_for_manual_renewal()
-	 */
-	public function test_create_subscription_for_manual_renewal() {
-		$mock_subscription_product = new WC_Subscriptions_Product();
-		$mock_subscription_product->set_props(
-			[
-				'regular_price' => 10,
-				'price'         => 10,
-			]
-		);
-		$mock_subscription_product->save();
-
-		$mock_order        = WC_Helper_Order::create_order( 1, 50, $mock_subscription_product );
-		$mock_subscription = new WC_Subscription();
-
-		$mock_subscription->set_requires_manual_renewal( true );
-		$mock_subscription->set_parent( $mock_order );
-		$mock_subscription->set_props( [ 'payment_method' => WC_Payment_Gateway_WCPay::GATEWAY_ID ] );
-		$mock_subscription->payment_tokens = [ uniqid( 'pm_' ) ];
-
-		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order(
-			function ( $_unused_id ) use ( $mock_subscription ) {
-				return [ '1' => $mock_subscription ];
-			}
-		);
-
-		$this->mock_product_service->method( 'is_valid_billing_cycle' )->willReturn( true );
-
-		$this->mock_customer_service->expects( $this->once() )
-			->method( 'get_customer_id_for_order' )
-			->with( $mock_subscription )
-			->willReturn( 'wcpay_cus_test123' );
-
-		$this->mock_product_service->expects( $this->once() )
-			->method( 'get_wcpay_product_id_for_item' )
-			->willReturn( 'wcpay_prod_test123' );
-
-		$this->mock_product_service->expects( $this->once() )
-			->method( 'get_or_create_wcpay_product_id' )
-			->willReturn( 'wcpay_prod_test123' );
-
-		$this->mock_api_client->expects( $this->once() )
-			->method( 'create_subscription' )
-			->willReturn(
-				[
-					'id'             => 'wcpay_sub_test123',
-					'items'          => [
-						'data' => [],
-					],
-					'latest_invoice' => 'wcpay_in_test123',
-				]
-			);
-
-		$this->subscription_service->create_subscription_for_manual_renewal( $mock_order->get_id() );
-	}
-
-	/**
 	 * Test WC_Payments_Subscription_Service->create_subscription_for_manual_renewal() run on existing WCPay subscription.
 	 */
 	public function test_create_subscription_for_manual_renewal_on_existing_wcpay_subscription() {

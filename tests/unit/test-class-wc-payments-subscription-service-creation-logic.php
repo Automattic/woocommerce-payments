@@ -90,6 +90,7 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		// Arrange.
 		$order        = WC_Helper_Order::create_order( 1, 50, $this->mock_subscription_product );
 		$subscription = new WC_Subscription();
+		$subscription->set_content( 'Manual renewal subscription' );
 		$subscription->set_requires_manual_renewal( true );
 		$subscription->set_parent( $order );
 		$subscription->set_props(
@@ -106,7 +107,7 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		$mock_line_item                  = array_values( $order->get_items() )[0];
 		$mock_shipping_item              = array_values( $order->get_items( 'shipping' ) )[0];
 		$mock_wcpay_product_id           = uniqid( 'wcpay_prod_' );
-		$mock_wcpay_subscription_id      = uniqid( 'wcpay_subscription_' );
+		$mock_wcpay_subscription_id      = 'wcpay_subscription_manual_renewal';
 		$mock_wcpay_subscription_item_id = uniqid( 'wcpay_subscription_item_' );
 		$mock_subscription_data          = [
 			'customer' => uniqid( 'cus_' ),
@@ -148,7 +149,9 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		];
 
 		$this->mock_customer_service
+			->expects( $this->once() )
 			->method( 'get_customer_id_for_order' )
+			->with( $subscription )
 			->willReturn( $mock_subscription_data['customer'] );
 
 		$this->mock_product_service
@@ -202,8 +205,7 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		// Act - Call the actual subscription service method.
 		$this->subscription_service->create_subscription_for_manual_renewal( $order->get_id() );
 
-		// Assert - Verify that create_subscription was called (indicating WCPay subscription was created).
-		// The mock expectation for create_subscription will verify this.
+		$this->assertSame( 'wcpay_subscription_manual_renewal', get_post_meta( $subscription->get_id(), '_wcpay_subscription_id', true ) );
 	}
 
 	/**
