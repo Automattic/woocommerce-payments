@@ -458,7 +458,7 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Builds a notice instance with mocked gateway/account. Defaults satisfy
 	 * every eligibility branch except the order-history ones, which are driven
-	 * by real wc_create_order() calls in the test body.
+	 * by persisted WooCommerce orders in the test body.
 	 *
 	 * @param bool $is_connected     Whether the gateway reports as connected.
 	 * @param bool $is_account_valid Whether the Stripe account reports as valid.
@@ -504,7 +504,7 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 	 */
 	private function create_wcpay_live_orders( int $count, int $first_order_age_days ): void {
 		for ( $i = 0; $i < $count; $i++ ) {
-			$order = wc_create_order();
+			$order = new WC_Order();
 			$order->set_payment_method( 'woocommerce_payments' );
 			$order->set_status( 'completed' );
 			$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::PRODUCTION );
@@ -522,7 +522,7 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 	 * @return int Order ID.
 	 */
 	private function create_wcpay_order( string $mode ): int {
-		$order = wc_create_order();
+		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments' );
 		$order->set_status( 'completed' );
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, $mode );
@@ -538,7 +538,7 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 	 * @return int Order ID.
 	 */
 	private function create_order_with_payment_method( string $payment_method ): int {
-		$order = wc_create_order();
+		$order = new WC_Order();
 		$order->set_payment_method( $payment_method );
 		$order->set_status( 'completed' );
 		$order->save();
