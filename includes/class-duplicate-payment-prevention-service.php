@@ -192,7 +192,8 @@ class Duplicate_Payment_Prevention_Service {
 	/**
 	 * Stores a claim on the order, unless another request holds one that has not expired.
 	 *
-	 * One write both checks and claims, so two requests cannot both get the order.
+	 * The insert both checks and claims, so two requests cannot both get the order. An ignored insert changes
+	 * no row on any connection, where an unchanged update counts as one on some.
 	 *
 	 * @param WC_Order $order The order being paid.
 	 *
@@ -202,26 +203,31 @@ class Duplicate_Payment_Prevention_Service {
 	private function try_to_claim_order_payment( WC_Order $order ): ?bool {
 		global $wpdb;
 
-		$now    = time();
-		$expiry = $now + self::PAYMENT_CLAIM_EXPIRY_SECONDS;
+		$key = self::PAYMENT_CLAIM_KEY_PREFIX . $order->get_id();
+		$now = time();
 
-		// Takes over an expired claim. A claim still held is left as it is, which MySQL reports as no row changed.
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The claim must not be cached.
-		$changed = $wpdb->query(
+		$cleared = $wpdb->query(
 			$wpdb->prepare(
-				"INSERT INTO {$wpdb->prefix}wc_rate_limits (rate_limit_key, rate_limit_expiry, rate_limit_remaining)
-				VALUES (%s, %d, 0)
-				ON DUPLICATE KEY UPDATE rate_limit_expiry = IF( rate_limit_expiry < %d, VALUES( rate_limit_expiry ), rate_limit_expiry )",
-				self::PAYMENT_CLAIM_KEY_PREFIX . $order->get_id(),
-				$expiry,
+				"DELETE FROM {$wpdb->prefix}wc_rate_limits WHERE rate_limit_key = %s AND rate_limit_expiry < %d",
+				$key,
 				$now
 			)
 		);
-		if ( false === $changed ) {
+		$expiry  = $now + self::PAYMENT_CLAIM_EXPIRY_SECONDS;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The claim must not be cached.
+		$claimed = false === $cleared ? false : $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->prefix}wc_rate_limits (rate_limit_key, rate_limit_expiry, rate_limit_remaining) VALUES (%s, %d, 0)",
+				$key,
+				$expiry
+			)
+		);
+		if ( false === $claimed ) {
 			\WC_Payments_Utils::log_to_wc( sprintf( 'Could not claim order %d for payment, so it was paid without a claim: %s', $order->get_id(), $wpdb->last_error ) );
 			return null;
 		}
-		if ( 0 === $changed ) {
+		if ( 0 === $claimed ) {
 			return false;
 		}
 
