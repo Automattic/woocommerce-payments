@@ -22,6 +22,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	private const ORDER_TOTAL         = '50';
 	private const GUEST_BILLING_EMAIL = 'guest-6691@example.com';
 	private const WRONG_BILLING_EMAIL = 'someone-else@example.com';
+	private const CHECKOUT_IP_ADDRESS = '192.0.91.172';
 
 	/**
 	 * @var Database_Cache|MockObject
@@ -171,49 +172,41 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_a_sealed_shopper_ip_is_recorded_on_the_order() {
-		$order = new WC_Order();
-		$order->set_customer_ip_address( '192.0.91.172' );
+		$shopper = self::factory()->user->create( [ 'role' => 'customer' ] );
+		wp_set_current_user( $shopper );
 
 		$_SERVER[ WooPay_Session::VOUCH_HEADER ] = $this->build_vouch_header( [ 'customer_ip' => '203.0.113.10' ] );
 
-		WooPay_Session::set_woopay_order_customer_ip( $order );
+		$address = $this->get_address_after_store_api_checkout_update();
 
 		// The address WooPay saw the shopper arrive from, rather than the WordPress.com
 		// address this request left from.
-		$this->assertSame( '203.0.113.10', $order->get_customer_ip_address() );
+		$this->assertSame( '203.0.113.10', $address );
 	}
 
 	public function test_an_ipv6_shopper_address_is_recorded_on_the_order() {
-		$order = new WC_Order();
-
 		$_SERVER[ WooPay_Session::VOUCH_HEADER ] = $this->build_vouch_header( [ 'customer_ip' => '2001:db8::8a2e:370:7334' ] );
 
-		WooPay_Session::set_woopay_order_customer_ip( $order );
+		$address = $this->get_address_after_store_api_checkout_update();
 
-		$this->assertSame( '2001:db8::8a2e:370:7334', $order->get_customer_ip_address() );
+		$this->assertSame( '2001:db8::8a2e:370:7334', $address );
 	}
 
 	public function test_an_order_keeps_its_own_address_when_the_vouch_seals_none() {
-		$order = new WC_Order();
-		$order->set_customer_ip_address( '192.0.91.172' );
-
 		// A vouch with no address in it, as on a WooPay release that seals none yet.
 		$_SERVER[ WooPay_Session::VOUCH_HEADER ] = $this->build_vouch_header();
 
-		WooPay_Session::set_woopay_order_customer_ip( $order );
+		$address = $this->get_address_after_store_api_checkout_update();
 
-		$this->assertSame( '192.0.91.172', $order->get_customer_ip_address() );
+		$this->assertSame( '192.0.91.172', $address );
 	}
 
 	public function test_an_order_keeps_its_own_address_when_the_sealed_one_does_not_parse() {
-		$order = new WC_Order();
-		$order->set_customer_ip_address( '192.0.91.172' );
-
 		$_SERVER[ WooPay_Session::VOUCH_HEADER ] = $this->build_vouch_header( [ 'customer_ip' => 'not-an-ip-address' ] );
 
-		WooPay_Session::set_woopay_order_customer_ip( $order );
+		$address = $this->get_address_after_store_api_checkout_update();
 
-		$this->assertSame( '192.0.91.172', $order->get_customer_ip_address() );
+		$this->assertSame( '192.0.91.172', $address );
 	}
 
 	/**
@@ -277,9 +270,6 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_an_unsealed_address_cannot_be_stamped_on_an_order() {
-		$order = new WC_Order();
-		$order->set_customer_ip_address( '192.0.91.172' );
-
 		// Everything a visitor can arrange for themselves: the User-Agent, a Cart-Token, and
 		// a header naming whatever address they like. None of it may reach the order — the
 		// address counts only when it comes out of the sealed envelope.
@@ -288,12 +278,31 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$_SERVER['HTTP_CART_TOKEN']           = WooPay_Store_Api_Token::init()->get_cart_token();
 
 		try {
-			WooPay_Session::set_woopay_order_customer_ip( $order );
+			$address = $this->get_address_after_store_api_checkout_update();
 
-			$this->assertSame( '192.0.91.172', $order->get_customer_ip_address() );
+			$this->assertSame( '192.0.91.172', $address );
 		} finally {
 			unset( $_SERVER['HTTP_X_WOOPAY_CUSTOMER_IP'] );
 		}
+	}
+
+	/**
+	 * The Store API checkout POST updates an already saved draft order.
+	 */
+	private function get_address_after_store_api_checkout_update(): string {
+		$order = new WC_Order();
+		$order->set_status( 'checkout-draft' );
+		$order->set_created_via( 'store-api' );
+		$order->set_customer_id( get_current_user_id() );
+		$order->set_customer_ip_address( self::CHECKOUT_IP_ADDRESS );
+		$order->save();
+
+		$request = new WP_REST_Request( 'POST', '/wc/store/v1/checkout' );
+		/** This action is documented in WooCommerce's StoreApi/Utilities/CheckoutTrait.php. */
+		do_action( 'woocommerce_store_api_checkout_update_order_from_request', $order, $request );
+		$order->save();
+
+		return ( new WC_Order( $order->get_id() ) )->get_customer_ip_address();
 	}
 
 	/**
