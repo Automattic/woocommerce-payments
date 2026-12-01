@@ -8,6 +8,7 @@
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Status;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_Intention;
 use WCPay\Core\Server\Request\Refund_Charge;
@@ -78,7 +79,10 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @param string $expected_ip_address IP address exposed to clients.
 	 */
 	public function test_build_order_info_validates_ip_address( $stored_ip_address, $expected_ip_address ) {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_created_via( 'checkout' );
+		$order->set_customer_id( 1 );
 		$order->set_customer_ip_address( $stored_ip_address );
 		$order->save();
 
