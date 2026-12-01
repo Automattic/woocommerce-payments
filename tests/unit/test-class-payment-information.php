@@ -31,7 +31,7 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Log in as a shopper with a saved card for request lookup cases.
+	 * Log in as a shopper whose first saved card becomes their default.
 	 */
 	private function create_saved_card_token(): WC_Payment_Token_CC {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
@@ -160,6 +160,8 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_token_from_request_returns_null_when_new() {
+		$this->create_saved_card_token();
+
 		$token = Payment_Information::get_token_from_request(
 			[
 				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
@@ -344,6 +346,8 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_from_payment_request_with_error() {
+		$this->create_saved_card_token();
+
 		$payment_information = Payment_Information::from_payment_request(
 			[
 				'payment_method'                     => WC_Payment_Gateway_WCPay::GATEWAY_ID,
@@ -404,6 +408,8 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_from_payment_request_with_error_no_details() {
+		$this->create_saved_card_token();
+
 		$payment_information = Payment_Information::from_payment_request(
 			[
 				'payment_method'                 => WC_Payment_Gateway_WCPay::GATEWAY_ID,
