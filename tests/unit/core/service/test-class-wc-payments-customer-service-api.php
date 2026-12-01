@@ -498,6 +498,7 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 			[
 				'first_name' => 'Taylor',
 				'last_name'  => 'Reed',
+				'company'    => 'Lakeside Studio',
 				'address_1'  => '10 Market Street',
 				'address_2'  => '',
 				'city'       => 'Buffalo',
