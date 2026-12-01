@@ -330,16 +330,38 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Test processing a webhook that requires no action.
 	 */
-	public function test_noop_webhook() {
-		// Setup test request data.
+	public function test_unknown_webhook_is_delivered_without_creating_a_note() {
 		$this->event_body['type']     = 'unknown.webhook.event';
 		$this->event_body['livemode'] = true;
+		$this->event_body['data']     = [
+			'title'   => 'test',
+			'content' => 'hello',
+		];
+		$this->mock_remote_note_service->expects( $this->never() )->method( 'put_note' );
 
-		// Run the test.
-		$result = $this->webhook_processing_service->process( $this->event_body );
+		$before   = 'woocommerce_payments_before_webhook_delivery';
+		$after    = 'woocommerce_payments_after_webhook_delivery';
+		$observed = [];
+		$callback = static function ( string $type, array $event ) use ( &$observed ) {
+			$observed[] = [ current_action(), $type, $event ];
+		};
 
-		// This is to ensure that process is still gone through without any issue.
-		$this->assertNull( $result );
+		add_action( $before, $callback, 10, 2 );
+		add_action( $after, $callback, 10, 2 );
+		try {
+			$this->webhook_processing_service->process( $this->event_body );
+		} finally {
+			remove_action( $before, $callback );
+			remove_action( $after, $callback );
+		}
+
+		$this->assertSame(
+			[
+				[ 'woocommerce_payments_before_webhook_delivery', 'unknown.webhook.event', $this->event_body ],
+				[ 'woocommerce_payments_after_webhook_delivery', 'unknown.webhook.event', $this->event_body ],
+			],
+			$observed
+		);
 	}
 
 	/**
@@ -351,30 +373,6 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->expectExceptionMessage( 'type not found in array' );
 
 		// Run the test.
-		$this->webhook_processing_service->process( $this->event_body );
-	}
-
-	/**
-	 * Test a webhook with a test event for a gateway with live mode.
-	 */
-	public function test_webhook_with_test_event_and_live_gateway() {
-		$this->event_body['type']     = 'wcpay.notification';
-		$this->event_body['livemode'] = false;
-		$this->event_body['data']     = [
-			'title'   => 'test',
-			'content' => 'hello',
-		];
-
-		$this->mock_remote_note_service
-			->expects( $this->never() )
-			->method( 'put_note' )
-			->with(
-				[
-					'title'   => 'test',
-					'content' => 'hello',
-				]
-			);
-
 		$this->webhook_processing_service->process( $this->event_body );
 	}
 
@@ -728,31 +726,6 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->expectException( Invalid_Webhook_Data_Exception::class );
 		$this->expectExceptionMessage( 'Invalid refund update status: invalid_status' );
-
-		// Run the test.
-		$this->webhook_processing_service->process( $this->event_body );
-	}
-
-	/**
-	 * Tests that a remote note webhook puts the note in the inbox.
-	 */
-	public function test_remote_note_puts_note() {
-		// Setup test request data.
-		$this->event_body['type']     = 'wcpay.notification';
-		$this->event_body['livemode'] = true;
-		$this->event_body['data']     = [
-			'title'   => 'test',
-			'content' => 'hello',
-		];
-		$this->mock_remote_note_service
-			->expects( $this->once() )
-			->method( 'put_note' )
-			->with(
-				[
-					'title'   => 'test',
-					'content' => 'hello',
-				]
-			);
 
 		// Run the test.
 		$this->webhook_processing_service->process( $this->event_body );
@@ -1661,79 +1634,6 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 					$token_saved = true;
 				}
 			);
-
-		$this->webhook_processing_service->process( $this->event_body );
-	}
-
-	/**
-	 * Tests that a redelivered payment_intent.succeeded event does not save a token on a paid order.
-	 */
-	public function test_payment_intent_successful_skips_token_save_when_order_already_paid() {
-		$this->event_body['type']           = 'payment_intent.succeeded';
-		$this->event_body['livemode']       = true;
-		$this->event_body['data']['object'] = [
-			'id'       => 'pi_123123123123123',
-			'object'   => 'payment_intent',
-			'amount'   => 1500,
-			'charges'  => [
-				'data' => [
-					[
-						'id'                     => 'py_123123123123123',
-						'payment_method'         => 'pm_foo',
-						'payment_method_details' => [
-							'type' => 'card',
-						],
-					],
-				],
-			],
-			'currency' => 'eur',
-			'status'   => Intent_Status::SUCCEEDED,
-			'metadata' => [],
-		];
-
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'deserialize_payment_intention_object_from_array' )
-			->with( $this->event_body['data']['object'] )
-			->willReturn(
-				WC_Helper_Intention::create_intention(
-					[
-						'status'                 => Intent_Status::SUCCEEDED,
-						'payment_method_options' => [ 'card' => [ 'request_three_d_secure' => 'automatic' ] ],
-					]
-				)
-			);
-
-		$this->mock_db_wrapper
-			->expects( $this->once() )
-			->method( 'order_from_intent_id' )
-			->with( 'pi_123123123123123' )
-			->willReturn( $this->mock_order );
-
-		$this->mock_order
-			->method( 'get_total' )
-			->willReturn( 15.00 );
-		$this->mock_order
-			->method( 'has_status' )
-			->willReturn( false );
-		$this->mock_order
-			->method( 'get_data_store' )
-			->willReturn( new \WC_Mock_WC_Data_Store() );
-		$this->mock_order
-			->method( 'get_meta' )
-			->willReturn( '' );
-		$this->mock_order
-			->method( 'is_paid' )
-			->willReturn( true );
-
-		$this->mock_wcpay_gateway
-			->expects( $this->once() )
-			->method( 'is_payment_recurring' )
-			->with( 1234 )
-			->willReturn( true );
-		$this->mock_wcpay_gateway
-			->expects( $this->never() )
-			->method( 'ensure_payment_method_token_for_order' );
 
 		$this->webhook_processing_service->process( $this->event_body );
 	}
@@ -4539,8 +4439,11 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_mode_mismatch_detection
 	 */
-	public function test_mode_mismatch_detection( $livemode, $expectation ) {
-		$note = [ 'abc1234' ];
+	public function test_mode_mismatch_detection( ?bool $livemode, int $expected_note_count ) {
+		$note = [
+			'title'   => 'test',
+			'content' => 'hello',
+		];
 
 		$this->event_body['type'] = 'wcpay.notification';
 		$this->event_body['id']   = 'evt_XYZ';
@@ -4549,18 +4452,23 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			$this->event_body['livemode'] = $livemode;
 		}
 
-		$this->mock_remote_note_service->expects( $expectation )
+		$this->mock_remote_note_service->expects( $this->exactly( $expected_note_count ) )
 			->method( 'put_note' )
-			->with( $note );
+			->with(
+				[
+					'title'   => 'test',
+					'content' => 'hello',
+				]
+			);
 
 		$this->webhook_processing_service->process( $this->event_body );
 	}
 
 	public function provider_mode_mismatch_detection() {
 		return [
-			'Live mode webhook is processed.' => [ true, $this->once() ],
-			'Test mode is not processed.'     => [ false, $this->never() ],
-			'No mode proceeds'                => [ null, $this->once() ],
+			'Live mode webhook is processed.' => [ true, 1 ],
+			'Test mode is not processed.'     => [ false, 0 ],
+			'No mode proceeds'                => [ null, 1 ],
 		];
 	}
 

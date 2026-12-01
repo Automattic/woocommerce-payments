@@ -253,11 +253,14 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertInstanceOf( WC_Payment_Token_WCPay_Amazon_Pay::class, $token );
 	}
 
-	public function test_add_payment_method_to_user() {
+	/**
+	 * @dataProvider provider_add_payment_method_to_user
+	 */
+	public function test_add_payment_method_to_user( array $brand_fields, string $expected_card_type ) {
 		$expiry_year         = intval( gmdate( 'Y' ) ) + 1;
 		$mock_payment_method = [
 			'id'   => 'pm_mock',
-			'card' => [
+			'card' => $brand_fields + [
 				'brand'     => 'visa',
 				'last4'     => '4242',
 				'exp_month' => 6,
@@ -272,77 +275,34 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 			->with( 'pm_mock' )
 			->willReturn( $mock_payment_method );
 
-		$token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], wp_get_current_user() );
+		$shopper = wp_get_current_user();
+		wp_set_current_user( 0 );
+
+		$saved_token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], $shopper );
+		$token       = WC_Payment_Tokens::get( $saved_token->get_id() );
+		$this->assertInstanceOf( WC_Payment_Token_CC::class, $token );
 
 		$this->assertEquals( 'woocommerce_payments', $token->get_gateway_id() );
 		$this->assertEquals( 1, $token->get_user_id() );
 		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( 'visa', $token->get_card_type() );
+		$this->assertSame( $expected_card_type, $token->get_card_type() );
 		$this->assertEquals( '4242', $token->get_last4() );
 		$this->assertEquals( '06', $token->get_expiry_month() );
 		$this->assertEquals( $expiry_year, $token->get_expiry_year() );
 	}
 
-	public function test_add_cobranded_payment_method_to_user_with_preferred_network() {
-		$expiry_year         = intval( gmdate( 'Y' ) ) + 1;
-		$mock_payment_method = [
-			'id'   => 'pm_mock',
-			'card' => [
-				'brand'     => 'visa',
-				'networks'  => [ 'preferred' => 'cartes_bancaires' ],
-				'last4'     => '4242',
-				'exp_month' => 6,
-				'exp_year'  => $expiry_year,
+	public function provider_add_payment_method_to_user(): array {
+		return [
+			'base brand'        => [ [], 'visa' ],
+			'preferred network' => [ [ 'networks' => [ 'preferred' => 'cartes_bancaires' ] ], 'cartes_bancaires' ],
+			'display brand'     => [
+				[
+					'display_brand' => 'cartes_bancaires',
+					'networks'      => [ 'preferred' => 'mastercard' ],
+				],
+				'cartes_bancaires',
 			],
-			'type' => Payment_Method::CARD,
 		];
-
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'get_payment_method' )
-			->with( 'pm_mock' )
-			->willReturn( $mock_payment_method );
-
-		$token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], wp_get_current_user() );
-
-		$this->assertEquals( 'woocommerce_payments', $token->get_gateway_id() );
-		$this->assertEquals( 1, $token->get_user_id() );
-		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( 'cartes_bancaires', $token->get_card_type() );
-		$this->assertEquals( '4242', $token->get_last4() );
-		$this->assertEquals( '06', $token->get_expiry_month() );
-		$this->assertEquals( $expiry_year, $token->get_expiry_year() );
-	}
-
-	public function test_add_cobranded_payment_method_to_user_with_display_brand() {
-		$expiry_year         = intval( gmdate( 'Y' ) ) + 1;
-		$mock_payment_method = [
-			'id'   => 'pm_mock',
-			'card' => [
-				'brand'         => 'visa',
-				'display_brand' => 'cartes_bancaires',
-				'last4'         => '4242',
-				'exp_month'     => 6,
-				'exp_year'      => $expiry_year,
-			],
-			'type' => Payment_Method::CARD,
-		];
-
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'get_payment_method' )
-			->with( 'pm_mock' )
-			->willReturn( $mock_payment_method );
-
-		$token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], wp_get_current_user() );
-
-		$this->assertEquals( 'woocommerce_payments', $token->get_gateway_id() );
-		$this->assertEquals( 1, $token->get_user_id() );
-		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( 'cartes_bancaires', $token->get_card_type() );
-		$this->assertEquals( '4242', $token->get_last4() );
-		$this->assertEquals( '06', $token->get_expiry_month() );
-		$this->assertEquals( $expiry_year, $token->get_expiry_year() );
 	}
 
 	public function test_woocommerce_payment_token_deleted() {

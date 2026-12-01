@@ -1060,52 +1060,7 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 		$this->clear_payment_gateway_for_testing( Payment_Method::KLARNA );
 
 		$this->assertTrue( $result );
-	}
-
-	public function test_activate_promotion_clears_cache() {
-		$this->log_in_as_admin();
-
-		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
-			->willReturn( [] );
-
-		// Set up cache with a valid promotion.
-		$this->set_promotions_cache( [ $this->create_valid_promotion() ] );
-
-		// Mock the API request to return success.
-		$this->mock_wcpay_request( Activate_PM_Promotion::class, 1, 'test-promo__spotlight', [] );
-
-		// Set up the payment gateway in WC_Payments so enable_payment_method_gateway can find it.
-		$this->set_payment_gateway_for_testing( Payment_Method::KLARNA );
-
-		$this->service->activate_promotion( 'test-promo__spotlight' );
-
-		// Clean up the gateway.
-		$this->clear_payment_gateway_for_testing( Payment_Method::KLARNA );
-
 		$this->assertFalse( get_transient( WC_Payments_PM_Promotions_Service::PROMOTIONS_CACHE_KEY ) );
-	}
-
-	public function test_activate_promotion_marks_promotion_as_dismissed() {
-		$this->log_in_as_admin();
-
-		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
-			->willReturn( [] );
-
-		// Set up cache with a valid promotion.
-		$this->set_promotions_cache( [ $this->create_valid_promotion() ] );
-
-		// Mock the API request to return success.
-		$this->mock_wcpay_request( Activate_PM_Promotion::class, 1, 'test-promo__spotlight', [] );
-
-		// Set up the payment gateway in WC_Payments so enable_payment_method_gateway can find it.
-		$this->set_payment_gateway_for_testing( Payment_Method::KLARNA );
-
-		$this->service->activate_promotion( 'test-promo__spotlight' );
-
-		// Clean up the gateway.
-		$this->clear_payment_gateway_for_testing( Payment_Method::KLARNA );
-
-		// Verify the promotion is marked as dismissed.
 		$this->assertTrue( $this->service->is_promotion_dismissed( 'test-promo__spotlight' ) );
 	}
 
