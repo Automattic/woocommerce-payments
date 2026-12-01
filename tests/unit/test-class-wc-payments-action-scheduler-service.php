@@ -7,6 +7,7 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Compatibility_Service;
+use WCPay\Constants\Order_Mode;
 use WCPay\Exceptions\API_Exception;
 
 /**
@@ -23,21 +24,21 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Mock WC_Payments_API_Client.
 	 *
-	 * @var WC_Payments_API_Client|MockObject
+	 * @var WC_Payments_API_Client&MockObject
 	 */
 	private $mock_api_client;
 
 	/**
-	 * Mock WC_Payments_Order_Service.
+	 * Order service with a stubbed outgoing request.
 	 *
-	 * @var WC_Payments_Order_Service|PHPUnit_Framework_MockObject_MockObject
+	 * @var WC_Payments_Order_Service
 	 */
-	private $mock_order_service;
+	private $order_service;
 
 	/**
 	 * Mock Compatibility_Service.
 	 *
-	 * @var Compatibility_Service|MockObject
+	 * @var Compatibility_Service&MockObject
 	 */
 	private $mock_compatibility_service;
 
@@ -48,10 +49,10 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		parent::set_up();
 
 		$this->mock_api_client            = $this->createMock( WC_Payments_API_Client::class );
-		$this->mock_order_service         = $this->createMock( WC_Payments_Order_Service::class );
+		$this->order_service              = new WC_Payments_Order_Service( $this->mock_api_client );
 		$this->mock_compatibility_service = $this->createMock( Compatibility_Service::class );
 
-		$this->action_scheduler_service = new WC_Payments_Action_Scheduler_Service( $this->mock_api_client, $this->mock_order_service, $this->mock_compatibility_service );
+		$this->action_scheduler_service = new WC_Payments_Action_Scheduler_Service( $this->mock_api_client, $this->order_service, $this->mock_compatibility_service );
 	}
 
 	public function test_update_compatibility_data_hook_registered() {
@@ -65,7 +66,7 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_init_hooks_registers_both_fee_details_note_jobs() {
 		$this->action_scheduler_service->init_hooks();
-		$callback = [ $this->mock_order_service, 'add_fee_breakdown_to_order_notes' ];
+		$callback = [ $this->order_service, 'add_fee_breakdown_to_order_notes' ];
 
 		try {
 			$this->assertSame( 10, has_action( 'wcpay_add_fee_breakdown_to_order_notes', $callback ) );
@@ -137,34 +138,22 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_track_new_order_action() {
-		$order = WC_Helper_Order::create_order();
-		$order->add_meta_data( '_payment_method_id', 'pm_131535132531', true );
-		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
-		$order->add_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'test' : 'prod', true );
-		$order->save_meta_data();
-
-		$this->mock_order_service
-			->method( 'get_payment_method_id_for_order' )
-			->willReturn( 'pm_131535132531' );
-		$this->mock_order_service
-			->method( 'get_customer_id_for_order' )
-			->willReturn( 'cu_123' );
+		$order = $this->create_trackable_order();
 
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'track_order' )
-			->with( $this->get_order_data_mock( $order->get_id() ), false )
+			->with( $this->get_expected_tracked_order_data( $order ), false )
 			->willReturn( [ 'result' => 'success' ] );
 
 		$this->assertTrue( $this->action_scheduler_service->track_new_order_action( $order->get_id() ) );
+		$this->assertSame( 'yes', wc_get_order( $order->get_id() )->get_meta( '_new_order_tracking_complete' ) );
 	}
 
 	public function test_track_new_order_action_with_no_payment_method() {
-		$order = WC_Helper_Order::create_order();
-		$order->delete_meta_data( '_payment_method_id' );
-		$order->save_meta_data();
-		$this->mock_order_service
-			->method( 'get_payment_method_id_for_order' )
-			->willReturn( '' );
+		$order = new WC_Order();
+		$order->save();
+
+		$this->mock_api_client->expects( $this->never() )->method( 'track_order' );
 
 		$this->assertFalse( $this->action_scheduler_service->track_new_order_action( $order ) );
 	}
@@ -174,43 +163,30 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_track_new_order_action_with_invalid_input() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->save();
 
 		$this->assertFalse( $this->action_scheduler_service->track_new_order_action( $order->get_data() ) );
 	}
 
 	public function test_track_update_order_action() {
-		$order = WC_Helper_Order::create_order();
-		$order->add_meta_data( '_payment_method_id', 'pm_131535132531', true );
-		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
-		$order->add_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'test' : 'prod', true );
-		$order->save_meta_data();
-
-		$this->mock_order_service
-			->method( 'get_payment_method_id_for_order' )
-			->willReturn( 'pm_131535132531' );
-		$this->mock_order_service
-			->method( 'get_customer_id_for_order' )
-			->willReturn( 'cu_123' );
+		$order = $this->create_trackable_order();
 
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'track_order' )
-			->with( $this->get_order_data_mock( $order->get_id() ), true )
+			->with( $this->get_expected_tracked_order_data( $order ), true )
 			->willReturn( [ 'result' => 'success' ] );
 
 		$this->assertTrue( $this->action_scheduler_service->track_update_order_action( $order->get_id() ) );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_new_order_tracking_complete' ) );
 	}
 
 	public function test_track_update_order_action_will_not_track_order_if_env_is_changed() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->add_meta_data( '_payment_method_id', 'pm_13153513253', true );
 		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
-		$order->add_meta_data( '_wcpay_mode', 'foo', true ); // Random value so we are sure that env will be changed.
-		$order->save_meta_data();
-
-		$this->mock_order_service
-			->method( 'get_payment_method_id_for_order' )
-			->willReturn( 'pm_13153513253' );
+		$order->add_meta_data( '_wcpay_mode', 'foo', true );
+		$order->save();
 
 		$this->mock_api_client->expects( $this->never() )
 			->method( 'track_order' );
@@ -219,9 +195,10 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_track_update_order_action_with_no_payment_method() {
-		$order = WC_Helper_Order::create_order();
-		$order->delete_meta_data( '_payment_method_id' );
-		$order->save_meta_data();
+		$order = new WC_Order();
+		$order->save();
+
+		$this->mock_api_client->expects( $this->never() )->method( 'track_order' );
 
 		$this->assertFalse( $this->action_scheduler_service->track_update_order_action( $order ) );
 	}
@@ -231,7 +208,8 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_track_update_order_action_with_invalid_input() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->save();
 
 		$this->assertFalse( $this->action_scheduler_service->track_update_order_action( $order->get_data() ) );
 	}
@@ -572,18 +550,31 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Get a mock of the order data expected to be passed into the `track_order` function.
+	 * Create an order with real line items and shipping for both tracking events.
 	 *
+	 * @return WC_Order
+	 */
+	private function create_trackable_order(): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->add_meta_data( '_payment_method_id', 'pm_131535132531', true );
+		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
+		$order->add_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION, true );
+		$order->save_meta_data();
+		return $order;
+	}
+
+	/**
+	 * Build the expected payload from the persisted fixture and independent payment fields.
+	 *
+	 * @param WC_Order $order Tracked order.
 	 * @return array
 	 */
-	private function get_order_data_mock( $order_id ) {
-		$order = wc_get_order( $order_id );
-
+	private function get_expected_tracked_order_data( WC_Order $order ): array {
 		return array_merge(
-			$order->get_data(),
+			wc_get_order( $order->get_id() )->get_data(),
 			[
-				'_payment_method_id'  => $order->get_meta( '_payment_method_id' ),
-				'_stripe_customer_id' => $order->get_meta( '_stripe_customer_id' ),
+				'_payment_method_id'  => 'pm_131535132531',
+				'_stripe_customer_id' => 'cu_123',
 				'_wcpay_mode'         => WC_Payments::mode()->is_test() ? 'test' : 'prod',
 			]
 		);
