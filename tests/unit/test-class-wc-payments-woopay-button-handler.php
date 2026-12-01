@@ -128,7 +128,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'cart', 'woopay' )
 			->willReturn( true );
 
-		$this->assertTrue( $this->mock_pr->should_show_woopay_button() );
+		$this->assertTrue( $this->with_shippable_cart( fn() => $this->mock_pr->should_show_woopay_button() ) );
 	}
 
 	public function test_should_show_woopay_button_not_available_at_cart() {
@@ -151,7 +151,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'cart', 'woopay' )
 			->willReturn( false );
 
-		$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
+		$this->assertFalse( $this->with_shippable_cart( fn() => $this->mock_pr->should_show_woopay_button() ) );
 	}
 
 	/**
@@ -218,7 +218,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'checkout', 'woopay' )
 			->willReturn( true );
 
-		$this->assertTrue( $this->mock_pr->should_show_woopay_button() );
+		$this->assertTrue( $this->with_shippable_cart( fn() => $this->mock_pr->should_show_woopay_button() ) );
 
 		remove_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', '__return_true' );
 	}
@@ -238,7 +238,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'cart', 'woopay' )
 			->willReturn( false );
 
-		$scripts = $this->load_woopay_scripts();
+		$scripts = $this->with_shippable_cart( fn() => $this->load_woopay_scripts() );
 
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
@@ -267,10 +267,55 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'cart', 'woopay' )
 			->willReturn( true );
 
-		$scripts = $this->load_woopay_scripts();
+		$scripts = $this->with_shippable_cart( fn() => $this->load_woopay_scripts() );
 
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
+	}
+
+	/**
+	 * Runs a shopper action with an ordinary paid cart without changing the caller's cart or session.
+	 *
+	 * @template T
+	 * @param callable(): T $action The action to run with the physical product in the cart.
+	 * @return T The action's result.
+	 */
+	private function with_shippable_cart( callable $action ) {
+		$product = WC_Helper_Product::create_simple_product( false );
+		$product->set_sku( '' );
+		$product_id = $product->save();
+		$price      = (float) $product->get_price();
+
+		$original_cart = WC()->cart;
+		$cart          = clone $original_cart;
+		$item_key      = $cart->generate_cart_id( $product_id );
+		$cart->set_cart_contents(
+			[
+				$item_key => [
+					'key'          => $item_key,
+					'product_id'   => $product_id,
+					'variation_id' => 0,
+					'variation'    => [],
+					'quantity'     => 1,
+					'data'         => $product,
+					'data_hash'    => wc_get_cart_item_data_hash( $product ),
+				],
+			]
+		);
+		$cart->set_totals(
+			[
+				'subtotal'            => $price,
+				'cart_contents_total' => $price,
+				'total'               => $price,
+			]
+		);
+
+		WC()->cart = $cart;
+		try {
+			return $action();
+		} finally {
+			WC()->cart = $original_cart;
+		}
 	}
 
 	/**
@@ -326,7 +371,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->mock_express_checkout_helper->method( 'is_pay_for_order_supported_by_woopay' )->willReturn( $is_supported );
 
 		try {
-			$this->assertSame( $is_supported, $this->mock_pr->should_show_woopay_button() );
+			$this->assertSame( $is_supported, $this->with_shippable_cart( fn() => $this->mock_pr->should_show_woopay_button() ) );
 		} finally {
 			remove_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', '__return_true' );
 		}
@@ -361,7 +406,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'checkout', 'woopay' )
 			->willReturn( true );
 
-		$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
+		$this->assertFalse( $this->with_shippable_cart( fn() => $this->mock_pr->should_show_woopay_button() ) );
 
 		remove_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', '__return_false' );
 	}
