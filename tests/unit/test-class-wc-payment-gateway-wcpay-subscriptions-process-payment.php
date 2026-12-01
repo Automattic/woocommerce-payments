@@ -341,7 +341,15 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			->with( self::PAYMENT_METHOD_ID, $order->get_user() )
 			->willReturn( $this->token );
 
-		$order_id             = $order->get_id();
+		$order_id               = $order->get_id();
+		$token_id               = $this->token->get_id();
+		$statuses_at_attachment = [];
+		$capture_attachment     = static function ( $attached_order_id, $attached_token_id ) use ( $order_id, $token_id, &$statuses_at_attachment ) {
+			if ( $order_id === $attached_order_id && $token_id === $attached_token_id ) {
+				$statuses_at_attachment[] = wc_get_order( $attached_order_id )->get_status();
+			}
+		};
+
 		$tokens_at_processing = [];
 		$capture_tokens       = static function ( $transition_order_id, $processing_order ) use ( $order_id, $subscriptions, &$tokens_at_processing ) {
 			if ( $order_id === $transition_order_id ) {
@@ -352,14 +360,17 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			}
 		};
 
+		add_action( 'woocommerce_payment_token_added_to_order', $capture_attachment, 0, 2 );
 		add_action( 'woocommerce_order_status_pending_to_processing', $capture_tokens, 10, 2 );
 		try {
 			$result = $this->mock_wcpay_gateway->process_payment( $order_id );
 		} finally {
+			remove_action( 'woocommerce_payment_token_added_to_order', $capture_attachment, 0 );
 			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_tokens );
 		}
 
 		$result_order = wc_get_order( $order_id );
+		$this->assertSame( [ 'pending' ], $statuses_at_attachment, 'The order must still be pending when the payment token is added.' );
 		$this->assertSame(
 			[
 				[
