@@ -112,8 +112,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 	}
 
 	public function test_maybe_update_subscription_payment_method_updates_single_subscription() {
-		$order         = WC_Helper_Order::create_order();
-		$payment_token = WC_Helper_Token::create_token( 'pm_mock' );
+		$order         = new WC_Order();
+		$payment_token = new WC_Payment_Token_CC();
+		$payment_token->set_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
 		$this->mock_wcpay_subscriptions_trait
 			->method( 'get_payment_token' )
@@ -147,8 +148,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 	}
 
 	public function test_maybe_update_subscription_payment_method_updates_all_subscriptions() {
-		$order         = WC_Helper_Order::create_order();
-		$payment_token = WC_Helper_Token::create_token( 'pm_mock' );
+		$order         = new WC_Order();
+		$payment_token = new WC_Payment_Token_WCPay_Amazon_Pay();
+		$payment_token->set_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . AmazonPayDefinition::get_id() );
 
 		$this->mock_wcpay_subscriptions_trait
 			->method( 'get_payment_token' )
@@ -170,7 +172,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 				[
 					[
 						'order'      => $order,
-						'gateway_id' => 'woocommerce_payments',
+						'gateway_id' => 'woocommerce_payments_amazon_pay',
 					],
 				],
 				WC_Subscriptions_Change_Payment_Gateway::$update_payment_method_calls
@@ -179,7 +181,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 				[
 					[
 						'order'      => $order,
-						'gateway_id' => 'woocommerce_payments',
+						'gateway_id' => 'woocommerce_payments_amazon_pay',
 					],
 				],
 				WC_Subscriptions_Change_Payment_Gateway::$update_all_calls
