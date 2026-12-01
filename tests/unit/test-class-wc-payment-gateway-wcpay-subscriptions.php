@@ -405,7 +405,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment_repairs_missing_renewal_token_from_parent_order() {
-		$parent_order  = WC_Helper_Order::create_order( self::USER_ID );
+		$parent_order  = $this->create_order_without_items();
 		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
 		$token         = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
 		$user          = get_user_by( 'id', self::USER_ID );
@@ -472,7 +472,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
 
 		$this->assertContains( $token->get_id(), $renewal_order->get_payment_tokens() );
-		$this->assertEquals( 'processing', $renewal_order->get_status() );
+		$this->assertEquals( 'processing', wc_get_order( $renewal_order->get_id() )->get_status() );
 	}
 
 	/**
@@ -482,8 +482,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	 * order's payment method for one of them must not silently re-point the others.
 	 */
 	public function test_scheduled_subscription_payment_repair_does_not_retoken_sibling_subscriptions() {
-		$parent_order  = WC_Helper_Order::create_order( self::USER_ID );
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$parent_order  = $this->create_order_without_items();
+		$renewal_order = $this->create_order_without_items();
 		$token         = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
 		$sibling_token = WC_Helper_Token::create_token( 'pm_sibling_choice', self::USER_ID );
 		$user          = get_user_by( 'id', self::USER_ID );
@@ -773,7 +773,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment_fails_when_token_is_missing() {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$renewal_order = $this->create_order_without_items();
 
 		$this->mock_customer_service
 			->expects( $this->never() )
@@ -785,7 +785,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment_fails_when_token_is_invalid() {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$renewal_order = $this->create_order_without_items();
 
 		$token = WC_Helper_Token::create_token( 'new_payment_method', self::USER_ID );
 		$renewal_order->add_payment_token( $token );
@@ -801,7 +801,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment_fails_when_payment_processing_fails() {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$renewal_order = $this->create_order_without_items();
 
 		$token = WC_Helper_Token::create_token( 'new_payment_method', self::USER_ID );
 		$renewal_order->add_payment_token( $token );
@@ -825,7 +825,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment_fails_when_payment_processing_fails_non_usd() {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$renewal_order = $this->create_order_without_items();
 
 		$token = WC_Helper_Token::create_token( 'new_payment_method', self::USER_ID );
 		$renewal_order->add_payment_token( $token );
@@ -901,7 +901,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_scheduled_subscription_payment_unusable_pm_note_names_the_payment_method() {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$renewal_order = $this->create_order_without_items();
 		$token         = WC_Helper_Token::create_token( 'new_payment_method', self::USER_ID );
 		$renewal_order->add_payment_token( $token );
 
@@ -1942,6 +1942,18 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Save a WooCommerce order for cases that only read totals or payment metadata.
+	 */
+	private function create_order_without_items(): WC_Order {
+		$order = new WC_Order();
+		$order->set_customer_id( self::USER_ID );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '50' );
+		$order->save();
+		return $order;
+	}
+
+	/**
 	 * Creates a saved-card renewal whose subscription has a missing Stripe customer.
 	 *
 	 * @return array The renewal order and its subscription.
@@ -1976,7 +1988,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	 * @return string The content of the latest order note on the renewal order.
 	 */
 	private function get_failed_renewal_note_for_exception( API_Exception $exception ): string {
-		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$renewal_order = $this->create_order_without_items();
 		$token         = WC_Helper_Token::create_token( 'new_payment_method', self::USER_ID );
 		$renewal_order->add_payment_token( $token );
 
