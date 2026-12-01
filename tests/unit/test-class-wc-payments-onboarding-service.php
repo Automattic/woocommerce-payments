@@ -271,6 +271,36 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 						'name'       => 'Individual',
 						'structures' => [],
 					],
+					[
+						'key'        => 'company',
+						'name'       => 'Company',
+						'structures' => [
+							[
+								'key'  => 'single_member_llc',
+								'name' => 'Single member llc',
+							],
+						],
+					],
+					[
+						'key'        => 'non_profit',
+						'name'       => 'Non profit',
+						'structures' => [
+							[
+								'key'  => 'incorporated_non_profit',
+								'name' => 'Incorporated non profit',
+							],
+						],
+					],
+					[
+						'key'        => 'government_entity',
+						'name'       => 'Government entity',
+						'structures' => [
+							[
+								'key'  => 'governmental_unit',
+								'name' => 'Governmental unit',
+							],
+						],
+					],
 				],
 			],
 		];
