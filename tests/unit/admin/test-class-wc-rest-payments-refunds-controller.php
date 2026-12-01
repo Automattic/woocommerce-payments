@@ -12,100 +12,96 @@ use WCPay\Core\Server\Request\Refund_Charge;
  * WC_REST_Payments_Refunds_Controller_Test unit tests.
  */
 class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
-
 	/**
-	 * Controller under test.
+	 * @dataProvider refund_reason_provider
 	 *
-	 * @var WC_REST_Payments_Refunds_Controller
+	 * @param string|null $reason Merchant-supplied refund reason.
+	 * @param string|null $processor_reason Reason sent to the processor.
+	 * @param array       $metadata Metadata sent to the processor.
 	 */
-	private $controller;
+	public function test_process_refund_without_order_id( ?string $reason, ?string $processor_reason, array $metadata ): void {
+		$sent = [];
+		/** @var WC_Payments_Http&MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->method( 'remote_request' )->willReturnCallback(
+			static function ( $request, $body ) use ( &$sent ): array {
+				$sent[] = [ $request, json_decode( $body, true ) ];
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => wp_json_encode( [ 'id' => 're_test' ] ),
+				];
+			}
+		);
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $class_name, $id ) use ( $api_client, $http ) {
+				return Refund_Charge::class === $class_name ? new Refund_Charge( $api_client, $http, $id ) : $request;
+			},
+			10,
+			3
+		);
+
+		$controller = new WC_REST_Payments_Refunds_Controller( $api_client );
+		$request    = new WP_REST_Request( 'POST' );
+		$request->set_body_params(
+			[
+				'order_id'  => null,
+				'charge_id' => 'ch_test',
+				'amount'    => 5000,
+				'reason'    => $reason,
+			]
+		);
+
+		$response = $controller->process_refund( $request );
+
+		$this->assertCount( 1, $sent );
+		[ $http_request, $refund ] = $sent[0];
+		$this->assertSame( 'POST', $http_request['method'] );
+		$this->assertSame( '/wpcom/v2/sites/%s/wcpay/refunds', wp_parse_url( $http_request['url'], PHP_URL_PATH ) );
+		$this->assertSame( 'ch_test', $refund['charge'] );
+		$this->assertSame( 5000, $refund['amount'] );
+		$this->assertSame( $processor_reason, $refund['reason'] );
+		$actual_metadata = $refund['metadata'];
+		ksort( $actual_metadata );
+		$this->assertSame( $metadata, $actual_metadata );
+		$this->assertArrayNotHasKey( 'idempotency_key', $refund );
+		$key = $http_request['headers']['Idempotency-Key'] ?? null;
+		$this->assertIsString( $key );
+		$this->assertNotSame( '', $key );
+		$this->assertInstanceOf( WP_REST_Response::class, $response );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 're_test', $response->get_data()['id'] );
+
+		// A second refund for the same charge and amount starts a separate write.
+		$controller->process_refund( $request );
+
+		$this->assertCount( 2, $sent );
+		[ $next_request ] = $sent[1];
+		$next_key         = $next_request['headers']['Idempotency-Key'] ?? null;
+		$this->assertIsString( $next_key );
+		$this->assertNotSame( '', $next_key );
+		$this->assertNotSame( $key, $next_key );
+	}
 
 	/**
-	 * @var WC_Payments_API_Client|MockObject
+	 * @return array[]
 	 */
-	private $mock_api_client;
-
-	public function set_up() {
-		parent::set_up();
-
-		$this->mock_api_client = $this->createMock( WC_Payments_API_Client::class );
-
-		$this->controller = new WC_REST_Payments_Refunds_Controller(
-			$this->mock_api_client
-		);
-	}
-
-	public function test_process_refund_without_order_id(): void {
-
-		$request = new WP_REST_Request( 'POST' );
-		$request->set_body_params(
-			[
-				'order_id'  => null,
-				'charge_id' => 'ch_test',
-				'amount'    => 5000,
-				'reason'    => 'duplicate',
-			]
-		);
-
-		$refund_request = $this->mock_wcpay_request( Refund_Charge::class );
-
-		$refund_request->expects( $this->once() )
-			->method( 'set_charge' )
-			->with( 'ch_test' );
-		$refund_request->expects( $this->once() )
-			->method( 'set_amount' )
-			->with( 5000 );
-		$refund_request->expects( $this->once() )
-			->method( 'set_full_reason' )
-			->with( 'duplicate' );
-		$refund_response = [
-			'id' => 're_test',
+	public function refund_reason_provider(): array {
+		return [
+			'recognized reason'  => [
+				'duplicate',
+				'duplicate',
+				[
+					'merchant_refund_reason' => 'duplicate',
+					'refund_source'          => 'transaction_details_no_order',
+				],
+			],
+			'no merchant reason' => [
+				null,
+				null,
+				[ 'refund_source' => 'transaction_details_no_order' ],
+			],
 		];
-		$refund_request->expects( $this->once() )
-			->method( 'format_response' )
-			->with()
-			->willReturn( $refund_response );
-
-		$response = $this->controller->process_refund( $request );
-		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( $refund_response, $response->get_data() );
-	}
-
-	public function test_process_refund_without_order_id_or_reason(): void {
-		$request = new WP_REST_Request( 'POST' );
-		$request->set_body_params(
-			[
-				'order_id'  => null,
-				'charge_id' => 'ch_test',
-				'amount'    => 5000,
-				'reason'    => null,
-			]
-		);
-
-		$refund_request = $this->mock_wcpay_request( Refund_Charge::class );
-
-		$refund_request->expects( $this->once() )
-			->method( 'set_charge' )
-			->with( 'ch_test' );
-		$refund_request->expects( $this->once() )
-			->method( 'set_amount' )
-			->with( 5000 );
-
-		// The gating lives in Refund_Charge::set_full_reason(); the controller just delegates.
-		$refund_request->expects( $this->once() )
-			->method( 'set_full_reason' )
-			->with( null );
-
-		$refund_response = [
-			'id' => 're_test',
-		];
-		$refund_request->expects( $this->once() )
-			->method( 'format_response' )
-			->with()
-			->willReturn( $refund_response );
-
-		$response = $this->controller->process_refund( $request );
-		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( $refund_response, $response->get_data() );
 	}
 }
