@@ -55,7 +55,7 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->checkout_service    = new Checkout_Service();
 		$this->request             = new Create_And_Confirm_Intention( $this->createMock( WC_Payments_API_Client::class ), $this->createMock( WC_Payments_Http_Interface::class ) );
-		$this->payment_information = new Payment_Information( 'pm_mock', wc_create_order(), Payment_Type::SINGLE(), null, null, null, null, '', 'card' );
+		$this->payment_information = new Payment_Information( 'pm_mock', new WC_Order(), Payment_Type::SINGLE(), null, null, null, null, '', 'card' );
 	}
 
 	public function tear_down() {
@@ -86,7 +86,7 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 
 	public function test_is_platform_payment_method_will_return_if_saved_payment_method_is_used() {
 		$this->set_card_gateway_platform_checkout( true );
-		$this->payment_information = new Payment_Information( 'pm_mock', wc_create_order(), Payment_Type::SINGLE(), new WC_Payment_Token_WCPay_SEPA(), null, null, null, '', 'card' );
+		$this->payment_information->set_token( new WC_Payment_Token_WCPay_SEPA() );
 		$this->assertFalse( $this->checkout_service->is_platform_payment_method( $this->payment_information ) );
 	}
 	public function test_is_platform_payment_method_returns_false_when_gateway_does_not_use_platform_checkout() {
