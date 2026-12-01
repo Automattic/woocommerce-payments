@@ -47,7 +47,14 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 	 * Pre-test setup
 	 */
 	public function set_up() {
-		$this->capture_option_cache( 'woocommerce_shop_page_id', 'woocommerce_cart_page_id', 'woocommerce_checkout_page_id', 'active_plugins' );
+		$this->capture_option_cache(
+			'woocommerce_shop_page_id',
+			'woocommerce_cart_page_id',
+			'woocommerce_checkout_page_id',
+			'woocommerce_myaccount_page_id',
+			'woocommerce_refund_returns_page_id',
+			'active_plugins'
+		);
 		parent::set_up();
 
 		$this->mock_api_client       = $this->createMock( WC_Payments_API_Client::class );
@@ -189,7 +196,7 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Returns the mock compatibility data.
 	 *
-	 * @param array $page_ids WooCommerce pages created by the case.
+	 * @param array $page_ids WooCommerce pages used by the case.
 	 * @param array $args     Overrides for deliberately missing settings.
 	 *
 	 * @return array
@@ -207,7 +214,7 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 				'active_plugins'         => $this->active_plugins,
 				'post_types_count'       => [
 					'post'       => 1,
-					'page'       => 3,
+					'page'       => 4,
 					'attachment' => 0,
 					'product'    => 2,
 				],
@@ -217,7 +224,7 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Create distinct published page, post and product counts for the payload.
+	 * Set up distinct published page, post and product counts for the payload.
 	 *
 	 * @return array<string, int> WooCommerce pages.
 	 */
@@ -227,24 +234,15 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 		add_filter( 'stylesheet', fn() => $this->stylesheet );
 		add_filter( 'option_active_plugins', fn() => $this->active_plugins );
 
-		$page_ids = [];
-		foreach ( [ 'shop', 'cart', 'checkout' ] as $page ) {
-			$page_ids[ $page ] = self::factory()->post->create(
-				[
-					'post_title'  => $page,
-					'post_type'   => 'page',
-					'post_status' => 'publish',
-				]
-			);
-			update_option( 'woocommerce_' . $page . '_page_id', $page_ids[ $page ] );
-		}
+		// Reuse existing store pages so the payload counts only one page for each WooCommerce role.
+		$page_ids = [
+			'shop'     => wc_create_page( 'shop', 'woocommerce_shop_page_id', 'Shop' ),
+			'cart'     => wc_create_page( 'cart', 'woocommerce_cart_page_id', 'Cart' ),
+			'checkout' => wc_create_page( 'checkout', 'woocommerce_checkout_page_id', 'Checkout' ),
+		];
+		wc_create_page( 'my-account', 'woocommerce_myaccount_page_id', 'My account' );
+		wc_create_page( 'refund_returns', 'woocommerce_refund_returns_page_id', 'Refund and Returns Policy', '', 0, 'draft' );
 
-		self::factory()->post->create(
-			[
-				'post_type'   => 'page',
-				'post_status' => 'draft',
-			]
-		);
 		self::factory()->post->create( [ 'post_status' => 'publish' ] );
 		self::factory()->post->create_many(
 			2,

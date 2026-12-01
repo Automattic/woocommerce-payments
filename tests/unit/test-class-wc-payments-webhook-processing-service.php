@@ -4443,6 +4443,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$note = [
 			'title'   => 'test',
 			'content' => 'hello',
+			'name'    => 'account-review-required',
 		];
 
 		$this->event_body['type'] = 'wcpay.notification';
@@ -4458,6 +4459,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 				[
 					'title'   => 'test',
 					'content' => 'hello',
+					'name'    => 'account-review-required',
 				]
 			);
 

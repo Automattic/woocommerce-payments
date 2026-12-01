@@ -150,6 +150,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 			'card' => [
 				'brand'         => 'visa',
 				'display_brand' => 'cartes_bancaires',
+				'networks'      => [ 'preferred' => 'mastercard' ],
 				'last4'         => '4242',
 				'exp_month'     => 6,
 				'exp_year'      => $expiry_year,
@@ -295,13 +296,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		return [
 			'base brand'        => [ [], 'visa' ],
 			'preferred network' => [ [ 'networks' => [ 'preferred' => 'cartes_bancaires' ] ], 'cartes_bancaires' ],
-			'display brand'     => [
-				[
-					'display_brand' => 'cartes_bancaires',
-					'networks'      => [ 'preferred' => 'mastercard' ],
-				],
-				'cartes_bancaires',
-			],
+			'display brand'     => [ [ 'display_brand' => 'cartes_bancaires' ], 'cartes_bancaires' ],
 		];
 	}
 
