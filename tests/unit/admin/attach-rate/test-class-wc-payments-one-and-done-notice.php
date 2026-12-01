@@ -19,8 +19,8 @@ use WCPay\Constants\Order_Mode;
  */
 class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 
-	/** @var int[] */
-	private $created_order_ids = [];
+	/** @var WC_Order[] */
+	private $created_orders = [];
 
 	/** @var int */
 	private $admin_user_id;
@@ -40,13 +40,10 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 		delete_transient( 'wcpay_one_and_done_eligible' );
 		delete_option( WC_Payments_One_And_Done_Notice::OPTION_PERMANENTLY_INELIGIBLE );
 
-		foreach ( $this->created_order_ids as $order_id ) {
-			$order = wc_get_order( $order_id );
-			if ( $order ) {
-				$order->delete( true );
-			}
+		foreach ( $this->created_orders as $order ) {
+			$order->delete( true );
 		}
-		$this->created_order_ids = [];
+		$this->created_orders = [];
 
 		parent::tear_down();
 	}
@@ -511,7 +508,7 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 			// Stagger ages so the first (oldest) order is exactly $first_order_age_days old.
 			$order->set_date_created( time() - ( $first_order_age_days - $i ) * DAY_IN_SECONDS );
 			$order->save();
-			$this->created_order_ids[] = $order->get_id();
+			$this->created_orders[] = $order;
 		}
 	}
 
@@ -527,7 +524,7 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 		$order->set_status( 'completed' );
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, $mode );
 		$order->save();
-		$this->created_order_ids[] = $order->get_id();
+		$this->created_orders[] = $order;
 		return $order->get_id();
 	}
 
@@ -542,7 +539,7 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 		$order->set_payment_method( $payment_method );
 		$order->set_status( 'completed' );
 		$order->save();
-		$this->created_order_ids[] = $order->get_id();
+		$this->created_orders[] = $order;
 		return $order->get_id();
 	}
 
