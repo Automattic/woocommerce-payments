@@ -29,30 +29,52 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * @testdox It builds an ExPlat client with the base factory.
+	 * @testdox It sends the experiment's participant to ExPlat and uses the assigned variant.
 	 */
-	public function test_create_abtest_builds_an_explat_client() {
+	public function test_get_variant_uses_the_explat_assignment_for_its_participant() {
+		$this->set_consent( true );
 		$experiment = new class( $this->mock_legacy_proxy ) extends Experiment {
 			public function name(): string {
-				return 'test_experiment';
+				return 'participant_assignment_test';
 			}
 
 			protected function assignment_key(): string {
-				return 'store_123';
+				return 'woo:cJ8kL2mN';
 			}
 
 			protected function variants(): array {
-				return [ self::VARIANT_CONTROL ];
+				return [ self::VARIANT_CONTROL, 'treatment_a' ];
 			}
 		};
 
-		$method = new \ReflectionMethod( Experiment::class, 'create_abtest' );
-		$method->setAccessible( true );
+		$requests = [];
+		/** @var \Closure(array|\WP_Error|false, array, string): (array|\WP_Error|false) $respond */
+		$respond = static function ( $preempt, $args, $url ) use ( &$requests ) {
+			if ( false === strpos( $url, 'experiments/0.1.0/assignments/' ) ) {
+				return $preempt;
+			}
 
-		$this->assertInstanceOf(
-			Experimental_Abtest::class,
-			$method->invoke( $experiment, 'woo:cJ8kL2mN' )
-		);
+			$requests[] = $url;
+
+			// A zero TTL keeps this case independent when repeated within one process.
+			return [ 'body' => '{"variations":{"participant_assignment_test":"treatment_a"},"assignments":{},"ttl":0}' ];
+		};
+
+		add_filter( 'pre_http_request', $respond, 10, 3 );
+		try {
+			$variant = $experiment->get_variant();
+		} finally {
+			remove_filter( 'pre_http_request', $respond, 10 );
+		}
+
+		$this->assertSame( 'treatment_a', $variant );
+		$this->assertCount( 1, $requests );
+		$this->assertSame( '/wpcom/v2/experiments/0.1.0/assignments/woocommerce', wp_parse_url( $requests[0], PHP_URL_PATH ) );
+
+		$query = [];
+		parse_str( (string) wp_parse_url( $requests[0], PHP_URL_QUERY ), $query );
+		$this->assertSame( 'participant_assignment_test', $query['experiment_name'] ?? null );
+		$this->assertSame( 'woo:cJ8kL2mN', $query['anon_id'] ?? null );
 	}
 
 	/**
