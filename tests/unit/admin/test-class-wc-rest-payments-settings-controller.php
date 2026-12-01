@@ -538,6 +538,9 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 
 		$response = rest_do_request( $request );
 		$this->assertSame( 200, $response->get_status() );
+
+		$response = rest_do_request( new WP_REST_Request( 'POST', self::$settings_route ) );
+		$this->assertSame( 200, $response->get_status() );
 	}
 
 	public function test_update_settings_enables_manual_capture() {
