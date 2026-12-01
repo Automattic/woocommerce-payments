@@ -175,19 +175,26 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_respects_batch_size() {
-		// Create 5 affected orders.
-		for ( $i = 0; $i < 5; $i++ ) {
-			$order = WC_Helper_Order::create_order();
+		$order_ids = [];
+		for ( $i = 0; $i < 4; $i++ ) {
+			$order = new WC_Order();
 			$order->set_date_created( '2023-05-01' );
 			$order->set_status( 'cancelled' );
 			$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 			$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 			$order->save();
+			$order_ids[] = $order->get_id();
 		}
 
 		$orders = $this->remediation->get_affected_orders( 3 );
 
-		$this->assertCount( 3, $orders );
+		$affected_ids = array_map(
+			static function ( WC_Order $order ) {
+				return $order->get_id();
+			},
+			$orders
+		);
+		$this->assertSame( array_slice( $order_ids, 0, 3 ), $affected_ids );
 	}
 
 	public function test_get_affected_orders_uses_offset_from_last_order_id() {
