@@ -1734,30 +1734,71 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test the determine_suggested_product_type method with various scenarios.
+	 * @dataProvider data_suggested_dispute_product_type
 	 *
-	 * @dataProvider data_determine_suggested_product_type
+	 * @param array  $item_types Item fixtures to add to the order.
+	 * @param string $expected_product_type Evidence product type shown to the merchant.
+	 * @param string $evidence_types_flag Whether additional evidence types are enabled.
 	 */
-	public function test_determine_suggested_product_type( $order_items, $expected_product_type, $evidence_types_flag_enabled = true ) {
-		// Set the feature flag option.
-		update_option( WC_Payments_Features::DISPUTE_ADDITIONAL_EVIDENCE_TYPES, $evidence_types_flag_enabled ? '1' : '0' );
+	public function test_build_order_info_suggests_dispute_product_type( array $item_types, string $expected_product_type, string $evidence_types_flag = '1' ) {
+		$order    = new WC_Order();
+		$products = [];
+		foreach ( $item_types as $type ) {
+			if ( 'shipping' === $type ) {
+				$order->add_item( new WC_Order_Item_Shipping() );
+				continue;
+			}
 
-		// Create a mock order.
-		$mock_order = $this->getMockBuilder( 'WC_Order' )
-			->disableOriginalConstructor()
-			->setMethods( [ 'get_items' ] )
-			->getMock();
+			$item = new WC_Order_Item_Product();
+			$order->add_item( $item );
+			if ( 'missing' === $type ) {
+				$products[ spl_object_id( $item ) ] = false;
+				continue;
+			}
 
-		$mock_order->method( 'get_items' )->willReturn( $order_items );
+			if ( in_array( $type, [ 'booking', 'physical_booking' ], true ) ) {
+				// Provide the type exposed by the WooCommerce Bookings extension.
+				$product = new class() extends WC_Product_Simple {
+					public function get_type() {
+						return 'booking';
+					}
+				};
+			} else {
+				$product = new WC_Product_Simple();
+			}
+			$product->set_virtual( in_array( $type, [ 'virtual', 'booking' ], true ) );
+			$products[ spl_object_id( $item ) ] = $product;
+		}
 
-		// Use reflection to call the private method.
-		$reflection = new ReflectionClass( $this->payments_api_client );
-		$method     = $reflection->getMethod( 'determine_suggested_product_type' );
-		$method->setAccessible( true );
+		$get_order_item_product = static function ( $product, WC_Order_Item_Product $item ) use ( $products ) {
+			return $products[ spl_object_id( $item ) ] ?? $product;
+		};
+		$include_shipping       = static function ( $items, $source_order, $types ) use ( $order ) {
+			if ( $source_order === $order && [ 'line_item' ] === $types ) {
+				$items += $order->get_items( 'shipping' );
+			}
+			return $items;
+		};
+		$evidence_option        = 'pre_option_' . WC_Payments_Features::DISPUTE_ADDITIONAL_EVIDENCE_TYPES;
+		$get_evidence_flag      = static function () use ( $evidence_types_flag ) {
+			return $evidence_types_flag;
+		};
 
-		$result = $method->invoke( $this->payments_api_client, $mock_order );
+		add_filter( $evidence_option, $get_evidence_flag );
+		add_filter( 'woocommerce_order_item_product', $get_order_item_product, 10, 2 );
+		if ( in_array( 'shipping', $item_types, true ) ) {
+			// WooCommerce normally requests only line items. Exercise a list extended by a filter.
+			add_filter( 'woocommerce_order_get_items', $include_shipping, 10, 3 );
+		}
+		try {
+			$result = $this->payments_api_client->build_order_info( $order );
 
-		$this->assertEquals( $expected_product_type, $result );
+			$this->assertSame( $expected_product_type, $result['suggested_product_type'] );
+		} finally {
+			remove_filter( 'woocommerce_order_get_items', $include_shipping, 10 );
+			remove_filter( 'woocommerce_order_item_product', $get_order_item_product, 10 );
+			remove_filter( $evidence_option, $get_evidence_flag );
+		}
 	}
 
 	/**
@@ -1917,139 +1958,22 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	/**
-	 * Data provider for test_determine_suggested_product_type.
-	 */
-	public function data_determine_suggested_product_type() {
+	public function data_suggested_dispute_product_type() {
 		return [
-			'empty_order'                              => [
-				'order_items'           => [],
-				'expected_product_type' => 'physical_product',
-			],
-			'single_physical_product'                  => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( false ), // not virtual.
-				],
-				'expected_product_type' => 'physical_product',
-			],
-			'single_virtual_product'                   => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true ), // virtual.
-				],
-				'expected_product_type' => 'digital_product_or_service',
-			],
-			'multiple_products_mixed'                  => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( false ), // physical.
-					$this->create_mock_order_item_product( true ),  // virtual.
-				],
-				'expected_product_type' => 'multiple',
-			],
-			'multiple_physical_products'               => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( false ), // physical.
-					$this->create_mock_order_item_product( false ), // physical.
-				],
-				'expected_product_type' => 'multiple',
-			],
-			'multiple_virtual_products'                => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true ), // virtual.
-					$this->create_mock_order_item_product( true ), // virtual.
-				],
-				'expected_product_type' => 'multiple',
-			],
-			'order_with_non_product_items'             => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true ), // virtual product.
-					$this->create_mock_order_item_shipping(), // shipping item (not a product).
-				],
-				'expected_product_type' => 'digital_product_or_service',
-			],
-			'order_with_invalid_product'               => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true, false ), // virtual but invalid product.
-				],
-				'expected_product_type' => 'physical_product',
-			],
-			'single_booking_product'                   => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking product.
-				],
-				'expected_product_type'       => 'booking_reservation',
-				'evidence_types_flag_enabled' => true,
-			],
-			'single_booking_product_flag_off'          => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking product (virtual).
-				],
-				'expected_product_type'       => 'digital_product_or_service', // Falls back to virtual detection.
-				'evidence_types_flag_enabled' => false,
-			],
-			'single_booking_product_physical_flag_off' => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( false, true, 'booking' ), // booking product (not virtual).
-				],
-				'expected_product_type'       => 'physical_product', // Falls back to physical detection.
-				'evidence_types_flag_enabled' => false,
-			],
-			'multiple_booking_products'                => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking.
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking.
-				],
-				'expected_product_type'       => 'multiple',
-				'evidence_types_flag_enabled' => true,
-			],
-			'booking_physical_mixed'                   => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking.
-					$this->create_mock_order_item_product( false, true, 'simple' ), // physical.
-				],
-				'expected_product_type'       => 'multiple',
-				'evidence_types_flag_enabled' => true,
-			],
+			'empty_order'                              => [ [], 'physical_product' ],
+			'single_physical_product'                  => [ [ 'physical' ], 'physical_product' ],
+			'single_virtual_product'                   => [ [ 'virtual' ], 'digital_product_or_service' ],
+			'multiple_products_mixed'                  => [ [ 'physical', 'virtual' ], 'multiple' ],
+			'multiple_physical_products'               => [ [ 'physical', 'physical' ], 'multiple' ],
+			'multiple_virtual_products'                => [ [ 'virtual', 'virtual' ], 'multiple' ],
+			'order_with_non_product_items'             => [ [ 'virtual', 'shipping' ], 'digital_product_or_service' ],
+			'order_with_invalid_product'               => [ [ 'missing' ], 'physical_product' ],
+			'single_booking_product'                   => [ [ 'booking' ], 'booking_reservation' ],
+			'single_booking_product_flag_off'          => [ [ 'booking' ], 'digital_product_or_service', '0' ],
+			'single_booking_product_physical_flag_off' => [ [ 'physical_booking' ], 'physical_product', '0' ],
+			'multiple_booking_products'                => [ [ 'booking', 'booking' ], 'multiple' ],
+			'booking_physical_mixed'                   => [ [ 'booking', 'physical' ], 'multiple' ],
 		];
-	}
-
-	/**
-	 * Create a mock order item product for testing.
-	 *
-	 * @param bool   $is_virtual Whether the product is virtual.
-	 * @param bool   $is_valid Whether the product is valid (can be retrieved).
-	 * @param string $product_type The product type (e.g., 'simple', 'booking', 'variable').
-	 * @return MockObject
-	 */
-	private function create_mock_order_item_product( $is_virtual = false, $is_valid = true, $product_type = 'simple' ) {
-		$mock_product = $this->getMockBuilder( 'WC_Product' )
-			->disableOriginalConstructor()
-			->setMethods( [ 'is_virtual', 'get_type' ] )
-			->getMock();
-
-		$mock_product->method( 'is_virtual' )->willReturn( $is_virtual );
-		$mock_product->method( 'get_type' )->willReturn( $product_type );
-
-		$mock_order_item = $this->getMockBuilder( 'WC_Order_Item_Product' )
-			->disableOriginalConstructor()
-			->setMethods( [ 'get_product' ] )
-			->getMock();
-
-		$mock_order_item->method( 'get_product' )->willReturn( $is_valid ? $mock_product : false );
-
-		return $mock_order_item;
-	}
-
-	/**
-	 * Create a mock order item that is not a product (e.g., shipping).
-	 *
-	 * @return MockObject
-	 */
-	private function create_mock_order_item_shipping() {
-		$mock_order_item = $this->getMockBuilder( 'WC_Order_Item_Shipping' )
-			->disableOriginalConstructor()
-			->getMock();
-
-		return $mock_order_item;
 	}
 
 	/**
