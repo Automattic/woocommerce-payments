@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils;
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Order_Status;
 use WCPay\WooPay\WooPay_Session;
 use WCPay\Platform_Checkout\WooPay_Store_Api_Token;
 use WCPay\Platform_Checkout\SessionHandler;
@@ -18,6 +19,7 @@ use WCPay\MultiCurrency\MultiCurrency;
  * WooPay_Session unit tests.
  */
 class WooPay_Session_Test extends WCPAY_UnitTestCase {
+	private const ORDER_TOTAL         = '50';
 	private const GUEST_BILLING_EMAIL = 'guest-6691@example.com';
 	private const WRONG_BILLING_EMAIL = 'someone-else@example.com';
 
@@ -101,34 +103,6 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		WC()->customer                   = clone $this->original_customer;
 		WC()->session->__unset( WooPay_Session::WOOPAY_SESSION_KEY );
 
-		// Clear any existing test products and their lookup table entries.
-		global $wpdb;
-
-		$test_product_ids = $wpdb->get_col(
-			"SELECT DISTINCT p.ID FROM {$wpdb->posts} p
-			 LEFT JOIN {$wpdb->postmeta} pm ON p.ID = pm.post_id
-			 WHERE p.post_type = 'product'
-			 AND pm.meta_key = '_sku'
-			 AND (pm.meta_value LIKE 'DUMMY SKU%' OR pm.meta_value LIKE 'TEST_SKU_%')"
-		);
-
-		// deleting any test products created by the WC_Helper_Product helper.
-		foreach ( $test_product_ids as $product_id ) {
-			wp_delete_post( $product_id, true );
-		}
-
-		// clearing up any remaining orphaned lookup entries.
-		$wpdb->query( "DELETE FROM {$wpdb->prefix}wc_product_meta_lookup WHERE product_id NOT IN (SELECT ID FROM {$wpdb->posts} WHERE post_type = 'product')" );
-
-		// clearing up any object caches.
-		if ( function_exists( 'wc_delete_product_transients' ) ) {
-			wc_delete_product_transients();
-		}
-		if ( function_exists( 'wp_cache_flush' ) ) {
-			wp_cache_flush();
-		}
-		wp_cache_delete( 'wc_product_meta_lookup', 'woocommerce' );
-
 		// Mock the main class's cache service.
 		$this->original_cache = WC_Payments::get_database_cache();
 		$this->mock_cache     = $this->createMock( WCPay\Database_Cache::class );
@@ -197,7 +171,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_a_sealed_shopper_ip_is_recorded_on_the_order() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_customer_ip_address( '192.0.91.172' );
 
 		$_SERVER[ WooPay_Session::VOUCH_HEADER ] = $this->build_vouch_header( [ 'customer_ip' => '203.0.113.10' ] );
@@ -210,7 +184,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_an_ipv6_shopper_address_is_recorded_on_the_order() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 
 		$_SERVER[ WooPay_Session::VOUCH_HEADER ] = $this->build_vouch_header( [ 'customer_ip' => '2001:db8::8a2e:370:7334' ] );
 
@@ -220,7 +194,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_an_order_keeps_its_own_address_when_the_vouch_seals_none() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_customer_ip_address( '192.0.91.172' );
 
 		// A vouch with no address in it, as on a WooPay release that seals none yet.
@@ -232,7 +206,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_an_order_keeps_its_own_address_when_the_sealed_one_does_not_parse() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_customer_ip_address( '192.0.91.172' );
 
 		$_SERVER[ WooPay_Session::VOUCH_HEADER ] = $this->build_vouch_header( [ 'customer_ip' => 'not-an-ip-address' ] );
@@ -303,7 +277,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_an_unsealed_address_cannot_be_stamped_on_an_order() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_customer_ip_address( '192.0.91.172' );
 
 		// Everything a visitor can arrange for themselves: the User-Agent, a Cart-Token, and
@@ -449,9 +423,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$_SERVER['HTTP_CART_TOKEN']                      = $guest_cart_token;
 		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
 
-		$order = \WC_Helper_Order::create_order( $verified_user->ID );
-		$order->set_billing_email( $verified_user->user_email );
-		$order->save();
+		$order = $this->create_saved_order( $verified_user->ID, $verified_user->user_email );
 		WooPay_Session::woopay_order_payment_status_changed( $order->get_id() );
 
 		$updated_order = wc_get_order( $order->get_id() );
@@ -470,9 +442,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		$this->setup_adapted_extensions();
 
-		$order = \WC_Helper_Order::create_order( $verified_user->ID );
-		$order->set_billing_email( 'test@example.com' );
-		$order->save();
+		$order = $this->create_saved_order( $verified_user->ID, 'test@example.com' );
 		WooPay_Session::woopay_order_payment_status_changed( $order->get_id() );
 
 		$updated_order = wc_get_order( $order->get_id() );
@@ -492,9 +462,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		$this->setup_adapted_extensions();
 
-		$order = \WC_Helper_Order::create_order( $verified_user->ID );
-		$order->set_billing_email( $verified_user->user_email );
-		$order->save();
+		$order = $this->create_saved_order( $verified_user->ID, $verified_user->user_email );
 		WooPay_Session::woopay_order_payment_status_changed( $order->get_id() );
 
 		$updated_order = wc_get_order( $order->get_id() );
@@ -1321,13 +1289,13 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_pay_for_order_session_is_refused_with_the_wrong_key() {
-		$order = WC_Helper_Order::create_order( 0 );
+		$order = $this->create_saved_order();
 
 		$this->assert_pay_for_order_session_refused( $order->get_id(), 'wc_order_not_the_real_key' );
 	}
 
 	public function test_pay_for_order_session_is_refused_without_a_key() {
-		$order = WC_Helper_Order::create_order( 0 );
+		$order = $this->create_saved_order();
 
 		$this->assert_pay_for_order_session_refused( $order->get_id(), null );
 	}
@@ -1335,7 +1303,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	public function test_pay_for_order_session_is_refused_for_another_customers_order() {
 		$owner   = self::factory()->user->create( [ 'role' => 'customer' ] );
 		$shopper = self::factory()->user->create( [ 'role' => 'customer' ] );
-		$order   = WC_Helper_Order::create_order( $owner );
+		$order   = $this->create_saved_order( $owner );
 		wp_set_current_user( $shopper );
 
 		// The key alone does not let one customer pay another's order.
@@ -1347,21 +1315,21 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_pay_for_order_session_opens_for_the_key_holder() {
-		$order = WC_Helper_Order::create_order( 0 );
+		$order = $this->create_saved_order();
 
 		$this->assert_pay_for_order_session_links_back_to( $order );
 	}
 
 	public function test_pay_for_order_session_opens_for_the_customer_who_owns_the_order() {
 		$owner = self::factory()->user->create( [ 'role' => 'customer' ] );
-		$order = WC_Helper_Order::create_order( $owner );
+		$order = $this->create_saved_order( $owner );
 		wp_set_current_user( $owner );
 
 		$this->assert_pay_for_order_session_links_back_to( $order );
 	}
 
 	public function test_pay_for_order_session_returns_an_error_when_the_store_api_refuses_the_order() {
-		$order           = $this->create_guest_order();
+		$order           = $this->create_saved_order( 0, self::GUEST_BILLING_EMAIL );
 		$received_emails = [];
 
 		[ $response, $sent ] = $this->post_pay_for_order_session( $order->get_id(), $order->get_order_key(), self::WRONG_BILLING_EMAIL, $this->guest_order_route( $order, $received_emails ) );
@@ -1379,7 +1347,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_pay_for_order_session_loads_the_order_with_the_billing_email_the_page_sends() {
-		$order           = $this->create_guest_order();
+		$order           = $this->create_saved_order( 0, self::GUEST_BILLING_EMAIL );
 		$received_emails = [];
 
 		[ , $sent ] = $this->post_pay_for_order_session( $order->get_id(), $order->get_order_key(), self::GUEST_BILLING_EMAIL, $this->guest_order_route( $order, $received_emails ) );
@@ -1390,7 +1358,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_init_session_request_returns_an_error_when_the_store_api_refuses_the_order() {
-		$order           = $this->create_guest_order();
+		$order           = $this->create_saved_order( 0, self::GUEST_BILLING_EMAIL );
 		$received_emails = [];
 		$order_route     = $this->guest_order_route( $order, $received_emails );
 		add_filter( 'rest_pre_dispatch', $order_route, 10, 3 );
@@ -1407,7 +1375,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_init_session_request_returns_an_error_for_an_unauthorized_pay_for_order() {
-		$order = WC_Helper_Order::create_order( 0 );
+		$order = $this->create_saved_order();
 		$this->mock_customer_service->expects( $this->never() )->method( 'get_customer_id_by_user_id' );
 
 		// A caller outside AJAX keeps control and gets nothing printed.
@@ -1421,7 +1389,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_ajax_get_woopay_session_refuses_a_pay_for_order_with_the_wrong_key() {
-		$order = WC_Helper_Order::create_order( 0 );
+		$order = $this->create_saved_order();
 
 		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$_SERVER['HTTP_ORIGIN']    = home_url();
@@ -2086,13 +2054,18 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Creates a guest order with a billing email.
+	 * Saves a payable order for flows that look it up by ID.
 	 *
+	 * @param int    $customer_id   Owner of the order, or zero for a guest.
+	 * @param string $billing_email Email carried through the order and preload requests.
 	 * @return WC_Order
 	 */
-	private function create_guest_order(): WC_Order {
-		$order = WC_Helper_Order::create_order( 0 );
-		$order->set_billing_email( self::GUEST_BILLING_EMAIL );
+	private function create_saved_order( int $customer_id = 0, string $billing_email = 'admin@example.org' ): WC_Order {
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_customer_id( $customer_id );
+		$order->set_billing_email( $billing_email );
+		$order->set_total( self::ORDER_TOTAL );
 		$order->save();
 
 		return $order;
