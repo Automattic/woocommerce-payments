@@ -1487,6 +1487,46 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $this->get_claim_expiry( $other_order->get_id() ) );
 	}
 
+	public function test_claim_order_payment_waits_when_its_first_claim_query_fails_while_another_request_holds_the_order() {
+		$order   = WC_Helper_Order::create_order();
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				if ( null !== $this->query_breaker ) {
+					$this->restore_rate_limit_queries();
+					$this->insert_claim( $order->get_id(), time() + 300 );
+				}
+			}
+		);
+		$this->break_rate_limit_queries( 'INSERT' );
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->restore_rate_limit_queries();
+		$this->assertSame( 'fail', $result['result'] );
+		$this->assertSame( 20, $service->waits );
+	}
+
+	public function test_claim_order_payment_takes_the_order_once_a_failed_claim_query_works_again() {
+		$order = WC_Helper_Order::create_order();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				if ( null === $this->query_breaker ) {
+					$this->break_rate_limit_queries( 'INSERT' );
+					return;
+				}
+				$this->restore_rate_limit_queries();
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+		$this->assertSame( 2, $service->waits );
+		$this->assertEqualsWithDelta( time() + 300, $this->get_claim_expiry( $order->get_id() ), 2 );
+	}
+
 	public function test_claim_order_payment_lets_the_payment_through_and_logs_when_the_claim_cannot_be_stored() {
 		$order   = WC_Helper_Order::create_order();
 		$service = $this->service_that_waits();
@@ -1497,7 +1537,7 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->restore_rate_limit_queries();
 		$this->assertNull( $result );
-		$this->assertSame( 0, $service->waits );
+		$this->assertSame( 1, $service->waits );
 		$this->assertCount( 2, $this->logged );
 		$this->assertStringStartsWith( sprintf( 'Could not claim order %d for payment: ', $order->get_id() ), $this->logged[0] );
 		$this->assertSame( sprintf( 'Order %d was paid without a claim, which could not be stored.', $order->get_id() ), $this->logged[1] );

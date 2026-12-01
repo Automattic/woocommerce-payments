@@ -116,18 +116,20 @@ class Duplicate_Payment_Prevention_Service {
 	 * that request settled the order, this one returns the order received page and does nothing else.
 	 *
 	 * Release the claim with `release_order_payment_claim()`. A request that exits first releases it at
-	 * shutdown. If the claim cannot be stored, the payment goes ahead without one.
+	 * shutdown. If the claim cannot be stored on two tries in a row, the payment goes ahead without one.
 	 *
 	 * @param WC_Order $order The order being paid. Read again from storage once claimed.
 	 *
 	 * @return array|null Null when this request may go on to pay the order, its payment result otherwise.
 	 */
 	public function claim_order_payment( WC_Order $order ): ?array {
-		$claimed = $this->try_to_claim_order_payment( $order );
+		$claimed     = $this->try_to_claim_order_payment( $order );
+		$table_works = null !== $claimed;
 		for ( $waits = 0; true !== $claimed; ++$waits ) {
-			// Once another request was seen holding the order, a failed query may be that request's lock, as a
-			// deadlock is, so only a failure on the first try lets the payment go ahead without a claim.
-			if ( null === $claimed && 0 === $waits ) {
+			// A failed query can be another request's lock on the claim, as a deadlock between two requests taking
+			// it is, so it counts as held. Only a table that has failed on every try, twice, lets the payment go
+			// ahead without a claim.
+			if ( null === $claimed && ! $table_works && $waits > 0 ) {
 				\WC_Payments_Utils::log_to_wc( sprintf( 'Order %d was paid without a claim, which could not be stored.', $order->get_id() ) );
 				break;
 			}
@@ -135,7 +137,8 @@ class Duplicate_Payment_Prevention_Service {
 				return $this->refuse_payment_while_order_is_being_paid( $order );
 			}
 			$this->wait_before_claiming_again();
-			$claimed = $this->try_to_claim_order_payment( $order );
+			$claimed     = $this->try_to_claim_order_payment( $order );
+			$table_works = $table_works || null !== $claimed;
 		}
 
 		$loaded_status = $order->get_status();
