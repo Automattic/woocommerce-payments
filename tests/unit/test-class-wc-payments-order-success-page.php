@@ -189,21 +189,34 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		$this->assertStringNotContainsString( '•••', $result );
 	}
 
-	public function test_show_woopay_payment_method_name_empty_order() {
-		$method_name = 'Credit card';
-		$result      = $this->payments_order_success_page->show_woocommerce_payments_payment_method_name( $method_name, null );
-
-		$this->assertSame( $method_name, $result );
-	}
-
-	public function test_show_woopay_payment_method_name_without_woopay_meta() {
-		$order = WC_Helper_Order::create_order();
+	public function test_card_payment_title_changes_only_on_the_order_received_page() {
+		$order = new WC_Order();
+		$order->set_payment_method( 'woocommerce_payments' );
+		$order->set_payment_method_title( 'Card at checkout' );
+		$order->update_meta_data( '_card_brand', 'visa' );
+		$order->update_meta_data( 'last4', '4242' );
 		$order->save();
 
-		$method_name = 'Credit card';
-		$result      = $this->payments_order_success_page->show_woocommerce_payments_payment_method_name( $method_name, $order );
+		$on_receipt_page = false;
+		$is_receipt_page = static function () use ( &$on_receipt_page ) {
+			return $on_receipt_page;
+		};
+		add_filter( 'woocommerce_is_order_received_page', $is_receipt_page, PHP_INT_MAX );
+		$this->payments_order_success_page->register_payment_method_override();
 
-		$this->assertSame( $method_name, $result );
+		try {
+			$this->assertSame( 'Card at checkout', $order->get_payment_method_title() );
+
+			$on_receipt_page = true;
+			$title           = $order->get_payment_method_title();
+
+			$this->assertStringContainsString( 'wc-payment-card-logo', $title );
+			$this->assertStringContainsString( 'assets/images/cards/visa.svg', $title );
+			$this->assertStringContainsString( '••• 4242', $title );
+		} finally {
+			$this->payments_order_success_page->unregister_payment_method_override();
+			remove_filter( 'woocommerce_is_order_received_page', $is_receipt_page, PHP_INT_MAX );
+		}
 	}
 
 	public function test_show_woocommerce_payments_payment_method_name_shows_link_for_one_off_link_payment() {
