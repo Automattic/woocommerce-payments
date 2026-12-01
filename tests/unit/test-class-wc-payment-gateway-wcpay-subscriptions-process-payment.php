@@ -8,6 +8,7 @@
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Create_Setup_Intention;
+use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
 use WCPay\Constants\Payment_Method;
@@ -397,7 +398,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 
 	public function test_zero_dollar_subscription_with_confirmation_token() {
 		$confirmation_token = 'ctoken_mock';
-		$order              = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$order              = $this->create_zero_total_order();
 		$subscriptions      = [ new WC_Subscription() ];
 		$subscriptions[0]->set_parent( $order );
 
@@ -583,7 +584,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	}
 
 	public function test_card_is_saved_when_updating_subscription_payment_method() {
-		$order = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$order = $this->create_zero_total_order();
 
 		$_GET = [ 'change_payment_method' => 10 ];
 
@@ -633,7 +634,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	}
 
 	public function test_card_change_counts_declines_in_the_session_only() {
-		$order = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$order = $this->create_zero_total_order();
 
 		$_GET = [ 'change_payment_method' => 10 ];
 
@@ -665,7 +666,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	}
 
 	public function test_card_is_saved_when_updating_subscription_using_saved_payment_method() {
-		$order = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$order = $this->create_zero_total_order();
 
 		$_POST = [
 			'payment_method'        => WC_Payment_Gateway_WCPay::GATEWAY_ID,
@@ -756,6 +757,18 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 
 		$this->assertEquals( 'success', $result['result'] );
 		$this->assertEquals( 6, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * Save a pending order for setup and card-change paths that do not complete payment.
+	 */
+	private function create_zero_total_order(): WC_Order {
+		$order = new WC_Order();
+		$order->set_customer_id( self::USER_ID );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '0' );
+		$order->save();
+		return $order;
 	}
 
 	private function create_stock_managed_product( int $stock_quantity ): WC_Product_Simple {
