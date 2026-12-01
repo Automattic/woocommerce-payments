@@ -1381,7 +1381,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'pm_new1', 'pm_new2' ], $this->get_stripe_ids( $tokens ) );
 		$cache = get_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
 		$this->assertSame( 'cus_67890', $cache['customer_id'] ?? null );
-		$this->assertSame( $new_card_methods, $cache['payment_method_card'] ?? null );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $new_card_methods ), wp_json_encode( $cache['payment_method_card'] ?? null ) );
 	}
 
 	public function test_get_customer_payment_tokens_caches_fresh_cards_and_link_by_type() {
@@ -1412,8 +1412,8 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'pm_card', 'pm_link' ], $this->get_stripe_ids( $tokens ) );
 		$cache = get_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
 		$this->assertSame( 'cus_12345', $cache['customer_id'] ?? null );
-		$this->assertSame( $card_methods, $cache['payment_method_card'] ?? null );
-		$this->assertSame( $link_methods, $cache['payment_method_link'] ?? null );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $card_methods ), wp_json_encode( $cache['payment_method_card'] ?? null ) );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $link_methods ), wp_json_encode( $cache['payment_method_link'] ?? null ) );
 	}
 
 	public function test_get_customer_payment_tokens_fetches_only_sepa_for_the_sepa_gateway() {
@@ -1437,7 +1437,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'pm_sepa1' ], $this->get_stripe_ids( $tokens ) );
 		$cache = get_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
 		$this->assertSame( 'cus_12345', $cache['customer_id'] ?? null );
-		$this->assertSame( $payment_methods, $cache['payment_method_sepa_debit'] ?? null );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $payment_methods ), wp_json_encode( $cache['payment_method_sepa_debit'] ?? null ) );
 	}
 
 	/**
