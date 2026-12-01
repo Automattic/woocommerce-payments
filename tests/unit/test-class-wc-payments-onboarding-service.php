@@ -42,104 +42,20 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Mock WC_Payments_Session_Service
 	 *
-	 * @var MockObject
+	 * @var WC_Payments_Session_Service&MockObject
 	 */
 	private $mock_session_service;
-
-	/**
-	 * Example business types array.
-	 *
-	 * @var array
-	 */
-	private $mock_business_types = [
-		[
-			'key'   => Country_Code::UNITED_STATES,
-			'name'  => 'United States (US)',
-			'types' => [
-				[
-					'key'        => 'individual',
-					'name'       => 'Individual',
-					'structures' => [],
-				],
-				[
-					'key'        => 'company',
-					'name'       => 'Company',
-					'structures' => [
-						[
-							'key'  => 'sole_proprietorship',
-							'name' => 'Sole proprietorship',
-						],
-						[
-							'key'  => 'single_member_llc',
-							'name' => 'Single member llc',
-						],
-						[
-							'key'  => 'multi_member_llc',
-							'name' => 'Multi member llc',
-						],
-						[
-							'key'  => 'private_partnership',
-							'name' => 'Private partnership',
-						],
-						[
-							'key'  => 'private_corporation',
-							'name' => 'Private corporation',
-						],
-						[
-							'key'  => 'unincorporated_association',
-							'name' => 'Unincorporated association',
-						],
-						[
-							'key'  => 'public_partnership',
-							'name' => 'Public partnership',
-						],
-						[
-							'key'  => 'public_corporation',
-							'name' => 'Public corporation',
-						],
-					],
-				],
-				[
-					'key'        => 'non_profit',
-					'name'       => 'Non profit',
-					'structures' => [
-						[
-							'key'  => 'incorporated_non_profit',
-							'name' => 'Incorporated non profit',
-						],
-						[
-							'key'  => 'unincorporated_non_profit',
-							'name' => 'Unincorporated non profit',
-						],
-					],
-				],
-				[
-					'key'        => 'government_entity',
-					'name'       => 'Government entity',
-					'structures' => [
-						[
-							'key'  => 'governmental_unit',
-							'name' => 'Governmental unit',
-						],
-						[
-							'key'  => 'government_instrumentality',
-							'name' => 'Government instrumentality',
-						],
-						[
-							'key'  => 'tax_exempt_government_instrumentality',
-							'name' => 'Tax exempt government instrumentality',
-						],
-					],
-				],
-			],
-		],
-	];
 
 	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
-		$option_names = [ WC_Payments::get_gateway()->get_option_key() ];
+		$option_names = [
+			WC_Payments::get_gateway()->get_option_key(),
+			Database_Cache::ONBOARDING_FIELDS_DATA_KEY,
+			Database_Cache::BUSINESS_TYPES_KEY,
+			Database_Cache::RECOMMENDED_PAYMENT_METHODS,
+		];
 		foreach ( [ Payment_Method::CARD, LinkDefinition::get_id(), ApplePayDefinition::get_id(), GooglePayDefinition::get_id() ] as $id ) {
 			$gateway = WC_Payments::get_payment_gateway_by_id( $id );
 			if ( $gateway ) {
@@ -150,9 +66,11 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		parent::set_up();
 		$this->preserve_gateway_settings( WC_Payments::get_gateway(), ...array_values( WC_Payments::get_payment_gateway_map() ) );
 
-		$this->mock_api_client      = $this->createMock( WC_Payments_API_Client::class );
-		$this->mock_database_cache  = $this->createMock( Database_Cache::class );
-		$this->mock_session_service = $this->createMock( WC_Payments_Session_Service::class );
+		$this->mock_api_client     = $this->createMock( WC_Payments_API_Client::class );
+		$this->mock_database_cache = $this->createMock( Database_Cache::class );
+		/** @var WC_Payments_Session_Service&MockObject $session_service */
+		$session_service            = $this->createMock( WC_Payments_Session_Service::class );
+		$this->mock_session_service = $session_service;
 
 		$this->onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $this->mock_database_cache, $this->mock_session_service );
 		$this->onboarding_service->init_hooks();
@@ -170,19 +88,28 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	public function test_filters_registered_properly() {
 		$this->assertNotFalse( has_filter( 'admin_body_class', [ $this->onboarding_service, 'add_admin_body_classes' ] ) );
 		$this->assertNotFalse( has_filter( 'wc_payments_get_onboarding_data_args', [ $this->onboarding_service, 'add_woocommerce_store_id_to_request' ] ) );
-		$this->assertNotFalse( has_action( 'woocommerce_woocommerce_payments_updated', [ $this->onboarding_service, 'clear_cached_onboarding_fields_data' ] ) );
 	}
 
-	public function test_clear_cached_onboarding_fields_data() {
-		$this->mock_database_cache
-			->expects( $this->exactly( 2 ) )
-			->method( 'delete' )
-			->withConsecutive(
-				[ Database_Cache::ONBOARDING_FIELDS_DATA_KEY ],
-				[ Database_Cache::BUSINESS_TYPES_KEY ]
-			);
+	public function test_plugin_update_clears_onboarding_fields_and_business_types() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$cache = new Database_Cache();
+		$cache->add( Database_Cache::ONBOARDING_FIELDS_DATA_KEY, [ 'required' => [ 'company' ] ] );
+		$cache->add( Database_Cache::BUSINESS_TYPES_KEY, [ [ 'key' => Country_Code::UNITED_STATES ] ] );
+		$cache->add( Database_Cache::RECOMMENDED_PAYMENT_METHODS, [ Payment_Method::CARD ] );
 
-		$this->onboarding_service->clear_cached_onboarding_fields_data();
+		// Isolate the service whose hooks we initialize from the bootstrap and setup services.
+		remove_all_actions( 'woocommerce_woocommerce_payments_updated' );
+		$onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $cache, $this->mock_session_service );
+		$onboarding_service->init_hooks();
+
+		/** This action is fired when WooPayments runs its version upgrade tasks. */
+		do_action( 'woocommerce_woocommerce_payments_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+
+		$this->assertNull( $cache->get( 'wcpay_onboarding_fields_data', true ) );
+		$this->assertNull( $cache->get( 'wcpay_business_types_data', true ) );
+		$this->assertFalse( get_option( 'wcpay_onboarding_fields_data' ) );
+		$this->assertFalse( get_option( 'wcpay_business_types_data' ) );
+		$this->assertSame( [ 'card' ], $cache->get( 'wcpay_recommended_payment_methods', true ) );
 	}
 
 	public function test_cleanup_on_account_reset_deletes_store_had_woopayments_options() {
@@ -330,35 +257,46 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( [], $this->onboarding_service->get_cached_business_types() );
 	}
 
-	public function test_get_cached_business_types_from_cache() {
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'is_server_connected' )
-			->willReturn( true );
+	public function test_get_cached_business_types_fetches_and_reuses_saved_types() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$cache = new Database_Cache();
+		$cache->delete( Database_Cache::BUSINESS_TYPES_KEY );
+		$business_types = [
+			[
+				'key'   => Country_Code::UNITED_STATES,
+				'name'  => 'United States (US)',
+				'types' => [
+					[
+						'key'        => 'individual',
+						'name'       => 'Individual',
+						'structures' => [],
+					],
+				],
+			],
+		];
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client->expects( $this->once() )->method( 'get_onboarding_business_types' )->willReturn( $business_types );
 
-		$this->mock_database_cache
-			->expects( $this->once() )
-			->method( 'get_or_add' )
-			->willReturn( $this->mock_business_types );
+		$onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $cache, $this->mock_session_service );
+		$fresh_service      = new WC_Payments_Onboarding_Service( $this->mock_api_client, new Database_Cache(), $this->mock_session_service );
+		$fetched            = $onboarding_service->get_cached_business_types();
+		$cached             = $fresh_service->get_cached_business_types();
 
-		$this->assertEquals(
-			$this->mock_business_types,
-			$this->onboarding_service->get_cached_business_types()
-		);
+		$this->assertSame( $business_types, $fetched );
+		$this->assertSame( $business_types, $cached );
+		$this->assertSame( $business_types, get_option( 'wcpay_business_types_data' )['data'] ?? null );
 	}
 
-	public function test_get_cached_business_types_cached_error() {
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'is_server_connected' )
-			->willReturn( true );
+	public function test_get_cached_business_types_returns_false_when_no_types_are_available() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$cache = new Database_Cache();
+		$cache->delete( Database_Cache::BUSINESS_TYPES_KEY );
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client->expects( $this->once() )->method( 'get_onboarding_business_types' )->willReturn( [] );
 
-		$this->mock_database_cache
-			->expects( $this->once() )
-			->method( 'get_or_add' )
-			->willReturn( null );
+		$onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $cache, $this->mock_session_service );
 
-		$this->assertFalse( $this->onboarding_service->get_cached_business_types() );
+		$this->assertFalse( $onboarding_service->get_cached_business_types() );
 	}
 
 	public function test_add_admin_body_classes_when_not_onboarding() {

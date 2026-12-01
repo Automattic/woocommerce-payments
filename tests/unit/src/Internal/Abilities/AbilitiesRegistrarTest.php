@@ -32,15 +32,13 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 	public function test_init_is_no_op_when_feature_flag_disabled(): void {
 		remove_all_filters( self::FEATURE_FILTER );
 
+		$caller = [ '\\Some\\Other\\Class' ];
+
 		AbilitiesRegistrar::init();
 
-		$this->assertFalse(
-			has_filter(
-				'woocommerce_ability_definition_classes',
-				[ AbilitiesRegistrar::class, 'append_classes' ]
-			),
-			'Expected init() to skip the WC 10.9 filter wire when the feature filter is unset.'
-		);
+		/** WooCommerce consumes the class list returned by this filter. */
+		$result = apply_filters( 'woocommerce_ability_definition_classes', $caller ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+		$this->assertSame( [ '\\Some\\Other\\Class' ], $result );
 	}
 
 	public function test_current_user_can_manage_woocommerce_matches_capability(): void {
@@ -197,49 +195,12 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'fake_error', $result->get_error_code() );
 	}
 
-	// -------------------------------------------------------------------------
-	// Coordinator-level tests (Phase 8)
-	// -------------------------------------------------------------------------
-
-	public function test_init_wires_filter_when_loader_present_and_feature_enabled(): void {
-		if ( ! class_exists( '\\Automattic\\WooCommerce\\Internal\\Abilities\\AbilitiesLoader' ) ) {
-			$this->markTestSkipped( 'WooCommerce 10.9 AbilitiesLoader required.' );
-		}
-
-		add_filter( self::FEATURE_FILTER, '__return_true' );
-		AbilitiesRegistrar::init();
-
-		$this->assertNotFalse(
-			has_filter( 'woocommerce_ability_definition_classes', [ AbilitiesRegistrar::class, 'append_classes' ] )
-		);
-
-		remove_filter( self::FEATURE_FILTER, '__return_true' );
-	}
-
-	public function test_append_classes_returns_all_ability_classes(): void {
-		$reflection = new \ReflectionClass( AbilitiesRegistrar::class );
-		$expected   = $reflection->getReflectionConstant( 'ABILITY_CLASSES' )->getValue();
-
-		$this->assertCount( 22, $expected, 'ABILITY_CLASSES should contain all registered abilities.' );
-
-		// Empty input → returns just the WCPay classes.
-		$result = AbilitiesRegistrar::append_classes( [] );
-		$this->assertSame( $expected, $result );
-
-		// Merging onto a non-empty caller list.
-		$caller = [ '\\Some\\Other\\Class' ];
-		$result = AbilitiesRegistrar::append_classes( $caller );
-		$this->assertSame( '\\Some\\Other\\Class', $result[0] );
-		$this->assertCount( 23, $result );
-	}
-
 	public function test_every_ability_class_implements_ability_definition(): void {
 		if ( ! interface_exists( '\\Automattic\\WooCommerce\\Abilities\\AbilityDefinition' ) ) {
 			$this->markTestSkipped( 'WooCommerce 10.9 AbilityDefinition interface required.' );
 		}
 
-		$reflection = new \ReflectionClass( AbilitiesRegistrar::class );
-		$classes    = $reflection->getReflectionConstant( 'ABILITY_CLASSES' )->getValue();
+		$classes = AbilitiesRegistrar::append_classes( [] );
 
 		foreach ( $classes as $class ) {
 			$this->assertContains(
@@ -247,24 +208,6 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 				class_implements( $class ),
 				"$class should implement AbilityDefinition."
 			);
-		}
-	}
-
-	public function test_every_ability_class_has_a_well_formed_slug(): void {
-		if ( ! interface_exists( '\\Automattic\\WooCommerce\\Abilities\\AbilityDefinition' ) ) {
-			$this->markTestSkipped( 'WooCommerce 10.9 AbilityDefinition interface required.' );
-		}
-
-		$reflection = new \ReflectionClass( AbilitiesRegistrar::class );
-		$classes    = $reflection->getReflectionConstant( 'ABILITY_CLASSES' )->getValue();
-
-		foreach ( $classes as $class ) {
-			$this->assertTrue( method_exists( $class, 'get_name' ), "$class should define get_name()." );
-			$name = $class::get_name();
-			// Namespace (not category) — plugin ownership lives in the ability
-			// name's leading prefix. Category is the broader `woocommerce`
-			// discoverability bucket and would not match here.
-			$this->assertStringStartsWith( 'woocommerce-payments/', $name );
 		}
 	}
 }

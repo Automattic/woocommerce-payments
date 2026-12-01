@@ -1288,18 +1288,35 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Classic and Store API checkouts remove the details through their order processed actions.
+	 * Both checkout paths clear the saved details before WooCommerce Subscriptions copies the order.
 	 *
 	 * @dataProvider provider_checkout_order_processed_actions
 	 *
 	 * @param string $action The checkout action.
 	 */
 	public function test_checkout_order_processed_removes_details_for_other_gateway( string $action ) {
-		$order = $this->create_order_with_payment_details( self::OTHER_GATEWAY_ID );
+		$order             = $this->create_order_with_payment_details( self::OTHER_GATEWAY_ID );
+		$bootstrap_cleanup = [ WC_Payments::get_order_service(), 'maybe_remove_payment_details_for_other_gateway' ];
+		$priority          = has_action( $action, $bootstrap_cleanup );
+		if ( false !== $priority ) {
+			remove_action( $action, $bootstrap_cleanup, $priority );
+		}
+
+		$copied_metadata = null;
+		// Subscribe before initializing this service so a move to priority 50 also breaks the copy.
+		add_action(
+			$action,
+			static function ( $order_or_id ) use ( &$copied_metadata ) {
+				$source          = $order_or_id instanceof WC_Order ? $order_or_id : wc_get_order( $order_or_id );
+				$copied_metadata = [ $source->get_meta( '_stripe_customer_id' ), $source->get_meta( '_payment_method_id' ) ];
+			},
+			50
+		);
 		$this->order_service->init_hooks();
 
 		$this->fire_checkout_order_processed( $action, $order );
 
+		$this->assertSame( [ '', '' ], $copied_metadata );
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( '', $order->get_meta( '_stripe_customer_id' ) );
 		$this->assertSame( '', $order->get_meta( '_payment_method_id' ) );
@@ -1369,23 +1386,6 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( '', $order->get_meta( '_stripe_customer_id' ) );
 		$this->assertGreaterThanOrEqual( $before, (int) $order->get_meta( WC_Payments_Order_Service::PAYMENT_DETAILS_REMOVED_META_KEY ) );
-	}
-
-	/**
-	 * The details go before WooCommerce Subscriptions copies the order into new subscriptions and switches,
-	 * which it does on these actions at priorities 100 and 50.
-	 *
-	 * @dataProvider provider_checkout_order_processed_actions
-	 *
-	 * @param string $action The checkout action.
-	 */
-	public function test_init_hooks_removes_details_before_subscriptions_copies_the_order( string $action ) {
-		$this->order_service->init_hooks();
-
-		$priority = has_action( $action, [ $this->order_service, 'maybe_remove_payment_details_for_other_gateway' ] );
-
-		$this->assertNotFalse( $priority );
-		$this->assertLessThan( 50, $priority );
 	}
 
 	/**
@@ -2505,57 +2505,36 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * init_hooks must register the subject and heading filters for every order email in
-	 * TEST_MODE_INDICATOR_EMAIL_IDS, including the paid-invoice variant.
-	 */
-	public function test_init_hooks_registers_test_mode_email_filters() {
-		$this->order_service->init_hooks();
-
-		foreach ( WC_Payments_Order_Service::TEST_MODE_INDICATOR_EMAIL_IDS as $email_id ) {
-			$this->assertNotFalse(
-				has_filter( "woocommerce_email_subject_{$email_id}", [ $this->order_service, 'maybe_add_test_mode_to_email_subject' ] ),
-				"Missing subject filter for {$email_id}"
-			);
-			$this->assertNotFalse(
-				has_filter( "woocommerce_email_heading_{$email_id}", [ $this->order_service, 'maybe_add_test_mode_to_email_heading' ] ),
-				"Missing heading filter for {$email_id}"
-			);
-		}
-
-		// Paid invoices route through the *_paid filter variant (WC_Email_Customer_Invoice swaps
-		// the suffix for processing/completed orders), so it must be covered explicitly.
-		$this->assertContains( 'customer_invoice_paid', WC_Payments_Order_Service::TEST_MODE_INDICATOR_EMAIL_IDS );
-
-		// The admin failure/cancellation notifications carry the marker too: a test-mode decline
-		// reaches process_payment (which persists the mode) before failing, so the order keeps its
-		// test-mode meta and the email would otherwise read as a real failed/cancelled payment.
-		$this->assertContains( 'failed_order', WC_Payments_Order_Service::TEST_MODE_INDICATOR_EMAIL_IDS );
-		$this->assertContains( 'cancelled_order', WC_Payments_Order_Service::TEST_MODE_INDICATOR_EMAIL_IDS );
-	}
-
-	/**
-	 * The marker must apply end-to-end through WordPress' filter system (not only via a direct
-	 * callback call), which guards against an accepted_args regression that would null $order and
-	 * silently drop the marker on every real email.
+	 * Merchant and shopper order emails mark both the subject and heading when the order was paid in test mode.
 	 */
 	public function test_test_mode_marker_applied_through_registered_filters() {
+		$email_ids = [
+			'new_order',
+			'failed_order',
+			'cancelled_order',
+			'customer_processing_order',
+			'customer_completed_order',
+			'customer_on_hold_order',
+			'customer_invoice',
+			'customer_invoice_paid',
+		];
+
+		foreach ( $email_ids as $email_id ) {
+			remove_filter( "woocommerce_email_subject_{$email_id}", [ WC_Payments::get_order_service(), 'maybe_add_test_mode_to_email_subject' ] );
+			remove_filter( "woocommerce_email_heading_{$email_id}", [ WC_Payments::get_order_service(), 'maybe_add_test_mode_to_email_heading' ] );
+		}
 		$this->order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::TEST );
-		$this->order->save();
 		$this->order_service->init_hooks();
 
-		$this->assertStringContainsString(
-			'[Test]',
-			apply_filters( 'woocommerce_email_subject_new_order', '[Apparel Clothing]: New order #1811', $this->order ) // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-		);
-		$this->assertStringContainsString(
-			'[Test]',
-			apply_filters( 'woocommerce_email_heading_new_order', 'New order: #1811', $this->order ) // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-		);
-		// Paid-invoice variant: the dominant path for invoice resends on WooPayments orders.
-		$this->assertStringContainsString(
-			'[Test]',
-			apply_filters( 'woocommerce_email_subject_customer_invoice_paid', 'Invoice for order #1811', $this->order ) // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-		);
+		foreach ( $email_ids as $email_id ) {
+			/** Filters the subject of a WooCommerce order email. */
+			$subject = apply_filters( "woocommerce_email_subject_{$email_id}", '[Apparel Clothing]: Order #1811', $this->order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+			/** Filters the heading of a WooCommerce order email. */
+			$heading = apply_filters( "woocommerce_email_heading_{$email_id}", 'Order #1811', $this->order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+
+			$this->assertSame( '[Test] [Apparel Clothing]: Order #1811', $subject, "Subject for {$email_id}" );
+			$this->assertSame( '[Test] Order #1811', $heading, "Heading for {$email_id}" );
+		}
 	}
 
 	/**

@@ -607,19 +607,30 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $reflection->invoke( $this->remediation ) );
 	}
 
-	public function test_sync_order_stats_writes_the_order_stats_row() {
+	public function test_remediate_order_restores_missing_analytics_stats() {
 		global $wpdb;
-		$order = WC_Helper_Order::create_order();
-		$wpdb->delete( $wpdb->prefix . 'wc_order_stats', [ 'order_id' => $order->get_id() ] );
 
-		// Use reflection to test protected method.
-		$reflection = new ReflectionMethod( WC_Payments_Remediate_Canceled_Auth_Fees::class, 'sync_order_stats' );
-		$reflection->setAccessible( true );
-		$reflection->invoke( $this->remediation, $order->get_id() );
+		$order = new WC_Order();
+		$order->set_total( '42.00' );
+		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
+		$order->save();
+		$id = $order->get_id();
+		$wpdb->delete( $wpdb->prefix . 'wc_order_stats', [ 'order_id' => $id ] );
 
+		$get_stats = static function () use ( $wpdb, $id ) {
+			return $wpdb->get_row(
+				$wpdb->prepare( "SELECT status, total_sales FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d", $id ),
+				ARRAY_A
+			);
+		};
+		$this->assertNull( $get_stats() );
+		$this->assertTrue( $this->remediation->remediate_order( $order ) );
 		$this->assertSame(
-			'1',
-			$wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->prefix}wc_order_stats WHERE order_id = %d", $order->get_id() ) )
+			[
+				'status'      => 'wc-pending',
+				'total_sales' => '42',
+			],
+			$get_stats()
 		);
 	}
 
@@ -676,23 +687,6 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		// Verify delete_order_stats was called for both refunds.
 		$this->assertContains( $refund1_id, $deleted_order_ids, 'delete_order_stats should be called for refund 1' );
 		$this->assertContains( $refund2_id, $deleted_order_ids, 'delete_order_stats should be called for refund 2' );
-	}
-
-	public function test_remediate_order_calls_sync_order_stats() {
-		// Create a mock that tracks if sync_order_stats is called.
-		$mock_remediation = $this->getMockBuilder( WC_Payments_Remediate_Canceled_Auth_Fees::class )
-			->onlyMethods( [ 'sync_order_stats' ] )
-			->getMock();
-
-		$order = WC_Helper_Order::create_order();
-		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
-		$order->save();
-
-		$mock_remediation->expects( $this->once() )
-			->method( 'sync_order_stats' )
-			->with( $order->get_id() );
-
-		$mock_remediation->remediate_order( $order );
 	}
 
 	public function test_remediate_order_fires_woocommerce_refund_deleted_hook() {
