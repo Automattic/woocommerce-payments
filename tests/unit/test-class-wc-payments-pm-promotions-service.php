@@ -618,72 +618,6 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 	 * =========================================================================
 	 */
 
-	public function test_normalize_promotions_adds_payment_method_title() {
-		$promotions = [
-			$this->create_valid_promotion( [ 'payment_method' => Payment_Method::KLARNA ] ),
-		];
-
-		$result = $this->invoke_private_method( 'normalize_promotions', [ $promotions ] );
-
-		$this->assertArrayHasKey( 'payment_method_title', $result[0] );
-		// Fallback should capitalize the PM ID if no payment method object found.
-		$this->assertNotEmpty( $result[0]['payment_method_title'] );
-	}
-
-	public function test_normalize_promotions_keeps_existing_payment_method_title() {
-		$promotions = [
-			$this->create_valid_promotion(
-				[
-					'payment_method'       => Payment_Method::KLARNA,
-					'payment_method_title' => 'Custom Klarna Title',
-				]
-			),
-		];
-
-		$result = $this->invoke_private_method( 'normalize_promotions', [ $promotions ] );
-
-		$this->assertSame( 'Custom Klarna Title', $result[0]['payment_method_title'] );
-	}
-
-	public function test_normalize_promotions_applies_cta_label_fallback() {
-		$promotion = $this->create_valid_promotion( [ 'payment_method' => Payment_Method::KLARNA ] );
-		unset( $promotion['cta_label'] );
-
-		$result = $this->invoke_private_method( 'normalize_promotions', [ [ $promotion ] ] );
-
-		$this->assertStringContainsString( 'Enable', $result[0]['cta_label'] );
-	}
-
-	public function test_normalize_promotions_keeps_existing_cta_label() {
-		$promotions = [
-			$this->create_valid_promotion( [ 'cta_label' => 'Custom CTA' ] ),
-		];
-
-		$result = $this->invoke_private_method( 'normalize_promotions', [ $promotions ] );
-
-		$this->assertSame( 'Custom CTA', $result[0]['cta_label'] );
-	}
-
-	public function test_normalize_promotions_applies_tc_label_fallback() {
-		$promotion = $this->create_valid_promotion();
-		unset( $promotion['tc_label'] );
-
-		$result = $this->invoke_private_method( 'normalize_promotions', [ [ $promotion ] ] );
-
-		$this->assertArrayHasKey( 'tc_label', $result[0] );
-		$this->assertNotEmpty( $result[0]['tc_label'] );
-	}
-
-	public function test_normalize_promotions_keeps_existing_tc_label() {
-		$promotions = [
-			$this->create_valid_promotion( [ 'tc_label' => 'Custom Terms' ] ),
-		];
-
-		$result = $this->invoke_private_method( 'normalize_promotions', [ $promotions ] );
-
-		$this->assertSame( 'Custom Terms', $result[0]['tc_label'] );
-	}
-
 	public function test_normalize_promotions_skips_tc_label_fallback_when_tc_url_in_description() {
 		$tc_url     = 'https://example.com/terms';
 		$promotions = [
@@ -738,27 +672,6 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 		// Title should strip all HTML.
 		$this->assertStringNotContainsString( '<script>', $result[0]['title'] );
 		$this->assertStringContainsString( 'Test Title', $result[0]['title'] );
-	}
-
-	public function test_normalize_promotions_sanitizes_key_fields_with_sanitize_key() {
-		$promotions = [
-			$this->create_valid_promotion(
-				[
-					'id'             => 'Test-Promo__Spotlight',
-					'promo_id'       => 'Test-Promo',
-					'payment_method' => 'Klarna',
-					'type'           => 'Spotlight',
-				]
-			),
-		];
-
-		$result = $this->invoke_private_method( 'normalize_promotions', [ $promotions ] );
-
-		// sanitize_key converts to lowercase and removes special chars.
-		$this->assertSame( 'test-promo__spotlight', $result[0]['id'] );
-		$this->assertSame( 'test-promo', $result[0]['promo_id'] );
-		$this->assertSame( 'klarna', $result[0]['payment_method'] );
-		$this->assertSame( 'spotlight', $result[0]['type'] );
 	}
 
 	public function test_normalize_promotions_spotlight_description_allows_light_html() {
@@ -1278,39 +1191,63 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $result );
 	}
 
-	public function test_get_visible_promotions_filters_and_normalizes() {
+	public function test_get_visible_promotions_returns_normalized_defaults_and_supplied_labels() {
 		$this->log_in_as_admin();
+		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [] );
 
-		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
-			->willReturn( [] ); // No PMs enabled, promotions should show.
-
-		// Set up cache with valid promotions.
+		$spotlight = $this->create_valid_promotion(
+			[
+				'id'       => 'Test-Promo__Spotlight!',
+				'promo_id' => 'Test-Promo!',
+				'title'    => '<strong>Intro offer</strong>',
+			]
+		);
+		unset( $spotlight['cta_label'], $spotlight['tc_label'] );
+		$badge = $this->create_valid_promotion(
+			[
+				'id'                   => 'affirm-promo__badge',
+				'promo_id'             => 'affirm-promo',
+				'payment_method'       => Payment_Method::AFFIRM,
+				'type'                 => 'badge',
+				'title'                => 'Fee discount',
+				'payment_method_title' => 'Custom Affirm Title',
+				'cta_label'            => 'Custom CTA',
+				'tc_label'             => 'Custom terms',
+			]
+		);
 		$this->set_promotions_cache(
 			[
-				$this->create_valid_promotion(),
+				$spotlight,
+				$badge,
 				$this->create_valid_promotion(
 					[
-						'id'             => 'affirm-promo__badge',
-						'promo_id'       => 'affirm-promo',
-						'payment_method' => Payment_Method::AFFIRM,
-						'type'           => 'badge',
+						'id'             => 'invalid-type',
+						'promo_id'       => 'invalid-type',
+						'payment_method' => Payment_Method::AFTERPAY,
+						'type'           => 'Spotlight',
+					]
+				),
+				$this->create_valid_promotion(
+					[
+						'id'             => 'invalid-method',
+						'promo_id'       => 'invalid-method',
+						'payment_method' => 'Klarna',
 					]
 				),
 			]
 		);
 
-		$result = $this->service->get_visible_promotions();
+		$promotions = $this->service->get_visible_promotions();
 
-		// Should have promotions from cache.
-		$this->assertIsArray( $result );
-		$this->assertNotEmpty( $result );
-
-		// Each promotion should have normalized fields.
-		foreach ( $result as $promotion ) {
-			$this->assertArrayHasKey( 'payment_method_title', $promotion );
-			$this->assertArrayHasKey( 'cta_label', $promotion );
-			$this->assertArrayHasKey( 'tc_label', $promotion );
-		}
+		$this->assertCount( 2, $promotions );
+		$this->assertSame( [ 'test-promo__spotlight', 'affirm-promo__badge' ], array_column( $promotions, 'id' ) );
+		$this->assertSame( [ 'test-promo', 'affirm-promo' ], array_column( $promotions, 'promo_id' ) );
+		$this->assertSame( [ 'klarna', 'affirm' ], array_column( $promotions, 'payment_method' ) );
+		$this->assertSame( [ 'spotlight', 'badge' ], array_column( $promotions, 'type' ) );
+		$this->assertSame( [ 'Intro offer', 'Fee discount' ], array_column( $promotions, 'title' ) );
+		$this->assertSame( [ 'Klarna', 'Custom Affirm Title' ], array_column( $promotions, 'payment_method_title' ) );
+		$this->assertSame( [ 'Enable Klarna', 'Custom CTA' ], array_column( $promotions, 'cta_label' ) );
+		$this->assertSame( [ 'See terms', 'Custom terms' ], array_column( $promotions, 'tc_label' ) );
 	}
 
 	public function test_get_visible_promotions_returns_array_values() {
