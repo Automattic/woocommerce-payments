@@ -93,19 +93,28 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	public function test_begin_execute_lets_a_subsequent_same_key_call_schedule_again() {
 		$this->skip_if_deferred_schedule_path_unavailable();
 
+		global $wp_filter;
+
 		$hook  = 'wcpay_test_reset_dedupe_' . uniqid();
 		$args  = [ 55 ];
 		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
 
-		$this->action_scheduler_service->add_action_scheduler_hooks();
+		$worker_hook   = 'action_scheduler_begin_execute';
+		$incoming_hook = $wp_filter[ $worker_hook ] ?? null;
+		$worker        = new WP_Hook();
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolating the worker listener for this test.
+		$wp_filter[ $worker_hook ] = $worker;
 
 		try {
+			$this->action_scheduler_service->add_action_scheduler_hooks();
 			$this->with_initialized_action_scheduler(
-				function () use ( $hook, $args, $group ) {
+				function () use ( $hook, $args, $group, $worker ) {
 					$this->action_scheduler_service->schedule_job( 200, $hook, $args, $group );
 
-					// Simulate the queue runner starting its next action in this PHP process.
-					do_action( 'action_scheduler_begin_execute', 1, 'WP Cron' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle -- Dispatch an existing Action Scheduler hook.
+					// Dispatch the isolated worker hook without touching global action counts.
+
+					/** This action is documented in ActionScheduler_Abstract_QueueRunner::process_action(). */
+					$worker->do_action( [ 1, 'WP Cron' ] );
 
 					$this->action_scheduler_service->schedule_job( 100, $hook, $args, $group );
 
@@ -117,7 +126,12 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 				}
 			);
 		} finally {
-			remove_action( 'action_scheduler_begin_execute', [ $this->action_scheduler_service, 'reset_scheduled_in_request' ] );
+			if ( null === $incoming_hook ) {
+				unset( $wp_filter[ $worker_hook ] );
+			} else {
+				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the incoming listeners.
+				$wp_filter[ $worker_hook ] = $incoming_hook;
+			}
 			as_unschedule_all_actions( $hook, $args, $group );
 		}
 	}
