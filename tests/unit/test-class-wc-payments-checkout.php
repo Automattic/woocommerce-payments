@@ -262,109 +262,70 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Invokes the private is_valid_pay_for_order_endpoint() method.
+	 * Saves a payable order in a different currency from the store.
 	 *
-	 * @return bool
-	 */
-	private function invoke_is_valid_pay_for_order_endpoint(): bool {
-		$method = new \ReflectionMethod( $this->system_under_test, 'is_valid_pay_for_order_endpoint' );
-		$method->setAccessible( true );
-
-		return (bool) $method->invoke( $this->system_under_test );
-	}
-
-	/**
-	 * Creates a guest order that still needs payment.
-	 *
+	 * @param int $customer_id Customer who owns the order, or zero for a guest.
 	 * @return \WC_Order
 	 */
-	private function create_guest_order_needing_payment(): \WC_Order {
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( 0 );
-		$order->set_status( 'pending' );
+	private function create_order_needing_payment( int $customer_id = 0 ): \WC_Order {
+		$order = new \WC_Order();
+		$order->set_props(
+			[
+				'customer_id'   => $customer_id,
+				'status'        => 'pending',
+				'billing_email' => self::ORDER_BILLING_EMAIL,
+				'currency'      => Currency_Code::EURO,
+				'total'         => '123.45',
+			]
+		);
 		$order->save();
 
 		return $order;
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_true_for_guest_order_with_matching_key() {
-		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_needing_payment();
-		$this->setup_pay_for_order_endpoint( $order );
-
-		$this->assertTrue( $this->invoke_is_valid_pay_for_order_endpoint() );
+	private function enable_pay_for_order_script() {
+		$this->mock_wcpay_gateway->enabled = 'yes';
+		// In production register_scripts() runs before the footer loader.
+		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_when_not_order_pay_endpoint() {
-		$order       = $this->create_guest_order_needing_payment();
-		$_GET['key'] = $order->get_order_key();
-		// No order-pay query var set.
+	private function assert_pay_for_order_script_is_not_enqueued() {
+		$this->enable_pay_for_order_script();
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->system_under_test->maybe_load_pay_for_order_scripts();
+
+		$this->assertFalse( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_for_bare_order_pay_query_var_outside_checkout() {
+	public function test_maybe_load_pay_for_order_scripts_skips_order_pay_query_var_outside_checkout() {
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_needing_payment();
+		$order = $this->create_order_needing_payment();
 		$this->setup_order_pay_query_data( $order );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_when_key_does_not_match() {
-		$order = $this->create_guest_order_needing_payment();
-		$this->setup_pay_for_order_endpoint( $order );
-		$_GET['key'] = 'wc_order_wrongkey';
-
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-	}
-
-	public function test_is_valid_pay_for_order_endpoint_false_when_order_does_not_need_payment() {
-		$order = $this->create_guest_order_needing_payment();
+	public function test_maybe_load_pay_for_order_scripts_skips_an_order_that_does_not_need_payment() {
+		wp_set_current_user( 0 );
+		$order = $this->create_order_needing_payment();
 		$order->set_status( 'completed' );
 		$order->save();
 		$this->setup_pay_for_order_endpoint( $order );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_when_order_missing() {
+	public function test_maybe_load_pay_for_order_scripts_skips_a_missing_order() {
 		global $wp, $wp_query;
+
+		wp_set_current_user( 0 );
 		$wp->query_vars       = [ 'order-pay' => '999999' ];
 		$wp_query->query_vars = [ 'order-pay' => '999999' ];
 		set_query_var( 'order-pay', 999999 );
 		$_GET['key'] = 'wc_order_whatever';
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-	}
-
-	public function test_is_valid_pay_for_order_endpoint_false_for_array_key_without_error() {
-		$order = $this->create_guest_order_needing_payment();
-		$this->setup_pay_for_order_endpoint( $order );
-		// An array key (e.g. ?key[]=x) must not reach hash_equals(), which would throw a TypeError.
-		$_GET['key'] = [ 'x' ];
-
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-	}
-
-	public function test_is_valid_pay_for_order_endpoint_false_when_user_cannot_pay_for_order() {
-		// An order owned by one customer, viewed by a different, non-owner customer, must fail the
-		// current_user_can( 'pay_for_order' ) check even though the endpoint + key + needs_payment pass.
-		$owner_id = self::factory()->user->create( [ 'role' => 'customer' ] );
-		$other_id = self::factory()->user->create( [ 'role' => 'customer' ] );
-
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( $owner_id );
-		$order->set_status( 'pending' );
-		$order->save();
-
-		wp_set_current_user( $other_id );
-		$this->setup_pay_for_order_endpoint( $order );
-
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-
-		wp_set_current_user( 0 );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
 	/**
@@ -377,25 +338,10 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			->willReturn( [] );
 	}
 
-	/**
-	 * Creates a guest order priced in a currency other than the store's, so the assertions can
-	 * tell the order's values apart from the fallbacks.
-	 *
-	 * @return \WC_Order
-	 */
-	private function create_guest_order_pay_order(): \WC_Order {
-		$order = $this->create_guest_order_needing_payment();
-		$order->set_currency( Currency_Code::EURO );
-		$order->set_total( '123.45' );
-		$order->save();
-
-		return $order;
-	}
-
 	public function test_get_payment_fields_js_config_exposes_order_for_guest_order_with_matching_key() {
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
@@ -410,14 +356,16 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_unauthorized_order_pay_requests
 	 *
-	 * @param callable $arrange Receives the order and sets up the unauthorized request.
+	 * @param callable $arrange Sets up the unauthorized request.
 	 */
-	public function test_get_payment_fields_js_config_withholds_order_for_unauthorized_request( callable $arrange ) {
+	public function test_pay_for_order_withholds_script_and_order_config_for_unauthorized_key( callable $arrange ) {
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
-		$arrange( $order );
+		$arrange();
+
+		$this->assert_pay_for_order_script_is_not_enqueued();
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
@@ -502,7 +450,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->skip_without_woocommerce_email_verification();
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$order->set_date_created( time() - self::OUTSIDE_GRACE_PERIOD );
 		$order->save();
 		$this->setup_pay_for_order_endpoint( $order );
@@ -519,7 +467,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->skip_without_woocommerce_email_verification();
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$order->set_date_created( time() - self::OUTSIDE_GRACE_PERIOD );
 		$order->save();
 		$this->setup_pay_for_order_endpoint( $order );
@@ -534,20 +482,17 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 12345, $payment_fields['cartTotal'] );
 	}
 
-	public function test_get_payment_fields_js_config_withholds_order_when_user_cannot_pay_for_order() {
+	public function test_pay_for_order_withholds_script_and_order_config_for_non_owner() {
 		$this->stub_enabled_payment_methods();
 		$owner_id = self::factory()->user->create( [ 'role' => 'customer' ] );
 		$other_id = self::factory()->user->create( [ 'role' => 'customer' ] );
 
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( $owner_id );
-		$order->set_status( 'pending' );
-		$order->set_currency( Currency_Code::EURO );
-		$order->set_total( '123.45' );
-		$order->save();
+		$order = $this->create_order_needing_payment( $owner_id );
 
 		wp_set_current_user( $other_id );
 		$this->setup_pay_for_order_endpoint( $order );
+
+		$this->assert_pay_for_order_script_is_not_enqueued();
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
@@ -557,8 +502,9 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 0 );
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_for_refund_id_without_error() {
-		$order  = $this->create_guest_order_needing_payment();
+	public function test_maybe_load_pay_for_order_scripts_skips_a_refund_id() {
+		wp_set_current_user( 0 );
+		$order  = $this->create_order_needing_payment();
 		$refund = wc_create_refund(
 			[
 				'order_id' => $order->get_id(),
@@ -572,15 +518,13 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$wp_query->query_vars['order-pay'] = strval( $refund->get_id() );
 		set_query_var( 'order-pay', $refund->get_id() );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
-	public function test_maybe_load_pay_for_order_scripts_enqueues_on_valid_endpoint() {
+	public function test_maybe_load_pay_for_order_scripts_localizes_the_payable_order() {
 		wp_set_current_user( 0 );
-		$this->mock_wcpay_gateway->enabled = 'yes';
-		// register_scripts() runs at priority 10 in production; register here so the enqueue sticks.
-		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
-		$order = $this->create_guest_order_needing_payment();
+		$this->enable_pay_for_order_script();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		$this->assertFalse( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
@@ -588,13 +532,21 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->system_under_test->maybe_load_pay_for_order_scripts();
 
 		$this->assertTrue( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
+
+		$data = wp_scripts()->get_data( 'wcpay-upe-checkout', 'data' );
+		$this->assertSame( 1, preg_match( '/^var wcpay_upe_config = (.+);$/m', (string) $data, $matches ) );
+		$config = json_decode( $matches[1], true, 512, JSON_THROW_ON_ERROR );
+		$this->assertSame( '1', $config['isOrderPay'] );
+		$this->assertSame( (string) $order->get_id(), $config['orderId'] );
+		$this->assertSame( 'EUR', $config['currency'] );
+		$this->assertSame( '12345', $config['cartTotal'] );
 	}
 
 	public function test_maybe_load_pay_for_order_scripts_skips_when_gateway_disabled() {
 		wp_set_current_user( 0 );
 		$this->mock_wcpay_gateway->enabled = 'no';
 		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
-		$order = $this->create_guest_order_needing_payment();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		$this->system_under_test->maybe_load_pay_for_order_scripts();
@@ -603,18 +555,17 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_load_pay_for_order_scripts_skips_when_not_pay_for_order_endpoint() {
-		$this->mock_wcpay_gateway->enabled = 'yes';
-		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
+		$order       = $this->create_order_needing_payment();
+		$_GET['key'] = $order->get_order_key();
+		add_filter( 'woocommerce_is_checkout', '__return_true' );
 
-		$this->system_under_test->maybe_load_pay_for_order_scripts();
-
-		$this->assertFalse( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
 	public function test_maybe_load_pay_for_order_scripts_skips_when_already_enqueued() {
 		wp_set_current_user( 0 );
 		$this->mock_wcpay_gateway->enabled = 'yes';
-		$order                             = $this->create_guest_order_needing_payment();
+		$order                             = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		// Simulate payment_fields() having already enqueued the script (the normal-page case).
