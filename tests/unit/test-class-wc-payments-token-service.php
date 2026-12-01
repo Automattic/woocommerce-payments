@@ -1300,6 +1300,13 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	public function test_get_customer_payment_tokens_imports_cards_from_the_cache() {
 		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
 		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$second_card         = $this->generate_card_pm_response( 'pm_cached2' );
+		$second_card['card'] = [
+			'brand'     => 'mastercard',
+			'last4'     => '5555',
+			'exp_month' => 12,
+			'exp_year'  => '2112',
+		];
 		update_user_meta(
 			1,
 			WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY,
@@ -1307,7 +1314,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 				'customer_id'         => 'cus_12345',
 				'payment_method_card' => [
 					$this->generate_card_pm_response( 'pm_cached1' ),
-					$this->generate_card_pm_response( 'pm_cached2' ),
+					$second_card,
 				],
 			]
 		);
@@ -1316,7 +1323,25 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 
 		$tokens = $this->token_service->woocommerce_get_customer_payment_tokens( [], '1', WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
-		$this->assertSame( [ 'pm_cached1', 'pm_cached2' ], $this->get_stripe_ids( $tokens ) );
+		$card_details = array_map(
+			static function ( $card ): array {
+				return [
+					$card->get_token(),
+					$card->get_card_type(),
+					$card->get_last4(),
+					$card->get_expiry_month(),
+					$card->get_expiry_year(),
+				];
+			},
+			array_values( $tokens )
+		);
+		$this->assertSame(
+			[
+				[ 'pm_cached1', 'visa', '4242', '06', '2111' ],
+				[ 'pm_cached2', 'mastercard', '5555', '12', '2112' ],
+			],
+			$card_details
+		);
 	}
 
 	public function test_get_customer_payment_tokens_refreshes_cache_for_a_changed_customer_id() {
