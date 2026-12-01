@@ -25,7 +25,6 @@ use WCPay\Duplicates_Detection_Service;
 use WCPay\Exceptions\Amount_Too_Small_Exception;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\Invalid_Address_Exception;
-use WCPay\Exceptions\Process_Payment_Exception;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Service\Level3Service;
@@ -632,33 +631,6 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( $payment_method_id, $result_order->get_meta( '_payment_method_id', true ) );
 		$this->assertEquals( $customer_id, $result_order->get_meta( '_stripe_customer_id', true ) );
 		$this->assertEquals( Order_Status::PROCESSING, $result_order->get_status() );
-	}
-
-	public function test_validate_order_id_received_vs_intent_meta_order_id_throw_exception() {
-		$order           = WC_Helper_Order::create_order();
-		$intent_metadata = [ 'order_id' => (string) ( $order->get_id() + 100 ) ];
-
-		$this->expectException( Process_Payment_Exception::class );
-		$this->expectExceptionMessage( "We're not able to process this payment due to the order ID mismatch. Please try again later." );
-
-		\PHPUnit_Utils::call_method(
-			$this->card_gateway,
-			'validate_order_id_received_vs_intent_meta_order_id',
-			[ $order, $intent_metadata ]
-		);
-	}
-
-	public function test_validate_order_id_received_vs_intent_meta_order_id_returning_void() {
-		$order           = WC_Helper_Order::create_order();
-		$intent_metadata = [ 'order_id' => (string) ( $order->get_id() ) ];
-
-		$res = \PHPUnit_Utils::call_method(
-			$this->card_gateway,
-			'validate_order_id_received_vs_intent_meta_order_id',
-			[ $order, $intent_metadata ]
-		);
-
-		$this->assertSame( null, $res );
 	}
 
 	/**
@@ -1899,40 +1871,60 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 1, count( $result_order->get_payment_tokens() ) );
 	}
 
-	public function test_process_redirect_payment_does_not_complete_zero_amount_order_with_setup_intent_for_another_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_total( 0 );
-		$order->update_meta_data( '_intent_id', 'seti_for_another_order' );
+	/**
+	 * @dataProvider foreign_redirect_intent_provider
+	 *
+	 * @param int    $total Order total to select the payment or setup intent path.
+	 * @param string $request_class Request expected for the matching intent ID.
+	 * @param string $intent_id Intent ID attached to the order and returned by the processor.
+	 */
+	public function test_process_redirect_rejects_an_intent_for_another_order( int $total, string $request_class, string $intent_id ): void {
+		$order = WC_Helper_Order::create_order( 1, $total );
+		$order->update_meta_data( '_intent_id', $intent_id );
 		$order->save();
 
 		$redirect_url = null;
 		$mock_gateway = $this->get_gateway_mock_intercepting_redirect( $redirect_url );
+		$intent_data  = [
+			'id'       => $intent_id,
+			'status'   => Intent_Status::SUCCEEDED,
+			'metadata' => [ 'order_id' => (string) ( $order->get_id() + 1 ) ],
+		];
+		$intent       = 0 === $total ? WC_Helper_Intention::create_setup_intention( $intent_data ) : WC_Helper_Intention::create_intention( $intent_data );
 
-		$this->mock_wcpay_request( Get_Setup_Intention::class, 1, 'seti_for_another_order' )
+		$this->mock_wcpay_request( $request_class, 1, $intent_id )
 			->expects( $this->once() )
 			->method( 'format_response' )
-			->willReturn(
-				WC_Helper_Intention::create_setup_intention(
-					[
-						'id'       => 'seti_for_another_order',
-						'status'   => Intent_Status::SUCCEEDED,
-						'metadata' => [ 'order_id' => (string) ( $order->get_id() + 1 ) ],
-					]
-				)
-			);
+			->willReturn( $intent );
 
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_customer_id_by_user_id' )
-			->will( $this->returnValue( 'cus_mock' ) );
+			->willReturn( 'cus_mock' );
 
-		$mock_gateway->process_redirect_payment( $order, 'seti_for_another_order', false );
+		$mock_gateway->process_redirect_payment( $order, $intent_id, false );
 
 		$result_order = wc_get_order( $order->get_id() );
-
 		$this->assertFalse( $result_order->is_paid() );
-		$this->assertSame( Order_Status::PENDING, $result_order->get_status() );
-		$this->assertStringContainsString( WC_Payment_Gateway_WCPay::PROCESS_REDIRECT_ORDER_MISMATCH_ERROR_CODE . '=yes', $redirect_url );
+		$this->assertSame( 'pending', $result_order->get_status() );
+		$this->assertSame(
+			add_query_arg( 'upe_process_redirect_order_id_mismatched', 'yes', wc_get_checkout_url() ),
+			$redirect_url
+		);
+		$this->assertSame(
+			[ "We're not able to process this payment due to the order ID mismatch. Please try again later." ],
+			array_column( wc_get_notices( 'error' ), 'notice' )
+		);
+	}
+
+	/**
+	 * @return array[]
+	 */
+	public function foreign_redirect_intent_provider(): array {
+		return [
+			'foreign setup intent on a zero-amount order' => [ 0, Get_Setup_Intention::class, 'seti_for_another_order' ],
+			'foreign payment intent on a payable order'   => [ 50, Get_Intention::class, 'pi_for_another_order' ],
+		];
 	}
 
 	/**
@@ -3892,56 +3884,96 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'seti_mock_123', $response['data']['id'] );
 	}
 
-	public function test_manage_customer_details_for_order_skips_customer_update_when_changing_subscription_payment_method() {
-		$order = WC_Helper_Order::create_order();
+	public function test_process_payment_keeps_customer_billing_when_changing_subscription_card(): void {
+		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		wp_set_current_user( $shopper->ID );
+		$order = new WC_Order();
+		$order->set_customer_id( $shopper->ID );
+		$order->set_billing_first_name( 'Stale' );
+		$order->set_billing_last_name( 'Name' );
+		$order->set_billing_email( 'stale@example.org' );
+		$order->save();
 
-		$this->mock_customer_service
-			->method( 'get_customer_id_by_user_id' )
-			->willReturn( 'cus_existing' );
-
-		// The subscription's billing details may be stale, so a payment-method swap must not push
-		// them onto the backend customer where they could overwrite more recent data.
-		$this->mock_customer_service
-			->expects( $this->never() )
-			->method( 'update_customer_for_user' );
-
-		// Isolate the deferred-update hook so do_action() only fires what the method registers.
-		remove_all_actions( 'shutdown' );
-
-		$manage = new ReflectionMethod( $this->card_gateway, 'manage_customer_details_for_order' );
-		$manage->setAccessible( true );
-		[ , $customer_id ] = $manage->invoke(
-			$this->card_gateway,
-			$order,
-			[ 'is_changing_payment_method_for_subscription' => true ]
+		$_GET  = [ 'change_payment_method' => $order->get_id() ];
+		$_POST = [ 'wcpay-payment-method' => 'pm_replacement_card' ];
+		WC_Subscriptions::set_wcs_is_subscription(
+			static function ( $subscription ) use ( $order ): bool {
+				$id = $subscription instanceof WC_Order ? $subscription->get_id() : (int) $subscription;
+				return $order->get_id() === $id;
+			}
 		);
 
-		do_action( 'shutdown' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$updates = [];
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_existing' );
+		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
+			static function ( $customer_id, WP_User $user, array $billing ) use ( &$updates ) {
+				$updates[] = [ $customer_id, $user->ID, $billing ];
+				return $customer_id;
+			}
+		);
+		$this->mock_token_service->method( 'add_payment_method_to_user' )
+			->willReturn( WC_Helper_Token::create_token( 'pm_replacement_card', $shopper->ID ) );
 
-		$this->assertSame( 'cus_existing', $customer_id );
-	}
+		$sent = [];
+		/** @var WC_Payments_Http&MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->method( 'remote_request' )->willReturnCallback(
+			static function ( $request, $body ) use ( &$sent ): array {
+				$sent[] = [ $request['method'], wp_parse_url( $request['url'], PHP_URL_PATH ), json_decode( $body, true ) ];
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => wp_json_encode(
+						[
+							'id'             => 'seti_new_card',
+							'customer'       => 'cus_existing',
+							'payment_method' => 'pm_replacement_card',
+							'status'         => Intent_Status::SUCCEEDED,
+							'created'        => 1653073538,
+							'client_secret'  => 'seti_new_card_secret',
+							'metadata'       => [],
+						]
+					),
+				];
+			}
+		);
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $class_name, $id ) use ( $api_client, $http ) {
+				return Create_And_Confirm_Setup_Intention::class === $class_name ? new Create_And_Confirm_Setup_Intention( $api_client, $http, $id ) : $request;
+			},
+			10,
+			3
+		);
 
-	public function test_manage_customer_details_for_order_updates_existing_customer_on_shutdown() {
-		$order = WC_Helper_Order::create_order();
+		global $wp_filter, $wp_actions;
+		$previous_shutdown = $wp_filter['shutdown'] ?? null;
+		$previous_count    = $wp_actions['shutdown'] ?? null;
+		unset( $wp_filter['shutdown'] );
+		try {
+			$result = $this->card_gateway->process_payment( $order->get_id() );
+			do_action( 'shutdown' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		} finally {
+			unset( $wp_filter['shutdown'], $wp_actions['shutdown'] );
+			// Restore the shutdown callbacks and action count for the rest of the suite.
+			// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
+			if ( null !== $previous_shutdown ) {
+				$wp_filter['shutdown'] = $previous_shutdown;
+			}
+			if ( null !== $previous_count ) {
+				$wp_actions['shutdown'] = $previous_count;
+			}
+			// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
 
-		$this->mock_customer_service
-			->method( 'get_customer_id_by_user_id' )
-			->willReturn( 'cus_existing' );
-
-		// A regular payment must still refresh the backend customer with the order's data,
-		// so the skip above stays narrowly scoped to the payment-method-change flow.
-		$this->mock_customer_service
-			->expects( $this->once() )
-			->method( 'update_customer_for_user' )
-			->willReturn( 'cus_existing' );
-
-		remove_all_actions( 'shutdown' );
-
-		$manage = new ReflectionMethod( $this->card_gateway, 'manage_customer_details_for_order' );
-		$manage->setAccessible( true );
-		$manage->invoke( $this->card_gateway, $order, [] );
-
-		do_action( 'shutdown' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertCount( 1, $sent );
+		[ $method, $path, $setup ] = $sent[0];
+		$this->assertSame( 'POST', $method );
+		$this->assertSame( '/wpcom/v2/sites/%s/wcpay/setup_intents', $path );
+		$this->assertSame( 'cus_existing', $setup['customer'] );
+		$this->assertSame( 'pm_replacement_card', $setup['payment_method'] );
+		$this->assertSame( [], $updates );
 	}
 
 	public function test_add_payment_method_success() {
