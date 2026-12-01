@@ -175,6 +175,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	}
 
 	public function test_non_wcpay_old_and_new_payment_methods() {
+		$this->renewal_order->add_payment_token( $this->save_card( 'pm_previous', '1122' ) );
+		$this->renewal_order->add_payment_token( $this->save_card( 'pm_latest', '3344' ) );
+
 		$old_payment_method_title = 'old_payment_method_title';
 		$old_payment_method       = 'non-wc-pay';
 		$new_payment_method_title = 'new_payment_method_title';
@@ -372,8 +375,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	public function test_amazon_pay_new_saved_payment_method_displays_email() {
 		$amazon_pay_gateway_id = 'woocommerce_payments_amazon_pay';
 
-		$new_token = WC_Helper_Token::create_amazon_pay_token( 'pm_amazon_1', self::USER_ID, 'buyer@amazon.com' );
+		$this->renewal_order->add_payment_token( $this->save_card( 'pm_previous', '3344' ) );
 
+		$new_token = WC_Helper_Token::create_amazon_pay_token( 'pm_amazon_1', self::USER_ID, 'buyer@amazon.com' );
 		$this->renewal_order->set_payment_method( $amazon_pay_gateway_id );
 		$this->renewal_order->set_payment_method_title( 'Amazon Pay' );
 
@@ -444,8 +448,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 	}
 
 	public function test_link_new_saved_payment_method_displays_email() {
-		$new_token = WC_Helper_Token::create_link_token( 'pm_link_1', self::USER_ID, 'buyer@link.com' );
+		$this->renewal_order->add_payment_token( $this->save_card( 'pm_previous', '3344' ) );
 
+		$new_token = WC_Helper_Token::create_link_token( 'pm_link_1', self::USER_ID, 'buyer@link.com' );
 		$this->renewal_order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$this->renewal_order->set_payment_method_title( 'Link' );
 
@@ -617,8 +622,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Payment_Method_Order_Note_Test exte
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
 		$this->mock_wcpay_account->method( 'get_account_country' )->willReturn( \WCPay\Constants\Country_Code::UNITED_KINGDOM );
 
-		$new_token = WC_Helper_Token::create_link_token( 'pm_link_1', self::USER_ID, 'buyer@link.com' );
+		$this->renewal_order->add_payment_token( $this->save_card( 'pm_previous', '3344' ) );
 
+		$new_token = WC_Helper_Token::create_link_token( 'pm_link_1', self::USER_ID, 'buyer@link.com' );
 		$this->renewal_order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$this->renewal_order->set_payment_method_title( 'Link' );
 
