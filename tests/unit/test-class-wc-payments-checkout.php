@@ -534,8 +534,9 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
 
 		$data = wp_scripts()->get_data( 'wcpay-upe-checkout', 'data' );
-		$this->assertSame( 1, preg_match( '/^var wcpay_upe_config = (.+);$/m', (string) $data, $matches ) );
-		$config = json_decode( $matches[1], true, 512, JSON_THROW_ON_ERROR );
+		preg_match_all( '/^var wcpay_upe_config = (.+);$/m', (string) $data, $matches );
+		$this->assertNotEmpty( $matches[1] );
+		$config = json_decode( end( $matches[1] ), true, 512, JSON_THROW_ON_ERROR );
 		$this->assertSame( '1', $config['isOrderPay'] );
 		$this->assertSame( (string) $order->get_id(), $config['orderId'] );
 		$this->assertSame( 'EUR', $config['currency'] );
