@@ -66,15 +66,19 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$previous_get = $_GET;
-		$previous_uri = $_SERVER['REQUEST_URI'] ?? null;
+		$previous_get    = $_GET;
+		$had_request_uri = array_key_exists( 'REQUEST_URI', $_SERVER );
+		$previous_uri    = $_SERVER['REQUEST_URI'] ?? null;
 		try {
-			$_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?page=wc-settings';
-
 			$_GET = [
+				'page'                             => 'wc-settings',
+				'tab'                              => 'checkout',
 				'wcpay-hide-one-and-done-notice'   => '1',
 				'_wcpay_one_and_done_notice_nonce' => wp_create_nonce( 'wcpay_hide_one_and_done_notice_nonce' ),
 			];
+
+			$_SERVER['REQUEST_URI'] = '/wp-admin/admin.php?' . http_build_query( $_GET, '', '&' );
+
 			/** Initializes a WordPress admin request. */
 			do_action( 'admin_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
 			$this->fail( 'Dismissing the notice should redirect.' );
@@ -82,14 +86,14 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 			$this->assertSame( $redirect, $exception );
 		} finally {
 			$_GET = $previous_get;
-			if ( null === $previous_uri ) {
-				unset( $_SERVER['REQUEST_URI'] );
-			} else {
+			if ( $had_request_uri ) {
 				$_SERVER['REQUEST_URI'] = $previous_uri;
+			} else {
+				unset( $_SERVER['REQUEST_URI'] );
 			}
 		}
 
-		$this->assertSame( '/wp-admin/admin.php?page=wc-settings', $redirect_location );
+		$this->assertSame( '/wp-admin/admin.php?page=wc-settings&tab=checkout', $redirect_location );
 		$this->assertGreaterThan( 0, (int) get_user_meta( $merchant_id, 'wcpay_one_and_done_notice_dismissed_at', true ) );
 	}
 
@@ -98,8 +102,13 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 	}
 
 	private function assert_retired_assets_are_available_to_admin_enqueue_consumers(): void {
-		$scripts = wp_scripts();
-		$styles  = wp_styles();
+		$registry_keys       = [ 'wp_scripts', 'wp_styles' ];
+		$previous_registries = [];
+		foreach ( $registry_keys as $key ) {
+			if ( array_key_exists( $key, $GLOBALS ) ) {
+				$previous_registries[ $key ] = $GLOBALS[ $key ];
+			}
+		}
 
 		try {
 			$GLOBALS['wp_scripts'] = new WP_Scripts(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate asset registration.
@@ -126,8 +135,13 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 				$available
 			);
 		} finally {
-			$GLOBALS['wp_scripts'] = $scripts; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original registry.
-			$GLOBALS['wp_styles']  = $styles; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original registry.
+			foreach ( $registry_keys as $key ) {
+				if ( array_key_exists( $key, $previous_registries ) ) {
+					$GLOBALS[ $key ] = $previous_registries[ $key ];
+				} else {
+					unset( $GLOBALS[ $key ] );
+				}
+			}
 		}
 	}
 
