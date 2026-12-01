@@ -643,7 +643,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_prepare_terminal_payment_path_traversal_intent_ids
 	 */
 	public function test_prepare_terminal_payment_rejects_payment_intent_ids_with_path_traversal_patterns( string $payment_intent_id ) {
-		$order = $this->create_mock_order();
+		$order = wc_create_order( [ 'status' => Order_Status::ON_HOLD ] );
 
 		$request = new WP_REST_Request( 'POST' );
 		$request->set_body_params(
@@ -653,13 +653,24 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 			]
 		);
 
-		$response = $this->controller->prepare_terminal_payment( $request );
+		$prepare_requests = 0;
+		$observe_prepare  = static function ( $prepare_request ) use ( &$prepare_requests ) {
+			++$prepare_requests;
+			return $prepare_request;
+		};
+		add_filter( 'wcpay_prepare_terminal_payment_request', $observe_prepare );
+		try {
+			$response = $this->controller->prepare_terminal_payment( $request );
+		} finally {
+			remove_filter( 'wcpay_prepare_terminal_payment_request', $observe_prepare );
+		}
 
 		$this->assertInstanceOf( 'WP_Error', $response );
 		$data = $response->get_error_data();
 		$this->assertArrayHasKey( 'status', $data );
 		$this->assertSame( 400, $data['status'] );
 		$this->assertSame( 'wcpay_invalid_payment_intent_id', $response->get_error_code() );
+		$this->assertSame( 0, $prepare_requests );
 	}
 
 	public function provider_prepare_terminal_payment_path_traversal_intent_ids(): array {
