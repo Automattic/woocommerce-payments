@@ -407,7 +407,7 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 	 * @return void
 	 */
 	public function test_update_payment_method_with_billing_details_from_order() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_order_with_billing_details();
 		$this->mock_http_client
 			->expects( $this->exactly( 1 ) )
 			->method( 'remote_request' )
@@ -424,16 +424,16 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 						'test_mode'       => false,
 						'billing_details' => [
 							'address' => [
-								'country'     => $order->get_billing_country(),
-								'line1'       => $order->get_billing_address_1(),
-								'line2'       => $order->get_billing_address_2(),
-								'city'        => $order->get_billing_city(),
-								'state'       => $order->get_billing_state(),
-								'postal_code' => $order->get_billing_postcode(),
+								'country'     => 'US',
+								'line1'       => '10 Market Street',
+								'line2'       => '',
+								'city'        => 'Buffalo',
+								'state'       => 'NY',
+								'postal_code' => '14202',
 							],
-							'phone'   => $order->get_billing_phone(),
-							'email'   => $order->get_billing_email(),
-							'name'    => $order->get_billing_first_name() . ' ' . $order->get_billing_last_name(),
+							'phone'   => '716-555-0101',
+							'email'   => 'shopper@example.com',
+							'name'    => 'Taylor Reed',
 						],
 					]
 				),
@@ -458,7 +458,7 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 	 * @return void
 	 */
 	public function test_update_payment_method_with_billing_details_from_order_on_error() {
-		$order = WC_Helper_Order::create_order();
+		$order = $this->create_order_with_billing_details();
 		$this->mock_http_client
 			->expects( $this->exactly( 1 ) )
 			->method( 'remote_request' )
@@ -490,6 +490,26 @@ class WC_Payments_Customer_Service_API_Test extends WCPAY_UnitTestCase {
 		$this->expectException( API_Exception::class );
 		$this->expectExceptionMessage( 'No such payment method' );
 		$this->customer_service_api->update_payment_method_with_billing_details_from_order( 'pm_mock', $order );
+	}
+
+	private function create_order_with_billing_details(): WC_Order {
+		$order = new WC_Order();
+		$order->set_address(
+			[
+				'first_name' => 'Taylor',
+				'last_name'  => 'Reed',
+				'address_1'  => '10 Market Street',
+				'address_2'  => '',
+				'city'       => 'Buffalo',
+				'state'      => 'NY',
+				'postcode'   => '14202',
+				'country'    => Country_Code::UNITED_STATES,
+				'email'      => 'shopper@example.com',
+				'phone'      => '716-555-0101',
+			],
+			'billing'
+		);
+		return $order;
 	}
 
 	/**
