@@ -1343,6 +1343,78 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider provide_statuses_another_request_leaves_a_settled_order_in
+	 */
+	public function test_claim_order_payment_shows_the_payment_another_request_made( string $settled_status ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$this->mock_gateway->method( 'get_return_url' )->willReturn( self::RETURN_URL );
+		$service = $this->service_that_waits(
+			function () use ( $order, $settled_status ) {
+				$this->save_as_another_request( $order->get_id(), $settled_status );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertSame(
+			[
+				'result'   => 'success',
+				'redirect' => 'https://example.com/order-received?wcpay_previous_successful_intent=yes',
+			],
+			$result
+		);
+		$this->assertSame( $settled_status, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( [], wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+		$this->assertNull( WC()->session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER ) );
+	}
+
+	public function provide_statuses_another_request_leaves_a_settled_order_in(): array {
+		return [
+			'paid'                     => [ Order_Status::PROCESSING ],
+			'authorized or on voucher' => [ Order_Status::ON_HOLD ],
+		];
+	}
+
+	public function test_claim_order_payment_lets_a_request_pay_an_order_the_other_request_did_not() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::FAILED );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	public function test_claim_order_payment_lets_a_subscription_card_change_go_on() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$this->mock_gateway->method( 'is_changing_payment_method_for_subscription' )->willReturn( true );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::PROCESSING );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	/**
 	 * @dataProvider provide_claim_statements
 	 */
 	public function test_claim_order_payment_keeps_waiting_when_a_claim_query_fails_after_a_wait( string $statement ) {

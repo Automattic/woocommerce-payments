@@ -2178,55 +2178,72 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( $notes_before, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
 	}
 
-	public function test_process_payment_keeps_the_status_saved_by_the_request_it_waited_for() {
-		global $wpdb;
-
+	public function test_process_payment_shows_the_payment_made_by_the_request_it_waited_for() {
 		$order = WC_Helper_Order::create_order();
 		$order->set_status( 'checkout-draft' );
 		$order->save();
 		$order_id = $order->get_id();
-		$wpdb->insert(
-			"{$wpdb->prefix}wc_rate_limits",
-			[
-				'rate_limit_key'       => 'wcpay_payment_claim_' . $order_id,
-				'rate_limit_expiry'    => time() + 300,
-				'rate_limit_remaining' => 0,
-			]
-		);
-		$dpps    = new class( $order_id ) extends Duplicate_Payment_Prevention_Service {
-			/**
-			 * @var int
-			 */
-			private $order_id;
-
-			/**
-			 * @param int $order_id The order the other request pays.
-			 */
-			public function __construct( int $order_id ) {
-				$this->order_id = $order_id;
-			}
-
-			/**
-			 * Stands in for the other request: it pays the order and releases it.
-			 */
-			protected function wait_before_claiming_again(): void {
-				global $wpdb;
-
-				$paid = new WC_Order( $this->order_id );
+		$gateway  = $this->create_gateway_waiting_for(
+			$order_id,
+			function () use ( $order_id ) {
+				$paid = new WC_Order( $order_id );
 				$paid->set_status( Order_Status::PROCESSING );
 				$paid->save();
-				$wpdb->delete( "{$wpdb->prefix}wc_rate_limits", [ 'rate_limit_key' => 'wcpay_payment_claim_' . $this->order_id ] );
 			}
-		};
-		$gateway = $this->create_gateway( $dpps );
-		$gateway->method( 'get_metadata_from_order' )->willReturn( [] );
-		$gateway->method( 'get_payment_method_ids_enabled_at_checkout' )->willReturn( [ Payment_Method::CARD ] );
-		$dpps->init( $gateway, $this->mock_order_service );
+		);
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
 
-		$gateway->process_payment( $order_id );
+		$result = $gateway->process_payment( $order_id );
 
+		$this->assertSame(
+			[
+				'result'   => 'success',
+				'redirect' => 'https://example.com/order-received?wcpay_previous_successful_intent=yes',
+			],
+			$result
+		);
 		$this->assertSame( 'processing', wc_get_order( $order_id )->get_status() );
+		$this->assertNull( WC()->session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER ) );
+	}
+
+	public function test_process_payment_leaves_an_order_paid_while_a_woopay_preflight_waited() {
+		$this->simulate_request_signed_by_woopay();
+		$_POST['is-woopay-preflight-check'] = true;
+		$order                              = WC_Helper_Order::create_order();
+		$order_id                           = $order->get_id();
+		$gateway                            = $this->create_gateway_waiting_for(
+			$order_id,
+			function () use ( $order_id ) {
+				$paid = new WC_Order( $order_id );
+				$paid->set_status( Order_Status::PROCESSING );
+				$paid->save();
+			}
+		);
+
+		$result = $gateway->process_payment( $order_id );
+
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( 'processing', wc_get_order( $order_id )->get_status() );
+	}
+
+	public function test_process_payment_leaves_an_order_authorized_while_a_refused_request_waited() {
+		$_POST['is-woopay-preflight-check'] = true;
+		$order                              = WC_Helper_Order::create_order();
+		$order_id                           = $order->get_id();
+		$gateway                            = $this->create_gateway_waiting_for(
+			$order_id,
+			function () use ( $order_id ) {
+				$authorized = new WC_Order( $order_id );
+				$authorized->update_meta_data( '_intention_status', Intent_Status::REQUIRES_CAPTURE );
+				$authorized->set_status( Order_Status::ON_HOLD );
+				$authorized->save();
+			}
+		);
+
+		$result = $gateway->process_payment( $order_id );
+
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( 'on-hold', wc_get_order( $order_id )->get_status() );
 	}
 
 	public function test_process_payment_charges_the_total_saved_by_the_request_it_waited_for() {

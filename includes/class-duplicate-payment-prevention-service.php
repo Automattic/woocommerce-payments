@@ -112,15 +112,15 @@ class Duplicate_Payment_Prevention_Service {
 	 *
 	 * The duplicate checks read the order, and two requests paying it at once both find it unpaid. So the claim
 	 * comes first. While another request holds the order, this one waits for it. Once claimed, the order is read
-	 * again from storage, since another request may have paid it or changed it since this one loaded it. The
-	 * duplicate checks then decide whether this request pays it.
+	 * again from storage, since another request may have paid it or changed it since this one loaded it. If
+	 * that request settled the order, this one returns the order received page and does nothing else.
 	 *
 	 * Release the claim with `release_order_payment_claim()`. A request that exits first releases it at
 	 * shutdown. If the claim cannot be stored, the payment goes ahead without one.
 	 *
 	 * @param WC_Order $order The order being paid. Read again from storage once claimed.
 	 *
-	 * @return array|null Null when this request may go on to pay the order, the failed payment result otherwise.
+	 * @return array|null Null when this request may go on to pay the order, its payment result otherwise.
 	 */
 	public function claim_order_payment( WC_Order $order ): ?array {
 		$claimed = $this->try_to_claim_order_payment( $order );
@@ -138,7 +138,12 @@ class Duplicate_Payment_Prevention_Service {
 			$claimed = $this->try_to_claim_order_payment( $order );
 		}
 
+		$loaded_status = $order->get_status();
 		$this->reload_order( $order );
+
+		if ( $order->get_status() !== $loaded_status && $this->was_settled_by_another_request( $order ) ) {
+			return $this->show_payment_made_by_another_request( $order );
+		}
 
 		return null;
 	}
@@ -209,6 +214,46 @@ class Duplicate_Payment_Prevention_Service {
 
 		$order->get_data_store()->read( $order );
 		$order->read_meta_data( true );
+	}
+
+	/**
+	 * Whether another request settled the order after this one loaded it: it is no longer payable, as the other
+	 * request's payment, authorization or voucher left it.
+	 *
+	 * @param WC_Order $order The order being paid, as stored.
+	 *
+	 * @return bool
+	 */
+	private function was_settled_by_another_request( WC_Order $order ): bool {
+		// A subscription's card change runs against a subscription that is not payable.
+		if ( $this->gateway->is_changing_payment_method_for_subscription() ) {
+			return false;
+		}
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
+		$payable_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment', [ Order_Status::PENDING, Order_Status::FAILED ], $order );
+
+		return ! $order->has_status( (array) $payable_statuses );
+	}
+
+	/**
+	 * Sends the shopper to the order received page for the payment another request made, and leaves the order,
+	 * the session and the payment as they are.
+	 *
+	 * @param WC_Order $order The order being paid, as stored.
+	 *
+	 * @return array The successful payment result.
+	 */
+	private function show_payment_made_by_another_request( WC_Order $order ): array {
+		\WC_Payments_Utils::log_to_wc( sprintf( 'Order %d was settled by another request after this request loaded it, so this request did not pay it.', $order->get_id() ), 'info' );
+
+		$return_url = $this->gateway->get_return_url( $order );
+		$return_url = add_query_arg( self::FLAG_PREVIOUS_SUCCESSFUL_INTENT, 'yes', $return_url );
+
+		return [ // nosemgrep: audit.php.wp.security.xss.query-arg -- https://woocommerce.github.io/code-reference/classes/WC-Payment-Gateway.html#method_get_return_url is passed in.
+			'result'   => 'success',
+			'redirect' => $return_url,
+		];
 	}
 
 	/**
