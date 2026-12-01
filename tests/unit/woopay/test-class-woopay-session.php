@@ -648,22 +648,27 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 	public function test_session_payload_carries_the_phone_setting_over_stale_checkout_block_attributes() {
 		$this->skip_without_the_phone_setting();
+		$this->capture_option_cache(
+			'woocommerce_checkout_page_id',
+			'woocommerce_checkout_phone_field',
+			'woocommerce_checkout_company_field',
+			'woocommerce_checkout_address_2_field'
+		);
+		$this->restore_captured_option_cache_on_tear_down();
+
 		$checkout_page_id = self::factory()->post->create(
 			[
 				'post_type'    => 'page',
 				'post_content' => '<!-- wp:woocommerce/checkout {"requirePhoneField":true,"showPhoneField":true} /-->',
 			]
 		);
-		$previous_page_id = get_option( 'woocommerce_checkout_page_id' );
 		update_option( 'woocommerce_checkout_page_id', $checkout_page_id );
+		// Model a checkout whose visibility settings have already been saved.
+		update_option( 'woocommerce_checkout_company_field', 'hidden' );
+		update_option( 'woocommerce_checkout_address_2_field', 'optional' );
 		update_option( 'woocommerce_checkout_phone_field', 'hidden' );
 
-		try {
-			$request = WooPay_Session::get_init_session_request();
-		} finally {
-			update_option( 'woocommerce_checkout_page_id', $previous_page_id );
-			delete_option( 'woocommerce_checkout_phone_field' );
-		}
+		$request = WooPay_Session::get_init_session_request();
 
 		$this->assertSame( 'required', $request['store_data']['optional_fields_status']['phone'] );
 		$this->assertSame( 'hidden', $request['store_data']['checkout_phone_field'] );
