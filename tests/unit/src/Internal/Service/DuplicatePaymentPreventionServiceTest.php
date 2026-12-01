@@ -146,6 +146,10 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 			WC()->session->set( 'wcpay_processing_order', $processing_order_id );
 			WC()->session->set( 'wcpay_processing_order_session', $owns_marker ? $session_service->get_session_id() : 'another-shopper' );
 
+			if ( ! $owns_marker ) {
+				$this->assertNull( $service->get_session_processing_order() );
+			}
+
 			$service->init_hooks();
 			$wp_filter['template_redirect']->do_action( [] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the isolated WordPress hook.
 
