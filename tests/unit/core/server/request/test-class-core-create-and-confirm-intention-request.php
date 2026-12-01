@@ -104,7 +104,16 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 	}
 	public function test_exception_will_throw_if_customer_is_invalid() {
 		$request = new Create_And_Confirm_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client );
+
+		try {
+			$request->set_customer( '' );
+			$this->fail( 'An empty Stripe customer ID must be rejected.' );
+		} catch ( Invalid_Request_Parameter_Exception $exception ) {
+			$this->assertSame( 'Empty parameter is not allowed', $exception->getMessage() );
+		}
+
 		$this->expectException( Invalid_Request_Parameter_Exception::class );
+		$this->expectExceptionMessage( '1 is not a valid Stripe identifier' );
 		$request->set_customer( '1' );
 	}
 
