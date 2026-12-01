@@ -790,21 +790,18 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		];
 		$gateway                     = WC_Payments::get_gateway();
 		$gateway->settings['upe_enabled_payment_method_ids'] = $enabled_upe_payment_methods;
-		$tokens      = [];
-		$customer_id = 'cus_12345';
-
 		$this->mock_customer_service
 			->expects( $this->any() )
 			->method( 'get_customer_id_by_user_id' )
-			->willReturn( $customer_id );
+			->willReturn( 'cus_12345' );
 
 		$this->mock_customer_service
 			->expects( $this->exactly( 3 ) )
 			->method( 'get_payment_methods_for_customer' )
 			->withConsecutive(
-				[ $customer_id, Payment_Method::CARD ],
-				[ $customer_id, Payment_Method::LINK ],
-				[ $customer_id, Payment_Method::SEPA ],
+				[ 'cus_12345', 'card' ],
+				[ 'cus_12345', 'link' ],
+				[ 'cus_12345', 'sepa_debit' ],
 			)
 			->willReturnOnConsecutiveCalls(
 				[
@@ -818,8 +815,20 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 				],
 			);
 
-		$this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+		$card_gateway_tokens = $this->token_service->woocommerce_get_customer_payment_tokens( [], '1', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$sepa_gateway_tokens = $this->token_service->woocommerce_get_customer_payment_tokens( [], '1', WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+
+		$this->assertSame( [ 'pm_mock0', 'pm_mock_3' ], $this->get_stripe_ids( $card_gateway_tokens ) );
+		$this->assertSame( [ 'pm_mock_2' ], $this->get_stripe_ids( $sepa_gateway_tokens ) );
+		[ $card, $link ] = array_values( $card_gateway_tokens );
+		[ $sepa ]        = array_values( $sepa_gateway_tokens );
+
+		$this->assertInstanceOf( WC_Payment_Token_CC::class, $card );
+		$this->assertInstanceOf( WC_Payment_Token_WCPay_Link::class, $link );
+		$this->assertInstanceOf( WC_Payment_Token_WCPay_SEPA::class, $sepa );
+		$this->assertSame( [ 'visa', '4242', '06', '2111' ], [ $card->get_card_type(), $card->get_last4(), $card->get_expiry_month(), $card->get_expiry_year() ] );
+		$this->assertSame( 'test@test.com', $link->get_email() );
+		$this->assertSame( '1234', $sepa->get_last4() );
 	}
 
 	public function test_woocommerce_get_customer_payment_tokens_keeps_tokens_of_turned_off_methods() {
