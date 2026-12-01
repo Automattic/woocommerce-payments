@@ -26,6 +26,11 @@ export function settleWithin< T >(
 	promise: Promise< T >,
 	ms: number
 ): Promise< T | typeof settleTimeout > {
+	if ( ms <= 0 ) {
+		// An already settled promise wins the race; a pending one loses.
+		return Promise.race( [ promise, Promise.resolve( settleTimeout ) ] );
+	}
+
 	let timeoutId: ReturnType< typeof setTimeout >;
 	const timeout = new Promise< typeof settleTimeout >( ( resolve ) => {
 		timeoutId = setTimeout( () => resolve( settleTimeout ), ms );

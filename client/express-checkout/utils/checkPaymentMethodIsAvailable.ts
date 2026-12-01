@@ -141,6 +141,8 @@ function checkAvailablePaymentMethods(
 
 // Module-level cache for the Stripe promise and memoized check.
 let cachedStripePromise: Promise< Stripe > | null = null;
+// When the express checks stop waiting for `cachedStripePromise`.
+let stripeWaitDeadline = 0;
 let memoizedCheck:
 	| ( (
 			_amount: number,
@@ -164,11 +166,17 @@ async function checkAllExpressMethodsAvailability(
 ): Promise< Partial< AvailablePaymentMethods > > {
 	if ( ! cachedStripePromise ) {
 		cachedStripePromise = api.loadStripeForExpressCheckout();
+		stripeWaitDeadline = Date.now() + stripeJsSlowLoadMs;
 	}
 
 	let stripe: Stripe | typeof settleTimeout;
 	try {
-		stripe = await settleWithin( cachedStripePromise, stripeJsSlowLoadMs );
+		// Blocks checks the express methods one after another, so they share
+		// a single wait rather than each adding their own.
+		stripe = await settleWithin(
+			cachedStripePromise,
+			Math.max( 0, stripeWaitDeadline - Date.now() )
+		);
 	} catch {
 		cachedStripePromise = null;
 		memoizedCheck = null;
@@ -177,7 +185,8 @@ async function checkAllExpressMethodsAvailability(
 
 	// Block checkout lists no payment method at all until every express
 	// method's canMakePayment settles, so stop waiting. The cached promise is
-	// kept: a later check reuses it if Stripe.js arrives after all.
+	// kept: a later check (with no wait left) still picks up a Stripe that
+	// has arrived since.
 	if ( stripe === settleTimeout ) {
 		return {};
 	}

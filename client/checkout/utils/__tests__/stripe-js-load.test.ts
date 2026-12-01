@@ -44,6 +44,25 @@ describe( 'settleWithin', () => {
 		await expect( result ).rejects.toBe( loadError );
 	} );
 
+	it( 'with no time left, resolves with an already settled value', async () => {
+		const stripeValue = { version: 3 };
+		const settled = Promise.resolve( stripeValue );
+		await settled;
+
+		const result = settleWithin( settled, 0 );
+
+		await expect( result ).resolves.toBe( stripeValue );
+	} );
+
+	it( 'with no time left, resolves settleTimeout for a pending promise without a timer', async () => {
+		const neverSettles = new Promise( () => undefined );
+
+		const result = settleWithin( neverSettles, 0 );
+
+		expect( jest.getTimerCount() ).toBe( 0 );
+		await expect( result ).resolves.toBe( settleTimeout );
+	} );
+
 	it( 'leaves no timer behind once the promise settles', async () => {
 		await settleWithin( Promise.resolve( 'done' ), waitMs );
 

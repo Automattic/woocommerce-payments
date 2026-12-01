@@ -414,6 +414,43 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			await expect( result ).resolves.toBe( false );
 		} );
 
+		it( 'shares one 5 s wait across the express methods checked in turn', async () => {
+			jest.useFakeTimers();
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( () => undefined )
+			);
+			const cart = createCart( '1000', 'USD' );
+			let isDone = false;
+
+			const results = ( async () => [
+				await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+				await checkPaymentMethodIsAvailable(
+					'googlePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+				await checkPaymentMethodIsAvailable(
+					'amazonPay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+			] )();
+			results.then( () => {
+				isDone = true;
+			} );
+			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+			expect( isDone ).toBe( true );
+			await expect( results ).resolves.toEqual( [ false, false, false ] );
+		} );
+
 		it( 'uses Stripe on a later call once it arrives late', async () => {
 			jest.useFakeTimers();
 			let resolveStripe;
