@@ -90,22 +90,22 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_reset_scheduled_in_request_lets_a_subsequent_same_key_call_schedule_again() {
+	public function test_begin_execute_lets_a_subsequent_same_key_call_schedule_again() {
 		$this->skip_if_deferred_schedule_path_unavailable();
 
 		$hook  = 'wcpay_test_reset_dedupe_' . uniqid();
 		$args  = [ 55 ];
 		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
 
+		$this->action_scheduler_service->add_action_scheduler_hooks();
+
 		try {
 			$this->with_initialized_action_scheduler(
 				function () use ( $hook, $args, $group ) {
 					$this->action_scheduler_service->schedule_job( 200, $hook, $args, $group );
 
-					// Simulate the ActionScheduler queue runner beginning the next action within
-					// the same PHP process (as happens when do_batch() re-claims after our callback
-					// scheduled a follow-up).
-					$this->action_scheduler_service->reset_scheduled_in_request();
+					// Simulate the queue runner starting its next action in this PHP process.
+					do_action( 'action_scheduler_begin_execute', 1, 'WP Cron' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle -- Dispatch an existing Action Scheduler hook.
 
 					$this->action_scheduler_service->schedule_job( 100, $hook, $args, $group );
 
@@ -117,6 +117,7 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 				}
 			);
 		} finally {
+			remove_action( 'action_scheduler_begin_execute', [ $this->action_scheduler_service, 'reset_scheduled_in_request' ] );
 			as_unschedule_all_actions( $hook, $args, $group );
 		}
 	}
@@ -258,7 +259,7 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 					$this->action_scheduler_service->schedule_job( time() + 20, $hook, $args, $group );
 					$this->action_scheduler_service->schedule_job( $latest_ts, $hook, $args, $group );
 
-					$this->invoke_isolated_action_scheduler_init_callbacks();
+					do_action( 'action_scheduler_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the existing Action Scheduler init hook in isolation.
 				}
 			);
 
@@ -272,25 +273,37 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_schedule_job_registers_separate_callbacks_for_distinct_keys() {
+	public function test_schedule_job_preserves_distinct_deferred_jobs() {
 		$this->skip_if_deferred_schedule_path_unavailable();
 
-		$this->with_uninitialized_action_scheduler(
-			function () {
-				$this->action_scheduler_service->schedule_job( 100, 'wcpay_test_hook_a_' . uniqid(), [ 1 ] );
-				$this->action_scheduler_service->schedule_job( 100, 'wcpay_test_hook_b_' . uniqid(), [ 1 ] );
+		$hook  = 'wcpay_test_deferred_' . uniqid();
+		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
+		$jobs  = [
+			[ $hook, [ 1 ], $group ],
+			[ $hook . '_other', [ 1 ], $group ],
+			[ $hook, [ 2 ], $group ],
+			[ $hook, [ 1 ], 'another_group' ],
+		];
 
-				$shared_hook = 'wcpay_test_hook_shared_' . uniqid();
-				$this->action_scheduler_service->schedule_job( 100, $shared_hook, [ 1 ] );
-				$this->action_scheduler_service->schedule_job( 100, $shared_hook, [ 2 ] );
+		try {
+			$this->with_uninitialized_action_scheduler(
+				function () use ( $jobs ) {
+					foreach ( $jobs as [ $job_hook, $job_args, $job_group ] ) {
+						$this->action_scheduler_service->schedule_job( 100, $job_hook, $job_args, $job_group );
+					}
 
-				$this->assertSame(
-					4,
-					$this->count_action_scheduler_init_callbacks(),
-					'Distinct hook+args combinations should each register their own callback.'
-				);
+					do_action( 'action_scheduler_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the existing Action Scheduler init hook in isolation.
+				}
+			);
+
+			foreach ( $jobs as [ $job_hook, $job_args, $job_group ] ) {
+				$this->assertSame( 100, as_next_scheduled_action( $job_hook, $job_args, $job_group ) );
 			}
-		);
+		} finally {
+			foreach ( $jobs as [ $job_hook, $job_args, $job_group ] ) {
+				as_unschedule_all_actions( $job_hook, $job_args, $job_group );
+			}
+		}
 	}
 
 	public function test_schedule_job_schedules_directly_when_action_scheduler_already_initialized() {
@@ -396,7 +409,7 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 			$this->with_uninitialized_action_scheduler(
 				function () use ( $ts, $hook, $args, $group ) {
 					$this->action_scheduler_service->schedule_job( $ts, $hook, $args, $group );
-					$this->invoke_isolated_action_scheduler_init_callbacks();
+					do_action( 'action_scheduler_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the existing Action Scheduler init hook in isolation.
 				}
 			);
 
@@ -658,25 +671,5 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 
 		return array_sum( array_map( 'count', $wp_filter['action_scheduler_init']->callbacks ) );
-	}
-
-	/**
-	 * Directly invoke callbacks currently attached to `action_scheduler_init`.
-	 *
-	 * Used instead of `do_action()` so we don't also fire the real ActionScheduler
-	 * bootstrap (and other unrelated listeners) during the test.
-	 */
-	private function invoke_isolated_action_scheduler_init_callbacks() {
-		global $wp_filter;
-
-		if ( ! isset( $wp_filter['action_scheduler_init'] ) ) {
-			return;
-		}
-
-		foreach ( $wp_filter['action_scheduler_init']->callbacks as $priority_callbacks ) {
-			foreach ( $priority_callbacks as $cb ) {
-				call_user_func( $cb['function'] );
-			}
-		}
 	}
 }
