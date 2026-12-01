@@ -220,8 +220,10 @@ class Duplicate_Payment_Prevention_Service {
 	}
 
 	/**
-	 * Whether another request settled the order after this one loaded it: paid it, or put it on hold with an
-	 * authorization or a voucher. A status the store declares payable is not settled.
+	 * Whether another request settled the order after this one loaded it: moved it to a status the shopper can't
+	 * pay in, other than cancelled, such as paid, on hold with an authorization or a voucher, refunded, or a
+	 * store's own status for paid orders. WooCommerce sends only payable orders to the gateway, and the wait must
+	 * not let others in.
 	 *
 	 * @param WC_Order $order The order being paid, as stored.
 	 *
@@ -234,17 +236,17 @@ class Duplicate_Payment_Prevention_Service {
 		}
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
-		$payable_statuses = apply_filters( 'woocommerce_valid_order_statuses_for_payment', [ Order_Status::PENDING, Order_Status::FAILED ], $order );
-		if ( $order->has_status( (array) $payable_statuses ) ) {
-			return false;
-		}
+		$declared = apply_filters( 'woocommerce_valid_order_statuses_for_payment', [ Order_Status::PENDING, Order_Status::FAILED ], $order );
 
-		if ( $order->has_status( Order_Status::ON_HOLD ) ) {
-			return true;
+		// A declined payment leaves the order failed, which stays payable whatever a callback returns. Nothing paid
+		// a cancelled order either, so both go on to the checks.
+		$not_settled = array_merge( [ Order_Status::PENDING, Order_Status::FAILED, Order_Status::CANCELLED ], array_filter( (array) $declared, 'is_string' ) );
+		if ( $order->has_status( $not_settled ) ) {
+			return false;
 		}
 
 		if ( ! $order->has_status( wc_get_is_paid_statuses() ) ) {
-			return false;
+			return true;
 		}
 
 		/** This filter is documented in includes/class-duplicate-payment-prevention-service.php */

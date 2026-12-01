@@ -1376,6 +1376,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		return [
 			'paid'                     => [ Order_Status::PROCESSING ],
 			'authorized or on voucher' => [ Order_Status::ON_HOLD ],
+			'refunded'                 => [ Order_Status::REFUNDED ],
+			'a store\'s own status'    => [ 'awaiting-shipment' ],
 		];
 	}
 
@@ -1404,6 +1406,39 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$result = $this->service->claim_order_payment( $order );
 
 		$this->assertNull( $result );
+	}
+
+	/**
+	 * @dataProvider provide_payable_status_declarations
+	 */
+	public function test_claim_order_payment_lets_a_request_pay_an_order_left_payable( $declared, string $status_left ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$declare = function () use ( $declared ) {
+			return $declared;
+		};
+		add_filter( 'woocommerce_valid_order_statuses_for_payment', $declare );
+		$service = $this->service_that_waits(
+			function () use ( $order, $status_left ) {
+				$this->save_as_another_request( $order->get_id(), $status_left );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		remove_filter( 'woocommerce_valid_order_statuses_for_payment', $declare );
+		$this->assertNull( $result );
+	}
+
+	public function provide_payable_status_declarations(): array {
+		return [
+			'declined, with failed dropped by a callback' => [ [ Order_Status::PENDING ], Order_Status::FAILED ],
+			'declined, with a callback returning null'    => [ null, Order_Status::FAILED ],
+			'a status the store declares payable'         => [ [ Order_Status::PENDING, Order_Status::FAILED, 'awaiting-pay' ], 'awaiting-pay' ],
+		];
 	}
 
 	public function test_claim_order_payment_lets_a_request_go_on_when_another_request_cancelled_the_order() {
