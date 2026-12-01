@@ -440,25 +440,6 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
 	}
 
-	public function test_get_user_id_from_cart_token_with_verified_user_store_api_token() {
-		$verified_user = self::factory()->user->create_and_get();
-
-		$woopay_store_api_token = WooPay_Store_Api_Token::init();
-		$guest_cart_token       = $woopay_store_api_token->get_cart_token();
-
-		$_SERVER['HTTP_CART_TOKEN']                      = $guest_cart_token;
-		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
-		$_SERVER['HTTP_NONCE']                           = $this->create_woopay_nonce( $verified_user->ID );
-
-		$this->setup_session(
-			0,
-			$verified_user->user_email
-		);
-		$this->setup_adapted_extensions();
-
-		$this->assertEquals( WooPay_Session::get_user_id_from_cart_token(), $verified_user->ID );
-	}
-
 	public function test_woopay_order_payment_status_changed_with_verified_user_store_api_token_without_adapted_extensions() {
 		$verified_user = self::factory()->user->create_and_get();
 

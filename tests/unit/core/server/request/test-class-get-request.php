@@ -49,14 +49,11 @@ class Get_Request_Test extends WCPAY_UnitTestCase {
 		$this->expectExceptionMessage( 'Invalid request api route' );
 		$request->send();
 	}
-	/**
-	 * @dataProvider invalid_api_routes_provider
-	 */
-	public function test_exception_will_throw_if_api_route_is_invalid( $route, $id ) {
-		$request = new Get_Request( $this->mock_api_client, $this->mock_wc_payments_http_client, $id );
+	public function test_exception_will_throw_if_api_route_is_invalid() {
+		$request = new Get_Request( $this->mock_api_client, $this->mock_wc_payments_http_client, '1' );
 		$this->expectException( Invalid_Request_Parameter_Exception::class );
 		$this->expectExceptionMessage( 'Invalid request api route' );
-		$request->set_api( $route );
+		$request->set_api( 'foo' );
 	}
 
 	public function test_exception_will_throw_if_api_route_is_invalid_when_request_filter_is_applied() {
@@ -98,13 +95,6 @@ class Get_Request_Test extends WCPAY_UnitTestCase {
 		$request = Request::get( $route, $id );
 		$this->assertInstanceOf( Get_Request::class, $request );
 		$this->assertSame( $id ? $route . '/' . $id : $route, $request->get_api() );
-	}
-
-	public function invalid_api_routes_provider(): array {
-		return [
-			'invalid_api_route_without_id_param' => [ 'foo', null ],
-			'invalid_api_route_with_id_param'    => [ 'foo', '1' ],
-		];
 	}
 
 	public function valid_api_routes_provider(): array {

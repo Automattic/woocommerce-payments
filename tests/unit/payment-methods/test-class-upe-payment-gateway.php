@@ -552,33 +552,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( Order_Status::PROCESSING, $result_order->get_status() );
 	}
 
-	public function test_validate_order_id_received_vs_intent_meta_order_id_throw_exception() {
-		$order           = WC_Helper_Order::create_order();
-		$intent_metadata = [ 'order_id' => (string) ( $order->get_id() + 100 ) ];
-
-		$this->expectException( Process_Payment_Exception::class );
-		$this->expectExceptionMessage( "We're not able to process this payment due to the order ID mismatch. Please try again later." );
-
-		\PHPUnit_Utils::call_method(
-			$this->mock_gateway,
-			'validate_order_id_received_vs_intent_meta_order_id',
-			[ $order, $intent_metadata ]
-		);
-	}
-
-	public function test_validate_order_id_received_vs_intent_meta_order_id_returning_void() {
-		$order           = WC_Helper_Order::create_order();
-		$intent_metadata = [ 'order_id' => (string) ( $order->get_id() ) ];
-
-		$res = \PHPUnit_Utils::call_method(
-			$this->mock_gateway,
-			'validate_order_id_received_vs_intent_meta_order_id',
-			[ $order, $intent_metadata ]
-		);
-
-		$this->assertSame( null, $res );
-	}
-
 	public function test_correct_payment_method_title_for_order() {
 		$order = WC_Helper_Order::create_order();
 

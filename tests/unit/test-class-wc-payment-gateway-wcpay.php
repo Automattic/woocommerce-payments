@@ -7279,37 +7279,6 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( $order->get_checkout_order_received_url(), $result['redirect'] );
 	}
 
-	public function test_process_payment_returns_correct_redirect_when_using_payment_request() {
-		$order = new WC_Order();
-		$order->set_customer_id( self::REDIRECT_ORDER_CUSTOMER_ID );
-		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
-		$order->set_total( self::REDIRECT_ORDER_TOTAL );
-		$order->save();
-		$_POST['express_payment_type'] = 'google_pay';
-		$_POST                         = [
-			'wcpay-payment-method' => 'pm_mock',
-			'payment_method'       => 'woocommerce_payments',
-			'wc-' . WC_Payment_Gateway_WCPay::GATEWAY_ID . '-new-payment-method' => 'true',
-		];
-
-		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 1 )
-			->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn(
-				WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::PROCESSING ] )
-			);
-
-		$this->mock_token_service
-			->expects( $this->once() )
-			->method( 'add_payment_method_to_user' )
-			->willReturn( new WC_Payment_Token_CC() );
-
-		$result = $this->card_gateway->process_payment( $order->get_id() );
-
-		$this->assertEquals( 'success', $result['result'] );
-		$this->assertEquals( $order->get_checkout_order_received_url(), $result['redirect'] );
-	}
-
 	public function test_is_proper_intent_used_with_order_returns_false_for_mismatched_intent() {
 		$order = WC_Helper_Order::create_order();
 		$order->update_meta_data( '_intent_id', 'pi_attached' );

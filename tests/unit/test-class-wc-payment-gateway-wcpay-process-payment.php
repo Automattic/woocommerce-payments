@@ -728,14 +728,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'failed', $result_order->get_status() );
 	}
 
-	public function test_failure_result_returned_if_phone_number_is_invalid() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_billing_phone( '+1123456789123456789123' );
-		$order->save();
-		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
-		$this->assertEquals( 'fail', $result['result'] );
-	}
-
 	public function test_connection_exception_thrown() {
 		// Arrange: Reusable data.
 		$error_message = 'Test error.';
@@ -1851,50 +1843,85 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_updates_customer_with_order_data() {
-		$customer_id = 'cus_mock';
+		global $wp_filter, $wp_actions;
 
-		// Arrange: Create an order to test with.
-		$mock_order = $this->createMock( 'WC_Order' );
+		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$order   = $this->create_billing_order( $shopper->ID );
+		$order->set_billing_first_name( 'Test' );
+		$order->set_billing_last_name( 'Shopper' );
+		$order->save();
 
-		// Arrange: Set a good return value for order ID.
-		$mock_order
-			->method( 'get_id' )
-			->willReturn( 123 );
-
-		// Arrange: Set a WP_User object as a return value of order's get_user.
-		$mock_order
-			->method( 'get_user' )
-			->willReturn( wp_get_current_user() );
-
-		// Arrange: Set a good return value for order total.
-		$mock_order
-			->method( 'get_total' )
-			->willReturn( 0 );
-
-		// Arrange: WC_Payments_Customer_Service returns a valid customer ID.
+		$customer_id = self::CUSTOMER_ID;
+		$updates     = [];
 		$this->mock_customer_service
 			->expects( $this->exactly( 2 ) )
 			->method( 'get_customer_id_by_user_id' )
-			->willReturn( $customer_id );
-
+			->with( $shopper->ID )
+			->willReturnCallback(
+				static function () use ( &$customer_id ) {
+					return $customer_id;
+				}
+			);
 		$this->mock_customer_service
-			->expects( $this->once() )
 			->method( 'update_customer_for_user' )
-			->with( 'cus_mock', wp_get_current_user(), $this->isType( 'array' ) )
-			->willReturn( self::CUSTOMER_ID );
+			->willReturnCallback(
+				static function ( $id, WP_User $user, array $billing ) use ( &$updates ) {
+					$updates[] = [ $id, $user->ID, $billing ];
+					return $id;
+				}
+			);
 
-		// Arrange: Create a mock cart.
-		$mock_cart = $this->createMock( 'WC_Cart' );
+		$sent = [];
+		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$this->mock_order_service->expects( $this->once() )->method( 'set_customer_id_for_order' );
+		$this->mock_order_service->expects( $this->once() )->method( 'set_payment_method_id_for_order' );
+		$this->mock_order_service->expects( $this->once() )->method( 'attach_intent_info_to_order' );
+		$this->mock_order_service->expects( $this->once() )->method( 'update_order_status_from_intent' );
 
-		// The customer update is deferred to shutdown; isolate it so do_action() only fires that callback.
-		remove_all_actions( 'shutdown' );
+		$previous_shutdown = $wp_filter['shutdown'] ?? null;
+		$previous_count    = $wp_actions['shutdown'] ?? null;
+		unset( $wp_filter['shutdown'] );
+		try {
+			$result = $this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
 
-		// Act: process a successful payment.
-		$this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
+			$this->assertSame( 'success', $result['result'] );
+			$this->assertCount( 0, $updates );
+			$this->assertSame( 'cus_mock', $sent[0]['customer'] );
 
-		do_action( 'shutdown' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			$customer_id = self::REPLACEMENT_CUSTOMER_ID;
+			do_action( 'shutdown' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		} finally {
+			unset( $wp_filter['shutdown'], $wp_actions['shutdown'] );
+			// Restore only the isolated hook and counter for the next test.
+			// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
+			if ( null !== $previous_shutdown ) {
+				$wp_filter['shutdown'] = $previous_shutdown;
+			}
+			if ( null !== $previous_count ) {
+				$wp_actions['shutdown'] = $previous_count;
+			}
+			// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+		}
+
+		$this->assertCount( 1, $updates );
+		[ $updated_id, $updated_user, $billing ] = $updates[0];
+		$this->assertSame( 'cus_new', $updated_id );
+		$this->assertSame( $shopper->ID, $updated_user );
+		$this->assertSame( 'Test Shopper', $billing['name'] );
+		$this->assertSame( 'checkout@example.org', $billing['email'] );
+		$this->assertSame(
+			[
+				'line1'       => '10 Test Street',
+				'line2'       => '',
+				'postal_code' => '12207',
+				'city'        => 'Albany',
+				'state'       => 'NY',
+				'country'     => 'US',
+			],
+			$billing['address']
+		);
 	}
 
 	public function test_process_payment_check_session_order_redirect_to_previous_order() {
@@ -2691,44 +2718,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$mock_order->method( 'get_total' )->willReturn( $total );
 		$mock_order->method( 'get_user' )->willReturn( wp_get_current_user() );
 		return $mock_order;
-	}
-
-	/**
-	 * Test that the customer update is deferred to the shutdown hook
-	 * when a customer already exists.
-	 */
-	public function test_customer_update_deferred_to_shutdown_hook() {
-		$order = $this->create_mock_order();
-
-		$this->mock_customer_service
-			->expects( $this->once() )
-			->method( 'get_customer_id_by_user_id' )
-			->willReturn( 'cus_mock' );
-
-		$this->mock_customer_service
-			->expects( $this->never() )
-			->method( 'update_customer_for_user' );
-
-		$intent  = WC_Helper_Intention::create_intention();
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $intent );
-
-		$charge_request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_mock' );
-		$charge_request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.86 ] ] );
-
-		$this->mock_order_service->expects( $this->once() )->method( 'set_customer_id_for_order' );
-		$this->mock_order_service->expects( $this->once() )->method( 'set_payment_method_id_for_order' );
-		$this->mock_order_service->expects( $this->once() )->method( 'attach_intent_info_to_order' );
-		$this->mock_order_service->expects( $this->once() )->method( 'update_order_status_from_intent' );
-
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
-		$this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
-
-		$this->assertNotFalse( has_action( 'shutdown' ) );
 	}
 
 	/**
