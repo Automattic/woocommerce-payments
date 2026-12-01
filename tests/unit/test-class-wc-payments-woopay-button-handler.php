@@ -279,13 +279,18 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	 * @template T
 	 * @param callable(): T $action The action to run with the physical product in the cart.
 	 * @return T The action's result.
+	 * @throws RuntimeException If WooCommerce cannot load the saved product.
 	 */
 	private function with_shippable_cart( callable $action ) {
 		$product = WC_Helper_Product::create_simple_product( false );
 		$product->set_sku( '' );
 		$product_id = $product->save();
-		$price      = (float) $product->get_price();
+		$product    = wc_get_product( $product_id );
+		if ( ! $product ) {
+			throw new RuntimeException( 'Cannot load the WooPay shopper product.' );
+		}
 
+		$price         = $product->get_price();
 		$original_cart = WC()->cart;
 		$cart          = clone $original_cart;
 		$item_key      = $cart->generate_cart_id( $product_id );
@@ -302,13 +307,10 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 				],
 			]
 		);
-		$cart->set_totals(
-			[
-				'subtotal'            => $price,
-				'cart_contents_total' => $price,
-				'total'               => $price,
-			]
-		);
+		$cart->set_totals();
+		$cart->set_subtotal( $price );
+		$cart->set_cart_contents_total( $price );
+		$cart->set_total( $price );
 
 		WC()->cart = $cart;
 		try {
