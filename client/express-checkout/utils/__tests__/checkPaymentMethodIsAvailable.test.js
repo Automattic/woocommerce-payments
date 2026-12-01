@@ -389,4 +389,62 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			);
 		} );
 	} );
+
+	describe( 'when Stripe.js is slow or missing', () => {
+		const SLOW_LOAD_MS = 5000;
+
+		afterEach( () => {
+			jest.useRealTimers();
+		} );
+
+		it( 'resolves false after 5 s when Stripe.js never loads', async () => {
+			jest.useFakeTimers();
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( () => {} )
+			);
+
+			const result = checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( '1000', 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+			await expect( result ).resolves.toBe( false );
+		} );
+
+		it( 'uses Stripe on a later call once it arrives late', async () => {
+			jest.useFakeTimers();
+			let resolveStripe;
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( ( resolve ) => {
+					resolveStripe = resolve;
+				} )
+			);
+			const cart = createCart( '1000', 'USD' );
+
+			const firstCall = checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
+			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+			await firstCall;
+			resolveStripe( mockStripe );
+			const secondResult = await checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
+
+			await expect( firstCall ).resolves.toBe( false );
+			expect( secondResult ).toBe( true );
+			expect(
+				mockApi.loadStripeForExpressCheckout
+			).toHaveBeenCalledTimes( 1 );
+		} );
+	} );
 } );

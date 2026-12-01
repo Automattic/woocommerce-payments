@@ -1,0 +1,37 @@
+/**
+ * External dependencies
+ */
+import { __ } from '@wordpress/i18n';
+
+/**
+ * How long checkout waits for Stripe.js before telling the shopper. Loading
+ * keeps going after this: a consent banner or script optimizer can release
+ * Stripe.js later, and the fields mount when it arrives.
+ */
+export const stripeJsSlowLoadMs = 5000;
+
+export const settleTimeout: unique symbol = Symbol( 'settle-timeout' );
+
+export const getStripeJsUnavailableMessage = (): string =>
+	__(
+		"This payment method isn't available right now. The payment form couldn't load, which can happen when an ad blocker or privacy extension is active. Please choose another payment method or refresh the page.",
+		'woocommerce-payments'
+	);
+
+/**
+ * Resolves with the promise's value, or with `settleTimeout` once `ms` pass
+ * first. The promise itself keeps running.
+ */
+export function settleWithin< T >(
+	promise: Promise< T >,
+	ms: number
+): Promise< T | typeof settleTimeout > {
+	let timeoutId: ReturnType< typeof setTimeout >;
+	const timeout = new Promise< typeof settleTimeout >( ( resolve ) => {
+		timeoutId = setTimeout( () => resolve( settleTimeout ), ms );
+	} );
+
+	return Promise.race( [ promise, timeout ] ).finally( () =>
+		clearTimeout( timeoutId )
+	);
+}

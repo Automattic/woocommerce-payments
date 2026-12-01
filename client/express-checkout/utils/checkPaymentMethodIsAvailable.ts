@@ -12,6 +12,11 @@ import type WCPayAPI from 'wcpay/checkout/api';
 import { getExpressCheckoutData, type SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
 import { transformPrice } from '../transformers/wc-to-stripe';
+import {
+	settleTimeout,
+	stripeJsSlowLoadMs,
+	settleWithin,
+} from 'wcpay/checkout/utils/stripe-js-load';
 
 interface CartTotals {
 	total_price: string;
@@ -161,12 +166,19 @@ async function checkAllExpressMethodsAvailability(
 		cachedStripePromise = api.loadStripeForExpressCheckout();
 	}
 
-	let stripe: Stripe;
+	let stripe: Stripe | typeof settleTimeout;
 	try {
-		stripe = await cachedStripePromise;
+		stripe = await settleWithin( cachedStripePromise, stripeJsSlowLoadMs );
 	} catch {
 		cachedStripePromise = null;
 		memoizedCheck = null;
+		return {};
+	}
+
+	// Block checkout lists no payment method at all until every express
+	// method's canMakePayment settles, so stop waiting. The cached promise is
+	// kept: a later check reuses it if Stripe.js arrives after all.
+	if ( stripe === settleTimeout ) {
 		return {};
 	}
 
