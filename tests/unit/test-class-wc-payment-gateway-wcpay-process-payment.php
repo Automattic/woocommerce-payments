@@ -1846,6 +1846,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
 		$order   = $this->create_billing_order( $shopper->ID, '0' );
 
+		$customer_updated = false;
 		$this->mock_customer_service
 			->expects( $this->exactly( 2 ) )
 			->method( 'get_customer_id_by_user_id' )
@@ -1867,16 +1868,22 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 					}
 				)
 			)
-			->willReturn( self::CUSTOMER_ID );
+			->willReturnCallback(
+				static function () use ( &$customer_updated ) {
+					$customer_updated = true;
+					return self::CUSTOMER_ID;
+				}
+			);
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
 		$this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class, 0 );
 		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 		$this->exercise_with_isolated_shutdown(
-			function () use ( $payment_information, $order ) {
+			function () use ( $payment_information, $order, &$customer_updated ) {
 				$result = $this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
 
 				$this->assertSame( 'success', $result['result'] );
+				$this->assertFalse( $customer_updated, 'The customer update ran before checkout returned.' );
 				$saved_order = wc_get_order( $order->get_id() );
 				$this->assertInstanceOf( WC_Order::class, $saved_order );
 				$this->assertSame( 'Credit / Debit Cards', $saved_order->get_payment_method_title() );
