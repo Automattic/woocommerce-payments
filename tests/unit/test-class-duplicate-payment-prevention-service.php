@@ -27,6 +27,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	const RETURN_URL = 'https://example.com/order-received';
 
+	const CHANGED_TOTAL = '1001.00';
+
 	/**
 	 * A payment WooPay charged and posts with its request.
 	 */
@@ -1283,30 +1285,61 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertEqualsWithDelta( time() + 300, $this->get_claim_expiry( $order->get_id() ), 2 );
 	}
 
-	public function test_claim_order_payment_reloads_what_another_request_saved_on_the_order() {
-		$order         = WC_Helper_Order::create_order();
-		$other_request = wc_get_order( $order->get_id() );
-		$other_request->update_meta_data( '_intent_id', self::ATTACHED_INTENT_ID );
-		$other_request->save_meta_data();
-
-		$this->service->claim_order_payment( $order );
-
-		$this->assertSame( 'pi_attached_intent_id', $order->get_meta( '_intent_id' ) );
-	}
-
-	public function test_claim_order_payment_reloads_the_status_another_request_saved() {
+	/**
+	 * @dataProvider provide_order_stores
+	 */
+	public function test_claim_order_payment_reads_the_order_as_another_request_stored_it( bool $hpos ) {
+		if ( $hpos ) {
+			$this->store_orders_in_hpos_with_data_caching();
+		} else {
+			$this->set_order_storage( false );
+		}
 		$order = WC_Helper_Order::create_order();
 		$order->set_status( Order_Status::PENDING );
 		$order->save();
-		$other_request = wc_get_order( $order->get_id() );
-		$other_request->set_status( Order_Status::PROCESSING );
-		$other_request->save();
+		wc_get_order( $order->get_id() );
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::FAILED, self::CHANGED_TOTAL );
+				$this->write_intent_id_in_another_request( $order->get_id(), self::ATTACHED_INTENT_ID );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
 
-		$this->service->claim_order_payment( $order );
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+		$this->assertSame( 'failed', $order->get_status() );
+		$this->assertEquals( '1001.00', $order->get_total() );
+		$this->assertSame( 'pi_attached_intent_id', $order->get_meta( '_intent_id' ) );
+		$this->assertSame( 'failed', wc_get_order( $order->get_id() )->get_status() );
+	}
+
+	public function provide_order_stores(): array {
+		return [
+			'posts'                  => [ false ],
+			'HPOS with data caching' => [ true ],
+		];
+	}
+
+	public function test_saving_a_claimed_order_records_no_status_change() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::FAILED );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$service->claim_order_payment( $order );
 		$order->save();
 
-		$this->assertSame( 'processing', $order->get_status() );
-		$this->assertCount( 1, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+		$this->assertSame( 'failed', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( [], wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
 	}
 
 	/**
@@ -1450,6 +1483,43 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$service->init( $this->mock_gateway, $this->mock_order_service );
 
 		return $service;
+	}
+
+	/**
+	 * Stores the order's status, and optionally its total, as another request would: straight to the database,
+	 * so that this request's caches still hold what it loaded.
+	 *
+	 * @param int         $order_id The order.
+	 * @param string      $status   The status, without the `wc-` prefix.
+	 * @param string|null $total    The total, or null to leave it.
+	 */
+	private function save_as_another_request( int $order_id, string $status, ?string $total = null ): void {
+		global $wpdb;
+
+		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
+			// get_table_for_orders() only exists from WooCommerce 7.9, and the plugin supports 7.6.
+			$orders_table = method_exists( \Automattic\WooCommerce\Utilities\OrderUtil::class, 'get_table_for_orders' )
+				? \Automattic\WooCommerce\Utilities\OrderUtil::get_table_for_orders()
+				: $wpdb->prefix . 'wc_orders';
+			$columns      = [ 'status' => 'wc-' . $status ];
+			if ( null !== $total ) {
+				$columns['total_amount'] = $total;
+			}
+			$wpdb->update( $orders_table, $columns, [ 'id' => $order_id ] );
+			return;
+		}
+
+		$wpdb->update( $wpdb->posts, [ 'post_status' => 'wc-' . $status ], [ 'ID' => $order_id ] );
+		if ( null !== $total ) {
+			$wpdb->update(
+				$wpdb->postmeta,
+				[ 'meta_value' => $total ], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				[
+					'post_id'  => $order_id,
+					'meta_key' => '_order_total', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				]
+			);
+		}
 	}
 
 	/**

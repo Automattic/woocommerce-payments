@@ -31,6 +31,10 @@ require_once __DIR__ . '/helpers/class-wc-mock-wc-data-store.php';
 class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	const CUSTOMER_ID = 'cus_mock';
 
+	const RETURN_URL = 'https://example.com/order-received';
+
+	const CHANGED_TOTAL = '1001.00';
+
 	/**
 	 * Original WCPay gateway.
 	 *
@@ -250,6 +254,65 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				]
 			)
 			->getMock();
+	}
+
+	/**
+	 * A gateway whose duplicate payment prevention service finds the order claimed by another request, which
+	 * runs `$other_request` and releases the order while this one waits.
+	 *
+	 * @param int      $order_id      The order.
+	 * @param callable $other_request Stands in for what the other request saves on the order.
+	 *
+	 * @return WC_Payment_Gateway_WCPay|MockObject
+	 */
+	private function create_gateway_waiting_for( int $order_id, callable $other_request ) {
+		global $wpdb;
+
+		$wpdb->insert(
+			"{$wpdb->prefix}wc_rate_limits",
+			[
+				'rate_limit_key'       => 'wcpay_payment_claim_' . $order_id,
+				'rate_limit_expiry'    => time() + 300,
+				'rate_limit_remaining' => 0,
+			]
+		);
+		$dpps    = new class( $order_id, $other_request ) extends Duplicate_Payment_Prevention_Service {
+			/**
+			 * @var int
+			 */
+			private $order_id;
+
+			/**
+			 * @var callable
+			 */
+			private $other_request;
+
+			/**
+			 * @param int      $order_id      The order the other request holds.
+			 * @param callable $other_request What the other request saves.
+			 */
+			public function __construct( int $order_id, callable $other_request ) {
+				$this->order_id      = $order_id;
+				$this->other_request = $other_request;
+			}
+
+			/**
+			 * Stands in for the other request: it saves the order and releases it.
+			 */
+			protected function wait_before_claiming_again(): void {
+				global $wpdb;
+
+				( $this->other_request )();
+				$wpdb->delete( "{$wpdb->prefix}wc_rate_limits", [ 'rate_limit_key' => 'wcpay_payment_claim_' . $this->order_id ] );
+			}
+		};
+		$gateway = $this->create_gateway( $dpps );
+		$gateway->method( 'get_return_url' )->willReturn( self::RETURN_URL );
+		$gateway->method( 'get_metadata_from_order' )->willReturn( [] );
+		$gateway->method( 'get_payment_method_ids_enabled_at_checkout' )->willReturn( [ Payment_Method::CARD ] );
+		$dpps->init( $gateway, $this->mock_order_service );
+
+		return $gateway;
 	}
 
 	/**
@@ -2164,6 +2227,33 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$gateway->process_payment( $order_id );
 
 		$this->assertSame( 'processing', wc_get_order( $order_id )->get_status() );
+	}
+
+	public function test_process_payment_charges_the_total_saved_by_the_request_it_waited_for() {
+		$order    = WC_Helper_Order::create_order();
+		$order_id = $order->get_id();
+		$gateway  = $this->create_gateway_waiting_for(
+			$order_id,
+			function () use ( $order_id ) {
+				$declined = new WC_Order( $order_id );
+				$declined->set_total( self::CHANGED_TOTAL );
+				$declined->set_status( Order_Status::FAILED );
+				$declined->save();
+			}
+		);
+		$request  = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->method( 'format_response' )->willReturn( WC_Helper_Intention::create_intention() );
+		$amounts = [];
+		$request->method( 'set_amount' )->willReturnCallback(
+			function ( $amount ) use ( &$amounts, $request ) {
+				$amounts[] = $amount;
+				return $request;
+			}
+		);
+
+		$gateway->process_payment( $order_id );
+
+		$this->assertSame( [ 100100 ], $amounts );
 	}
 
 	public function test_process_payment_returns_the_claim_response_before_any_check() {

@@ -7,6 +7,8 @@
 
 namespace WCPay;
 
+use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 use WC_Payment_Gateway_WCPay;
@@ -109,14 +111,14 @@ class Duplicate_Payment_Prevention_Service {
 	 * Claims the order for this request, so that no other request pays it at the same time.
 	 *
 	 * The duplicate checks read the order, and two requests paying it at once both find it unpaid. So the claim
-	 * comes first. While another request holds the order, this one waits for it, then pays only if the checks
-	 * still let it. The order's status and meta are read again once claimed: another request may have saved
-	 * a payment since this one loaded the order.
+	 * comes first. While another request holds the order, this one waits for it. Once claimed, the order is read
+	 * again from storage, since another request may have paid it or changed it since this one loaded it. The
+	 * duplicate checks then decide whether this request pays it.
 	 *
 	 * Release the claim with `release_order_payment_claim()`. A request that exits first releases it at
 	 * shutdown. If the claim cannot be stored, the payment goes ahead without one.
 	 *
-	 * @param WC_Order $order The order being paid.
+	 * @param WC_Order $order The order being paid. Read again from storage once claimed.
 	 *
 	 * @return array|null Null when this request may go on to pay the order, the failed payment result otherwise.
 	 */
@@ -175,23 +177,37 @@ class Duplicate_Payment_Prevention_Service {
 	}
 
 	/**
-	 * Reads again the order's status and meta, which another request may have saved since this one loaded it.
+	 * Reads the order again from storage, past this request's caches, as another request may have saved it
+	 * since this one loaded it.
 	 *
-	 * Left stale, the status would have a later save undo the other request's payment.
+	 * Left stale, the status would have a later save undo the other request's payment, and the total would
+	 * charge or compare an amount the order no longer has. The data store read sets the stored values as
+	 * loaded, so saving the order records no status transition.
 	 *
 	 * @param WC_Order $order The order being paid.
 	 *
 	 * @return void
 	 */
 	private function reload_order( WC_Order $order ): void {
-		$stored_status = $this->get_stored_order_status( $order->get_id() );
-		if ( null !== $stored_status ) {
-			// Set as loaded rather than changed, so that saving the order records no status transition.
-			$order->set_object_read( false );
-			$order->set_status( $stored_status );
-			$order->set_object_read( true );
+		$order_id = $order->get_id();
+
+		wp_cache_delete( $order_id, 'posts' );
+		wp_cache_delete( $order_id, 'post_meta' );
+
+		if ( \WC_Payments_Utils::is_hpos_tables_usage_enabled() && class_exists( OrdersTableDataStore::class ) ) {
+			$orders_table_data_store = wc_get_container()->get( OrdersTableDataStore::class );
+			// Internal to WooCommerce, and missing from the older versions the plugin supports.
+			if ( method_exists( $orders_table_data_store, 'clear_cached_data' ) ) {
+				$orders_table_data_store->clear_cached_data( [ $order_id ] );
+			}
 		}
 
+		// So that callers which load the order again after the payment, as the Store API does, read it as stored.
+		if ( class_exists( OrderCache::class ) ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		}
+
+		$order->get_data_store()->read( $order );
 		$order->read_meta_data( true );
 	}
 
