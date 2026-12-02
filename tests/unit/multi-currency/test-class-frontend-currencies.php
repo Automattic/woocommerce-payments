@@ -1387,13 +1387,15 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 */
 	public function test_clear_url_price_params_redirects_on_browser_request() {
 		$captured_url = null;
+		$shop_url     = '';
 		$redirect     = new RuntimeException( 'Redirect captured.' );
 
 		try {
 			$this->clear_url_price_params_for_request(
 				'/shop/?currency=EUR&min_price=10&max_price=50&s=shirt',
-				static function ( $location ) use ( &$captured_url, $redirect ) {
+				static function ( $location ) use ( &$captured_url, &$shop_url, $redirect ) {
 					$captured_url = $location;
+					$shop_url     = home_url( '/shop/' );
 					throw $redirect;
 				},
 				[ 's' => 'shirt' ]
@@ -1403,9 +1405,30 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		}
 
 		$this->assertIsString( $captured_url, 'Expected a redirect URL to be captured.' );
-		$this->assertStringNotContainsString( 'min_price', $captured_url, 'min_price should have been stripped.' );
-		$this->assertStringNotContainsString( 'max_price', $captured_url, 'max_price should have been stripped.' );
-		$this->assertSame( '/shop/?currency=EUR&s=shirt', $captured_url, 'The path, currency, and search should be preserved.' );
+		$destination = wp_parse_url( WP_Http::make_absolute_url( $captured_url, $shop_url ) );
+		$this->assertIsArray( $destination, 'Expected a valid redirect URL.' );
+		parse_str( $destination['query'] ?? '', $query );
+		unset( $destination['query'] );
+		ksort( $query );
+
+		$shop                = wp_parse_url( $shop_url );
+		$default_port        = 'https' === $shop['scheme'] ? 443 : 80;
+		$shop['host']        = strtolower( $shop['host'] );
+		$shop['port']        = $shop['port'] ?? $default_port;
+		$destination['host'] = strtolower( $destination['host'] ?? '' );
+		$destination['port'] = $destination['port'] ?? $default_port;
+		ksort( $shop );
+		ksort( $destination );
+
+		$this->assertSame( $shop, $destination, 'The redirect should return to the shop.' );
+		$this->assertSame(
+			[
+				'currency' => 'EUR',
+				's'        => 'shirt',
+			],
+			$query,
+			'The redirect should keep only the currency and search.'
+		);
 	}
 
 	/**
@@ -1418,22 +1441,29 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	private function clear_url_price_params_for_request( string $request_uri, callable $on_redirect, array $query = [] ): void {
 		global $wp_filter, $wp_current_filter;
 
+		$scoped_hooks           = [ 'all', 'wp_safe_redirect_fallback', 'wp_redirect' ];
 		$original_server        = $_SERVER;
 		$original_query         = $_GET;
-		$original_redirect      = $wp_filter['wp_redirect'] ?? null;
+		$original_hooks         = array_intersect_key( $wp_filter, array_flip( $scoped_hooks ) );
 		$original_hook_stack    = $wp_current_filter;
 		$original_filter_counts = $GLOBALS['wp_filters'] ?? null;
 
 		try {
 			$_SERVER['REQUEST_URI'] = $request_uri;
 			$_GET                   = $query + [
-				'currency'  => 'EUR',
+				'currency'  => Currency_Code::EURO,
 				'min_price' => '10',
 				'max_price' => '50',
 			];
 
-			// A throwing callback leaves WordPress's hook mid-dispatch. Give it a test-owned hook.
-			unset( $wp_filter['wp_redirect'] );
+			// WordPress leaves a throwing hook mid-dispatch. Use disposable hooks for these callbacks.
+			foreach ( $scoped_hooks as $name ) {
+				if ( 'wp_redirect' === $name ) {
+					$wp_filter[ $name ] = new WP_Hook(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				} elseif ( isset( $original_hooks[ $name ] ) ) {
+					$wp_filter[ $name ] = clone $original_hooks[ $name ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				}
+			}
 			add_filter( 'wp_redirect', $on_redirect, PHP_INT_MIN );
 			$this->frontend_currencies->clear_url_price_params();
 		} finally {
@@ -1443,9 +1473,12 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			if ( null !== $original_filter_counts ) {
 				$GLOBALS['wp_filters'] = $original_filter_counts; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			}
-			unset( $wp_filter['wp_redirect'] );
-			if ( null !== $original_redirect ) {
-				$wp_filter['wp_redirect'] = $original_redirect; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			foreach ( $scoped_hooks as $name ) {
+				if ( array_key_exists( $name, $original_hooks ) ) {
+					$wp_filter[ $name ] = $original_hooks[ $name ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				} else {
+					unset( $wp_filter[ $name ] );
+				}
 			}
 		}
 	}
