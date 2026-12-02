@@ -26,6 +26,18 @@ jest.mock( '@wordpress/hooks', () => ( {
 	applyFilters: jest.fn( ( _, value ) => value ),
 } ) );
 
+const mockUpdateAvailablePaymentMethods = jest.fn();
+jest.mock( '@wordpress/data', () => ( {
+	dispatch: jest.fn( ( storeName ) =>
+		storeName === 'wc/store/payment'
+			? {
+					__internalUpdateAvailablePaymentMethods:
+						mockUpdateAvailablePaymentMethods,
+				}
+			: {}
+	),
+} ) );
+
 describe( 'checkPaymentMethodIsAvailable', () => {
 	let mockApi;
 	let mockEceButton;
@@ -45,6 +57,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 
 	beforeEach( () => {
 		_resetForTesting();
+		mockUpdateAvailablePaymentMethods.mockClear();
 		eventHandlers = {};
 
 		mockEceButton = {
@@ -482,6 +495,51 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect(
 				mockApi.loadStripeForExpressCheckout
 			).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'asks block checkout to check the express methods again once Stripe.js arrives late', async () => {
+			jest.useFakeTimers();
+			let resolveStripe;
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( ( resolve ) => {
+					resolveStripe = resolve;
+				} )
+			);
+			const cart = createCart( '1000', 'USD' );
+
+			await Promise.all( [
+				checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+				jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+			] );
+			await checkPaymentMethodIsAvailable(
+				'googlePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
+			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
+			resolveStripe( mockStripe );
+			await jest.advanceTimersByTimeAsync( 0 );
+
+			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
+				1
+			);
+		} );
+
+		it( 'does not ask for another check when Stripe.js loads in time', async () => {
+			await checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( '1000', 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+
+			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
 		} );
 	} );
 } );
