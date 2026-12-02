@@ -713,6 +713,9 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$order->save();
 
 		$this->mock_gateway->method( 'has_refund_failed' )->willReturn( $refund_failed );
+		// The main gateway sees the charge on every order, as in production, so the express checkout rows
+		// only pass when the gate asks WooCommerce to resolve the order's gateway instead of trusting it.
+		$this->mock_gateway->method( 'can_refund_order' )->willReturn( true );
 
 		$registered_gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
 			->disableOriginalConstructor()
