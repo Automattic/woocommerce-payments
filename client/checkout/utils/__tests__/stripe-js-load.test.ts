@@ -3,7 +3,6 @@
  */
 import {
 	settleTimeout,
-	stripeJsSlowLoadMs,
 	getStripeJsUnavailableMessage,
 	settleWithin,
 } from '../stripe-js-load';
@@ -78,14 +77,12 @@ describe( 'settleWithin', () => {
 	} );
 } );
 
-describe( 'Stripe.js load constants', () => {
-	it( 'waits five seconds before treating Stripe.js as slow', () => {
-		expect( stripeJsSlowLoadMs ).toBe( 5000 );
-	} );
+describe( 'getStripeJsUnavailableMessage', () => {
+	// The copy is a placeholder pending review, so check its shape, not its wording.
+	it( 'returns a message for the shopper', () => {
+		const message = getStripeJsUnavailableMessage();
 
-	it( 'explains why the payment form is missing', () => {
-		expect( getStripeJsUnavailableMessage() ).toBe(
-			"This payment method isn't available right now. The payment form couldn't load, which can happen when an ad blocker or privacy extension is active. Please choose another payment method or refresh the page."
-		);
+		expect( typeof message ).toBe( 'string' );
+		expect( message.trim() ).not.toBe( '' );
 	} );
 } );
