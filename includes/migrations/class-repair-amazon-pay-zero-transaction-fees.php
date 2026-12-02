@@ -49,11 +49,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const LAST_ORDER_ID_OPTION = 'wcpay_amazon_pay_fee_repair_last_order_id';
 
 	/**
-	 * Option holding the run's counters.
-	 */
-	const STATS_OPTION = 'wcpay_amazon_pay_fee_repair_stats';
-
-	/**
 	 * Orders per batch. Each order costs one platform request.
 	 */
 	const BATCH_SIZE = 20;
@@ -98,11 +93,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const RESULT_ERROR = 'error';
 
 	/**
-	 * Fee meta values that mean $0.
-	 */
-	const ZERO_FEE_VALUES = [ '0', '0.0', '0.00' ];
-
-	/**
 	 * Account service; looked up on first use when not injected.
 	 *
 	 * @var WC_Payments_Account|null
@@ -130,8 +120,8 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 */
 	public function maybe_migrate(): void {
 		$previous_version = get_option( 'woocommerce_woocommerce_payments_version', '' );
-		if ( version_compare( self::VERSION, $previous_version, '>' ) ) {
-			$this->schedule( time() + self::BATCH_INTERVAL, true );
+		if ( version_compare( self::VERSION, $previous_version, '>' ) && ! as_has_scheduled_action( self::ACTION_HOOK, [], 'woocommerce-payments' ) ) {
+			$this->schedule();
 		}
 	}
 
@@ -146,20 +136,23 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 
 		$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
 		if ( empty( $order_ids ) ) {
-			$this->log( 'info', sprintf( 'Finished. Stats: %s', wp_json_encode( $this->get_stats() ) ) );
+			$this->log( 'info', 'Finished: no orders left to repair.' );
 			delete_option( self::LAST_ORDER_ID_OPTION );
 			return;
 		}
 
+		$results = [];
 		foreach ( $order_ids as $order_id ) {
 			$order = wc_get_order( $order_id );
 			if ( $order instanceof WC_Order ) {
-				$this->increment_stat( $this->repair_order( $order ) );
+				$result             = $this->repair_order( $order );
+				$results[ $result ] = ( $results[ $result ] ?? 0 ) + 1;
 			}
-			update_option( self::LAST_ORDER_ID_OPTION, (int) $order_id, false );
 		}
+		update_option( self::LAST_ORDER_ID_OPTION, (int) end( $order_ids ), false );
+		$this->log( 'info', sprintf( 'Batch of %d orders up to %d: %s', count( $order_ids ), end( $order_ids ), wp_json_encode( $results ) ) );
 
-		$this->schedule( time() + self::BATCH_INTERVAL, false );
+		$this->schedule();
 	}
 
 	/**
@@ -173,11 +166,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	public function get_candidate_order_ids( int $limit ): array {
 		global $wpdb;
 
-		$params = array_merge(
-			[ self::get_gateway_id(), self::CUTOFF_DATE . ' 00:00:00', (int) get_option( self::LAST_ORDER_ID_OPTION, 0 ) ],
-			self::ZERO_FEE_VALUES,
-			[ $limit ]
-		);
+		$params = [ self::get_gateway_id(), self::CUTOFF_DATE . ' 00:00:00', (int) get_option( self::LAST_ORDER_ID_OPTION, 0 ), $limit ];
 
 		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
 			$orders_table = $wpdb->prefix . 'wc_orders';
@@ -191,7 +180,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 					AND orders.payment_method = %s
 					AND orders.date_created_gmt >= %s
 					AND orders.id > %d
-					AND fee_meta.meta_value IN (%s, %s, %s)
+					AND fee_meta.meta_value = '0'
 				ORDER BY orders.id ASC
 				LIMIT %d";
 		} else {
@@ -204,7 +193,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 					AND method_meta.meta_value = %s
 					AND orders.post_date_gmt >= %s
 					AND orders.ID > %d
-					AND fee_meta.meta_value IN (%s, %s, %s)
+					AND fee_meta.meta_value = '0'
 				ORDER BY orders.ID ASC
 				LIMIT %d";
 		}
@@ -237,6 +226,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 			return self::RESULT_ERROR;
 		}
 
+		// Request mocks in unit tests return a Response; production returns an array.
 		if ( $charge instanceof Response ) {
 			$charge = $charge->to_array();
 		}
@@ -286,7 +276,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * @param array $charge The charge from the platform.
 	 * @return array{fee: int, net: int, currency: string}|null Minor units, or null without a usable envelope.
 	 */
-	public static function get_capture_fee_and_net( array $charge ): ?array {
+	private static function get_capture_fee_and_net( array $charge ): ?array {
 		$totals = $charge['fee_breakdown_v1']['totals'] ?? null;
 		if ( ! isset( $totals['capture_net']['amount'], $totals['capture_net']['currency'], $totals['gross']['amount'] ) ) {
 			return null;
@@ -313,44 +303,10 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	}
 
 	/**
-	 * Get the run's counters.
-	 *
-	 * @return array<string, int>
+	 * Schedule the next batch.
 	 */
-	public function get_stats(): array {
-		$stats = get_option( self::STATS_OPTION, [] );
-		return is_array( $stats ) ? $stats : [];
-	}
-
-	/**
-	 * Schedule a batch.
-	 *
-	 * @param int  $timestamp     When to run it.
-	 * @param bool $unless_queued Skip when a batch is pending or running. The batch itself passes false,
-	 *                            since Action Scheduler counts the running action as queued.
-	 */
-	private function schedule( int $timestamp, bool $unless_queued ): void {
-		if ( ! function_exists( 'as_schedule_single_action' ) ) {
-			$this->log( 'warning', 'Action Scheduler is not available; the repair was not scheduled.' );
-			return;
-		}
-
-		if ( $unless_queued && as_has_scheduled_action( self::ACTION_HOOK, [], 'woocommerce-payments' ) ) {
-			return;
-		}
-
-		as_schedule_single_action( $timestamp, self::ACTION_HOOK, [], 'woocommerce-payments' );
-	}
-
-	/**
-	 * Add one to a counter.
-	 *
-	 * @param string $key Counter name.
-	 */
-	private function increment_stat( string $key ): void {
-		$stats         = $this->get_stats();
-		$stats[ $key ] = ( $stats[ $key ] ?? 0 ) + 1;
-		update_option( self::STATS_OPTION, $stats, false );
+	private function schedule(): void {
+		as_schedule_single_action( time() + self::BATCH_INTERVAL, self::ACTION_HOOK, [], 'woocommerce-payments' );
 	}
 
 	/**
