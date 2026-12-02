@@ -405,14 +405,12 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_should_show_woopay_button_unsupported_product_at_checkout() {
-		add_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', '__return_false' );
-
 		$this->mock_pr
 			->method( 'is_woopay_enabled' )
 			->willReturn( true );
 
 		$this->mock_woopay_utilities
-			->expects( $this->once() )
+			->expects( $this->atLeastOnce() )
 			->method( 'is_country_available' )
 			->willReturn( true );
 
@@ -421,14 +419,27 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->willReturn( true );
 
 		$this->mock_express_checkout_helper
-			->expects( $this->once() )
+			->expects( $this->atLeastOnce() )
 			->method( 'is_express_checkout_method_enabled_at' )
 			->with( 'checkout', 'woopay' )
 			->willReturn( true );
 
-		$this->assertFalse( $this->with_shippable_cart( fn() => $this->mock_pr->should_show_woopay_button() ) );
+		$deny_cart_items = static fn() => false;
+		add_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', $deny_cart_items );
 
-		remove_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', '__return_false' );
+		try {
+			$scripts = $this->with_shippable_cart(
+				function () {
+					$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
+
+					return $this->with_fresh_script_registries( [ $this->mock_pr, 'scripts' ] );
+				}
+			);
+		} finally {
+			remove_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', $deny_cart_items );
+		}
+
+		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
 	}
 
 	public function test_should_show_woopay_button_all_good_at_product() {
