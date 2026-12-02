@@ -142,6 +142,17 @@ class FrontendCurrencies {
 	private $order_currency_cache = [];
 
 	/**
+	 * Ids of the orders `WC_Order_Factory` is about to read, in the order it announced them.
+	 *
+	 * `woocommerce_order_class` fires for every id in a batch before any of those orders is
+	 * constructed, so a read cannot be attributed to one id. The whole batch is kept and its highest
+	 * precision applies, which never rounds any order in it.
+	 *
+	 * @var array
+	 */
+	private $loading_order_ids = [];
+
+	/**
 	 * Whether init_order_currency() is reading the order it was given, so a call nested in that read
 	 * returns early instead of reading again.
 	 *
@@ -192,7 +203,7 @@ class FrontendCurrencies {
 			// A cart that changes under the same user and session can change the currency selection (e.g. subscription renewals).
 			add_action( 'woocommerce_cart_loaded_from_session', [ $this, 'selected_currency_changed' ], 0 );
 			add_action( 'woocommerce_cart_updated', [ $this, 'selected_currency_changed' ], 0 );
-			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
+			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900, 3 );
 			add_action( 'woocommerce_order_before_calculate_totals', [ $this, 'init_calculated_order_currency' ], 10, 2 );
 			add_action( 'woocommerce_order_after_calculate_totals', [ $this, 'clear_calculated_order_currency' ], 900 );
 		}
@@ -322,6 +333,18 @@ class FrontendCurrencies {
 			foreach ( $this->multi_currency->get_enabled_currencies() as $currency ) {
 				$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $currency->get_code() )['num_decimals'] ) );
 			}
+
+			// The currencies above are the store's, not necessarily the order's: an order in a currency the
+			// merchant never enabled, or has since disabled, needs its own precision or its total is
+			// rounded as it loads. WC_Order_Factory names the orders it is about to read, so read their
+			// currencies and take the highest.
+			foreach ( $this->get_currencies_for_order_ids( $this->loading_order_ids ) as $currency_code ) {
+				$currency_format = $this->localization_service->get_currency_format( $currency_code );
+				if ( isset( $currency_format['num_decimals'] ) ) {
+					$decimals = max( $decimals, absint( $currency_format['num_decimals'] ) );
+				}
+			}
+
 			return $decimals;
 		}
 
@@ -566,12 +589,24 @@ class FrontendCurrencies {
 	 * Runs on `woocommerce_order_class`, which `WC_Order_Factory` fires right before it reads an order.
 	 * The flag is confirmed and cleared in is_loading_order().
 	 *
-	 * @param string $classname The order class name.
+	 * The order id is recorded too, so get_price_decimals() can raise the floor to the precision the
+	 * order's own currency needs. Without it the floor is only as high as the store and the enabled
+	 * currencies, which rounds an order in any other currency.
+	 *
+	 * @param string $classname  The order class name.
+	 * @param string $order_type The order type. Unused.
+	 * @param int    $order_id   The id of the order about to be read.
 	 *
 	 * @return string The unchanged order class name.
 	 */
-	public function flag_order_loading( $classname ) {
+	public function flag_order_loading( $classname, $order_type = '', $order_id = 0 ) {
 		$this->maybe_loading_order = true;
+
+		$order_id = absint( $order_id );
+		if ( 0 < $order_id ) {
+			$this->loading_order_ids[] = $order_id;
+		}
+
 		return $classname;
 	}
 
@@ -718,6 +753,11 @@ class FrontendCurrencies {
 			if ( $this->maybe_loading_order ) {
 				return true;
 			}
+
+			// The factory has finished, so the ids it announced are no longer loading. Leaving them would
+			// raise the decimals of unrelated prices later in the request. The resolved currencies
+			// themselves stay cached, see $order_currency_cache.
+			$this->loading_order_ids = [];
 		}
 
 		// An order held in a persistent object cache is re-read when it is unserialized: WC_Data::__wakeup()
