@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Use the order currency precision in payment notes when a shopper changes currencies.
