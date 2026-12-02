@@ -3180,10 +3180,13 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$product->save();
 		$product = wc_get_product( $product->get_id() );
 
-		$shipping                = WC()->shipping();
-		$original_shipping_state = [ $shipping->shipping_methods, $shipping->packages, $shipping->shipping_classes ];
-		$original_customer       = WC()->customer;
-		$original_cart           = WC()->cart;
+		$shipping_instance = new ReflectionProperty( WC_Shipping::class, '_instance' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$shipping_instance->setAccessible( true );
+		}
+		$original_shipping = $shipping_instance->getValue();
+		$original_customer = WC()->customer;
+		$original_cart     = WC()->cart;
 
 		$this->capture_option_cache(
 			'_transient_wc_shipping_method_count',
@@ -3193,7 +3196,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		);
 		$this->restore_captured_option_cache_on_tear_down();
 
-		$flat_rate     = static function () {
+		$flat_rate        = static function () {
 			return [
 				'enabled'    => 'yes',
 				'title'      => 'Flat rate',
@@ -3201,19 +3204,25 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				'cost'       => '20',
 			];
 		};
-		$cache_version = static function () {
+		$cache_version    = static function () {
 			return 'wcpay-currency-switch-test';
+		};
+		$choose_flat_rate = static function ( $chosen_method, $rates ) {
+			return isset( $rates['legacy_flat_rate'] ) ? 'legacy_flat_rate' : $chosen_method;
 		};
 
 		$this->original_cart_session = WC()->session;
 		try {
+			$shipping_instance->setValue( null, null );
 			WC()->session = new WC_Session_Handler();
 			WC()->session->set( 'cart', [] );
 			WC()->cart = new WC_Cart();
 
 			add_filter( 'pre_option_woocommerce_flat_rate_settings', $flat_rate );
 			add_filter( 'pre_transient_shipping-transient-version', $cache_version );
-			$shipping->load_shipping_methods();
+			// Select the fixture's real quote after any existing store preference.
+			add_filter( 'woocommerce_shipping_chosen_method', $choose_flat_rate, PHP_INT_MAX, 2 );
+			WC()->shipping()->load_shipping_methods();
 
 			// Legacy flat rates require a real shipping destination, including on WooCommerce 7.6.
 			WC()->customer = clone $original_customer;
@@ -3247,7 +3256,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		} finally {
 			remove_filter( 'pre_option_woocommerce_flat_rate_settings', $flat_rate );
 			remove_filter( 'pre_transient_shipping-transient-version', $cache_version );
-			[ $shipping->shipping_methods, $shipping->packages, $shipping->shipping_classes ] = $original_shipping_state;
+			remove_filter( 'woocommerce_shipping_chosen_method', $choose_flat_rate, PHP_INT_MAX );
+			$shipping_instance->setValue( null, $original_shipping );
 			WC()->customer = $original_customer;
 			WC()->cart     = $original_cart;
 		}
