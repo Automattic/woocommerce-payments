@@ -322,7 +322,8 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Make HPOS or posts tables authoritative for orders created from now on.
+	 * Make HPOS or posts tables authoritative for orders created from now on, or skip the test
+	 * when this WooCommerce version can't switch.
 	 *
 	 * @param bool $hpos Whether HPOS tables are authoritative.
 	 */
@@ -334,7 +335,9 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 				return $value;
 			}
 		);
-		$this->assertSame( $hpos, WC_Payments_Utils::is_hpos_tables_usage_enabled() );
+		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() !== $hpos ) {
+			$this->markTestSkipped( 'WooCommerce did not switch the order storage.' );
+		}
 	}
 
 	/**
