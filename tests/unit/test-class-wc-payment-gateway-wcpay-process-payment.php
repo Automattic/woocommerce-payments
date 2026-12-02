@@ -6,7 +6,6 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
-use WCPay\Core\Server\Request;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Get_Charge;
@@ -328,15 +327,10 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->intercept_intent_response(
 			Create_And_Confirm_Intention::class,
 			$sent,
-			WC_Helper_Intention::create_intention(
+			WC_Helper_Intention::payment_intent_response(
 				[
 					'amount'   => self::FOREIGN_TOTAL,
 					'currency' => strtolower( self::FOREIGN_CURRENCY ),
-					'charge'   => [
-						'amount'          => self::FOREIGN_TOTAL,
-						'amount_captured' => self::FOREIGN_TOTAL,
-						'currency'        => strtolower( self::FOREIGN_CURRENCY ),
-					],
 				]
 			)
 		);
@@ -1753,7 +1747,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturn( self::CUSTOMER_ID );
 
 		$sent = [];
-		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
+		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::payment_intent_response() );
 		$this->mock_token_service
 			->expects( $this->once() )
 			->method( 'add_payment_method_to_user' )
@@ -1809,7 +1803,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturnCallback( [ WC_Payments::get_order_service(), 'get_billing_data_from_order' ] );
 
 		$sent = [];
-		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
+		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::payment_intent_response() );
 		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
 
 		$this->assertSame( 'success', $result['result'] );
@@ -1832,7 +1826,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturnCallback( [ WC_Payments::get_order_service(), 'get_billing_data_from_order' ] );
 
 		$sent = [];
-		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
+		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::payment_intent_response() );
 		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
 
 		$this->assertSame( 'success', $result['result'] );
@@ -2129,7 +2123,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturn( self::CUSTOMER_ID );
 
 		$sent = [];
-		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
+		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::payment_intent_response() );
 
 		require_once WCPAY_ABSPATH . 'includes/woopay-user/class-woopay-save-user.php';
 		$save_user = new WooPay_Save_User();
@@ -2629,33 +2623,43 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Capture each send from a typed intent request and provide a local processor outcome.
+	 * Capture each checkout request at the HTTP boundary and return a processor reply.
 	 *
 	 * @param class-string<Create_And_Confirm_Intention|Create_And_Confirm_Setup_Intention> $request_class   Request class to intercept.
-	 * @param array                                                                    $sent            Parameters, snapshotted at each send.
-	 * @param WC_Payments_API_Abstract_Intention                                        $intent          Synthetic processor response.
-	 * @param API_Exception|null                                                       $first_exception Optional first-attempt error.
+	 * @param array                                                                     $sent            JSON body from each send.
+	 * @param array                                                                     $intent          Synthetic processor response.
+	 * @param bool                                                                      $missing_customer Whether the first send returns a missing-customer error.
 	 */
-	private function intercept_intent_response( string $request_class, array &$sent, WC_Payments_API_Abstract_Intention $intent, ?API_Exception $first_exception = null ): void {
-		/** @var WC_Payments_API_Client&MockObject $api_client */
-		$api_client = $this->createMock( WC_Payments_API_Client::class );
+	private function intercept_intent_response( string $request_class, array &$sent, array $intent, bool $missing_customer = false ): void {
 		/** @var WC_Payments_Http&MockObject $http */
 		$http = $this->createMock( WC_Payments_Http::class );
-		$api_client->expects( $this->exactly( $first_exception ? 2 : 1 ) )
-			->method( 'send_request' )
+		$http->expects( $this->exactly( $missing_customer ? 2 : 1 ) )
+			->method( 'remote_request' )
 			->willReturnCallback(
-				static function ( Request $request ) use ( &$sent, $first_exception ): array {
-					$sent[] = $request->get_params();
-					if ( $first_exception && 1 === count( $sent ) ) {
-						throw $first_exception;
+				static function ( $request, $body ) use ( &$sent, $intent, $missing_customer ): array {
+					$params = json_decode( $body, true );
+					$sent[] = $params;
+					if ( $missing_customer && 1 === count( $sent ) ) {
+						return [
+							'response' => [ 'code' => 400 ],
+							'headers'  => [ 'content-type' => 'application/json' ],
+							'body'     => wp_json_encode(
+								[
+									'code'    => 'resource_missing',
+									'message' => "No such customer: '" . self::CUSTOMER_ID . "'",
+								]
+							),
+						];
 					}
-					return [];
+					$intent['metadata'] = ( $params['metadata'] ?? [] ) + $intent['metadata'];
+					return [
+						'response' => [ 'code' => 200 ],
+						'headers'  => [ 'content-type' => 'application/json' ],
+						'body'     => wp_json_encode( $intent ),
+					];
 				}
 			);
-		$api_client->method( 'deserialize_payment_intention_object_from_array' )->willReturn( $intent );
-		if ( $intent instanceof WC_Payments_API_Setup_Intention ) {
-			$api_client->method( 'deserialize_setup_intention_object_from_array' )->willReturn( $intent );
-		}
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
 		add_filter(
 			'wcpay_create_request',
 			static function ( $request, $created_class ) use ( $request_class, $api_client, $http ) {
@@ -2717,7 +2721,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			);
 
 		$sent = [];
-		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::create_intention() );
+		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::payment_intent_response() );
 		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 		$this->mock_order_service->expects( $this->once() )->method( 'set_customer_id_for_order' );
@@ -2805,14 +2809,13 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->intercept_intent_response(
 			Create_And_Confirm_Intention::class,
 			$sent,
-			WC_Helper_Intention::create_intention(
+			WC_Helper_Intention::payment_intent_response(
 				[
-					'customer_id' => self::REPLACEMENT_CUSTOMER_ID,
-					'currency'    => 'gbp',
-					'charge'      => [ 'currency' => 'gbp' ],
+					'customer' => self::REPLACEMENT_CUSTOMER_ID,
+					'currency' => 'gbp',
 				]
 			),
-			new API_Exception( "Error: No such customer: '" . self::CUSTOMER_ID . "'", 'resource_missing', 400 )
+			true
 		);
 
 		$this->mock_order_service
@@ -2897,8 +2900,16 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->intercept_intent_response(
 			Create_And_Confirm_Setup_Intention::class,
 			$sent,
-			WC_Helper_Intention::create_setup_intention( [ 'customer_id' => self::REPLACEMENT_CUSTOMER_ID ] ),
-			new API_Exception( "Error: No such customer: '" . self::CUSTOMER_ID . "'", 'resource_missing', 400 )
+			[
+				'id'             => 'seti_mock',
+				'created'        => 1653073538,
+				'customer'       => self::REPLACEMENT_CUSTOMER_ID,
+				'payment_method' => 'pm_mock',
+				'status'         => Intent_Status::SUCCEEDED,
+				'client_secret'  => 'seti_mock_secret_mock',
+				'metadata'       => [ 'subscription_payment' => 'no' ],
+			],
+			true
 		);
 
 		$this->mock_order_service

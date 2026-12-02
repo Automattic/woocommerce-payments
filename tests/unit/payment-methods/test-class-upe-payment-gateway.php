@@ -25,7 +25,7 @@ use WC_Helper_Token;
 use WC_Payments_Account;
 use WC_Payments_Action_Scheduler_Service;
 use WC_Payments_API_Client;
-use WC_Payments_API_Payment_Intention;
+use WC_Payments_DB;
 use WC_Payments_Customer_Service;
 use WC_Payments_Http;
 use WC_Payment_Gateway_WCPay;
@@ -380,12 +380,7 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ $shopper, 'cus_mock' ] );
 		$sent = [];
 		$this->intercept_checkout_intent(
-			WC_Helper_Intention::create_intention(
-				[
-					'payment_method_id' => self::SAVED_CARD,
-					'charge'            => [ 'payment_method' => self::SAVED_CARD ],
-				]
-			),
+			WC_Helper_Intention::payment_intent_response( [ 'payment_method' => self::SAVED_CARD ] ),
 			$sent
 		);
 		$this->set_cart_contains_subscription_items( false );
@@ -418,17 +413,14 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ wp_get_current_user(), 'cus_mock' ] );
 		$sent = [];
 		$this->intercept_checkout_intent(
-			WC_Helper_Intention::create_intention(
+			WC_Helper_Intention::payment_intent_response(
+				[],
 				[
-					'charge' => [
-						'payment_method_details' => [
-							'type' => 'card',
-							'card' => [
-								'brand'  => 'visa',
-								'last4'  => '4242',
-								'wallet' => [ 'type' => self::WALLET ],
-							],
-						],
+					'type' => Payment_Method::CARD,
+					'card' => [
+						'brand'  => 'visa',
+						'last4'  => '4242',
+						'wallet' => [ 'type' => self::WALLET ],
 					],
 				]
 			),
@@ -986,25 +978,28 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Capture the typed checkout request as it reaches the local API fixture.
+	 * Capture the checkout request at the HTTP boundary and return a processor reply.
 	 *
-	 * @param WC_Payments_API_Payment_Intention $intent     Synthetic processor response.
-	 * @param array                           $sent_params Parameters received by the local API fixture.
+	 * @param array $intent      Synthetic processor response.
+	 * @param array $sent_params JSON body received by the local HTTP fixture.
 	 */
-	private function intercept_checkout_intent( WC_Payments_API_Payment_Intention $intent, array &$sent_params ): void {
-		/** @var WC_Payments_API_Client&MockObject $api_client */
-		$api_client = $this->createMock( WC_Payments_API_Client::class );
+	private function intercept_checkout_intent( array $intent, array &$sent_params ): void {
 		/** @var WC_Payments_Http&MockObject $http */
 		$http = $this->createMock( WC_Payments_Http::class );
-		$api_client->expects( $this->once() )
-			->method( 'send_request' )
+		$http->expects( $this->once() )
+			->method( 'remote_request' )
 			->willReturnCallback(
-				static function ( Create_And_Confirm_Intention $request ) use ( &$sent_params ): array {
-					$sent_params = $request->get_params();
-					return [];
+				static function ( $request, $body ) use ( $intent, &$sent_params ): array {
+					$sent_params        = json_decode( $body, true );
+					$intent['metadata'] = ( $sent_params['metadata'] ?? [] ) + $intent['metadata'];
+					return [
+						'response' => [ 'code' => 200 ],
+						'headers'  => [ 'content-type' => 'application/json' ],
+						'body'     => wp_json_encode( $intent ),
+					];
 				}
 			);
-		$api_client->method( 'deserialize_payment_intention_object_from_array' )->willReturn( $intent );
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
 		add_filter(
 			'wcpay_create_request',
 			static function ( $request, $request_class ) use ( $api_client, $http ) {
