@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the manual refund button available on orders WooCommerce cannot resolve to a payment gateway

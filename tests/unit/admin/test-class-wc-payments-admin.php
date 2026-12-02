@@ -15,6 +15,26 @@ use Automattic\Jetpack\Constants;
 class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 	/**
+	 * A gateway ID WooPayments registers, so WooCommerce's exact lookup resolves it.
+	 */
+	const REGISTERED_GATEWAY_ID = 'woocommerce_payments';
+
+	/**
+	 * The Apple Pay express checkout payment method name, which no gateway is registered under.
+	 */
+	const APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID = 'woocommerce_payments_express_checkout_applePay';
+
+	/**
+	 * The Google Pay express checkout payment method name, which no gateway is registered under.
+	 */
+	const GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID = 'woocommerce_payments_express_checkout_googlePay';
+
+	/**
+	 * The HPOS order edit screen, where the order actions script is enqueued.
+	 */
+	const ORDER_EDIT_SCREEN_ID = 'woocommerce_page_wc-orders';
+
+	/**
 	 * @var WC_Payments_Account|MockObject
 	 */
 	private $mock_account;
@@ -660,6 +680,107 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		wp_deregister_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
 		$_REQUEST = [];
 		Constants::clear_constants();
+	}
+
+	/**
+	 * Data provider for test_manual_refund_gate_follows_woocommerce_gateway_resolution.
+	 *
+	 * @return array
+	 */
+	public function provider_manual_refund_gate(): array {
+		return [
+			'automatic refund on offer'              => [ self::REGISTERED_GATEWAY_ID, true, true ],
+			'registered gateway cannot refund'       => [ self::REGISTERED_GATEWAY_ID, false, false ],
+			'Apple Pay express checkout gateway id'  => [ self::APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false ],
+			'Google Pay express checkout gateway id' => [ self::GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false ],
+		];
+	}
+
+	/**
+	 * @testdox The manual refund button is hidden only when WooCommerce offers the automatic refund.
+	 * @dataProvider provider_manual_refund_gate
+	 *
+	 * @param string $stored_payment_method    The order's stored payment method.
+	 * @param bool   $gateway_can_refund       Whether the registered WooPayments gateway can refund the order.
+	 * @param bool   $expected_manual_disabled Whether the manual refund button should be hidden.
+	 */
+	public function test_manual_refund_gate_follows_woocommerce_gateway_resolution( string $stored_payment_method, bool $gateway_can_refund, bool $expected_manual_disabled ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( $stored_payment_method );
+		$order->save();
+
+		$this->mock_gateway->method( 'has_refund_failed' )->willReturn( false );
+		$this->mock_gateway->method( 'can_refund_order' )->willReturn( $gateway_can_refund );
+
+		$registered_gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
+			->disableOriginalConstructor()
+			->getMock();
+		$registered_gateway->id = self::REGISTERED_GATEWAY_ID;
+		$registered_gateway->method( 'can_refund_order' )->willReturn( $gateway_can_refund );
+
+		$gateways_controller                     = WC()->payment_gateways();
+		$registered_gateways_backup              = $gateways_controller->payment_gateways;
+		$gateways_controller->payment_gateways[] = $registered_gateway;
+
+		$theorder_backup     = $GLOBALS['theorder'] ?? null;
+		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		set_current_screen( self::ORDER_EDIT_SCREEN_ID );
+
+		wp_register_script( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0', true );
+		wp_register_style( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0' );
+
+		try {
+			$this->payments_admin->enqueue_payments_scripts();
+
+			$order_config = $this->get_localized_object( 'WCPAY_ADMIN_ORDER_ACTIONS', 'wcpay_order_config' );
+			$this->assertNotNull( $order_config, 'The order actions script should have been localized.' );
+			// wp_localize_script() casts scalars to strings, so false arrives as an empty string.
+			$this->assertSame(
+				$expected_manual_disabled ? '1' : '',
+				$order_config['disableManualRefunds'],
+				'The manual refund button should be hidden only when the automatic refund is on offer.'
+			);
+		} finally {
+			$gateways_controller->payment_gateways = $registered_gateways_backup;
+			$GLOBALS['theorder']                   = $theorder_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			wp_dequeue_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_dequeue_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_deregister_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_deregister_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+		}
+	}
+
+	/**
+	 * Reads back an object localized onto a script handle.
+	 *
+	 * wp_localize_script() stores `var <name> = {...};`, so the object is parsed out of that statement.
+	 *
+	 * @param string $handle      The script handle.
+	 * @param string $object_name The localized object name.
+	 *
+	 * @return array|null The localized object, or null when the handle carries no such object.
+	 */
+	private function get_localized_object( string $handle, string $object_name ): ?array {
+		$data = wp_scripts()->get_data( $handle, 'data' );
+		if ( ! is_string( $data ) ) {
+			return null;
+		}
+
+		foreach ( explode( "\n", $data ) as $statement ) {
+			if ( 0 !== strpos( $statement, 'var ' . $object_name . ' = ' ) ) {
+				continue;
+			}
+
+			$start = strpos( $statement, '{' );
+			$end   = strrpos( $statement, '}' );
+			if ( false === $start || false === $end ) {
+				return null;
+			}
+
+			return json_decode( substr( $statement, $start, ( $end - $start ) + 1 ), true );
+		}
+
+		return null;
 	}
 
 	/**
