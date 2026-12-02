@@ -197,8 +197,6 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_should_show_woopay_button_all_good_at_checkout() {
-		add_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', '__return_true' );
-
 		$this->mock_pr
 			->method( 'is_woopay_enabled' )
 			->willReturn( true );
@@ -218,9 +216,11 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'checkout', 'woopay' )
 			->willReturn( true );
 
-		$this->assertTrue( $this->with_shippable_cart( fn() => $this->mock_pr->should_show_woopay_button() ) );
+		$scripts = $this->with_shippable_cart(
+			fn() => $this->with_fresh_script_registries( [ $this->mock_pr, 'scripts' ] )
+		);
 
-		remove_filter( 'wcpay_platform_checkout_button_are_cart_items_supported', '__return_true' );
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
 	}
 
 	public function test_should_only_load_common_config_script() {
@@ -321,11 +321,28 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Runs the enqueue hooks with fresh registries so each case observes its own assets.
+	 * Loads the express button and lets WordPress run the cart's common-config hook.
 	 *
 	 * @return WP_Scripts The script registry for the simulated request.
 	 */
 	private function load_woopay_scripts(): WP_Scripts {
+		return $this->with_fresh_script_registries(
+			function () {
+				WC_Payments::set_express_checkout_helper( $this->mock_express_checkout_helper );
+				$this->mock_pr->scripts();
+				WC_Payments::maybe_enqueue_woopay_common_config_script( true );
+				wp_enqueue_scripts();
+			}
+		);
+	}
+
+	/**
+	 * Observes only the assets enqueued by the supplied action, in fresh registries.
+	 *
+	 * @param callable(): void $enqueue The enqueue action to run.
+	 * @return WP_Scripts The script registry for the simulated request.
+	 */
+	private function with_fresh_script_registries( callable $enqueue ): WP_Scripts {
 		$registry_names      = [
 			'wp_scripts',
 			'wp_styles',
@@ -343,10 +360,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			wp_scripts();
 			wp_styles();
 
-			WC_Payments::set_express_checkout_helper( $this->mock_express_checkout_helper );
-			$this->mock_pr->scripts();
-			WC_Payments::maybe_enqueue_woopay_common_config_script( true );
-			wp_enqueue_scripts();
+			$enqueue();
 
 			return wp_scripts();
 		} finally {
