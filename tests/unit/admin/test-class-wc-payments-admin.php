@@ -689,27 +689,29 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	 */
 	public function provider_manual_refund_gate(): array {
 		return [
-			'automatic refund on offer'              => [ self::REGISTERED_GATEWAY_ID, true, true ],
-			'registered gateway cannot refund'       => [ self::REGISTERED_GATEWAY_ID, false, false ],
-			'Apple Pay express checkout gateway id'  => [ self::APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false ],
-			'Google Pay express checkout gateway id' => [ self::GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false ],
+			'automatic refund on offer'              => [ self::REGISTERED_GATEWAY_ID, true, false, true ],
+			'automatic refund failed before'         => [ self::REGISTERED_GATEWAY_ID, true, true, false ],
+			'registered gateway cannot refund'       => [ self::REGISTERED_GATEWAY_ID, false, false, false ],
+			'Apple Pay express checkout gateway id'  => [ self::APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false ],
+			'Google Pay express checkout gateway id' => [ self::GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false ],
 		];
 	}
 
 	/**
-	 * @testdox The manual refund button is hidden only when WooCommerce offers the automatic refund.
+	 * @testdox The manual refund button is hidden only when WooCommerce offers the automatic refund and no refund has failed.
 	 * @dataProvider provider_manual_refund_gate
 	 *
 	 * @param string $stored_payment_method    The order's stored payment method.
 	 * @param bool   $gateway_can_refund       Whether the registered WooPayments gateway can refund the order.
+	 * @param bool   $refund_failed            Whether an earlier refund attempt on the order failed.
 	 * @param bool   $expected_manual_disabled Whether the manual refund button should be hidden.
 	 */
-	public function test_manual_refund_gate_follows_woocommerce_gateway_resolution( string $stored_payment_method, bool $gateway_can_refund, bool $expected_manual_disabled ) {
+	public function test_manual_refund_gate_follows_woocommerce_gateway_resolution( string $stored_payment_method, bool $gateway_can_refund, bool $refund_failed, bool $expected_manual_disabled ) {
 		$order = WC_Helper_Order::create_order();
 		$order->set_payment_method( $stored_payment_method );
 		$order->save();
 
-		$this->mock_gateway->method( 'has_refund_failed' )->willReturn( false );
+		$this->mock_gateway->method( 'has_refund_failed' )->willReturn( $refund_failed );
 		$this->mock_gateway->method( 'can_refund_order' )->willReturn( $gateway_can_refund );
 
 		$registered_gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
