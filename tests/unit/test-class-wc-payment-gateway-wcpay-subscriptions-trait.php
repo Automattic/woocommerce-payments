@@ -350,8 +350,16 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		$document = new DOMDocument();
 		$document->loadHTML( $message, LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING );
 
-		$links = [];
+		$xpath = new DOMXPath( $document );
+		// Treat nonbreaking spaces as whitespace in text and image labels.
+		$content_query = "normalize-space(translate(., '\u{00a0}', ' '))"
+			. " or .//img[normalize-space(@src) and normalize-space(translate(@alt, '\u{00a0}', ' '))]";
+		$links         = [];
 		foreach ( $document->getElementsByTagName( 'a' ) as $link ) {
+			if ( ! $xpath->evaluate( $content_query, $link ) ) {
+				continue;
+			}
+
 			$destination = wp_parse_url( $link->getAttribute( 'href' ) );
 			if ( ! is_array( $destination ) ) {
 				continue;
@@ -368,7 +376,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		$this->assertContains(
 			[ $endpoint, $expected_query ],
 			$links,
-			'The recovery email must link to the renewal order with its key and pay_for_order flag.'
+			'The recovery email must contain a labeled link to the renewal order with its key and pay_for_order flag.'
 		);
 	}
 
