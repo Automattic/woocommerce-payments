@@ -91,6 +91,12 @@ class WC_REST_Payments_Connection_Tokens_Controller_Test extends WCPAY_UnitTestC
 		$http      = $this->createMock( WC_Payments_Http::class );
 		$http->method( 'remote_request' )->willReturnCallback( $remote_request );
 
+		// WooCommerce registers routes on the new server but stores its controllers on a shared catalog.
+		$catalog     = WooCommerceRestServer::instance();
+		$controllers = new ReflectionProperty( WooCommerceRestServer::class, 'controllers' );
+		$controllers->setAccessible( true );
+		$original_controllers = $controllers->getValue( $catalog );
+
 		try {
 			// Keep the caller's references, including the alias for its legacy settings list.
 			foreach ( $original as $key => $value ) {
@@ -107,7 +113,7 @@ class WC_REST_Payments_Connection_Tokens_Controller_Test extends WCPAY_UnitTestC
 			$wp = clone $wp;
 			$wp->set_query_var( 'rest_route', $request->get_route() );
 
-			// WooCommerce's controller and settings registration can leave objects behind after this server is restored.
+			// Registering WooCommerce admin settings here would initialize a mailer whose hooks are discarded below.
 			foreach ( $hooks['rest_api_init']->callbacks ?? [] as $priority => $callbacks ) {
 				foreach ( $callbacks as $callback ) {
 					$function = $callback['function'];
@@ -115,8 +121,7 @@ class WC_REST_Payments_Connection_Tokens_Controller_Test extends WCPAY_UnitTestC
 						continue;
 					}
 					[ $owner, $method ] = $function;
-					if ( ( 'register_rest_routes' === $method && $owner instanceof WooCommerceRestServer ) ||
-						( 'register_wp_admin_settings' === $method && ( $owner instanceof WooCommerce || is_a( $owner, 'WC_API' ) ) ) ) {
+					if ( 'register_wp_admin_settings' === $method && ( $owner instanceof WooCommerce || is_a( $owner, 'WC_API' ) ) ) {
 						remove_action( 'rest_api_init', $function, $priority );
 					}
 				}
@@ -125,6 +130,7 @@ class WC_REST_Payments_Connection_Tokens_Controller_Test extends WCPAY_UnitTestC
 			return rest_do_request( $request );
 		} finally {
 			$property->setValue( $client, $transport );
+			$controllers->setValue( $catalog, $original_controllers );
 			foreach ( $keys as $key ) {
 				unset( $GLOBALS[ $key ] );
 				if ( array_key_exists( $key, $original ) ) {
