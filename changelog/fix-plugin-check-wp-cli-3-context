@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Run the Plugin Check workflow's WP-CLI commands in the cli context so WP-CLI 3 doesn't skip installing Plugin Check.
