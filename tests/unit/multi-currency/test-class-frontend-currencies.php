@@ -1354,72 +1354,29 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 * until `parse_request`, several hooks later).
 	 */
 	public function test_clear_url_price_params_is_noop_on_rest_request() {
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? null;
-		$_SERVER['REQUEST_URI'] = '/wp-json/wc/store/v1/products?currency=EUR&min_price=10&max_price=50';
-		$_GET['min_price']      = '10';
-		$_GET['max_price']      = '50';
-
-		// If the guard fails, `wp_safe_redirect()` runs followed by `exit;`. Hook the
-		// `wp_redirect` filter to throw so the redirect attempt surfaces as a test
-		// failure instead of terminating the PHPUnit process.
-		add_filter(
-			'wp_redirect',
-			function ( $location ) {
+		$this->clear_url_price_params_for_request(
+			'/wp-json/wc/store/v1/products?currency=EUR&min_price=10&max_price=50',
+			static function ( $location ) {
 				throw new Exception( 'Unexpected redirect during REST request to: ' . $location );
 			}
 		);
-
-		try {
-			$this->frontend_currencies->clear_url_price_params();
-			$this->addToAssertionCount( 1 );
-		} finally {
-			remove_all_filters( 'wp_redirect' );
-			unset( $_GET['min_price'], $_GET['max_price'] );
-			if ( null === $original_request_uri ) {
-				unset( $_SERVER['REQUEST_URI'] );
-			} else {
-				$_SERVER['REQUEST_URI'] = $original_request_uri;
-			}
-		}
+		$this->addToAssertionCount( 1 );
 	}
 
 	/**
 	 * The `?rest_route=` URL shape is used by WordPress when pretty permalinks are
-	 * disabled. `WC()->is_rest_api_request()` only matches `wp-json/` in REQUEST_URI,
-	 * so the guard must also recognize `$_GET['rest_route']` to cover this case.
+	 * disabled. The guard must also recognize `$_GET['rest_route']` on older
+	 * WooCommerce versions, where `WC()->is_rest_api_request()` only matches `wp-json/`.
 	 */
 	public function test_clear_url_price_params_is_noop_on_rest_route_query_request() {
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? null;
-		$original_rest_route    = $_GET['rest_route'] ?? null;
-		$_SERVER['REQUEST_URI'] = '/?rest_route=/wc/store/v1/products&currency=EUR&min_price=10&max_price=50';
-		$_GET['rest_route']     = '/wc/store/v1/products';
-		$_GET['min_price']      = '10';
-		$_GET['max_price']      = '50';
-
-		add_filter(
-			'wp_redirect',
-			function ( $location ) {
+		$this->clear_url_price_params_for_request(
+			'/?rest_route=/wc/store/v1/products&currency=EUR&min_price=10&max_price=50',
+			static function ( $location ) {
 				throw new Exception( 'Unexpected redirect during ?rest_route= REST request to: ' . $location );
-			}
+			},
+			[ 'rest_route' => '/wc/store/v1/products' ]
 		);
-
-		try {
-			$this->frontend_currencies->clear_url_price_params();
-			$this->addToAssertionCount( 1 );
-		} finally {
-			remove_all_filters( 'wp_redirect' );
-			unset( $_GET['min_price'], $_GET['max_price'] );
-			if ( null === $original_rest_route ) {
-				unset( $_GET['rest_route'] );
-			} else {
-				$_GET['rest_route'] = $original_rest_route;
-			}
-			if ( null === $original_request_uri ) {
-				unset( $_SERVER['REQUEST_URI'] );
-			} else {
-				$_SERVER['REQUEST_URI'] = $original_request_uri;
-			}
-		}
+		$this->addToAssertionCount( 1 );
 	}
 
 	/**
@@ -1429,37 +1386,66 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 * the `exit;` that follows `wp_safe_redirect()` in `clear_url_price_params()`.
 	 */
 	public function test_clear_url_price_params_redirects_on_browser_request() {
-		$original_request_uri   = $_SERVER['REQUEST_URI'] ?? null;
-		$_SERVER['REQUEST_URI'] = '/shop/?currency=EUR&min_price=10&max_price=50';
-		$_GET['min_price']      = '10';
-		$_GET['max_price']      = '50';
-
 		$captured_url = null;
-
-		add_filter(
-			'wp_redirect',
-			function ( $location ) use ( &$captured_url ) {
-				$captured_url = $location;
-				throw new Exception( 'redirect captured' );
-			}
-		);
+		$redirect     = new RuntimeException( 'Redirect captured.' );
 
 		try {
+			$this->clear_url_price_params_for_request(
+				'/shop/?currency=EUR&min_price=10&max_price=50&s=shirt',
+				static function ( $location ) use ( &$captured_url, $redirect ) {
+					$captured_url = $location;
+					throw $redirect;
+				},
+				[ 's' => 'shirt' ]
+			);
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( $redirect, $e, 'Unexpected exception thrown.' );
+		}
+
+		$this->assertIsString( $captured_url, 'Expected a redirect URL to be captured.' );
+		$this->assertStringNotContainsString( 'min_price', $captured_url, 'min_price should have been stripped.' );
+		$this->assertStringNotContainsString( 'max_price', $captured_url, 'max_price should have been stripped.' );
+		$this->assertSame( '/shop/?currency=EUR&s=shirt', $captured_url, 'The path, currency, and search should be preserved.' );
+	}
+
+	/**
+	 * Runs a price-filter request and intercepts the real redirect before it exits PHPUnit.
+	 *
+	 * @param string   $request_uri The request URI, including the price filters.
+	 * @param callable $on_redirect The filter that throws if a redirect is attempted.
+	 * @param array    $query Additional query arguments for the request.
+	 */
+	private function clear_url_price_params_for_request( string $request_uri, callable $on_redirect, array $query = [] ): void {
+		global $wp_filter, $wp_current_filter;
+
+		$original_server        = $_SERVER;
+		$original_query         = $_GET;
+		$original_redirect      = $wp_filter['wp_redirect'] ?? null;
+		$original_hook_stack    = $wp_current_filter;
+		$original_filter_counts = $GLOBALS['wp_filters'] ?? null;
+
+		try {
+			$_SERVER['REQUEST_URI'] = $request_uri;
+			$_GET                   = $query + [
+				'currency'  => 'EUR',
+				'min_price' => '10',
+				'max_price' => '50',
+			];
+
+			// A throwing callback leaves WordPress's hook mid-dispatch. Give it a test-owned hook.
+			unset( $wp_filter['wp_redirect'] );
+			add_filter( 'wp_redirect', $on_redirect, PHP_INT_MIN );
 			$this->frontend_currencies->clear_url_price_params();
-			$this->fail( 'Expected clear_url_price_params() to issue a redirect on a browser request.' );
-		} catch ( Exception $e ) {
-			$this->assertSame( 'redirect captured', $e->getMessage(), 'Unexpected exception thrown.' );
-			$this->assertIsString( $captured_url, 'Expected a redirect URL to be captured.' );
-			$this->assertStringNotContainsString( 'min_price', $captured_url, 'min_price should have been stripped.' );
-			$this->assertStringNotContainsString( 'max_price', $captured_url, 'max_price should have been stripped.' );
-			$this->assertStringContainsString( 'currency=EUR', $captured_url, 'Other query args (currency) should be preserved.' );
 		} finally {
-			remove_all_filters( 'wp_redirect' );
-			unset( $_GET['min_price'], $_GET['max_price'] );
-			if ( null === $original_request_uri ) {
-				unset( $_SERVER['REQUEST_URI'] );
-			} else {
-				$_SERVER['REQUEST_URI'] = $original_request_uri;
+			$_SERVER           = $original_server;
+			$_GET              = $original_query;
+			$wp_current_filter = $original_hook_stack; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			if ( null !== $original_filter_counts ) {
+				$GLOBALS['wp_filters'] = $original_filter_counts; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			}
+			unset( $wp_filter['wp_redirect'] );
+			if ( null !== $original_redirect ) {
+				$wp_filter['wp_redirect'] = $original_redirect; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			}
 		}
 	}
