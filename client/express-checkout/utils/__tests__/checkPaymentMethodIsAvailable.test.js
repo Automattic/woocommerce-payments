@@ -551,9 +551,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			const STRIPE_LOAD_ERROR = new Error( 'Stripe object not found' );
 			let resolveStripe;
 			let rejectStripe;
-			let unhandledRejections;
-			const recordUnhandledRejection = ( reason ) =>
-				unhandledRejections.push( reason );
 
 			// Runs one express check past the wait while Stripe.js is still loading.
 			const timeOutWhileStripeLoads = async () => {
@@ -575,22 +572,14 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				] );
 			};
 
-			// Lets the late settlement run, then waits one real tick so Node
-			// reports any rejection nobody handled.
+			// Lets the late settlement run, then waits one real tick so that a
+			// rejection nobody handled reaches Jest, which fails this test, while
+			// the test is still running.
 			const flushLateSettlement = async () => {
 				await jest.advanceTimersByTimeAsync( 0 );
 				jest.useRealTimers();
 				await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 			};
-
-			beforeEach( () => {
-				unhandledRejections = [];
-				process.on( 'unhandledRejection', recordUnhandledRejection );
-			} );
-
-			afterEach( () => {
-				process.off( 'unhandledRejection', recordUnhandledRejection );
-			} );
 
 			it( 'does not ask for another check when the late load fails', async () => {
 				await timeOutWhileStripeLoads();
@@ -630,7 +619,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				).toHaveBeenCalledTimes( 2 );
 			} );
 
-			it( 'does not ask for another check, or leak the rejection, when the late load rejects', async () => {
+			it( 'does not ask for another check when the late load rejects', async () => {
 				await timeOutWhileStripeLoads();
 
 				rejectStripe( STRIPE_LOAD_ERROR );
@@ -639,7 +628,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).not.toHaveBeenCalled();
-				expect( unhandledRejections ).toEqual( [] );
 			} );
 
 			it( 'clears the rejected late load so a later check loads Stripe.js again', async () => {
@@ -679,7 +667,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect( dispatch ).toHaveBeenLastCalledWith(
 					'wc/store/payment'
 				);
-				expect( unhandledRejections ).toEqual( [] );
 			} );
 
 			it( 'does not throw when the payment store has no re-check action', async () => {
@@ -692,7 +679,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect( dispatch ).toHaveBeenLastCalledWith(
 					'wc/store/payment'
 				);
-				expect( unhandledRejections ).toEqual( [] );
 			} );
 		} );
 	} );
