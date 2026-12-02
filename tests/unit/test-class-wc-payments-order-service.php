@@ -3403,10 +3403,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 	public static function order_note_currency_cases() {
 		return [
-			'EUR order with JPY selected'           => [ Currency_Code::EURO, Currency_Code::JAPANESE_YEN, 0, '15.30' ],
-			'JPY order with EUR selected'           => [ Currency_Code::JAPANESE_YEN, Currency_Code::EURO, 2, '15' ],
-			'store currency with JPY selected'      => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::JAPANESE_YEN, 0, '15.300' ],
-			'store currency with its own precision' => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::UNITED_STATES_DOLLAR, 3, '15.300' ],
+			'EUR order with JPY selected'            => [ Currency_Code::EURO, Currency_Code::JAPANESE_YEN, 0, '15.30' ],
+			'JPY order with EUR selected'            => [ Currency_Code::JAPANESE_YEN, Currency_Code::EURO, 2, '15' ],
+			'store currency with JPY selected'       => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::JAPANESE_YEN, 0, '15.300' ],
+			'store currency with filtered precision' => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::UNITED_STATES_DOLLAR, 4, '15.3000' ],
 		];
 	}
 
