@@ -152,7 +152,7 @@ class WooPay_Adapted_Extensions_Test extends WCPAY_UnitTestCase {
 
 	public function test_get_extension_data() {
 		// Isolate the extension's permanent constant without reinstalling WordPress in the test database.
-		$extension_data = WC_Subscriptions::run_in_fresh_process(
+		$result = WC_Subscriptions::run_in_fresh_process(
 			<<<'PHP'
 			define( 'ABSPATH', $argv[1] );
 			define( 'WPINC', $argv[2] );
@@ -185,7 +185,20 @@ class WooPay_Adapted_Extensions_Test extends WCPAY_UnitTestCase {
 			add_filter( 'woocommerce_currency', static fn( $currency ) => $store_currency === $currency ? $shopper_currency : $currency );
 			$shopper_data = $extensions->get_extension_data();
 
-			echo json_encode( [ $store_data, $shopper_data ], JSON_THROW_ON_ERROR );
+			// Compare the PHP values here so transport preserves the array contract.
+			$expected = [
+				[ 'woocommerce-multicurrency' => [ 'currency' => 'USD' ] ],
+				[ 'woocommerce-multicurrency' => [ 'currency' => 'EUR' ] ],
+			];
+			$actual = [ $store_data, $shopper_data ];
+
+			if ( $expected === $actual ) {
+				echo 'Checkout currency payloads match.';
+				return;
+			}
+
+			echo 'Expected PHP payloads:', PHP_EOL, var_export( $expected, true ), PHP_EOL;
+			echo 'Actual PHP payloads:', PHP_EOL, var_export( $actual, true ), PHP_EOL;
 			PHP,
 			ABSPATH,
 			WPINC,
@@ -196,12 +209,6 @@ class WooPay_Adapted_Extensions_Test extends WCPAY_UnitTestCase {
 			Currency_Code::EURO
 		);
 
-		$this->assertSame(
-			[
-				[ 'woocommerce-multicurrency' => [ 'currency' => 'USD' ] ],
-				[ 'woocommerce-multicurrency' => [ 'currency' => 'EUR' ] ],
-			],
-			json_decode( $extension_data, true, 512, JSON_THROW_ON_ERROR )
-		);
+		$this->assertSame( 'Checkout currency payloads match.', $result );
 	}
 }
