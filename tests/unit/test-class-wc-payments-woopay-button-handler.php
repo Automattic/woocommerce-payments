@@ -202,7 +202,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->willReturn( true );
 
 		$this->mock_woopay_utilities
-			->expects( $this->once() )
+			->expects( $this->atLeastOnce() )
 			->method( 'is_country_available' )
 			->willReturn( true );
 
@@ -211,13 +211,17 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->willReturn( true );
 
 		$this->mock_express_checkout_helper
-			->expects( $this->once() )
+			->expects( $this->atLeastOnce() )
 			->method( 'is_express_checkout_method_enabled_at' )
 			->with( 'checkout', 'woopay' )
 			->willReturn( true );
 
 		$scripts = $this->with_shippable_cart(
-			fn() => $this->with_fresh_script_registries( [ $this->mock_pr, 'scripts' ] )
+			function () {
+				$this->assertTrue( $this->mock_pr->should_show_woopay_button() );
+
+				return $this->with_fresh_script_registries( [ $this->mock_pr, 'scripts' ] );
+			}
 		);
 
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
