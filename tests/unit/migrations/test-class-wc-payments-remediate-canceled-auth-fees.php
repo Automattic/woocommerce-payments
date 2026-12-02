@@ -7,6 +7,7 @@
 
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Status;
 
 /**
  * WC_Payments_Remediate_Canceled_Auth_Fees unit tests.
@@ -114,9 +115,9 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_excludes_orders_before_bug_date() {
-		// Create order before bug introduction.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-03-01' );
+		$order->set_status( Order_Status::CANCELLED );
 		$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->save();
@@ -127,9 +128,9 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_excludes_orders_without_canceled_status() {
-		// Create order with succeeded intent.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-05-01' );
+		$order->set_status( Order_Status::CANCELLED );
 		$order->update_meta_data( '_intention_status', Intent_Status::SUCCEEDED );
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->save();
@@ -140,9 +141,9 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_excludes_orders_without_fees_or_refunds() {
-		// Create order with canceled intent but no fees and no refunds.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-05-01' );
+		$order->set_status( Order_Status::CANCELLED );
 		$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 		$order->save();
 
@@ -152,22 +153,23 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_affected_orders_excludes_cancelled_orders_with_refunds_but_no_fees() {
-		// Create cancelled order with canceled intent and refund, but no fee metadata.
-		// The new query only matches cancelled orders when they have fee metadata.
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_date_created( '2023-05-01' );
-		$order->set_status( 'cancelled' );
+		$order->set_status( Order_Status::CANCELLED );
+		$order->set_total( '50.00' );
 		$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 		$order->save();
 
-		// Create a refund for this order.
-		wc_create_refund(
+		$refund = wc_create_refund(
 			[
 				'order_id' => $order->get_id(),
 				'amount'   => 10.00,
-				'reason'   => 'Test refund',
 			]
 		);
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		$saved_refund = new WC_Order_Refund( $refund->get_id() );
+		$this->assertSame( $order->get_id(), $saved_refund->get_parent_id() );
+		$this->assertSame( 'cancelled', ( new WC_Order( $order->get_id() ) )->get_status() );
 
 		$orders = $this->remediation->get_affected_orders( 10 );
 
