@@ -642,6 +642,33 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect( unhandledRejections ).toEqual( [] );
 			} );
 
+			it( 'clears the rejected late load so a later check loads Stripe.js again', async () => {
+				const cart = createCart( '1000', 'USD' );
+				await timeOutWhileStripeLoads();
+				rejectStripe( STRIPE_LOAD_ERROR );
+				await flushLateSettlement();
+
+				const resultFromRejectedLoad =
+					await checkPaymentMethodIsAvailable(
+						'applePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					);
+				const resultFromNewLoad = await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				);
+
+				expect( resultFromRejectedLoad ).toBe( false );
+				expect( resultFromNewLoad ).toBe( true );
+				expect(
+					mockApi.loadStripeForExpressCheckout
+				).toHaveBeenCalledTimes( 2 );
+			} );
+
 			it( 'does not throw when block checkout has no payment store', async () => {
 				await timeOutWhileStripeLoads();
 				dispatch.mockReturnValueOnce( undefined );
