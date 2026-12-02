@@ -135,7 +135,7 @@ jobs:
 
       # WordPress Playground runs in the visitor's browser and can only fetch public URLs.
       # Its artifact proxy downloads the exact uploads by ID, without resolving a branch.
-      # Requires the proxy's artifact_id endpoint to be deployed before this workflow changes.
+      # Requires the proxy's artifact-id endpoint to be deployed before this workflow changes.
       # The build artifact wraps the plugin zip, so the Blueprints unzip it before installing.
       - name: "Build the WordPress Playground preview links"
         id: playground
@@ -162,11 +162,11 @@ jobs:
             | { step: "login", username: "admin" } as $login
             | { step: "installPlugin", pluginData: { resource: "wordpress.org/plugins", slug: "woocommerce" }, options: { activate: true } } as $woocommerce
             | [
-                { step: "unzip", zipFile: { resource: "url", url: ( $proxy + "&artifact_id=" + $build ), caption: "Downloading the WooPayments build for this PR" }, extractToPath: "/tmp/pr" },
+                { step: "unzip", zipFile: { resource: "url", url: ( $proxy + "&artifact-id=" + $build ), caption: "Downloading the WooPayments build for this PR" }, extractToPath: "/tmp/pr" },
                 { step: "installPlugin", pluginData: { resource: "vfs", path: "/tmp/pr/woocommerce-payments-dev.zip" }, options: { activate: true } }
               ] as $woopayments
             | [
-                { step: "unzip", zipFile: { resource: "url", url: ( $proxy + "&artifact_id=" + $preview ), caption: "Downloading the preview plugin" }, extractToPath: "/wordpress/wp-content/mu-plugins" }
+                { step: "unzip", zipFile: { resource: "url", url: ( $proxy + "&artifact-id=" + $preview ), caption: "Downloading the preview plugin" }, extractToPath: "/wordpress/wp-content/mu-plugins" }
               ] as $preview_plugin
             | [
                 { step: "runPHP", code: "<?php require \"/wordpress/wp-load.php\"; require WPMU_PLUGIN_DIR . \"/wcpay-playground-preview/setup.php\";" }
