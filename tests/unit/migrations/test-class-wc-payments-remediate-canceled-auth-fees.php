@@ -143,13 +143,18 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 	public function test_get_affected_orders_excludes_orders_without_fees_or_refunds() {
 		$order = new WC_Order();
 		$order->set_date_created( '2023-05-01' );
-		$order->set_status( Order_Status::CANCELLED );
+		$order->set_status( Order_Status::PENDING );
 		$order->update_meta_data( '_intention_status', Intent_Status::CANCELED );
 		$order->save();
 
-		$orders = $this->remediation->get_affected_orders( 10 );
+		$pending_matches = $this->remediation->get_affected_orders( 10 );
+		$this->assertCount( 0, $pending_matches, 'A pending order should be excluded.' );
 
-		$this->assertCount( 0, $orders );
+		$order->set_status( Order_Status::CANCELLED );
+		$order->save();
+
+		$cancelled_matches = $this->remediation->get_affected_orders( 10 );
+		$this->assertCount( 0, $cancelled_matches, 'A cancelled order without fees or refunds should be excluded.' );
 	}
 
 	public function test_get_affected_orders_excludes_cancelled_orders_with_refunds_but_no_fees() {
