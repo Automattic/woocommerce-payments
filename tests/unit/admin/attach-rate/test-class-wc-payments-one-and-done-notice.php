@@ -6,6 +6,7 @@
  */
 
 use WCPay\Constants\Order_Mode;
+use WCPay\Core\Mode;
 
 /**
  * WC_Payments_One_And_Done_Notice unit tests.
@@ -102,10 +103,29 @@ class WC_Payments_One_And_Done_Notice_Test extends WCPAY_UnitTestCase {
 
 	public function test_should_show_returns_false_in_dev_mode(): void {
 		$this->create_wcpay_live_orders( 1, 8 );
-		WC_Payments::mode()->dev();
-		$notice = $this->make_notice();
 
-		$this->assertFalse( $notice->should_show() );
+		// Mode::dev() also enables test processing, which independently hides the notice.
+		$mode_property = new ReflectionProperty( WC_Payments::class, 'mode' );
+		$mode_property->setAccessible( true );
+		$original_mode = WC_Payments::mode();
+		$mode          = new Mode();
+		$enable_dev    = static fn (): bool => true;
+		$disable_test  = static fn (): bool => false;
+
+		add_filter( 'wcpay_dev_mode', $enable_dev, PHP_INT_MAX );
+		add_filter( 'wcpay_test_mode', $disable_test, PHP_INT_MAX );
+		try {
+			$mode_property->setValue( null, $mode );
+			$this->assertTrue( $mode->is_dev() );
+			$this->assertFalse( $mode->is_test() );
+
+			$notice = $this->make_notice();
+			$this->assertFalse( $notice->should_show() );
+		} finally {
+			remove_filter( 'wcpay_dev_mode', $enable_dev, PHP_INT_MAX );
+			remove_filter( 'wcpay_test_mode', $disable_test, PHP_INT_MAX );
+			$mode_property->setValue( null, $original_mode );
+		}
 	}
 
 	public function test_should_show_returns_false_when_no_live_orders(): void {
