@@ -689,30 +689,30 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	 */
 	public function provider_manual_refund_gate(): array {
 		return [
-			'automatic refund on offer'              => [ self::REGISTERED_GATEWAY_ID, true, false, true ],
-			'automatic refund failed before'         => [ self::REGISTERED_GATEWAY_ID, true, true, false ],
-			'registered gateway cannot refund'       => [ self::REGISTERED_GATEWAY_ID, false, false, false ],
-			'Apple Pay express checkout gateway id'  => [ self::APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false ],
-			'Google Pay express checkout gateway id' => [ self::GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false ],
+			'automatic refund on offer'              => [ self::REGISTERED_GATEWAY_ID, true, false, true, true ],
+			'automatic refund failed before'         => [ self::REGISTERED_GATEWAY_ID, true, true, false, true ],
+			'registered gateway cannot refund'       => [ self::REGISTERED_GATEWAY_ID, false, false, false, false ],
+			'Apple Pay express checkout gateway id'  => [ self::APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false, false ],
+			'Google Pay express checkout gateway id' => [ self::GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false, false ],
 		];
 	}
 
 	/**
-	 * @testdox The manual refund button is hidden only when WooCommerce offers the automatic refund and no refund has failed.
+	 * @testdox The refund controls follow WooCommerce's automatic refund: offered only when it is, manual hidden unless a refund failed.
 	 * @dataProvider provider_manual_refund_gate
 	 *
 	 * @param string $stored_payment_method    The order's stored payment method.
 	 * @param bool   $gateway_can_refund       Whether the registered WooPayments gateway can refund the order.
 	 * @param bool   $refund_failed            Whether an earlier refund attempt on the order failed.
 	 * @param bool   $expected_manual_disabled Whether the manual refund button should be hidden.
+	 * @param bool   $expected_can_refund      Whether status changes should offer the automatic refund.
 	 */
-	public function test_manual_refund_gate_follows_woocommerce_gateway_resolution( string $stored_payment_method, bool $gateway_can_refund, bool $refund_failed, bool $expected_manual_disabled ) {
+	public function test_manual_refund_gate_follows_woocommerce_gateway_resolution( string $stored_payment_method, bool $gateway_can_refund, bool $refund_failed, bool $expected_manual_disabled, bool $expected_can_refund ) {
 		$order = WC_Helper_Order::create_order();
 		$order->set_payment_method( $stored_payment_method );
 		$order->save();
 
 		$this->mock_gateway->method( 'has_refund_failed' )->willReturn( $refund_failed );
-		$this->mock_gateway->method( 'can_refund_order' )->willReturn( $gateway_can_refund );
 
 		$registered_gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
 			->disableOriginalConstructor()
@@ -741,6 +741,11 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 				$expected_manual_disabled ? '1' : '',
 				$order_config['disableManualRefunds'],
 				'The manual refund button should be hidden only when the automatic refund is on offer.'
+			);
+			$this->assertSame(
+				$expected_can_refund ? '1' : '',
+				$order_config['canRefund'],
+				'Status changes should offer the automatic refund only when WooCommerce resolves a gateway that can refund.'
 			);
 		} finally {
 			$gateways_controller->payment_gateways = $registered_gateways_backup;

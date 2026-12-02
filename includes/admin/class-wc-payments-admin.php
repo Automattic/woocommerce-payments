@@ -833,7 +833,9 @@ class WC_Payments_Admin {
 				// manual button may be hidden. Some orders are stored with a payment method no gateway is
 				// registered under, such as `woocommerce_payments_express_checkout_applePay`: WooCommerce then
 				// renders no automatic button, and hiding the manual one too leaves no refund control at all.
-				// No refund is attempted, so none can fail to bring the manual button back. WOOPMNT-6399.
+				// No refund is attempted, so none can fail to bring the manual button back. The same lookup
+				// decides `canRefund`, so changing the status to Refunded doesn't offer an automatic refund that
+				// WooCommerce would reject with "The payment gateway for this order does not exist". WOOPMNT-6399.
 				$order_gateway              = wc_get_payment_gateway_by_order( $order );
 				$automatic_refund_available = $order_gateway instanceof WC_Payment_Gateway_WCPay
 					&& $order_gateway->can_refund_order( $order );
@@ -863,7 +865,7 @@ class WC_Payments_Admin {
 						'refundAmount'          => $refund_amount,
 						'formattedRefundAmount' => wp_strip_all_tags( wc_price( $refund_amount, [ 'currency' => $order->get_currency() ] ) ),
 						'refundedAmount'        => $order->get_total_refunded(),
-						'canRefund'             => $this->wcpay_gateway->can_refund_order( $order ),
+						'canRefund'             => $automatic_refund_available,
 						'chargeId'              => $this->order_service->get_charge_id_for_order( $order ),
 						'hasOpenAuthorization'  => $this->order_service->has_open_authorization( $order ),
 						'testMode'              => \WCPay\Constants\Order_Mode::TEST === $order->get_meta( WC_Payments_Order_Service::WCPAY_MODE_META_KEY ),
