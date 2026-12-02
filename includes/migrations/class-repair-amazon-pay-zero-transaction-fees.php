@@ -121,7 +121,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	public function maybe_migrate(): void {
 		$previous_version = get_option( 'woocommerce_woocommerce_payments_version', '' );
 		if ( version_compare( self::VERSION, $previous_version, '>' ) && ! as_has_scheduled_action( self::ACTION_HOOK, [], 'woocommerce-payments' ) ) {
-			$this->schedule();
+			$this->schedule( self::BATCH_INTERVAL );
 		}
 	}
 
@@ -129,7 +129,15 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * Process one batch of candidate orders, then schedule the next.
 	 */
 	public function process_batch(): void {
-		if ( ! $this->get_account()->is_stripe_connected() ) {
+		try {
+			$connected = $this->get_account()->try_is_stripe_connected();
+		} catch ( Exception $e ) {
+			$this->log( 'warning', sprintf( 'Could not check the WooPayments connection; retrying in an hour: %s', $e->getMessage() ) );
+			$this->schedule( HOUR_IN_SECONDS );
+			return;
+		}
+
+		if ( ! $connected ) {
 			$this->log( 'info', 'Stopped: the store is not connected to WooPayments.' );
 			return;
 		}
@@ -152,7 +160,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		update_option( self::LAST_ORDER_ID_OPTION, (int) end( $order_ids ), false );
 		$this->log( 'info', sprintf( 'Batch of %d orders up to %d: %s', count( $order_ids ), end( $order_ids ), wp_json_encode( $results ) ) );
 
-		$this->schedule();
+		$this->schedule( self::BATCH_INTERVAL );
 	}
 
 	/**
@@ -283,6 +291,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 
 		$capture_net     = (int) $totals['capture_net']['amount'];
+		$currency        = (string) $totals['capture_net']['currency'];
 		$fx_to_amount    = $charge['fee_breakdown_v1']['fx']['to_amount'] ?? null;
 		$amount          = (int) ( $charge['amount'] ?? 0 );
 		$amount_captured = (int) ( $charge['amount_captured'] ?? 0 );
@@ -298,15 +307,17 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		return [
 			'fee'      => max( 0, $captured_gross - $capture_net ),
 			'net'      => $capture_net,
-			'currency' => (string) $totals['capture_net']['currency'],
+			'currency' => $currency,
 		];
 	}
 
 	/**
 	 * Schedule the next batch.
+	 *
+	 * @param int $delay Seconds from now.
 	 */
-	private function schedule(): void {
-		as_schedule_single_action( time() + self::BATCH_INTERVAL, self::ACTION_HOOK, [], 'woocommerce-payments' );
+	private function schedule( int $delay ): void {
+		as_schedule_single_action( time() + $delay, self::ACTION_HOOK, [], 'woocommerce-payments' );
 	}
 
 	/**

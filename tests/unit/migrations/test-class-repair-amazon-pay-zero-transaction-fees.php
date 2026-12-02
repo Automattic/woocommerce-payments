@@ -42,7 +42,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		parent::set_up();
 
 		$this->mock_account = $this->createMock( WC_Payments_Account::class );
-		$this->mock_account->method( 'is_stripe_connected' )->willReturn( true );
+		$this->mock_account->method( 'try_is_stripe_connected' )->willReturn( true );
 		$this->repair = new Repair_Amazon_Pay_Zero_Transaction_Fees( $this->mock_account );
 
 		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION );
@@ -279,9 +279,21 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
+	public function test_process_batch_retries_later_when_the_connection_check_fails() {
+		$account = $this->createMock( WC_Payments_Account::class );
+		$account->method( 'try_is_stripe_connected' )->willThrowException( new Exception( 'Failed to detect connection status' ) );
+		$this->create_order();
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+
+		( new Repair_Amazon_Pay_Zero_Transaction_Fees( $account ) )->process_batch();
+
+		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertTrue( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
 	public function test_process_batch_stops_without_moving_the_cursor_when_disconnected() {
 		$account = $this->createMock( WC_Payments_Account::class );
-		$account->method( 'is_stripe_connected' )->willReturn( false );
+		$account->method( 'try_is_stripe_connected' )->willReturn( false );
 		$this->create_order();
 		$this->mock_wcpay_request( Get_Charge::class, 0 );
 
