@@ -28,12 +28,12 @@ class WC_REST_Payments_Deposits_Controller_Test extends WCPAY_UnitTestCase {
 	/**
 	 * The API client the registered controller had before the test.
 	 *
-	 * @var WC_Payments_API_Client
+	 * @var WC_Payments_API_Client|null
 	 */
-	private $original_api_client;
+	private $original_api_client = null;
 
 	public function tear_down() {
-		if ( $this->original_api_client ) {
+		if ( null !== $this->original_api_client ) {
 			$this->swap_api_client( $this->original_api_client );
 		}
 
@@ -148,9 +148,9 @@ class WC_REST_Payments_Deposits_Controller_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Installs the existing API client double for a download case.
 	 *
-	 * @return WC_Payments_API_Client&MockObject
+	 * @return MockObject
 	 */
-	private function mock_download_api_client(): WC_Payments_API_Client {
+	private function mock_download_api_client(): MockObject {
 		wp_set_current_user( 1 );
 
 		$mock_api_client             = $this->createMock( WC_Payments_API_Client::class );
@@ -180,7 +180,7 @@ class WC_REST_Payments_Deposits_Controller_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Replaces the API client on the registered controller.
 	 *
-	 * @param WC_Payments_API_Client $api_client The client to use.
+	 * @param WC_Payments_API_Client|MockObject $api_client The client to use.
 	 *
 	 * @return WC_Payments_API_Client The previous client.
 	 */
