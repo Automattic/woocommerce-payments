@@ -13,10 +13,8 @@ use PHPUnit\Framework\MockObject\MockObject;
  */
 class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 
-	/**
-	 * @var WP_User
-	 */
-	protected static $admin_user;
+	// WordPress installs and preserves this administrator for the test suite.
+	private const BOOTSTRAP_ADMIN_ID = 1;
 
 	/**
 	 * @var WC_Payments_Account|MockObject
@@ -75,16 +73,12 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		parent::tear_down();
 	}
 
-	public static function wpSetUpBeforeClass( WP_UnitTest_Factory $factory ) {
-		self::$admin_user = $factory->user->create_and_get( [ 'role' => 'administrator' ] );
-	}
-
 	/**
 	 * Tests that WooPay-specific webhooks are modified as expected.
 	 * @group webhook
 	 */
 	public function test_woopay_specific_webhook_payload_is_updated() {
-		wp_set_current_user( self::$admin_user->ID );
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
 		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( false );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
@@ -126,7 +120,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	 * Tests that non WooPay webhooks (e.g. Product Updated, Order created) are filtered out and eventually not modified.
 	 */
 	public function test_non_woopay_specific_webhook_payload_remains_unaffected() {
-		wp_set_current_user( self::$admin_user->ID );
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
 		$pre_processing_payload = [
 			'status'             => 'publish',
 			'average_rating'     => '0.00',
@@ -154,7 +148,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	 * and the account is in good working order.
 	 */
 	public function test_webhook_is_created() {
-		wp_set_current_user( self::$admin_user->ID );
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
 		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( false );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
@@ -186,7 +180,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	 * Tests that the webhook is not created for under review WCPay accounts.
 	 */
 	public function test_webhook_is_not_created_for_under_review() {
-		wp_set_current_user( self::$admin_user->ID );
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
 		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( true );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
@@ -202,7 +196,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	 * Tests that the webhook is not created for rejected WCPay accounts.
 	 */
 	public function test_webhook_is_not_created_for_rejected() {
-		wp_set_current_user( self::$admin_user->ID );
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
 		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( false );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( true );
@@ -218,7 +212,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 	 * Tests that the webhook is deleted successfully.
 	 */
 	public function test_webhook_removal() {
-		wp_set_current_user( self::$admin_user->ID );
+		wp_set_current_user( self::BOOTSTRAP_ADMIN_ID );
 		$this->account_mock->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->account_mock->method( 'is_account_under_review' )->willReturn( false );
 		$this->account_mock->method( 'is_account_rejected' )->willReturn( false );
