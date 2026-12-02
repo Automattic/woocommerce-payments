@@ -98,7 +98,6 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 			$this->createMock( Utils::class ),
 			null
 		);
-		$this->multi_currency->init_widgets();
 		$this->multi_currency->init();
 		$this->multi_currency->update_selected_currency( $code );
 	}
