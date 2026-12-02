@@ -951,10 +951,64 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 		$ids = new ReflectionProperty( FrontendCurrencies::class, 'loading_order_ids' );
 		$ids->setAccessible( true );
+		$resolved = new ReflectionProperty( FrontendCurrencies::class, 'loading_order_decimals' );
+		$resolved->setAccessible( true );
 
-		// The next price lookup is what notices the factory has finished and drops the ids.
+		// The next price lookup is what notices the factory has finished and drops both the ids and the
+		// precision they implied, so a later price is not raised by an order that is no longer loading.
 		$frontend_currencies->get_price_decimals( 2 );
 		$this->assertSame( [], $ids->getValue( $frontend_currencies ) );
+		$this->assertSame( 0, $resolved->getValue( $frontend_currencies ) );
+	}
+
+	/**
+	 * A loop of single reads never gives the factory a chance to go off the stack, so the recorded ids
+	 * would otherwise pile up for the life of the request and the lookup would walk the whole list on
+	 * every call. Once an id's currency has been folded into the running maximum the id is dropped, so
+	 * the list stays bounded by the batch being announced, and the precision is still right.
+	 */
+	public function test_resolved_loading_order_ids_are_folded_into_a_running_maximum() {
+		$zero_decimal_store = function () {
+			return 0;
+		};
+
+		try {
+			$selected            = 'USD';
+			$frontend_currencies = $this->reinit_with_real_utils( [ 'JPY' ] );
+			$this->mock_multi_currency
+				->method( 'get_selected_currency' )
+				->willReturnCallback(
+					function () use ( &$selected ) {
+						return new Currency( $this->localization_service, $selected );
+					}
+				);
+
+			$created = [];
+			for ( $i = 0; $i < 3; $i++ ) {
+				$order = WC_Helper_Order::create_order();
+				$order->set_currency( 'USD' );
+				$order->set_total( '13.19' );
+				$order->save();
+				$created[] = $order->get_id();
+			}
+
+			$selected = 'JPY';
+			$frontend_currencies->selected_currency_changed();
+			add_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+
+			$ids = new ReflectionProperty( FrontendCurrencies::class, 'loading_order_ids' );
+			$ids->setAccessible( true );
+
+			wp_cache_flush();
+			foreach ( $created as $id ) {
+				$this->assertSame( '13.19', wc_get_order( $id )->get_total(), "Order {$id} lost its decimals." );
+			}
+
+			// Every id has been resolved into the running maximum, so none is still held.
+			$this->assertSame( [], $ids->getValue( $frontend_currencies ) );
+		} finally {
+			remove_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+		}
 	}
 
 	/**

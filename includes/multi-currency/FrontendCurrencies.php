@@ -153,6 +153,16 @@ class FrontendCurrencies {
 	private $loading_order_ids = [];
 
 	/**
+	 * Highest decimal count any order in the current loading window needs.
+	 *
+	 * Ids are folded into this as they are resolved and then dropped, so the work stays proportional to
+	 * the orders read rather than to their square. Reset wherever $loading_order_ids is cleared.
+	 *
+	 * @var int
+	 */
+	private $loading_order_decimals = 0;
+
+	/**
 	 * Whether init_order_currency() is reading the order it was given, so a call nested in that read
 	 * returns early instead of reading again.
 	 *
@@ -338,14 +348,21 @@ class FrontendCurrencies {
 			// merchant never enabled, or has since disabled, needs its own precision or its total is
 			// rounded as it loads. WC_Order_Factory names the orders it is about to read, so read their
 			// currencies and take the highest.
-			foreach ( $this->get_currencies_for_order_ids( $this->loading_order_ids ) as $currency_code ) {
-				$currency_format = $this->localization_service->get_currency_format( $currency_code );
-				if ( isset( $currency_format['num_decimals'] ) ) {
-					$decimals = max( $decimals, absint( $currency_format['num_decimals'] ) );
+			//
+			// Each id is resolved once and folded into a running maximum, then dropped. A loop of single
+			// reads never lets the factory leave the stack, so holding the ids instead would pile them up
+			// for the whole request and walk the lot on every call, twice per order read.
+			if ( ! empty( $this->loading_order_ids ) ) {
+				foreach ( $this->get_currencies_for_order_ids( $this->loading_order_ids ) as $currency_code ) {
+					$currency_format = $this->localization_service->get_currency_format( $currency_code );
+					if ( isset( $currency_format['num_decimals'] ) ) {
+						$this->loading_order_decimals = max( $this->loading_order_decimals, absint( $currency_format['num_decimals'] ) );
+					}
 				}
+				$this->loading_order_ids = [];
 			}
 
-			return $decimals;
+			return max( $decimals, $this->loading_order_decimals );
 		}
 
 		$currency_code = $this->get_currency_code();
@@ -757,10 +774,11 @@ class FrontendCurrencies {
 				return true;
 			}
 
-			// The factory has finished, so the ids it announced are no longer loading. Leaving them would
-			// raise the decimals of unrelated prices later in the request. The resolved currencies
-			// themselves stay cached, see $order_currency_cache.
-			$this->loading_order_ids = [];
+			// The factory has finished, so the ids it announced are no longer loading. Leaving them, or the
+			// precision they implied, would raise the decimals of unrelated prices later in the request.
+			// The resolved currencies themselves stay cached, see $order_currency_cache.
+			$this->loading_order_ids      = [];
+			$this->loading_order_decimals = 0;
 		}
 
 		// An order held in a persistent object cache is re-read when it is unserialized: WC_Data::__wakeup()
