@@ -106,7 +106,8 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 
 	public function tear_down() {
 		remove_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, [ $this, 'record_completed' ], 10 );
-		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION );
+		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::PAYMENT_METHOD );
+		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::NO_CAPABILITY_PM );
 
 		parent::tear_down();
 	}
@@ -125,17 +126,17 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 	public function test_schedule_request_schedules_job_with_payment_method_and_source() {
 		$this->mock_action_scheduler->expects( $this->once() )
 			->method( 'schedule_job' )
-			->with( $this->isType( 'int' ), 'wcpay_request_payment_method_capability', [ 'ideal', 'test_source' ] );
+			->with( $this->isType( 'int' ), 'wcpay_request_payment_method_capability', [ 'ideal' ] );
 
 		$this->assertTrue( $this->sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
-		$this->assertArrayHasKey( 'ideal', get_option( PaymentMethodCapabilityRequestService::STATE_OPTION ) );
+		$this->assertIsArray( $this->get_saved_state() );
 	}
 
 	public function test_schedule_request_rejects_payment_method_without_capability() {
 		$this->mock_action_scheduler->expects( $this->never() )->method( 'schedule_job' );
 
 		$this->assertFalse( $this->sut->schedule_request( self::NO_CAPABILITY_PM ) );
-		$this->assertFalse( get_option( PaymentMethodCapabilityRequestService::STATE_OPTION ) );
+		$this->assertNull( $this->get_saved_state() );
 	}
 
 	public function test_schedule_request_while_in_progress_does_not_schedule_again() {
@@ -150,7 +151,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
 
 		$this->assertTrue( $this->sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
-		$state = get_option( PaymentMethodCapabilityRequestService::STATE_OPTION )['ideal'];
+		$state = $this->get_saved_state();
 		$this->assertFalse( $state['requested'] );
 		$this->assertSame( 0, $state['attempts'] );
 	}
@@ -167,7 +168,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
 		$this->assertSame( [ [ 'ideal', 'active', 'test_source' ] ], $this->completed_calls );
-		$this->assertFalse( get_option( PaymentMethodCapabilityRequestService::STATE_OPTION ) );
+		$this->assertNull( $this->get_saved_state() );
 	}
 
 	public function test_job_without_source_omits_it() {
@@ -202,13 +203,13 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 					}
 				),
 				'wcpay_request_payment_method_capability',
-				[ 'ideal', 'test_source' ]
+				[ 'ideal' ]
 			);
 
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
 		$this->assertSame( [], $this->completed_calls );
-		$state = get_option( PaymentMethodCapabilityRequestService::STATE_OPTION )['ideal'];
+		$state = $this->get_saved_state();
 		$this->assertTrue( $state['requested'] );
 		$this->assertSame( 1, $state['checks'] );
 	}
@@ -245,7 +246,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
 		$this->assertSame( [ [ 'ideal', 'pending', 'test_source' ] ], $this->completed_calls );
-		$this->assertFalse( get_option( PaymentMethodCapabilityRequestService::STATE_OPTION ) );
+		$this->assertNull( $this->get_saved_state() );
 	}
 
 	public function test_failed_request_schedules_retry() {
@@ -261,13 +262,13 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 					}
 				),
 				'wcpay_request_payment_method_capability',
-				[ 'ideal', 'test_source' ]
+				[ 'ideal' ]
 			);
 
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
 		$this->assertSame( [], $this->completed_calls );
-		$state = get_option( PaymentMethodCapabilityRequestService::STATE_OPTION )['ideal'];
+		$state = $this->get_saved_state();
 		$this->assertFalse( $state['requested'] );
 		$this->assertSame( 1, $state['attempts'] );
 	}
@@ -310,7 +311,75 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
 		$this->assertSame( [], $this->completed_calls );
-		$this->assertFalse( get_option( PaymentMethodCapabilityRequestService::STATE_OPTION ) );
+		$this->assertNull( $this->get_saved_state() );
+	}
+
+	public function test_job_with_corrupted_chain_state_is_ignored() {
+		update_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::PAYMENT_METHOD, 'garbage' );
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+	}
+
+	public function test_schedule_request_replaces_corrupted_chain_state() {
+		update_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::PAYMENT_METHOD, 'garbage' );
+		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
+
+		$this->assertTrue( $this->sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
+		$this->assertIsArray( $this->get_saved_state() );
+	}
+
+	public function test_job_with_non_scalar_argument_is_ignored() {
+		$this->save_state();
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( [ self::PAYMENT_METHOD ] );
+
+		$this->assertSame( [], $this->completed_calls );
+		$this->assertIsArray( $this->get_saved_state() );
+	}
+
+	public function test_unexpected_error_counts_as_failed_attempt_and_schedules_retry() {
+		$this->save_state( [ 'requested' => true ] );
+		$this->capability_status = 'pending';
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+		$this->mock_account->method( 'refresh_account_data' )->willThrowException( new \RuntimeException( 'boom' ) );
+		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+		$this->assertSame( 1, $this->get_saved_state()['attempts'] );
+	}
+
+	public function test_unexpected_error_completes_chain_when_attempts_run_out() {
+		$this->save_state(
+			[
+				'requested' => true,
+				'attempts'  => PaymentMethodCapabilityRequestService::MAX_REQUEST_ATTEMPTS - 1,
+			]
+		);
+		$this->capability_status = 'pending';
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+		$this->mock_account->method( 'refresh_account_data' )->willThrowException( new \RuntimeException( 'boom' ) );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [ [ 'ideal', 'pending', 'test_source' ] ], $this->completed_calls );
+		$this->assertNull( $this->get_saved_state() );
+	}
+
+	public function test_completing_one_chain_keeps_another_payment_methods_chain() {
+		$this->save_state();
+		$this->save_state( [], self::NO_CAPABILITY_PM );
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( self::NO_CAPABILITY_PM );
+
+		$this->assertSame( [ [ 'woopay', 'unrequested', 'test_source' ] ], $this->completed_calls );
+		$this->assertIsArray( $this->get_saved_state() );
 	}
 
 	public function test_job_for_payment_method_without_capability_completes_without_request() {
@@ -330,19 +399,27 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 	 */
 	private function save_state( array $overrides = [], string $payment_method_id = self::PAYMENT_METHOD ): void {
 		update_option(
-			PaymentMethodCapabilityRequestService::STATE_OPTION,
-			[
-				$payment_method_id => array_merge(
-					[
-						'source'      => self::SOURCE,
-						'requested'   => false,
-						'attempts'    => 0,
-						'checks'      => 0,
-						'next_run_at' => time(),
-					],
-					$overrides
-				),
-			]
+			PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . $payment_method_id,
+			array_merge(
+				[
+					'source'      => self::SOURCE,
+					'requested'   => false,
+					'attempts'    => 0,
+					'checks'      => 0,
+					'next_run_at' => time(),
+				],
+				$overrides
+			)
 		);
+	}
+
+	/**
+	 * Returns the stored state of the test payment method's chain.
+	 *
+	 * @return array|null
+	 */
+	private function get_saved_state(): ?array {
+		$state = get_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::PAYMENT_METHOD, null );
+		return is_array( $state ) ? $state : null;
 	}
 }

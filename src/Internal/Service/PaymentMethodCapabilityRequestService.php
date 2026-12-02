@@ -33,7 +33,7 @@ use WCPay\Internal\Logger;
  */
 class PaymentMethodCapabilityRequestService {
 	/**
-	 * Action Scheduler hook running the request job. Arguments: payment method ID, request source.
+	 * Action Scheduler hook running the request job. Argument: payment method ID.
 	 */
 	public const JOB_HOOK = 'wcpay_request_payment_method_capability';
 
@@ -43,9 +43,10 @@ class PaymentMethodCapabilityRequestService {
 	public const COMPLETED_ACTION = 'wcpay_payment_method_capability_request_completed';
 
 	/**
-	 * Option holding in-progress request chains, keyed by payment method ID. Not autoloaded.
+	 * Prefix of the options holding a request chain's state, suffixed with the payment method ID. Not autoloaded.
+	 * Each chain has its own option so that concurrent chains never overwrite each other's state.
 	 */
-	public const STATE_OPTION = 'wcpay_payment_method_capability_requests';
+	public const STATE_OPTION_PREFIX = 'wcpay_payment_method_capability_request_';
 
 	/**
 	 * Failed requests tolerated before giving up.
@@ -147,8 +148,8 @@ class PaymentMethodCapabilityRequestService {
 			return false;
 		}
 
-		$states = $this->get_states();
-		if ( isset( $states[ $payment_method_id ] ) && ! $this->is_lost( $states[ $payment_method_id ] ) ) {
+		$existing_state = $this->get_state( $payment_method_id );
+		if ( null !== $existing_state && ! $this->is_lost( $existing_state ) ) {
 			return true;
 		}
 
@@ -162,7 +163,7 @@ class PaymentMethodCapabilityRequestService {
 				'next_run_at' => time(),
 			]
 		);
-		$this->action_scheduler_service->schedule_job( time(), self::JOB_HOOK, [ $payment_method_id, $source ] );
+		$this->action_scheduler_service->schedule_job( time(), self::JOB_HOOK, [ $payment_method_id ] );
 
 		return true;
 	}
@@ -172,17 +173,19 @@ class PaymentMethodCapabilityRequestService {
 	 *
 	 * The request is sent even when the capability is already active, so the server records the source,
 	 * unless there is no working Jetpack connection, in which case the chain ends without sending it.
-	 *
-	 * The source is part of the job's arguments only to keep jobs of different sources apart; the chain's
-	 * state holds the source used for the request.
+	 * An unexpected error counts as a failed attempt, so a step never ends without the chain moving on.
 	 *
 	 * @param mixed $payment_method_id Payment method ID.
 	 *
 	 * @return void
 	 */
 	public function run_job( $payment_method_id ): void {
+		if ( ! is_scalar( $payment_method_id ) ) {
+			return;
+		}
+
 		$payment_method_id = (string) $payment_method_id;
-		$state             = $this->get_states()[ $payment_method_id ] ?? null;
+		$state             = $this->get_state( $payment_method_id );
 
 		// A job without a chain is a leftover (e.g. a duplicate of a chain that already ended): ignore it
 		// instead of starting a new chain and reporting a second completion.
@@ -191,6 +194,28 @@ class PaymentMethodCapabilityRequestService {
 			return;
 		}
 
+		try {
+			$this->run_step( $payment_method_id, $state );
+		} catch ( \Throwable $e ) {
+			$this->logger->warning( sprintf( 'Capability request step for %s failed: %s', $payment_method_id, $e->getMessage() ) );
+
+			// The chain may already have ended before the error (e.g. in a listener of the completed action).
+			$state = $this->get_state( $payment_method_id );
+			if ( null !== $state ) {
+				$this->record_failed_attempt( $payment_method_id, $state, $this->get_status_for( $payment_method_id ) );
+			}
+		}
+	}
+
+	/**
+	 * Runs one step of the request chain.
+	 *
+	 * @param string $payment_method_id Payment method ID.
+	 * @param array  $state             Chain state.
+	 *
+	 * @return void
+	 */
+	private function run_step( string $payment_method_id, array $state ): void {
 		$capability_key = $this->get_capability_key( $payment_method_id );
 		if ( null === $capability_key ) {
 			$this->complete( $payment_method_id, $state, 'unrequested', 'no capability for this payment method' );
@@ -212,12 +237,7 @@ class PaymentMethodCapabilityRequestService {
 		if ( empty( $state['requested'] ) ) {
 			$requested_status = $this->send_request( $capability_key, (string) ( $state['source'] ?? '' ) );
 			if ( null === $requested_status ) {
-				$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
-				if ( $state['attempts'] >= self::MAX_REQUEST_ATTEMPTS ) {
-					$this->complete( $payment_method_id, $state, $status, 'request failed' );
-				} else {
-					$this->schedule_next( $payment_method_id, $state, self::REQUEST_RETRY_DELAY );
-				}
+				$this->record_failed_attempt( $payment_method_id, $state, $status );
 				return;
 			}
 
@@ -241,6 +261,36 @@ class PaymentMethodCapabilityRequestService {
 		}
 
 		$this->schedule_next( $payment_method_id, $state, self::CAPABILITY_CHECK_INTERVAL );
+	}
+
+	/**
+	 * Counts a failed attempt, then retries later or ends the chain when attempts run out.
+	 *
+	 * @param string $payment_method_id Payment method ID.
+	 * @param array  $state             Chain state.
+	 * @param string $status            Last known capability status.
+	 *
+	 * @return void
+	 */
+	private function record_failed_attempt( string $payment_method_id, array $state, string $status ): void {
+		$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
+		if ( $state['attempts'] >= self::MAX_REQUEST_ATTEMPTS ) {
+			$this->complete( $payment_method_id, $state, $status, 'request failed' );
+		} else {
+			$this->schedule_next( $payment_method_id, $state, self::REQUEST_RETRY_DELAY );
+		}
+	}
+
+	/**
+	 * Returns the cached capability status of the payment method, `unrequested` when it has no capability.
+	 *
+	 * @param string $payment_method_id Payment method ID.
+	 *
+	 * @return string
+	 */
+	private function get_status_for( string $payment_method_id ): string {
+		$capability_key = $this->get_capability_key( $payment_method_id );
+		return null === $capability_key ? 'unrequested' : $this->get_capability_status( $capability_key );
 	}
 
 	/**
@@ -315,7 +365,7 @@ class PaymentMethodCapabilityRequestService {
 		$this->action_scheduler_service->schedule_job(
 			$state['next_run_at'],
 			self::JOB_HOOK,
-			[ $payment_method_id, (string) ( $state['source'] ?? '' ) ]
+			[ $payment_method_id ]
 		);
 	}
 
@@ -366,13 +416,15 @@ class PaymentMethodCapabilityRequestService {
 	}
 
 	/**
-	 * Returns all in-progress chains.
+	 * Returns a chain's state, or null when no chain is in progress.
 	 *
-	 * @return array<string, array>
+	 * @param string $payment_method_id Payment method ID.
+	 *
+	 * @return array|null
 	 */
-	private function get_states(): array {
-		$states = get_option( self::STATE_OPTION, [] );
-		return is_array( $states ) ? $states : [];
+	private function get_state( string $payment_method_id ): ?array {
+		$state = get_option( self::STATE_OPTION_PREFIX . $payment_method_id, null );
+		return is_array( $state ) ? $state : null;
 	}
 
 	/**
@@ -384,26 +436,17 @@ class PaymentMethodCapabilityRequestService {
 	 * @return void
 	 */
 	private function save_state( string $payment_method_id, array $state ): void {
-		$states                       = $this->get_states();
-		$states[ $payment_method_id ] = $state;
-		update_option( self::STATE_OPTION, $states, false );
+		update_option( self::STATE_OPTION_PREFIX . $payment_method_id, $state, false );
 	}
 
 	/**
-	 * Removes a chain's state, and the option once no chain is left.
+	 * Removes a chain's state.
 	 *
 	 * @param string $payment_method_id Payment method ID.
 	 *
 	 * @return void
 	 */
 	private function delete_state( string $payment_method_id ): void {
-		$states = $this->get_states();
-		unset( $states[ $payment_method_id ] );
-
-		if ( empty( $states ) ) {
-			delete_option( self::STATE_OPTION );
-		} else {
-			update_option( self::STATE_OPTION, $states, false );
-		}
+		delete_option( self::STATE_OPTION_PREFIX . $payment_method_id );
 	}
 }
