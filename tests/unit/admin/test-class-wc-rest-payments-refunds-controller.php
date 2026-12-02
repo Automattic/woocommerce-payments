@@ -6,6 +6,9 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Currency_Code;
+use WCPay\Constants\Order_Status;
+use WCPay\Constants\Refund_Status;
 use WCPay\Core\Server\Request\Refund_Charge;
 
 /**
@@ -20,27 +23,8 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 	 * @param array       $metadata Metadata sent to the processor.
 	 */
 	public function test_process_refund_without_order_id( ?string $reason, ?string $processor_reason, array $metadata ): void {
-		$sent = [];
-		/** @var WC_Payments_Http&MockObject $http */
-		$http = $this->createMock( WC_Payments_Http::class );
-		$http->method( 'remote_request' )->willReturnCallback(
-			static function ( $request, $body ) use ( &$sent ): array {
-				$sent[] = [ $request, json_decode( $body, true ) ];
-				return [
-					'response' => [ 'code' => 200 ],
-					'body'     => wp_json_encode( [ 'id' => 're_test' ] ),
-				];
-			}
-		);
-		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
-		add_filter(
-			'wcpay_create_request',
-			static function ( $request, $class_name, $id ) use ( $api_client, $http ) {
-				return Refund_Charge::class === $class_name ? new Refund_Charge( $api_client, $http, $id ) : $request;
-			},
-			10,
-			3
-		);
+		$sent       = [];
+		$api_client = $this->capture_refund_requests( $sent, [ 'id' => 're_test' ] );
 
 		$controller = new WC_REST_Payments_Refunds_Controller( $api_client );
 		$request    = new WP_REST_Request( 'POST' );
@@ -85,6 +69,67 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Refund the captured charge and save the major-unit credit on the linked order.
+	 */
+	public function test_process_refund_with_order_id(): void {
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		$merchant_id = self::factory()->user->create( [ 'role' => 'shop_manager' ] );
+		wp_set_current_user( $merchant_id );
+
+		$order_charge   = 'ch_paid_order';
+		$request_charge = 'ch_other_order';
+		$order          = $this->create_paid_order( $order_charge );
+		$other_order    = $this->create_paid_order( $request_charge );
+
+		$amount     = 1250;
+		$sent       = [];
+		$api_client = $this->capture_refund_requests(
+			$sent,
+			[
+				'id'       => 're_paid_order',
+				'object'   => 'refund',
+				'charge'   => $order_charge,
+				'amount'   => $amount,
+				'currency' => strtolower( Currency_Code::EURO ),
+				'status'   => Refund_Status::SUCCEEDED,
+			]
+		);
+		$request    = new WP_REST_Request( 'POST', '/wc/v3/payments/refund' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				[
+					'order_id'  => $order->get_id(),
+					'charge_id' => $request_charge,
+					'amount'    => $amount,
+					'reason'    => 'duplicate',
+				]
+			)
+		);
+
+		$controller = new WC_REST_Payments_Refunds_Controller( $api_client );
+		$response   = $this->dispatch_refund_request( $controller, $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$created_refund = $response->get_data();
+		$this->assertInstanceOf( WC_Order_Refund::class, $created_refund );
+		$refund = wc_get_order( $created_refund->get_id() );
+		$this->assertInstanceOf( WC_Order_Refund::class, $refund );
+		$this->assertSame( $order->get_id(), $refund->get_parent_id() );
+		$this->assertSame( 12.50, (float) $refund->get_amount() );
+		$this->assertTrue( $refund->get_refunded_payment() );
+		$this->assertSame( 're_paid_order', $refund->get_meta( '_wcpay_refund_id' ) );
+		$this->assertSame( 0.0, (float) wc_get_order( $other_order->get_id() )->get_total_refunded() );
+
+		$this->assertCount( 1, $sent );
+		[ $http_request, $payload ] = $sent[0];
+		$this->assertSame( 'POST', $http_request['method'] );
+		$this->assertSame( '/wpcom/v2/sites/%s/wcpay/refunds', wp_parse_url( $http_request['url'], PHP_URL_PATH ) );
+		$this->assertSame( 'ch_paid_order', $payload['charge'] );
+		$this->assertSame( 1250, $payload['amount'] );
+	}
+
+	/**
 	 * @return array[]
 	 */
 	public function refund_reason_provider(): array {
@@ -103,5 +148,85 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 				[ 'refund_source' => 'transaction_details_no_order' ],
 			],
 		];
+	}
+
+	/**
+	 * Dispatch through WordPress with only the refund controller registered.
+	 *
+	 * @param WC_REST_Payments_Refunds_Controller $controller Refund route owner.
+	 * @param WP_REST_Request                    $request    Merchant request.
+	 * @return WP_REST_Response
+	 */
+	private function dispatch_refund_request( WC_REST_Payments_Refunds_Controller $controller, WP_REST_Request $request ): WP_REST_Response {
+		$hooks        = &$GLOBALS['wp_filter'];
+		$had_server   = array_key_exists( 'wp_rest_server', $GLOBALS );
+		$server       = $GLOBALS['wp_rest_server'] ?? null;
+		$registration = $hooks['rest_api_init'] ?? null;
+
+		try {
+			$GLOBALS['wp_rest_server'] = null;
+			$hooks['rest_api_init']    = new WP_Hook();
+			add_action( 'rest_api_init', [ $controller, 'register_routes' ] );
+			return rest_do_request( $request );
+		} finally {
+			if ( $had_server ) {
+				$GLOBALS['wp_rest_server'] = $server;
+			} else {
+				unset( $GLOBALS['wp_rest_server'] );
+			}
+			if ( null === $registration ) {
+				unset( $hooks['rest_api_init'] );
+			} else {
+				$hooks['rest_api_init'] = $registration;
+			}
+		}
+	}
+
+	/**
+	 * Save a captured euro order with enough value to distinguish amount conversions.
+	 *
+	 * @param string $charge Charge stored on the order.
+	 * @return WC_Order
+	 */
+	private function create_paid_order( string $charge ): WC_Order {
+		$order = new WC_Order();
+		$order->set_currency( Currency_Code::EURO );
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_status( Order_Status::PROCESSING );
+		$order->set_total( '2000.00' );
+		$order->save();
+		WC_Payments::get_order_service()->set_charge_id_for_order( $order, $charge );
+		return $order;
+	}
+
+	/**
+	 * Record the outgoing refund API request and return the supplied processor response.
+	 *
+	 * @param array $sent   Outgoing requests and decoded payloads.
+	 * @param array $refund Refund data returned by the processor.
+	 * @return WC_Payments_API_Client
+	 */
+	private function capture_refund_requests( array &$sent, array $refund ): WC_Payments_API_Client {
+		/** @var WC_Payments_Http&MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->method( 'remote_request' )->willReturnCallback(
+			static function ( $request, $body ) use ( &$sent, $refund ): array {
+				$sent[] = [ $request, json_decode( $body, true ) ];
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => wp_json_encode( $refund ),
+				];
+			}
+		);
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $class_name, $id ) use ( $api_client, $http ) {
+				return Refund_Charge::class === $class_name ? new Refund_Charge( $api_client, $http, $id ) : $request;
+			},
+			10,
+			3
+		);
+		return $api_client;
 	}
 }
