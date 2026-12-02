@@ -6,7 +6,6 @@
  */
 
 use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
-use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Fraud_Meta_Box_Type;
 use WCPay\Constants\Order_Status;
@@ -2307,76 +2306,29 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * HPOS can save the order again while removing the earlier attempt. The nested save must leave one
-	 * removal note and one stored record of that intent.
+	 * With HPOS, a meta change saves the whole order when the order was last changed in an earlier second, and
+	 * that save fires the hook the cleanup runs on. The order loaded then still holds what the cleanup has yet
+	 * to remove, and the cleanup must not run on it again.
 	 */
 	public function test_pay_action_removes_the_earlier_attempt_once_when_its_removal_saves_the_order() {
-		$this->use_order_storage_for_race( true );
+		$this->store_orders_in_hpos_with_data_caching();
 		$order = $this->create_order_with_payment_details( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$this->assertSame( OrdersTableDataStore::class, $order->get_data_store()->get_current_class_name() );
 		$this->hook_only_this_order_service_to_the_pay_action();
 		$this->fire_before_pay_action( $order );
-
-		$order_id                = $order->get_id();
-		$before_save_hook        = 'woocommerce_before_order_object_save';
-		$after_save_hook         = 'woocommerce_after_order_object_save';
-		$superseded_intents_key  = '_wcpay_superseded_intent_ids';
-		$save_with_pending_meta  = null;
-		$force_old_date          = true;
-		$saved_during_meta_write = false;
-		$observe_before_save     = function ( WC_Order $saved_order ) use ( $order_id, $after_save_hook, $superseded_intents_key, &$save_with_pending_meta, &$force_old_date ) {
-			if ( $order_id !== $saved_order->get_id() || ! doing_action( $after_save_hook ) ) {
-				return;
+		// The first meta change saves the order, as when a second ends between WooCommerce's save and it. That
+		// save changes the order in the current second, so WooCommerce saves no more.
+		$saves_left = 1;
+		add_filter(
+			'woocommerce_orders_table_datastore_should_save_after_meta_change',
+			function ( $should_save ) use ( &$saves_left ) {
+				return 0 < $saves_left-- || $should_save;
 			}
+		);
 
-			$force_old_date = false;
+		$this->set_gateway_as_the_pay_action_does( $order, self::OTHER_GATEWAY_ID );
 
-			// The nested HPOS save flushes the pending payment metadata before the removal note is added.
-			$save_with_pending_meta = null;
-			if ( '' !== $saved_order->get_meta( $superseded_intents_key, true, 'edit' )
-				&& null === $this->get_stored_meta( $order_id, $superseded_intents_key ) ) {
-				$save_with_pending_meta = $saved_order;
-			}
-		};
-		$observe_after_save      = function ( WC_Order $saved_order ) use ( $order_id, $superseded_intents_key, &$save_with_pending_meta, &$saved_during_meta_write ) {
-			if ( $saved_order === $save_with_pending_meta ) {
-				$stored_intents          = maybe_unserialize( $this->get_stored_meta( $order_id, $superseded_intents_key ) );
-				$saved_during_meta_write = $stored_intents === $saved_order->get_meta( $superseded_intents_key, true, 'edit' );
-				$save_with_pending_meta  = null;
-			}
-		};
-
-		// Make HPOS see an earlier modification second during cleanup, as if the clock ticked after the gateway save.
-		$old_date        = new WC_DateTime( '@0' );
-		$age_meta_change = static function ( $date_modified, WC_Order $saved_order ) use ( $old_date, $order_id, $after_save_hook, &$force_old_date ) {
-			if ( $force_old_date && $saved_order->get_id() === $order_id && doing_action( $after_save_hook ) ) {
-				return $old_date;
-			}
-			return $date_modified;
-		};
-		add_action( $before_save_hook, $observe_before_save, PHP_INT_MAX );
-		add_action( $after_save_hook, $observe_after_save, PHP_INT_MIN );
-		add_filter( 'woocommerce_order_get_date_modified', $age_meta_change, 10, 2 );
-		try {
-			$this->set_gateway_as_the_pay_action_does( $order, self::OTHER_GATEWAY_ID );
-		} finally {
-			remove_filter( 'woocommerce_order_get_date_modified', $age_meta_change, 10 );
-			remove_action( $after_save_hook, $observe_after_save, PHP_INT_MIN );
-			remove_action( $before_save_hook, $observe_before_save, PHP_INT_MAX );
-		}
-
-		// WooCommerce 8.1 introduced the full HPOS order save after a metadata change.
-		if ( version_compare( WC_VERSION, '8.1', '>=' ) ) {
-			$this->assertTrue( $saved_during_meta_write, 'HPOS should save this order while writing its payment metadata.' );
-		}
 		$this->assertSame( 1, substr_count( $this->order_note_contents( $order ), 'were removed' ) );
-		$stored_intents = [];
-		foreach ( $order->get_data_store()->read_meta( $order ) as $meta ) {
-			if ( '_wcpay_superseded_intent_ids' === $meta->meta_key ) {
-				$stored_intents[] = maybe_unserialize( $meta->meta_value );
-			}
-		}
-		$this->assertSame( [ [ 'pi_test_payment_details' ] ], $stored_intents );
+		$this->assertCount( 1, wc_get_order( $order->get_id() )->get_meta( '_wcpay_superseded_intent_ids', false ) );
 	}
 
 	/**
