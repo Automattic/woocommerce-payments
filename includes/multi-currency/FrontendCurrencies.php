@@ -7,6 +7,7 @@
 
 namespace WCPay\MultiCurrency;
 
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 
@@ -127,6 +128,18 @@ class FrontendCurrencies {
 	 * @var array
 	 */
 	private $calculated_order_currencies = [];
+
+	/**
+	 * Currency code of orders looked up during this request, keyed by order id.
+	 *
+	 * Kept for the whole request rather than per read: `WC_Order_Factory` consults
+	 * `woocommerce_order_class` on every single read, so a page that reads the same order repeatedly
+	 * would otherwise query for its currency each time. An order's currency cannot change without a
+	 * write, which reloads the order anyway.
+	 *
+	 * @var array
+	 */
+	private $order_currency_cache = [];
 
 	/**
 	 * Whether init_order_currency() is reading the order it was given, so a call nested in that read
@@ -712,5 +725,56 @@ class FrontendCurrencies {
 		// Without this, the order would load at the selected currency's decimals. Match the order
 		// constructor, not WC_Data::__wakeup(), which products and other data objects share.
 		return $this->utils->is_call_in_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH );
+	}
+
+	/**
+	 * Returns the stored currency of each of the given orders.
+	 *
+	 * Read straight from storage because this runs while an order is being read: `wc_get_order()` here
+	 * would re-enter the same read. Resolved ids are cached on the instance for the request, see
+	 * $order_currency_cache. Ids with no stored order or no currency are left out, so a deleted order
+	 * cannot contribute a decimal count.
+	 *
+	 * @param array $order_ids Order ids to look up.
+	 *
+	 * @return array Currency code keyed by order id, in the order the ids were given.
+	 */
+	private function get_currencies_for_order_ids( array $order_ids ): array {
+		global $wpdb;
+
+		$ids     = array_values( array_unique( array_filter( array_map( 'absint', $order_ids ) ) ) );
+		$missing = array_values( array_diff( $ids, array_keys( $this->order_currency_cache ) ) );
+
+		if ( ! empty( $missing ) ) {
+			$placeholders = implode( ',', array_fill( 0, count( $missing ), '%d' ) );
+
+			if ( \WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
+				// OrderUtil::get_table_for_orders() only exists from WooCommerce 7.9, and the plugin supports 7.6.
+				$orders_table = method_exists( OrderUtil::class, 'get_table_for_orders' )
+					? OrderUtil::get_table_for_orders()
+					: $wpdb->prefix . 'wc_orders';
+
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cached on the instance for the request; the table name comes from OrderUtil or $wpdb->prefix and the %d placeholders are generated from a count, not from input.
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, currency FROM {$orders_table} WHERE id IN ({$placeholders})", $missing ) );
+			} else {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Cached on the instance for the request; the %d placeholders are generated from a count, not from input.
+				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT post_id AS id, meta_value AS currency FROM {$wpdb->postmeta} WHERE meta_key = '_order_currency' AND post_id IN ({$placeholders})", $missing ) );
+			}
+
+			foreach ( (array) $rows as $row ) {
+				if ( ! empty( $row->currency ) ) {
+					$this->order_currency_cache[ (int) $row->id ] = (string) $row->currency;
+				}
+			}
+		}
+
+		$currencies = [];
+		foreach ( $ids as $id ) {
+			if ( isset( $this->order_currency_cache[ $id ] ) ) {
+				$currencies[ $id ] = $this->order_currency_cache[ $id ];
+			}
+		}
+
+		return $currencies;
 	}
 }

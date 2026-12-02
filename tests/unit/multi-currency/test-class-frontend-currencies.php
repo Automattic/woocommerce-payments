@@ -789,6 +789,101 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
+	 * Returns the private get_currencies_for_order_ids() as a callable, since the lookup runs inside an
+	 * order read and so has no public entry point of its own.
+	 */
+	private function get_currencies_for_order_ids_method(): ReflectionMethod {
+		$method = new ReflectionMethod( FrontendCurrencies::class, 'get_currencies_for_order_ids' );
+		$method->setAccessible( true );
+		return $method;
+	}
+
+	/**
+	 * The legacy post storage branch. HPOS is forced off so this covers the `_order_currency` meta
+	 * lookup whatever the test environment defaults to.
+	 */
+	public function test_get_currencies_for_order_ids_reads_stored_currencies_on_posts() {
+		$no_hpos = function () {
+			return 'no';
+		};
+		add_filter( 'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, $no_hpos );
+
+		try {
+			$this->assertFalse( OrderUtil::custom_orders_table_usage_is_enabled(), 'HPOS should be off for this test.' );
+
+			$usd = WC_Helper_Order::create_order();
+			$usd->set_currency( 'USD' );
+			$usd->save();
+			$jpy = WC_Helper_Order::create_order();
+			$jpy->set_currency( 'JPY' );
+			$jpy->save();
+
+			$method = $this->get_currencies_for_order_ids_method();
+
+			$this->assertSame(
+				[
+					$usd->get_id() => 'USD',
+					$jpy->get_id() => 'JPY',
+				],
+				$method->invoke( $this->frontend_currencies, [ $usd->get_id(), $jpy->get_id() ] )
+			);
+		} finally {
+			remove_filter( 'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, $no_hpos );
+		}
+	}
+
+	/**
+	 * The same lookup against the HPOS orders table rather than post meta.
+	 */
+	public function test_get_currencies_for_order_ids_reads_stored_currencies_on_hpos() {
+		$this->use_hpos_or_skip();
+
+		$usd = WC_Helper_Order::create_order();
+		$usd->set_currency( 'USD' );
+		$usd->save();
+		$jpy = WC_Helper_Order::create_order();
+		$jpy->set_currency( 'JPY' );
+		$jpy->save();
+
+		$method = $this->get_currencies_for_order_ids_method();
+
+		$this->assertSame(
+			[
+				$usd->get_id() => 'USD',
+				$jpy->get_id() => 'JPY',
+			],
+			$method->invoke( $this->frontend_currencies, [ $usd->get_id(), $jpy->get_id() ] )
+		);
+	}
+
+	/**
+	 * An id with no stored order, for example one deleted since the page listed it, is left out rather
+	 * than contributing a bogus currency to the decimals floor.
+	 */
+	public function test_get_currencies_for_order_ids_omits_unknown_ids() {
+		$method = $this->get_currencies_for_order_ids_method();
+
+		$this->assertSame( [], $method->invoke( $this->frontend_currencies, [ 999999999 ] ) );
+	}
+
+	/**
+	 * The lookup runs on every order read, so a repeated read of the same order must be served from the
+	 * cache instead of querying again.
+	 */
+	public function test_get_currencies_for_order_ids_queries_each_id_once() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( 'USD' );
+		$order->save();
+
+		$method = $this->get_currencies_for_order_ids_method();
+		$method->invoke( $this->frontend_currencies, [ $order->get_id() ] );
+
+		$before = get_num_queries();
+		$this->assertSame( [ $order->get_id() => 'USD' ], $method->invoke( $this->frontend_currencies, [ $order->get_id() ] ) );
+		$this->assertSame( $before, get_num_queries() );
+	}
+
+	/**
 	 * init_order_currency() removes the formatting filters for its order read and must put them back even
 	 * when the read throws, or every later price on the page loses the currency's formatting.
 	 */
