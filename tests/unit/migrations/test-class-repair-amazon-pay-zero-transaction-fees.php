@@ -1,0 +1,417 @@
+<?php
+/**
+ * Class Repair_Amazon_Pay_Zero_Transaction_Fees_Test
+ *
+ * @package WooCommerce\Payments\Tests
+ */
+
+use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Order_Mode;
+use WCPay\Core\Server\Request\Get_Charge;
+use WCPay\Exceptions\API_Exception;
+use WCPay\Migrations\Repair_Amazon_Pay_Zero_Transaction_Fees;
+
+/**
+ * Repair_Amazon_Pay_Zero_Transaction_Fees unit tests.
+ */
+class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
+
+	/**
+	 * Amazon Pay gateway ID stored on orders.
+	 */
+	const AMAZON_PAY = 'woocommerce_payments_amazon_pay';
+
+	/**
+	 * System under test.
+	 *
+	 * @var Repair_Amazon_Pay_Zero_Transaction_Fees
+	 */
+	private $repair;
+
+	/**
+	 * Mock account service.
+	 *
+	 * @var WC_Payments_Account&MockObject
+	 */
+	private $mock_account;
+
+	/**
+	 * Set up test.
+	 */
+	public function set_up() {
+		parent::set_up();
+
+		$this->mock_account = $this->createMock( WC_Payments_Account::class );
+		$this->mock_account->method( 'is_stripe_connected' )->willReturn( true );
+		$this->repair = new Repair_Amazon_Pay_Zero_Transaction_Fees( $this->mock_account );
+
+		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION );
+		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::STATS_OPTION );
+		as_unschedule_all_actions( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
+	}
+
+	/**
+	 * Tear down test.
+	 */
+	public function tear_down() {
+		remove_all_filters( 'pre_option_woocommerce_custom_orders_table_enabled' );
+		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION );
+		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::STATS_OPTION );
+		as_unschedule_all_actions( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
+
+		parent::tear_down();
+	}
+
+	/**
+	 * Previous plugin versions that should, or should not, schedule the repair.
+	 *
+	 * @return array
+	 */
+	public function provider_previous_versions(): array {
+		return [
+			'upgrade from 11.3.0'   => [ '11.3.0', true ],
+			'missing version'       => [ null, true ],
+			'already on 11.4.0'     => [ '11.4.0', false ],
+			'downgraded from later' => [ '11.5.0', false ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_previous_versions
+	 *
+	 * @param string|null $previous_version Stored plugin version.
+	 * @param bool        $expected         Whether a batch is scheduled.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_previous_versions' )]
+	public function test_maybe_migrate_schedules_only_when_upgrading_from_an_earlier_version( $previous_version, bool $expected ) {
+		if ( null === $previous_version ) {
+			delete_option( 'woocommerce_woocommerce_payments_version' );
+		} else {
+			update_option( 'woocommerce_woocommerce_payments_version', $previous_version );
+		}
+
+		$this->repair->maybe_migrate();
+
+		$this->assertSame( $expected, as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
+	public function test_maybe_migrate_does_not_queue_a_second_batch() {
+		update_option( 'woocommerce_woocommerce_payments_version', '11.3.0' );
+
+		$this->repair->maybe_migrate();
+		$this->repair->maybe_migrate();
+
+		$pending = as_get_scheduled_actions(
+			[
+				'hook'   => Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK,
+				'status' => ActionScheduler_Store::STATUS_PENDING,
+			]
+		);
+		$this->assertCount( 1, $pending );
+	}
+
+	/**
+	 * Order storage modes.
+	 *
+	 * @return array
+	 */
+	public function provider_storage(): array {
+		return [
+			'HPOS'  => [ true ],
+			'posts' => [ false ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_storage
+	 *
+	 * @param bool $hpos Whether HPOS tables are authoritative.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_storage' )]
+	public function test_get_candidate_order_ids_returns_only_broken_amazon_pay_orders( bool $hpos ) {
+		$this->use_hpos( $hpos );
+
+		$broken          = $this->create_order();
+		$broken_decimals = $this->create_order( [ 'fee' => '0.00' ] );
+		$this->create_order( [ 'fee' => '0.65' ] );
+		$this->create_order( [ 'method' => 'woocommerce_payments' ] );
+		$this->create_order( [ 'charge_id' => '' ] );
+		$this->create_order( [ 'date' => '2026-05-26 23:59:59' ] );
+
+		$this->assertSame( [ $broken->get_id(), $broken_decimals->get_id() ], $this->repair->get_candidate_order_ids( 10 ) );
+	}
+
+	/**
+	 * @dataProvider provider_storage
+	 *
+	 * @param bool $hpos Whether HPOS tables are authoritative.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_storage' )]
+	public function test_get_candidate_order_ids_starts_after_the_cursor_and_respects_the_limit( bool $hpos ) {
+		$this->use_hpos( $hpos );
+
+		$first  = $this->create_order();
+		$second = $this->create_order();
+		$third  = $this->create_order();
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION, $first->get_id() );
+
+		$this->assertSame( [ $second->get_id() ], $this->repair->get_candidate_order_ids( 1 ) );
+		$this->assertContains( $third->get_id(), $this->repair->get_candidate_order_ids( 10 ) );
+	}
+
+	public function test_repair_order_writes_fee_and_net_at_capture_and_adds_a_note() {
+		$order = $this->create_order();
+		$this->mock_charge( $this->charge( 1200, 1135 ) );
+
+		$this->assertSame( Repair_Amazon_Pay_Zero_Transaction_Fees::RESULT_REPAIRED, $this->repair->repair_order( $order ) );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertEquals( 0.65, $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertEquals( 11.35, $order->get_meta( '_wcpay_net' ) );
+		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
+		$this->assertCount( 1, $notes );
+		$this->assertStringContainsString( 'corrected the transaction fee', $notes[0]->content );
+		$this->assertStringContainsString( '0.65', $notes[0]->content );
+		$this->assertStringContainsString( '11.35', $notes[0]->content );
+	}
+
+	/**
+	 * Charges whose state moved on since capture, with the fee and net expected at capture.
+	 *
+	 * @return array
+	 */
+	public function provider_charges_changed_since_capture(): array {
+		return [
+			'refunded since capture' => [ $this->charge( 1200, 1135, [ 'net' => 0 ] ), 0.65, 11.35 ],
+			'disputed since capture' => [ $this->charge( 1200, 1135, [ 'fee' => 1565 ] ), 0.65, 11.35 ],
+			'partially captured'     => [ $this->charge( 1200, 941, [ 'amount_captured' => 1000 ] ), 0.59, 9.41 ],
+			'cross-currency charge'  => [ $this->charge( 1200, 1040, [ 'fx_to_amount' => 1100 ] ), 0.60, 10.40 ],
+			'zero-decimal currency'  => [ $this->charge( 1200, 1135, [ 'currency' => 'jpy' ] ), 65.0, 1135.0 ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_charges_changed_since_capture
+	 *
+	 * @param array $charge       Charge from the platform.
+	 * @param float $expected_fee Fee expected on the order.
+	 * @param float $expected_net Net expected on the order.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_charges_changed_since_capture' )]
+	public function test_repair_order_stores_values_at_capture( array $charge, float $expected_fee, float $expected_net ) {
+		$order = $this->create_order();
+		$this->mock_charge( $charge );
+
+		$this->repair->repair_order( $order );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertEqualsWithDelta( $expected_fee, (float) $order->get_meta( '_wcpay_transaction_fee' ), 0.0001 );
+		$this->assertEqualsWithDelta( $expected_net, (float) $order->get_meta( '_wcpay_net' ), 0.0001 );
+	}
+
+	public function test_repair_order_leaves_a_genuine_zero_fee_alone() {
+		$order = $this->create_order();
+		$this->mock_charge( $this->charge( 1200, 1200 ) );
+
+		$this->assertSame( Repair_Amazon_Pay_Zero_Transaction_Fees::RESULT_UNCHANGED, $this->repair->repair_order( $order ) );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '0', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '12', $order->get_meta( '_wcpay_net' ) );
+		$this->assertCount( 0, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+	}
+
+	public function test_repair_order_skips_a_charge_without_a_fee_breakdown() {
+		$order = $this->create_order();
+		$this->mock_charge(
+			[
+				'id'              => 'ch_123',
+				'amount'          => 1200,
+				'amount_captured' => 1200,
+			]
+		);
+
+		$this->assertSame( Repair_Amazon_Pay_Zero_Transaction_Fees::RESULT_SKIPPED, $this->repair->repair_order( $order ) );
+		$this->assertSame( '0', wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+	}
+
+	public function test_repair_order_skips_an_order_paid_in_the_other_mode_without_reading_the_charge() {
+		$other_mode = WC_Payments::mode()->is_test() ? Order_Mode::PRODUCTION : Order_Mode::TEST;
+		$order      = $this->create_order( [ 'mode' => $other_mode ] );
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+
+		$this->assertSame( Repair_Amazon_Pay_Zero_Transaction_Fees::RESULT_SKIPPED, $this->repair->repair_order( $order ) );
+	}
+
+	public function test_repair_order_leaves_the_order_untouched_when_the_charge_read_fails() {
+		$order = $this->create_order();
+		$this->mock_failed_charge();
+
+		$this->assertSame( Repair_Amazon_Pay_Zero_Transaction_Fees::RESULT_ERROR, $this->repair->repair_order( $order ) );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '0', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '12', $order->get_meta( '_wcpay_net' ) );
+	}
+
+	public function test_process_batch_carries_on_after_a_failed_read_and_schedules_the_next_batch() {
+		$failing  = $this->create_order();
+		$repaired = $this->create_order();
+		$this->mock_failed_charge();
+		$this->mock_charge( $this->charge( 1200, 1135 ) );
+
+		$this->repair->process_batch();
+
+		$this->assertSame( '0', wc_get_order( $failing->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertEquals( 0.65, wc_get_order( $repaired->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( $repaired->get_id(), (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertSame(
+			[
+				'error'    => 1,
+				'repaired' => 1,
+			],
+			$this->repair->get_stats()
+		);
+		$this->assertTrue( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
+	public function test_process_batch_finishes_when_no_candidates_remain() {
+		$order = $this->create_order();
+		$this->mock_charge( $this->charge( 1200, 1135 ) );
+		$this->repair->process_batch();
+		as_unschedule_all_actions( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
+
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+		$this->repair->process_batch();
+
+		$this->assertEquals( 0.65, wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+		$this->assertSame( [ 'repaired' => 1 ], $this->repair->get_stats() );
+	}
+
+	public function test_process_batch_stops_without_moving_the_cursor_when_disconnected() {
+		$account = $this->createMock( WC_Payments_Account::class );
+		$account->method( 'is_stripe_connected' )->willReturn( false );
+		$this->create_order();
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+
+		( new Repair_Amazon_Pay_Zero_Transaction_Fees( $account ) )->process_batch();
+
+		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
+	public function test_init_registers_the_batch_handler() {
+		$this->repair->init();
+
+		$this->assertNotFalse( has_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK, [ $this->repair, 'process_batch' ] ) );
+	}
+
+	/**
+	 * Make HPOS or posts tables authoritative for orders created from now on.
+	 *
+	 * @param bool $hpos Whether HPOS tables are authoritative.
+	 */
+	private function use_hpos( bool $hpos ): void {
+		$value = wc_bool_to_string( $hpos );
+		add_filter(
+			'pre_option_woocommerce_custom_orders_table_enabled',
+			function () use ( $value ) {
+				return $value;
+			}
+		);
+		$this->assertSame( $hpos, WC_Payments_Utils::is_hpos_tables_usage_enabled() );
+	}
+
+	/**
+	 * Create an order; the defaults describe a broken Amazon Pay order.
+	 *
+	 * @param array $args Overrides: method, fee, charge_id, date, mode.
+	 * @return WC_Order
+	 */
+	private function create_order( array $args = [] ): WC_Order {
+		$args = array_merge(
+			[
+				'method'    => self::AMAZON_PAY,
+				'fee'       => '0',
+				'charge_id' => 'ch_123',
+				'date'      => '2026-07-01 12:00:00',
+				'mode'      => WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION,
+			],
+			$args
+		);
+
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( $args['method'] );
+		$order->set_date_created( $args['date'] );
+		$order->update_meta_data( '_wcpay_transaction_fee', $args['fee'] );
+		$order->update_meta_data( '_wcpay_net', '12' );
+		$order->update_meta_data( '_charge_id', $args['charge_id'] );
+		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, $args['mode'] );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Build a charge as `/charges/{id}` returns it.
+	 *
+	 * @param int   $gross       `totals.gross`, the authorized amount.
+	 * @param int   $capture_net `totals.capture_net`.
+	 * @param array $overrides   amount_captured, fee, net, fx_to_amount, currency.
+	 * @return array
+	 */
+	private function charge( int $gross, int $capture_net, array $overrides = [] ): array {
+		$currency  = $overrides['currency'] ?? 'usd';
+		$breakdown = [
+			'totals' => [
+				'fee'         => [
+					'amount'   => $overrides['fee'] ?? ( $gross - $capture_net ),
+					'currency' => $currency,
+				],
+				'net'         => [
+					'amount'   => $overrides['net'] ?? $capture_net,
+					'currency' => $currency,
+				],
+				'capture_net' => [
+					'amount'   => $capture_net,
+					'currency' => $currency,
+				],
+				'gross'       => [
+					'amount'   => $gross,
+					'currency' => $currency,
+				],
+			],
+		];
+		if ( isset( $overrides['fx_to_amount'] ) ) {
+			$breakdown['fx'] = [ 'to_amount' => $overrides['fx_to_amount'] ];
+		}
+
+		return [
+			'id'               => 'ch_123',
+			'amount'           => $gross,
+			'amount_captured'  => $overrides['amount_captured'] ?? $gross,
+			'fee_breakdown_v1' => $breakdown,
+		];
+	}
+
+	/**
+	 * Expect one charge read that returns the given charge.
+	 *
+	 * @param array $charge The charge.
+	 */
+	private function mock_charge( array $charge ): void {
+		$this->mock_wcpay_request( Get_Charge::class, 1, 'ch_123', $charge );
+	}
+
+	/**
+	 * Expect one charge read that fails.
+	 */
+	private function mock_failed_charge(): void {
+		$request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_123' );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willThrowException( new API_Exception( 'Server error', 'server_error', 500 ) );
+	}
+}
