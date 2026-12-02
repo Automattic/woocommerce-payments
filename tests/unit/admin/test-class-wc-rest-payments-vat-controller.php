@@ -20,6 +20,7 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 	private const LOOKUP_NAME      = 'Registry Example GmbH';
 	private const LOOKUP_ADDRESS   = '12 Registry Lane';
 	private const INVOICE_NAME     = 'Invoice Example GmbH';
+	private const SAVED_NAME       = 'Invoice Example Gesellschaft mbH';
 	private const SAVED_ADDRESS    = '27 Invoice Street, Berlin';
 	private const INVOICE_ADDRESS  = "27 Invoice Street\nBerlin";
 
@@ -70,7 +71,7 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 			],
 			'POST ' . $api . '/vat'                    => [
 				'vat_number'   => self::SAVED_VAT_NUMBER,
-				'name'         => self::INVOICE_NAME,
+				'name'         => self::SAVED_NAME,
 				'address'      => self::SAVED_ADDRESS,
 				'local_tax_id' => null,
 			],
@@ -102,13 +103,13 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 		try {
 			wp_set_current_user( $merchant_id );
 			$cache->add( Database_Cache::ACCOUNT_KEY, $initial );
-			$GLOBALS['wp_rest_server'] = null;
-			rest_get_server();
-
-			// Start with the native registry before providing a synthetic Jetpack connection.
 			add_filter( 'jetpack_options', $connection, 10, 2 );
 			add_filter( 'pre_http_request', $http, 10, 3 );
 			$manager->reset_connection_status();
+
+			// Register the documents and VAT routes with the merchant already connected.
+			$GLOBALS['wp_rest_server'] = null;
+			rest_get_server();
 
 			$this->assertFalse( $account->get_account_status_data()['hasSubmittedVatData'] ?? null );
 			$lookup = rest_do_request( new WP_REST_Request( 'GET', self::ROUTE . '/' . self::VAT_NUMBER ) );
@@ -130,7 +131,7 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 			$saved = rest_do_request( $save );
 			$this->assertSame( 200, $saved->get_status() );
 			$this->assertSame( 'DE 123456789', $saved->get_data()['vat_number'] ?? null );
-			$this->assertSame( 'Invoice Example GmbH', $saved->get_data()['name'] ?? null );
+			$this->assertSame( 'Invoice Example Gesellschaft mbH', $saved->get_data()['name'] ?? null );
 			$this->assertSame( '27 Invoice Street, Berlin', $saved->get_data()['address'] ?? null );
 			$this->assertSame(
 				[
