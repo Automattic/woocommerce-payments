@@ -833,6 +833,49 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
+	 * A persistent object cache returns a serialized order, and unserializing it re-reads the order
+	 * through the constructor rather than WC_Order_Factory, so no order id is announced. The order's
+	 * currency still has to win, or the reported bug comes back on every warm page view.
+	 * See WOOPMNT-6763.
+	 */
+	public function test_waking_a_persisted_order_in_an_unlisted_currency_keeps_its_currency_decimals() {
+		$zero_decimal_store = function () {
+			return 0;
+		};
+
+		try {
+			$selected            = 'USD';
+			$frontend_currencies = $this->reinit_with_real_utils( [ 'JPY' ] );
+			$this->mock_multi_currency
+				->method( 'get_selected_currency' )
+				->willReturnCallback(
+					function () use ( &$selected ) {
+						return new Currency( $this->localization_service, $selected );
+					}
+				);
+
+			$order = WC_Helper_Order::create_order();
+			$order->set_currency( 'USD' );
+			$order->set_total( '13.19' );
+			$order->save();
+			$order_id = $order->get_id();
+
+			$selected = 'JPY';
+			$frontend_currencies->selected_currency_changed();
+			add_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+
+			wp_cache_flush();
+			// serialize()/unserialize() reproduces what a persistent object cache does on a hit: WC_Data
+			// stores only the id and re-reads on wakeup.
+			$woken = unserialize( serialize( wc_get_order( $order_id ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize, WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+
+			$this->assertSame( '13.19', $woken->get_total() );
+		} finally {
+			remove_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+		}
+	}
+
+	/**
 	 * A list page reads several orders in one batch. The currencies are learned together, so the batch's
 	 * highest precision applies and neither order is rounded.
 	 */

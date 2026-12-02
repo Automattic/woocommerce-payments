@@ -50,6 +50,34 @@ class WCPay_Multi_Currency_Utils_Tests extends WCPAY_UnitTestCase {
 		$this->assertTrue( $this->utils->is_call_in_backtrace( [ 'WCPay_Multi_Currency_Utils_Tests->test_is_call_in_backtrace_return_true' ] ) );
 	}
 
+	public function test_get_object_from_backtrace_within_returns_the_calling_object() {
+		$this->assertSame(
+			$this,
+			$this->utils->get_object_from_backtrace_within(
+				[ 'WCPay_Multi_Currency_Utils_Tests->test_get_object_from_backtrace_within_returns_the_calling_object' ],
+				5
+			)
+		);
+	}
+
+	public function test_get_object_from_backtrace_within_returns_null_without_a_match() {
+		$this->assertNull( $this->utils->get_object_from_backtrace_within( [ 'test' ], 5 ) );
+	}
+
+	/**
+	 * A frame beyond the scanned depth is not reached, so the limit is honoured here too.
+	 */
+	public function test_get_object_from_backtrace_within_honours_the_limit() {
+		$deep = function () {
+			return $this->utils->get_object_from_backtrace_within(
+				[ 'WCPay_Multi_Currency_Utils_Tests->test_get_object_from_backtrace_within_honours_the_limit' ],
+				1
+			);
+		};
+
+		$this->assertNull( $deep() );
+	}
+
 	public function test_is_page_with_vars_return_false() {
 		$this->assertFalse( $this->utils->is_page_with_vars( [ 'test' ], [ 'test' ] ) );
 	}

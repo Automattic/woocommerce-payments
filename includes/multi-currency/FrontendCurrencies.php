@@ -767,7 +767,36 @@ class FrontendCurrencies {
 		// calls WC_Abstract_Order::__construct(), which skips WC_Order_Factory and so flag_order_loading().
 		// Without this, the order would load at the selected currency's decimals. Match the order
 		// constructor, not WC_Data::__wakeup(), which products and other data objects share.
-		return $this->utils->is_call_in_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH );
+		if ( ! $this->utils->is_call_in_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH ) ) {
+			return false;
+		}
+
+		// No id was announced on this path, so ask the order that is constructing. Its id is set before
+		// the read begins, and without it the floor would fall back to the store and enabled currencies
+		// and round an order in any other currency on every cached page view.
+		$this->record_constructing_order_id();
+
+		return true;
+	}
+
+	/**
+	 * Records the id of the order currently being constructed, when one can be identified.
+	 *
+	 * Only called once is_loading_order() has confirmed the constructor is on the stack, because
+	 * collecting objects from the backtrace costs more than the check that gets us here.
+	 *
+	 * @return void
+	 */
+	private function record_constructing_order_id() {
+		$order = $this->utils->get_object_from_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH );
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
+
+		$order_id = absint( $order->get_id() );
+		if ( 0 < $order_id ) {
+			$this->loading_order_ids[ $order_id ] = $order_id;
+		}
 	}
 
 	/**
