@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\RestApi\Server as WooCommerceRestServer;
+
 /**
  * Integration coverage for terminal connection-token issuance.
  */
@@ -63,11 +65,22 @@ class WC_REST_Payments_Connection_Tokens_Controller_Test extends WCPAY_UnitTestC
 	 * @return WP_REST_Response
 	 */
 	private function dispatch_with_transport( WP_REST_Request $request, callable $remote_request ): WP_REST_Response {
-		$keys     = [ 'wp_rest_server', 'wp_filter', 'wp_actions', 'wp_filters', 'wp_current_filter' ];
+		$keys     = [
+			'wp',
+			'wp_rest_server',
+			'wp_filter',
+			'wp_actions',
+			'wp_filters',
+			'wp_current_filter',
+			'wp_rest_additional_fields',
+			'wp_registered_settings',
+			'new_allowed_options',
+			'new_whitelist_options',
+		];
 		$original = [];
 		foreach ( $keys as $key ) {
 			if ( array_key_exists( $key, $GLOBALS ) ) {
-				$original[ $key ] = $GLOBALS[ $key ];
+				$original[ $key ] = &$GLOBALS[ $key ];
 			}
 		}
 
@@ -78,16 +91,33 @@ class WC_REST_Payments_Connection_Tokens_Controller_Test extends WCPAY_UnitTestC
 		$http      = $this->createMock( WC_Payments_Http::class );
 		$http->method( 'remote_request' )->willReturnCallback( $remote_request );
 
-		$hooks = &$GLOBALS['wp_filter'];
 		try {
+			// Keep the caller's references, including the alias for its legacy settings list.
+			foreach ( $original as $key => $value ) {
+				unset( $GLOBALS[ $key ] );
+				$GLOBALS[ $key ] = $value;
+			}
 			// A thrown callback can leave the hook objects mid-iteration.
+			$hooks                     = &$GLOBALS['wp_filter'];
 			$hooks                     = array_map( static fn( WP_Hook $hook ): WP_Hook => clone $hook, $hooks );
 			$GLOBALS['wp_rest_server'] = null;
-			// Keep the original WooPayments registration and skip unrelated controller setup.
+
+			// Give WooCommerce the request path it uses to load REST namespaces on demand.
+			$wp = &$GLOBALS['wp'];
+			$wp = clone $wp;
+			$wp->set_query_var( 'rest_route', $request->get_route() );
+
+			// WooCommerce's controller and settings registration can leave objects behind after this server is restored.
 			foreach ( $hooks['rest_api_init']->callbacks ?? [] as $priority => $callbacks ) {
 				foreach ( $callbacks as $callback ) {
-					if ( ! in_array( $callback['function'], [ 'create_initial_rest_routes', [ WC_Payments::class, 'init_rest_api' ] ], true ) ) {
-						remove_action( 'rest_api_init', $callback['function'], $priority );
+					$function = $callback['function'];
+					if ( ! is_array( $function ) ) {
+						continue;
+					}
+					[ $owner, $method ] = $function;
+					if ( ( 'register_rest_routes' === $method && $owner instanceof WooCommerceRestServer ) ||
+						( 'register_wp_admin_settings' === $method && ( $owner instanceof WooCommerce || is_a( $owner, 'WC_API' ) ) ) ) {
+						remove_action( 'rest_api_init', $function, $priority );
 					}
 				}
 			}
@@ -96,10 +126,9 @@ class WC_REST_Payments_Connection_Tokens_Controller_Test extends WCPAY_UnitTestC
 		} finally {
 			$property->setValue( $client, $transport );
 			foreach ( $keys as $key ) {
+				unset( $GLOBALS[ $key ] );
 				if ( array_key_exists( $key, $original ) ) {
-					$GLOBALS[ $key ] = $original[ $key ];
-				} else {
-					unset( $GLOBALS[ $key ] );
+					$GLOBALS[ $key ] = &$original[ $key ];
 				}
 			}
 		}
