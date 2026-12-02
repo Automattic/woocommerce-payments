@@ -1174,6 +1174,7 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
+		$this->set_promotions_cache( [ $this->create_valid_promotion() ] );
 
 		$result = $this->service->get_visible_promotions();
 
@@ -1185,6 +1186,7 @@ class WC_Payments_PM_Promotions_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_gateway->method( 'get_upe_enabled_payment_method_ids' )
 			->willReturn( [] );
+		$this->set_promotions_cache( [ $this->create_valid_promotion() ] );
 
 		$result = $this->service->get_visible_promotions();
 
