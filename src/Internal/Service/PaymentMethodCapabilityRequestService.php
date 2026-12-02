@@ -26,6 +26,10 @@ use WCPay\Internal\Logger;
  * payment methods are enabled.
  *
  * There is at most one request chain per payment method: scheduling while one is in progress is a no-op.
+ *
+ * Follow-up jobs are scheduled through `WC_Payments_Action_Scheduler_Service::schedule_job()`, which skips a job
+ * with the same hook and arguments that was already scheduled in the current PHP request. A chain must therefore
+ * not be scheduled and run in the same request; the next step would not be queued.
  */
 class PaymentMethodCapabilityRequestService {
 	/**
@@ -127,7 +131,7 @@ class PaymentMethodCapabilityRequestService {
 	 * @return void
 	 */
 	public function init_hooks(): void {
-		add_action( self::JOB_HOOK, [ $this, 'run_job' ], 10, 2 );
+		add_action( self::JOB_HOOK, [ $this, 'run_job' ], 10, 1 );
 	}
 
 	/**
@@ -166,22 +170,26 @@ class PaymentMethodCapabilityRequestService {
 	/**
 	 * Action Scheduler callback: runs one step of the request chain.
 	 *
-	 * The request is sent even when the capability is already active, so the server records the source.
+	 * The request is sent even when the capability is already active, so the server records the source,
+	 * unless there is no working Jetpack connection, in which case the chain ends without sending it.
+	 *
+	 * The source is part of the job's arguments only to keep jobs of different sources apart; the chain's
+	 * state holds the source used for the request.
 	 *
 	 * @param mixed $payment_method_id Payment method ID.
-	 * @param mixed $source            Request source.
 	 *
 	 * @return void
 	 */
-	public function run_job( $payment_method_id, $source = '' ): void {
+	public function run_job( $payment_method_id ): void {
 		$payment_method_id = (string) $payment_method_id;
-		$states            = $this->get_states();
-		$state             = $states[ $payment_method_id ] ?? [
-			'source'    => (string) $source,
-			'requested' => false,
-			'attempts'  => 0,
-			'checks'    => 0,
-		];
+		$state             = $this->get_states()[ $payment_method_id ] ?? null;
+
+		// A job without a chain is a leftover (e.g. a duplicate of a chain that already ended): ignore it
+		// instead of starting a new chain and reporting a second completion.
+		if ( null === $state ) {
+			$this->logger->info( sprintf( 'Ignoring capability request job for %s: no request in progress.', $payment_method_id ) );
+			return;
+		}
 
 		$capability_key = $this->get_capability_key( $payment_method_id );
 		if ( null === $capability_key ) {
