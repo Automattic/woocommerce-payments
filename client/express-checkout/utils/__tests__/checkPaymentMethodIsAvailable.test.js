@@ -427,7 +427,15 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				mockApi,
 				ENABLED_METHODS
 			);
-			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+			let isSettled = false;
+			result.then( () => {
+				isSettled = true;
+			} );
+
+			// Still waiting just before the deadline, so it doesn't give up early.
+			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
+			expect( isSettled ).toBe( false );
+			await jest.advanceTimersByTimeAsync( 1 );
 
 			await expect( result ).resolves.toBe( false );
 		} );

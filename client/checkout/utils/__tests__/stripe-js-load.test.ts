@@ -31,7 +31,15 @@ describe( 'settleWithin', () => {
 		const neverSettles = new Promise( () => undefined );
 
 		const result = settleWithin( neverSettles, waitMs );
-		jest.advanceTimersByTime( waitMs );
+		let isSettled = false;
+		result.then( () => {
+			isSettled = true;
+		} );
+
+		// Still pending just before the time runs out.
+		await jest.advanceTimersByTimeAsync( waitMs - 1 );
+		expect( isSettled ).toBe( false );
+		await jest.advanceTimersByTimeAsync( 1 );
 
 		await expect( result ).resolves.toBe( settleTimeout );
 	} );
