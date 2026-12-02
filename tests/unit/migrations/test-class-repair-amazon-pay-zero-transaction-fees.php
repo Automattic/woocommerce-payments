@@ -183,6 +183,18 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 			'disputed since capture' => [ $this->charge( 1200, 1135, [ 'fee' => 1565 ] ), 0.65, 11.35 ],
 			'partially captured'     => [ $this->charge( 1200, 941, [ 'amount_captured' => 1000 ] ), 0.59, 9.41 ],
 			'cross-currency charge'  => [ $this->charge( 1200, 1040, [ 'fx_to_amount' => 1100 ] ), 0.60, 10.40 ],
+			'cross-currency partial capture without a rate' => [
+				$this->charge(
+					1300,
+					1235,
+					[
+						'amount_captured' => 1000,
+						'charge_currency' => 'eur',
+					]
+				),
+				0.65,
+				12.35,
+			],
 			'zero-decimal currency'  => [ $this->charge( 1200, 1135, [ 'currency' => 'jpy' ] ), 65.0, 1135.0 ],
 		];
 	}
@@ -391,6 +403,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 
 		return [
 			'id'               => 'ch_123',
+			'currency'         => $overrides['charge_currency'] ?? $currency,
 			'amount'           => $gross,
 			'amount_captured'  => $overrides['amount_captured'] ?? $gross,
 			'fee_breakdown_v1' => $breakdown,
