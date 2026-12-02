@@ -18,6 +18,8 @@ class WC_REST_Payments_Deposits_Controller_Test extends WCPAY_UnitTestCase {
 
 	private const VALID_EXPORT_ID = 'Ab3dE5gH7jK9mN1';
 
+	private const PAYOUT_SITE_ID = 731;
+
 	/**
 	 * The controller instance behind the registered download route.
 	 *
@@ -99,8 +101,14 @@ class WC_REST_Payments_Deposits_Controller_Test extends WCPAY_UnitTestCase {
 
 		$sent = [];
 		$http->method( 'remote_request' )->willReturnCallback(
-			static function ( $args, $body ) use ( &$sent, $currency ): array {
-				$sent[] = [ $args, json_decode( $body, true ) ];
+			static function ( $args, $body, $is_site_specific ) use ( &$sent, $currency ): array {
+				// The transport fills in the connected site ID only for site-specific requests.
+				$path = wp_parse_url( $args['url'], PHP_URL_PATH );
+				if ( $is_site_specific && is_string( $path ) ) {
+					$path = sprintf( $path, self::PAYOUT_SITE_ID );
+				}
+
+				$sent[] = [ $args['method'], $path, json_decode( $body, true ) ];
 				return [
 					'response' => [ 'code' => 200 ],
 					'body'     => wp_json_encode(
@@ -124,9 +132,9 @@ class WC_REST_Payments_Deposits_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertCount( 1, $sent );
-		[ $args, $payload ] = $sent[0];
-		$this->assertSame( 'POST', $args['method'] );
-		$this->assertSame( '/wpcom/v2/sites/%s/wcpay/deposits', wp_parse_url( $args['url'], PHP_URL_PATH ) );
+		[ $method, $path, $payload ] = $sent[0];
+		$this->assertSame( 'POST', $method );
+		$this->assertSame( '/wpcom/v2/sites/731/wcpay/deposits', $path );
 		$this->assertSame( 'instant', $payload['type'] );
 		$this->assertSame( 'eur', $payload['currency'] );
 		$this->assertSame( 'po_instant_test', $response->get_data()['id'] );
