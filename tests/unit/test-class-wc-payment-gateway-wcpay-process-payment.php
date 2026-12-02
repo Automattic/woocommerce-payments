@@ -307,9 +307,11 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->assertInstanceOf( MultiCurrency::class, $multi_currency );
 
 		$product = WC_Helper_Product::create_simple_product( false );
+		$product->set_status( 'publish' );
 		$product->set_virtual( true );
 		$product->set_tax_status( 'none' );
 		$product->save();
+		$this->assertTrue( $product->is_purchasable() );
 
 		$price_filter    = static function ( $price, WC_Product $priced_product ) use ( $currency, $multi_currency, $product ) {
 			return $priced_product->get_id() === $product->get_id() ? $multi_currency->get_price( $price, 'product', $currency ) : $price;
