@@ -1386,16 +1386,17 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 * the `exit;` that follows `wp_safe_redirect()` in `clear_url_price_params()`.
 	 */
 	public function test_clear_url_price_params_redirects_on_browser_request() {
+		$shop_path    = '/shop/';
 		$captured_url = null;
 		$shop_url     = '';
 		$redirect     = new RuntimeException( 'Redirect captured.' );
 
 		try {
 			$this->clear_url_price_params_for_request(
-				'/shop/?currency=EUR&min_price=10&max_price=50&s=shirt',
-				static function ( $location ) use ( &$captured_url, &$shop_url, $redirect ) {
+				$shop_path . '?currency=EUR&min_price=10&max_price=50&s=shirt',
+				static function ( $location ) use ( &$captured_url, &$shop_url, $shop_path, $redirect ) {
 					$captured_url = $location;
-					$shop_url     = home_url( '/shop/' );
+					$shop_url     = WP_Http::make_absolute_url( $shop_path, home_url() );
 					throw $redirect;
 				},
 				[ 's' => 'shirt' ]
