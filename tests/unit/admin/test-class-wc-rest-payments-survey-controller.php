@@ -74,9 +74,7 @@ class WC_REST_Payments_Survey_Controller_Test extends WP_UnitTestCase {
 
 		$routes = rest_get_server()->get_routes();
 
-		foreach ( array_keys( $routes ) as $route ) {
-			$this->assertStringNotContainsString( '/wc/v3/payments/survey/reports-feedback', $route );
-		}
+		$this->assertSame( [], preg_grep( '~/wc/v3/payments/survey/reports-feedback~', array_keys( $routes ) ) );
 	}
 
 	public function test_whitespace_only_request_returns_400_status_code() {
