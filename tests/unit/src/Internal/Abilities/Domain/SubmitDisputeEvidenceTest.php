@@ -89,19 +89,19 @@ class SubmitDisputeEvidenceTest extends WCPAY_UnitTestCase {
 		/** @var WC_Payments_Http&MockObject $http */
 		$http = $this->createMock( WC_Payments_Http::class );
 		$http->method( 'remote_request' )->willReturnCallback(
-			static function ( $request, $body ) use ( $dispute_id, $expected_evidence, $expected_status, &$requests, &$posted ): array {
+			static function ( $request, $body ) use ( $dispute_id, $expected_status, &$requests, &$posted ): array {
 				$requests[] = [ $request['method'], explode( '?', $request['url'], 2 )[0] ];
 				$dispute    = [
 					'id'       => $dispute_id,
 					'charge'   => 'ch_ability_evidence',
 					'reason'   => 'fraudulent',
 					'status'   => 'needs_response',
-					'evidence' => [],
+					'evidence' => [ 'product_description' => 'Annual service subscription' ],
 				];
 				if ( 'POST' === $request['method'] ) {
 					$posted              = json_decode( $body, true );
 					$dispute['status']   = $expected_status;
-					$dispute['evidence'] = $expected_evidence;
+					$dispute['evidence'] = array_merge( $dispute['evidence'], $posted['evidence'] ?? [] );
 				}
 				return [
 					'response' => [ 'code' => 200 ],
@@ -141,7 +141,10 @@ class SubmitDisputeEvidenceTest extends WCPAY_UnitTestCase {
 		$this->assertIsArray( $result );
 		$this->assertSame( 'dp_ability_evidence', $result['id'] ?? null );
 		$this->assertSame( $expected_status, $result['status'] ?? null );
-		$this->assertSame( $expected_evidence, $result['evidence'] ?? null );
+		$this->assertSame(
+			[ 'product_description' => 'Annual service subscription' ] + $expected_evidence,
+			$result['evidence'] ?? null
+		);
 	}
 
 	public function dispute_evidence_submission_provider(): array {
