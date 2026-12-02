@@ -319,9 +319,9 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * but the DocBlock comment indicates a proper return type,
 	 * combining `MockObject` and the provided class name.
 	 *
-	 * @template ID
+	 * @template ID of object
 	 * @param class-string<ID> $original_class_name Name of the class to mock.
-	 * @return ID|MockObject
+	 * @return ID&MockObject
 	 */
 	public function createMock( string $original_class_name ): MockObject { // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
 		return parent::createMock( $original_class_name );
@@ -346,7 +346,7 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * @param  int                    $total_api_calls              Number of same api calls that will be executed. Used when you want to send multiple request, using the same instance of class, i.e. retry mechanism.
 	 * @param  string|null            $request_class_constructor_id Used when constructor class gets ID (like intent id or charge id) and passes it as a constructor dependency in mocked request class.
 	 * @param  mixed                  $response                     The expected response.
-	 * @param  WC_Payments_API_Client $api_client_mock              Specific API client mock if necessary.
+	 * @param (WC_Payments_API_Client&MockObject)|null $api_client_mock              Specific API client mock if necessary.
 	 * @param  WC_Payments_Http       $http_mock                    Specific HTTP mock if necessary.
 	 *
 	 * @return Request|MockObject|null                              The mocked request, or null when no calls are expected.
@@ -412,7 +412,7 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * The mock is built when production creates the request, so it gets the real ID.
 	 *
 	 * @param string                 $request_class   The request class that must not be sent.
-	 * @param WC_Payments_API_Client $api_client_mock Specific API client mock if necessary.
+	 * @param (WC_Payments_API_Client&MockObject)|null $api_client_mock Specific API client mock if necessary.
 	 * @param WC_Payments_Http       $http_mock       Specific HTTP mock if necessary.
 	 */
 	private function expect_no_wcpay_request( string $request_class, $api_client_mock = null, $http_mock = null ) {
