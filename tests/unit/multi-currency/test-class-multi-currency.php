@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\FrontendCurrencies;
 use WCPay\MultiCurrency\FrontendPrices;
@@ -133,7 +134,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	private $original_request_context;
 
 	/**
-	 * The incoming session while a shipping-cache fixture persists its own data.
+	 * The incoming session while a cart fixture uses its own session data.
 	 *
 	 * @var WC_Session|null
 	 */
@@ -3177,38 +3178,78 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$product = WC_Helper_Product::create_simple_product( false );
 		$product->set_regular_price( 0 );
 		$product->save();
+		$product = wc_get_product( $product->get_id() );
 
-		update_option(
-			'woocommerce_flat_rate_settings',
-			[
-				'enabled'      => 'yes',
-				'title'        => 'Flat rate',
-				'availability' => 'all',
-				'countries'    => '',
-				'tax_status'   => 'none',
-				'cost'         => '20',
-			]
+		$shipping                = WC()->shipping();
+		$original_shipping_state = [ $shipping->shipping_methods, $shipping->packages, $shipping->shipping_classes ];
+		$original_customer       = WC()->customer;
+		$original_cart           = WC()->cart;
+
+		$this->capture_option_cache(
+			'_transient_wc_shipping_method_count',
+			'_transient_timeout_wc_shipping_method_count',
+			'_transient_wc_shipping_method_count_legacy',
+			'_transient_timeout_wc_shipping_method_count_legacy'
 		);
-		WC_Cache_Helper::get_transient_version( 'shipping', true );
-		WC()->shipping()->load_shipping_methods();
+		$this->restore_captured_option_cache_on_tear_down();
 
+		$flat_rate     = static function () {
+			return [
+				'enabled'    => 'yes',
+				'title'      => 'Flat rate',
+				'tax_status' => 'none',
+				'cost'       => '20',
+			];
+		};
+		$cache_version = static function () {
+			return 'wcpay-currency-switch-test';
+		};
+
+		$this->original_cart_session = WC()->session;
 		try {
-			WC()->cart->add_to_cart( $product->get_id(), 1 );
+			WC()->session = new WC_Session_Handler();
+			WC()->session->set( 'cart', [] );
+			WC()->cart = new WC_Cart();
+
+			add_filter( 'pre_option_woocommerce_flat_rate_settings', $flat_rate );
+			add_filter( 'pre_transient_shipping-transient-version', $cache_version );
+			$shipping->load_shipping_methods();
+
+			// Legacy flat rates require a real shipping destination, including on WooCommerce 7.6.
+			WC()->customer = clone $original_customer;
+			WC()->customer->set_shipping_country( Country_Code::UNITED_STATES );
+
+			$cart = WC()->cart;
+			$cart->get_cart(); // Load the empty session before seeding the cart.
+			$key = $cart->generate_cart_id( $product->get_id() );
+			$cart->set_cart_contents(
+				[
+					$key => [
+						'key'          => $key,
+						'data'         => $product,
+						'product_id'   => $product->get_id(),
+						'variation_id' => 0,
+						'variation'    => [],
+						'quantity'     => 1,
+					],
+				]
+			);
 
 			// Build and cache the rate while USD is selected.
-			WC()->cart->calculate_totals();
-			$this->assertSame( 20.0, (float) WC()->cart->get_shipping_total() );
+			$cart->calculate_totals();
+			$this->assertSame( 20.0, (float) $cart->get_shipping_total() );
 
 			$this->multi_currency->update_selected_currency( Currency_Code::CANADIAN_DOLLAR );
-			WC()->cart->calculate_totals();
+			$cart->calculate_totals();
 
 			// ceil( 20 * 1.206823 ) = 25.
-			$this->assertSame( 25.0, (float) WC()->cart->get_shipping_total() );
+			$this->assertSame( 25.0, (float) $cart->get_shipping_total() );
 		} finally {
-			WC()->cart->empty_cart();
-			WC()->session->__unset( 'chosen_shipping_methods' );
-			// The flat-rate method stays registered on the WC_Shipping singleton, which the DB rollback does not reset.
-			WC_Helper_Shipping::delete_simple_flat_rate();
+			remove_filter( 'pre_option_woocommerce_flat_rate_settings', $flat_rate );
+			remove_filter( 'pre_transient_shipping-transient-version', $cache_version );
+			[ $shipping->shipping_methods, $shipping->packages, $shipping->shipping_classes ] = $original_shipping_state;
+			WC()->customer = $original_customer;
+			WC()->cart     = $original_cart;
 		}
 	}
 
