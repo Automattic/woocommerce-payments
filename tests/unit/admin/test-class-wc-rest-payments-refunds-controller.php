@@ -107,6 +107,8 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 			)
 		);
 
+		// Initialize the gateway registry before scoping the REST hooks so its callbacks stay registered.
+		WC()->payment_gateways();
 		$controller = new WC_REST_Payments_Refunds_Controller( $api_client );
 		$response   = $this->dispatch_refund_request( $controller, $request );
 
@@ -158,26 +160,29 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 	 * @return WP_REST_Response
 	 */
 	private function dispatch_refund_request( WC_REST_Payments_Refunds_Controller $controller, WP_REST_Request $request ): WP_REST_Response {
-		$hooks        = &$GLOBALS['wp_filter'];
-		$had_server   = array_key_exists( 'wp_rest_server', $GLOBALS );
-		$server       = $GLOBALS['wp_rest_server'] ?? null;
-		$registration = $hooks['rest_api_init'] ?? null;
+		$keys     = [ 'wp_rest_server', 'wp_filter', 'wp_actions', 'wp_filters', 'wp_current_filter' ];
+		$original = [];
+		foreach ( $keys as $key ) {
+			if ( array_key_exists( $key, $GLOBALS ) ) {
+				$original[ $key ] = $GLOBALS[ $key ];
+			}
+		}
 
+		$hooks = &$GLOBALS['wp_filter'];
 		try {
+			// Use separate hook objects because an interrupted dispatch leaves their active iterations behind.
+			$hooks                     = array_map( static fn( WP_Hook $hook ): WP_Hook => clone $hook, $hooks );
 			$GLOBALS['wp_rest_server'] = null;
-			$hooks['rest_api_init']    = new WP_Hook();
+			unset( $hooks['rest_api_init'] );
 			add_action( 'rest_api_init', [ $controller, 'register_routes' ] );
 			return rest_do_request( $request );
 		} finally {
-			if ( $had_server ) {
-				$GLOBALS['wp_rest_server'] = $server;
-			} else {
-				unset( $GLOBALS['wp_rest_server'] );
-			}
-			if ( null === $registration ) {
-				unset( $hooks['rest_api_init'] );
-			} else {
-				$hooks['rest_api_init'] = $registration;
+			foreach ( $keys as $key ) {
+				if ( array_key_exists( $key, $original ) ) {
+					$GLOBALS[ $key ] = $original[ $key ];
+				} else {
+					unset( $GLOBALS[ $key ] );
+				}
 			}
 		}
 	}
