@@ -97,7 +97,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		parent::set_up();
 		$this->restore_captured_option_cache_on_tear_down();
 
-		// The order factory loads legacy methods before the cart or product fixture runs.
+		// Keep the shipping registry and packages from the cart and zone fixtures local to each test.
 		$shipping_instance = new ReflectionProperty( WC_Shipping::class, '_instance' );
 		if ( PHP_VERSION_ID < 80100 ) {
 			$shipping_instance->setAccessible( true );
@@ -872,7 +872,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 
 	public function test_should_show_express_checkout_button_for_tokenized_ece_with_billing_email() {
 		// Total is 100 USD, which is above both payment methods (Affirm and AfterPay) minimums.
-		$order = WC_Helper_Order::create_order( 1, 100 );
+		$order = $this->create_shipped_order();
 		$this->set_order_address( $order, 'shipping', self::COMPLETE_US_ADDRESS );
 
 		$helper = $this->make_helper_for_pay_for_order_page( $order );
@@ -883,7 +883,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	public function test_should_show_express_checkout_button_for_pay_for_order_without_billing_email() {
 		// Order created without a billing email (e.g. by the merchant). The email is captured
 		// from the wallet at payment time, so the button should still be offered.
-		$order = WC_Helper_Order::create_order( 1, 100 );
+		$order = $this->create_shipped_order();
 		$order->set_billing_email( '' );
 		$this->set_order_address( $order, 'shipping', self::COMPLETE_US_ADDRESS );
 
@@ -959,7 +959,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	public function test_pay_for_order_button_is_hidden_when_a_shipped_order_has_no_shipping_address() {
 		$this->skip_before_wc_9_9();
 		// Has a product that needs shipping, a billing address and no shipping address.
-		$order = WC_Helper_Order::create_order( 1, 100 );
+		$order = $this->create_shipped_order();
 
 		$this->assertFalse( $this->make_helper_for_pay_for_order_page( $order )->should_show_express_checkout_button() );
 		$this->assertFalse( $this->make_helper_for_pay_for_order_page( $order, true )->should_show_express_checkout_button() );
@@ -969,7 +969,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->skip_before_wc_ships_existing_orders_to_billing();
 		update_option( 'woocommerce_ship_to_destination', 'billing_only' );
 		// Has a product that needs shipping, a billing address and no shipping address.
-		$order = WC_Helper_Order::create_order( 1, 100 );
+		$order = $this->create_shipped_order();
 
 		try {
 			$this->assertTrue( $this->make_helper_for_pay_for_order_page( $order )->should_show_express_checkout_button() );
@@ -983,7 +983,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		update_option( 'woocommerce_ship_to_destination', 'billing_only' );
 		// The order already ships elsewhere, so the Store API keeps its shipping address as saved,
 		// without the express checkout's "-" for a blank last name.
-		$order = WC_Helper_Order::create_order( 1, 100 );
+		$order = $this->create_shipped_order();
 		$this->set_order_address( $order, 'shipping', array_merge( self::COMPLETE_GB_ADDRESS, [ 'last_name' => '' ] ) );
 
 		try {
@@ -1020,7 +1020,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 
 	public function test_pay_for_order_button_is_shown_when_the_shipping_last_name_is_blank() {
 		// The express checkout sends "-" for a blank shipping last name.
-		$order = WC_Helper_Order::create_order( 1, 100 );
+		$order = $this->create_shipped_order();
 		$this->set_order_address( $order, 'shipping', array_merge( self::COMPLETE_US_ADDRESS, [ 'last_name' => '' ] ) );
 
 		$this->assertTrue( $this->make_helper_for_pay_for_order_page( $order )->should_show_express_checkout_button() );
@@ -1035,7 +1035,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->skip_before_wc_9_9();
 		update_option( 'woocommerce_ship_to_countries', 'specific' );
 		update_option( 'woocommerce_specific_ship_to_countries', [ 'US' ] );
-		$order = WC_Helper_Order::create_order( 1, 100 );
+		$order = $this->create_shipped_order();
 		$this->set_order_address( $order, 'shipping', self::COMPLETE_GB_ADDRESS );
 
 		try {
@@ -1096,7 +1096,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 
 		update_option( 'woocommerce_checkout_phone_field', 'required' );
 		WC()->countries->locale = [];
-		$order                  = empty( $shipping_address ) ? $this->create_fee_only_order( $billing_address ) : WC_Helper_Order::create_order( 1, 100 );
+		$order                  = empty( $shipping_address ) ? $this->create_fee_only_order( $billing_address ) : $this->create_shipped_order();
 		if ( ! empty( $shipping_address ) ) {
 			$this->set_order_address( $order, 'billing', $billing_address );
 			$this->set_order_address( $order, 'shipping', $shipping_address );
@@ -1426,6 +1426,17 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		}
 
 		return $helper;
+	}
+
+	/**
+	 * Creates a physical order for a pay-for-order shop with shipping configured.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_shipped_order(): WC_Order {
+		$zone = new WC_Shipping_Zone( 0 );
+		$zone->add_shipping_method( 'flat_rate' );
+		return WC_Helper_Order::create_order( 1, 100 );
 	}
 
 	/**

@@ -30,8 +30,6 @@ class WC_Helper_Order {
 			WC_Helper_Product::delete_product( $item['product_id'] );
 		}
 
-		WC_Helper_Shipping::delete_simple_flat_rate();
-
 		// Delete the order post.
 		$order->delete( true );
 	}
@@ -63,8 +61,6 @@ class WC_Helper_Order {
 		if ( ! is_a( $product, 'WC_Product' ) ) {
 			$product = WC_Helper_Product::create_simple_product();
 		}
-
-		WC_Helper_Shipping::create_simple_flat_rate();
 
 		$order_data = [
 			'status'        => Order_Status::PENDING,
