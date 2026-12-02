@@ -40,12 +40,18 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 		$server_globals = array_intersect_key( $GLOBALS, array_flip( [ 'wp_rest_server', 'wp_rest_additional_fields' ] ) );
 		$prior_user_id  = get_current_user_id();
 
-		// The parent rolls back database writes. Put back the shared cache's request-local values too.
-		$cache_state = [];
+		// The parent rolls back database writes. Restore request-local values on both cache consumers.
+		$account_cache_property = new ReflectionProperty( WC_Payments_Account::class, 'database_cache' );
+		$account_cache_property->setAccessible( true );
+		$account_cache = $account_cache_property->getValue( $account );
+		$caches        = $cache === $account_cache ? [ $cache ] : [ $cache, $account_cache ];
+		$cache_state   = [];
 		foreach ( [ 'in_memory_cache', 'resolved_values' ] as $name ) {
 			$property = new ReflectionProperty( Database_Cache::class, $name );
 			$property->setAccessible( true );
-			$cache_state[] = [ $property, $property->getValue( $cache ) ];
+			foreach ( $caches as $instance ) {
+				$cache_state[] = [ $property, $instance, $property->getValue( $instance ) ];
+			}
 		}
 
 		$jetpack_options = [
@@ -60,7 +66,9 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 			return $jetpack_options[ $name ] ?? $value;
 		};
 		$manager         = new Manager( 'woocommerce-payments' );
-		$api             = '/wpcom/v2/sites/' . self::SITE_ID . '/wcpay';
+		$api             = 'public-api.wordpress.com/wpcom/v2/sites/' . self::SITE_ID . '/wcpay';
+		$save_request    = 'POST ' . $api . '/vat';
+		$account_request = 'GET ' . $api . '/accounts';
 		$responses       = [
 			'GET ' . $api . '/vat/' . self::VAT_NUMBER => [
 				'valid'        => true,
@@ -69,30 +77,36 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 				'country_code' => 'DE',
 				'vat_number'   => self::VAT_NUMBER,
 			],
-			'POST ' . $api . '/vat'                    => [
+			$save_request                              => [
 				'vat_number'   => self::SAVED_VAT_NUMBER,
 				'name'         => self::SAVED_NAME,
 				'address'      => self::SAVED_ADDRESS,
 				'local_tax_id' => null,
 			],
-			'GET ' . $api . '/accounts'                => array_replace( $initial, [ 'has_submitted_vat_data' => true ] ),
 		];
 		$sent            = [];
-		$http            = static function ( $preempt, $args, $url ) use ( &$sent, $responses ) {
+		$vat_submitted   = false;
+		$http            = static function ( $preempt, $args, $url ) use ( &$sent, &$vat_submitted, $responses, $save_request, $account_request, $initial ) {
 			$path = rtrim( (string) wp_parse_url( $url, PHP_URL_PATH ), '/' );
 			if ( ! preg_match( '~/wcpay/(?:vat(?:/.*)?|accounts)$~', $path ) ) {
 				return $preempt;
 			}
 
-			$operation = $args['method'] . ' ' . $path;
-			$sent[]    = [
-				'destination' => $args['method'] . ' ' . strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ) . $path,
+			$destination = $args['method'] . ' ' . strtolower( (string) wp_parse_url( $url, PHP_URL_HOST ) ) . $path;
+			$sent[]      = [
+				'destination' => $destination,
 				'body'        => is_string( $args['body'] ) ? json_decode( $args['body'], true ) : [],
 			];
+			if ( $save_request === $destination ) {
+				$vat_submitted = true;
+			}
+			$reply = $account_request === $destination
+				? array_replace( $initial, [ 'has_submitted_vat_data' => $vat_submitted ] )
+				: ( $responses[ $destination ] ?? null );
 			return [
-				'response' => [ 'code' => isset( $responses[ $operation ] ) ? 200 : 404 ],
+				'response' => [ 'code' => null === $reply ? 404 : 200 ],
 				'body'     => wp_json_encode(
-					$responses[ $operation ] ?? [
+					$reply ?? [
 						'code'    => 'unexpected_vat_request',
 						'message' => 'Unexpected VAT request.',
 					]
@@ -102,6 +116,11 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 
 		try {
 			wp_set_current_user( $merchant_id );
+			if ( $cache !== $account_cache ) {
+				// A separate service cache can start cold even when the documents account has been seeded.
+				$account_cache->delete( Database_Cache::ACCOUNT_KEY );
+				$account_cache->get( Database_Cache::ACCOUNT_KEY, true );
+			}
 			$cache->add( Database_Cache::ACCOUNT_KEY, $initial );
 			add_filter( 'jetpack_options', $connection, 10, 2 );
 			add_filter( 'pre_http_request', $http, 10, 3 );
@@ -112,7 +131,9 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 			rest_get_server();
 
 			$this->assertFalse( $account->get_account_status_data()['hasSubmittedVatData'] ?? null );
-			$lookup = rest_do_request( new WP_REST_Request( 'GET', self::ROUTE . '/' . self::VAT_NUMBER ) );
+			$this->assertFalse( $vat_submitted, 'VAT details must stay unsubmitted during REST setup.' );
+			$setup_requests = count( $sent );
+			$lookup         = rest_do_request( new WP_REST_Request( 'GET', self::ROUTE . '/' . self::VAT_NUMBER ) );
 			$this->assertSame( 200, $lookup->get_status() );
 			$this->assertSame( 'Registry Example GmbH', $lookup->get_data()['name'] ?? null );
 			$this->assertSame( '12 Registry Lane', $lookup->get_data()['address'] ?? null );
@@ -133,25 +154,26 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 			$this->assertSame( 'DE 123456789', $saved->get_data()['vat_number'] ?? null );
 			$this->assertSame( 'Invoice Example Gesellschaft mbH', $saved->get_data()['name'] ?? null );
 			$this->assertSame( '27 Invoice Street, Berlin', $saved->get_data()['address'] ?? null );
+			$journey = array_slice( $sent, $setup_requests );
 			$this->assertSame(
 				[
 					'GET public-api.wordpress.com/wpcom/v2/sites/731/wcpay/vat/123456789',
 					'POST public-api.wordpress.com/wpcom/v2/sites/731/wcpay/vat',
 					'GET public-api.wordpress.com/wpcom/v2/sites/731/wcpay/accounts',
 				],
-				array_column( $sent, 'destination' )
+				array_column( $journey, 'destination' )
 			);
-			$this->assertSame( '123456789', $sent[1]['body']['vat_number'] ?? null );
-			$this->assertSame( 'Invoice Example GmbH', $sent[1]['body']['name'] ?? null );
-			$this->assertSame( "27 Invoice Street\nBerlin", $sent[1]['body']['address'] ?? null );
+			$this->assertSame( '123456789', $journey[1]['body']['vat_number'] ?? null );
+			$this->assertSame( 'Invoice Example GmbH', $journey[1]['body']['name'] ?? null );
+			$this->assertSame( "27 Invoice Street\nBerlin", $journey[1]['body']['address'] ?? null );
 			$this->assertTrue( $account->get_account_status_data()['hasSubmittedVatData'] );
-			$this->assertCount( 3, $sent, 'Reading the refreshed status must use the account cache.' );
+			$this->assertCount( 3, array_slice( $sent, $setup_requests ), 'Reading the refreshed status must use the account cache.' );
 		} finally {
 			remove_filter( 'pre_http_request', $http, 10 );
 			remove_filter( 'jetpack_options', $connection, 10 );
 			$manager->reset_connection_status();
-			foreach ( $cache_state as [ $property, $value ] ) {
-				$property->setValue( $cache, $value );
+			foreach ( $cache_state as [ $property, $instance, $value ] ) {
+				$property->setValue( $instance, $value );
 			}
 			foreach ( [ 'wp_rest_server', 'wp_rest_additional_fields' ] as $key ) {
 				if ( array_key_exists( $key, $server_globals ) ) {
