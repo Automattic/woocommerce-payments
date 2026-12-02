@@ -915,6 +915,22 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
+	 * The recorded ids are a set. A loop of single reads announces ids without any price call in
+	 * between to clear them, so appending would grow the list for the life of the request and make the
+	 * lookup's per-call work quadratic in the orders read.
+	 */
+	public function test_flag_order_loading_records_each_id_once() {
+		$ids = new ReflectionProperty( FrontendCurrencies::class, 'loading_order_ids' );
+		$ids->setAccessible( true );
+
+		$this->frontend_currencies->flag_order_loading( 'WC_Order', 'shop_order', 41 );
+		$this->frontend_currencies->flag_order_loading( 'WC_Order', 'shop_order', 41 );
+		$this->frontend_currencies->flag_order_loading( 'WC_Order', 'shop_order', 42 );
+
+		$this->assertSame( [ 41, 42 ], array_values( $ids->getValue( $this->frontend_currencies ) ) );
+	}
+
+	/**
 	 * Once no order is loading, the selected currency governs again and a previously loaded order's
 	 * precision does not linger.
 	 */

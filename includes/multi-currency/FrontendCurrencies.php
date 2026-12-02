@@ -602,9 +602,12 @@ class FrontendCurrencies {
 	public function flag_order_loading( $classname, $order_type = '', $order_id = 0 ) {
 		$this->maybe_loading_order = true;
 
+		// Keyed by id so repeated announcements of the same order do not grow the list. A loop of single
+		// reads never gives get_price_decimals() a chance to clear it between orders, and the lookup
+		// walks the whole list on every call.
 		$order_id = absint( $order_id );
 		if ( 0 < $order_id ) {
-			$this->loading_order_ids[] = $order_id;
+			$this->loading_order_ids[ $order_id ] = $order_id;
 		}
 
 		return $classname;
