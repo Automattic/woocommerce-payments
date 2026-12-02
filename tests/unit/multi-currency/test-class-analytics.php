@@ -250,7 +250,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		$args  = $this->order_args_provider( 123, 0, 1, 15.50, 1.50, 0, 15.00 );
 		$order = wc_create_order();
 		$order->set_currency( 'GBP' );
-		$order->update_meta_data( '_wcpay_multi_currency_order_exchange_rate', 0.78 );
+		// Inverting the order rate must yield a different rounded total.
+		$order->update_meta_data( '_wcpay_multi_currency_order_exchange_rate', 0.80 );
 		$order->update_meta_data( '_wcpay_multi_currency_stripe_exchange_rate', 1.2823 );
 		$order->update_meta_data( '_wcpay_multi_currency_order_default_currency', 'USD' );
 
@@ -723,7 +724,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 */
 	public function report_sql_rates_provider() {
 		return [
-			'valid processor rate'    => [ '1.1648', '0.8585', 54.13, 63.05 ],
+			// Choosing the order rate in this row must change both rounded report amounts.
+			'valid processor rate'    => [ '1.1648', '0.8000', 54.13, 63.05 ],
 			'negative processor rate' => [ '-1', '0.8585', 54.13, 63.05 ],
 			'zero processor rate'     => [ '0', '0.8585', 54.13, 63.05 ],
 			'text processor rate'     => [ 'invalid', '0.8585', 54.13, 63.05 ],
