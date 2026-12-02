@@ -1755,12 +1755,13 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$original_post    = $_POST;
 
 		// wp_send_json_*() only goes through wp_die(), which can be intercepted, on AJAX requests.
+		$doing_ajax  = static fn () => true;
 		$die_handler = function () {
 			return function () {
 				throw new WPDieException();
 			};
 		};
-		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_doing_ajax', $doing_ajax );
 		add_filter( 'wp_die_ajax_handler', $die_handler );
 
 		ob_start();
@@ -1782,7 +1783,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 			$_REQUEST = $original_request;
 			$_POST    = $original_post;
 			$response = json_decode( ob_get_clean(), true );
-			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'wp_doing_ajax', $doing_ajax );
 			remove_filter( 'wp_die_ajax_handler', $die_handler );
 		}
 
@@ -1937,13 +1938,14 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 * @throws RuntimeException When the handler fails for any reason other than responding.
 	 */
 	private function call_ajax_handler( string $handler ) {
+		$doing_ajax  = static fn () => true;
 		$die_handler = function () {
 			return function () {
 				throw new RuntimeException( 'wp_die' );
 			};
 		};
 
-		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_doing_ajax', $doing_ajax );
 		add_filter( 'wp_die_ajax_handler', $die_handler );
 		// Handlers that pass the guard must not call WooPay.
 		add_filter( 'pre_http_request', [ $this, 'block_http_request' ] );
@@ -1959,7 +1961,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		} finally {
 			$output = ob_get_clean();
 
-			remove_filter( 'wp_doing_ajax', '__return_true' );
+			remove_filter( 'wp_doing_ajax', $doing_ajax );
 			remove_filter( 'wp_die_ajax_handler', $die_handler );
 			remove_filter( 'pre_http_request', [ $this, 'block_http_request' ] );
 		}
