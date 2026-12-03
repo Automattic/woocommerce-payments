@@ -207,7 +207,7 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 			]
 		)[0];
 		$this->assertStringContainsString( 'successfully processed', $note->content );
-		$this->assertStringContainsString( '$19.99', html_entity_decode( wp_strip_all_tags( $note->content ) ) );
+		$this->assertStringContainsString( 'A refund of $19.99 ', html_entity_decode( wp_strip_all_tags( $note->content ) ) );
 		$this->assertStringContainsString( 're_123456789', $note->content );
 	}
 
@@ -999,7 +999,7 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 			)
 		);
 		$this->assertCount( 1, $notes );
-		$this->assertStringContainsString( '$19.99', html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
+		$this->assertStringContainsString( 'A refund of $19.99 ', html_entity_decode( wp_strip_all_tags( $notes[0]->content ) ) );
 	}
 
 	public function test_process_refund_returns_error_when_refund_not_found() {
