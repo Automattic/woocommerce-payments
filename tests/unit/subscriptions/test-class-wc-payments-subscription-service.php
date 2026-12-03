@@ -686,7 +686,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_subscription       = new WC_Subscription();
 		$mock_pending_invoice_id = 'wcpay_pending_invoice_idtest123';
 
-		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service_Test::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
+		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123' );
 		$mock_subscription->payment_method = 'woocommerce_payments';
 		$mock_subscription->save();
@@ -694,6 +694,10 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_renewal_order = WC_Helper_Order::create_order( 1, 50 );
 		$mock_renewal_order->update_meta_data( WC_Payments_Invoice_Service::ORDER_INVOICE_ID_KEY, $mock_pending_invoice_id );
 		$mock_renewal_order->save();
+
+		$other_renewal = WC_Helper_Order::create_order( 1, 50 );
+		$other_renewal->update_meta_data( WC_Payments_Invoice_Service::ORDER_INVOICE_ID_KEY, 'in_other_renewal' );
+		$other_renewal->save();
 
 		WC_Subscriptions::set_wcs_is_subscription(
 			function ( $_unused_subscription ) {
@@ -721,6 +725,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			$stored_order = wc_get_order( $mock_renewal_order->get_id() );
 			$this->assertSame( 'processing', $stored_order->get_status() );
 			$this->assertTrue( $stored_order->is_paid() );
+			$this->assertSame( 'pending', wc_get_order( $other_renewal->get_id() )->get_status() );
 			$this->assertSame(
 				[ "We've successfully collected payment for your subscription using your new payment method." ],
 				array_column( wc_get_notices( 'success' ), 'notice' )
