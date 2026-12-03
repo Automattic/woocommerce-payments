@@ -21,6 +21,11 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	];
 
 	public function set_up() {
+		$option_keys = [ 'woocommerce_woocommerce_payments_version' ];
+		foreach ( WC_Payments::get_payment_gateway_map() as $gateway ) {
+			$option_keys[] = $gateway->get_option_key();
+		}
+		$this->capture_option_cache( ...$option_keys );
 		parent::set_up();
 
 		// Mock the main class's cache service.
@@ -52,12 +57,7 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_it_calls_upgrade_hook_during_upgrade() {
-		$gateways    = WC_Payments::get_payment_gateway_map();
-		$option_keys = [ 'woocommerce_woocommerce_payments_version' ];
-		foreach ( $gateways as $gateway ) {
-			$option_keys[] = $gateway->get_option_key();
-		}
-		$this->capture_option_cache( ...$option_keys );
+		$gateways = WC_Payments::get_payment_gateway_map();
 		$this->restore_captured_option_cache_on_tear_down();
 		$this->preserve_gateway_settings( ...array_values( $gateways ) );
 

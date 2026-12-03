@@ -74,6 +74,9 @@ class ContainerTest extends WCPAY_UnitTestCase {
 		parent::setUp();
 
 		$this->original_containers = array_intersect_key( $GLOBALS, self::CONTAINER_GLOBALS );
+		// Detach caller-owned references before writing fixture values.
+		unset( $GLOBALS['wcpay_container'], $GLOBALS['wcpay_test_container'] );
+
 		// Each case uses its own container and delegates.
 		$this->mock_woo_container        = $this->createMock( WooContainer::class );
 		$this->mock_legacy_container     = $this->createMock( LegacyContainer::class );
@@ -93,7 +96,7 @@ class ContainerTest extends WCPAY_UnitTestCase {
 		} finally {
 			foreach ( self::CONTAINER_GLOBALS as $name => $unused ) {
 				if ( array_key_exists( $name, $this->original_containers ) ) {
-					$GLOBALS[ $name ] = $this->original_containers[ $name ];
+					$GLOBALS[ $name ] =& $this->original_containers[ $name ];
 				} else {
 					unset( $GLOBALS[ $name ] );
 				}

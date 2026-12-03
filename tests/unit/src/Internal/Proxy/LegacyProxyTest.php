@@ -84,8 +84,11 @@ class LegacyProxyTest extends WCPAY_UnitTestCase {
 		parent::setUp();
 
 		$this->original_global = array_intersect_key( $GLOBALS, [ self::TEST_GLOBAL => true ] );
-		$this->sut             = new LegacyProxy();
-		$this->mock_object     = $this->createMock( ProxyObject::class );
+		// Detach caller-owned references before writing fixture values.
+		unset( $GLOBALS[ self::TEST_GLOBAL ] );
+
+		$this->sut         = new LegacyProxy();
+		$this->mock_object = $this->createMock( ProxyObject::class );
 	}
 
 	protected function tearDown(): void {
@@ -93,7 +96,7 @@ class LegacyProxyTest extends WCPAY_UnitTestCase {
 			parent::tearDown();
 		} finally {
 			if ( array_key_exists( self::TEST_GLOBAL, $this->original_global ) ) {
-				$GLOBALS[ self::TEST_GLOBAL ] = $this->original_global[ self::TEST_GLOBAL ];
+				$GLOBALS[ self::TEST_GLOBAL ] =& $this->original_global[ self::TEST_GLOBAL ];
 			} else {
 				unset( $GLOBALS[ self::TEST_GLOBAL ] );
 			}
