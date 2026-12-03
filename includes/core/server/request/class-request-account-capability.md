@@ -14,6 +14,8 @@ The `WCPay\Core\Server\Request\Request_Account_Capability` class is used to cons
 | `requested`     | `set_requested( bool $requested )`          |     -     |   Yes    |       -       |
 | `source`        | `set_source( string $source )`              |     -     |    No    |       -       |
 
+`requested` is sent as a JSON boolean (`true`/`false`), unlike most requests, whose `true` becomes the string `'true'`; the class lists it in `JSON_BOOLEAN_PARAMS`.
+
 `source` marks requests that the plugin sends on its own (e.g. `background_request`), so the server can tell them from merchant-initiated ones.
 
 ## Filter

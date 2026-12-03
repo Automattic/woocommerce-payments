@@ -26,10 +26,6 @@ use WCPay\Internal\Logger;
  * payment methods are enabled.
  *
  * There is at most one request chain per payment method: scheduling while one is in progress is a no-op.
- *
- * Follow-up jobs are scheduled through `WC_Payments_Action_Scheduler_Service::schedule_job()`, which skips a job
- * with the same hook and arguments that was already scheduled in the current PHP request. A chain must therefore
- * not be scheduled and run in the same request; the next step would not be queued.
  */
 class PaymentMethodCapabilityRequestService {
 	/**
@@ -222,12 +218,21 @@ class PaymentMethodCapabilityRequestService {
 			return;
 		}
 
-		$status = $this->get_capability_status( $capability_key );
-
 		if ( ! $this->account->has_working_jetpack_connection() ) {
-			$this->complete( $payment_method_id, $state, $status, 'no working Jetpack connection' );
+			$this->complete( $payment_method_id, $state, $this->get_status_for( $payment_method_id ), 'no working Jetpack connection' );
 			return;
 		}
+
+		// Decide on fresh account data: the cached copy can be a day old in background requests, and the
+		// gateway's own status lookup reports `card_payments` as active when there is no data at all.
+		$account_data = $this->account->refresh_account_data();
+		if ( ! is_array( $account_data ) || empty( $account_data ) ) {
+			$this->logger->warning( sprintf( 'Capability request for %s: account data is unavailable.', $payment_method_id ) );
+			$this->record_failed_attempt( $payment_method_id, $state, 'unrequested' );
+			return;
+		}
+
+		$status = $this->get_status_from_account_data( $account_data, $capability_key );
 
 		if ( $this->is_blocking( $status ) ) {
 			$this->complete( $payment_method_id, $state, $status, 'capability is ' . $status );
@@ -243,10 +248,14 @@ class PaymentMethodCapabilityRequestService {
 
 			$state['requested'] = true;
 			$status             = $requested_status;
-		} else {
-			// Stripe may have decided since the last check, so read fresh account data.
-			$this->account->refresh_account_data();
-			$status = $this->get_capability_status( $capability_key );
+
+			// Let the rest of the plugin see the requested capability. The request went through, so a
+			// failure here must not fail the step.
+			try {
+				$this->account->refresh_account_data();
+			} catch ( \Throwable $e ) {
+				$this->logger->warning( sprintf( 'Refreshing account data after the capability request for %s failed: %s', $payment_method_id, $e->getMessage() ) );
+			}
 		}
 
 		if ( 'active' === $status || $this->is_blocking( $status ) ) {
@@ -282,7 +291,7 @@ class PaymentMethodCapabilityRequestService {
 	}
 
 	/**
-	 * Returns the cached capability status of the payment method, `unrequested` when it has no capability.
+	 * Returns the cached capability status of the payment method, `unrequested` when it has no capability or no data.
 	 *
 	 * @param string $payment_method_id Payment method ID.
 	 *
@@ -290,11 +299,16 @@ class PaymentMethodCapabilityRequestService {
 	 */
 	private function get_status_for( string $payment_method_id ): string {
 		$capability_key = $this->get_capability_key( $payment_method_id );
-		return null === $capability_key ? 'unrequested' : $this->get_capability_status( $capability_key );
+		$account_data   = $this->account->get_cached_account_data();
+		if ( null === $capability_key || ! is_array( $account_data ) ) {
+			return 'unrequested';
+		}
+
+		return $this->get_status_from_account_data( $account_data, $capability_key );
 	}
 
 	/**
-	 * Sends the capability request and refreshes the cached account data.
+	 * Sends the capability request.
 	 *
 	 * @param string $capability_key Stripe capability key.
 	 * @param string $source         Request source, omitted when empty.
@@ -315,8 +329,6 @@ class PaymentMethodCapabilityRequestService {
 			return null;
 		}
 
-		$this->account->refresh_account_data();
-
 		$status = $response['status'] ?? null;
 		return is_string( $status ) ? $status : 'pending';
 	}
@@ -336,17 +348,22 @@ class PaymentMethodCapabilityRequestService {
 
 		$this->logger->info( sprintf( 'Capability request for %s ended: %s.', $payment_method_id, $reason ) );
 
-		/**
-		 * Fires when a background capability request chain ends.
-		 *
-		 * @since 11.4.0
-		 *
-		 * @param string $payment_method_id Payment method ID.
-		 * @param string $status            Last known capability status: `active` on success; anything else means the
-		 *                                  capability is blocked, still under review, or the request kept failing.
-		 * @param string $source            Source passed to `schedule_request()`, empty when none.
-		 */
-		do_action( self::COMPLETED_ACTION, $payment_method_id, $status, (string) ( $state['source'] ?? '' ) );
+		try {
+			/**
+			 * Fires when a background capability request chain ends.
+			 *
+			 * @since 11.4.0
+			 *
+			 * @param string $payment_method_id Payment method ID.
+			 * @param string $status            Last known capability status: `active` on success; anything else means the
+			 *                                  capability is blocked, still under review, or the request kept failing.
+			 * @param string $source            Source passed to `schedule_request()`, empty when none.
+			 */
+			do_action( self::COMPLETED_ACTION, $payment_method_id, $status, (string) ( $state['source'] ?? '' ) );
+		} catch ( \Throwable $e ) {
+			// The chain has ended; a failing listener must not be counted against it or against a chain it started.
+			$this->logger->warning( sprintf( 'A listener of %s failed for %s: %s', self::COMPLETED_ACTION, $payment_method_id, $e->getMessage() ) );
+		}
 	}
 
 	/**
@@ -382,14 +399,15 @@ class PaymentMethodCapabilityRequestService {
 	}
 
 	/**
-	 * Returns the cached capability status. A never-requested capability is absent and reads as `unrequested`.
+	 * Returns the capability status from account data. A never-requested capability is absent and reads as `unrequested`.
 	 *
+	 * @param array  $account_data   Account data.
 	 * @param string $capability_key Stripe capability key.
 	 *
 	 * @return string
 	 */
-	private function get_capability_status( string $capability_key ): string {
-		$status = $this->gateway->get_upe_enabled_payment_method_statuses()[ $capability_key ]['status'] ?? 'unrequested';
+	private function get_status_from_account_data( array $account_data, string $capability_key ): string {
+		$status = $account_data['capabilities'][ $capability_key ] ?? 'unrequested';
 		return is_string( $status ) ? $status : 'unrequested';
 	}
 

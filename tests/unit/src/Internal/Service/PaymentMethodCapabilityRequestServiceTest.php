@@ -11,6 +11,9 @@ use PHPUnit\Framework\MockObject\MockObject;
 use WC_Payment_Gateway_WCPay;
 use WC_Payments_Account;
 use WC_Payments_Action_Scheduler_Service;
+use WC_Payments_API_Client;
+use WC_Payments_Order_Service;
+use WCPay\Compatibility_Service;
 use WCPay\Core\Server\Request\Request_Account_Capability;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Internal\Logger;
@@ -59,6 +62,34 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 	private $has_jetpack_connection;
 
 	/**
+	 * Whether the account mock returns account data; false simulates a failed refresh.
+	 *
+	 * @var bool
+	 */
+	private $account_data_available;
+
+	/**
+	 * Capability status the account reports once it has been refreshed, applied on every refresh; null keeps it.
+	 *
+	 * @var string|null
+	 */
+	private $status_after_refresh;
+
+	/**
+	 * Number of `refresh_account_data()` calls.
+	 *
+	 * @var int
+	 */
+	private $refresh_count;
+
+	/**
+	 * Number of refreshes after which `refresh_account_data()` throws; null never throws.
+	 *
+	 * @var int|null
+	 */
+	private $throw_on_refresh_after;
+
+	/**
 	 * Arguments of each `wcpay_payment_method_capability_request_completed` call.
 	 *
 	 * @var array
@@ -71,6 +102,10 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->capability_status      = null;
 		$this->has_jetpack_connection = true;
 		$this->completed_calls        = [];
+		$this->account_data_available = true;
+		$this->status_after_refresh   = null;
+		$this->refresh_count          = 0;
+		$this->throw_on_refresh_after = null;
 
 		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_gateway->method( 'get_payment_method_capability_key_map' )->willReturn(
@@ -79,16 +114,29 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 				self::PAYMENT_METHOD => self::CAPABILITY_KEY,
 			]
 		);
-		$mock_gateway->method( 'get_upe_enabled_payment_method_statuses' )->willReturnCallback(
-			function () {
-				return null === $this->capability_status ? [] : [ self::CAPABILITY_KEY => [ 'status' => $this->capability_status ] ];
-			}
-		);
 
 		$this->mock_account = $this->createMock( WC_Payments_Account::class );
 		$this->mock_account->method( 'has_working_jetpack_connection' )->willReturnCallback(
 			function () {
 				return $this->has_jetpack_connection;
+			}
+		);
+
+		$this->mock_account->method( 'get_cached_account_data' )->willReturnCallback(
+			function () {
+				return $this->account_data();
+			}
+		);
+		$this->mock_account->method( 'refresh_account_data' )->willReturnCallback(
+			function () {
+				++$this->refresh_count;
+				if ( null !== $this->throw_on_refresh_after && $this->refresh_count > $this->throw_on_refresh_after ) {
+					throw new \RuntimeException( 'refresh failed' );
+				}
+				if ( null !== $this->status_after_refresh ) {
+					$this->capability_status = $this->status_after_refresh;
+				}
+				return $this->account_data();
 			}
 		);
 
@@ -108,6 +156,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		remove_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, [ $this, 'record_completed' ], 10 );
 		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::PAYMENT_METHOD );
 		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::NO_CAPABILITY_PM );
+		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . 'card' );
 
 		parent::tear_down();
 	}
@@ -129,7 +178,11 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 			->with( $this->isType( 'int' ), 'wcpay_request_payment_method_capability', [ 'ideal' ] );
 
 		$this->assertTrue( $this->sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
-		$this->assertIsArray( $this->get_saved_state() );
+		$state = $this->get_saved_state();
+		$this->assertSame( self::SOURCE, $state['source'] );
+		$this->assertFalse( $state['requested'] );
+		$this->assertSame( 0, $state['attempts'] );
+		$this->assertSame( 0, $state['checks'] );
 	}
 
 	public function test_schedule_request_rejects_payment_method_without_capability() {
@@ -147,13 +200,25 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_schedule_request_restarts_lost_chain() {
-		$this->save_state( [ 'next_run_at' => time() - 2 * HOUR_IN_SECONDS ] );
+		$this->save_state(
+			[
+				'source'      => 'old_source',
+				'requested'   => true,
+				'attempts'    => 2,
+				'checks'      => 5,
+				'next_run_at' => time() - 2 * HOUR_IN_SECONDS,
+			]
+		);
 		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
 
 		$this->assertTrue( $this->sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
+
 		$state = $this->get_saved_state();
+		$this->assertSame( self::SOURCE, $state['source'] );
 		$this->assertFalse( $state['requested'] );
 		$this->assertSame( 0, $state['attempts'] );
+		$this->assertSame( 0, $state['checks'] );
+		$this->assertEqualsWithDelta( time(), $state['next_run_at'], self::CHECK_TOLERANCE_S );
 	}
 
 	public function test_job_requests_capability_with_source_and_completes_when_active() {
@@ -162,11 +227,12 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$request->expects( $this->once() )->method( 'set_capability_id' )->with( 'ideal_payments' );
 		$request->expects( $this->once() )->method( 'set_requested' )->with( true );
 		$request->expects( $this->once() )->method( 'set_source' )->with( 'test_source' );
-		$this->mock_account->expects( $this->once() )->method( 'refresh_account_data' );
 		$this->mock_action_scheduler->expects( $this->never() )->method( 'schedule_job' );
 
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
+		// Once to decide on fresh data, once after the request so the plugin sees the requested capability.
+		$this->assertSame( 2, $this->refresh_count );
 		$this->assertSame( [ [ 'ideal', 'active', 'test_source' ] ], $this->completed_calls );
 		$this->assertNull( $this->get_saved_state() );
 	}
@@ -216,19 +282,13 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 
 	public function test_check_completes_once_refreshed_capability_is_active() {
 		$this->save_state( [ 'requested' => true ] );
-		$this->capability_status = 'pending';
+		$this->capability_status    = 'pending';
+		$this->status_after_refresh = 'active';
 		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
-		$this->mock_account->expects( $this->once() )
-			->method( 'refresh_account_data' )
-			->willReturnCallback(
-				function () {
-					$this->capability_status = 'active';
-					return [];
-				}
-			);
 
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
+		$this->assertSame( 1, $this->refresh_count );
 		$this->assertSame( [ [ 'ideal', 'active', 'test_source' ] ], $this->completed_calls );
 	}
 
@@ -284,14 +344,26 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( [ [ 'ideal', 'unrequested', 'test_source' ] ], $this->completed_calls );
 	}
 
-	public function test_job_does_not_request_blocked_capability() {
+	/**
+	 * @dataProvider provider_blocking_statuses
+	 */
+	public function test_job_does_not_request_blocked_capability( string $blocking_status ) {
 		$this->save_state();
-		$this->capability_status = 'rejected';
+		$this->capability_status = $blocking_status;
 		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
 
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
-		$this->assertSame( [ [ 'ideal', 'rejected', 'test_source' ] ], $this->completed_calls );
+		$this->assertSame( [ [ 'ideal', $blocking_status, 'test_source' ] ], $this->completed_calls );
+	}
+
+	public function provider_blocking_statuses(): array {
+		return [
+			'inactive'             => [ 'inactive' ],
+			'rejected'             => [ 'rejected' ],
+			'pending_verification' => [ 'pending_verification' ],
+			'disabled'             => [ 'disabled' ],
+		];
 	}
 
 	public function test_job_does_not_request_without_working_jetpack_connection() {
@@ -345,7 +417,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->save_state( [ 'requested' => true ] );
 		$this->capability_status = 'pending';
 		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
-		$this->mock_account->method( 'refresh_account_data' )->willThrowException( new \RuntimeException( 'boom' ) );
+		$this->throw_on_refresh_after = 0;
 		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
 
 		$this->sut->run_job( self::PAYMENT_METHOD );
@@ -363,7 +435,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		);
 		$this->capability_status = 'pending';
 		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
-		$this->mock_account->method( 'refresh_account_data' )->willThrowException( new \RuntimeException( 'boom' ) );
+		$this->throw_on_refresh_after = 0;
 
 		$this->sut->run_job( self::PAYMENT_METHOD );
 
@@ -380,6 +452,152 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 
 		$this->assertSame( [ [ 'woopay', 'unrequested', 'test_source' ] ], $this->completed_calls );
 		$this->assertIsArray( $this->get_saved_state() );
+	}
+
+	public function test_job_decides_on_refreshed_status_not_cached_one() {
+		$this->save_state();
+		$this->capability_status    = 'inactive';
+		$this->status_after_refresh = 'pending';
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+		$this->assertTrue( $this->get_saved_state()['requested'] );
+	}
+
+	public function test_unavailable_account_data_counts_as_failed_attempt() {
+		$this->save_state();
+		$this->account_data_available = false;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+		$this->assertSame( 1, $this->get_saved_state()['attempts'] );
+	}
+
+	public function test_unavailable_account_data_never_reports_card_capability_active() {
+		$this->save_state( [ 'attempts' => PaymentMethodCapabilityRequestService::MAX_REQUEST_ATTEMPTS - 1 ], 'card' );
+		$this->account_data_available = false;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( 'card' );
+
+		$this->assertSame( [ [ 'card', 'unrequested', 'test_source' ] ], $this->completed_calls );
+	}
+
+	public function test_failed_refresh_after_request_does_not_fail_the_step() {
+		$this->save_state();
+		$this->throw_on_refresh_after = 1;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
+		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$state = $this->get_saved_state();
+		$this->assertTrue( $state['requested'] );
+		$this->assertSame( 0, $state['attempts'] );
+		$this->assertSame( 1, $state['checks'] );
+	}
+
+	public function test_failing_completed_listener_does_not_touch_a_chain_started_by_another_listener() {
+		$this->save_state();
+		$this->capability_status = 'active';
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'active' ] );
+		$reschedule = function () {
+			$this->sut->schedule_request( self::PAYMENT_METHOD, 'again' );
+		};
+		$throw      = function () {
+			throw new \RuntimeException( 'listener failed' );
+		};
+		add_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, $reschedule, 15 );
+		add_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, $throw, 20 );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		remove_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, $reschedule, 15 );
+		remove_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, $throw, 20 );
+		$this->assertSame( [ [ 'ideal', 'active', 'test_source' ] ], $this->completed_calls );
+		$state = $this->get_saved_state();
+		$this->assertSame( 'again', $state['source'] );
+		$this->assertSame( 0, $state['attempts'] );
+	}
+
+	public function test_malformed_response_status_is_treated_as_pending() {
+		$this->save_state();
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 123 ] );
+		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+		$this->assertTrue( $this->get_saved_state()['requested'] );
+	}
+
+	public function test_check_below_the_limit_schedules_the_next_one() {
+		$this->save_state(
+			[
+				'requested' => true,
+				'checks'    => PaymentMethodCapabilityRequestService::MAX_CAPABILITY_CHECKS - 1,
+			]
+		);
+		$this->capability_status = 'pending';
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+		$this->assertSame( PaymentMethodCapabilityRequestService::MAX_CAPABILITY_CHECKS, $this->get_saved_state()['checks'] );
+	}
+
+	public function test_chain_steps_are_queued_with_the_real_action_scheduler_service() {
+		$scheduler = new WC_Payments_Action_Scheduler_Service(
+			$this->createMock( WC_Payments_API_Client::class ),
+			$this->createMock( WC_Payments_Order_Service::class ),
+			$this->createMock( Compatibility_Service::class )
+		);
+		$hook      = PaymentMethodCapabilityRequestService::JOB_HOOK;
+		as_unschedule_all_actions( $hook );
+
+		$gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
+		$gateway->method( 'get_payment_method_capability_key_map' )->willReturn( [ self::PAYMENT_METHOD => self::CAPABILITY_KEY ] );
+		$sut = new PaymentMethodCapabilityRequestService( $gateway, $this->mock_account, $scheduler, $this->createMock( Logger::class ) );
+
+		$this->assertTrue( $sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
+		$this->assertTrue( $sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
+		$this->assertCount(
+			1,
+			as_get_scheduled_actions(
+				[
+					'hook'   => $hook,
+					'status' => 'pending',
+				],
+				'ids'
+			)
+		);
+
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
+		// Action Scheduler claims the due action (it is no longer pending) and resets the in-request set before running it.
+		as_unschedule_all_actions( $hook );
+		$scheduler->reset_scheduled_in_request();
+		$sut->run_job( self::PAYMENT_METHOD );
+
+		$pending = as_get_scheduled_actions(
+			[
+				'hook'    => $hook,
+				'status'  => 'pending',
+				'args'    => [ self::PAYMENT_METHOD ],
+				'orderby' => 'date',
+				'order'   => 'DESC',
+			]
+		);
+		$this->assertCount( 1, $pending );
+		$this->assertEqualsWithDelta( time() + 12 * HOUR_IN_SECONDS, reset( $pending )->get_schedule()->get_date()->getTimestamp(), self::CHECK_TOLERANCE_S );
+
+		as_unschedule_all_actions( $hook );
 	}
 
 	public function test_job_for_payment_method_without_capability_completes_without_request() {
@@ -411,6 +629,22 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 				$overrides
 			)
 		);
+	}
+
+	/**
+	 * Account data as the account mock returns it, `false` when a refresh is simulated to fail.
+	 *
+	 * @return array|false
+	 */
+	private function account_data() {
+		if ( ! $this->account_data_available ) {
+			return false;
+		}
+
+		return [
+			'account_id'   => 'acct_test',
+			'capabilities' => null === $this->capability_status ? [] : [ self::CAPABILITY_KEY => $this->capability_status ],
+		];
 	}
 
 	/**

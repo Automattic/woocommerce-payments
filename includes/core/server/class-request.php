@@ -39,6 +39,16 @@ abstract class Request {
 	const REQUIRED_PARAMS = [];
 
 	/**
+	 * Names of parameters whose boolean `true` is sent as a JSON boolean instead of the string 'true'.
+	 *
+	 * `get_params()` converts every `true` to the string 'true', which the WCPay server expects.
+	 * List a parameter here only when its endpoint takes a real boolean.
+	 *
+	 * @var array<array-key, mixed>
+	 */
+	const JSON_BOOLEAN_PARAMS = [];
+
+	/**
 	 * Contains default values for parameters, which are not set automatically.
 	 *
 	 * @var array<array-key, mixed>
@@ -291,8 +301,9 @@ abstract class Request {
 			);
 		}
 
+		$json_boolean_params = static::get_json_boolean_params();
 		foreach ( $params as $key => $value ) {
-			if ( true === $value ) {
+			if ( true === $value && ! in_array( $key, $json_boolean_params, true ) ) {
 				// The WCPay server requires the string 'true'.
 				$params[ $key ] = 'true';
 			}
@@ -603,6 +614,15 @@ abstract class Request {
 	 */
 	public static function get_required_params() {
 		return static::traverse_class_constants( 'REQUIRED_PARAMS', true );
+	}
+
+	/**
+	 * Returns an array with the names of params, whose `true` is sent as a JSON boolean.
+	 *
+	 * @return string[] The names of those params.
+	 */
+	public static function get_json_boolean_params() {
+		return static::traverse_class_constants( 'JSON_BOOLEAN_PARAMS', true );
 	}
 
 	/**
