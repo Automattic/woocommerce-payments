@@ -6,6 +6,7 @@
  */
 
 use Automattic\WooCommerce\Admin\Notes\DataStore;
+use Automattic\WooCommerce\Admin\Notes\Notes;
 
 /**
  * Class WC_Payments_Notes_Set_Https_For_Checkout tests.
@@ -26,7 +27,8 @@ class WC_Payments_Notes_Set_Https_For_Checkout_Test extends WCPAY_UnitTestCase {
 	public function test_adds_note_in_hook() {
 		$data_store = new DataStore();
 		$note_name  = 'wc-payments-notes-set-https-for-checkout';
-		$this->assertSame( [], $data_store->get_notes_with_name( $note_name ) );
+		// The case transaction restores any existing checkout note after this test.
+		Notes::delete_notes_with_name( $note_name );
 
 		$this->add_notes_for_checkout( 'https://example.org', 'no' );
 		$this->assertSame( [], $data_store->get_notes_with_name( $note_name ) );
