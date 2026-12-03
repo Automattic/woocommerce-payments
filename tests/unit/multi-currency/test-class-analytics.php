@@ -21,6 +21,9 @@ use WCPay\MultiCurrency\MultiCurrency;
  * Analytics unit tests.
  */
 class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
+	/** @var array Server state before simulating an analytics REST request. */
+	private $original_server;
+
 	/**
 	 * Analytics instance.
 	 *
@@ -71,7 +74,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 
 		$this->add_mock_order_with_meta();
 		$this->set_is_admin( true );
-		add_filter( 'woocommerce_is_rest_api_request', '__return_true' );
+		$this->original_server  = $_SERVER;
+		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
 		// Add manage_woocommerce capability to user.
 		$cb = $this->create_can_manage_woocommerce_cap_override( true );
 		add_filter( 'user_has_cap', $cb );
@@ -111,7 +115,7 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		$this->delete_mock_orders();
 
-		remove_filter( 'woocommerce_is_rest_api_request', '__return_true' );
+		$_SERVER = $this->original_server;
 
 		parent::tear_down();
 	}
