@@ -276,7 +276,9 @@ class WC_Subscriptions {
 	 */
 	public static function run_in_fresh_process( string $code, string ...$arguments ): string {
 		$environment = array_fill_keys( array_keys( getenv() + $_ENV ), false );
-		$process     = new Process( [ PHP_BINARY, '-n', '-d', 'display_errors=stderr', '-r', $code, '--', ...$arguments ], null, $environment );
+		// PHP 7.4 can load JSON through php.ini. Keep configured extensions available to the child.
+		$environment['XDEBUG_MODE'] = 'off';
+		$process                    = new Process( [ PHP_BINARY, '-d', 'display_errors=stderr', '-r', $code, '--', ...$arguments ], null, $environment );
 		$process->mustRun();
 
 		return $process->getOutput();
