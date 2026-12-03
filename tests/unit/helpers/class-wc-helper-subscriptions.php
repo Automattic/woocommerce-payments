@@ -5,7 +5,10 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Symfony\Component\Process\Process;
+
 // Set up subscriptions mocks.
+
 function wcs_order_contains_subscription( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_subscription ) {
 		return;
@@ -13,11 +16,11 @@ function wcs_order_contains_subscription( $order ) {
 	return ( WC_Subscriptions::$wcs_order_contains_subscription )( $order );
 }
 
-function wcs_get_subscriptions_for_order( $order ) {
+function wcs_get_subscriptions_for_order( $order, $args = [] ) {
 	if ( ! WC_Subscriptions::$wcs_get_subscriptions_for_order ) {
 		return [];
 	}
-	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order );
+	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order, $args );
 }
 
 function wcs_get_subscriptions_for_renewal_order( $order ) {
@@ -83,11 +86,11 @@ function wcs_get_subscriptions( $args ) {
 	return ( WC_Subscriptions::$wcs_get_subscriptions )( $args );
 }
 
-function wcs_order_contains_renewal() {
+function wcs_order_contains_renewal( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_renewal ) {
 		return;
 	}
-	return ( WC_Subscriptions::$wcs_order_contains_renewal )();
+	return ( WC_Subscriptions::$wcs_order_contains_renewal )( $order );
 }
 
 function wcs_get_orders_with_meta_query( $args ) {
@@ -242,6 +245,44 @@ class WC_Subscriptions {
 	 * @var function
 	 */
 	public static $wcs_is_checkout_blocks_api_request = null;
+
+	/**
+	 * Finds the slot of the card gateway that registered a Subscriptions callback.
+	 *
+	 * @param string $hook Hook name.
+	 * @param string $method Gateway method.
+	 * @return string|null Callback slot on the integration's default priority.
+	 */
+	public static function find_gateway_hook_slot( string $hook, string $method ): ?string {
+		foreach ( $GLOBALS['wp_filter'][ $hook ]->callbacks[10] ?? [] as $slot => $entry ) {
+			$callback = $entry['function'];
+			if ( is_array( $callback ) && $callback[0] instanceof WC_Payment_Gateway_WCPay &&
+				WC_Payment_Gateway_WCPay::GATEWAY_ID === $callback[0]->id && $method === $callback[1] ) {
+				return $slot;
+			}
+		}
+
+		return null;
+	}
+
+	/**
+	 * Exercise an extension-presence variant in a PHP process that loads only the classes it uses.
+	 * Starting a WordPress test process would install tables and clear uploads in the parent's fixture.
+	 *
+	 * @param string $code Standalone PHP source.
+	 * @param string ...$arguments Paths to the source files to load.
+	 * @return string Output from the child.
+	 * @throws \Symfony\Component\Process\Exception\ExceptionInterface If PHP did not complete the probe successfully.
+	 */
+	public static function run_in_fresh_process( string $code, string ...$arguments ): string {
+		$environment = array_fill_keys( array_keys( getenv() + $_ENV ), false );
+		// PHP 7.4 can load JSON through php.ini. Keep configured extensions available to the child.
+		$environment['XDEBUG_MODE'] = 'off';
+		$process                    = new Process( [ PHP_BINARY, '-d', 'display_errors=stderr', '-r', $code, '--', ...$arguments ], null, $environment );
+		$process->mustRun();
+
+		return $process->getOutput();
+	}
 
 	public static function set_wcs_order_contains_subscription( $callback ) {
 		self::$wcs_order_contains_subscription = $callback;
