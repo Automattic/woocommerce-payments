@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Accept WooCommerce 11.5's new admin not-found and access-denied messages in the non-admin wp-admin access E2E test.
