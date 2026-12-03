@@ -57,55 +57,26 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 	 */
 	public function test_extend_life_of_migration_file_logs() {
 		$this->move_existing_logs_aside();
-		$message = 'Test message 1234567890';
-		$log_dir = trailingslashit( WC_LOG_DIR );
-
-		// Log a message to create the migration file.
 		$logger = new WC_Payments_Subscription_Migration_Log_Handler();
 		$logger->init_hooks();
-		$logger->log( $message );
 
-		$log_files          = $this->get_log_files();
-		$this->fixture_logs = $log_files;
-		$this->assertNotEmpty( $log_files, 'Migration log file should be created.' );
-
-		// Rename migration file to have an old date in the filename to simulate an aged log file.
+		$log_dir  = trailingslashit( WC_LOG_DIR );
+		$handle   = WC_Payments_Subscription_Migration_Log_Handler::HANDLE;
 		$old_date = gmdate( 'Y-m-d', time() - YEAR_IN_SECONDS );
-		foreach ( $log_files as $log_file ) {
-			$old_filename  = basename( $log_file );
-			$new_filename  = preg_replace( '/\d{4}-\d{2}-\d{2}/', $old_date, $old_filename );
-			$new_file_path = $log_dir . $new_filename;
+		$old_path = $log_dir . $handle . '-' . $old_date . '-' . wp_hash( $handle ) . '.log';
+		$new_path = str_replace( $old_date, gmdate( 'Y-m-d' ), $old_path );
 
-			$this->fixture_logs[] = $new_file_path;
-			// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
-			rename( $log_file, $new_file_path );
-		}
+		// Seed the aged file directly. A shared logger may still hold the caller's open file descriptor.
+		$this->fixture_logs = [ $old_path, $new_path ];
+		wp_mkdir_p( $log_dir );
+		file_put_contents( $old_path, "Migration message\n" );
 
-		// Verify the file now has the old date.
-		$log_files_after_rename = $this->get_log_files();
-		$this->assertNotEmpty( $log_files_after_rename, 'Migration log file should exist after renaming.' );
-		$this->assertStringContainsString( $old_date, basename( $log_files_after_rename[0] ) );
-
-		// Trigger WC's log cleanup - our handler runs at priority 5 to rename files before WC deletes them.
+		// Let the real cleanup handlers rotate the fixture before WooCommerce expires old logs.
 		do_action( 'woocommerce_cleanup_logs' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
 
-		// Verify migration file still exists and has been renamed to today's date.
-		$migration_file_found = false;
-		$today                = gmdate( 'Y-m-d' );
-
-		foreach ( WC_Log_Handler_File::get_log_files() as $log_file_name ) {
-			if ( strpos( $log_file_name, WC_Payments_Subscription_Migration_Log_Handler::HANDLE ) === 0 ) {
-				$migration_file_found = true;
-				$migration_file_path  = $log_dir . $log_file_name;
-
-				// Verify file exists and has today's date in the filename.
-				$this->assertFileExists( $migration_file_path );
-				$this->assertStringContainsString( $today, $log_file_name, 'Migration file should be renamed to today\'s date.' );
-				$this->assertStringContainsString( $message, file_get_contents( $migration_file_path ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
-			}
-		}
-
-		$this->assertTrue( $migration_file_found, 'Migration log file should exist after cleanup.' );
+		$this->assertFileDoesNotExist( $old_path );
+		$this->assertFileExists( $new_path );
+		$this->assertSame( "Migration message\n", file_get_contents( $new_path ) );
 	}
 
 	/**
