@@ -408,13 +408,16 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 
 		$result        = $this->service->check_payment_intent_attached_to_order_succeeded( $order );
 		$first_notices = wc_get_notices( 'error' );
-		$this->service->check_payment_intent_attached_to_order_succeeded( $order );
+		wc_clear_notices();
+		$retry_result  = $this->service->check_payment_intent_attached_to_order_succeeded( $order );
 		$retry_notices = wc_get_notices( 'error' );
 
 		$this->assertSame( 'fail', $result['result'] );
+		$this->assertSame( 'fail', $retry_result['result'] );
 		$this->assertStringContainsString( 'earlier payment attempt for this order is still in progress', $first_notices[0]['notice'] );
 		$this->assertStringContainsString( 'earlier payment attempt for this order is still in progress', $retry_notices[0]['notice'] );
 		$this->assertStringContainsString( 'earlier payment attempt for this order is still in progress', $messages_for_the_block_checkout[0] );
+		$this->assertSame( $messages_for_the_block_checkout[0], $messages_for_the_block_checkout[1] );
 		$this->assertSame( 'pending', wc_get_order( $order->get_id() )->get_status() );
 		$this->assertSame( 1, preg_match_all( '/pi_attached_intent_id.*could not be cancelled, so a new payment was not started/', $this->get_order_notes_text( $order ) ) );
 	}
