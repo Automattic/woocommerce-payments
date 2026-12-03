@@ -242,7 +242,14 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 			)
 		);
 
-		$recovery_email = WC()->mailer()->get_emails()['WC_Payments_Email_Failed_Renewal_Authentication'] ?? null;
+		$emails         = WC()->mailer()->get_emails();
+		$recovery_email = $emails['WC_Payments_Email_Failed_Renewal_Authentication'] ?? null;
+		// WordPress restores hooks between tests, while older WooCommerce versions retain the initialized mailer.
+		if ( $recovery_email && false === has_action( 'woocommerce_woocommerce_payments_payment_requires_action', [ $recovery_email, 'trigger' ] ) ) {
+			/** This filter is documented in WooCommerce's WC_Emails::init(). */
+			$emails         = apply_filters( 'woocommerce_email_classes', $emails );
+			$recovery_email = $emails['WC_Payments_Email_Failed_Renewal_Authentication'] ?? null;
+		}
 		$this->assertInstanceOf( WC_Payments_Email_Failed_Renewal_Authentication::class, $recovery_email );
 		$messages = $this->capture_renewal_recovery_mail( $amazon_pay_gateway_id, $renewal_order, $recovery_email );
 
