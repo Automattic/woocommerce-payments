@@ -11,22 +11,43 @@
 class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_UnitTestCase {
 
 	/**
-	 * A log source used for testing dummy logs.
+	 * Caller-owned migration logs parked outside the logger's *.log selection.
 	 *
-	 * @var string
+	 * @var array<string,string>
 	 */
-	private $test_log_source = 'dummy-log-source';
+	private $saved_logs = [];
 
 	/**
-	 * Remove log files associated with these tests.
+	 * Paths created or renamed by this case.
+	 *
+	 * @var string[]
 	 */
-	public function tearDown(): void {
-		// Remove all log files.
-		foreach ( $this->get_log_files() as $log_file ) {
-			unlink( $log_file );
-		}
+	private $fixture_logs = [];
 
-		parent::tearDown();
+	/**
+	 * Start with an empty migration log set while preserving the original files.
+	 */
+	private function move_existing_logs_aside(): void {
+		foreach ( $this->get_log_files() as $path ) {
+			$backup = dirname( $path ) . '/.wcpay-' . wp_generate_uuid4() . '.bak';
+			rename( $path, $backup );
+			$this->saved_logs[ $path ] = $backup;
+		}
+	}
+
+	public function tear_down() {
+		try {
+			foreach ( array_unique( $this->fixture_logs ) as $path ) {
+				if ( file_exists( $path ) ) {
+					unlink( $path );
+				}
+			}
+		} finally {
+			foreach ( $this->saved_logs as $path => $backup ) {
+				rename( $backup, $path );
+			}
+			parent::tear_down();
+		}
 	}
 
 	/**
@@ -35,6 +56,7 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 	 * This ensures our migration files won't be deleted by WC's date-based log cleanup.
 	 */
 	public function test_extend_life_of_migration_file_logs() {
+		$this->move_existing_logs_aside();
 		$message = 'Test message 1234567890';
 		$log_dir = trailingslashit( WC_LOG_DIR );
 
@@ -43,7 +65,8 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 		$logger->init_hooks();
 		$logger->log( $message );
 
-		$log_files = $this->get_log_files();
+		$log_files          = $this->get_log_files();
+		$this->fixture_logs = $log_files;
 		$this->assertNotEmpty( $log_files, 'Migration log file should be created.' );
 
 		// Rename migration file to have an old date in the filename to simulate an aged log file.
@@ -53,6 +76,7 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 			$new_filename  = preg_replace( '/\d{4}-\d{2}-\d{2}/', $old_date, $old_filename );
 			$new_file_path = $log_dir . $new_filename;
 
+			$this->fixture_logs[] = $new_file_path;
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename
 			rename( $log_file, $new_file_path );
 		}
@@ -90,19 +114,21 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 	 * This ensures memory-efficient stream-based merging maintains proper log order.
 	 */
 	public function test_extend_life_of_migration_file_logs_merges_files_in_chronological_order() {
+		$this->move_existing_logs_aside();
 		$logger = new WC_Payments_Subscription_Migration_Log_Handler();
 		$logger->init_hooks();
 
-		$log_dir       = trailingslashit( WC_LOG_DIR );
-		$old_message   = 'Old message from yesterday';
-		$new_message   = 'New message from today';
-		$today         = gmdate( 'Y-m-d' );
-		$old_date      = gmdate( 'Y-m-d', time() - DAY_IN_SECONDS );
-		$hash          = wp_hash( WC_Payments_Subscription_Migration_Log_Handler::HANDLE );
-		$old_file_name = WC_Payments_Subscription_Migration_Log_Handler::HANDLE . "-{$old_date}-{$hash}.log";
-		$new_file_name = WC_Payments_Subscription_Migration_Log_Handler::HANDLE . "-{$today}-{$hash}.log";
-		$old_file_path = $log_dir . $old_file_name;
-		$new_file_path = $log_dir . $new_file_name;
+		$log_dir            = trailingslashit( WC_LOG_DIR );
+		$old_message        = 'Old message from yesterday';
+		$new_message        = 'New message from today';
+		$today              = gmdate( 'Y-m-d' );
+		$old_date           = gmdate( 'Y-m-d', time() - DAY_IN_SECONDS );
+		$hash               = wp_hash( WC_Payments_Subscription_Migration_Log_Handler::HANDLE );
+		$old_file_name      = WC_Payments_Subscription_Migration_Log_Handler::HANDLE . "-{$old_date}-{$hash}.log";
+		$new_file_name      = WC_Payments_Subscription_Migration_Log_Handler::HANDLE . "-{$today}-{$hash}.log";
+		$old_file_path      = $log_dir . $old_file_name;
+		$new_file_path      = $log_dir . $new_file_name;
+		$this->fixture_logs = [ $old_file_path, $new_file_path ];
 
 		// The test writes into WC_LOG_DIR directly, so it must not rely on another test having created it.
 		wp_mkdir_p( $log_dir );
@@ -148,10 +174,7 @@ class WC_Payments_Subscription_Migration_File_Log_Handler_Test extends WCPAY_Uni
 		$logs = [];
 
 		foreach ( WC_Log_Handler_File::get_log_files() as $log_file_name ) {
-			$is_migration_log = strpos( $log_file_name, WC_Payments_Subscription_Migration_Log_Handler::HANDLE ) === 0;
-			$is_test_log      = strpos( $log_file_name, $this->test_log_source ) === 0;
-
-			if ( $is_migration_log || $is_test_log ) {
+			if ( strpos( $log_file_name, WC_Payments_Subscription_Migration_Log_Handler::HANDLE ) === 0 ) {
 				$logs[] = trailingslashit( WC_LOG_DIR ) . $log_file_name;
 			}
 		}
