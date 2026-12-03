@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Improve PHPUnit suite performance and test isolation.
