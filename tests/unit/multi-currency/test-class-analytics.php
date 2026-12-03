@@ -21,9 +21,6 @@ use WCPay\MultiCurrency\MultiCurrency;
  * Analytics unit tests.
  */
 class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
-	/** @var array Server state before simulating an analytics REST request. */
-	private $original_server;
-
 	/**
 	 * Analytics instance.
 	 *
@@ -74,8 +71,6 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 
 		$this->add_mock_order_with_meta();
 		$this->set_is_admin( true );
-		$this->original_server  = $_SERVER;
-		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
 		// Add manage_woocommerce capability to user.
 		$cb = $this->create_can_manage_woocommerce_cap_override( true );
 		add_filter( 'user_has_cap', $cb );
@@ -98,8 +93,14 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 			->method( 'get_available_currencies' )
 			->willReturn( $this->get_mock_available_currencies() );
 
-		$this->analytics = new Analytics( $this->mock_multi_currency, $mock_settings );
-		$this->analytics->init_hooks();
+		$this->analytics        = new Analytics( $this->mock_multi_currency, $mock_settings );
+		$original_server        = $_SERVER;
+		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
+		try {
+			$this->analytics->init_hooks();
+		} finally {
+			$_SERVER = $original_server;
+		}
 
 		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
 		$this->mock_localization_service->expects( $this->any() )
@@ -114,8 +115,6 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 */
 	public function tear_down() {
 		$this->delete_mock_orders();
-
-		$_SERVER = $this->original_server;
 
 		parent::tear_down();
 	}
