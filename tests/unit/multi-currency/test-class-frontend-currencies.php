@@ -923,11 +923,10 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
-	 * The recorded ids are dropped once the factory is done, so a later read in the same request does
-	 * not look up or inherit the previous batch's currencies, and the list cannot grow for the life of
-	 * the request.
+	 * The precision folded in during a factory read is dropped once the factory is done, so a later
+	 * read in the same request does not inherit the previous batch's currencies.
 	 */
-	public function test_loading_order_ids_are_cleared_once_the_factory_is_done() {
+	public function test_loading_order_precision_is_cleared_once_the_factory_is_done() {
 		$selected            = 'USD';
 		$frontend_currencies = $this->reinit_with_real_utils( [ 'JPY' ] );
 		$this->mock_multi_currency
@@ -949,15 +948,13 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		wp_cache_flush();
 		wc_get_order( $order->get_id() );
 
-		$ids = new ReflectionProperty( FrontendCurrencies::class, 'loading_order_ids' );
-		$ids->setAccessible( true );
 		$resolved = new ReflectionProperty( FrontendCurrencies::class, 'loading_order_decimals' );
 		$resolved->setAccessible( true );
+		$this->assertSame( 2, $resolved->getValue( $frontend_currencies ), 'The read should have folded in the order precision.' );
 
-		// The next price lookup is what notices the factory has finished and drops both the ids and the
-		// precision they implied, so a later price is not raised by an order that is no longer loading.
+		// The next price lookup is what notices the factory has finished and drops the precision the
+		// order implied, so a later price is not raised by an order that is no longer loading.
 		$frontend_currencies->get_price_decimals( 2 );
-		$this->assertSame( [], $ids->getValue( $frontend_currencies ) );
 		$this->assertSame( 0, $resolved->getValue( $frontend_currencies ) );
 	}
 
@@ -1038,33 +1035,50 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 	/**
 	 * Once no order is loading, the selected currency governs again and a previously loaded order's
-	 * precision does not linger.
+	 * precision does not linger, neither for other prices nor for the next order read.
 	 */
 	public function test_loading_an_order_does_not_change_later_prices_on_the_request() {
-		$selected            = 'USD';
-		$frontend_currencies = $this->reinit_with_real_utils( [ 'JPY' ] );
-		$this->mock_multi_currency
-			->method( 'get_selected_currency' )
-			->willReturnCallback(
-				function () use ( &$selected ) {
-					return new Currency( $this->localization_service, $selected );
-				}
-			);
+		$zero_decimal_store = function () {
+			return 0;
+		};
 
-		$order = WC_Helper_Order::create_order();
-		$order->set_currency( 'USD' );
-		$order->set_total( '13.19' );
-		$order->save();
+		try {
+			$selected            = 'USD';
+			$frontend_currencies = $this->reinit_with_real_utils( [ 'JPY' ] );
+			$this->mock_multi_currency
+				->method( 'get_selected_currency' )
+				->willReturnCallback(
+					function () use ( &$selected ) {
+						return new Currency( $this->localization_service, $selected );
+					}
+				);
 
-		$selected = 'JPY';
-		$frontend_currencies->selected_currency_changed();
+			$usd = WC_Helper_Order::create_order();
+			$usd->set_currency( 'USD' );
+			$usd->set_total( '13.19' );
+			$usd->save();
+			$jpy = WC_Helper_Order::create_order();
+			$jpy->set_currency( 'JPY' );
+			$jpy->set_total( '3000' );
+			$jpy->save();
 
-		wp_cache_flush();
-		$this->assertSame( '13.19', wc_get_order( $order->get_id() )->get_total() );
+			$selected = 'JPY';
+			$frontend_currencies->selected_currency_changed();
+			add_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
 
-		// No order is loading now, so the selected JPY governs again and the USD order's 2 decimals
-		// must not linger.
-		$this->assertSame( 0, $frontend_currencies->get_price_decimals( 2 ) );
+			wp_cache_flush();
+			$this->assertSame( '13.19', wc_get_order( $usd->get_id() )->get_total() );
+
+			// No order is loading now, so the selected JPY governs again and the USD order's 2 decimals
+			// must not linger.
+			$this->assertSame( 0, $frontend_currencies->get_price_decimals( 2 ) );
+
+			// Nor may they carry over to the next order read: the JPY order is stored as 3000.00, and is
+			// read back at its own zero decimals.
+			$this->assertSame( '3000', wc_get_order( $jpy->get_id() )->get_total() );
+		} finally {
+			remove_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+		}
 	}
 
 	/**
@@ -1116,10 +1130,11 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
-	 * A currency code no locale knows must not break the read. get_currency_format() falls back to two
-	 * decimals for an unrecognised code, so the floor can only rise, never drop below what is stored.
+	 * A currency code no locale knows must not break the read. get_currency_format() returns two
+	 * decimals for an unrecognised code, so the order keeps a two-decimal total even where the store
+	 * and selected currency have none.
 	 */
-	public function test_loading_an_order_in_an_unknown_currency_falls_back_to_the_floor() {
+	public function test_loading_an_order_in_an_unknown_currency_uses_the_default_decimals() {
 		$zero_decimal_store = function () {
 			return 0;
 		};
