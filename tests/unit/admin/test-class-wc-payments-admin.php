@@ -729,7 +729,8 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 		$theorder_backup     = $GLOBALS['theorder'] ?? null;
 		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		// get_current_screen() only returns a real WP_Screen, so the screen mock from set_up() can't stand in.
+		// The screen mock from set_up() can't stand in: since WordPress 7.0 get_current_screen() returns null for
+		// anything that isn't a WP_Screen, and a real one keeps the test valid on every supported version.
 		// Swapping the global directly (unlike set_current_screen()) leaves $taxnow and $typenow alone.
 		$current_screen_backup     = $GLOBALS['current_screen'] ?? null;
 		$GLOBALS['current_screen'] = WP_Screen::get( self::ORDER_EDIT_SCREEN_ID ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
