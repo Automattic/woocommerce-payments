@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Process card checkouts as card payments when the Store API request names another payment method.
