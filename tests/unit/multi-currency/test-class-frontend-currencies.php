@@ -1209,6 +1209,34 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
+	 * The legacy read loads the order's meta before its totals are set, so the lookup is served from the
+	 * meta cache rather than costing a query per order.
+	 */
+	public function test_get_currencies_for_order_ids_reads_legacy_meta_from_the_cache() {
+		$no_hpos = function () {
+			return 'no';
+		};
+		add_filter( 'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, $no_hpos );
+
+		try {
+			$order = WC_Helper_Order::create_order();
+			$order->set_currency( 'USD' );
+			$order->save();
+			$order_id = $order->get_id();
+
+			wp_cache_flush();
+			// What WC_Order_Data_Store_CPT::read_order_data() does before it sets the totals.
+			get_post_meta( $order_id );
+
+			$before = get_num_queries();
+			$this->assertSame( [ $order_id => 'USD' ], $this->get_currencies_for_order_ids_method()->invoke( $this->frontend_currencies, [ $order_id ] ) );
+			$this->assertSame( $before, get_num_queries() );
+		} finally {
+			remove_filter( 'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, $no_hpos );
+		}
+	}
+
+	/**
 	 * The same lookup against the HPOS orders table rather than post meta.
 	 */
 	public function test_get_currencies_for_order_ids_reads_stored_currencies_on_hpos() {

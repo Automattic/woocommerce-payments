@@ -839,21 +839,26 @@ class FrontendCurrencies {
 		$ids     = array_values( array_unique( array_filter( array_map( 'absint', $order_ids ) ) ) );
 		$missing = array_values( array_diff( $ids, array_keys( $this->order_currency_cache ) ) );
 
-		if ( ! empty( $missing ) ) {
+		if ( ! empty( $missing ) && ! \WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
+			// The legacy read has already loaded each order's meta, so this is normally served from the
+			// meta cache. update_meta_cache() skips ids that are cached and loads the rest in one query.
+			update_meta_cache( 'post', $missing );
+			foreach ( $missing as $id ) {
+				$currency = get_post_meta( $id, '_order_currency', true );
+				if ( is_string( $currency ) && '' !== $currency ) {
+					$this->order_currency_cache[ $id ] = $currency;
+				}
+			}
+		} elseif ( ! empty( $missing ) ) {
+			// There is no public API for one column of the orders table, so read it directly.
+			// OrderUtil::get_table_for_orders() only exists from WooCommerce 7.9, and the plugin supports 7.6.
+			$orders_table = method_exists( OrderUtil::class, 'get_table_for_orders' )
+				? OrderUtil::get_table_for_orders()
+				: $wpdb->prefix . 'wc_orders';
 			$placeholders = implode( ',', array_fill( 0, count( $missing ), '%d' ) );
 
-			if ( \WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
-				// OrderUtil::get_table_for_orders() only exists from WooCommerce 7.9, and the plugin supports 7.6.
-				$orders_table = method_exists( OrderUtil::class, 'get_table_for_orders' )
-					? OrderUtil::get_table_for_orders()
-					: $wpdb->prefix . 'wc_orders';
-
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cached on the instance for the request; the table name comes from OrderUtil or $wpdb->prefix and the %d placeholders are generated from a count, not from input.
-				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, currency FROM {$orders_table} WHERE id IN ({$placeholders})", $missing ) );
-			} else {
-				// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- Cached on the instance for the request; the %d placeholders are generated from a count, not from input.
-				$rows = $wpdb->get_results( $wpdb->prepare( "SELECT post_id AS id, meta_value AS currency FROM {$wpdb->postmeta} WHERE meta_key = '_order_currency' AND post_id IN ({$placeholders})", $missing ) );
-			}
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cached on the instance for the request; the table name comes from OrderUtil or $wpdb->prefix and the %d placeholders are generated from a count, not from input.
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, currency FROM {$orders_table} WHERE id IN ({$placeholders})", $missing ) );
 
 			foreach ( (array) $rows as $row ) {
 				if ( ! empty( $row->currency ) ) {
