@@ -249,7 +249,8 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_wcpay_request( Refund_Charge::class, 0 );
 
-		$response = $this->controller->process_refund( $this->order_refund_request( $order, $charge_amount ) );
+		$controller = new WC_REST_Payments_Refunds_Controller( WC_Payments::get_payments_api_client() );
+		$response   = $controller->process_refund( $this->order_refund_request( $order, $charge_amount ) );
 
 		$this->assertInstanceOf( WP_Error::class, $response );
 		$this->assertSame( 'wcpay_refund_exceeds_order_remaining', $response->get_error_code() );
@@ -278,7 +279,8 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_wcpay_request( Refund_Charge::class, 0 );
 
-		$response = $this->controller->process_refund( $this->order_refund_request( $order, $charge_amount ) );
+		$controller = new WC_REST_Payments_Refunds_Controller( WC_Payments::get_payments_api_client() );
+		$response   = $controller->process_refund( $this->order_refund_request( $order, $charge_amount ) );
 
 		$this->assertInstanceOf( WP_Error::class, $response );
 		$this->assertSame(
@@ -294,7 +296,8 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 		// The helper order is paid with BACS, which cannot refund automatically.
 		$order = WC_Helper_Order::create_order( 1, 50 );
 
-		$response = $this->controller->process_refund( $this->order_refund_request( $order, 5000 ) );
+		$controller = new WC_REST_Payments_Refunds_Controller( WC_Payments::get_payments_api_client() );
+		$response   = $controller->process_refund( $this->order_refund_request( $order, 5000 ) );
 
 		$this->assertInstanceOf( WP_Error::class, $response );
 		$this->assertSame( 'wcpay_refund_payment', $response->get_error_code() );
