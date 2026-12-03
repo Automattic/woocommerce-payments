@@ -93,7 +93,7 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 			$this->createMock( MultiCurrencySettingsInterface::class ),
 			$mock_api_client,
 			$mock_account,
-			new WC_Payments_Localization_Service(),
+			WC_Payments::get_localization_service(),
 			$mock_cache,
 			$this->createMock( Utils::class ),
 			null
