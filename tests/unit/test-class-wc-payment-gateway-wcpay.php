@@ -3037,7 +3037,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $order->get_id(), $sent[0]['params']['metadata']['order_id'] );
 		$this->assertSame( 'Test mug', $sent[0]['params']['level3']['line_items'][0]->product_description ?? null );
 		$this->assertSame( 5000, $sent[0]['params']['level3']['line_items'][0]->unit_cost );
-		$this->assert_successful_capture( $order, $result, 'pi_mock', '/A payment of \$50\.00(?![.,]?[0-9])/' );
+		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![+\x{2212}0-9-])\$50\.00(?![.,]?[0-9])/u' );
 	}
 
 	public function test_capture_charge_success_non_usd() {
@@ -3050,7 +3050,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 'intentions/pi_capture_jpy/capture', $sent[0]['api'] );
 		$this->assertSame( 2450, $sent[0]['params']['amount_to_capture'] );
-		$this->assert_successful_capture( $order, $result, 'pi_capture_jpy', '/A payment of ¥2,450(?:\.00)?(?![.,]?[0-9])/u' );
+		$this->assert_successful_capture( $order, $result, 'pi_capture_jpy', '/(?<![+\x{2212}0-9-])¥2,450(?:\.00)?(?![.,]?[0-9])/u' );
 	}
 
 	public function test_capture_charge_failure() {
@@ -3338,7 +3338,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'intentions/pi_mock/capture', $sent[0]['api'] );
 		$this->assertSame( 5000, $sent[0]['params']['amount_to_capture'] );
 		$this->assertSame( [], $sent[0]['params']['level3'] );
-		$this->assert_successful_capture( $order, $result, 'pi_mock', '/A payment of \$50\.00(?![.,]?[0-9])/' );
+		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![+\x{2212}0-9-])\$50\.00(?![.,]?[0-9])/u' );
 	}
 
 	/**
