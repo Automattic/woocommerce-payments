@@ -1275,7 +1275,6 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			WC_Payments::get_localization_service(),
 			WC_Payments::get_database_cache()
 		);
-		$mccy->init_hooks();
 
 		$price        = 10.0;
 		$mock_product = new WC_Product();
@@ -1297,6 +1296,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$original_server        = $_SERVER;
 		$_SERVER['REQUEST_URI'] = $request_uri;
 		try {
+			$mccy->init_hooks();
 			$mock_product->get_price_html();
 
 			$this->assertEquals( $store_currency_args, ( $spy_return_store_currency->received_args )() );
