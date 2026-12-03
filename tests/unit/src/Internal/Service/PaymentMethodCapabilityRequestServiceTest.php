@@ -187,6 +187,16 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->completed_calls[] = [ $payment_method_id, $status, $source ];
 	}
 
+	public function test_init_hooks_registers_the_job_callback() {
+		$callback = [ $this->sut, 'run_job' ];
+		$this->assertFalse( has_action( PaymentMethodCapabilityRequestService::JOB_HOOK, $callback ) );
+
+		$this->sut->init_hooks();
+
+		$this->assertSame( 10, has_action( PaymentMethodCapabilityRequestService::JOB_HOOK, $callback ) );
+		remove_action( PaymentMethodCapabilityRequestService::JOB_HOOK, $callback, 10 );
+	}
+
 	public function test_schedule_request_schedules_job_with_payment_method_and_source() {
 		$this->mock_action_scheduler->expects( $this->once() )
 			->method( 'schedule_job' )
