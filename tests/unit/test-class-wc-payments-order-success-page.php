@@ -120,6 +120,18 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_keeps_email_verification_when_the_order_has_no_intent_status() {
+		// Orders created before the intent status was recorded carry no status, so they cannot prove a payment.
+		$order = $this->create_paid_woopayments_order( 'pi_abc123' );
+		$order->delete_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY );
+		$order->save();
+		$this->set_session_paid_intent_id( 'pi_abc123' );
+
+		$this->assertTrue(
+			$this->payments_order_success_page->maybe_skip_email_verification_after_payment( true, $order, 'order-received' )
+		);
+	}
+
 	public function test_keeps_email_verification_when_the_session_has_no_paid_intent() {
 		// A bare order-key leak in another session carries no paid intent, so verification still applies.
 		$order = $this->create_paid_woopayments_order( 'pi_abc123' );

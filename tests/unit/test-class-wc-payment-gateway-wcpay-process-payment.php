@@ -1387,6 +1387,11 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		// Arrange: The request claims Multibanco.
 		$payment_information = new WCPay\Payment_Information( 'pm_mock', $mock_order, null, null, null, null, null, '', Payment_Method::MULTIBANCO );
 
+		// Assert: The pending order stays in the session until 3DS completes.
+		$this->mock_dpps
+			->expects( $this->never() )
+			->method( 'remove_session_processing_order' );
+
 		// Act: process payment.
 		$result = $this->mock_wcpay_gateway->process_payment_for_order( $this->createMock( 'WC_Cart' ), $payment_information );
 
