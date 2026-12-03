@@ -1174,7 +1174,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$script = $match[1];
 
 		// Check the settings PHP emits for the browser's checkout configuration.
-		$this->assertMatchesRegularExpression( '/\bwindow\s*\.\s*wcpay_upe_config(?![\w$])/', $script );
+		$this->assertMatchesRegularExpression( '/\bObject\.assign\s*\(\s*window\.wcpay_upe_config\s*,\s*\{/', $script );
 		$this->assertMatchesRegularExpression( '/"cartTotal"\s*:\s*2475\s*[,}]/', $script );
 		$this->assertMatchesRegularExpression( '/"currency"\s*:\s*"CAD"\s*[,}]/', $script );
 		$this->assertMatchesRegularExpression( '/"paymentMethodsConfig"\s*:\s*\{\s*"card"\s*:\s*\{/', $script );
