@@ -143,8 +143,14 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		}
 	}
 
-	public function set_up() {
-		parent::set_up();
+	/**
+	 * Subscription classes can be provided by the extension or by our test helpers.
+	 * Only restore public static properties declared by a test helper.
+	 *
+	 * @return Generator<string, array>
+	 */
+	private function subscription_stub_defaults(): Generator {
+		static $defaults = [];
 
 		foreach ( [
 			WC_Subscriptions::class,
@@ -153,8 +159,31 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 			WC_Subscriptions_Synchroniser::class,
 			WC_Subscriptions_Change_Payment_Gateway::class,
 		] as $helper ) {
-			if ( class_exists( $helper, false ) ) {
-				$this->subscription_helper_state[ $helper ] = ( new ReflectionClass( $helper ) )->getStaticProperties();
+			if ( ! class_exists( $helper, false ) ) {
+				continue;
+			}
+			if ( ! isset( $defaults[ $helper ] ) ) {
+				$defaults[ $helper ] = [];
+				$class               = new ReflectionClass( $helper );
+				if ( dirname( (string) $class->getFileName() ) === __DIR__ . '/unit/helpers' ) {
+					$declared = $class->getDefaultProperties();
+					foreach ( $class->getProperties( ReflectionProperty::IS_STATIC ) as $property ) {
+						if ( $property->isPublic() && $property->getDeclaringClass()->getName() === $helper ) {
+							$defaults[ $helper ][ $property->name ] = $declared[ $property->name ];
+						}
+					}
+				}
+			}
+			yield $helper => $defaults[ $helper ];
+		}
+	}
+
+	public function set_up() {
+		parent::set_up();
+
+		foreach ( $this->subscription_stub_defaults() as $helper => $defaults ) {
+			foreach ( array_keys( $defaults ) as $name ) {
+				$this->subscription_helper_state[ $helper ][ $name ] = $helper::${$name};
 			}
 		}
 
@@ -190,7 +219,9 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		}
 		$this->gateway_settings_backup = [];
 
-		foreach ( $this->subscription_helper_state as $helper => $properties ) {
+		foreach ( $this->subscription_stub_defaults() as $helper => $defaults ) {
+			// A stub first loaded during the case had no incoming values.
+			$properties = $this->subscription_helper_state[ $helper ] ?? $defaults;
 			foreach ( $properties as $name => $value ) {
 				$helper::${$name} = $value;
 			}
@@ -207,10 +238,10 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		$this->get_payment_method_registry_instance_property()->setValue( null, $this->payment_method_registry_backup );
 		$this->payment_method_registry_backup = null;
 
-		parent::tear_down();
-
-		if ( $this->option_cache_backup ) {
-			if ( $this->restore_captured_option_cache ) {
+		try {
+			parent::tear_down();
+		} finally {
+			if ( $this->option_cache_backup && $this->restore_captured_option_cache ) {
 				$this->restore_option_cache();
 			}
 			$this->option_cache_backup           = [];
