@@ -27,6 +27,11 @@ echo "Setting up WooPayments for E2E testing..."
 # Ensure environment is marked as development so dev-only CLI commands are available.
 wp config set WP_ENVIRONMENT_TYPE development --quiet 2>/dev/null || true
 
+# Log PHP errors to wp-content/debug.log, not the page: qit-e2e-run.yml prints fatals from that log.
+wp config set WP_DEBUG true --raw --type=constant --quiet || echo "Warning: unable to set WP_DEBUG."
+wp config set WP_DEBUG_DISPLAY false --raw --type=constant --quiet || echo "Warning: unable to set WP_DEBUG_DISPLAY."
+wp config set WP_DEBUG_LOG true --raw --type=constant --quiet || echo "Warning: unable to set WP_DEBUG_LOG."
+
 # Match the legacy E2E site title; the home page test and the dispute cover letter read it.
 wp option update blogname "WooPayments E2E site" --quiet || echo "Warning: unable to set the site title."
 
