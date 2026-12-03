@@ -10,6 +10,7 @@ use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Create_Setup_Intention;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
 use WCPay\Exceptions\API_Exception;
@@ -149,6 +150,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$mock_dpps           = $this->createMock( Duplicate_Payment_Prevention_Service::class );
 		$mock_payment_method = $this->createMock( UPE_Payment_Method::class );
 		$mock_payment_method->method( 'is_reusable' )->willReturn( true );
+		// The gateway derives its ID from the payment method, so the card gateway needs a card one.
+		$mock_payment_method->method( 'get_id' )->willReturn( Payment_Method::CARD );
 
 		$this->mock_wcpay_gateway = $this->getMockBuilder( '\WC_Payment_Gateway_WCPay' )
 			->setConstructorArgs(

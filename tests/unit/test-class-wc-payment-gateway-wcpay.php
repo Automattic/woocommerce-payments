@@ -5652,7 +5652,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		$_POST['wcpay-fraud-prevention-token'] = 'correct-token';
 		$_POST['payment_method']               = $payment_method;
-		$pi                                    = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', 'card' );
+		$pi                                    = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', 'sepa_debit' );
 
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 		$request->expects( $this->once() )
@@ -5662,7 +5662,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( WC_Helper_Intention::create_intention( [ 'status' => 'success' ] ) );
 
-		$this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+		$this->get_gateway( Payment_Method::SEPA )->process_payment_for_order( WC()->cart, $pi );
 	}
 
 	/**

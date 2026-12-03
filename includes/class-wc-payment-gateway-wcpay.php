@@ -417,6 +417,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	protected $stripe_id;
 
 	/**
+	 * Whether a posted payment method of another gateway was already logged for this request.
+	 *
+	 * @var bool
+	 */
+	private $logged_payment_method_mismatch = false;
+
+	/**
 	 * WC_Payment_Gateway_WCPay constructor.
 	 *
 	 * @param WC_Payments_API_Client               $payments_api_client                  - WooCommerce Payments API client.
@@ -1577,6 +1584,17 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			$this->update_woopay_order_flag( $order, $is_request_composed_by_woopay );
 			$payment_information = $this->prepare_payment_information( $order );
+
+			// The saved token is looked up by the posted payment method, which the Store API takes from the
+			// shopper's payment_data (see get_requested_gateway_id()), so it may belong to another gateway.
+			$token = $payment_information instanceof Payment_Information ? $payment_information->get_payment_token() : null;
+			if ( null !== $token && $token->get_gateway_id() !== $this->id ) {
+				throw new Process_Payment_Exception(
+					__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
+					'payment_token_gateway_mismatch'
+				);
+			}
+
 			return $this->process_payment_for_order( WC()->cart, $payment_information );
 		} catch ( Exception $e ) {
 			// Log the exception.
@@ -2881,15 +2899,50 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Get the payment method chosen by the customer for the payment processing.
-	 * This payment method is needed in case of the deferred intent creation flow only, because this is the only time when the current gateway might process payments other than of the card type.
+	 * Get the payment method of the gateway processing the request, which is what the intent is created for.
+	 * When the request posts no payment method (subscription renewals, the card setup intent request), this is card.
 	 * Payment method is only one in case of the deferred intent creation flow, hence the first element of the array is returned.
 	 *
 	 * @return string|null Payment method to use for the intent.
 	 */
 	public function get_payment_method_to_use_for_intent() {
+		return $this->get_payment_methods_from_gateway_id( $this->get_requested_gateway_id() )[0];
+	}
+
+	/**
+	 * Get the ID of the gateway whose payment method the request pays with.
+	 *
+	 * WooCommerce only checks that the gateway processing the payment is available, while the Store API fills $_POST
+	 * from the shopper's payment_data. The payment method posted there could name another gateway, even a disabled
+	 * one, so this gateway's own ID is used whenever one is posted. With nothing posted (subscription renewals, the
+	 * card setup intent request) the empty value is kept, so those flows behave as before.
+	 *
+	 * @return string The gateway ID, or an empty string when the request posts no payment method.
+	 */
+	private function get_requested_gateway_id(): string {
 		$requested_payment_method = sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		return $this->get_payment_methods_from_gateway_id( $requested_payment_method )[0];
+		if ( empty( $requested_payment_method ) ) {
+			return '';
+		}
+
+		// Express checkout posts `card` and the wallets map to card, so compare payment methods rather than IDs.
+		// Several readers call this per request, so the mismatch is logged once.
+		if (
+			! $this->logged_payment_method_mismatch &&
+			$requested_payment_method !== $this->id &&
+			$this->get_payment_methods_from_gateway_id( $requested_payment_method )[0] !== $this->get_payment_methods_from_gateway_id( $this->id )[0]
+		) {
+			$this->logged_payment_method_mismatch = true;
+			Logger::warning(
+				sprintf(
+					'Ignoring the posted payment method %s, which does not belong to the %s gateway processing the request.',
+					wp_json_encode( substr( $requested_payment_method, 0, 64 ) ),
+					$this->id
+				)
+			);
+		}
+
+		return $this->id;
 	}
 
 	/**
@@ -2938,13 +2991,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 		}
 
-		$requested_payment_method = sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		$token                    = $payment_information->get_payment_token();
-		$payment_methods          = [];
+		$requested_gateway_id = $this->get_requested_gateway_id();
+		$token                = $payment_information->get_payment_token();
+		$payment_methods      = [];
 
-		if ( ! empty( $requested_payment_method ) ) {
+		if ( '' !== $requested_gateway_id ) {
 			// All checkout requests should contain $_POST context, so we check this first.
-			$payment_methods = $this->get_payment_methods_from_gateway_id( $requested_payment_method );
+			$payment_methods = $this->get_payment_methods_from_gateway_id( $requested_gateway_id );
 		} elseif ( ! is_null( $token ) ) {
 			// If $_POST is empty, this may be a subscription renewal, where saved payment token will be present instead.
 			$order           = $payment_information->get_order();

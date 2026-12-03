@@ -138,6 +138,8 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 
 		$mock_dpps           = $this->createMock( Duplicate_Payment_Prevention_Service::class );
 		$mock_payment_method = $this->createMock( UPE_Payment_Method::class );
+		// The gateway derives its ID from the payment method, so the card gateway needs a card one.
+		$mock_payment_method->method( 'get_id' )->willReturn( Payment_Method::CARD );
 
 		// Arrange: Mock WC_Payment_Gateway_WCPay so that some of its methods can be
 		// mocked, and their return values can be used for testing.
