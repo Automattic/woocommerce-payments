@@ -135,20 +135,23 @@ jobs:
 
       # WordPress Playground runs in the visitor's browser and can only fetch public URLs.
       # Its artifact proxy downloads the exact uploads by ID, without resolving a branch.
-      # Requires the proxy's artifact-id endpoint to be deployed before this workflow changes.
+      # The PR parameter also verifies each upload against the PR's latest commit.
       # The build artifact wraps the plugin zip, so the Blueprints unzip it before installing.
       - name: "Build the WordPress Playground preview links"
         id: playground
         env:
           BUILD_ARTIFACT_ID: ${{ steps.playground-build.outputs.artifact-id }}
           PREVIEW_ARTIFACT_ID: ${{ steps.playground-preview.outputs.artifact-id }}
+          PR_NUMBER: ${{ github.event.number }}
         run: |
+          test -n "$PR_NUMBER"
           test -n "$BUILD_ARTIFACT_ID"
           test -n "$PREVIEW_ARTIFACT_ID"
           ARTIFACT_PROXY=$( jq -rn \
             --arg org "$GITHUB_REPOSITORY_OWNER" \
             --arg repo "${GITHUB_REPOSITORY#*/}" \
-            '"https://playground.wordpress.net/plugin-proxy.php?org=\($org|@uri)&repo=\($repo|@uri)"' )
+            --arg pr "$PR_NUMBER" \
+            '"https://playground.wordpress.net/plugin-proxy.php?org=\($org|@uri)&repo=\($repo|@uri)&pr=\($pr|@uri)"' )
 
           BLUEPRINTS=$( jq -cn \
             --arg proxy "$ARTIFACT_PROXY" \
@@ -230,7 +233,7 @@ jobs:
           - :test_tube: [Open with demo data](${PLAYGROUND_DEMO_URL}): the store looks connected and shows made-up balances, payouts, transactions and disputes. It cannot take payments.
           - :electric_plug: [Open unconnected](${PLAYGROUND_URL}): a fresh store on the Connect screen. Connecting from there does not work.
 
-          :information_source: Neither can onboard a new account, take a payment or receive webhooks. The demo data never changes, so it shows how screens look, not how the server behaves. The links stop working 14 days after the last build. To run a preview against a sandbox connection, [do it locally](https://github.com/Automattic/woocommerce-payments/tree/develop/dev/playground#connecting-a-sandbox).
+          :information_source: Neither can onboard a new account, take a payment or receive webhooks. The demo data never changes, so it shows how screens look, not how the server behaves. The links stop working when another commit is pushed or the artifacts expire after 14 days; a successful build refreshes them. To run a preview against a sandbox connection, [do it locally](https://github.com/Automattic/woocommerce-payments/tree/develop/dev/playground#connecting-a-sandbox).
 
           ---
 
