@@ -35,6 +35,19 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	const ORDER_EDIT_SCREEN_ID = 'woocommerce_page_wc-orders';
 
 	/**
+	 * An order paid in US dollars on an account that settles in Hong Kong dollars, which WooCommerce also shows as "$".
+	 */
+	const ORDER_CURRENCY      = 'USD';
+	const SETTLEMENT_CURRENCY = 'HKD';
+	const FEE                 = 167.73;
+
+	const ZERO_DECIMAL_SETTLEMENT_CURRENCY = 'JPY';
+	const ZERO_DECIMAL_FEE                 = 160;
+
+	const CODE_AS_SYMBOL_CURRENCY = 'CHF';
+	const MARKUP_CURRENCY         = '<a href="https://example.com">X</a>';
+
+	/**
 	 * @var WC_Payments_Account|MockObject
 	 */
 	private $mock_account;
@@ -170,6 +183,8 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		if ( $this->current_screen_backup ) {
 			$GLOBALS['current_screen'] = $this->current_screen_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 		}
+
+		unset( $GLOBALS['theorder'] );
 
 		parent::tear_down();
 	}
@@ -680,6 +695,246 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		wp_deregister_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
 		$_REQUEST = [];
 		Constants::clear_constants();
+	}
+
+	public function test_transaction_fee_shows_its_currency_code_when_it_differs_from_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_another_currency_follows_the_store_number_format() {
+		update_option( 'woocommerce_currency_pos', 'right_space' );
+		update_option( 'woocommerce_price_decimal_sep', ',' );
+		update_option( 'woocommerce_price_thousand_sep', '.' );
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, 1167.73, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( "-1.167,73\u{a0}$ HKD", $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_another_currency_keeps_its_own_decimals() {
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_a_zero_decimal_currency_shows_no_decimals() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::ZERO_DECIMAL_FEE, self::ZERO_DECIMAL_SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-¥160 JPY', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_whose_symbol_is_its_code_shows_the_code_once() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::CODE_AS_SYMBOL_CURRENCY );
+
+		$this->assertSame( '-CHF167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_lowercase_saved_currency_shows_it_uppercase() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, strtolower( self::SETTLEMENT_CURRENCY ) );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_lowercase_saved_order_currency_shows_as_before() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, strtolower( self::ORDER_CURRENCY ) );
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_non_string_saved_currency_shows_in_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, null );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', [ self::SETTLEMENT_CURRENCY ] );
+		$order->save();
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_escapes_markup_in_the_saved_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::MARKUP_CURRENCY );
+
+		ob_start();
+		$this->payments_admin->display_wcpay_transaction_fee( $order->get_id() );
+		$html = ob_get_clean();
+
+		$this->assertStringNotContainsStringIgnoringCase( '<a ', $html );
+		$this->assertStringContainsString( '&lt;A HREF=', $html );
+	}
+
+	public function test_transaction_fee_in_the_order_currency_shows_as_before() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::ORDER_CURRENCY );
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_without_a_saved_currency_shows_in_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, null );
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	/**
+	 * Creates an order holding a WooPayments transaction fee.
+	 *
+	 * @param string      $order_currency The order's currency.
+	 * @param float       $fee            The fee.
+	 * @param string|null $fee_currency   The fee's saved currency, or null when none was saved.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_order_with_transaction_fee( string $order_currency, float $fee, ?string $fee_currency ): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( $order_currency );
+		$order->update_meta_data( '_wcpay_transaction_fee', $fee );
+		if ( null !== $fee_currency ) {
+			$order->update_meta_data( '_wcpay_transaction_fee_currency', $fee_currency );
+		}
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Renders the order screen's transaction fee row and returns its amount as text.
+	 *
+	 * @param WC_Order $order The order.
+	 *
+	 * @return string
+	 */
+	private function render_transaction_fee( WC_Order $order ): string {
+		ob_start();
+		$this->payments_admin->display_wcpay_transaction_fee( $order->get_id() );
+		$html = ob_get_clean();
+
+		$this->assertSame( 1, preg_match( '#<td class="total">(.*?)</td>#s', $html, $matches ) );
+
+		return trim( html_entity_decode( wp_strip_all_tags( $matches[1] ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	/**
+	 * @dataProvider provider_link_payment_method_details
+	 */
+	public function test_order_edit_payment_via_shows_link_for_link_orders( array $payment_method_details, string $account_country, string $expected_title ): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, $payment_method_details );
+		$this->mock_gateway->method( 'get_account_country' )->willReturn( $account_country );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( $expected_title, $title );
+	}
+
+	public function provider_link_payment_method_details(): array {
+		return [
+			'Link payment method'   => [ [ 'type' => 'link' ], 'US', 'Link' ],
+			'card with Link wallet' => [
+				[
+					'type' => 'card',
+					'card' => [ 'wallet' => [ 'type' => 'link' ] ],
+				],
+				'GB',
+				'Onelink',
+			],
+		];
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_for_card_orders(): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'card' ] );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_in_payment_method_dropdown(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+		do_action( 'woocommerce_admin_order_data_after_order_details', $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_ignores_other_gateways(): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Klarna', 'woocommerce_payments_klarna' );
+
+		$this->assertSame( 'Klarna', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_without_an_order(): void {
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_shows_link_for_orders_paid_with_a_saved_link_token(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, null );
+		$order->add_payment_token( WC_Helper_Token::create_link_token( 'pm_link' ) );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Link', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_without_details_or_link_token(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, null );
+		$order->add_payment_token( WC_Helper_Token::create_token( 'pm_card' ) );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_for_subscriptions(): void {
+		$subscription = $this->createPartialMock( WC_Order::class, [ 'get_type', 'get_payment_method' ] );
+		$subscription->method( 'get_type' )->willReturn( 'shop_subscription' );
+		$subscription->method( 'get_payment_method' )->willReturn( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$GLOBALS['theorder'] = $subscription; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->mock_order_service->method( 'get_payment_method_details' )->willReturn( [ 'type' => 'link' ] );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_while_saving_the_order(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+		remove_all_actions( 'woocommerce_process_shop_order_meta' );
+		do_action( 'woocommerce_process_shop_order_meta', $order->get_id(), $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_init_hooks_shows_link_in_order_edit_payment_via(): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+		$this->payments_admin->init_hooks();
+
+		$title = apply_filters( 'woocommerce_gateway_title', 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$this->assertSame( 'Link', $title );
+	}
+
+	/**
+	 * Sets the order shown on the order edit screen, with the given stored payment method details.
+	 *
+	 * @param string     $payment_method         The order's gateway ID.
+	 * @param array|null $payment_method_details The charge's payment method details, or null when there is no charge.
+	 *
+	 * @return WC_Order
+	 */
+	private function set_up_order_being_edited( string $payment_method, ?array $payment_method_details ): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( $payment_method );
+		$order->save();
+		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->mock_order_service->method( 'get_payment_method_details' )->with( $order )->willReturn( $payment_method_details );
+
+		return $order;
 	}
 
 	/**
