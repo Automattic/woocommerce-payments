@@ -56,9 +56,9 @@ class WC_Payments_Subscription_Migration_Log_Handler_Test extends WCPAY_UnitTest
 		unset( $wp_filter[ $hook ] );
 
 		try {
-			$db_logger = new WC_Logger( [ new WC_Log_Handler_DB() ] );
-			$logger    = new WC_Payments_Subscription_Migration_Log_Handler();
-			$this->set_logger_property( $logger, $db_logger );
+			$db_handler = new WC_Log_Handler_DB();
+			$db_logger  = new WC_Logger( [ $db_handler ] );
+			$logger     = new WC_Payments_Subscription_Migration_Log_Handler();
 
 			// Restore the exact previous override, including the absence of an override.
 			$constants = new ReflectionProperty( Constants::class, 'set_constants' );
@@ -72,7 +72,18 @@ class WC_Payments_Subscription_Migration_Log_Handler_Test extends WCPAY_UnitTest
 			}
 
 			add_action( $hook, [ $db_logger, 'clear_expired_logs' ] );
-			$logger->log( 'Retained migration record' );
+			// Route the default logger to the temporary table without writing into a caller's open log.
+			$default_logger = wc_get_logger();
+			$handlers       = new ReflectionProperty( WC_Logger::class, 'handlers' );
+			$handlers->setAccessible( true );
+			$original_handlers = $handlers->getValue( $default_logger );
+			$handlers->setValue( $default_logger, [ $db_handler ] );
+			try {
+				$logger->log( 'Retained migration record' );
+			} finally {
+				$handlers->setValue( $default_logger, $original_handlers );
+			}
+
 			$db_logger->debug( 'Expired WooCommerce record', [ 'source' => 'other-woocommerce-source' ] );
 			$db_logger->debug( 'Current WooCommerce record', [ 'source' => 'other-woocommerce-source' ] );
 
