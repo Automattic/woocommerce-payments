@@ -1871,7 +1871,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			->expects( $this->exactly( 2 ) )
 			->method( 'remote_request' )
 			->willReturnCallback(
-				function ( $data, $body ) use ( $dispute_id, $evidence, $metadata, $dispute_reason, $should_have_flag ) {
+				function ( $data, $body, $is_site_specific ) use ( $dispute_id, $evidence, $metadata, $dispute_reason, $should_have_flag ) {
 					// First call: GET dispute to check the reason.
 					if ( strpos( $data['url'], '/disputes/' . $dispute_id ) !== false && 'GET' === $data['method'] ) {
 						return [
@@ -1892,6 +1892,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 
 					// Second call: POST to update the dispute.
 					if ( strpos( $data['url'], '/disputes/' . $dispute_id ) !== false && 'POST' === $data['method'] ) {
+						$this->assertTrue( $is_site_specific );
 						// Validate the request parameters.
 						$this->validate_default_remote_request_params(
 							$data,
