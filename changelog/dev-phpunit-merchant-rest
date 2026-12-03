@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Verify merchant REST reports, deposits and payout requests.
