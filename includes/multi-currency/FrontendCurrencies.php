@@ -156,8 +156,8 @@ class FrontendCurrencies {
 	 * Highest decimal count any order in the current loading window needs.
 	 *
 	 * Ids are folded into this as they are resolved and then dropped, so the work stays proportional to
-	 * the orders read rather than to their square. Reset when a factory read ends, and at the start of
-	 * each object-cache wakeup, which reads one order on its own.
+	 * the orders read rather than to their square. Reset when a factory read starts or ends, and at the
+	 * start of each object-cache wakeup, which reads one order on its own.
 	 *
 	 * @var int
 	 */
@@ -619,6 +619,13 @@ class FrontendCurrencies {
 	 * @return string The unchanged order class name.
 	 */
 	public function flag_order_loading( $classname ) {
+		// A clear flag means no factory read is in progress, so this one starts from nothing: an
+		// object-cache wakeup since the last factory read leaves its precision behind, and that must not
+		// carry over to these orders. Later ids in the same batch find the flag already set.
+		if ( ! $this->maybe_loading_order ) {
+			$this->loading_order_ids      = [];
+			$this->loading_order_decimals = 0;
+		}
 		$this->maybe_loading_order = true;
 
 		// Keyed by id so an order announced more than once before the next price lookup is resolved once.

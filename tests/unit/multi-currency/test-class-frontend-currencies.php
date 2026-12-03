@@ -1130,6 +1130,53 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
+	 * A factory read that follows an object-cache wakeup starts its own window, so the precision the
+	 * woken order needed must not carry over to the order read next.
+	 */
+	public function test_reading_an_order_after_a_wakeup_does_not_inherit_its_precision() {
+		$zero_decimal_store = function () {
+			return 0;
+		};
+
+		try {
+			$selected            = 'USD';
+			$frontend_currencies = $this->reinit_with_real_utils( [ 'JPY' ] );
+			$this->mock_multi_currency
+				->method( 'get_selected_currency' )
+				->willReturnCallback(
+					function () use ( &$selected ) {
+						return new Currency( $this->localization_service, $selected );
+					}
+				);
+
+			$usd = WC_Helper_Order::create_order();
+			$usd->set_currency( 'USD' );
+			$usd->set_total( '13.19' );
+			$usd->save();
+			$jpy = WC_Helper_Order::create_order();
+			$jpy->set_currency( 'JPY' );
+			$jpy->set_total( '3000' );
+			$jpy->save();
+
+			$selected = 'JPY';
+			$frontend_currencies->selected_currency_changed();
+			add_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+
+			wp_cache_flush();
+			// serialize()/unserialize() reproduces what a persistent object cache does on a hit: WC_Data
+			// stores only the id and re-reads on wakeup, outside WC_Order_Factory.
+			$serialized_usd = serialize( wc_get_order( $usd->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+			$this->assertSame( '13.19', unserialize( $serialized_usd )->get_total() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+
+			// The JPY order is stored as 3000.00 and must be read back at its own zero decimals.
+			wp_cache_flush();
+			$this->assertSame( '3000', wc_get_order( $jpy->get_id() )->get_total() );
+		} finally {
+			remove_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+		}
+	}
+
+	/**
 	 * A currency code no locale knows must not break the read. get_currency_format() returns two
 	 * decimals for an unrecognised code, so the order keeps a two-decimal total even where the store
 	 * and selected currency have none.
