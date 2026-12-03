@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+Comment: Run QIT E2E every six hours, and test stable WooCommerce on PHP 8.4 in the QIT E2E push and pull-request matrices.
+
