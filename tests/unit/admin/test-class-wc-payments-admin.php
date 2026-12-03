@@ -729,7 +729,10 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 		$theorder_backup     = $GLOBALS['theorder'] ?? null;
 		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		set_current_screen( self::ORDER_EDIT_SCREEN_ID );
+		// get_current_screen() only returns a real WP_Screen, so the screen mock from set_up() can't stand in.
+		// Swapping the global directly (unlike set_current_screen()) leaves $taxnow and $typenow alone.
+		$current_screen_backup     = $GLOBALS['current_screen'] ?? null;
+		$GLOBALS['current_screen'] = WP_Screen::get( self::ORDER_EDIT_SCREEN_ID ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		wp_register_script( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0', true );
 		wp_register_style( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0' );
@@ -753,6 +756,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		} finally {
 			$gateways_controller->payment_gateways = $registered_gateways_backup;
 			$GLOBALS['theorder']                   = $theorder_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$GLOBALS['current_screen']             = $current_screen_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			wp_dequeue_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
 			wp_dequeue_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
 			wp_deregister_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
