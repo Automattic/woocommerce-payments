@@ -15,6 +15,26 @@ use Automattic\Jetpack\Constants;
 class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 	/**
+	 * A gateway ID WooPayments registers, so WooCommerce's exact lookup resolves it.
+	 */
+	const REGISTERED_GATEWAY_ID = 'woocommerce_payments';
+
+	/**
+	 * The Apple Pay express checkout payment method name, which no gateway is registered under.
+	 */
+	const APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID = 'woocommerce_payments_express_checkout_applePay';
+
+	/**
+	 * The Google Pay express checkout payment method name, which no gateway is registered under.
+	 */
+	const GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID = 'woocommerce_payments_express_checkout_googlePay';
+
+	/**
+	 * The HPOS order edit screen, where the order actions script is enqueued.
+	 */
+	const ORDER_EDIT_SCREEN_ID = 'woocommerce_page_wc-orders';
+
+	/**
 	 * An order paid in US dollars on an account that settles in Hong Kong dollars, which WooCommerce also shows as "$".
 	 */
 	const ORDER_CURRENCY      = 'USD';
@@ -915,6 +935,122 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$this->mock_order_service->method( 'get_payment_method_details' )->with( $order )->willReturn( $payment_method_details );
 
 		return $order;
+	}
+
+	/**
+	 * Data provider for test_manual_refund_gate_follows_woocommerce_gateway_resolution.
+	 *
+	 * @return array
+	 */
+	public function provider_manual_refund_gate(): array {
+		return [
+			'automatic refund on offer'              => [ self::REGISTERED_GATEWAY_ID, true, false, true, true ],
+			'automatic refund failed before'         => [ self::REGISTERED_GATEWAY_ID, true, true, false, true ],
+			'registered gateway cannot refund'       => [ self::REGISTERED_GATEWAY_ID, false, false, false, false ],
+			'Apple Pay express checkout gateway id'  => [ self::APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false, false ],
+			'Google Pay express checkout gateway id' => [ self::GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false, false ],
+		];
+	}
+
+	/**
+	 * @testdox The refund controls follow WooCommerce's automatic refund: offered only when it is, manual hidden unless a refund failed.
+	 * @dataProvider provider_manual_refund_gate
+	 *
+	 * @param string $stored_payment_method    The order's stored payment method.
+	 * @param bool   $gateway_can_refund       Whether the registered WooPayments gateway can refund the order.
+	 * @param bool   $refund_failed            Whether an earlier refund attempt on the order failed.
+	 * @param bool   $expected_manual_disabled Whether the manual refund button should be hidden.
+	 * @param bool   $expected_can_refund      Whether status changes should offer the automatic refund.
+	 */
+	public function test_manual_refund_gate_follows_woocommerce_gateway_resolution( string $stored_payment_method, bool $gateway_can_refund, bool $refund_failed, bool $expected_manual_disabled, bool $expected_can_refund ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( $stored_payment_method );
+		$order->save();
+
+		$this->mock_gateway->method( 'has_refund_failed' )->willReturn( $refund_failed );
+		// The main gateway sees the charge on every order, as in production, so the express checkout rows
+		// only pass when the gate asks WooCommerce to resolve the order's gateway instead of trusting it.
+		$this->mock_gateway->method( 'can_refund_order' )->willReturn( true );
+
+		$registered_gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
+			->disableOriginalConstructor()
+			->getMock();
+		$registered_gateway->id = self::REGISTERED_GATEWAY_ID;
+		$registered_gateway->method( 'can_refund_order' )->willReturn( $gateway_can_refund );
+
+		$gateways_controller                     = WC()->payment_gateways();
+		$registered_gateways_backup              = $gateways_controller->payment_gateways;
+		$gateways_controller->payment_gateways[] = $registered_gateway;
+
+		$theorder_backup     = $GLOBALS['theorder'] ?? null;
+		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		// The screen mock from set_up() can't stand in: since WordPress 7.0 get_current_screen() returns null for
+		// anything that isn't a WP_Screen, and a real one keeps the test valid on every supported version.
+		// Swapping the global directly (unlike set_current_screen()) leaves $taxnow and $typenow alone.
+		$current_screen_backup     = $GLOBALS['current_screen'] ?? null;
+		$GLOBALS['current_screen'] = WP_Screen::get( self::ORDER_EDIT_SCREEN_ID ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		wp_register_script( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0', true );
+		wp_register_style( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0' );
+
+		try {
+			$this->payments_admin->enqueue_payments_scripts();
+
+			$order_config = $this->get_localized_object( 'WCPAY_ADMIN_ORDER_ACTIONS', 'wcpay_order_config' );
+			$this->assertNotNull( $order_config, 'The order actions script should have been localized.' );
+			// wp_localize_script() casts scalars to strings, so false arrives as an empty string.
+			$this->assertSame(
+				$expected_manual_disabled ? '1' : '',
+				$order_config['disableManualRefunds'],
+				'The manual refund button should be hidden only when the automatic refund is on offer.'
+			);
+			$this->assertSame(
+				$expected_can_refund ? '1' : '',
+				$order_config['canRefund'],
+				'Status changes should offer the automatic refund only when WooCommerce resolves a gateway that can refund.'
+			);
+		} finally {
+			$gateways_controller->payment_gateways = $registered_gateways_backup;
+			$GLOBALS['theorder']                   = $theorder_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$GLOBALS['current_screen']             = $current_screen_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			wp_dequeue_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_dequeue_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_deregister_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_deregister_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+		}
+	}
+
+	/**
+	 * Reads back an object localized onto a script handle.
+	 *
+	 * wp_localize_script() stores `var <name> = {...};`, so the object is parsed out of that statement.
+	 *
+	 * @param string $handle      The script handle.
+	 * @param string $object_name The localized object name.
+	 *
+	 * @return array|null The localized object, or null when the handle carries no such object.
+	 */
+	private function get_localized_object( string $handle, string $object_name ): ?array {
+		$data = wp_scripts()->get_data( $handle, 'data' );
+		if ( ! is_string( $data ) ) {
+			return null;
+		}
+
+		foreach ( explode( "\n", $data ) as $statement ) {
+			if ( 0 !== strpos( $statement, 'var ' . $object_name . ' = ' ) ) {
+				continue;
+			}
+
+			$start = strpos( $statement, '{' );
+			$end   = strrpos( $statement, '}' );
+			if ( false === $start || false === $end ) {
+				return null;
+			}
+
+			return json_decode( substr( $statement, $start, ( $end - $start ) + 1 ), true );
+		}
+
+		return null;
 	}
 
 	/**
