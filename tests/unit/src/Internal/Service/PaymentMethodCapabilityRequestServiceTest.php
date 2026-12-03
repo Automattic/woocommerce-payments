@@ -76,6 +76,13 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 	private $status_after_refresh;
 
 	/**
+	 * Whether a refresh falls back to the cached (stale) account data, as the account service does when the fetch fails.
+	 *
+	 * @var bool
+	 */
+	private $refresh_returns_stale_data;
+
+	/**
 	 * Number of `refresh_account_data()` calls.
 	 *
 	 * @var int
@@ -99,13 +106,14 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->capability_status      = null;
-		$this->has_jetpack_connection = true;
-		$this->completed_calls        = [];
-		$this->account_data_available = true;
-		$this->status_after_refresh   = null;
-		$this->refresh_count          = 0;
-		$this->throw_on_refresh_after = null;
+		$this->capability_status          = null;
+		$this->has_jetpack_connection     = true;
+		$this->completed_calls            = [];
+		$this->account_data_available     = true;
+		$this->status_after_refresh       = null;
+		$this->refresh_count              = 0;
+		$this->refresh_returns_stale_data = false;
+		$this->throw_on_refresh_after     = null;
 
 		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_gateway->method( 'get_payment_method_capability_key_map' )->willReturn(
@@ -133,10 +141,17 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 				if ( null !== $this->throw_on_refresh_after && $this->refresh_count > $this->throw_on_refresh_after ) {
 					throw new \RuntimeException( 'refresh failed' );
 				}
+				if ( $this->refresh_returns_stale_data ) {
+					return $this->account_data();
+				}
 				if ( null !== $this->status_after_refresh ) {
 					$this->capability_status = $this->status_after_refresh;
 				}
-				return $this->account_data();
+				$account_data = $this->account_data();
+				if ( false !== $account_data ) {
+					do_action( 'woocommerce_payments_account_refreshed', $account_data ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The account service fires this only after a successful fetch.
+				}
+				return $account_data;
 			}
 		);
 
@@ -476,6 +491,37 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 
 		$this->assertSame( [], $this->completed_calls );
 		$this->assertSame( 1, $this->get_saved_state()['attempts'] );
+	}
+
+	public function test_stale_fallback_data_is_not_used_to_decide() {
+		$this->save_state();
+		$this->capability_status          = 'inactive';
+		$this->refresh_returns_stale_data = true;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+		$this->assertSame( 1, $this->get_saved_state()['attempts'] );
+	}
+
+	public function test_stale_fallback_data_does_not_report_active_while_checking() {
+		$this->save_state( [ 'requested' => true ] );
+		$this->capability_status          = 'active';
+		$this->refresh_returns_stale_data = true;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->completed_calls );
+	}
+
+	public function test_documented_limits_are_pinned() {
+		$this->assertSame( 3, PaymentMethodCapabilityRequestService::MAX_REQUEST_ATTEMPTS );
+		$this->assertSame( 3600, PaymentMethodCapabilityRequestService::REQUEST_RETRY_DELAY );
+		$this->assertSame( 14, PaymentMethodCapabilityRequestService::MAX_CAPABILITY_CHECKS );
+		$this->assertSame( 43200, PaymentMethodCapabilityRequestService::CAPABILITY_CHECK_INTERVAL );
 	}
 
 	public function test_unavailable_account_data_never_reports_card_capability_active() {

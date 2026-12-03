@@ -225,10 +225,10 @@ class PaymentMethodCapabilityRequestService {
 
 		// Decide on fresh account data: the cached copy can be a day old in background requests, and the
 		// gateway's own status lookup reports `card_payments` as active when there is no data at all.
-		$account_data = $this->account->refresh_account_data();
-		if ( ! is_array( $account_data ) || empty( $account_data ) ) {
-			$this->logger->warning( sprintf( 'Capability request for %s: account data is unavailable.', $payment_method_id ) );
-			$this->record_failed_attempt( $payment_method_id, $state, 'unrequested' );
+		$account_data = $this->fetch_fresh_account_data();
+		if ( null === $account_data ) {
+			$this->logger->warning( sprintf( 'Capability request for %s: could not get fresh account data.', $payment_method_id ) );
+			$this->record_failed_attempt( $payment_method_id, $state, $this->get_status_for( $payment_method_id ), 'no fresh account data' );
 			return;
 		}
 
@@ -278,13 +278,14 @@ class PaymentMethodCapabilityRequestService {
 	 * @param string $payment_method_id Payment method ID.
 	 * @param array  $state             Chain state.
 	 * @param string $status            Last known capability status.
+	 * @param string $reason            Why the chain ends when attempts run out, for the log.
 	 *
 	 * @return void
 	 */
-	private function record_failed_attempt( string $payment_method_id, array $state, string $status ): void {
+	private function record_failed_attempt( string $payment_method_id, array $state, string $status, string $reason = 'request failed' ): void {
 		$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
 		if ( $state['attempts'] >= self::MAX_REQUEST_ATTEMPTS ) {
-			$this->complete( $payment_method_id, $state, $status, 'request failed' );
+			$this->complete( $payment_method_id, $state, $status, $reason );
 		} else {
 			$this->schedule_next( $payment_method_id, $state, self::REQUEST_RETRY_DELAY );
 		}
@@ -396,6 +397,31 @@ class PaymentMethodCapabilityRequestService {
 	private function get_capability_key( string $payment_method_id ): ?string {
 		$key = $this->gateway->get_payment_method_capability_key_map()[ $payment_method_id ] ?? null;
 		return is_string( $key ) && '' !== $key ? $key : null;
+	}
+
+	/**
+	 * Fetches account data from the server and returns it only when the fetch succeeded.
+	 *
+	 * When the fetch fails, `refresh_account_data()` falls back to the previously cached account, which may be
+	 * outdated. The account service fires `woocommerce_payments_account_refreshed` only after a successful fetch,
+	 * so that is used to tell the two apart.
+	 *
+	 * @return array|null Account data, or null when it could not be fetched.
+	 */
+	private function fetch_fresh_account_data(): ?array {
+		$fetched  = false;
+		$listener = function () use ( &$fetched ) {
+			$fetched = true;
+		};
+
+		add_action( 'woocommerce_payments_account_refreshed', $listener );
+		try {
+			$account_data = $this->account->refresh_account_data();
+		} finally {
+			remove_action( 'woocommerce_payments_account_refreshed', $listener );
+		}
+
+		return $fetched && is_array( $account_data ) && ! empty( $account_data ) ? $account_data : null;
 	}
 
 	/**
