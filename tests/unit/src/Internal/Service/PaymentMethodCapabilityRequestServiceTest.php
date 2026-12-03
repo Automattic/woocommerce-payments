@@ -516,6 +516,44 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 1, $this->get_saved_state()['attempts'] );
 	}
 
+	public function test_exhausted_refresh_failures_do_not_report_a_cached_active_capability_as_active() {
+		$this->save_state( [ 'attempts' => PaymentMethodCapabilityRequestService::MAX_REQUEST_ATTEMPTS - 1 ] );
+		$this->capability_status          = 'active';
+		$this->refresh_returns_stale_data = true;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [ [ 'ideal', 'pending', 'test_source' ] ], $this->completed_calls );
+	}
+
+	public function test_no_connection_does_not_report_a_cached_active_capability_as_active() {
+		$this->save_state();
+		$this->capability_status      = 'active';
+		$this->has_jetpack_connection = false;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [ [ 'ideal', 'pending', 'test_source' ] ], $this->completed_calls );
+	}
+
+	public function test_unexpected_errors_do_not_report_a_cached_active_capability_as_active() {
+		$this->save_state(
+			[
+				'requested' => true,
+				'attempts'  => PaymentMethodCapabilityRequestService::MAX_REQUEST_ATTEMPTS - 1,
+			]
+		);
+		$this->capability_status      = 'active';
+		$this->throw_on_refresh_after = 0;
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+
+		$this->sut->run_job( self::PAYMENT_METHOD );
+
+		$this->assertSame( [ [ 'ideal', 'pending', 'test_source' ] ], $this->completed_calls );
+	}
+
 	public function test_stale_fallback_data_does_not_report_active_while_checking() {
 		$this->save_state( [ 'requested' => true ] );
 		$this->capability_status          = 'active';

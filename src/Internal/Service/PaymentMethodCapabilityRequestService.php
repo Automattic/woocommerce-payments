@@ -198,7 +198,7 @@ class PaymentMethodCapabilityRequestService {
 			// The chain may already have ended before the error (e.g. in a listener of the completed action).
 			$state = $this->get_state( $payment_method_id );
 			if ( null !== $state ) {
-				$this->record_failed_attempt( $payment_method_id, $state, $this->get_status_for( $payment_method_id ) );
+				$this->record_failed_attempt( $payment_method_id, $state, $this->get_unverified_status_for( $payment_method_id ) );
 			}
 		}
 	}
@@ -219,7 +219,7 @@ class PaymentMethodCapabilityRequestService {
 		}
 
 		if ( ! $this->account->has_working_jetpack_connection() ) {
-			$this->complete( $payment_method_id, $state, $this->get_status_for( $payment_method_id ), 'no working Jetpack connection' );
+			$this->complete( $payment_method_id, $state, $this->get_unverified_status_for( $payment_method_id ), 'no working Jetpack connection' );
 			return;
 		}
 
@@ -228,7 +228,7 @@ class PaymentMethodCapabilityRequestService {
 		$account_data = $this->fetch_fresh_account_data();
 		if ( null === $account_data ) {
 			$this->logger->warning( sprintf( 'Capability request for %s: could not get fresh account data.', $payment_method_id ) );
-			$this->record_failed_attempt( $payment_method_id, $state, $this->get_status_for( $payment_method_id ), 'no fresh account data' );
+			$this->record_failed_attempt( $payment_method_id, $state, $this->get_unverified_status_for( $payment_method_id ), 'no fresh account data' );
 			return;
 		}
 
@@ -292,20 +292,24 @@ class PaymentMethodCapabilityRequestService {
 	}
 
 	/**
-	 * Returns the cached capability status of the payment method, `unrequested` when it has no capability or no data.
+	 * Returns the status to report when the chain ends without having verified the capability with fresh data.
+	 *
+	 * It is the cached status, except that a cached `active` is reported as `pending`: `active` is reserved for
+	 * a status verified with fresh data, because listeners act on it. `unrequested` when there is no capability or data.
 	 *
 	 * @param string $payment_method_id Payment method ID.
 	 *
 	 * @return string
 	 */
-	private function get_status_for( string $payment_method_id ): string {
+	private function get_unverified_status_for( string $payment_method_id ): string {
 		$capability_key = $this->get_capability_key( $payment_method_id );
 		$account_data   = $this->account->get_cached_account_data();
 		if ( null === $capability_key || ! is_array( $account_data ) ) {
 			return 'unrequested';
 		}
 
-		return $this->get_status_from_account_data( $account_data, $capability_key );
+		$status = $this->get_status_from_account_data( $account_data, $capability_key );
+		return 'active' === $status ? 'pending' : $status;
 	}
 
 	/**
@@ -356,8 +360,9 @@ class PaymentMethodCapabilityRequestService {
 			 * @since 11.4.0
 			 *
 			 * @param string $payment_method_id Payment method ID.
-			 * @param string $status            Last known capability status: `active` on success; anything else means the
-			 *                                  capability is blocked, still under review, or the request kept failing.
+			 * @param string $status            Last known capability status. `active` only when it was verified with fresh
+			 *                                  account data; anything else means the capability is blocked, still under
+			 *                                  review, or could not be verified (e.g. the request or the account fetch kept failing).
 			 * @param string $source            Source passed to `schedule_request()`, empty when none.
 			 */
 			do_action( self::COMPLETED_ACTION, $payment_method_id, $status, (string) ( $state['source'] ?? '' ) );
