@@ -107,7 +107,7 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->localization_service = new WC_Payments_Localization_Service();
+		$this->localization_service = WC_Payments::get_localization_service();
 
 		$this->set_up_mock_enabled_currencies();
 		$this->add_mock_orders_with_meta();
