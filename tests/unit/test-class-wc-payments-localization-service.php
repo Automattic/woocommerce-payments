@@ -44,6 +44,8 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_currency_format_returns_specific_locale_format() {
+		$service = new WC_Payments_Localization_Service();
+
 		$this->mock_locale( 'nl_NL' );
 
 		$this->assertSame(
@@ -53,11 +55,13 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 				'decimal_sep'  => ',',
 				'num_decimals' => 2,
 			],
-			( new WC_Payments_Localization_Service() )->get_currency_format( 'EUR' )
+			$service->get_currency_format( 'EUR' )
 		);
 	}
 
 	public function test_get_currency_format_returns_filtered_format() {
+		$service = new WC_Payments_Localization_Service();
+
 		$filtered_format = [
 			'currency_pos' => 'right_space',
 			'thousand_sep' => ' ',
@@ -89,7 +93,7 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame(
 			$filtered_format,
-			( new WC_Payments_Localization_Service() )->get_currency_format( 'EUR' )
+			$service->get_currency_format( 'EUR' )
 		);
 	}
 
