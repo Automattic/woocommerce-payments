@@ -49,13 +49,21 @@ class SettingsRedirectServiceTest extends WCPAY_UnitTestCase {
 	 */
 	private $mock_hooks_proxy;
 
+	/**
+	 * Legacy proxy mock used by the default system under test.
+	 *
+	 * @var LegacyProxy|\PHPUnit\Framework\MockObject\MockObject
+	 */
+	private $mock_legacy_proxy;
+
 	public function set_up() {
 		parent::set_up();
 
 		$this->original_get = $_GET;
 
 		$this->mock_hooks_proxy  = $this->createMock( HooksProxy::class );
-		$this->sut               = new SettingsRedirectService( $this->create_legacy_proxy( $this->registered_gateway_map() ), $this->mock_hooks_proxy );
+		$this->mock_legacy_proxy = $this->create_legacy_proxy( $this->registered_gateway_map() );
+		$this->sut               = new SettingsRedirectService( $this->mock_legacy_proxy, $this->mock_hooks_proxy );
 		$this->redirect_location = null;
 
 		add_filter( 'wp_redirect', [ $this, 'capture_redirect' ] );
@@ -89,6 +97,16 @@ class SettingsRedirectServiceTest extends WCPAY_UnitTestCase {
 			admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments' ),
 			$this->redirect_location
 		);
+	}
+
+	public function test_redirect_sends_nocache_headers() {
+		$_GET = [ SettingsRedirectService::REDIRECT_QUERY_ARG => '' ];
+
+		$this->mock_legacy_proxy->expects( $this->once() )
+			->method( 'call_function' )
+			->with( 'nocache_headers' );
+
+		$this->run_redirect();
 	}
 
 	public function test_redirect_scrolls_to_registered_method_and_forwards_flags() {

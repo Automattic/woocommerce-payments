@@ -22,9 +22,10 @@ use WCPay\Internal\Proxy\LegacyProxy;
  * every store and wp-admin sends logged-out visitors through the login page first.
  *
  * - `method` scrolls the settings page to that payment method's row. Unknown IDs are dropped.
- * - Every other query arg is a flag for the settings page, e.g. to highlight changed rates or
- *   conditions. Flags are forwarded with the `woopayments-flag-` prefix, so they cannot override
- *   the settings page's own query args. They only select what the page shows and must never
+ * - Other query args are flags for the settings page, e.g. to highlight changed rates or
+ *   conditions. Only names listed in `ALLOWED_FLAGS` are forwarded; the rest are dropped.
+ *   Flags are forwarded with the `woopayments-flag-` prefix, so they cannot override the settings
+ *   page's own query args. They only select what the page shows and must never
  *   change state, as anyone can craft the link.
  */
 class SettingsRedirectService {
@@ -125,7 +126,7 @@ class SettingsRedirectService {
 		$method = $query[ self::METHOD_QUERY_ARG ] ?? '';
 		unset( $query[ self::REDIRECT_QUERY_ARG ], $query[ self::METHOD_QUERY_ARG ] );
 
-		nocache_headers();
+		$this->legacy_proxy->call_function( 'nocache_headers' );
 		if ( wp_safe_redirect( $this->get_settings_url( is_string( $method ) ? $method : '', $query ) ) ) {
 			// Ending the request would end the test run; the redirect itself is tested through the `wp_redirect` filter.
 			exit; // @codeCoverageIgnore
