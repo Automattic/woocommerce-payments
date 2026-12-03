@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Preserve incoming gateway, option-cache and subscription fixture state.
