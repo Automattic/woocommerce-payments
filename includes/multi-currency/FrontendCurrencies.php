@@ -156,7 +156,8 @@ class FrontendCurrencies {
 	 * Highest decimal count any order in the current loading window needs.
 	 *
 	 * Ids are folded into this as they are resolved and then dropped, so the work stays proportional to
-	 * the orders read rather than to their square. Reset wherever $loading_order_ids is cleared.
+	 * the orders read rather than to their square. Reset when a factory read ends, and at the start of
+	 * each object-cache wakeup, which reads one order on its own.
 	 *
 	 * @var int
 	 */
@@ -790,7 +791,11 @@ class FrontendCurrencies {
 
 		// No id was announced on this path, so ask the order that is constructing. Its id is set before
 		// the read begins, and without it the floor would fall back to the store and enabled currencies
-		// and round an order in any other currency on every cached page view.
+		// and round an order in any other currency on every cached page view. A wakeup reads one order
+		// outside any factory window, so it starts from nothing: the precision an earlier wakeup needed
+		// must not carry over to this order.
+		$this->loading_order_ids      = [];
+		$this->loading_order_decimals = 0;
 		$this->record_constructing_order_id();
 
 		return true;

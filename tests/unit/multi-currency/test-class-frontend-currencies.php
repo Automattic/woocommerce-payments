@@ -1068,6 +1068,54 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
+	 * Each object-cache wakeup reads one order on its own, outside any factory read, so the precision
+	 * an earlier wakeup needed must not carry over to the next woken order.
+	 */
+	public function test_waking_an_order_does_not_inherit_an_earlier_wakeup_precision() {
+		$zero_decimal_store = function () {
+			return 0;
+		};
+
+		try {
+			$selected            = 'USD';
+			$frontend_currencies = $this->reinit_with_real_utils( [ 'JPY' ] );
+			$this->mock_multi_currency
+				->method( 'get_selected_currency' )
+				->willReturnCallback(
+					function () use ( &$selected ) {
+						return new Currency( $this->localization_service, $selected );
+					}
+				);
+
+			$usd = WC_Helper_Order::create_order();
+			$usd->set_currency( 'USD' );
+			$usd->set_total( '13.19' );
+			$usd->save();
+			$jpy = WC_Helper_Order::create_order();
+			$jpy->set_currency( 'JPY' );
+			$jpy->set_total( '3000' );
+			$jpy->save();
+
+			$selected = 'JPY';
+			$frontend_currencies->selected_currency_changed();
+			add_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+
+			wp_cache_flush();
+			// serialize()/unserialize() reproduces what a persistent object cache does on a hit: WC_Data
+			// stores only the id and re-reads on wakeup. Both are serialized first so the two wakeups run
+			// back to back, with no factory read in between to reset the precision.
+			$serialized_usd = serialize( wc_get_order( $usd->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+			$serialized_jpy = serialize( wc_get_order( $jpy->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+
+			$this->assertSame( '13.19', unserialize( $serialized_usd )->get_total() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+			// The JPY order is stored as 3000.00 and must be read back at its own zero decimals.
+			$this->assertSame( '3000', unserialize( $serialized_jpy )->get_total() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+		} finally {
+			remove_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+		}
+	}
+
+	/**
 	 * A currency code no locale knows must not break the read. get_currency_format() falls back to two
 	 * decimals for an unrecognised code, so the floor can only rise, never drop below what is stored.
 	 */
