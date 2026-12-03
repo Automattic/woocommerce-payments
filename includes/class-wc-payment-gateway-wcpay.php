@@ -2359,10 +2359,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$processing    = [];
 		}
 
-		// Read the method from the intent the server created, not from the request, so a posted
-		// offline method cannot make an unpaid card intent look like a pending voucher.
-		$is_offline_payment_method = ! empty( $intent ) && in_array( $intent->get_payment_method_type(), Payment_Method::OFFLINE_PAYMENT_METHODS, true );
+		$is_offline_payment_method = false;
 		if ( ! empty( $intent ) ) {
+			// Read the method from the intent the server created, not from the request, so a posted
+			// offline method cannot make an unpaid card intent look like a pending voucher.
+			$is_offline_payment_method = in_array( $intent->get_payment_method_type(), Payment_Method::OFFLINE_PAYMENT_METHODS, true );
+
 			if ( ! $intent->is_authorized() ) {
 				$intent_failed = true;
 			}
@@ -2494,9 +2496,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		// genuine payer without trusting query-string params. The session cannot be reconstructed
 		// from a leaked order key. Only a charged intent counts: a pending offline voucher or an
 		// unfinished 3DS challenge has not paid anything yet.
-		if ( Intent_Status::SUCCEEDED === $status && WC()->session && '' !== (string) $intent_id ) {
-			WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY, (string) $intent_id );
-			WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
+		if ( Intent_Status::SUCCEEDED === $status ) {
+			if ( WC()->session && '' !== (string) $intent_id ) {
+				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY, (string) $intent_id );
+				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
+			}
 		}
 		// Set the branded payment method title + card meta from the charge details BEFORE the status update.
 		// update_order_status_from_intent() -> payment_complete() fires the customer order/renewal email
