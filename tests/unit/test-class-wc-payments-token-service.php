@@ -609,8 +609,9 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_woocommerce_get_customer_payment_tokens() {
-		$token  = $this->generate_sepa_token( 'pm_mock0' );
-		$tokens = [ $token ];
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		delete_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY );
+		$tokens = $this->key_by_id( $this->generate_sepa_token( 'pm_mock0' ) );
 
 		$mock_payment_methods = [
 			$this->generate_card_pm_response( 'pm_mock1' ),
@@ -625,7 +626,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_payment_methods_for_customer' )
-			->with( 'cus_12345' )
+			->with( 'cus_12345', 'card' )
 			->willReturn( $mock_payment_methods );
 
 		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, 'woocommerce_payments' );
