@@ -220,6 +220,15 @@ class WC_Payments_Order_Service {
 	const WCPAY_TRANSACTION_FEE_META_KEY = '_wcpay_transaction_fee';
 
 	/**
+	 * Meta key used to store the currency of the WCPay transaction fee, as an uppercase code.
+	 *
+	 * The fee can be in the account's settlement currency rather than the order's.
+	 *
+	 * @const string
+	 */
+	const WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY = '_wcpay_transaction_fee_currency';
+
+	/**
 	 * Meta key used to store the mode, either 'test', or 'prod' of order.
 	 *
 	 * @see Order_Mode
@@ -2599,6 +2608,7 @@ class WC_Payments_Order_Service {
 
 		// Remove transaction fee since the authorization was canceled and no payment was processed.
 		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 		$order->delete_meta_data( '_wcpay_net' );
 
 		$this->update_order_status( $order, Order_Status::CANCELLED );
@@ -2947,6 +2957,7 @@ class WC_Payments_Order_Service {
 						$fee_breakdown_v1['totals']['fee']['currency']
 					)
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $fee_breakdown_v1['totals']['fee']['currency'] ) );
 				if ( isset( $fee_breakdown_v1['totals']['net']['amount'], $fee_breakdown_v1['totals']['net']['currency'] ) ) {
 					$order->update_meta_data(
 						'_wcpay_net',
@@ -2965,6 +2976,7 @@ class WC_Payments_Order_Service {
 					self::WCPAY_TRANSACTION_FEE_META_KEY,
 					WC_Payments_Utils::interpret_stripe_amount( $charge->get_application_fee_amount(), $charge->get_currency() )
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $charge->get_currency() ) );
 				$order->save_meta_data();
 			}
 		} catch ( Exception $e ) {
@@ -3006,6 +3018,7 @@ class WC_Payments_Order_Service {
 
 							// Remove transaction fee since the authorization was canceled and no payment was processed.
 							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 							$order->delete_meta_data( '_wcpay_net' );
 					}
 
@@ -4642,14 +4655,20 @@ class WC_Payments_Order_Service {
 	 * Get cached payment method details from the order meta.
 	 *
 	 * @param  WC_Order $order The order.
-	 * @return array           The payment method details.
+	 * @return array|null      The payment method details, or null when missing or not a JSON object.
 	 */
 	public function get_payment_method_details( WC_Order $order ): ?array {
 		$json = $order->get_meta( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		if ( ! is_string( $json ) ) {
+			return null;
+		}
+
 		if ( '' === $json ) {
 			return null;
 		}
-		return json_decode( $json, true );
+
+		$details = json_decode( $json, true );
+		return is_array( $details ) ? $details : null;
 	}
 
 	/**

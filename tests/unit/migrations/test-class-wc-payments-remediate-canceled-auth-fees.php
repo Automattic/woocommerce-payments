@@ -226,6 +226,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$order = WC_Helper_Order::create_order();
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->update_meta_data( '_wcpay_net', '48.50' );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', 'USD' );
 		$order->save();
 
 		$this->remediation->remediate_order( $order );
@@ -233,6 +234,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$order = wc_get_order( $order->get_id() ); // Refresh.
 		$this->assertEquals( '', $order->get_meta( '_wcpay_transaction_fee', true ) );
 		$this->assertEquals( '', $order->get_meta( '_wcpay_net', true ) );
+		$this->assertEquals( '', $order->get_meta( '_wcpay_transaction_fee_currency', true ) );
 	}
 
 	public function test_remediate_order_deletes_wcpay_refund_objects() {
@@ -821,6 +823,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		$order = WC_Helper_Order::create_order();
 		$order->update_meta_data( '_wcpay_transaction_fee', '1.50' );
 		$order->update_meta_data( '_wcpay_net', '48.50' );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', 'USD' );
 		$order->save();
 
 		// Run in dry run mode.
@@ -832,6 +835,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees_Test extends WCPAY_UnitTestCase {
 		// Metadata should still exist.
 		$this->assertEquals( '1.50', $order->get_meta( '_wcpay_transaction_fee', true ), 'Fee metadata should not be removed in dry run mode' );
 		$this->assertEquals( '48.50', $order->get_meta( '_wcpay_net', true ), 'Net metadata should not be removed in dry run mode' );
+		$this->assertEquals( 'USD', $order->get_meta( '_wcpay_transaction_fee_currency', true ), 'Fee currency metadata should not be removed in dry run mode' );
 	}
 
 	public function test_remediate_order_dry_run_does_not_change_status() {
