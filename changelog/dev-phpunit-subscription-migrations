@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Guard subscription migration logs and saved state.
