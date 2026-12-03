@@ -2493,7 +2493,16 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_order_with_payment_details( string $gateway_id ): WC_Order {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_customer_id( 1 );
+		$order->set_currency( get_woocommerce_currency() );
+		$order->set_total( '50' );
+		$order->set_created_via( 'checkout' );
+		$order->set_cart_hash( 'test_cart_hash' );
+
+		$gateways = WC()->payment_gateways()->payment_gateways();
+		$order->set_payment_method_title( $gateways['bacs']->get_title() );
 		$order->set_payment_method( $gateway_id );
 		$order->update_meta_data( '_stripe_customer_id', self::PAYMENT_DETAILS_CUSTOMER_ID );
 		$order->update_meta_data( '_payment_method_id', self::PAYMENT_DETAILS_PAYMENT_METHOD_ID );
