@@ -610,19 +610,18 @@ class FrontendCurrencies {
 	 * order's own currency needs. Without it the floor is only as high as the store and the enabled
 	 * currencies, which rounds an order in any other currency.
 	 *
-	 * @param string $classname  The order class name.
-	 * @param string $order_type The order type. Unused.
-	 * @param int    $order_id   The id of the order about to be read.
+	 * The filter supplies the order type and id as undeclared arguments. Reading them at runtime keeps
+	 * the public one-argument signature compatible with subclasses.
+	 *
+	 * @param string $classname The order class name.
 	 *
 	 * @return string The unchanged order class name.
 	 */
-	public function flag_order_loading( $classname, $order_type = '', $order_id = 0 ) {
+	public function flag_order_loading( $classname ) {
 		$this->maybe_loading_order = true;
 
-		// Keyed by id so repeated announcements of the same order do not grow the list. A loop of single
-		// reads never gives get_price_decimals() a chance to clear it between orders, and the lookup
-		// walks the whole list on every call.
-		$order_id = absint( $order_id );
+		// Keyed by id so an order announced more than once before the next price lookup is resolved once.
+		$order_id = func_num_args() > 2 ? absint( func_get_arg( 2 ) ) : 0;
 		if ( 0 < $order_id ) {
 			$this->loading_order_ids[ $order_id ] = $order_id;
 		}

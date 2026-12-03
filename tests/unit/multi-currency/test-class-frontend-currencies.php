@@ -1012,9 +1012,8 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
-	 * The recorded ids are a set. A loop of single reads announces ids without any price call in
-	 * between to clear them, so appending would grow the list for the life of the request and make the
-	 * lookup's per-call work quadratic in the orders read.
+	 * The recorded ids are a set, so an order announced more than once before the next price lookup
+	 * is looked up once.
 	 */
 	public function test_flag_order_loading_records_each_id_once() {
 		$ids = new ReflectionProperty( FrontendCurrencies::class, 'loading_order_ids' );
@@ -1025,6 +1024,16 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$this->frontend_currencies->flag_order_loading( 'WC_Order', 'shop_order', 42 );
 
 		$this->assertSame( [ 41, 42 ], array_values( $ids->getValue( $this->frontend_currencies ) ) );
+	}
+
+	/**
+	 * flag_order_loading() shipped as a public one-argument method. Adding parameters would make an
+	 * existing subclass override fatal under PHP 8, so the order id is read as an undeclared argument.
+	 */
+	public function test_flag_order_loading_keeps_its_one_argument_signature() {
+		$method = new ReflectionMethod( FrontendCurrencies::class, 'flag_order_loading' );
+
+		$this->assertSame( 1, $method->getNumberOfParameters() );
 	}
 
 	/**
