@@ -162,7 +162,7 @@ class SubmitDisputeEvidenceTest extends WCPAY_UnitTestCase {
 				],
 				[ 'customer_communication' => 'file_1' ],
 				true,
-				'under_review',
+				'warning_under_review',
 			],
 		];
 	}
