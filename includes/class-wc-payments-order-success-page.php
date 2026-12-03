@@ -589,6 +589,12 @@ class WC_Payments_Order_Success_Page {
 			return $required;
 		}
 
+		// A matching intent id alone does not prove payment (e.g. a value stored for an unfinished 3DS challenge),
+		// so also require a WooPayments charge or authorization on the order.
+		if ( ! in_array( $order->get_meta( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, true ), [ Intent_Status::SUCCEEDED, Intent_Status::REQUIRES_CAPTURE ], true ) ) {
+			return $required;
+		}
+
 		return false;
 	}
 

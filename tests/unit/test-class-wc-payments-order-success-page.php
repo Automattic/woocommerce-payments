@@ -66,13 +66,15 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Builds a WooPayments order with the given intent attached.
 	 *
-	 * @param string $intent_id The payment intent id to attach to the order.
+	 * @param string $intent_id     The payment intent id to attach to the order.
+	 * @param string $intent_status The intent status recorded on the order.
 	 * @return WC_Order
 	 */
-	private function create_paid_woopayments_order( $intent_id = 'pi_abc123' ) {
+	private function create_paid_woopayments_order( $intent_id = 'pi_abc123', $intent_status = Intent_Status::SUCCEEDED ) {
 		$order = WC_Helper_Order::create_order();
 		$order->set_payment_method( 'woocommerce_payments' );
 		$order->update_meta_data( '_intent_id', $intent_id );
+		$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, $intent_status );
 		$order->set_date_paid( time() );
 		$order->save();
 
@@ -94,6 +96,26 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		$this->set_session_paid_intent_id( 'pi_abc123' );
 
 		$this->assertFalse(
+			$this->payments_order_success_page->maybe_skip_email_verification_after_payment( true, $order, 'order-received' )
+		);
+	}
+
+	public function test_skips_email_verification_for_the_session_that_authorized_a_manual_capture_payment() {
+		$order = $this->create_paid_woopayments_order( 'pi_abc123', Intent_Status::REQUIRES_CAPTURE );
+		$this->set_session_paid_intent_id( 'pi_abc123' );
+
+		$this->assertFalse(
+			$this->payments_order_success_page->maybe_skip_email_verification_after_payment( true, $order, 'order-received' )
+		);
+	}
+
+	public function test_keeps_email_verification_when_the_order_intent_has_not_been_paid() {
+		// A session can hold the order's intent id while the intent still waits for 3DS (e.g. a value planted
+		// before the gateway stopped storing unpaid intents). Only a charged or authorized intent waives verification.
+		$order = $this->create_paid_woopayments_order( 'pi_abc123', Intent_Status::REQUIRES_ACTION );
+		$this->set_session_paid_intent_id( 'pi_abc123' );
+
+		$this->assertTrue(
 			$this->payments_order_success_page->maybe_skip_email_verification_after_payment( true, $order, 'order-received' )
 		);
 	}

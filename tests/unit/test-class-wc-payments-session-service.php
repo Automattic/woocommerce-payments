@@ -102,6 +102,7 @@ class WC_Payments_Session_Service_Test extends WCPAY_UnitTestCase {
 		$paid_order->set_payment_method( 'woocommerce_payments' );
 		$paid_order->set_cart_hash( 'same_cart' );
 		$paid_order->update_meta_data( '_intent_id', 'pi_test' );
+		$paid_order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, 'succeeded' );
 		$paid_order->save();
 		WC()->session->set( WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY, 'cus_test' );
 		WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY, 'pi_test' );

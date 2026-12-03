@@ -1272,8 +1272,13 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		// Arrange: Create a mock cart.
 		$mock_cart = $this->createMock( 'WC_Cart' );
 
-		// Arrange: Return a 'requires_action' response from create_and_confirm_intention().
-		$intent = WC_Helper_Intention::create_intention( [ 'status' => $status ] );
+		// Arrange: Return a 'requires_action' Multibanco response from create_and_confirm_intention().
+		$intent = WC_Helper_Intention::create_intention(
+			[
+				'status'                 => $status,
+				'payment_method_options' => [ Payment_Method::MULTIBANCO => [] ],
+			]
+		);
 
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 
@@ -1318,6 +1323,12 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'update_order_status_from_intent' )
 			->with( $mock_order, $intent );
 
+		// Assert: The session processing order is released, so the shopper is not sent back to a pending order.
+		$this->mock_dpps
+			->expects( $this->once() )
+			->method( 'remove_session_processing_order' )
+			->with( $order_id );
+
 		// Assert: empty_cart() was called (just like status success).
 		$mock_cart
 			->expects( $this->once() )
@@ -1330,18 +1341,63 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.86 ] ] );
 
 		// Act: process payment.
-		$payment_information_mock = $this->getMockBuilder( 'WCPay\Payment_Information' )
-			->setConstructorArgs( [ 'pm_mock', $mock_order, null, null, null, null, null, '', 'card' ] )
-			->setMethods( [ 'is_offline_payment_method' ] )
-			->getMock();
-		$payment_information_mock->method( 'is_offline_payment_method' )
-			->willReturn( true );
+		$payment_information = new WCPay\Payment_Information( 'pm_mock', $mock_order, null, null, null, null, null, '', Payment_Method::MULTIBANCO );
 
-		$result = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information_mock );
+		$result = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
 
 		// Assert: Returning correct array.
 		$this->assertEquals( 'success', $result['result'] );
 		$this->assertEquals( $this->return_url, $result['redirect'] );
+
+		// Assert: An unpaid voucher is not remembered as paid, so it cannot waive order confirmation email verification.
+		$this->assertNull( WC()->session->get( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY ) );
+	}
+
+	/**
+	 * A card intent that still needs 3DS is not paid, even when the request claims an offline payment method.
+	 * It must not be remembered as the session's paid intent, and the shopper must still be sent to authenticate.
+	 */
+	public function test_intent_status_requires_action_card_intent_ignores_posted_offline_payment_method() {
+		// Arrange: Reusable data.
+		$order_id = 123;
+
+		// Arrange: Create an order to test with.
+		$mock_order = $this->createMock( 'WC_Order' );
+		$mock_order->method( 'get_id' )->willReturn( $order_id );
+		$mock_order->method( 'get_total' )->willReturn( 12.23 );
+		$mock_order->method( 'get_user' )->willReturn( wp_get_current_user() );
+
+		$this->mock_customer_service->method( 'create_customer_for_user' )->willReturn( 'cus_mock' );
+
+		// Arrange: The server returns a card intent waiting for 3DS.
+		$intent = WC_Helper_Intention::create_intention(
+			[
+				'status'                 => Intent_Status::REQUIRES_ACTION,
+				'payment_method_options' => [ Payment_Method::CARD => [] ],
+			]
+		);
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->method( 'format_response' )->willReturn( $intent );
+
+		$charge_request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_mock' );
+		$charge_request->method( 'format_response' )
+			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.86 ] ] );
+
+		// Arrange: The request claims Multibanco.
+		$payment_information = new WCPay\Payment_Information( 'pm_mock', $mock_order, null, null, null, null, null, '', Payment_Method::MULTIBANCO );
+
+		// Act: process payment.
+		$result = $this->mock_wcpay_gateway->process_payment_for_order( $this->createMock( 'WC_Cart' ), $payment_information );
+
+		// Assert: The shopper is sent to complete 3DS, not to the order confirmation page.
+		$this->assertEquals(
+			'#wcpay-confirm-pi:' . $order_id . ':cs_mock:' . wp_create_nonce( 'wcpay_update_order_status_nonce_' . $order_id ),
+			$result['redirect']
+		);
+
+		// Assert: The unpaid intent is not remembered as paid.
+		$this->assertNull( WC()->session->get( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY ) );
 	}
 
 	/**
