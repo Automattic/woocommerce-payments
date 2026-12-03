@@ -1447,7 +1447,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_create_terminal_intent_success() {
-		$order  = $this->create_mock_order();
+		$order  = $this->create_mock_order( WC_Helper_Order::create_order() );
 		$intent = WC_Helper_Intention::create_intention(
 			[
 				'id'       => 'pi_abcxyz',
