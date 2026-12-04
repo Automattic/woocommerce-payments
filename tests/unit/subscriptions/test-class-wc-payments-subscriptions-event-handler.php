@@ -401,6 +401,8 @@ class WC_Payments_Subscriptions_Event_Handler_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 'on-hold', $stored_order->get_status() );
 		$this->assertFalse( $stored_order->is_paid() );
+		// A won dispute only leaves the held renewal on hold while it has no paid date.
+		$this->assertNull( $stored_order->get_date_paid() );
 		$this->assertStringContainsString( $expected_note, wp_strip_all_tags( html_entity_decode( $notes[0]->content ) ) );
 	}
 

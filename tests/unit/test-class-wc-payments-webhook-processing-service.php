@@ -3502,6 +3502,10 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		];
 
 		$this->mock_order
+			->method( 'get_date_paid' )
+			->willReturn( new WC_DateTime() );
+
+		$this->mock_order
 			->expects( $this->once() )
 			->method( 'add_order_note' )
 			->with(

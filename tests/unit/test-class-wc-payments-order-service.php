@@ -4224,6 +4224,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$charge_id    = 'ch_123';
 		$status       = 'won';
 		$order_status = Order_Status::COMPLETED;
+		$this->mark_order_paid();
 
 		// Act: Attempt to mark payment dispute created.
 		$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, $status );
@@ -4285,6 +4286,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$charge_id    = 'ch_123';
 		$status       = 'warning_closed';
 		$order_status = Order_Status::COMPLETED;
+		$this->mark_order_paid();
 		$this->order->update_status( Order_Status::ON_HOLD ); // When a dispute is created, the order status is changed to On Hold.
 
 		// Act: Attempt to mark payment dispute created.
@@ -4437,9 +4439,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * still moves to completed, exactly as it did before.
 	 */
 	public function test_mark_payment_dispute_closed_with_status_won_completes_partially_refunded_order() {
-		// Arrange: Put the order on hold as a dispute would, then refund half of it.
+		// Arrange: Put the paid order on hold as a dispute would, then refund half of it.
 		$charge_id = 'ch_123';
 		$status    = 'won';
+		$this->mark_order_paid();
 		$this->order->update_status( Order_Status::ON_HOLD );
 		wc_create_refund(
 			[
@@ -4468,10 +4471,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * mistaken for a fully refunded one.
 	 */
 	public function test_mark_payment_dispute_closed_with_status_won_completes_zero_total_order() {
-		// Arrange: Create a zero total order and put it on hold as a dispute would.
+		// Arrange: Create a zero total order, which payment_complete() marks as paid, and put it on hold as a dispute would.
 		$charge_id = 'ch_123';
 		$status    = 'won';
 		$order     = WC_Helper_Order::create_order( 1, 0 );
+		$this->mark_order_paid( $order );
 		$order->update_status( Order_Status::ON_HOLD );
 
 		// Act: Attempt to mark payment dispute closed.
@@ -4542,8 +4546,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * against a sibling dispute does not strand the order on hold.
 	 */
 	public function test_mark_payment_dispute_closed_completes_order_once_last_dispute_closes() {
-		// Arrange: Two disputes on the same charge, the first of which has already closed.
+		// Arrange: Two disputes on the same paid charge, the first of which has already closed.
 		$charge_id = 'ch_123';
+		$this->mark_order_paid();
 		$this->create_dispute( $charge_id, 'dp_first' );
 		$this->create_dispute( $charge_id, 'dp_second' );
 		$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, 'won', [], 'dp_first' );
@@ -4636,8 +4641,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * dispute ID, and that the replay does not resurrect the dispute as open.
 	 */
 	public function test_mark_payment_dispute_closed_is_idempotent_per_dispute_id() {
-		// Arrange: Two disputes on the same charge, both open.
+		// Arrange: Two disputes on the same paid charge, both open.
 		$charge_id = 'ch_123';
+		$this->mark_order_paid();
 		$this->create_dispute( $charge_id, 'dp_first' );
 		$this->create_dispute( $charge_id, 'dp_second' );
 		$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, 'won', [], 'dp_first' );
@@ -4662,8 +4668,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * behaviour it had: with no open disputes on record, a win completes the order.
 	 */
 	public function test_mark_payment_dispute_closed_completes_order_without_recorded_disputes() {
-		// Arrange: Put the order on hold as a dispute would, without recording the dispute ID.
+		// Arrange: Put the paid order on hold as a dispute would, without recording the dispute ID.
 		$charge_id = 'ch_123';
+		$this->mark_order_paid();
 		$this->order->update_status( Order_Status::ON_HOLD );
 
 		// Act: Close a dispute the order has no record of.
@@ -4674,6 +4681,100 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		// Assert: Check that no open sibling was claimed.
 		$this->assertStringNotContainsString( 'still open', $this->order_note_contents() );
+	}
+
+	/**
+	 * Tests that winning a dispute does not complete an order that was held because the charge
+	 * did not cover its total. The order was never paid, so completing it would grant access to
+	 * goods that were never paid for, even more so once the charge itself has been refunded.
+	 */
+	public function test_mark_payment_dispute_closed_with_status_won_leaves_underpaid_order_on_hold() {
+		// Arrange: A charge that covers part of the order total puts the order on hold.
+		$charge_id = 'ch_123';
+		$this->order->set_total( 25.19 );
+		$this->order->save();
+		$intent = WC_Helper_Intention::create_intention(
+			[
+				'amount'                 => 2267,
+				'status'                 => Intent_Status::SUCCEEDED,
+				'payment_method_options' => [ 'card' => [ 'request_three_d_secure' => 'automatic' ] ],
+			]
+		);
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+
+		// Arrange: The whole charge is refunded, then the payment is disputed.
+		wc_create_refund(
+			[
+				'amount'   => 22.67,
+				'order_id' => $this->order->get_id(),
+			]
+		);
+		$this->create_dispute( $charge_id, 'dp_underpaid' );
+		$completed_actions = did_action( 'woocommerce_order_status_completed' );
+
+		// Act: Close the dispute in the merchant's favour.
+		$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, 'won', [], 'dp_underpaid' );
+
+		// Assert: Check that the order was left on hold for the merchant to review.
+		$this->assertTrue( $this->order->has_status( [ 'on-hold' ] ) );
+		$this->assertNull( $this->order->get_date_paid() );
+
+		// Assert: Check that the completed transition, which grants download permissions, never fired.
+		$this->assertSame( $completed_actions, did_action( 'woocommerce_order_status_completed' ) );
+
+		// Assert: Check that the close was recorded and the reason for staying on hold explained.
+		$contents = $this->order_note_contents();
+		$this->assertStringContainsString( 'Dispute has been closed with status won', $contents );
+		$this->assertStringContainsString( 'The order was not marked as completed because it has no paid date.', $contents );
+		$this->assertStringNotContainsString( 'On hold to Completed', $contents );
+	}
+
+	/**
+	 * Tests that a closed inquiry leaves an order that was never paid where it is.
+	 */
+	public function test_mark_payment_dispute_closed_with_status_warning_closed_leaves_unpaid_order_on_hold() {
+		// Arrange: An order on hold that has no paid date.
+		$charge_id = 'ch_123';
+		$this->order->update_status( Order_Status::ON_HOLD );
+
+		// Act: Close the inquiry.
+		$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, 'warning_closed' );
+
+		// Assert: Check that the order was left on hold.
+		$this->assertTrue( $this->order->has_status( [ 'on-hold' ] ) );
+
+		// Assert: Check that the close was recorded and the reason for staying on hold explained.
+		$contents = $this->order_note_contents();
+		$this->assertStringContainsString( 'inquiry', $contents );
+		$this->assertStringContainsString( 'The order was not marked as completed because it has no paid date.', $contents );
+	}
+
+	/**
+	 * Tests that an underpaid order the merchant reviewed and moved to processing, which marks it
+	 * as paid, still completes when its dispute is won.
+	 */
+	public function test_mark_payment_dispute_closed_with_status_won_completes_reviewed_underpaid_order() {
+		// Arrange: An underpaid order on hold, which the merchant then accepts by moving it to processing.
+		$charge_id = 'ch_123';
+		$this->order->set_total( 25.19 );
+		$this->order->save();
+		$intent = WC_Helper_Intention::create_intention(
+			[
+				'amount'                 => 2267,
+				'status'                 => Intent_Status::SUCCEEDED,
+				'payment_method_options' => [ 'card' => [ 'request_three_d_secure' => 'automatic' ] ],
+			]
+		);
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+		$this->order->update_status( Order_Status::PROCESSING );
+		$this->create_dispute( $charge_id, 'dp_reviewed' );
+
+		// Act: Close the dispute in the merchant's favour.
+		$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, 'won', [], 'dp_reviewed' );
+
+		// Assert: Check that the order status was updated to completed status.
+		$this->assertTrue( $this->order->has_status( [ 'completed' ] ) );
+		$this->assertStringNotContainsString( 'has no paid date', $this->order_note_contents() );
 	}
 
 	/**
@@ -7528,6 +7629,17 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$level3_service = $this->createMock( Level3Service::class );
 		$level3_service->method( 'get_data_from_order' )->willReturn( $level3_data );
 		wcpay_get_test_container()->replace( Level3Service::class, $level3_service );
+	}
+
+	/**
+	 * Gives the order a paid date, as payment_complete() does, so a dispute close can complete it.
+	 *
+	 * @param WC_Order|null $order The order, defaulting to the test's order.
+	 */
+	private function mark_order_paid( ?WC_Order $order = null ): void {
+		$order = $order ?? $this->order;
+		$order->set_date_paid( time() );
+		$order->save();
 	}
 
 	/**

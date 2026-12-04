@@ -975,6 +975,17 @@ class WC_Payments_Order_Service {
 			$order->add_order_note(
 				__( 'The order was not marked as completed because it has already been fully refunded.', 'woocommerce-payments' )
 			);
+		} elseif ( ! $order->get_date_paid() ) {
+			// The dispute hold replaced whatever status the order had, and the order has no paid
+			// date: an underpayment hold, for example, never calls payment_complete(). Completing
+			// it would hand over goods nobody paid for, so leave it for the merchant to review.
+			// WooCommerce sets the paid date when an order reaches its payment-complete status
+			// (processing, or completed for orders that need no processing), so most orders the
+			// merchant has already accepted still complete below. A download-only order that was
+			// only moved to processing has no paid date and stays put, which errs on the safe side.
+			$order->add_order_note(
+				__( 'The order was not marked as completed because it has no paid date. Review the order before fulfilling it.', 'woocommerce-payments' )
+			);
 		} else {
 			// TODO: Revert to the status the order held before the dispute. Nothing records
 			// the pre-dispute status, so completed is the best guess available here.
