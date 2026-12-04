@@ -48,7 +48,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
 	const SAVED_CARD   = 'pm_selected_card';
 	const OTHER_CARD   = 'pm_other_card';
-	const WALLET       = Payment_Method::GOOGLE_PAY;
 	const WALLET_TOKEN = 'ctoken_google_pay_checkout';
 	const ORDER_TOTAL  = '50.00';
 
@@ -420,7 +419,7 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 					'card' => [
 						'brand'  => 'visa',
 						'last4'  => '4242',
-						'wallet' => [ 'type' => self::WALLET ],
+						'wallet' => [ 'type' => Payment_Method::GOOGLE_PAY ],
 					],
 				]
 			),
