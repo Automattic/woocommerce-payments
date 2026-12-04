@@ -6,6 +6,7 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Country_Code;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Get_Charge;
@@ -1872,7 +1873,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			);
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
 		$this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class, 0 );
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 		$this->exercise_with_isolated_shutdown(
 			function () use ( $payment_information, $order, &$customer_updated ) {
@@ -2617,7 +2618,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$order->set_billing_city( self::BILLING_CITY );
 		$order->set_billing_postcode( self::BILLING_POSTCODE );
 		$order->set_billing_state( self::BILLING_STATE );
-		$order->set_billing_country( 'US' );
+		$order->set_billing_country( Country_Code::UNITED_STATES );
 		$order->save();
 		return $order;
 	}
@@ -2722,7 +2723,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$sent = [];
 		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::payment_intent_response() );
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 		$this->mock_order_service->expects( $this->once() )->method( 'set_customer_id_for_order' );
 		$this->mock_order_service->expects( $this->once() )->method( 'set_payment_method_id_for_order' );
