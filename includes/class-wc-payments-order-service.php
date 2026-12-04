@@ -398,6 +398,7 @@ class WC_Payments_Order_Service {
 	public function init_hooks(): void {
 		add_action( 'woocommerce_order_status_processing', [ $this, 'maybe_record_first_live_sale' ] );
 		add_action( 'woocommerce_order_status_completed', [ $this, 'maybe_record_first_live_sale' ] );
+		add_action( 'woocommerce_order_status_processing', [ $this, 'maybe_record_paid_date_on_processing' ], 10, 2 );
 		add_action( 'woocommerce_order_refunded', [ $this, 'maybe_clear_early_fraud_warning_caches' ] );
 
 		// Keep these below 50: WooCommerce Subscriptions copies the order's meta into switches and new subscriptions at 50 and 100.
@@ -443,6 +444,36 @@ class WC_Payments_Order_Service {
 				WC_Tracks::record_event( 'wcpay_first_live_sale' );
 			}
 		}
+	}
+
+	/**
+	 * Records the paid date when a WooPayments order with a charge reaches processing without one.
+	 *
+	 * WooCommerce only sets the paid date at the order's payment-complete status, which is completed
+	 * for orders that need no processing. A merchant who accepts an order held for review (an
+	 * underpayment hold, for example) by moving it to processing would otherwise leave it without a
+	 * paid date, and a later won dispute would keep it on hold instead of completing it.
+	 *
+	 * @param int           $order_id Order ID from the woocommerce_order_status_processing hook.
+	 * @param WC_Order|null $order    The order, when the hook passes it.
+	 *
+	 * @return void
+	 */
+	public function maybe_record_paid_date_on_processing( $order_id, $order = null ): void {
+		if ( ! $order instanceof WC_Order ) {
+			$order = wc_get_order( $order_id );
+		}
+
+		if ( ! $order instanceof WC_Order || $order->get_date_paid( 'edit' ) ) {
+			return;
+		}
+
+		if ( '' === (string) $order->get_meta( self::CHARGE_ID_META_KEY, true ) ) {
+			return;
+		}
+
+		$order->set_date_paid( time() );
+		$order->save();
 	}
 
 	/**
@@ -979,10 +1010,8 @@ class WC_Payments_Order_Service {
 			// The dispute hold replaced whatever status the order had, and the order has no paid
 			// date: an underpayment hold, for example, never calls payment_complete(). Completing
 			// it would hand over goods nobody paid for, so leave it for the merchant to review.
-			// WooCommerce sets the paid date when an order reaches its payment-complete status
-			// (processing, or completed for orders that need no processing), so most orders the
-			// merchant has already accepted still complete below. A download-only order that was
-			// only moved to processing has no paid date and stays put, which errs on the safe side.
+			// An order the merchant has already accepted by moving it to processing or completed
+			// has a paid date (see maybe_record_paid_date_on_processing()), so it completes below.
 			$order->add_order_note(
 				__( 'The order was not marked as completed because it has no paid date. Review the order before fulfilling it.', 'woocommerce-payments' )
 			);

@@ -4778,6 +4778,71 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Tests that a download-only underpaid order the merchant accepts by moving it to processing,
+	 * which WooCommerce does not treat as its payment-complete status, gets a paid date and so
+	 * still completes when its dispute is won.
+	 */
+	public function test_mark_payment_dispute_closed_with_status_won_completes_reviewed_download_only_order() {
+		// Arrange: An underpaid order that needs no processing, held by the mismatch check.
+		$charge_id          = 'ch_123';
+		$no_processing_item = '__return_false';
+		$paid_date_hook     = [ $this->order_service, 'maybe_record_paid_date_on_processing' ];
+		add_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+		add_action( 'woocommerce_order_status_processing', $paid_date_hook, 10, 2 );
+
+		try {
+			$this->order->set_total( 25.19 );
+			$this->order->update_meta_data( WC_Payments_Order_Service::CHARGE_ID_META_KEY, $charge_id );
+			$this->order->save();
+			$intent = WC_Helper_Intention::create_intention(
+				[
+					'amount'                 => 2267,
+					'status'                 => Intent_Status::SUCCEEDED,
+					'payment_method_options' => [ 'card' => [ 'request_three_d_secure' => 'automatic' ] ],
+				]
+			);
+			$this->order_service->update_order_status_from_intent( $this->order, $intent );
+
+			// Arrange: The merchant accepts the order by moving it to processing, then the payment is disputed.
+			$this->order->update_status( Order_Status::PROCESSING );
+			$this->create_dispute( $charge_id, 'dp_download_only' );
+
+			// Act: Close the dispute in the merchant's favour.
+			$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, 'won', [], 'dp_download_only' );
+		} finally {
+			remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+			remove_action( 'woocommerce_order_status_processing', $paid_date_hook, 10 );
+		}
+
+		// Assert: Check that the order was completed rather than left on hold.
+		$this->assertTrue( $this->order->has_status( [ 'completed' ] ) );
+		$this->assertNotNull( $this->order->get_date_paid() );
+		$this->assertStringNotContainsString( 'has no paid date', $this->order_note_contents() );
+	}
+
+	/**
+	 * Tests that moving an order with no WooPayments charge to processing leaves its paid date
+	 * to WooCommerce, which skips it for orders that need no processing.
+	 */
+	public function test_maybe_record_paid_date_on_processing_ignores_orders_without_a_charge() {
+		// Arrange: An order that needs no processing and has no charge.
+		$no_processing_item = '__return_false';
+		add_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+
+		try {
+			$this->order->update_status( Order_Status::PROCESSING );
+
+			// Act: Run the hook for the order.
+			$this->order_service->maybe_record_paid_date_on_processing( $this->order->get_id(), $this->order );
+		} finally {
+			remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+		}
+
+		// Assert: Check that no paid date was recorded.
+		$this->assertNull( wc_get_order( $this->order->get_id() )->get_date_paid() );
+	}
+
+	/**
 	 * Tests to make sure mark_payment_dispute_closed exits if the order is invalid.
 	 */
 	public function test_mark_payment_dispute_closed_exits_if_order_invalid() {
