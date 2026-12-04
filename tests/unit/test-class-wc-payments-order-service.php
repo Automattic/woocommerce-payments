@@ -5280,10 +5280,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		add_filter( 'wcpay_terminal_payment_completed_order_status', $status_filter );
 		add_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
 
-		// Act: Mark the terminal payment as completed.
-		$this->order_service->mark_terminal_payment_completed( $this->order, $intent->get_id(), $intent->get_status() );
-		remove_filter( 'wcpay_terminal_payment_completed_order_status', $status_filter );
-		remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+		try {
+			// Act: Mark the terminal payment as completed.
+			$this->order_service->mark_terminal_payment_completed( $this->order, $intent->get_id(), $intent->get_status() );
+		} finally {
+			remove_filter( 'wcpay_terminal_payment_completed_order_status', $status_filter );
+			remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+		}
 
 		// Assert: Check that the order is processing and still has a paid date.
 		$order = wc_get_order( $this->order->get_id() );
