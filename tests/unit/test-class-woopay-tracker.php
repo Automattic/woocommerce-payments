@@ -36,12 +36,38 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	 */
 	private $cache;
 
+	private const TRACKER_ADMIN_SCREEN = 'wcpay-tracker-admin';
+
+	private const SCREEN_GLOBALS = [
+		'current_screen' => true,
+		'typenow'        => true,
+		'taxnow'         => true,
+	];
+
 	/**
-	 * @var string
+	 * @var array
 	 */
-	private $platform_checkout_setting;
+	private $previous_screen_globals;
+
+	/**
+	 * @var ReflectionProperty|null
+	 */
+	private $screen_registry;
+
+	/**
+	 * @var array
+	 */
+	private $previous_screen_entry;
+
+	private const TRACKS_REQUEST_FIELDS = [
+		'tracksNonce'     => true,
+		'tracksEvents'    => true,
+		'tracksEventName' => true,
+		'tracksEventProp' => true,
+	];
 
 	public function setUp(): void {
+		$this->previous_screen_globals = array_intersect_key( $GLOBALS, self::SCREEN_GLOBALS );
 		parent::setUp();
 
 		$this->http_client_stub = $this->createMock( WC_Payments_Http::class );
@@ -54,17 +80,33 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->cache      = WC_Payments::get_database_cache();
 		$this->mock_cache = $this->createMock( WCPay\Database_Cache::class );
 		WC_Payments::set_database_cache( $this->mock_cache );
-		WC_Payments::get_gateway()->enable();
-		$this->platform_checkout_setting = WC_Payments::get_gateway()->get_option( 'platform_checkout' );
+		$gateway = WC_Payments::get_gateway();
+		$this->preserve_gateway_settings( $gateway );
+		$gateway->enable();
 
 		$this->mock_account = $this->createMock( WC_Payments_Account::class );
 		update_option( 'woocommerce_allow_tracking', 'yes' );
 	}
 
 	public function tearDown(): void {
-		WC_Payments::set_database_cache( $this->cache );
-		WC_Payments::get_gateway()->update_option( 'platform_checkout', $this->platform_checkout_setting );
-		parent::tearDown();
+		try {
+			WC_Payments::set_database_cache( $this->cache );
+			parent::tearDown();
+		} finally {
+			if ( $this->screen_registry ) {
+				$registry = $this->screen_registry->getValue();
+				unset( $registry[ self::TRACKER_ADMIN_SCREEN ] );
+				$this->screen_registry->setValue( null, $registry + $this->previous_screen_entry );
+			}
+
+			foreach ( self::SCREEN_GLOBALS as $name => $unused ) {
+				if ( array_key_exists( $name, $this->previous_screen_globals ) ) {
+					$GLOBALS[ $name ] = $this->previous_screen_globals[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+		}
 	}
 
 	public function test_tracks_obeys_woopay_flag(): void {
@@ -80,6 +122,9 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$is_account_connected = true;
 		$is_admin_page        = true;
 		$this->setup_woopay_environment( $is_woopay_eligible, $is_account_connected, $is_admin_page );
+		WC_Payments::get_gateway()->update_option( 'platform_checkout', 'yes' );
+		wp_set_current_user( 0 );
+
 		$this->assertFalse( $this->tracker->should_enable_tracking() );
 	}
 
@@ -141,7 +186,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 					return true;
 				}
 			);
-		$_REQUEST['tracksEvents'] = wp_slash(
+		$events = wp_slash(
 			wp_json_encode(
 				[
 					[
@@ -156,7 +201,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			)
 		);
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, [ 'tracksEvents' => $events ] );
 
 		$this->assertSame(
 			[
@@ -172,7 +217,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$tracker->expects( $this->once() )
 			->method( 'maybe_record_event' )
 			->with( 'cart_page_view', [] );
-		$_REQUEST['tracksEvents'] = wp_slash(
+		$events = wp_slash(
 			wp_json_encode(
 				[
 					'not an event',
@@ -186,25 +231,27 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			)
 		);
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, [ 'tracksEvents' => $events ] );
 	}
 
 	public function test_ajax_tracks_limits_the_number_of_batched_events(): void {
 		$tracker = $this->get_tracker_with_mocked_recording();
 		$tracker->expects( $this->exactly( 20 ) )->method( 'maybe_record_event' );
-		$_REQUEST['tracksEvents'] = wp_slash( wp_json_encode( array_fill( 0, WooPay_Tracker::MAX_BATCHED_EVENTS + 5, [ 'name' => 'cart_page_view' ] ) ) );
+		$request = [ 'tracksEvents' => wp_slash( wp_json_encode( array_fill( 0, WooPay_Tracker::MAX_BATCHED_EVENTS + 5, [ 'name' => 'cart_page_view' ] ) ) ) ];
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, $request );
 	}
 
 	public function test_ajax_tracks_rejects_batched_events_that_are_not_an_array(): void {
 		$tracker = $this->get_tracker_with_mocked_recording();
 		$tracker->expects( $this->never() )->method( 'maybe_record_event' );
-		$_REQUEST['tracksEvents'] = 'not json';
-		// A valid single event, so falling through to the single-event path would record it and succeed.
-		$_REQUEST['tracksEventName'] = 'cart_page_view';
+		$request = [
+			'tracksEvents'    => 'not json',
+			// A valid single event, so falling through to the single-event path would record it and succeed.
+			'tracksEventName' => 'cart_page_view',
+		];
 
-		$response = $this->call_ajax_tracks( $tracker );
+		$response = $this->call_ajax_tracks( $tracker, $request );
 
 		$this->assertSame(
 			[
@@ -220,10 +267,12 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$tracker->expects( $this->once() )
 			->method( 'maybe_record_event' )
 			->with( 'cart_page_view', [ 'source' => 'cart' ] );
-		$_REQUEST['tracksEventName'] = 'cart_page_view';
-		$_REQUEST['tracksEventProp'] = wp_slash( wp_json_encode( [ 'source' => 'cart' ] ) );
+		$request = [
+			'tracksEventName' => 'cart_page_view',
+			'tracksEventProp' => wp_slash( wp_json_encode( [ 'source' => 'cart' ] ) ),
+		];
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, $request );
 	}
 
 	public function test_ajax_tracks_does_not_record_alias_user_events_from_the_browser(): void {
@@ -231,7 +280,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$tracker->expects( $this->once() )
 			->method( 'maybe_record_event' )
 			->with( 'cart_page_view', [] );
-		$_REQUEST['tracksEvents'] = wp_slash(
+		$events = wp_slash(
 			wp_json_encode(
 				[
 					[
@@ -243,15 +292,15 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			)
 		);
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, [ 'tracksEvents' => $events ] );
 	}
 
 	public function test_ajax_tracks_does_not_record_a_single_alias_user_event_from_the_browser(): void {
 		$tracker = $this->get_tracker_with_mocked_recording();
 		$tracker->expects( $this->never() )->method( 'maybe_record_event' );
-		$_REQUEST['tracksEventName'] = '_aliasUser';
+		$request = [ 'tracksEventName' => '_aliasUser' ];
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, $request );
 	}
 
 	public function test_ajax_tracks_skips_batched_events_with_invalid_names(): void {
@@ -259,7 +308,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$tracker->expects( $this->once() )
 			->method( 'maybe_record_event' )
 			->with( 'cart_page_view', [] );
-		$_REQUEST['tracksEvents'] = wp_slash(
+		$events = wp_slash(
 			wp_json_encode(
 				[
 					[ 'name' => 'random' ],
@@ -270,7 +319,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			)
 		);
 
-		$response = $this->call_ajax_tracks( $tracker );
+		$response = $this->call_ajax_tracks( $tracker, [ 'tracksEvents' => $events ] );
 
 		$this->assertSame( [ 'success' => true ], $response );
 	}
@@ -281,9 +330,9 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	public function test_ajax_tracks_does_not_record_a_single_event_with_an_invalid_name( string $event_name ): void {
 		$tracker = $this->get_tracker_with_mocked_recording();
 		$tracker->expects( $this->never() )->method( 'maybe_record_event' );
-		$_REQUEST['tracksEventName'] = $event_name;
+		$request = [ 'tracksEventName' => $event_name ];
 
-		$response = $this->call_ajax_tracks( $tracker );
+		$response = $this->call_ajax_tracks( $tracker, $request );
 
 		$this->assertSame( [ 'success' => true ], $response );
 	}
@@ -310,7 +359,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 				],
 				[ 'cart_page_view', [] ]
 			);
-		$_REQUEST['tracksEvents'] = wp_slash(
+		$events = wp_slash(
 			wp_json_encode(
 				[
 					[
@@ -331,7 +380,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			)
 		);
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, [ 'tracksEvents' => $events ] );
 	}
 
 	public function test_ajax_tracks_drops_the_admin_event_flag_of_a_single_event(): void {
@@ -339,10 +388,12 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$tracker->expects( $this->once() )
 			->method( 'maybe_record_event' )
 			->with( 'cart_page_view', [ 'record_event_data' => [] ] );
-		$_REQUEST['tracksEventName'] = 'cart_page_view';
-		$_REQUEST['tracksEventProp'] = wp_slash( wp_json_encode( [ 'record_event_data' => [ 'is_admin_event' => true ] ] ) );
+		$request = [
+			'tracksEventName' => 'cart_page_view',
+			'tracksEventProp' => wp_slash( wp_json_encode( [ 'record_event_data' => [ 'is_admin_event' => true ] ] ) ),
+		];
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, $request );
 	}
 
 	public function test_ajax_tracks_stops_the_batch_once_a_pixel_request_fails(): void {
@@ -350,9 +401,9 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$tracker->expects( $this->once() )
 			->method( 'maybe_record_event' )
 			->willReturn( new WP_Error( 'http_request_failed', 'cURL error 28: Operation timed out' ) );
-		$_REQUEST['tracksEvents'] = wp_slash( wp_json_encode( array_fill( 0, 3, [ 'name' => 'cart_page_view' ] ) ) );
+		$request = [ 'tracksEvents' => wp_slash( wp_json_encode( array_fill( 0, 3, [ 'name' => 'cart_page_view' ] ) ) ) ];
 
-		$response = $this->call_ajax_tracks( $tracker );
+		$response = $this->call_ajax_tracks( $tracker, $request );
 
 		$this->assertSame( [ 'success' => true ], $response );
 	}
@@ -363,9 +414,9 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$tracker->expects( $this->exactly( 3 ) )
 			->method( 'maybe_record_event' )
 			->willReturnOnConsecutiveCalls( false, new WP_Error( 'invalid_event', 'A valid event must be specified via `_en`' ), true );
-		$_REQUEST['tracksEvents'] = wp_slash( wp_json_encode( array_fill( 0, 3, [ 'name' => 'cart_page_view' ] ) ) );
+		$request = [ 'tracksEvents' => wp_slash( wp_json_encode( array_fill( 0, 3, [ 'name' => 'cart_page_view' ] ) ) ) ];
 
-		$this->call_ajax_tracks( $tracker );
+		$this->call_ajax_tracks( $tracker, $request );
 	}
 
 	/**
@@ -379,22 +430,26 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @param WooPay_Tracker $tracker The tracker handling the request.
+	 * @param array          $request Event fields for this request.
 	 * @return array|null The decoded JSON response.
 	 */
-	private function call_ajax_tracks( WooPay_Tracker $tracker ): ?array {
-		$_REQUEST['tracksNonce'] = wp_create_nonce( 'platform_tracks_nonce' );
+	private function call_ajax_tracks( WooPay_Tracker $tracker, array $request ): ?array {
+		$original_request       = array_intersect_key( $_REQUEST, self::TRACKS_REQUEST_FIELDS );
+		$request['tracksNonce'] = wp_create_nonce( 'platform_tracks_nonce' );
+		$_REQUEST               = array_replace( array_diff_key( $_REQUEST, self::TRACKS_REQUEST_FIELDS ), $request );
 
 		// Make wp_send_json_*() stop the handler like it does in a real AJAX request.
-		add_filter( 'wp_doing_ajax', '__return_true', 999 );
-		add_filter(
-			'wp_die_ajax_handler',
-			function () {
-				return function () {
-					throw new WPDieException();
-				};
-			},
-			999
-		);
+		$doing_ajax       = static function () {
+			return true;
+		};
+		$ajax_die_handler = static function () {
+			return static function () {
+				throw new WPDieException();
+			};
+		};
+		add_filter( 'wp_doing_ajax', $doing_ajax, 999 );
+		add_filter( 'wp_die_ajax_handler', $ajax_die_handler, 999 );
 
 		ob_start();
 		try {
@@ -403,9 +458,9 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			// Expected, the handler always ends with wp_send_json_*().
 		} finally {
 			$output = ob_get_clean();
-			remove_all_filters( 'wp_doing_ajax' );
-			remove_all_filters( 'wp_die_ajax_handler' );
-			unset( $_REQUEST['tracksNonce'], $_REQUEST['tracksEvents'], $_REQUEST['tracksEventName'], $_REQUEST['tracksEventProp'] );
+			remove_filter( 'wp_doing_ajax', $doing_ajax, 999 );
+			remove_filter( 'wp_die_ajax_handler', $ajax_die_handler, 999 );
+			$_REQUEST = array_replace( array_diff_key( $_REQUEST, self::TRACKS_REQUEST_FIELDS ), $original_request );
 		}
 
 		return json_decode( $output, true );
@@ -442,24 +497,31 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Mock is_admin() function.
+	 * Set the screen observed by is_admin().
 	 *
 	 * @param bool $is_admin
 	 */
 	private function set_is_admin( bool $is_admin ) {
-		global $current_screen;
+		$screen = null;
+		if ( $is_admin ) {
+			if ( ! class_exists( WP_Screen::class ) ) {
+				require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+			}
 
-		if ( ! $is_admin ) {
-			$current_screen = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-			return;
+			$this->screen_registry = new ReflectionProperty( WP_Screen::class, '_registry' );
+			$this->screen_registry->setAccessible( true );
+			$registry                    = $this->screen_registry->getValue();
+			$this->previous_screen_entry = array_intersect_key( $registry, [ self::TRACKER_ADMIN_SCREEN => true ] );
+			unset( $registry[ self::TRACKER_ADMIN_SCREEN ] );
+			$this->screen_registry->setValue( null, $registry );
+			$screen = WP_Screen::get( self::TRACKER_ADMIN_SCREEN );
 		}
 
-		// phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-		$current_screen = $this->getMockBuilder( \stdClass::class )
-			->setMethods( [ 'in_admin' ] )
-			->getMock();
-
-		$current_screen->method( 'in_admin' )->willReturn( $is_admin );
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['current_screen'] = $screen;
+		$GLOBALS['typenow']        = $screen->post_type ?? null;
+		$GLOBALS['taxnow']         = $screen->taxonomy ?? null;
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 
 	/**
