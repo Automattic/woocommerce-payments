@@ -281,6 +281,7 @@ class WC_REST_Payments_Terminal_Locations_Controller_Test extends WCPAY_UnitTest
 		set_transient( Controller::STORE_LOCATIONS_TRANSIENT_KEY, [ $this->location, $remaining_location ] );
 
 		$list_request = $this->mock_wcpay_request( Get_Request::class );
+		// Pin the server route used to refresh the terminal locations list.
 		$list_request->expects( $this->once() )
 			->method( 'set_api' )
 			->with( 'terminal/locations' );
