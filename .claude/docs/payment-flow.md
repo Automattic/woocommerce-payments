@@ -1,6 +1,6 @@
 # Payment Flow — Detailed Reference
 
-**Last updated:** 2026-11-25
+**Last updated:** 2026-12-04
 
 This documents the exact call chain for payment operations in WooPayments. Read this when working on payment processing, refunds, or API communication.
 
@@ -99,7 +99,7 @@ Same layers: Request → API Client → HTTP → Jetpack → wpcom → Stripe.
 
 **`WC_Payments_Order_Service::mark_payment_dispute_closed()`**
 - Lost disputes: creates a refund via `wc_create_refund()` using disputed amount (capped at `$order->get_remaining_refund_amount()`)
-- Won disputes: restores order to previous status
+- Any other close (won, `warning_closed`): leaves the order alone while a sibling dispute on the charge is still open; moves a fully refunded order to refunded; leaves an order with no paid date (for example an underpayment hold) where it is, with a note; otherwise marks it completed. Nothing records the pre-dispute status, so completed is a best guess, not a restore
 
 **Important:** The API client's `get_dispute_summary()` is called directly (not via a Request class) because it's a simple GET used only in webhook processing. This is an accepted exception to the "always use Request classes" rule for internal/webhook-only endpoints.
 
