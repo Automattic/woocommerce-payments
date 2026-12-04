@@ -152,7 +152,7 @@ class WooPay_Adapted_Extensions_Test extends WCPAY_UnitTestCase {
 
 	public function test_get_extension_data() {
 		// Isolate the extension's permanent constant without reinstalling WordPress in the test database.
-		$result = WC_Subscriptions::run_in_fresh_process(
+		$result = PHPUnit_Utils::run_in_fresh_process(
 			<<<'PHP'
 			define( 'ABSPATH', $argv[1] );
 			define( 'WPINC', $argv[2] );

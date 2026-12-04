@@ -1186,7 +1186,7 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that the Related Orders meta box is removed from order edit screens.
 	 */
 	public function test_remove_related_orders_meta_box_removes_subscription_meta_box() {
-		$result = WC_Subscriptions::run_in_fresh_process(
+		$result = PHPUnit_Utils::run_in_fresh_process(
 			<<<'PHP'
 			define( 'ABSPATH', $argv[1] );
 			define( 'WPINC', 'wp-includes' );

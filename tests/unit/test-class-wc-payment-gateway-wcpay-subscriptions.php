@@ -1785,7 +1785,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 			$classes
 		);
 
-		$modern = WC_Subscriptions::run_in_fresh_process(
+		$modern = PHPUnit_Utils::run_in_fresh_process(
 			<<<'PHP'
 			define( 'ABSPATH', $argv[1] );
 			define( 'WPINC', 'wp-includes' );
