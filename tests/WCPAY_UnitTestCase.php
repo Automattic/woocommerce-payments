@@ -40,8 +40,160 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 */
 	private $payment_method_registry_backup;
 
+	/**
+	 * Settings on the real gateway instances that a fixture intends to change.
+	 *
+	 * @var array<int, array{WC_Payment_Gateway_WCPay, array, string}>
+	 */
+	private $gateway_settings_backup = [];
+
+	/**
+	 * Option cache slots owned by a fixture that writes shared options.
+	 *
+	 * @var array
+	 */
+	private $option_cache_backup = [];
+
+	/**
+	 * Whether the current case writes the captured options.
+	 *
+	 * @var bool
+	 */
+	private $restore_captured_option_cache = false;
+
+	/**
+	 * Prior values of the public subscription test stubs.
+	 *
+	 * @var array<string, array>
+	 */
+	private $subscription_helper_state = [];
+
+	/**
+	 * Preserve live gateway settings before changing them in a fixture. WordPress rolls back the option rows.
+	 *
+	 * @param WC_Payment_Gateway_WCPay ...$gateways Gateway instances the fixture touches.
+	 */
+	protected function preserve_gateway_settings( WC_Payment_Gateway_WCPay ...$gateways ): void {
+		foreach ( $gateways as $gateway ) {
+			$this->gateway_settings_backup[ spl_object_id( $gateway ) ] ??= [ $gateway, $gateway->settings, $gateway->enabled ];
+		}
+	}
+
+	/**
+	 * Capture selected option cache slots before the WordPress setup flush.
+	 *
+	 * @param string ...$names Option names the fixture writes.
+	 */
+	protected function capture_option_cache( string ...$names ): void {
+		$owned = array_diff_key( array_fill_keys( $names, true ), $this->option_cache_backup['owned'] ?? [] );
+		if ( ! $owned ) {
+			return;
+		}
+
+		$alloptions = wp_cache_get( 'alloptions', 'options' );
+		if ( ! is_array( $alloptions ) ) {
+			$alloptions = wp_load_alloptions();
+		}
+		$notoptions = wp_cache_get( 'notoptions', 'options' );
+
+		$this->option_cache_backup += [
+			'owned'      => [],
+			'alloptions' => [],
+			'notoptions' => [],
+			'individual' => [],
+		];
+
+		$this->option_cache_backup['owned']      += $owned;
+		$this->option_cache_backup['alloptions'] += array_intersect_key( $alloptions, $owned );
+		$this->option_cache_backup['notoptions'] += array_intersect_key( is_array( $notoptions ) ? $notoptions : [], $owned );
+
+		foreach ( array_keys( $owned ) as $name ) {
+			$found = false;
+			$value = wp_cache_get( $name, 'options', false, $found );
+			if ( $found ) {
+				$this->option_cache_backup['individual'][ $name ] = $value;
+			}
+		}
+	}
+
+	/**
+	 * Restore the captured slots when this case writes options.
+	 */
+	protected function restore_captured_option_cache_on_tear_down(): void {
+		$this->restore_captured_option_cache = true;
+	}
+
+	/**
+	 * Restore the fixture's cache slots after database rollback.
+	 */
+	private function restore_option_cache(): void {
+		$backup = $this->option_cache_backup;
+		$owned  = $backup['owned'];
+		foreach ( [ 'alloptions', 'notoptions' ] as $bucket ) {
+			$cached = wp_cache_get( $bucket, 'options' );
+			if ( 'alloptions' === $bucket && ! is_array( $cached ) ) {
+				$cached = wp_load_alloptions();
+			}
+
+			$cached  = is_array( $cached ) ? $cached : [];
+			$initial = $backup[ $bucket ];
+			if ( array_intersect_key( $cached, $owned ) !== $initial ) {
+				wp_cache_set( $bucket, array_replace( array_diff_key( $cached, $owned ), $initial ), 'options' );
+			}
+		}
+
+		foreach ( array_keys( $owned ) as $name ) {
+			if ( array_key_exists( $name, $backup['individual'] ) ) {
+				wp_cache_set( $name, $backup['individual'][ $name ], 'options' );
+			} else {
+				wp_cache_delete( $name, 'options' );
+			}
+		}
+	}
+
+	/**
+	 * Subscription classes can be provided by the extension or by our test helpers.
+	 * Only restore public static properties declared by a test helper.
+	 *
+	 * @return Generator<string, array>
+	 */
+	private function subscription_stub_defaults(): Generator {
+		static $defaults = [];
+
+		foreach ( [
+			WC_Subscriptions::class,
+			WC_Subscriptions_Cart::class,
+			WC_Subscriptions_Product::class,
+			WC_Subscriptions_Synchroniser::class,
+			WC_Subscriptions_Change_Payment_Gateway::class,
+		] as $helper ) {
+			if ( ! class_exists( $helper, false ) ) {
+				continue;
+			}
+			if ( ! isset( $defaults[ $helper ] ) ) {
+				$defaults[ $helper ] = [];
+				$class               = new ReflectionClass( $helper );
+				if ( dirname( (string) $class->getFileName() ) === __DIR__ . '/unit/helpers' ) {
+					$declared = $class->getDefaultProperties();
+					foreach ( $class->getProperties( ReflectionProperty::IS_STATIC ) as $property ) {
+						if ( $property->isPublic() && $property->getDeclaringClass()->getName() === $helper ) {
+							$defaults[ $helper ][ $property->name ] = $declared[ $property->name ];
+						}
+					}
+				}
+			}
+			yield $helper => $defaults[ $helper ];
+		}
+	}
+
 	public function set_up() {
 		parent::set_up();
+
+		foreach ( $this->subscription_stub_defaults() as $helper => $defaults ) {
+			foreach ( array_keys( $defaults ) as $name ) {
+				$this->subscription_helper_state[ $helper ][ $name ] = $helper::${$name};
+			}
+		}
 
 		$this->mode_backup                 = WC_Payments::mode() ? clone WC_Payments::mode() : null;
 		$this->wc_payments_services_backup = [
@@ -69,8 +221,22 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		remove_filter( 'woocommerce_get_geolocation', [ $this, 'filter_mock_wc_geolocation' ], 9, 2 );
 		remove_filter( 'woocommerce_email_log_add_order_note', '__return_false', 9 );
 
+		foreach ( $this->gateway_settings_backup as [ $gateway, $settings, $enabled ] ) {
+			$gateway->settings = $settings;
+			$gateway->enabled  = $enabled;
+		}
+		$this->gateway_settings_backup = [];
+
+		foreach ( $this->subscription_stub_defaults() as $helper => $defaults ) {
+			// A stub first loaded during the case had no incoming values.
+			$properties = $this->subscription_helper_state[ $helper ] ?? $defaults;
+			foreach ( $properties as $name => $value ) {
+				$helper::${$name} = $value;
+			}
+		}
+		$this->subscription_helper_state = [];
+
 		$this->restore_mode();
-		$this->reset_subscriptions_function_stubs();
 		$this->restore_wc_payments_services();
 
 		if ( class_exists( \WCPay\Payment_Methods\WC_Helper_Site_Currency::class ) ) {
@@ -80,7 +246,15 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		$this->get_payment_method_registry_instance_property()->setValue( null, $this->payment_method_registry_backup );
 		$this->payment_method_registry_backup = null;
 
-		parent::tear_down();
+		try {
+			parent::tear_down();
+		} finally {
+			if ( $this->option_cache_backup && $this->restore_captured_option_cache ) {
+				$this->restore_option_cache();
+			}
+			$this->option_cache_backup           = [];
+			$this->restore_captured_option_cache = false;
+		}
 	}
 
 	/**
@@ -126,22 +300,6 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		$property->setAccessible( true );
 
 		return $property;
-	}
-
-	/**
-	 * Clears the `wcs_*` callbacks that tests set on the `WC_Subscriptions` test helper, so a stub
-	 * such as `wcs_order_contains_subscription` returning true doesn't apply to later tests.
-	 */
-	private function reset_subscriptions_function_stubs() {
-		if ( ! class_exists( 'WC_Subscriptions' ) ) {
-			return;
-		}
-
-		foreach ( ( new ReflectionClass( 'WC_Subscriptions' ) )->getProperties( ReflectionProperty::IS_STATIC ) as $property ) {
-			if ( 0 === strpos( $property->getName(), 'wcs_' ) ) {
-				$property->setValue( null, null );
-			}
-		}
 	}
 
 	/**
@@ -200,9 +358,9 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * but the DocBlock comment indicates a proper return type,
 	 * combining `MockObject` and the provided class name.
 	 *
-	 * @template ID
+	 * @template ID of object
 	 * @param class-string<ID> $original_class_name Name of the class to mock.
-	 * @return ID|MockObject
+	 * @return ID&MockObject
 	 */
 	public function createMock( string $original_class_name ): MockObject { // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
 		return parent::createMock( $original_class_name );
@@ -227,7 +385,7 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * @param  int                    $total_api_calls              Number of same api calls that will be executed. Used when you want to send multiple request, using the same instance of class, i.e. retry mechanism.
 	 * @param  string|null            $request_class_constructor_id Used when constructor class gets ID (like intent id or charge id) and passes it as a constructor dependency in mocked request class.
 	 * @param  mixed                  $response                     The expected response.
-	 * @param  WC_Payments_API_Client $api_client_mock              Specific API client mock if necessary.
+	 * @param (WC_Payments_API_Client&MockObject)|null $api_client_mock              Specific API client mock if necessary.
 	 * @param  WC_Payments_Http       $http_mock                    Specific HTTP mock if necessary.
 	 *
 	 * @return Request|MockObject|null                              The mocked request, or null when no calls are expected.
@@ -293,7 +451,7 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * The mock is built when production creates the request, so it gets the real ID.
 	 *
 	 * @param string                 $request_class   The request class that must not be sent.
-	 * @param WC_Payments_API_Client $api_client_mock Specific API client mock if necessary.
+	 * @param (WC_Payments_API_Client&MockObject)|null $api_client_mock Specific API client mock if necessary.
 	 * @param WC_Payments_Http       $http_mock       Specific HTTP mock if necessary.
 	 */
 	private function expect_no_wcpay_request( string $request_class, $api_client_mock = null, $http_mock = null ) {
@@ -511,6 +669,39 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 				home_url( '/' )
 			)
 		);
+	}
+
+	/**
+	 * Runs a routed page fixture with WooCommerce's checkout predicate enabled.
+	 *
+	 * @template TResult
+	 * @param callable(): TResult $callback The fixture that opens the page and reads its result.
+	 * @return TResult The result from the routed page.
+	 */
+	protected function with_checkout_request_context( callable $callback ) {
+		$server_fields    = array_fill_keys( [ 'REQUEST_URI', 'PATH_INFO' ], true );
+		$request_globals  = array_fill_keys( [ '_GET', '_POST', 'pagenow' ], true );
+		$previous_server  = array_intersect_key( $_SERVER, $server_fields );
+		$previous_globals = array_intersect_key( $GLOBALS, $request_globals );
+		$checkout_context = static function () {
+			return true;
+		};
+
+		add_filter( 'woocommerce_is_checkout', $checkout_context );
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'woocommerce_is_checkout', $checkout_context );
+
+			// go_to() replaces the request fields outside the WordPress query objects.
+			$_SERVER = array_replace( array_diff_key( $_SERVER, $server_fields ), $previous_server );
+			foreach ( array_keys( $request_globals ) as $name ) {
+				unset( $GLOBALS[ $name ] );
+			}
+			foreach ( $previous_globals as $name => $value ) {
+				$GLOBALS[ $name ] = $value;
+			}
+		}
 	}
 
 	/**
