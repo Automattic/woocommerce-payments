@@ -360,6 +360,7 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->capture_option_cache( $this->gateway->get_option_key() );
 		$this->restore_captured_option_cache_on_tear_down();
 		$this->gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
+		// Pin the method IDs returned by the gateway after the settings change.
 		$this->assertSame( [ 'card', 'link' ], $this->gateway->get_upe_enabled_payment_method_ids() );
 
 		$exclude_link = static function ( array $methods ): array {
