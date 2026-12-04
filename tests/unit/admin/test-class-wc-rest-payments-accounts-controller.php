@@ -81,6 +81,7 @@ class WC_REST_Payments_Accounts_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 200, $response->status );
 		$this->assertTrue( $response_data['test_mode'] );
 		$this->assertSame( 'complete', $response_data['status'] );
+		// Pin the country code returned to REST clients independently of the account fixture.
 		$this->assertSame( 'DE', $response_data['country'] );
 		$this->assertSame( 'EUR', $response_data['store_currencies']['default'] );
 	}
