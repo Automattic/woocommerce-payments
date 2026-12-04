@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Admin
  */
 
+use Automattic\Jetpack\Connection\Rest_Authentication;
 use WCPay\Exceptions\Invalid_Webhook_Data_Exception;
 use WCPay\Logger;
 
@@ -64,6 +65,66 @@ class WC_REST_Payments_Webhook_Controller extends WC_Payments_REST_Controller {
 				'permission_callback' => [ $this, 'check_permission' ],
 			]
 		);
+
+		// Last, so it answers after any plugin that refuses logged-out REST requests.
+		add_filter( 'rest_authentication_errors', [ $this, 'authenticate_signed_webhook' ], PHP_INT_MAX );
+	}
+
+	/**
+	 * Report a blog-token signed webhook as authenticated to the REST API.
+	 *
+	 * The blog token signs as the site, with no user. A plugin that refuses REST requests
+	 * from logged-out visitors would refuse the webhook, although Jetpack verified it.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WP_Error|bool|null $result The authentication result so far.
+	 *
+	 * @return WP_Error|bool|null True for a webhook request signed with the blog token, the result otherwise.
+	 */
+	public function authenticate_signed_webhook( $result ) {
+		if ( ! is_wp_error( $result ) || ! $this->is_webhook_request() ) {
+			return $result;
+		}
+
+		return Rest_Authentication::is_signed_with_blog_token() ? true : $result;
+	}
+
+	/**
+	 * Whether the current REST request is for the webhook route.
+	 *
+	 * @return bool
+	 */
+	private function is_webhook_request(): bool {
+		$route = $GLOBALS['wp']->query_vars['rest_route'] ?? '';
+
+		return is_string( $route ) && untrailingslashit( $route ) === '/' . $this->namespace . '/' . $this->rest_base;
+	}
+
+	/**
+	 * Verify the request is signed with the store's Jetpack blog token.
+	 *
+	 * The WooPayments server delivers webhooks as the site, not as a user, so a user's
+	 * capability is not enough here.
+	 *
+	 * @return bool
+	 */
+	public function check_permission() {
+		/**
+		 * Filters whether the current request is signed with the store's blog token.
+		 *
+		 * For sites that cannot produce a Jetpack signature: PHPUnit, local development,
+		 * and WordPress.com sites with no Jetpack connection, which authenticate webhooks
+		 * another way. Those sites depend on this filter in production: removing it makes
+		 * WooPayments refuse their webhooks. Answering true lets the caller deliver webhooks.
+		 *
+		 * @internal
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool $is_signed Whether the request signature was verified against the blog token.
+		 */
+		return (bool) apply_filters( 'wcpay_webhook_is_signed_with_blog_token', Rest_Authentication::is_signed_with_blog_token() );
 	}
 
 	/**
