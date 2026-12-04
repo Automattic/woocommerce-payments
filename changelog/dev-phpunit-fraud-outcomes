@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Verify fraud outcomes, signals and merchant explanations.
+PHPUnit tests: Verify fraud outcomes, signals and merchant explanations.
