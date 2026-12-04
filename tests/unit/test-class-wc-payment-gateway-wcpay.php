@@ -7229,23 +7229,27 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		remove_filter( 'woocommerce_countries_base_country', $filter_callback );
 	}
 
-	public function test_updating_subscription_for_non_3ds_cards_removes_hook() {
-		$_GET['change_payment_method'] = 10;
-		WC_Subscriptions::set_wcs_is_subscription(
-			function ( $_unused_order ) {
-				return true;
-			}
-		);
+	/**
+	 * @testWith [true]
+	 *           [false]
+	 */
+	public function test_updating_subscription_with_a_new_card_requires_a_saved_token( bool $token_saved ) {
+		$order                         = WC_Helper_Order::create_order( 1, 0 );
+		$_GET['change_payment_method'] = $order->get_id();
+		WC_Subscriptions::set_wcs_is_subscription( '__return_true' );
 
-		$pi = new Payment_Information( 'pm_test', WC_Helper_Order::create_order(), null, new WC_Payment_Token_CC(), null, null, null, '', 'card' );
-
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
-		$request->expects( $this->once() )
-			->method( 'set_payment_methods' )
-			->with( [ 'card' ] );
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( WC_Helper_Intention::create_intention( [ 'status' => 'success' ] ) );
+		$pi = new Payment_Information( 'pm_mock', $order, null, null, null, null, null, '', 'card' );
+		$pi->must_save_payment_method_to_store();
+		$pi->set_is_changing_payment_method_for_subscription( true );
+		$save_token = $this->mock_token_service->method( 'add_payment_method_to_user' );
+		if ( $token_saved ) {
+			$save_token->willReturn( WC_Helper_Token::create_token( 'pm_mock' ) );
+		} else {
+			$save_token->willThrowException( new Exception( 'Token save failed.' ) );
+			$this->expectExceptionMessage( 'Unable to save payment method for subscription.' );
+		}
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
+		$request->method( 'format_response' )->willReturn( WC_Helper_Intention::create_setup_intention() );
 
 		add_filter(
 			'woocommerce_subscriptions_update_payment_via_pay_shortcode',
@@ -7260,8 +7264,10 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			'Hook should be registered before payment processing'
 		);
 
+		$changes = did_action( 'woocommerce_payments_changed_subscription_payment_method' );
 		$this->card_gateway->process_payment_for_order( WC()->cart, $pi );
 
+		$this->assertSame( 1, did_action( 'woocommerce_payments_changed_subscription_payment_method' ) - $changes );
 		$this->assertFalse(
 			has_filter( 'woocommerce_subscriptions_update_payment_via_pay_shortcode', [ $this->card_gateway, 'update_payment_method_for_subscriptions' ] ),
 			'Hook should be removed after processing payment for subscription with non-3DS card'
@@ -7880,25 +7886,23 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_update_order_status_does_not_complete_payment_when_changing_subscription_payment_method() {
+	/**
+	 * @testWith [false]
+	 *           [true]
+	 */
+	public function test_update_order_status_does_not_complete_payment_when_changing_subscription_payment_method( bool $invoice_declined ) {
 		// A 3DS card change finishes here; marking the subscription paid would pay its last unpaid renewal.
 		$product = $this->create_stock_managed_product( 10 );
 		$order   = WC_Helper_Order::create_order( 1, 50, $product );
 
-		$token = WC_Helper_Token::create_token( 'pm_mock' );
-		$order->add_payment_token( $token );
+		WC_Subscriptions::set_wcs_is_subscription( '__return_true' );
+		$order->add_payment_token( WC_Helper_Token::create_token( 'pm_old' ) );
 		$order->save();
-
-		// Stub the token service so `add_token_to_order()` receives a real token
-		// if the save-payment-method branch is reached (it only runs when
-		// `wcs_order_contains_subscription()` is true, which depends on whether
-		// WooCommerce Subscriptions is loaded in the CI environment).
-		$this->mock_token_service
-			->method( 'add_payment_method_to_user' )
-			->willReturn( $token );
+		$token = WC_Helper_Token::create_token( 'pm_mock', $order->get_customer_id() );
 
 		$intent_id = 'seti_mock_pm_change';
 		$this->order_service->set_intent_id_for_order( $order, $intent_id );
+		$this->order_service->set_intention_status_for_order( $order, Intent_Status::REQUIRES_ACTION );
 
 		$nonce                = wp_create_nonce( 'wcpay_update_order_status_nonce_' . $order->get_id() );
 		$_POST                = [
@@ -7927,6 +7931,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		add_filter( 'wp_doing_ajax', '__return_true' );
 		add_filter( 'wp_die_ajax_handler', [ $this, 'return_ajax_wp_die_handler' ] );
 
+		$changes = [];
+		add_action(
+			'woocommerce_payments_changed_subscription_payment_method',
+			static function ( $subscription, $new_token ) use ( &$changes, $invoice_declined ) {
+				$changes[] = [ $subscription->get_id(), $new_token->get_token() ];
+				if ( $invoice_declined ) {
+					throw new Exception( 'Invoice payment declined.' );
+				}
+			},
+			10,
+			2
+		);
 		try {
 			ob_start();
 			$this->card_gateway->update_order_status();
@@ -7936,9 +7952,17 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			remove_filter( 'wp_die_ajax_handler', [ $this, 'return_ajax_wp_die_handler' ] );
 		}
 
+		$result_order = wc_get_order( $order->get_id() );
+		$this->assertSame( [ [ $order->get_id(), 'pm_mock' ] ], $changes );
+		if ( $invoice_declined ) {
+			$this->assertSame( 'Invoice payment declined.', $response['error']['message'] ?? null );
+			$this->assertSame( 'requires_action', $this->order_service->get_intention_status_for_order( $result_order ) );
+			return;
+		}
+
 		$this->assertArrayHasKey( 'return_url', $response );
 		$this->assertArrayNotHasKey( 'error', $response );
-		$result_order = wc_get_order( $order->get_id() );
+		$this->assertContains( $token->get_id(), $result_order->get_payment_tokens() );
 		$this->assertSame( 'pending', $result_order->get_status() );
 		$this->assertSame( '', $result_order->get_transaction_id() );
 		$this->assertSame( 'succeeded', $this->order_service->get_intention_status_for_order( $result_order ) );

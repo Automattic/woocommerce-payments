@@ -2477,6 +2477,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					WC_Subscriptions_Change_Payment_Gateway::update_payment_method( $order, $this->id );
 				}
 
+				if ( ! $payment_needed && Intent_Status::SUCCEEDED === $status
+					&& function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ) {
+					$this->notify_subscription_payment_method_change( $order, $intent->get_payment_method_id() );
+				}
+
 				// Because this new payment does not require action/confirmation, remove this filter so that WC_Subscriptions_Change_Payment_Gateway proceeds to update all subscriptions if flagged.
 				remove_filter( 'woocommerce_subscriptions_update_payment_via_pay_shortcode', [ $this, 'update_payment_method_for_subscriptions' ], 10 );
 			}
@@ -4789,11 +4794,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
 			}
 
+			// A subscription card change has no save checkbox. Notify once when its SetupIntent first succeeds.
+			$confirmed_subscription_change = $is_subscription_payment_method_change && Intent_Status::SUCCEEDED === $status
+				&& function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order )
+				&& Intent_Status::SUCCEEDED !== $this->order_service->get_intention_status_for_order( $order );
+
 			// Determine whether the payment method should be saved for this order. Subscriptions and
 			// subscription renewals must always save it so the subscription can be charged off-session
 			// for future renewals. is_payment_recurring() treats both as recurring — it accounts for
 			// renewals, which wcs_order_contains_subscription()'s default order types exclude. See WOOPMNT-2882.
-			$is_recurring_payment       = $this->is_payment_recurring( $order->get_id() );
+			$is_recurring_payment       = $confirmed_subscription_change || $this->is_payment_recurring( $order->get_id() );
 			$should_save_payment_method = $is_recurring_payment || ( isset( $_POST['should_save_payment_method'] ) && 'true' === $_POST['should_save_payment_method'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 			// Save and attach the payment token BEFORE updating the order status. Updating the status
@@ -4836,6 +4846,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			// A card change only saves the card: completing the subscription would pay its last unpaid renewal.
 			if ( $is_subscription_payment_method_change ) {
+				if ( $confirmed_subscription_change ) {
+					$this->notify_subscription_payment_method_change( $order, $payment_method_id );
+				}
 				// The cancel/capture handlers read a non-terminal status as an open authorization.
 				$this->order_service->set_intention_status_for_order( $order, $status );
 			} else {
@@ -5999,6 +6012,34 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return true;
 		}
 		return $is_changing_payment ?? $this->is_changing_payment_method_for_subscription();
+	}
+
+	/**
+	 * Notify listeners after attaching a newly confirmed subscription payment method.
+	 *
+	 * @param WC_Order    $subscription      Subscription whose payment method changed.
+	 * @param string|null $payment_method_id Payment method confirmed by the SetupIntent.
+	 * @throws Exception When the confirmed payment method was not saved locally or synced for an invoice retry.
+	 */
+	private function notify_subscription_payment_method_change( $subscription, ?string $payment_method_id ): void {
+		$token      = $this->get_payment_token( $subscription );
+		$save_error = __( 'Unable to save payment method for subscription. Please try again or use a different payment method.', 'woocommerce-payments' );
+		if ( ! $token || ! $payment_method_id || $token->get_token() !== $payment_method_id ) {
+			throw new Exception( $save_error );
+		}
+
+		if ( $subscription instanceof WC_Subscription
+			&& WC_Payments_Invoice_Service::get_pending_invoice_id( $subscription )
+			&& WC_Payments_Subscription_Service::is_wcpay_subscription( $subscription ) ) {
+			// The invoice retry uses the remote default. Attaching the token locally can succeed even if syncing that default failed.
+			$remote_subscription = WC_Payments_Subscriptions::get_subscription_service()->get_wcpay_subscription( $subscription );
+			if ( ( $remote_subscription['default_payment_method'] ?? null ) !== $payment_method_id ) {
+				throw new Exception( $save_error );
+			}
+		}
+
+		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php. */
+		do_action( 'woocommerce_payments_changed_subscription_payment_method', $subscription, $token );
 	}
 
 	/**
