@@ -205,11 +205,12 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_process_payment_check_session_and_continue_processing
 	 */
-	public function test_check_session_without_redirection( string $session_order_cart_hash, string $session_order_status, string $current_order_cart_hash ) {
+	public function test_check_session_without_redirection( string $session_order_cart_hash, string $session_order_status, string $current_order_cart_hash, int $session_customer_id = 0, int $current_customer_id = 0 ) {
 		wp_set_current_user( 0 );
 
 		// Arrange the order saved in the session.
 		$session_order = new WC_Order();
+		$session_order->set_customer_id( $session_customer_id );
 		$session_order->set_billing_email( self::GUEST_EMAIL );
 		$session_order->set_cart_hash( $session_order_cart_hash );
 		$session_order->set_status( $session_order_status );
@@ -218,6 +219,7 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 
 		// Arrange the order is being processed.
 		$current_order = new WC_Order();
+		$current_order->set_customer_id( $current_customer_id );
 		$current_order->set_billing_email( self::GUEST_EMAIL );
 		$current_order->set_cart_hash( $current_order_cart_hash );
 		$current_order->save();
@@ -232,10 +234,11 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 
 	public function provider_process_payment_check_session_and_continue_processing() {
 		return [
-			'Different cart hash with session order status completed'   => [ 'SESSION_ORDER_HASH', Order_Status::COMPLETED, 'CURRENT_ORDER_HASH' ],
+			'Different cart hash with session order status completed' => [ 'SESSION_ORDER_HASH', Order_Status::COMPLETED, 'CURRENT_ORDER_HASH' ],
 			'Different cart hash  with session order status processing' => [ 'SESSION_ORDER_HASH', Order_Status::PROCESSING, 'CURRENT_ORDER_HASH' ],
-			'Same cart hash with session order status pending'          => [ 'SAME_CART_HASH', Order_Status::PENDING, 'SAME_CART_HASH' ],
-			'Same cart hash with session order status cancelled'        => [ 'SAME_CART_HASH', Order_Status::CANCELLED, 'SAME_CART_HASH' ],
+			'Same cart hash with session order status pending' => [ 'SAME_CART_HASH', Order_Status::PENDING, 'SAME_CART_HASH' ],
+			'Same cart hash with session order status cancelled' => [ 'SAME_CART_HASH', Order_Status::CANCELLED, 'SAME_CART_HASH' ],
+			'Different customers with the same paid cart' => [ self::RETRY_CART_HASH, Order_Status::COMPLETED, self::RETRY_CART_HASH, self::ORDER_OWNER_ID, 2 ],
 		];
 	}
 
