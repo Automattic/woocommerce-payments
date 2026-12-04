@@ -2942,13 +2942,17 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 */
 	private function maybe_log_ignored_payment_method(): void {
 		$posted_payment_method = $this->get_posted_payment_method();
+		if ( '' === $posted_payment_method || $posted_payment_method === $this->id ) {
+			return;
+		}
 
-		// Express checkout posts `card` and the wallets map to card, so compare payment methods rather than IDs.
-		if (
-			'' === $posted_payment_method ||
-			$posted_payment_method === $this->id ||
-			$this->get_payment_methods_from_gateway_id( $posted_payment_method )[0] === $this->get_payment_methods_from_gateway_id( $this->id )[0]
-		) {
+		// Express checkout posts `card` to the card gateway, and the wallet gateways are card payments too.
+		$card_aliases = [
+			Payment_Method::CARD,
+			self::GATEWAY_ID . '_' . Payment_Method::APPLE_PAY,
+			self::GATEWAY_ID . '_' . Payment_Method::GOOGLE_PAY,
+		];
+		if ( self::GATEWAY_ID === $this->id && in_array( $posted_payment_method, $card_aliases, true ) ) {
 			return;
 		}
 

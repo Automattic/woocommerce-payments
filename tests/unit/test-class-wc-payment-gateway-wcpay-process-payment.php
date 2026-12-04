@@ -1969,7 +1969,10 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	public function provider_payment_method_mismatch_logging(): array {
 		return [
 			'another gateway'       => [ 'woocommerce_payments_klarna', 1 ],
+			'unprefixed value'      => [ 'multibanco', 1 ],
 			'express checkout type' => [ 'card', 0 ],
+			'Apple Pay gateway'     => [ 'woocommerce_payments_apple_pay', 0 ],
+			'Google Pay gateway'    => [ 'woocommerce_payments_google_pay', 0 ],
 			'this gateway'          => [ 'woocommerce_payments', 0 ],
 		];
 	}
