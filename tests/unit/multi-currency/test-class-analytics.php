@@ -8,11 +8,9 @@
 use Automattic\WooCommerce\Blocks\Package;
 use Automattic\WooCommerce\Blocks\Assets\AssetDataRegistry;
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Analytics;
 use WCPay\MultiCurrency\Currency;
-use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
-use WCPay\MultiCurrency\Interfaces\MultiCurrencyApiClientInterface;
-use WCPay\MultiCurrency\Interfaces\MultiCurrencyCacheInterface;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencySettingsInterface;
 use WCPay\MultiCurrency\MultiCurrency;
@@ -21,6 +19,8 @@ use WCPay\MultiCurrency\MultiCurrency;
  * Analytics unit tests.
  */
 class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
+	const SCREEN_GLOBALS = [ 'current_screen', 'typenow', 'taxnow' ];
+
 	/**
 	 * Analytics instance.
 	 *
@@ -31,7 +31,7 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	/**
 	 * Mock MultiCurrency
 	 *
-	 * @var MultiCurrency|MockObject
+	 * @var MultiCurrency&MockObject
 	 */
 	private $mock_multi_currency;
 
@@ -43,20 +43,6 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	private $mock_orders = [];
 
 	/**
-	 * Mock customer currencies
-	 *
-	 * @var array An array of customer currencies.
-	 */
-	private $mock_customer_currencies = [ 'EUR', 'USD', 'GBP', 'ISK' ];
-
-	/**
-	 * Mock available currencies.
-	 *
-	 * @var array An array of available currencies.
-	 */
-	private $mock_available_currencies = [];
-
-	/**
 	 * The localization service.
 	 *
 	 * @var MultiCurrencyLocalizationInterface
@@ -64,65 +50,61 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	private $mock_localization_service;
 
 	/**
+	 * Request and screen state before the report fixture was installed.
+	 *
+	 * @var array|null
+	 */
+	private $original_context;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
 
-		$this->add_mock_order_with_meta();
-		$this->set_is_admin( true );
-		// Add manage_woocommerce capability to user.
-		$cb = $this->create_can_manage_woocommerce_cap_override( true );
-		add_filter( 'user_has_cap', $cb );
+		$screen_globals         = array_intersect_key( $GLOBALS, array_fill_keys( self::SCREEN_GLOBALS, true ) );
+		$this->original_context = [ $_GET, $screen_globals ];
+		unset( $_GET['currency'], $_GET['currency_is'], $_GET['currency_is_not'] );
+		set_current_screen( 'dashboard' );
 
-		$mock_api_client   = $this->createMock( MultiCurrencyApiClientInterface::class );
-		$mock_account      = $this->createMock( MultiCurrencyAccountInterface::class );
-		$mock_localization = $this->createMock( MultiCurrencyLocalizationInterface::class );
-		$mock_cache        = $this->createMock( MultiCurrencyCacheInterface::class );
-		$mock_settings     = $this->createMock( MultiCurrencySettingsInterface::class );
-
-		$this->mock_multi_currency = $this->getMockBuilder( MultiCurrency::class )
-			->setConstructorArgs( [ $mock_settings, $mock_api_client, $mock_account, $mock_localization, $mock_cache ] )
-			->getMock();
-
-		$this->mock_multi_currency->expects( $this->any() )
-			->method( 'get_all_customer_currencies' )
-			->willReturn( $this->mock_customer_currencies );
-
-		$this->mock_multi_currency->expects( $this->any() )
-			->method( 'get_available_currencies' )
-			->willReturn( $this->get_mock_available_currencies() );
-
-		$this->analytics        = new Analytics( $this->mock_multi_currency, $mock_settings );
-		$original_server        = $_SERVER;
-		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
-		try {
-			$this->analytics->init_hooks();
-		} finally {
-			$_SERVER = $original_server;
-		}
+		$mock_settings             = $this->createMock( MultiCurrencySettingsInterface::class );
+		$this->mock_multi_currency = $this->getMockBuilder( MultiCurrency::class )->disableOriginalConstructor()->getMock();
+		$this->analytics           = new Analytics( $this->mock_multi_currency, $mock_settings );
 
 		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
 		$this->mock_localization_service->expects( $this->any() )
 			->method( 'get_currency_format' )
 			->willReturn( [ 'num_decimals' => 2 ] );
-
-		remove_filter( 'user_has_cap', $cb );
 	}
 
 	/**
 	 * Post-test tear down.
 	 */
 	public function tear_down() {
-		$this->delete_mock_orders();
+		try {
+			$this->delete_mock_orders();
+		} finally {
+			if ( null !== $this->original_context ) {
+				[ $_GET, $screen ] = $this->original_context;
+				foreach ( self::SCREEN_GLOBALS as $key ) {
+					if ( array_key_exists( $key, $screen ) ) {
+						$GLOBALS[ $key ] = $screen[ $key ];
+					} else {
+						unset( $GLOBALS[ $key ] );
+					}
+				}
+			}
 
-		parent::tear_down();
+			parent::tear_down();
+		}
 	}
 
 	/**
 	 * @dataProvider woocommerce_filter_provider
 	 */
 	public function test_registers_woocommerce_filters_properly( $filter, $function_name, $expected_priority ) {
+		$this->init_hooks_for_report_request();
+
 		$priority = has_filter( $filter, [ $this->analytics, $function_name ] );
 		$this->assertEquals( $expected_priority, $priority );
 	}
@@ -135,19 +117,56 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 
-	/**
-	 * Test for the register_customer_currencies method. Note that this function is called in the constructor,
-	 * and the customerCurrencies data key cannot be re-registered, so this test is only to ensure that it exists.
-	 */
 	public function test_register_customer_currencies() {
-		$data_registry = Package::container()->get(
-			AssetDataRegistry::class
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		update_option( MultiCurrency::CUSTOMER_CURRENCIES_KEY, [ 'cad', Currency_Code::SAMOAN_TALA, Currency_Code::BRAZILIAN_REAL ] );
+
+		$localization = WC_Payments::get_localization_service();
+		$currencies   = $this->getMockBuilder( MultiCurrency::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'get_available_currencies', 'get_default_currency' ] )
+			->getMock();
+		$usd          = new Currency( $localization, Currency_Code::UNITED_STATES_DOLLAR );
+		$currencies->method( 'get_default_currency' )->willReturn( $usd );
+		$currencies->method( 'get_available_currencies' )->willReturn(
+			[
+				'USD' => $usd,
+				'CAD' => new Currency( $localization, Currency_Code::CANADIAN_DOLLAR ),
+				'WST' => new Currency( $localization, Currency_Code::SAMOAN_TALA ),
+				'EUR' => new Currency( $localization, Currency_Code::EURO ),
+			]
 		);
-		$this->assertTrue( $data_registry->exists( 'customerCurrencies' ) );
+
+		$analytics = new Analytics( $currencies, WC_Payments::get_settings_service() );
+		$options   = $this->with_admin_analytics(
+			static function ( AssetDataRegistry $registry ) use ( $analytics ) {
+				$analytics->init_hooks();
+
+				// Resolve deferred settings just as Blocks does before publishing wcSettings.
+				$resolve = new ReflectionMethod( AssetDataRegistry::class, 'execute_lazy_data' );
+				$resolve->setAccessible( true );
+				$resolve->invoke( $registry );
+
+				$get_data = new ReflectionMethod( AssetDataRegistry::class, 'get' );
+				$get_data->setAccessible( true );
+				return $get_data->invoke( $registry )['customerCurrencies'] ?? null;
+			},
+			true
+		);
+
+		// Analytics calls Array.sort() on the JSON list it receives in the browser.
+		$options = json_decode( wp_json_encode( $options ) );
+		$this->assertIsArray( $options );
+		usort( $options, static fn( $a, $b ) => $a->value <=> $b->value );
+		$this->assertJsonStringEqualsJsonString(
+			'[{"label":"Canadian dollar","value":"CAD"},{"label":"United States (US) dollar","value":"USD"},{"label":"Samoan tālā","value":"WST"}]',
+			wp_json_encode( $options )
+		);
 	}
 
 
 	public function test_has_multi_currency_orders() {
+		$this->add_mock_order_with_meta();
 
 		// Use reflection to make the private method has_multi_currency_orders accessible.
 		$method = new ReflectionMethod( Analytics::class, 'has_multi_currency_orders' );
@@ -218,7 +237,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		$args  = $this->order_args_provider( 123, 0, 1, 15.50, 1.50, 0, 15.00 );
 		$order = wc_create_order();
 		$order->set_currency( 'GBP' );
-		$order->update_meta_data( '_wcpay_multi_currency_order_exchange_rate', 0.78 );
+		// Inverting the order rate must yield a different rounded total.
+		$order->update_meta_data( '_wcpay_multi_currency_order_exchange_rate', 0.80 );
 		$order->update_meta_data( '_wcpay_multi_currency_stripe_exchange_rate', 1.2823 );
 		$order->update_meta_data( '_wcpay_multi_currency_order_default_currency', 'USD' );
 
@@ -343,6 +363,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 * @dataProvider select_clause_provider
 	 */
 	public function test_filter_select_clauses( $context, $clauses, $expected ) {
+		$this->init_hooks_for_report_request();
+
 		$this->assertEquals( $expected, $this->analytics->filter_select_clauses( $clauses, $context ) );
 	}
 
@@ -689,7 +711,8 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 */
 	public function report_sql_rates_provider() {
 		return [
-			'valid processor rate'    => [ '1.1648', '0.8585', 54.13, 63.05 ],
+			// Choosing the order rate in this row must change both rounded report amounts.
+			'valid processor rate'    => [ '1.1648', '0.8000', 54.13, 63.05 ],
 			'negative processor rate' => [ '-1', '0.8585', 54.13, 63.05 ],
 			'zero processor rate'     => [ '0', '0.8585', 54.13, 63.05 ],
 			'text processor rate'     => [ 'invalid', '0.8585', 54.13, 63.05 ],
@@ -732,59 +755,55 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 	/**
-	 * @param bool $is_admin
-	 */
-	private function set_is_admin( bool $is_admin ) {
-		global $current_screen;
-
-		if ( ! $is_admin ) {
-			$current_screen = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-			return;
-		}
-
-		// phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-		$current_screen = $this->getMockBuilder( \stdClass::class )
-			->setMethods( [ 'in_admin' ] )
-			->getMock();
-
-		$current_screen->method( 'in_admin' )->willReturn( $is_admin );
-	}
-
-	/**
-	 * @param bool $can_manage_woocommerce
+	 * Run Analytics initialization with a scoped merchant capability and asset data.
 	 *
-	 * @return Closure
+	 * @param callable $run Test initialization and any asset observation.
+	 * @param bool     $clean Start without another component's registered data.
+	 * @return mixed
 	 */
-	private function create_can_manage_woocommerce_cap_override( bool $can_manage_woocommerce ) {
-		return function ( $allcaps ) use ( $can_manage_woocommerce ) {
-			$allcaps['manage_woocommerce'] = $can_manage_woocommerce;
-
-			return $allcaps;
+	private function with_admin_analytics( callable $run, bool $clean = false ) {
+		$registry  = Package::container()->get( AssetDataRegistry::class );
+		$original  = [];
+		$authorize = static function ( $capabilities ) {
+			$capabilities['manage_woocommerce'] = true;
+			return $capabilities;
 		};
-	}
+		try {
+			foreach ( [ 'data', 'lazy_data' ] as $name ) {
+				$property = new ReflectionProperty( AssetDataRegistry::class, $name );
+				$property->setAccessible( true );
+				$original[] = [ $property, $property->getValue( $registry ) ];
+				if ( $clean ) {
+					$property->setValue( $registry, [] );
+				}
+			}
 
-	private function get_mock_available_currencies() {
-		$this->mock_localization_service = $this->createMock( MultiCurrencyLocalizationInterface::class );
-		if ( empty( $this->mock_available_currencies ) ) {
-			$this->mock_localization_service
-				->expects( $this->any() )
-				->method( 'get_currency_format' )
-				->willReturn( [ 'num_decimals' => 2 ] );
-
-			$this->mock_available_currencies = [
-				'GBP' => new Currency( $this->mock_localization_service, 'GBP', 1.2 ),
-				'USD' => new Currency( $this->mock_localization_service, 'USD', 1 ),
-				'EUR' => new Currency( $this->mock_localization_service, 'EUR', 0.9 ),
-				'ISK' => new Currency( $this->mock_localization_service, 'ISK', 30.52 ),
-				'NZD' => new Currency( $this->mock_localization_service, 'NZD', 1.4 ),
-			];
+			add_filter( 'user_has_cap', $authorize );
+			return $run( $registry );
+		} finally {
+			remove_filter( 'user_has_cap', $authorize );
+			foreach ( $original as [ $property, $value ] ) {
+				$property->setValue( $registry, $value );
+			}
 		}
-
-		return $this->mock_available_currencies;
 	}
 
 	/**
-	 * This will create a mock order with the appropriate Multi-Currency meta data.
+	 * Enable the report SQL hooks using a real saved foreign-currency order.
+	 */
+	private function init_hooks_for_report_request() {
+		$this->add_mock_order_with_meta();
+		$original_server        = $_SERVER;
+		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
+		try {
+			$this->with_admin_analytics( fn() => $this->analytics->init_hooks() );
+		} finally {
+			$_SERVER = $original_server;
+		}
+	}
+
+	/**
+	 * Save an order with the Multi-Currency exchange rate and keep it for cleanup.
 	 */
 	private function add_mock_order_with_meta() {
 		$order = new WC_Order();
