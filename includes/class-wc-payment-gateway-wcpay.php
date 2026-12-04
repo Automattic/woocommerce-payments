@@ -1587,7 +1587,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			// The saved token is looked up by the posted payment method, which the Store API takes from the
 			// shopper's payment_data (see get_requested_gateway_id()), so it may belong to another gateway.
-			$token = $payment_information instanceof Payment_Information ? $payment_information->get_payment_token() : null;
+			$token = $payment_information->get_payment_token();
 			if ( null !== $token && $token->get_gateway_id() !== $this->id ) {
 				throw new Process_Payment_Exception(
 					__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
