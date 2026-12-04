@@ -7,9 +7,9 @@
 
 namespace WCPay\Tests\Internal\Proxy;
 
-use Exception;
 use WCPAY_UnitTestCase;
 use WCPay\Internal\Proxy\LegacyProxy;
+use WCPay\Internal\Proxy\ProxyException;
 use PHPUnit\Framework\MockObject\MockObject;
 
 // We'll have a helper here, which is not used outside of this file.
@@ -59,6 +59,12 @@ function wcpay_proxy_test( ProxyObject $obj, $param ) {
  * Legacy proxy unit tests.
  */
 class LegacyProxyTest extends WCPAY_UnitTestCase {
+	private const TEST_GLOBAL = 'proxy_test_123';
+
+	/**
+	 * @var array
+	 */
+	private $original_global;
 	/**
 	 * Service under test.
 	 *
@@ -77,8 +83,24 @@ class LegacyProxyTest extends WCPAY_UnitTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
+		$this->original_global = array_intersect_key( $GLOBALS, [ self::TEST_GLOBAL => true ] );
+		// Detach caller-owned references before writing fixture values.
+		unset( $GLOBALS[ self::TEST_GLOBAL ] );
+
 		$this->sut         = new LegacyProxy();
 		$this->mock_object = $this->createMock( ProxyObject::class );
+	}
+
+	protected function tearDown(): void {
+		try {
+			parent::tearDown();
+		} finally {
+			if ( array_key_exists( self::TEST_GLOBAL, $this->original_global ) ) {
+				$GLOBALS[ self::TEST_GLOBAL ] =& $this->original_global[ self::TEST_GLOBAL ];
+			} else {
+				unset( $GLOBALS[ self::TEST_GLOBAL ] );
+			}
+		}
 	}
 
 	public function test_call_function() {
@@ -112,19 +134,19 @@ class LegacyProxyTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_has_global_returns_true() {
-		$name             = 'proxy_test_123';
+		$name             = self::TEST_GLOBAL;
 		$GLOBALS[ $name ] = 'xyz';
 		$this->assertTrue( $this->sut->has_global( $name ) );
 	}
 
 	public function test_has_global_returns_false() {
-		$name = 'proxy_test_123';
+		$name = self::TEST_GLOBAL;
 		unset( $GLOBALS[ $name ] );
 		$this->assertFalse( $this->sut->has_global( $name ) );
 	}
 
 	public function test_get_global() {
-		$name  = 'proxy_test_123';
+		$name  = self::TEST_GLOBAL;
 		$value = 'xyz';
 
 		$GLOBALS[ $name ] = $value;
@@ -132,9 +154,9 @@ class LegacyProxyTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_global_throws_exception() {
-		$name = 'proxy_test_123';
+		$name = self::TEST_GLOBAL;
 		unset( $GLOBALS[ $name ] );
-		$this->expectException( Exception::class );
+		$this->expectException( ProxyException::class );
 		$this->sut->get_global( $name );
 	}
 }
