@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Guard fee-remediation candidate selection.
+PHPUnit tests: Guard fee-remediation candidate selection.
