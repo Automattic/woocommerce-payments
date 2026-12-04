@@ -139,38 +139,26 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		);
 
 		$analytics = new Analytics( $currencies, WC_Payments::get_settings_service() );
-		$inline    = $this->with_admin_analytics(
+		$options   = $this->with_admin_analytics(
 			static function ( AssetDataRegistry $registry ) use ( $analytics ) {
 				$analytics->init_hooks();
 
-				$script_key  = 'wp_scripts';
-				$had_scripts = array_key_exists( $script_key, $GLOBALS );
-				$scripts     = $GLOBALS[ $script_key ] ?? null;
-				try {
-					$GLOBALS[ $script_key ] = clone wp_scripts();
-					wp_dequeue_script( 'wc-settings' );
-					wp_deregister_script( 'wc-settings' );
-					wp_register_script( 'wc-settings', false, [], '1.0', true );
-					wp_enqueue_script( 'wc-settings' );
-					$registry->enqueue_asset_data();
+				// Resolve deferred settings just as Blocks does before publishing wcSettings.
+				$resolve = new ReflectionMethod( AssetDataRegistry::class, 'execute_lazy_data' );
+				$resolve->setAccessible( true );
+				$resolve->invoke( $registry );
 
-					return wp_scripts()->get_data( 'wc-settings', 'before' );
-				} finally {
-					if ( $had_scripts ) {
-						$GLOBALS[ $script_key ] = $scripts;
-					} else {
-						unset( $GLOBALS[ $script_key ] );
-					}
-				}
+				$get_data = new ReflectionMethod( AssetDataRegistry::class, 'get' );
+				$get_data->setAccessible( true );
+				return $get_data->invoke( $registry )['customerCurrencies'] ?? null;
 			},
 			true
 		);
 
-		$this->assertSame( 1, preg_match( "/\bwcSettings\s*=[^;]*?decodeURIComponent\(\s*'([^']+)'\s*\)/", implode( '', is_array( $inline ) ? $inline : [] ), $match ) );
-		$data    = (array) json_decode( rawurldecode( $match[1] ) );
-		$options = $data['customerCurrencies'] ?? null;
 		$this->assertIsArray( $options );
-		usort( $options, static fn( $a, $b ) => $a->value <=> $b->value );
+		// Analytics calls Array.sort() on this setting in the browser.
+		$this->assertSame( array_values( $options ), $options );
+		usort( $options, static fn( $a, $b ) => $a['value'] <=> $b['value'] );
 		$this->assertJsonStringEqualsJsonString(
 			'[{"label":"Canadian dollar","value":"CAD"},{"label":"United States (US) dollar","value":"USD"},{"label":"Samoan tālā","value":"WST"}]',
 			wp_json_encode( $options )
