@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep orders that were never paid, such as orders held for underpayment, on hold when a dispute is won or an inquiry closes, instead of marking them completed.
