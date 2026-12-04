@@ -85,21 +85,29 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * @param string ...$names Option names the fixture writes.
 	 */
 	protected function capture_option_cache( string ...$names ): void {
+		$owned = array_diff_key( array_fill_keys( $names, true ), $this->option_cache_backup['owned'] ?? [] );
+		if ( ! $owned ) {
+			return;
+		}
+
 		$alloptions = wp_cache_get( 'alloptions', 'options' );
 		if ( ! is_array( $alloptions ) ) {
 			$alloptions = wp_load_alloptions();
 		}
+		$notoptions = wp_cache_get( 'notoptions', 'options' );
 
-		$owned                     = array_fill_keys( $names, true );
-		$notoptions                = wp_cache_get( 'notoptions', 'options' );
-		$this->option_cache_backup = [
-			'owned'      => $owned,
-			'alloptions' => array_intersect_key( $alloptions, $owned ),
-			'notoptions' => array_intersect_key( is_array( $notoptions ) ? $notoptions : [], $owned ),
+		$this->option_cache_backup += [
+			'owned'      => [],
+			'alloptions' => [],
+			'notoptions' => [],
 			'individual' => [],
 		];
 
-		foreach ( $names as $name ) {
+		$this->option_cache_backup['owned']      += $owned;
+		$this->option_cache_backup['alloptions'] += array_intersect_key( $alloptions, $owned );
+		$this->option_cache_backup['notoptions'] += array_intersect_key( is_array( $notoptions ) ? $notoptions : [], $owned );
+
+		foreach ( array_keys( $owned ) as $name ) {
 			$found = false;
 			$value = wp_cache_get( $name, 'options', false, $found );
 			if ( $found ) {
