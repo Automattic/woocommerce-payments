@@ -6,6 +6,7 @@
  */
 
 use WCPay\Constants\Currency_Code;
+use WCPay\Constants\Payment_Method;
 use WCPay\Constants\Payment_Type;
 use WCPay\Core\Exceptions\Server\Request\Extend_Request_Exception;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
@@ -55,7 +56,7 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->checkout_service    = new Checkout_Service();
 		$this->request             = new Create_And_Confirm_Intention( $this->createMock( WC_Payments_API_Client::class ), $this->createMock( WC_Payments_Http_Interface::class ) );
-		$this->payment_information = new Payment_Information( 'pm_mock', new WC_Order(), Payment_Type::SINGLE(), null, null, null, null, '', 'card' );
+		$this->payment_information = new Payment_Information( 'pm_mock', new WC_Order(), Payment_Type::SINGLE(), null, null, null, null, '', Payment_Method::CARD );
 	}
 
 	public function tear_down() {
@@ -86,7 +87,7 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 
 	public function test_is_platform_payment_method_will_return_if_saved_payment_method_is_used() {
 		$this->set_card_gateway_platform_checkout( true );
-		$payment_information = new Payment_Information( 'pm_mock', $this->payment_information->get_order(), Payment_Type::SINGLE(), new WC_Payment_Token_WCPay_SEPA(), null, null, null, '', 'card' );
+		$payment_information = new Payment_Information( 'pm_mock', $this->payment_information->get_order(), Payment_Type::SINGLE(), new WC_Payment_Token_WCPay_SEPA(), null, null, null, '', Payment_Method::CARD );
 		$this->assertFalse( $this->checkout_service->is_platform_payment_method( $payment_information ) );
 	}
 	public function test_is_platform_payment_method_returns_false_when_gateway_does_not_use_platform_checkout() {
@@ -124,7 +125,7 @@ class Checkout_Service_Test extends WCPAY_UnitTestCase {
 			$order->update_meta_data( '_woopay_has_subscription', '1' );
 		}
 
-		$payment_information = new Payment_Information( 'pm_mock', $order, Payment_Type::SINGLE(), null, null, null, null, '', 'card' );
+		$payment_information = new Payment_Information( 'pm_mock', $order, Payment_Type::SINGLE(), null, null, null, null, '', Payment_Method::CARD );
 		if ( $save_payment_method_to_platform ) {
 			$payment_information->must_save_payment_method_to_platform();
 		}
