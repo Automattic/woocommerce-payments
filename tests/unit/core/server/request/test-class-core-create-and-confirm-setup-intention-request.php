@@ -120,6 +120,7 @@ class Create_And_Confirm_Setup_Intention_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'cus_1', $params['customer'] );
 		$this->assertSame( 1, $params['metadata']['order_number'] );
 		$this->assertSame( 'POST', $request->get_method() );
+		// The server route must match the endpoint used by API clients.
 		$this->assertSame( 'setup_intents', $request->get_api() );
 	}
 

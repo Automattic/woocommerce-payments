@@ -6,6 +6,7 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Payment_Method;
 use WCPay\Core\Exceptions\Server\Request\Immutable_Parameter_Exception;
 use WCPay\Core\Exceptions\Server\Request\Invalid_Request_Parameter_Exception;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
@@ -176,7 +177,7 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 			]
 		);
 		$request->set_off_session();
-		$request->set_payment_methods( [ 'card' ] );
+		$request->set_payment_methods( [ Payment_Method::CARD ] );
 		$request->set_cvc_confirmation( $cvc );
 		$request->set_return_url( $return_url );
 		$this->assertInstanceOf( Create_And_Confirm_Intention::class, $request );
@@ -241,7 +242,7 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 			]
 		);
 		$request->set_off_session();
-		$request->set_payment_methods( [ 'card' ] );
+		$request->set_payment_methods( [ Payment_Method::CARD ] );
 		$request->set_cvc_confirmation( 'cvc' );
 		$request->set_return_url( $return_url );
 		$request->set_is_platform_payment_method();
