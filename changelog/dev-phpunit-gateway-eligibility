@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Guard gateway eligibility, redirects and refusal paths.
+PHPUnit tests: Guard gateway eligibility, redirects and refusal paths.
