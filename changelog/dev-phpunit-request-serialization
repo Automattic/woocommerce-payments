@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Exercise typed payment and refund request serialization.
+PHPUnit tests: Exercise typed payment and refund request serialization.
