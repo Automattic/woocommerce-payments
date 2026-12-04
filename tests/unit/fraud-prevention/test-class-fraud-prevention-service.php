@@ -92,6 +92,7 @@ class Fraud_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	public function test_it_generates_token_on_first_page_load() {
 		$session = new WC_Session_Handler();
 
+		// Pin the session key so a rename cannot silently orphan existing tokens.
 		$this->session_mock
 			->expects( $this->once() )
 			->method( 'get' )

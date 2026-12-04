@@ -379,6 +379,7 @@ class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
 		$request->set_sort_direction( $direction );
 		$request->set_sort_by( 'date' );
 		$request->set_search( [] );
+		// This is the request filter value, independent of the fraud meta box type.
 		$request->set_status( 'review' );
 
 		return $request;
