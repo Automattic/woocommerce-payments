@@ -51,6 +51,7 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function set_up() {
 		$option_names = [
+			WC_Payments_Onboarding_Service::TEST_MODE_OPTION,
 			WC_Payments::get_gateway()->get_option_key(),
 			Database_Cache::ONBOARDING_FIELDS_DATA_KEY,
 			Database_Cache::BUSINESS_TYPES_KEY,
@@ -113,6 +114,7 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_cleanup_on_account_reset_deletes_store_had_woopayments_options() {
+		$this->restore_captured_option_cache_on_tear_down();
 		// Arrange.
 		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments', 'yes' );
 		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version', 2 );
