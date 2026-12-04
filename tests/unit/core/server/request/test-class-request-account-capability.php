@@ -42,7 +42,7 @@ class Request_Account_Capability_Test extends WCPAY_UnitTestCase {
 		$params = $request->get_params();
 
 		$this->assertSame( 'card_payments', $params['capability_id'] );
-		$this->assertTrue( $params['requested'] );
+		$this->assertSame( 'true', $params['requested'] );
 		$this->assertSame( 'background_request', $params['source'] );
 		$this->assertSame( 'accounts/capabilities', $request->get_api() );
 		$this->assertSame( 'POST', $request->get_method() );

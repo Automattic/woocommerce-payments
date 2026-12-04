@@ -85,7 +85,6 @@ While none of those are required, parameter names can be included in a few speci
 - `DEFAULT_PARAMS` allow pre-defining values to specific parameters. This is also useful for parameters, which do not have a setter, but need to be included in the request, ex: The `confirm` paramter of `Create_and_Confirm_Intent` is always present by definition, but does not have a setter.
 - `REQUIRED_PARAMS` should include all parameters, which must be present for the request to function.
 - `IMMUTABLE_PARAMS` is a bit more special.
-- `JSON_BOOLEAN_PARAMS` lists parameters, whose `true` is sent as a JSON boolean. By default `get_params()` converts every `true` to the string `'true'`, which the server expects; use this only for an endpoint that takes a real boolean (ex: `Request_Account_Capability`).
 
 > 💡 All constants above are accummulated starting with the child class, and then the parent.
 > Extended requests can add, but not remove parameters.

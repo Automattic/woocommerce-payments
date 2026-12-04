@@ -21,13 +21,6 @@ class Request_Account_Capability extends Request {
 	];
 
 	/**
-	 * The capabilities endpoint takes `requested` as a real boolean, as the API client always sent it.
-	 */
-	const JSON_BOOLEAN_PARAMS = [
-		'requested',
-	];
-
-	/**
 	 * Specifies the WordPress hook name that will be triggered upon calling the send() method.
 	 *
 	 * @var string
