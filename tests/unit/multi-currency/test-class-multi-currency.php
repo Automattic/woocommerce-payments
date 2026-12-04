@@ -2321,9 +2321,16 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 
 			$seen = $this->dispatch_stub_routes( $dispatch );
 
-			$this->assertSame( 'GBP', $seen['store'] );
-			if ( 'merchant_then_store_batch' === $dispatch ) {
-				$this->assertSame( 'USD', $seen['merchant_before'] );
+			if ( 'direct' === $dispatch ) {
+				$this->assertSame( [ 'store' => 'GBP' ], $seen );
+			} else {
+				$this->assertSame(
+					[
+						'merchant_before' => 'USD',
+						'store'           => 'GBP',
+					],
+					$seen
+				);
 			}
 		} finally {
 			$_SERVER = $original_server;
@@ -2336,12 +2343,19 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$shop  = 'http://example.org/shop/';
 		$admin = 'http://example.org/wp-admin/';
 
-		return [
+		$cases = [
 			'mixed-case rest_route parameter'          => [ '/wp-json/', $shop, 'direct' ],
 			'mixed-case rest_route, admin referer'     => [ '/wp-json/', $admin, 'direct' ],
 			'merchant core batch then Store API batch' => [ '/wp-json/batch/v1', $shop, 'merchant_then_store_batch' ],
 			'merchant core batch then Store API batch, admin referer' => [ '/wp-json/batch/v1', $admin, 'merchant_then_store_batch' ],
 		];
+
+		// WooCommerce 11.3.1 requires Store API requests to use its own batch endpoint.
+		if ( version_compare( WC_VERSION, '11.3.1', '<' ) ) {
+			$cases['merchant then Store API in one core batch'] = [ '/wp-json/batch/v1', $shop, 'mixed_core_batch' ];
+		}
+
+		return $cases;
 	}
 
 	public function test_dispatched_store_api_route_applies_the_geolocated_currency_with_an_admin_referer() {
@@ -4444,7 +4458,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	/**
 	 * Records the currencies seen by authorized test routes.
 	 *
-	 * @param string $dispatch Dispatch mode: direct Store API, Store API batch, or a merchant core batch followed by Store API batch.
+	 * @param string $dispatch Dispatch mode from the provider, or a standalone Store API batch.
 	 * @return array The currencies seen by the merchant and shopper routes.
 	 */
 	private function dispatch_stub_routes( string $dispatch ): array {
@@ -4471,6 +4485,10 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 					]
 				);
 
+				if ( 'mixed_core_batch' === $dispatch ) {
+					$this->dispatch_merchant_batch( $recorder( 'merchant_before' ), true );
+					return $seen;
+				}
 				if ( 'merchant_then_store_batch' === $dispatch ) {
 					$this->dispatch_merchant_batch( $recorder( 'merchant_before' ) );
 				}
@@ -4511,11 +4529,12 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Runs a core batch containing only a permitted merchant route.
+	 * Dispatches an authorized merchant request and any following shopper request in one core batch.
 	 *
 	 * @param callable $record_currency Records the currency seen by the merchant.
+	 * @param bool     $include_store   Whether to include a Store API request in the same batch.
 	 */
-	private function dispatch_merchant_batch( callable $record_currency ): void {
+	private function dispatch_merchant_batch( callable $record_currency, bool $include_store = false ): void {
 		register_rest_route(
 			'wc/v3',
 			'/mc-stub',
@@ -4529,17 +4548,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			]
 		);
 
-		$request = new WP_REST_Request( 'POST', '/batch/v1' );
-		$request->set_param(
-			'requests',
-			[
-				[
-					'method' => 'POST',
-					'path'   => '/wc/v3/mc-stub',
-				],
-			]
-		);
-
 		$merchant = self::factory()->user->create( [ 'role' => 'shop_manager' ] );
 		update_user_meta( $merchant, MultiCurrency::CURRENCY_META_KEY, Currency_Code::POUND_STERLING );
 
@@ -4548,9 +4556,25 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$original_session = WC()->session;
 		try {
 			wp_set_current_user( $merchant );
+			$requests = [
+				[
+					'method' => 'POST',
+					'path'   => '/wc/v3/mc-stub',
+				],
+			];
+			if ( $include_store ) {
+				$requests[] = [
+					'method'  => 'POST',
+					'path'    => '/wc/store/v1/mc-stub',
+					'headers' => [ 'Nonce' => wp_create_nonce( 'wc_store_api' ) ],
+				];
+			}
+
+			$request = new WP_REST_Request( 'POST', '/batch/v1' );
+			$request->set_param( 'requests', $requests );
 			$response = rest_do_request( $request );
 			$this->assertSame( 207, $response->get_status(), wp_json_encode( $response->get_data() ) );
-			$this->assertSame( [ 200 ], wp_list_pluck( $response->get_data()['responses'], 'status' ), wp_json_encode( $response->get_data() ) );
+			$this->assertSame( $include_store ? [ 200, 200 ] : [ 200 ], wp_list_pluck( $response->get_data()['responses'], 'status' ), wp_json_encode( $response->get_data() ) );
 		} finally {
 			wp_set_current_user( $original_user->ID );
 			$user_slot    = $original_user;
