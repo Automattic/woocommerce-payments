@@ -3,6 +3,7 @@
  */
 import {
 	assertStripeJsOrigin,
+	isStripeJsReady,
 	isStripeJsSrcPending,
 } from '../verify-stripe-origin';
 
@@ -187,5 +188,52 @@ describe( 'isStripeJsSrcPending', () => {
 		window.wcpayStripeJsOriginCheckDisabled = true;
 
 		expect( isStripeJsSrcPending() ).toBe( false );
+	} );
+} );
+
+describe( 'isStripeJsReady', () => {
+	// eslint-disable-next-line @typescript-eslint/naming-convention
+	const stripeWindow = window as Window & { Stripe?: unknown };
+
+	afterEach( () => {
+		delete stripeWindow.Stripe;
+		delete window.wcpayStripeJsOriginCheckDisabled;
+		document.getElementById( stripeJsHandleId )?.remove();
+	} );
+
+	it( 'is not ready without window.Stripe', () => {
+		addScript( { id: stripeJsHandleId, src: 'https://js.stripe.com/v3/' } );
+
+		expect( isStripeJsReady() ).toBe( false );
+	} );
+
+	it( 'is not ready while the tag waits for its src', () => {
+		stripeWindow.Stripe = jest.fn();
+		addScript( {
+			id: stripeJsHandleId,
+			'data-src': 'https://js.stripe.com/v3/',
+		} );
+
+		expect( isStripeJsReady() ).toBe( false );
+	} );
+
+	it( 'is not ready without a Stripe.js tag', () => {
+		stripeWindow.Stripe = jest.fn();
+
+		expect( isStripeJsReady() ).toBe( false );
+	} );
+
+	it( 'is ready with window.Stripe and a src on the tag', () => {
+		stripeWindow.Stripe = jest.fn();
+		addScript( { id: stripeJsHandleId, src: 'https://js.stripe.com/v3/' } );
+
+		expect( isStripeJsReady() ).toBe( true );
+	} );
+
+	it( 'is ready with window.Stripe when the filter turned the check off', () => {
+		stripeWindow.Stripe = jest.fn();
+		window.wcpayStripeJsOriginCheckDisabled = true;
+
+		expect( isStripeJsReady() ).toBe( true );
 	} );
 } );

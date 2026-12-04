@@ -45,6 +45,15 @@ export const isStripeJsSrcPending = (): boolean =>
 	getStripeJsSrc() === null;
 
 /**
+ * Whether Stripe.js is ready for `getStripe()`: `window.Stripe` alone can come
+ * from another tag while the Stripe.js tag still lacks its `src`.
+ */
+export const isStripeJsReady = (): boolean =>
+	// eslint-disable-next-line @typescript-eslint/naming-convention
+	!! ( window as Window & { Stripe?: unknown } ).Stripe &&
+	! isStripeJsSrcPending();
+
+/**
  * Throws when the page's Stripe.js tag is missing or points away from Stripe.
  *
  * Stripe.js is a WordPress script handle, so any code on the site can repoint it
