@@ -1011,7 +1011,7 @@ class WC_Payments_Order_Service {
 			$order->add_order_note(
 				__( 'The order was not marked as completed because it has already been fully refunded.', 'woocommerce-payments' )
 			);
-		} elseif ( ! $order->get_date_paid() ) {
+		} elseif ( ! $order->get_date_paid( 'edit' ) ) {
 			// The dispute hold replaced whatever status the order had, and the order has no paid
 			// date: an underpayment hold, for example, never calls payment_complete(). Completing
 			// it would hand over goods nobody paid for, so leave it for the merchant to review.
