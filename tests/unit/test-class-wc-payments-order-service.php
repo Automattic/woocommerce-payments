@@ -4821,6 +4821,31 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Tests that a charge ID left by an earlier WooPayments attempt does not mark an order paid
+	 * with another gateway as paid.
+	 */
+	public function test_maybe_record_paid_date_on_processing_ignores_orders_paid_with_another_gateway() {
+		// Arrange: An order that needs no processing, paid with another gateway, with a leftover charge ID.
+		$no_processing_item = '__return_false';
+		add_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+
+		try {
+			$this->order->set_payment_method( self::OTHER_GATEWAY_ID );
+			$this->order->update_meta_data( WC_Payments_Order_Service::CHARGE_ID_META_KEY, 'ch_123' );
+			$this->order->save();
+			$this->order->update_status( Order_Status::PROCESSING );
+
+			// Act: Run the hook for the order.
+			$this->order_service->maybe_record_paid_date_on_processing( $this->order->get_id(), $this->order );
+		} finally {
+			remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+		}
+
+		// Assert: Check that no paid date was recorded.
+		$this->assertNull( wc_get_order( $this->order->get_id() )->get_date_paid() );
+	}
+
+	/**
 	 * Tests that moving an order with no WooPayments charge to processing leaves its paid date
 	 * to WooCommerce, which skips it for orders that need no processing.
 	 */

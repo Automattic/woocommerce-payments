@@ -447,7 +447,7 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
-	 * Records the paid date when a WooPayments order with a charge reaches processing without one.
+	 * Records the paid date when an order paid with WooPayments, with a charge, reaches processing without one.
 	 *
 	 * WooCommerce only sets the paid date at the order's payment-complete status, which is completed
 	 * for orders that need no processing. A merchant who accepts an order held for review (an
@@ -468,7 +468,10 @@ class WC_Payments_Order_Service {
 			return;
 		}
 
-		if ( '' === (string) $order->get_meta( self::CHARGE_ID_META_KEY, true ) ) {
+		// A charge ID alone doesn't prove the order was paid with WooPayments: switching to another gateway
+		// after a WooPayments attempt leaves it in place.
+		if ( 0 !== strpos( (string) $order->get_payment_method(), WC_Payment_Gateway_WCPay::GATEWAY_ID )
+			|| '' === (string) $order->get_meta( self::CHARGE_ID_META_KEY, true ) ) {
 			return;
 		}
 
