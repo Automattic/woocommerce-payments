@@ -704,7 +704,9 @@ export async function mountStripePaymentElement(
  * @param {Object}        api              The API object.
  * @param {HTMLElement[]} domElements      The UPE elements to mount.
  * @param {string}        elementsLocation The location of the UPE elements.
- * @param {Function}      onMounted        Called with each element once it mounts.
+ * @param {Function}      onMounted        Called with each element after its mount
+ *                                         attempt, including boxes that were
+ *                                         skipped.
  */
 export async function mountStripePaymentElements(
 	api,
