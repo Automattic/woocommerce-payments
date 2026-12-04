@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Order_Status;
 use WCPay\WooPay\WooPay_Order_Status_Sync;
 use PHPUnit\Framework\MockObject\MockObject;
 
@@ -90,7 +91,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 		try {
 			$payload = $this->webhook_sync_mock->create_payload(
 				[
-					'status' => 'processing',
+					'status' => Order_Status::PROCESSING,
 					'total'  => '12.34',
 				],
 				'order',
@@ -110,6 +111,7 @@ class WooPay_Order_Status_Sync_Test extends WP_UnitTestCase {
 			[
 				'blog_id'      => 638,
 				'order_id'     => 417,
+				// Pin the status sent to WooPay independently of the order fixture.
 				'order_status' => 'processing',
 			],
 			$payload

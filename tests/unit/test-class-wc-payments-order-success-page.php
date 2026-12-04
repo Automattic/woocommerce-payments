@@ -221,7 +221,7 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments' );
 		$order->save();
-		WC_Payments::get_order_service()->store_payment_method_details( $order, [ 'type' => 'link' ] );
+		WC_Payments::get_order_service()->store_payment_method_details( $order, [ 'type' => Payment_Method::LINK ] );
 
 		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
 		try {
