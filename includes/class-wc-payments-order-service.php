@@ -1014,7 +1014,7 @@ class WC_Payments_Order_Service {
 		} elseif ( ! $order->get_date_paid( 'edit' ) ) {
 			// The dispute hold replaced whatever status the order had, and the order has no paid
 			// date: an underpayment hold, for example, never calls payment_complete(). Completing
-			// it would hand over goods nobody paid for, so leave it for the merchant to review.
+			// it would skip the merchant's review, so leave it on hold.
 			// An order the merchant has already accepted by moving it to processing or completed
 			// has a paid date (see maybe_record_paid_date_on_processing()), so it completes below.
 			$order->add_order_note(
