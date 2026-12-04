@@ -223,6 +223,14 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		$subscription->save();
 		WC_Payments::get_order_service()->set_customer_id_for_order( $subscription, 'cus_previous_amazon' );
 
+		$previous_token = WC_Helper_Token::create_amazon_pay_token( 'pm_previous_amazon', $customer_id );
+		$subscription->add_payment_token( $previous_token );
+		$sibling = new WC_Order();
+		$sibling->set_customer_id( $customer_id );
+		$sibling->set_payment_method( $amazon_pay_gateway_id );
+		$sibling->save();
+		$sibling->add_payment_token( $previous_token );
+
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 		$request->expects( $this->once() )->method( 'set_amount' )->with( 1234 )->willReturn( $request );
 		$request->expects( $this->once() )->method( 'set_currency_code' )->with( 'usd' )->willReturn( $request );
@@ -265,7 +273,9 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 		do_action( 'woocommerce_subscription_failing_payment_method_updated_' . $amazon_pay_gateway_id, $subscription, $saved_renewal ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 
 		$saved_subscription = new WC_Order( $subscription->get_id() );
-		$this->assertSame( [ $token->get_id() ], array_map( 'intval', $saved_subscription->get_payment_tokens() ) );
+		$this->assertSame( [ $previous_token->get_id(), $token->get_id() ], array_map( 'intval', $saved_subscription->get_payment_tokens() ) );
+		$saved_sibling = new WC_Order( $sibling->get_id() );
+		$this->assertSame( [ $previous_token->get_id() ], array_map( 'intval', $saved_sibling->get_payment_tokens() ) );
 		$this->assertSame( 'cus_amazon_renewal', WC_Payments::get_order_service()->get_customer_id_for_order( $saved_subscription ) );
 	}
 
