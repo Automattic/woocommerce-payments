@@ -5,16 +5,19 @@
  * @package WooCommerce\Payments\Tests
  */
 
-use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Refund_Status;
 use WCPay\Core\Server\Request\Refund_Charge;
 
+require_once __DIR__ . '/../helpers/trait-wcpay-refund-request-capture.php';
+
 /**
  * WC_REST_Payments_Refunds_Controller_Test unit tests.
  */
 class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
+	use WCPay_Refund_Request_Capture;
+
 	/**
 	 * @dataProvider refund_reason_provider
 	 *
@@ -202,37 +205,6 @@ class WC_REST_Payments_Refunds_Controller_Test extends WCPAY_UnitTestCase {
 		$order->save();
 		WC_Payments::get_order_service()->set_charge_id_for_order( $order, $charge );
 		return $order;
-	}
-
-	/**
-	 * Record the outgoing refund API request and return the supplied processor response.
-	 *
-	 * @param array $sent   Outgoing requests and decoded payloads.
-	 * @param array $refund Refund data returned by the processor.
-	 * @return WC_Payments_API_Client
-	 */
-	private function capture_refund_requests( array &$sent, array $refund ): WC_Payments_API_Client {
-		/** @var WC_Payments_Http&MockObject $http */
-		$http = $this->createMock( WC_Payments_Http::class );
-		$http->method( 'remote_request' )->willReturnCallback(
-			static function ( $request, $body ) use ( &$sent, $refund ): array {
-				$sent[] = [ $request, json_decode( $body, true ) ];
-				return [
-					'response' => [ 'code' => 200 ],
-					'body'     => wp_json_encode( $refund ),
-				];
-			}
-		);
-		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
-		add_filter(
-			'wcpay_create_request',
-			static function ( $request, $class_name, $id ) use ( $api_client, $http ) {
-				return Refund_Charge::class === $class_name ? new Refund_Charge( $api_client, $http, $id ) : $request;
-			},
-			10,
-			3
-		);
-		return $api_client;
 	}
 
 	public function test_process_refund_explains_an_order_already_refunded_in_woocommerce(): void {

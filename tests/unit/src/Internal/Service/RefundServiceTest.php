@@ -7,20 +7,19 @@
 
 namespace WCPay\Tests\Internal\Service;
 
-use PHPUnit\Framework\MockObject\MockObject;
-use WC_Payments_API_Client;
-use WC_Payments_DB;
-use WC_Payments_Http;
-use WCPay\Core\Server\Request\Refund_Charge;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Internal\Service\RefundService;
 use WCPAY_UnitTestCase;
+use WCPay_Refund_Request_Capture;
 use WP_Error;
+
+require_once __DIR__ . '/../../../helpers/trait-wcpay-refund-request-capture.php';
 
 /**
  * @covers \WCPay\Internal\Service\RefundService
  */
 class RefundServiceTest extends WCPAY_UnitTestCase {
+	use WCPay_Refund_Request_Capture;
 
 	/**
 	 * @var RefundService
@@ -42,7 +41,7 @@ class RefundServiceTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_refund_charge_sends_processor_request( array $options, ?int $amount, ?string $reason, ?string $fixed_key ): void {
 		$sent = [];
-		$this->intercept_refund_http( $sent, 200, [ 'id' => 're_ability' ] );
+		$this->capture_refund_requests( $sent, [ 'id' => 're_ability' ] );
 
 		$result = $this->sut->refund_charge( 'ch_ability', ...$options );
 
@@ -106,13 +105,13 @@ class RefundServiceTest extends WCPAY_UnitTestCase {
 
 	public function test_refund_charge_returns_wp_error_when_request_throws(): void {
 		$sent = [];
-		$this->intercept_refund_http(
+		$this->capture_refund_requests(
 			$sent,
-			500,
 			[
 				'code'    => 'server_error',
 				'message' => 'Server unavailable',
-			]
+			],
+			500
 		);
 
 		$result = $this->sut->refund_charge( 'ch_failed', null, null, 'ik_failed' );
@@ -129,35 +128,5 @@ class RefundServiceTest extends WCPAY_UnitTestCase {
 		$this->assertInstanceOf( API_Exception::class, $exception );
 		$this->assertSame( 'server_error', $exception->get_error_code() );
 		$this->assertSame( 500, $exception->get_http_code() );
-	}
-
-	/**
-	 * Capture the processor request after the real API client serializes it.
-	 *
-	 * @param array $sent Captured HTTP requests.
-	 * @param int   $status HTTP response status.
-	 * @param array $payload Processor response body.
-	 */
-	private function intercept_refund_http( array &$sent, int $status, array $payload ): void {
-		/** @var WC_Payments_Http&MockObject $http */
-		$http = $this->createMock( WC_Payments_Http::class );
-		$http->method( 'remote_request' )->willReturnCallback(
-			static function ( $request, $body ) use ( &$sent, $status, $payload ): array {
-				$sent[] = [ $request, json_decode( $body, true ) ];
-				return [
-					'response' => [ 'code' => $status ],
-					'body'     => wp_json_encode( $payload ),
-				];
-			}
-		);
-		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
-		add_filter(
-			'wcpay_create_request',
-			static function ( $request, $class_name, $id ) use ( $api_client, $http ) {
-				return Refund_Charge::class === $class_name ? new Refund_Charge( $api_client, $http, $id ) : $request;
-			},
-			10,
-			3
-		);
 	}
 }
