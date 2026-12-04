@@ -5,11 +5,13 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Order_Status;
 use WCPay\WC_Payments_Checkout;
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Payment_Method;
+use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 use WCPay\WooPay\WooPay_Utilities;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
@@ -101,8 +103,51 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_wp_query_query_vars;
 
+	private const ORDER_PAY_GET_FIELDS  = [ 'key' => true ];
+	private const ORDER_PAY_POST_FIELDS = [
+		'check_submission' => true,
+		'email'            => true,
+	];
+
+	/**
+	 * Order-pay request fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_get = [];
+
+	/**
+	 * Email verification fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_post = [];
+
+	/**
+	 * Script registry present before the test.
+	 *
+	 * @var array
+	 */
+	private $original_script_registry = [];
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_script_registry = array_intersect_key( $GLOBALS, [ 'wp_scripts' => true ] );
+		foreach ( $this->original_script_registry as $name => $scripts ) {
+			if ( null === $scripts ) {
+				continue;
+			}
+			// Detach the checkout handles before they can be enqueued or localized by the test.
+			$GLOBALS[ $name ] = clone $scripts;
+			foreach ( [ 'wcpay-upe-checkout', 'stripe' ] as $handle ) {
+				wp_dequeue_script( $handle );
+				wp_deregister_script( $handle );
+			}
+		}
+
+		$this->original_get  = array_intersect_key( $_GET, self::ORDER_PAY_GET_FIELDS );
+		$this->original_post = array_intersect_key( $_POST, self::ORDER_PAY_POST_FIELDS );
 
 		global $wp, $wp_query;
 		$this->original_wp_query_vars       = isset( $wp->query_vars ) ? $wp->query_vars : null;
@@ -116,7 +161,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 					'should_use_stripe_platform_on_checkout_page',
 					'should_support_saved_payments',
 					'is_saved_cards_enabled',
-					'save_payment_method_checkbox',
 					'get_account_statement_descriptor',
 					'get_icon_url',
 					'get_payment_method_ids_enabled_at_checkout',
@@ -159,24 +203,17 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->default_gateway = WC_Payments::get_gateway();
 		WC_Payments::set_gateway( $this->mock_wcpay_gateway );
 
-		// Use a callback to suppresses the output buffering being printed to the CLI.
-		$this->setOutputCallback(
-			function ( $output ) {
-				preg_match_all( '/.*<fieldset.*class="wc-payment-form".*<\/fieldset>.*/s', $output );
-			}
-		);
+		// Discard markup in tests that do not inspect it.
+		$this->setOutputCallback( '__return_empty_string' );
 
 		$this->system_under_test = new WC_Payments_Checkout( $this->mock_wcpay_gateway, $this->mock_woopay_utilities, $this->mock_wcpay_account, $this->mock_customer_service, $this->mock_fraud_service );
 	}
 
 	public function tear_down() {
 		WC_Payments::set_gateway( $this->default_gateway );
-		unset( $_GET['key'], $_POST['check_submission'], $_POST['email'] );
+		$_GET  = array_replace( array_diff_key( $_GET, self::ORDER_PAY_GET_FIELDS ), $this->original_get );
+		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
-		wp_dequeue_script( 'wcpay-upe-checkout' );
-		// Deregister too, so localized wcpay_upe_config data does not leak into later tests.
-		wp_deregister_script( 'wcpay-upe-checkout' );
-		wp_deregister_script( 'stripe' );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
 
 		global $wp, $wp_query;
@@ -187,8 +224,15 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			$wp_query->query_vars = $this->original_wp_query_query_vars;
 		}
 
-		// Last: a query after the rollback opens a transaction that blocks a separate-process test's install.
-		parent::tear_down();
+		// Keep database calls before the parent rolls back, so a separate-process test can install.
+		try {
+			parent::tear_down();
+		} finally {
+			unset( $GLOBALS['wp_scripts'] );
+			foreach ( $this->original_script_registry as $name => $scripts ) {
+				$GLOBALS[ $name ] = $scripts;
+			}
+		}
 	}
 
 	/**
@@ -219,109 +263,70 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Invokes the private is_valid_pay_for_order_endpoint() method.
+	 * Saves a payable order in a different currency from the store.
 	 *
-	 * @return bool
-	 */
-	private function invoke_is_valid_pay_for_order_endpoint(): bool {
-		$method = new \ReflectionMethod( $this->system_under_test, 'is_valid_pay_for_order_endpoint' );
-		$method->setAccessible( true );
-
-		return (bool) $method->invoke( $this->system_under_test );
-	}
-
-	/**
-	 * Creates a guest order that still needs payment.
-	 *
+	 * @param int $customer_id Customer who owns the order, or zero for a guest.
 	 * @return \WC_Order
 	 */
-	private function create_guest_order_needing_payment(): \WC_Order {
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( 0 );
-		$order->set_status( 'pending' );
+	private function create_order_needing_payment( int $customer_id = 0 ): \WC_Order {
+		$order = new \WC_Order();
+		$order->set_props(
+			[
+				'customer_id'   => $customer_id,
+				'status'        => Order_Status::PENDING,
+				'billing_email' => self::ORDER_BILLING_EMAIL,
+				'currency'      => Currency_Code::EURO,
+				'total'         => '123.45',
+			]
+		);
 		$order->save();
 
 		return $order;
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_true_for_guest_order_with_matching_key() {
-		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_needing_payment();
-		$this->setup_pay_for_order_endpoint( $order );
-
-		$this->assertTrue( $this->invoke_is_valid_pay_for_order_endpoint() );
+	private function enable_pay_for_order_script() {
+		$this->mock_wcpay_gateway->enabled = 'yes';
+		// In production register_scripts() runs before the footer loader.
+		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_when_not_order_pay_endpoint() {
-		$order       = $this->create_guest_order_needing_payment();
-		$_GET['key'] = $order->get_order_key();
-		// No order-pay query var set.
+	private function assert_pay_for_order_script_is_not_enqueued() {
+		$this->enable_pay_for_order_script();
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->system_under_test->maybe_load_pay_for_order_scripts();
+
+		$this->assertFalse( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_for_bare_order_pay_query_var_outside_checkout() {
+	public function test_maybe_load_pay_for_order_scripts_skips_order_pay_query_var_outside_checkout() {
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_needing_payment();
+		$order = $this->create_order_needing_payment();
 		$this->setup_order_pay_query_data( $order );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_when_key_does_not_match() {
-		$order = $this->create_guest_order_needing_payment();
-		$this->setup_pay_for_order_endpoint( $order );
-		$_GET['key'] = 'wc_order_wrongkey';
-
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-	}
-
-	public function test_is_valid_pay_for_order_endpoint_false_when_order_does_not_need_payment() {
-		$order = $this->create_guest_order_needing_payment();
+	public function test_maybe_load_pay_for_order_scripts_skips_an_order_that_does_not_need_payment() {
+		wp_set_current_user( 0 );
+		$order = $this->create_order_needing_payment();
 		$order->set_status( 'completed' );
 		$order->save();
 		$this->setup_pay_for_order_endpoint( $order );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_when_order_missing() {
+	public function test_maybe_load_pay_for_order_scripts_skips_a_missing_order() {
 		global $wp, $wp_query;
+
+		wp_set_current_user( 0 );
 		$wp->query_vars       = [ 'order-pay' => '999999' ];
 		$wp_query->query_vars = [ 'order-pay' => '999999' ];
 		set_query_var( 'order-pay', 999999 );
 		$_GET['key'] = 'wc_order_whatever';
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-	}
-
-	public function test_is_valid_pay_for_order_endpoint_false_for_array_key_without_error() {
-		$order = $this->create_guest_order_needing_payment();
-		$this->setup_pay_for_order_endpoint( $order );
-		// An array key (e.g. ?key[]=x) must not reach hash_equals(), which would throw a TypeError.
-		$_GET['key'] = [ 'x' ];
-
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-	}
-
-	public function test_is_valid_pay_for_order_endpoint_false_when_user_cannot_pay_for_order() {
-		// An order owned by one customer, viewed by a different, non-owner customer, must fail the
-		// current_user_can( 'pay_for_order' ) check even though the endpoint + key + needs_payment pass.
-		$owner_id = self::factory()->user->create( [ 'role' => 'customer' ] );
-		$other_id = self::factory()->user->create( [ 'role' => 'customer' ] );
-
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( $owner_id );
-		$order->set_status( 'pending' );
-		$order->save();
-
-		wp_set_current_user( $other_id );
-		$this->setup_pay_for_order_endpoint( $order );
-
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
-
-		wp_set_current_user( 0 );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
 	/**
@@ -334,25 +339,10 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			->willReturn( [] );
 	}
 
-	/**
-	 * Creates a guest order priced in a currency other than the store's, so the assertions can
-	 * tell the order's values apart from the fallbacks.
-	 *
-	 * @return \WC_Order
-	 */
-	private function create_guest_order_pay_order(): \WC_Order {
-		$order = $this->create_guest_order_needing_payment();
-		$order->set_currency( Currency_Code::EURO );
-		$order->set_total( '123.45' );
-		$order->save();
-
-		return $order;
-	}
-
 	public function test_get_payment_fields_js_config_exposes_order_for_guest_order_with_matching_key() {
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
@@ -367,14 +357,16 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_unauthorized_order_pay_requests
 	 *
-	 * @param callable $arrange Receives the order and sets up the unauthorized request.
+	 * @param callable $arrange Sets up the unauthorized request.
 	 */
-	public function test_get_payment_fields_js_config_withholds_order_for_unauthorized_request( callable $arrange ) {
+	public function test_pay_for_order_withholds_script_and_order_config_for_unauthorized_key( callable $arrange ) {
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
-		$arrange( $order );
+		$arrange();
+
+		$this->assert_pay_for_order_script_is_not_enqueued();
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
@@ -421,18 +413,20 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * In its own process, since the constant can't be undefined afterwards.
-	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * A checkout submission can give the add-payment-method page checkout context.
 	 */
 	public function test_get_payment_fields_js_config_withholds_the_order_on_the_add_payment_method_page_posted_as_a_checkout() {
-		define( 'WOOCOMMERCE_CHECKOUT', true );
-		$this->stub_enabled_payment_methods();
-		$this->open_guest_order_link_on_add_payment_method_page();
+		$payment_fields = $this->with_checkout_request_context(
+			function () {
+				$this->stub_enabled_payment_methods();
+				$this->open_guest_order_link_on_add_payment_method_page();
 
-		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+				$this->assertTrue( is_add_payment_method_page() );
+				return $this->system_under_test->get_payment_fields_js_config();
+			}
+		);
 
+		$this->assertTrue( $payment_fields['isCheckout'] );
 		$this->assertArrayNotHasKey( 'isOrderPay', $payment_fields );
 		$this->assertArrayNotHasKey( 'orderId', $payment_fields );
 		$this->assertSame( 'USD', $payment_fields['currency'] );
@@ -457,7 +451,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->skip_without_woocommerce_email_verification();
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$order->set_date_created( time() - self::OUTSIDE_GRACE_PERIOD );
 		$order->save();
 		$this->setup_pay_for_order_endpoint( $order );
@@ -474,7 +468,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->skip_without_woocommerce_email_verification();
 		$this->stub_enabled_payment_methods();
 		wp_set_current_user( 0 );
-		$order = $this->create_guest_order_pay_order();
+		$order = $this->create_order_needing_payment();
 		$order->set_date_created( time() - self::OUTSIDE_GRACE_PERIOD );
 		$order->save();
 		$this->setup_pay_for_order_endpoint( $order );
@@ -489,20 +483,17 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 12345, $payment_fields['cartTotal'] );
 	}
 
-	public function test_get_payment_fields_js_config_withholds_order_when_user_cannot_pay_for_order() {
+	public function test_pay_for_order_withholds_script_and_order_config_for_non_owner() {
 		$this->stub_enabled_payment_methods();
 		$owner_id = self::factory()->user->create( [ 'role' => 'customer' ] );
 		$other_id = self::factory()->user->create( [ 'role' => 'customer' ] );
 
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( $owner_id );
-		$order->set_status( 'pending' );
-		$order->set_currency( Currency_Code::EURO );
-		$order->set_total( '123.45' );
-		$order->save();
+		$order = $this->create_order_needing_payment( $owner_id );
 
 		wp_set_current_user( $other_id );
 		$this->setup_pay_for_order_endpoint( $order );
+
+		$this->assert_pay_for_order_script_is_not_enqueued();
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
@@ -512,8 +503,9 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 0 );
 	}
 
-	public function test_is_valid_pay_for_order_endpoint_false_for_refund_id_without_error() {
-		$order  = $this->create_guest_order_needing_payment();
+	public function test_maybe_load_pay_for_order_scripts_skips_a_refund_id() {
+		wp_set_current_user( 0 );
+		$order  = $this->create_order_needing_payment();
 		$refund = wc_create_refund(
 			[
 				'order_id' => $order->get_id(),
@@ -527,15 +519,13 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$wp_query->query_vars['order-pay'] = strval( $refund->get_id() );
 		set_query_var( 'order-pay', $refund->get_id() );
 
-		$this->assertFalse( $this->invoke_is_valid_pay_for_order_endpoint() );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
-	public function test_maybe_load_pay_for_order_scripts_enqueues_on_valid_endpoint() {
+	public function test_maybe_load_pay_for_order_scripts_localizes_the_payable_order() {
 		wp_set_current_user( 0 );
-		$this->mock_wcpay_gateway->enabled = 'yes';
-		// register_scripts() runs at priority 10 in production; register here so the enqueue sticks.
-		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
-		$order = $this->create_guest_order_needing_payment();
+		$this->enable_pay_for_order_script();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		$this->assertFalse( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
@@ -543,13 +533,22 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->system_under_test->maybe_load_pay_for_order_scripts();
 
 		$this->assertTrue( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
+
+		$data = wp_scripts()->get_data( 'wcpay-upe-checkout', 'data' );
+		preg_match_all( '/^var wcpay_upe_config = (.+);$/m', (string) $data, $matches );
+		$this->assertNotEmpty( $matches[1] );
+		$config = json_decode( end( $matches[1] ), true, 512, JSON_THROW_ON_ERROR );
+		$this->assertSame( '1', $config['isOrderPay'] );
+		$this->assertSame( (string) $order->get_id(), $config['orderId'] );
+		$this->assertSame( 'EUR', $config['currency'] );
+		$this->assertSame( '12345', $config['cartTotal'] );
 	}
 
 	public function test_maybe_load_pay_for_order_scripts_skips_when_gateway_disabled() {
 		wp_set_current_user( 0 );
 		$this->mock_wcpay_gateway->enabled = 'no';
 		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
-		$order = $this->create_guest_order_needing_payment();
+		$order = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		$this->system_under_test->maybe_load_pay_for_order_scripts();
@@ -558,18 +557,17 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_load_pay_for_order_scripts_skips_when_not_pay_for_order_endpoint() {
-		$this->mock_wcpay_gateway->enabled = 'yes';
-		wp_register_script( 'wcpay-upe-checkout', 'https://example.com/wcpay-checkout.js', [], '1.0.0', true );
+		$order       = $this->create_order_needing_payment();
+		$_GET['key'] = $order->get_order_key();
+		add_filter( 'woocommerce_is_checkout', '__return_true' );
 
-		$this->system_under_test->maybe_load_pay_for_order_scripts();
-
-		$this->assertFalse( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) );
+		$this->assert_pay_for_order_script_is_not_enqueued();
 	}
 
 	public function test_maybe_load_pay_for_order_scripts_skips_when_already_enqueued() {
 		wp_set_current_user( 0 );
 		$this->mock_wcpay_gateway->enabled = 'yes';
-		$order                             = $this->create_guest_order_needing_payment();
+		$order                             = $this->create_order_needing_payment();
 		$this->setup_pay_for_order_endpoint( $order );
 
 		// Simulate payment_fields() having already enqueued the script (the normal-page case).
@@ -611,81 +609,75 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_save_payment_method_checkbox_not_called_when_saved_cards_disabled() {
-		// given: prepare the dependencies.
-		wp_set_current_user( 1 );
+	public function test_payment_fields_omit_save_checkbox_when_saved_cards_are_disabled() {
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'customer' ] ) );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( [] );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( false );
+		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
 
-		$this->mock_wcpay_gateway
-			->expects( $this->any() )
-			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
-			->willReturn( [] );
-
-		$this->mock_wcpay_gateway
-			->method( 'is_saved_cards_enabled' )
-			->willReturn( false );
-
-		$this->mock_wcpay_gateway
-			->method( 'should_support_saved_payments' )
-			->willReturn( true );
-
-		// then: check that the save_payment_method_checkbox method was called.
-		$this->mock_wcpay_gateway
-			->expects( $this->never() )
-			->method( 'save_payment_method_checkbox' );
-
-		$this->system_under_test->payment_fields();
+		$this->assert_save_payment_checkbox_visibility( false );
 	}
 
-	public function test_save_payment_method_checkbox_not_called_for_non_logged_in_user() {
-		// given: prepare the dependencies.
+	public function test_payment_fields_omit_save_checkbox_for_logged_out_shopper() {
 		wp_set_current_user( 0 );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( [] );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( true );
+		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
 
-		$this->mock_wcpay_gateway
-			->expects( $this->any() )
-			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
-			->willReturn( [] );
-
-		$this->mock_wcpay_gateway
-			->method( 'is_saved_cards_enabled' )
-			->willReturn( true );
-
-		$this->mock_wcpay_gateway
-			->expects( $this->once() )
-			->method( 'should_support_saved_payments' )
-			->willReturn( true );
-
-		// then: check that the save_payment_method_checkbox method was called.
-		$this->mock_wcpay_gateway
-			->expects( $this->never() )
-			->method( 'save_payment_method_checkbox' );
-
-		$this->system_under_test->payment_fields();
+		$this->assert_save_payment_checkbox_visibility( false );
 	}
 
-	public function test_save_payment_method_checkbox_called() {
-		// given: prepare the dependencies.
-		wp_set_current_user( 1 );
-
+	public function test_payment_fields_render_save_checkbox_for_eligible_shopper() {
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'customer' ] ) );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( [] );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( true );
+		$method_supports_saving = true;
 		$this->mock_wcpay_gateway
-			->expects( $this->any() )
-			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
-			->willReturn( [] );
-
-		$this->mock_wcpay_gateway
-			->method( 'is_saved_cards_enabled' )
-			->willReturn( true );
-
-		$this->mock_wcpay_gateway
-			->expects( $this->once() )
 			->method( 'should_support_saved_payments' )
-			->willReturn( true );
+			->willReturnCallback(
+				static function () use ( &$method_supports_saving ): bool {
+					return $method_supports_saving;
+				}
+			);
 
-		// then: check that the save_payment_method_checkbox method was called.
-		$this->mock_wcpay_gateway
-			->expects( $this->once() )
-			->method( 'save_payment_method_checkbox' );
+		$this->assert_save_payment_checkbox_visibility( true );
 
-		$this->system_under_test->payment_fields();
+		$method_supports_saving = false;
+		$this->assert_save_payment_checkbox_visibility( false );
+	}
+
+	/**
+	 * Check the save control in the rendered classic checkout form.
+	 *
+	 * @param bool $should_show Whether the shopper should see the checkbox.
+	 */
+	private function assert_save_payment_checkbox_visibility( bool $should_show ): void {
+		ob_start();
+		try {
+			$this->system_under_test->payment_fields();
+		} finally {
+			$html = ob_get_clean();
+		}
+
+		$document = new DOMDocument();
+		$document->loadHTML( '<html><body>' . $html . '</body></html>', LIBXML_NONET );
+		$xpath = new DOMXPath( $document );
+		$this->assertCount( 1, $xpath->query( '//fieldset[contains(concat(" ", normalize-space(@class), " "), " wc-payment-form ")]' ) );
+
+		$checkboxes = $xpath->query( '//input[@name="wc-woocommerce_payments-new-payment-method" or @id="wc-woocommerce_payments-new-payment-method" or parent::*[contains(concat(" ", normalize-space(@class), " "), " woocommerce-SavedPaymentMethods-saveNew ")]]' );
+		$this->assertCount( $should_show ? 1 : 0, $checkboxes );
+		if ( ! $should_show ) {
+			return;
+		}
+
+		$checkbox = $checkboxes->item( 0 );
+		$this->assertInstanceOf( DOMElement::class, $checkbox );
+		$this->assertSame( 'wc-woocommerce_payments-new-payment-method', $checkbox->getAttribute( 'id' ) );
+		$this->assertSame( 'wc-woocommerce_payments-new-payment-method', $checkbox->getAttribute( 'name' ) );
+		$this->assertSame( 'checkbox', $checkbox->getAttribute( 'type' ) );
+		$this->assertSame( 'true', $checkbox->getAttribute( 'value' ) );
+		$this->assertFalse( $checkbox->hasAttribute( 'checked' ) );
+		$this->assertSame( 0.0, $xpath->evaluate( 'count(ancestor-or-self::*[@hidden or contains(translate(@style, " ", ""), "display:none")])', $checkbox ) );
 	}
 
 	public function test_display_gateway_html_called() {
@@ -1161,18 +1153,34 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			'.woocommerce-checkout-payment' => $original_payment_html,
 		];
 
-		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+		$cart            = WC()->cart;
+		$original_totals = $cart->get_totals();
+		$currency        = static function () {
+			return Currency_Code::CANADIAN_DOLLAR;
+		};
+		add_filter( 'woocommerce_currency', $currency );
 
-		// The original content should still be there.
-		$this->assertStringContainsString( $original_payment_html, $result['.woocommerce-checkout-payment'] );
-		// A script tag should be appended.
-		$this->assertStringContainsString( '<script>', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'window.wcpay_upe_config', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'Object.assign', $result['.woocommerce-checkout-payment'] );
-		// Check that the script contains the expected dynamic config keys.
-		$this->assertStringContainsString( 'paymentMethodsConfig', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'currency', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'cartTotal', $result['.woocommerce-checkout-payment'] );
+		try {
+			$cart->set_total( '24.75' );
+			$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+		} finally {
+			$cart->set_totals( $original_totals );
+			remove_filter( 'woocommerce_currency', $currency );
+		}
+
+		$html = $result['.woocommerce-checkout-payment'];
+		$this->assertStringStartsWith( $original_payment_html, $html );
+		$appended_html = substr( $html, strlen( $original_payment_html ) );
+		$this->assertSame( 1, preg_match( '~<script\b[^>]*>(.*?)</script>~s', $appended_html, $match ) );
+		$script = $match[1];
+
+		// Check the settings PHP emits for the browser's checkout configuration.
+		$this->assertMatchesRegularExpression( '/\bObject\.assign\s*\(\s*window\.wcpay_upe_config\s*,/', $script );
+		$this->assertMatchesRegularExpression( '/"cartTotal"\s*:\s*2475\s*[,}]/', $script );
+		$this->assertMatchesRegularExpression( '/"currency"\s*:\s*"CAD"\s*[,}]/', $script );
+		$this->assertMatchesRegularExpression( '/"paymentMethodsConfig"\s*:\s*\{\s*"card"\s*:\s*\{/', $script );
+		$this->assertMatchesRegularExpression( '/"gatewayId"\s*:\s*"woocommerce_payments"\s*[,}]/', $script );
+		$this->assertMatchesRegularExpression( '/"isReusable"\s*:\s*true\s*[,}]/', $script );
 	}
 
 	public function test_payment_fields_js_config_includes_is_express_checkout_in_payment_methods_enabled_when_feature_and_option_enabled() {
@@ -1244,11 +1252,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$mock_google_pay_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_google_pay_gateway->method( 'is_enabled' )->willReturn( true );
 
-		$reflection = new \ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_gateway_map' );
-		$property->setAccessible( true );
-		$original_map = $property->getValue( null );
-
 		// Add gateways for card, google_pay, and apple_pay.
 		$mock_card_gateway     = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_card_gateway->id = 'woocommerce_payments';
@@ -1258,15 +1261,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$mock_apple_pay_gateway->method( 'should_use_stripe_platform_on_checkout_page' )->willReturn( false );
 		$mock_google_pay_gateway->id = 'woocommerce_payments_google_pay';
 		$mock_google_pay_gateway->method( 'should_use_stripe_platform_on_checkout_page' )->willReturn( false );
-
-		$property->setValue(
-			null,
-			[
-				'card'       => $mock_card_gateway,
-				'google_pay' => $mock_google_pay_gateway,
-				'apple_pay'  => $mock_apple_pay_gateway,
-			]
-		);
 
 		// Mock payment method lookups.
 		$card_pm = new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class );
@@ -1304,18 +1298,25 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 				}
 			);
 
-		$config = $this->system_under_test->get_enabled_payment_method_config();
+		$original_map = WC_Payments::get_payment_gateway_map();
+		$this->set_payment_gateway_map(
+			[
+				'card'       => $mock_card_gateway,
+				'google_pay' => $mock_google_pay_gateway,
+				'apple_pay'  => $mock_apple_pay_gateway,
+			]
+		);
+		try {
+			$config = $this->system_under_test->get_enabled_payment_method_config();
 
-		$this->assertArrayHasKey( 'card', $config );
-		$this->assertArrayHasKey( 'apple_pay', $config );
-		$this->assertArrayHasKey( 'google_pay', $config );
-		$this->assertTrue( $config['apple_pay']['isExpressCheckout'] );
-		$this->assertTrue( $config['google_pay']['isExpressCheckout'] );
-
-		$property->setValue( null, $original_map );
-		$property->setAccessible( false );
-		delete_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME );
-		WC_Payments::mode()->live();
+			$this->assertArrayHasKey( 'card', $config );
+			$this->assertArrayHasKey( 'apple_pay', $config );
+			$this->assertArrayHasKey( 'google_pay', $config );
+			$this->assertTrue( $config['apple_pay']['isExpressCheckout'] );
+			$this->assertTrue( $config['google_pay']['isExpressCheckout'] );
+		} finally {
+			$this->set_payment_gateway_map( $original_map );
+		}
 	}
 
 	public function test_get_enabled_payment_method_config_excludes_express_methods_when_feature_disabled() {
@@ -1391,11 +1392,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ 'card' ] );
 
 		// Set up payment gateway map so is_payment_request_enabled() returns true.
-		$reflection = new \ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_gateway_map' );
-		$property->setAccessible( true );
-		$original_map = $property->getValue( null );
-
 		$mock_google_pay_gateway     = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_google_pay_gateway->id = 'woocommerce_payments_google_pay';
 		$mock_google_pay_gateway->method( 'is_enabled' )->willReturn( true );
@@ -1408,15 +1404,6 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$mock_card_gateway     = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$mock_card_gateway->id = 'woocommerce_payments';
 		$mock_card_gateway->method( 'should_use_stripe_platform_on_checkout_page' )->willReturn( false );
-
-		$property->setValue(
-			null,
-			[
-				'card'       => $mock_card_gateway,
-				'google_pay' => $mock_google_pay_gateway,
-				'apple_pay'  => $mock_apple_pay_gateway,
-			]
-		);
 
 		// Mock payment method lookups.
 		$card_pm = new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class );
@@ -1449,15 +1436,22 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			'.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment">Payment</div>',
 		];
 
-		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+		$original_map = WC_Payments::get_payment_gateway_map();
+		$this->set_payment_gateway_map(
+			[
+				'card'       => $mock_card_gateway,
+				'google_pay' => $mock_google_pay_gateway,
+				'apple_pay'  => $mock_apple_pay_gateway,
+			]
+		);
+		try {
+			$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
 
-		$this->assertStringContainsString( 'apple_pay', $result['.woocommerce-checkout-payment'] );
-		$this->assertStringContainsString( 'google_pay', $result['.woocommerce-checkout-payment'] );
-
-		$property->setValue( null, $original_map );
-		$property->setAccessible( false );
-		delete_option( WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME );
-		WC_Payments::mode()->live();
+			$this->assertStringContainsString( 'apple_pay', $result['.woocommerce-checkout-payment'] );
+			$this->assertStringContainsString( 'google_pay', $result['.woocommerce-checkout-payment'] );
+		} finally {
+			$this->set_payment_gateway_map( $original_map );
+		}
 	}
 
 	public function test_payment_method_config_includes_is_express_checkout() {
@@ -1489,8 +1483,25 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		update_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME, $flag_value );
 		wp_deregister_script( 'stripe' );
 
-		$this->system_under_test->register_scripts();
+		// Script registration resolves fraud eligibility through the global gateway and session.
+		$fraud_service_instance = new ReflectionProperty( Fraud_Prevention_Service::class, 'instance' );
+		$fraud_service_instance->setAccessible( true );
+		$previous_fraud_service = $fraud_service_instance->getValue();
+		$previous_session       = WC()->session;
 
+		WC()->session = new WC_Session_Handler();
+		WC_Payments::set_gateway( $this->default_gateway );
+		Fraud_Prevention_Service::set_instance();
+
+		try {
+			$this->system_under_test->register_scripts();
+		} finally {
+			Fraud_Prevention_Service::set_instance( $previous_fraud_service );
+			WC_Payments::set_gateway( $this->mock_wcpay_gateway );
+			WC()->session = $previous_session;
+		}
+
+		$this->assertArrayHasKey( 'stripe', wp_scripts()->registered );
 		$this->assertSame( $expected_src, wp_scripts()->registered['stripe']->src );
 		$this->assertSame( $expected_ver, wp_scripts()->registered['stripe']->ver );
 	}

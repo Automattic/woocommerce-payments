@@ -175,65 +175,71 @@ class WC_Payments_Redirect_Service_Test extends WCPAY_UnitTestCase {
 	public function test_redirect_to_connect_page_no_redirect() {
 		// Arrange.
 		// Set the request as if the user is already on the Connect page.
-		$_GET = [
+		$original_get = $_GET;
+		$_GET         = [
 			'page' => 'wc-admin',
 			'path' => '/payments/connect',
 		];
 
-		// Assert.
-		$this->redirect_service
-			->expects( $this->never() )
-			->method( 'redirect_to' );
+		try {
+			// Assert.
+			$this->redirect_service
+				->expects( $this->never() )
+				->method( 'redirect_to' );
 
-		// Act.
-		$this->redirect_service->redirect_to_connect_page();
-
-		// Cleanup.
-		unset( $_GET );
+			// Act.
+			$this->redirect_service->redirect_to_connect_page();
+		} finally {
+			$_GET = $original_get;
+		}
 	}
 
 	public function test_redirect_to_connect_page_sets_transient_on_error_message() {
 		// Arrange.
-		// Set the request as if the user is already on the Connect page.
-		$_GET = [
+		// Set the request as if the user is on another WooCommerce admin page.
+		$original_get = $_GET;
+		$_GET         = [
 			'page' => 'wc-admin',
 			'path' => '/some-other-path',
 		];
 
-		// Assert.
-		$this->redirect_service
-			->expects( $this->once() )
-			->method( 'redirect_to' )
-			->with( admin_url( 'admin.php?page=wc-admin&path=/payments/connect' ) );
+		try {
+			// Assert.
+			$this->redirect_service
+				->expects( $this->once() )
+				->method( 'redirect_to' )
+				->with( admin_url( 'admin.php?page=wc-admin&path=/payments/connect' ) );
 
-		// Act.
-		$this->redirect_service->redirect_to_connect_page( 'Error message' );
+			// Act.
+			$this->redirect_service->redirect_to_connect_page( 'Error message' );
 
-		// Assert.
-		$this->assertEquals( 'Error message', get_transient( WC_Payments_Account::ERROR_MESSAGE_TRANSIENT ) );
-
-		// Cleanup.
-		unset( $_GET );
+			// Assert.
+			$this->assertEquals( 'Error message', get_transient( WC_Payments_Account::ERROR_MESSAGE_TRANSIENT ) );
+		} finally {
+			$_GET = $original_get;
+		}
 	}
 
 	public function test_redirect_to_connect_page_redirects() {
 		// Arrange.
-		$_GET = [
+		$original_get = $_GET;
+		$_GET         = [
 			'page' => 'wc-admin',
 			'path' => '/some-other-path',
 		];
 
-		// Assert.
-		$this->redirect_service
-			->expects( $this->once() )
-			->method( 'redirect_to' )
-			->with( admin_url( 'admin.php?page=wc-admin&path=/payments/connect' ) );
+		try {
+			// Assert.
+			$this->redirect_service
+				->expects( $this->once() )
+				->method( 'redirect_to' )
+				->with( admin_url( 'admin.php?page=wc-admin&path=/payments/connect' ) );
 
-		// Act.
-		$this->redirect_service->redirect_to_connect_page();
-
-		// Cleanup.
-		unset( $_GET );
+			// Act.
+			$this->redirect_service->redirect_to_connect_page();
+		} finally {
+			$_GET = $original_get;
+		}
 	}
 
 	public function test_redirect_to_connect_page_redirects_with_from() {
