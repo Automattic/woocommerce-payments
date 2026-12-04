@@ -15,6 +15,7 @@ use WCPay\Constants\Intent_Status;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\Connection_Exception;
+use WCPay\Exceptions\Process_Payment_Exception;
 use WCPay\Internal\Logger as InternalLogger;
 use WCPay\Session_Rate_Limiter;
 use WCPay\Constants\Payment_Method;
@@ -1990,9 +1991,18 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		// Assert: the other gateway's token is never charged.
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
 
+		$error_codes = [];
+		$on_failure  = function ( $failed_order, $e ) use ( &$error_codes ) {
+			$error_codes[] = $e instanceof Process_Payment_Exception ? $e->get_error_code() : get_class( $e );
+		};
+		add_action( 'woocommerce_payments_order_failed', $on_failure, 10, 2 );
+
 		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
 
+		remove_action( 'woocommerce_payments_order_failed', $on_failure, 10 );
+
 		$this->assertSame( 'fail', $result['result'] );
+		$this->assertSame( [ 'payment_token_gateway_mismatch' ], $error_codes );
 	}
 
 	/**
