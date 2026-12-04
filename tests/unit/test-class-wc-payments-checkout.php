@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Order_Status;
 use WCPay\WC_Payments_Checkout;
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
@@ -272,7 +273,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$order->set_props(
 			[
 				'customer_id'   => $customer_id,
-				'status'        => 'pending',
+				'status'        => Order_Status::PENDING,
 				'billing_email' => self::ORDER_BILLING_EMAIL,
 				'currency'      => Currency_Code::EURO,
 				'total'         => '123.45',
