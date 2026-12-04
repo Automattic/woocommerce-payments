@@ -6,6 +6,7 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Payment_Method;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Logger;
 
@@ -258,7 +259,7 @@ class WC_Payments_Payment_Method_Service_Test extends WCPAY_UnitTestCase {
 			->with( 'pm_test_123' )
 			->willReturn(
 				[
-					'type' => 'card',
+					'type' => Payment_Method::CARD,
 					'card' => [
 						'brand' => 'visa',
 						'last4' => '0042',

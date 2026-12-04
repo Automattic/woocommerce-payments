@@ -919,6 +919,7 @@ class UPE_Split_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			$mock_upe_gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
 
 			$payment_methods = $mock_upe_gateway->get_payment_methods_from_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::BANCONTACT );
+			// Pin the method IDs that checkout exposes to the shopper.
 			$this->assertSame( [ 'bancontact' ], $payment_methods );
 
 			$mock_upe_gateway->expects( $this->any() )

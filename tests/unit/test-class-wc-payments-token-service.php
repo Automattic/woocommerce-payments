@@ -1396,6 +1396,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 			->with( 'cus_12345', $this->logicalOr( 'card', 'link' ) )
 			->willReturnMap(
 				[
+					// These keys match the literal method IDs expected in the customer API calls.
 					[ 'cus_12345', 'card', $card_methods ],
 					[ 'cus_12345', 'link', $link_methods ],
 				]
