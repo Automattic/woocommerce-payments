@@ -3015,9 +3015,15 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_capture_charge_success() {
-		$order = $this->create_capture_order();
-		$sent  = [];
-		$this->intercept_capture( $sent, $order, 5000 );
+		$order    = $this->create_capture_order();
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_method_title( 'Flat rate' );
+		$shipping->set_total( '10' );
+		$order->add_item( $shipping );
+		$order->calculate_totals( false );
+
+		$sent = [];
+		$this->intercept_capture( $sent, $order, 6000 );
 
 		$result = $this->card_gateway->capture_charge(
 			$order,
@@ -3029,14 +3035,15 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 
 		$this->assertSame( 'intentions/pi_mock/capture', $sent[0]['api'] );
-		$this->assertSame( 5000, $sent[0]['params']['amount_to_capture'] );
+		$this->assertSame( 6000, $sent[0]['params']['amount_to_capture'] );
 		$this->assertSame( 'Card Reader Customer', $sent[0]['params']['metadata']['customer_name'] ?? null );
 		$this->assertSame( 'wisepad', $sent[0]['params']['metadata']['reader_ID'] ?? null );
 		$this->assertSame( 'buyer@example.test', $sent[0]['params']['metadata']['customer_email'] ?? null );
 		$this->assertSame( $order->get_id(), $sent[0]['params']['metadata']['order_id'] );
 		$this->assertSame( 'Test mug', $sent[0]['params']['level3']['line_items'][0]->product_description ?? null );
 		$this->assertSame( 5000, $sent[0]['params']['level3']['line_items'][0]->unit_cost );
-		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![+\x{2212}0-9-])\$50\.00(?![.,]?[0-9])/u' );
+		$this->assertSame( 1000, $sent[0]['params']['level3']['shipping_amount'] );
+		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![+\x{2212}0-9-])\$60\.00(?![.,]?[0-9])/u' );
 	}
 
 	public function test_capture_charge_success_non_usd() {
@@ -3372,6 +3379,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$note_text = html_entity_decode( wp_strip_all_tags( $notes[0]->content ) );
 		$this->assertMatchesRegularExpression( $amount_pattern, $note_text );
 		$this->assertStringContainsString( $intent_id, $note_text );
+		// Capture keeps the charge ID saved at authorization.
 		$this->assertSame( 'ch_mock', $order->get_meta( '_charge_id', true ) );
 		$this->assertSame( 'succeeded', $order->get_meta( '_intention_status', true ) );
 		$this->assertSame( 'processing', $order->get_status() );
@@ -3442,7 +3450,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 				'total_count' => 1,
 				'data'        => [
 					[
-						'id'                     => $order->get_meta( '_charge_id', true ),
+						'id'                     => 'ch_captured',
 						'currency'               => $currency,
 						'amount'                 => $amount,
 						'amount_captured'        => $amount,

@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-PHPUnit tests: Verify the real capture request and saved charge outcome.
+PHPUnit tests: Verify the capture amount including shipping and the saved order status.
