@@ -2920,7 +2920,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$original_currency = WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY );
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::UNITED_STATES_DOLLAR );
 		$locate_visitor = static function () {
-			return 'US';
+			return Country_Code::UNITED_STATES;
 		};
 		add_filter( 'woocommerce_geolocate_ip', $locate_visitor );
 
@@ -2942,7 +2942,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$original_currency = WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY );
 		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
 		$locate_visitor = static function () {
-			return 'CA';
+			return Country_Code::CANADA;
 		};
 		add_filter( 'woocommerce_geolocate_ip', $locate_visitor );
 
