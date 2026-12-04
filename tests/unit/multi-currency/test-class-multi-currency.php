@@ -134,7 +134,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		delete_option( 'wcpay_multi_currency_cache_autodetect_done' );
 		delete_option( 'wcpay_multi_currency_cache_recommendation_dismissed' );
 
-		$this->localization_service = new WC_Payments_Localization_Service();
+		$this->localization_service = WC_Payments::get_localization_service();
 
 		$this->mock_currency_settings(
 			'GBP',
