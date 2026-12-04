@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Protect currency settings, inventory and real shipping totals.
+PHPUnit tests: Protect currency settings, inventory and real shipping totals.
