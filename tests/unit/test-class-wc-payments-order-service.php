@@ -4828,6 +4828,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		// Arrange: A charged WooPayments order that already has a paid date.
 		$paid_at = strtotime( '2026-01-15 10:00:00' );
 		$this->order->update_meta_data( WC_Payments_Order_Service::CHARGE_ID_META_KEY, 'ch_123' );
+		$this->order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::SUCCEEDED );
 		$this->order->set_date_paid( $paid_at );
 		$this->order->save();
 
@@ -4850,6 +4851,32 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		try {
 			$this->order->set_payment_method( self::OTHER_GATEWAY_ID );
 			$this->order->update_meta_data( WC_Payments_Order_Service::CHARGE_ID_META_KEY, 'ch_123' );
+			$this->order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::SUCCEEDED );
+			$this->order->save();
+			$this->order->update_status( Order_Status::PROCESSING );
+
+			// Act: Run the hook for the order.
+			$this->order_service->maybe_record_paid_date_on_processing( $this->order->get_id(), $this->order );
+		} finally {
+			remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+		}
+
+		// Assert: Check that no paid date was recorded.
+		$this->assertNull( wc_get_order( $this->order->get_id() )->get_date_paid() );
+	}
+
+	/**
+	 * Tests that moving an order whose charge is still uncaptured to processing does not mark it
+	 * paid, since moving it to processing does not capture the charge.
+	 */
+	public function test_maybe_record_paid_date_on_processing_ignores_uncaptured_charges() {
+		// Arrange: A WooPayments order that needs no processing, with a charge awaiting capture.
+		$no_processing_item = '__return_false';
+		add_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+
+		try {
+			$this->order->update_meta_data( WC_Payments_Order_Service::CHARGE_ID_META_KEY, 'ch_123' );
+			$this->order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, Intent_Status::REQUIRES_CAPTURE );
 			$this->order->save();
 			$this->order->update_status( Order_Status::PROCESSING );
 
