@@ -4862,6 +4862,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 
 	public function test_init_initializes_during_setup_for_a_merchant_when_feature_is_disabled() {
 		update_option( '_wcpay_feature_customer_multi_currency', '0' );
+		$_SERVER['REQUEST_URI']  = '/wp-json/wc/v3/settings';
 		$_SERVER['HTTP_REFERER'] = admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Fmulti-currency-setup' );
 		// A shop_manager has manage_woocommerce but not manage_options, so this fails if the capability is narrowed.
 		$shop_manager_id = self::factory()->user->create( [ 'role' => 'shop_manager' ] );
@@ -4875,6 +4876,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	public function test_init_does_not_initialize_during_setup_for_a_guest_when_feature_is_disabled() {
 		remove_all_filters( 'woocommerce_currency' );
 		update_option( '_wcpay_feature_customer_multi_currency', '0' );
+		$_SERVER['REQUEST_URI']  = '/wp-json/wc/v3/settings';
 		$_SERVER['HTTP_REFERER'] = admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Fmulti-currency-setup' );
 		wp_set_current_user( 0 );
 
