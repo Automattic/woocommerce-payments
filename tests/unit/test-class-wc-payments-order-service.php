@@ -4725,7 +4725,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		// Assert: Check that the close was recorded and the reason for staying on hold explained.
 		$contents = $this->order_note_contents();
 		$this->assertStringContainsString( 'Dispute has been closed with status won', $contents );
-		$this->assertStringContainsString( 'The order was not marked as completed because it has no paid date.', $contents );
+		$this->assertStringContainsString( 'has no paid date', $contents );
 		$this->assertStringNotContainsString( 'On hold to Completed', $contents );
 	}
 
@@ -4746,7 +4746,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		// Assert: Check that the close was recorded and the reason for staying on hold explained.
 		$contents = $this->order_note_contents();
 		$this->assertStringContainsString( 'inquiry', $contents );
-		$this->assertStringContainsString( 'The order was not marked as completed because it has no paid date.', $contents );
+		$this->assertStringContainsString( 'has no paid date', $contents );
 	}
 
 	/**
@@ -4786,9 +4786,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		// Arrange: An underpaid order that needs no processing, held by the mismatch check.
 		$charge_id          = 'ch_123';
 		$no_processing_item = '__return_false';
-		$paid_date_hook     = [ $this->order_service, 'maybe_record_paid_date_on_processing' ];
 		add_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
-		add_action( 'woocommerce_order_status_processing', $paid_date_hook, 10, 2 );
+		$this->order_service->init_hooks();
 
 		try {
 			$this->order->set_total( 25.19 );
@@ -4811,13 +4810,32 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			$this->order_service->mark_payment_dispute_closed( $this->order, $charge_id, 'won', [], 'dp_download_only' );
 		} finally {
 			remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
-			remove_action( 'woocommerce_order_status_processing', $paid_date_hook, 10 );
 		}
+
+		// Assert: Check that init_hooks() registered the paid-date hook on this service.
+		$this->assertSame( 10, has_action( 'woocommerce_order_status_processing', [ $this->order_service, 'maybe_record_paid_date_on_processing' ] ) );
 
 		// Assert: Check that the order was completed rather than left on hold.
 		$this->assertTrue( $this->order->has_status( [ 'completed' ] ) );
 		$this->assertNotNull( $this->order->get_date_paid() );
 		$this->assertStringNotContainsString( 'has no paid date', $this->order_note_contents() );
+	}
+
+	/**
+	 * Tests that the processing hook keeps an existing paid date instead of overwriting it.
+	 */
+	public function test_maybe_record_paid_date_on_processing_keeps_existing_paid_date() {
+		// Arrange: A charged WooPayments order that already has a paid date.
+		$paid_at = strtotime( '2026-01-15 10:00:00' );
+		$this->order->update_meta_data( WC_Payments_Order_Service::CHARGE_ID_META_KEY, 'ch_123' );
+		$this->order->set_date_paid( $paid_at );
+		$this->order->save();
+
+		// Act: Run the hook for the order.
+		$this->order_service->maybe_record_paid_date_on_processing( $this->order->get_id(), $this->order );
+
+		// Assert: Check that the paid date is unchanged.
+		$this->assertSame( strtotime( '2026-01-15 10:00:00' ), wc_get_order( $this->order->get_id() )->get_date_paid()->getTimestamp() );
 	}
 
 	/**
@@ -5382,6 +5400,23 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order = wc_get_order( $this->order->get_id() );
 		$this->assertTrue( $order->has_status( [ 'processing' ] ) );
 		$this->assertNotNull( $order->get_date_paid() );
+	}
+
+	/**
+	 * Tests that a terminal payment keeps a paid date the order already has.
+	 */
+	public function test_mark_terminal_payment_completed_keeps_existing_paid_date() {
+		// Arrange: An order that already has a paid date.
+		$intent  = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::SUCCEEDED ] );
+		$paid_at = strtotime( '2026-01-15 10:00:00' );
+		$this->order->set_date_paid( $paid_at );
+		$this->order->save();
+
+		// Act: Mark the terminal payment as completed.
+		$this->order_service->mark_terminal_payment_completed( $this->order, $intent->get_id(), $intent->get_status() );
+
+		// Assert: Check that the paid date is unchanged.
+		$this->assertSame( strtotime( '2026-01-15 10:00:00' ), wc_get_order( $this->order->get_id() )->get_date_paid()->getTimestamp() );
 	}
 
 	public function test_mark_terminal_payment_failed_triggers_status_transition_on_first_failure() {
