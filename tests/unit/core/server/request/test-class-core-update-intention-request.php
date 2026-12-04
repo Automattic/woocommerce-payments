@@ -57,7 +57,7 @@ class Update_Intention_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_intent_request_will_be_created() {
-		$amount       = 1;
+		$amount       = 38;
 		$currency     = 'usd';
 		$cs           = 'cus_1';
 		$country      = 'usa';
@@ -69,23 +69,37 @@ class Update_Intention_Test extends WCPAY_UnitTestCase {
 		$request->set_currency_code( $currency );
 		$request->set_customer( $cs );
 		$request->setup_future_usage();
+		update_option( 'siteurl', 'https://shop.example.test' );
 		$request->set_metadata( [ 'order_number' => 1 ] );
-		$request->set_level3( [ 'level3' => 'level3' ] );
+		$request->set_level3(
+			[
+				'line_items' => [
+					[
+						'product_code' => 'sku-1',
+						'unit_cost'    => 19,
+						'quantity'     => 2,
+					],
+				],
+			]
+		);
 		$request->set_payment_method_types( [ $payment_type ] );
 		$request->set_payment_country( $country );
 		$params = $request->get_params();
 
 		$this->assertIsArray( $params );
-		$this->assertSame( $amount, $params['amount'] );
+		$this->assertSame( 38, $params['amount'] );
 		$this->assertSame( '', $params['receipt_email'] );
 		$this->assertSame( $currency, $params['currency'] );
 		$this->assertSame( $cs, $params['customer'] );
 		$this->assertSame( 'off_session', $params['setup_future_usage'] );
-		$this->assertArrayHasKey( 'description', $params );
-		$this->assertArrayHasKey( 'metadata', $params );
+		$this->assertSame( 'Online Payment for Order #1 for shop.example.test', $params['description'] );
 		$this->assertSame( 1, $params['metadata']['order_number'] );
-		$this->assertSame( $payment_type, $params['payment_method_types'][0] );
-		$this->assertArrayHasKey( 'level3', $params );
+		$this->assertSame( [ 'card' ], $params['payment_method_types'] );
+		$this->assertCount( 1, $params['level3']['line_items'] );
+		$line = $params['level3']['line_items'][0];
+		$this->assertSame( 'sku-1', $line['product_code'] );
+		$this->assertSame( 2, $line['quantity'] );
+		$this->assertSame( 19, $line['unit_cost'] );
 		$this->assertSame( 'POST', $request->get_method() );
 		$this->assertSame( WC_Payments_API_Client::INTENTIONS_API . '/' . $intent_id, $request->get_api() );
 	}
