@@ -1536,7 +1536,8 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 			WC()->customer->set_shipping_postcode( '94103' );
 			$this->set_up_paid_cart();
 
-			$this->assertSame( 'flat_rate', WC()->cart->get_shipping_methods()[0]->get_method_id() );
+			$package = WC()->shipping()->get_packages()[0];
+			$this->assertStringStartsWith( 'flat_rate:', wc_get_chosen_shipping_method_for_package( 0, $package ) );
 			$this->assertSame( 5.0, (float) WC()->cart->get_shipping_total() );
 			$this->assertSame( 15.0, (float) WC()->cart->get_total( 'edit' ) );
 		} finally {
