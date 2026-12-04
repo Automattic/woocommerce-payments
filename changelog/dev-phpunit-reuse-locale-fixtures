@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Reuse initialized locale data in PHPUnit currency fixtures.
+PHPUnit tests: Reuse initialized locale data in PHPUnit currency fixtures.
