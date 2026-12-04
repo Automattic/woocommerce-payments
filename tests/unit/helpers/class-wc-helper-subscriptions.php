@@ -6,6 +6,7 @@
  */
 
 // Set up subscriptions mocks.
+
 function wcs_order_contains_subscription( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_subscription ) {
 		return;
@@ -13,11 +14,11 @@ function wcs_order_contains_subscription( $order ) {
 	return ( WC_Subscriptions::$wcs_order_contains_subscription )( $order );
 }
 
-function wcs_get_subscriptions_for_order( $order ) {
+function wcs_get_subscriptions_for_order( $order, $args = [] ) {
 	if ( ! WC_Subscriptions::$wcs_get_subscriptions_for_order ) {
 		return [];
 	}
-	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order );
+	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order, $args );
 }
 
 function wcs_get_subscriptions_for_renewal_order( $order ) {
@@ -83,11 +84,11 @@ function wcs_get_subscriptions( $args ) {
 	return ( WC_Subscriptions::$wcs_get_subscriptions )( $args );
 }
 
-function wcs_order_contains_renewal() {
+function wcs_order_contains_renewal( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_renewal ) {
 		return;
 	}
-	return ( WC_Subscriptions::$wcs_order_contains_renewal )();
+	return ( WC_Subscriptions::$wcs_order_contains_renewal )( $order );
 }
 
 function wcs_get_orders_with_meta_query( $args ) {
@@ -242,6 +243,25 @@ class WC_Subscriptions {
 	 * @var function
 	 */
 	public static $wcs_is_checkout_blocks_api_request = null;
+
+	/**
+	 * Finds the slot of the card gateway that registered a Subscriptions callback.
+	 *
+	 * @param string $hook Hook name.
+	 * @param string $method Gateway method.
+	 * @return string|null Callback slot on the integration's default priority.
+	 */
+	public static function find_gateway_hook_slot( string $hook, string $method ): ?string {
+		foreach ( $GLOBALS['wp_filter'][ $hook ]->callbacks[10] ?? [] as $slot => $entry ) {
+			$callback = $entry['function'];
+			if ( is_array( $callback ) && $callback[0] instanceof WC_Payment_Gateway_WCPay &&
+				WC_Payment_Gateway_WCPay::GATEWAY_ID === $callback[0]->id && $method === $callback[1] ) {
+				return $slot;
+			}
+		}
+
+		return null;
+	}
 
 	public static function set_wcs_order_contains_subscription( $callback ) {
 		self::$wcs_order_contains_subscription = $callback;
