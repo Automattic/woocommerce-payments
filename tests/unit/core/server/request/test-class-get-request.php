@@ -56,7 +56,9 @@ class Get_Request_Test extends WCPAY_UnitTestCase {
 		$request->set_api( 'foo' );
 	}
 
-	public function test_exception_will_throw_if_api_route_is_invalid_when_request_filter_is_applied() {
+	public function test_send_stops_before_transport_when_a_filter_sets_an_invalid_route() {
+		$this->mock_api_client->expects( $this->never() )->method( 'send_request' );
+
 		$hook    = 'wcpay_test_get_request_invalid_filtered_route';
 		$request = new Get_Request( $this->mock_api_client, $this->mock_wc_payments_http_client );
 		$request->set_api( WC_Payments_API_Client::DEPOSITS_API );
