@@ -174,6 +174,7 @@ class WC_Payments_Webhook_Reliability_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	private function assert_fetch_job_during( callable $fetch, bool $will_schedule ): void {
 		$scheduled_at = null;
+		// Existing scheduled jobs use this hook name and group.
 		$this->mock_action_scheduler_service
 			->expects( $this->exactly( $will_schedule ? 1 : 0 ) )
 			->method( 'schedule_job' )
