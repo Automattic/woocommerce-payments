@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Guard subscription migration logs and saved state.
+PHPUnit tests: Guard subscription migration logs and saved state.
