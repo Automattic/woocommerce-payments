@@ -1527,6 +1527,23 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->mock_wcpay_gateway->update_option( 'express_checkout_checkout_methods', [ 'payment_request', 'woopay' ] );
 	}
 
+	public function test_paid_cart_uses_the_configured_flat_rate() {
+		$customer      = WC()->customer;
+		WC()->customer = clone $customer;
+		try {
+			WC()->customer->set_shipping_country( Country_Code::UNITED_STATES );
+			WC()->customer->set_shipping_state( 'CA' );
+			WC()->customer->set_shipping_postcode( '94103' );
+			$this->set_up_paid_cart();
+
+			$this->assertSame( 'flat_rate', WC()->cart->get_shipping_methods()[0]->get_method_id() );
+			$this->assertSame( 5.0, (float) WC()->cart->get_shipping_total() );
+			$this->assertSame( 15.0, (float) WC()->cart->get_total( 'edit' ) );
+		} finally {
+			WC()->customer = $customer;
+		}
+	}
+
 	public function test_should_show_express_checkout_button_on_cart() {
 		$this->set_up_paid_cart();
 		// A shippable paid cart still shows Express Checkout when tax is based on billing.
