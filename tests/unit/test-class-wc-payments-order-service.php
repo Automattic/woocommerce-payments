@@ -103,6 +103,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const AUTHORIZATION_FEE = '0.74';
 
 	/**
+	 * Currency of the fee stored with an authorization.
+	 */
+	const AUTHORIZATION_FEE_CURRENCY = 'USD';
+
+	/**
 	 * A gateway other than WooPayments, such as one that takes over an order from an earlier attempt.
 	 */
 	const OTHER_GATEWAY_ID = 'cod';
@@ -257,6 +262,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	private $order;
 
 	/**
+	 * Tax rate ID and previous tax options from `create_taxed_order()`, restored in tear_down.
+	 *
+	 * @var array|null
+	 */
+	private $taxed_order_state;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -271,6 +283,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
+		if ( null !== $this->taxed_order_state ) {
+			WC_Tax::_delete_tax_rate( $this->taxed_order_state['rate_id'] );
+			update_option( 'woocommerce_calc_taxes', $this->taxed_order_state['calc_taxes'] );
+			update_option( 'woocommerce_tax_round_at_subtotal', $this->taxed_order_state['round_at_subtotal'] );
+			$this->taxed_order_state = null;
+		}
 		wcpay_get_test_container()->reset_all_replacements();
 		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes' );
 		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes_fallback' );
@@ -1966,6 +1984,29 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * WooCommerce clears the payment mode when it saves the posted gateway on the order. When a WooPayments
+	 * payment went through meanwhile and the order goes back to WooPayments, the mode of that payment is recorded
+	 * again, so the WC Tracker counts the order as a test order.
+	 */
+	public function test_pay_action_records_the_payment_mode_again_when_it_keeps_a_payment_that_went_through() {
+		$this->skip_without_payment_mode();
+		$order = $this->create_order_with_payment_details( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_payment_mode( 'test' );
+		$order->save();
+		$order = wc_get_order( $order->get_id() );
+		$this->hook_only_this_order_service_to_the_pay_action();
+		$this->mock_wcpay_request( Cancel_Intention::class, 0 );
+
+		$this->fire_before_pay_action( $order );
+		$this->write_meta_in_another_request( $order->get_id(), '_intention_status', Intent_Status::SUCCEEDED );
+		$this->count_error_notices_after_setting_the_gateway( $order, self::OTHER_GATEWAY_ID );
+
+		$stored_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'woocommerce_payments', $stored_order->get_payment_method() );
+		$this->assertSame( 'test', $stored_order->get_payment_mode() );
+	}
+
+	/**
 	 * A plugin checking the pay form can save the order, or read its meta again, on WooCommerce's pay action, at
 	 * any priority, registered after WooPayments. Neither stands in for WooCommerce's save with the posted
 	 * gateway, and a WooPayments payment that goes through meanwhile still stops the other gateway's payment.
@@ -2453,7 +2494,16 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_order_with_payment_details( string $gateway_id ): WC_Order {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_customer_id( 1 );
+		$order->set_currency( get_woocommerce_currency() );
+		$order->set_total( '50' );
+		$order->set_created_via( 'checkout' );
+		$order->set_cart_hash( 'test_cart_hash' );
+
+		$gateways = WC()->payment_gateways()->payment_gateways();
+		$order->set_payment_method_title( $gateways['bacs']->get_title() );
 		$order->set_payment_method( $gateway_id );
 		$order->update_meta_data( '_stripe_customer_id', self::PAYMENT_DETAILS_CUSTOMER_ID );
 		$order->update_meta_data( '_payment_method_id', self::PAYMENT_DETAILS_PAYMENT_METHOD_ID );
@@ -5325,6 +5375,33 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( $this->order->get_meta( '_stripe_customer_id', true ), $customer_id );
 	}
 
+	/**
+	 * The WC Tracker reads WooCommerce's payment mode, which takes `test` or `live`, so `prod` is mapped. An order
+	 * without a WooPayments mode gets none, and the Tracker counts it as live.
+	 *
+	 * @dataProvider provider_set_payment_mode_for_order
+	 *
+	 * @param string $wcpay_mode    The order's `_wcpay_mode`.
+	 * @param string $expected_mode The payment mode WooCommerce stores.
+	 */
+	public function test_set_payment_mode_for_order( string $wcpay_mode, string $expected_mode ) {
+		$this->skip_without_payment_mode();
+		$this->order->update_meta_data( '_wcpay_mode', $wcpay_mode );
+
+		$this->order_service->set_payment_mode_for_order( $this->order );
+		$this->order->save();
+
+		$this->assertSame( $expected_mode, wc_get_order( $this->order->get_id() )->get_payment_mode() );
+	}
+
+	public function provider_set_payment_mode_for_order(): array {
+		return [
+			'test' => [ Order_Mode::TEST, 'test' ],
+			'live' => [ Order_Mode::PRODUCTION, 'live' ],
+			'none' => [ '', '' ],
+		];
+	}
+
 	public function test_get_customer_id() {
 		$customer_id = 'cus_mock';
 		$this->order->update_meta_data( '_stripe_customer_id', $customer_id );
@@ -5654,6 +5731,41 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		// Fee should not be set for uncaptured charges.
 		$this->order_service->attach_transaction_fee_to_order( $mock_order, $charge );
+	}
+
+	public function test_attach_transaction_fee_to_order_saves_the_legacy_fee_currency() {
+		$order  = WC_Helper_Order::create_order();
+		$charge = new WC_Payments_API_Charge( 'ch_mock', 1500, new DateTime(), null, null, null, null, 113, [], [], 'eur' );
+		$charge->set_captured( true );
+
+		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
+
+		$this->assertSame( 'EUR', $order->get_meta( '_wcpay_transaction_fee_currency', true ) );
+	}
+
+	public function test_attach_transaction_fee_to_order_saves_the_fee_breakdown_currency() {
+		$order  = WC_Helper_Order::create_order();
+		$charge = new WC_Payments_API_Charge( 'ch_mock', 1700, new DateTime(), null, null, null, null, 119, [], [], 'eur' );
+		$charge->set_captured( true );
+		$charge->set_fee_breakdown_v1(
+			[
+				'totals' => [
+					'fee' => [
+						'amount'   => 130,
+						'currency' => 'usd',
+					],
+					'net' => [
+						'amount'   => 1725,
+						'currency' => 'usd',
+					],
+				],
+			]
+		);
+
+		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
+
+		$this->assertEquals( 1.30, $order->get_meta( '_wcpay_transaction_fee', true ) );
+		$this->assertSame( 'USD', $order->get_meta( '_wcpay_transaction_fee_currency', true ) );
 	}
 
 	public function test_add_note_and_metadata_for_created_refund_successful_fully_refunded(): void {
@@ -6064,6 +6176,115 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		// Clean up.
 		WC_Helper_Order::delete_order( $order->get_id() );
+	}
+
+	public function test_mark_payment_dispute_closed_lost_refunds_each_line_with_tax(): void {
+		[ $order, $rate_id, $item_ids ] = $this->create_taxed_order();
+
+		$this->order_service->mark_payment_dispute_closed( $order, 'ch_123', 'lost' );
+
+		$refunds = $order->get_refunds();
+		$this->assertCount( 1, $refunds );
+		$refund = $refunds[0];
+		$this->assertEquals( -60.5, $refund->get_total() );
+		$this->assertEquals( -5.5, $refund->get_total_tax() );
+		$this->assertEquals( -10.0, (float) $refund->get_shipping_total() );
+
+		$this->assertSame( -2, $order->get_qty_refunded_for_item( $item_ids['product'] ) );
+		$this->assertEquals( 40.0, $order->get_total_refunded_for_item( $item_ids['product'] ) );
+		$this->assertEquals( 4.0, $order->get_tax_refunded_for_item( $item_ids['product'], $rate_id ) );
+		$this->assertEquals( 10.0, $order->get_total_refunded_for_item( $item_ids['shipping'], 'shipping' ) );
+		$this->assertEquals( 1.0, $order->get_tax_refunded_for_item( $item_ids['shipping'], $rate_id, 'shipping' ) );
+		$this->assertEquals( 5.0, $order->get_total_refunded_for_item( $item_ids['fee'], 'fee' ) );
+		$this->assertEquals( 0.5, $order->get_tax_refunded_for_item( $item_ids['fee'], $rate_id, 'fee' ) );
+	}
+
+	public function test_mark_payment_dispute_closed_lost_refunds_each_line_when_taxes_round_per_line(): void {
+		// 10% of 4.95 is 0.495 on each line, which the order total rounds up to 0.50 per line.
+		[ $order, $rate_id, $item_ids ] = $this->create_taxed_order( 4.95, 4.95 );
+
+		$this->order_service->mark_payment_dispute_closed( $order, 'ch_123', 'lost' );
+
+		$refund = $this->get_dispute_lost_refund( $order );
+		$this->assertEquals( -16.4, $refund->get_total() );
+		$this->assertEquals( -1.5, $refund->get_total_tax() );
+		$this->assertSame( -2, $order->get_qty_refunded_for_item( $item_ids['product'] ) );
+		$this->assertEquals( 0.5, $order->get_tax_refunded_for_item( $item_ids['product'], $rate_id ) );
+	}
+
+	public function test_mark_payment_dispute_closed_lost_refunds_each_line_when_taxes_round_at_subtotal(): void {
+		// The lines add up to 30.745, which the order total rounds to 30.75.
+		[ $order, , $item_ids ] = $this->create_taxed_order( 12.95, 10, true );
+
+		$this->order_service->mark_payment_dispute_closed( $order, 'ch_123', 'lost' );
+
+		$refund = $this->get_dispute_lost_refund( $order );
+		$this->assertEquals( -30.75, $refund->get_total() );
+		$this->assertEquals( 10.0, $order->get_total_refunded_for_item( $item_ids['shipping'], 'shipping' ) );
+	}
+
+	public function test_mark_payment_dispute_closed_lost_refunds_fractional_quantities(): void {
+		// WooCommerce hooks intval here by default; sell-by-weight plugins swap it for floatval.
+		remove_filter( 'woocommerce_stock_amount', 'intval' );
+		add_filter( 'woocommerce_stock_amount', 'floatval' );
+		try {
+			[ $order, , $item_ids ] = $this->create_taxed_order();
+			$product                = $order->get_item( $item_ids['product'] );
+			$product->set_quantity( 1.5 );
+			$product->save();
+			$order = wc_get_order( $order->get_id() );
+
+			$this->order_service->mark_payment_dispute_closed( $order, 'ch_123', 'lost' );
+
+			$this->assertEquals( -1.5, $order->get_qty_refunded_for_item( $item_ids['product'] ) );
+		} finally {
+			remove_filter( 'woocommerce_stock_amount', 'floatval' );
+			add_filter( 'woocommerce_stock_amount', 'intval' );
+		}
+	}
+
+	public function test_mark_payment_dispute_closed_lost_after_line_refund_refunds_the_remaining_lines(): void {
+		[ $order, $rate_id, $item_ids ] = $this->create_taxed_order();
+		wc_create_refund(
+			[
+				'order_id'   => $order->get_id(),
+				'amount'     => 11,
+				'line_items' => [
+					$item_ids['shipping'] => [
+						'refund_total' => 10,
+						'refund_tax'   => [ $rate_id => 1 ],
+					],
+				],
+			]
+		);
+
+		$this->order_service->mark_payment_dispute_closed( $order, 'ch_123', 'lost' );
+
+		$refund = $this->get_dispute_lost_refund( $order );
+		$this->assertEquals( -49.5, $refund->get_total() );
+		$this->assertEquals( -4.5, $refund->get_total_tax() );
+		$this->assertEquals( 0.0, (float) $refund->get_shipping_total() );
+		$this->assertEquals( 10.0, $order->get_total_refunded_for_item( $item_ids['shipping'], 'shipping' ) );
+		$this->assertEquals( 40.0, $order->get_total_refunded_for_item( $item_ids['product'] ) );
+	}
+
+	public function test_mark_payment_dispute_closed_lost_after_lump_sum_refund_refunds_quantities_only(): void {
+		[ $order, $rate_id, $item_ids ] = $this->create_taxed_order();
+		wc_create_refund(
+			[
+				'order_id' => $order->get_id(),
+				'amount'   => 20,
+			]
+		);
+
+		$this->order_service->mark_payment_dispute_closed( $order, 'ch_123', 'lost' );
+
+		$refund = $this->get_dispute_lost_refund( $order );
+		$this->assertEquals( -40.5, $refund->get_total() );
+		$this->assertSame( -2, $order->get_qty_refunded_for_item( $item_ids['product'] ) );
+		$this->assertEquals( 0.0, $order->get_total_refunded_for_item( $item_ids['product'] ) );
+		$this->assertEquals( 0.0, $order->get_tax_refunded_for_item( $item_ids['product'], $rate_id ) );
+		$this->assertEmpty( $refund->get_items( [ 'shipping', 'fee' ] ) );
 	}
 
 	/**
@@ -6940,6 +7161,19 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
+	public function test_an_expired_authorization_removes_the_fee_currency_with_the_fee() {
+		$this->order->update_meta_data( '_wcpay_transaction_fee', self::AUTHORIZATION_FEE );
+		$this->order->update_meta_data( '_wcpay_transaction_fee_currency', self::AUTHORIZATION_FEE_CURRENCY );
+		$this->order->save();
+		$intent = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::CANCELED ] );
+
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee_currency' ) );
+	}
+
 	/**
 	 * A payment that is still open could be completed after its order was cancelled, so it is cancelled too.
 	 *
@@ -7111,6 +7345,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order = $this->create_order_with_payment_details( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$this->order_service->set_intention_status_for_order( $order, Intent_Status::REQUIRES_CAPTURE );
 		$order->update_meta_data( '_wcpay_transaction_fee', self::AUTHORIZATION_FEE );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', self::AUTHORIZATION_FEE_CURRENCY );
 		$order->save();
 		$this->mock_intent_of_a_cancelled_order( Intent_Status::REQUIRES_CAPTURE, [ 'order_id' => (string) $order->get_id() ], [ 'charge' => [ 'captured' => false ] ] );
 		$this->expect_cancel_of_earlier_attempt();
@@ -7120,6 +7355,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'canceled', $order->get_meta( '_intention_status' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_transaction_fee_currency' ) );
 		$this->assertStringNotContainsString( 'was still open', $this->order_note_contents( $order ) );
 	}
 
@@ -7267,6 +7503,31 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			);
 	}
 
+	public function test_get_payment_method_details_returns_stored_details(): void {
+		$this->order->update_meta_data( WC_Payments_Order_Service::PAYMENT_METHOD_DETAILS_META_KEY, '{"type":"link"}' );
+
+		$this->assertSame( [ 'type' => 'link' ], $this->order_service->get_payment_method_details( $this->order ) );
+	}
+
+	/**
+	 * @dataProvider provider_unusable_payment_method_details_meta
+	 */
+	public function test_get_payment_method_details_returns_null_for_unusable_meta( $meta_value ): void {
+		$this->order->update_meta_data( WC_Payments_Order_Service::PAYMENT_METHOD_DETAILS_META_KEY, $meta_value );
+
+		$this->assertNull( $this->order_service->get_payment_method_details( $this->order ) );
+	}
+
+	public function provider_unusable_payment_method_details_meta(): array {
+		return [
+			'empty'        => [ '' ],
+			'invalid JSON' => [ '{"type":' ],
+			'JSON string'  => [ '"link"' ],
+			'JSON number'  => [ '1' ],
+			'PHP array'    => [ [ 'type' => 'link' ] ],
+		];
+	}
+
 	/**
 	 * Makes the Level 3 service return the given data for any order.
 	 *
@@ -7291,5 +7552,105 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
 
 		return implode( "\n", wp_list_pluck( $notes, 'content' ) );
+	}
+
+	/**
+	 * Creates an on-hold order with a product line of quantity 2, shipping and a $5 fee, all with 10% tax.
+	 * The defaults total $60.50.
+	 *
+	 * @param float $product_total     The product line total, before tax.
+	 * @param float $shipping_total    The shipping total, before tax.
+	 * @param bool  $round_at_subtotal Whether to round tax at subtotal instead of per line.
+	 *
+	 * @return array The order, the tax rate ID and the item IDs keyed by line type.
+	 */
+	private function create_taxed_order( float $product_total = 40, float $shipping_total = 10, bool $round_at_subtotal = false ): array {
+		$previous_calc_taxes        = get_option( 'woocommerce_calc_taxes' );
+		$previous_round_at_subtotal = get_option( 'woocommerce_tax_round_at_subtotal' );
+		update_option( 'woocommerce_calc_taxes', 'yes' );
+		update_option( 'woocommerce_tax_round_at_subtotal', $round_at_subtotal ? 'yes' : 'no' );
+		$rate_id = WC_Tax::_insert_tax_rate(
+			[
+				'tax_rate_country'  => '',
+				'tax_rate_state'    => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'TAX',
+				'tax_rate_priority' => '1',
+				'tax_rate_compound' => '0',
+				'tax_rate_shipping' => '1',
+				'tax_rate_order'    => '1',
+				'tax_rate_class'    => '',
+			]
+		);
+
+		$this->taxed_order_state = [
+			'rate_id'           => $rate_id,
+			'calc_taxes'        => $previous_calc_taxes,
+			'round_at_subtotal' => $previous_round_at_subtotal,
+		];
+
+		$order = new WC_Order();
+		$order->set_currency( 'USD' );
+
+		$product = new WC_Order_Item_Product();
+		$product->set_props(
+			[
+				'name'     => 'Taxed product',
+				'quantity' => 2,
+				'subtotal' => $product_total,
+				'total'    => $product_total,
+				'taxes'    => [
+					'subtotal' => [ $rate_id => $product_total / 10 ],
+					'total'    => [ $rate_id => $product_total / 10 ],
+				],
+			]
+		);
+		$order->add_item( $product );
+
+		$shipping = new WC_Order_Item_Shipping();
+		$shipping->set_props(
+			[
+				'method_title' => 'Flat rate',
+				'method_id'    => 'flat_rate',
+				'total'        => $shipping_total,
+				'taxes'        => [ 'total' => [ $rate_id => $shipping_total / 10 ] ],
+			]
+		);
+		$order->add_item( $shipping );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_props(
+			[
+				'name'      => 'Handling',
+				'total'     => 5,
+				'tax_class' => '',
+				'taxes'     => [ 'total' => [ $rate_id => 0.5 ] ],
+			]
+		);
+		$order->add_item( $fee );
+
+		$order->update_taxes();
+		$order->calculate_totals( false );
+		$order->set_status( Order_Status::ON_HOLD );
+		$order->save();
+
+		return [
+			$order,
+			$rate_id,
+			[
+				'product'  => $product->get_id(),
+				'shipping' => $shipping->get_id(),
+				'fee'      => $fee->get_id(),
+			],
+		];
+	}
+
+	private function get_dispute_lost_refund( WC_Order $order ): WC_Order_Refund {
+		foreach ( $order->get_refunds() as $refund ) {
+			if ( 'Dispute lost.' === $refund->get_reason() ) {
+				return $refund;
+			}
+		}
+		$this->fail( 'No refund was recorded for the lost dispute.' );
 	}
 }

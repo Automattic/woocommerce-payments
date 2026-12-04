@@ -29,30 +29,52 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * @testdox It builds an ExPlat client with the base factory.
+	 * @testdox It sends the experiment's participant to ExPlat and uses the assigned variant.
 	 */
-	public function test_create_abtest_builds_an_explat_client() {
+	public function test_get_variant_uses_the_explat_assignment_for_its_participant() {
+		$this->set_consent( true );
 		$experiment = new class( $this->mock_legacy_proxy ) extends Experiment {
 			public function name(): string {
-				return 'test_experiment';
+				return 'participant_assignment_test';
 			}
 
 			protected function assignment_key(): string {
-				return 'store_123';
+				return 'woo:cJ8kL2mN';
 			}
 
 			protected function variants(): array {
-				return [ self::VARIANT_CONTROL ];
+				return [ self::VARIANT_CONTROL, 'treatment_a' ];
 			}
 		};
 
-		$method = new \ReflectionMethod( Experiment::class, 'create_abtest' );
-		$method->setAccessible( true );
+		$requests = [];
+		/** @var \Closure(array|\WP_Error|false, array, string): (array|\WP_Error|false) $respond */
+		$respond = static function ( $preempt, $args, $url ) use ( &$requests ) {
+			if ( false === strpos( $url, 'experiments/0.1.0/assignments/' ) ) {
+				return $preempt;
+			}
 
-		$this->assertInstanceOf(
-			Experimental_Abtest::class,
-			$method->invoke( $experiment, 'woo:cJ8kL2mN' )
-		);
+			$requests[] = $url;
+
+			// A zero TTL keeps this case independent when repeated within one process.
+			return [ 'body' => '{"variations":{"participant_assignment_test":"treatment_a"},"assignments":{},"ttl":0}' ];
+		};
+
+		add_filter( 'pre_http_request', $respond, 10, 3 );
+		try {
+			$variant = $experiment->get_variant();
+		} finally {
+			remove_filter( 'pre_http_request', $respond, 10 );
+		}
+
+		$this->assertSame( 'treatment_a', $variant );
+		$this->assertCount( 1, $requests );
+		$this->assertSame( '/wpcom/v2/experiments/0.1.0/assignments/woocommerce', wp_parse_url( $requests[0], PHP_URL_PATH ) );
+
+		$query = [];
+		parse_str( (string) wp_parse_url( $requests[0], PHP_URL_QUERY ), $query );
+		$this->assertSame( 'participant_assignment_test', $query['experiment_name'] ?? null );
+		$this->assertSame( 'woo:cJ8kL2mN', $query['anon_id'] ?? null );
 	}
 
 	/**
@@ -150,23 +172,21 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 	 */
 	public function provider_control_fallback_cases() {
 		return [
-			'without consent'      => [ false, 'store_123', 'treatment_a', null ],
-			'empty assignment key' => [ true, '', 'treatment_a', null ],
-			'unknown variant'      => [ true, 'store_123', 'renamed_arm_typo', 'store_123' ],
-			'non-string variation' => [ true, 'store_123', null, 'store_123' ],
+			'empty assignment key' => [ '', 'treatment_a', null ],
+			'unknown variant'      => [ 'store_123', 'renamed_arm_typo', 'store_123' ],
+			'non-string variation' => [ 'store_123', null, 'store_123' ],
 		];
 	}
 
 	/**
 	 * @dataProvider provider_control_fallback_cases
 	 *
-	 * @param bool        $has_consent       Whether tracking consent is granted.
 	 * @param string      $assignment_key    The assignment key returned by the experiment.
 	 * @param mixed       $abtest_variation  The value returned by ExPlat.
 	 * @param string|null $expected_anon_id  Expected anon_id passed to ExPlat; null when no call is expected.
 	 */
-	public function test_returns_control_for_fallback_cases( bool $has_consent, string $assignment_key, $abtest_variation, ?string $expected_anon_id ) {
-		$this->set_consent( $has_consent );
+	public function test_returns_control_for_fallback_cases( string $assignment_key, $abtest_variation, ?string $expected_anon_id ) {
+		$this->set_consent( true );
 		$captured   = null;
 		$experiment = $this->build_experiment( $abtest_variation, $assignment_key, $captured );
 
@@ -185,7 +205,9 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 
 	public function test_consent_is_checked_before_the_assignment_key_is_resolved() {
 		$this->set_consent( false );
-		$experiment = $this->build_experiment( 'treatment_a', 'store_123' );
+		$captured   = null;
+		$calls      = null;
+		$experiment = $this->build_experiment( 'treatment_a', 'store_123', $captured, $calls );
 
 		$this->assertSame( 'control', $experiment->get_variant() );
 		$this->assertSame(
@@ -193,6 +215,7 @@ class ExperimentTest extends WCPAY_UnitTestCase {
 			$experiment->assignment_key_calls,
 			'assignment_key() can persist identity state, so it must not run without consent.'
 		);
+		$this->assertSame( 0, $calls, 'Experiment assignment must wait for consent.' );
 	}
 
 	public function test_consent_uses_the_event_gating_predicate_not_the_raw_option() {

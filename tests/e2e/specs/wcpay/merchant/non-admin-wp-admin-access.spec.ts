@@ -48,9 +48,10 @@ test.describe( 'Non-admin WP-Admin access', { tag: '@critical' }, () => {
 			'/wp-admin/admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions'
 		);
 		await editorPage.waitForLoadState( 'domcontentloaded' );
+		// WooCommerce 11.5 replaced the first message with "not found" and "access denied" variants.
 		await expect(
 			editorPage.getByText(
-				'Sorry, you are not allowed to access this page.'
+				/Sorry, you are not allowed to access this page\.|Check the address for a typo\.|You do not have permission to view this page\./
 			)
 		).toBeVisible();
 	} );
