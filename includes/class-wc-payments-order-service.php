@@ -1059,6 +1059,13 @@ class WC_Payments_Order_Service {
 		 */
 		$order_status = apply_filters( 'wcpay_terminal_payment_completed_order_status', Order_Status::COMPLETED );
 
+		// The charge has succeeded, but WooCommerce only records the paid date when the order reaches its
+		// payment-complete status, which the filter above can skip. Record it here so the order counts as paid,
+		// for example when a dispute on it closes.
+		if ( ! $order->get_date_paid( 'edit' ) ) {
+			$order->set_date_paid( time() );
+		}
+
 		$this->update_order_status( $order, $order_status, $intent_id );
 		$this->set_fraud_meta_box_type_for_order( $order, Fraud_Meta_Box_Type::TERMINAL_PAYMENT );
 		$this->complete_order_processing( $order, $intent_status );

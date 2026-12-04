@@ -5266,6 +5266,31 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		remove_all_filters( 'wcpay_terminal_payment_completed_order_status' );
 	}
 
+	/**
+	 * Tests that a terminal payment records the paid date even when the filtered status is not the
+	 * order's payment-complete status, so a later won dispute can still complete the order.
+	 */
+	public function test_mark_terminal_payment_completed_sets_paid_date_when_filtered_status_skips_it() {
+		// Arrange: An order that needs no processing, with the terminal status filtered to processing.
+		$intent             = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::SUCCEEDED ] );
+		$status_filter      = function () {
+			return Order_Status::PROCESSING;
+		};
+		$no_processing_item = '__return_false';
+		add_filter( 'wcpay_terminal_payment_completed_order_status', $status_filter );
+		add_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+
+		// Act: Mark the terminal payment as completed.
+		$this->order_service->mark_terminal_payment_completed( $this->order, $intent->get_id(), $intent->get_status() );
+		remove_filter( 'wcpay_terminal_payment_completed_order_status', $status_filter );
+		remove_filter( 'woocommerce_order_item_needs_processing', $no_processing_item );
+
+		// Assert: Check that the order is processing and still has a paid date.
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertTrue( $order->has_status( [ 'processing' ] ) );
+		$this->assertNotNull( $order->get_date_paid() );
+	}
+
 	public function test_mark_terminal_payment_failed_triggers_status_transition_on_first_failure() {
 		// Arrange: Create the intent and ensure order is in pending status.
 		$intent = WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::REQUIRES_PAYMENT_METHOD ] );
