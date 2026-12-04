@@ -7,6 +7,7 @@
 
 namespace WCPay\MultiCurrency;
 
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 
@@ -129,6 +130,40 @@ class FrontendCurrencies {
 	private $calculated_order_currencies = [];
 
 	/**
+	 * Currency code of orders looked up during this request, keyed by order id.
+	 *
+	 * Kept for the whole request rather than per read: `WC_Order_Factory` consults
+	 * `woocommerce_order_class` on every single read, so a page that reads the same order repeatedly
+	 * would otherwise query for its currency each time. An order's currency cannot change without a
+	 * write, which reloads the order anyway.
+	 *
+	 * @var array
+	 */
+	private $order_currency_cache = [];
+
+	/**
+	 * Ids of the orders `WC_Order_Factory` is about to read, in the order it announced them.
+	 *
+	 * `woocommerce_order_class` fires for every id in a batch before any of those orders is
+	 * constructed, so a read cannot be attributed to one id. The whole batch is kept and its highest
+	 * precision applies, which never rounds any order in it.
+	 *
+	 * @var array
+	 */
+	private $loading_order_ids = [];
+
+	/**
+	 * Highest decimal count any order in the current loading window needs.
+	 *
+	 * Ids are folded into this as they are resolved and then dropped, so the work stays proportional to
+	 * the orders read rather than to their square. Reset when a factory read starts or ends, and at the
+	 * start of each object-cache wakeup, which reads one order on its own.
+	 *
+	 * @var int
+	 */
+	private $loading_order_decimals = 0;
+
+	/**
 	 * Whether init_order_currency() is reading the order it was given, so a call nested in that read
 	 * returns early instead of reading again.
 	 *
@@ -179,7 +214,7 @@ class FrontendCurrencies {
 			// A cart that changes under the same user and session can change the currency selection (e.g. subscription renewals).
 			add_action( 'woocommerce_cart_loaded_from_session', [ $this, 'selected_currency_changed' ], 0 );
 			add_action( 'woocommerce_cart_updated', [ $this, 'selected_currency_changed' ], 0 );
-			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
+			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900, 3 );
 			add_action( 'woocommerce_order_before_calculate_totals', [ $this, 'init_calculated_order_currency' ], 10, 2 );
 			add_action( 'woocommerce_order_after_calculate_totals', [ $this, 'clear_calculated_order_currency' ], 900 );
 		}
@@ -309,7 +344,26 @@ class FrontendCurrencies {
 			foreach ( $this->multi_currency->get_enabled_currencies() as $currency ) {
 				$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $currency->get_code() )['num_decimals'] ) );
 			}
-			return $decimals;
+
+			// The currencies above are the store's, not necessarily the order's: an order in a currency the
+			// merchant never enabled, or has since disabled, needs its own precision or its total is
+			// rounded as it loads. WC_Order_Factory names the orders it is about to read, so read their
+			// currencies and take the highest.
+			//
+			// Each id is resolved once and folded into a running maximum, then dropped. A loop of single
+			// reads never lets the factory leave the stack, so holding the ids instead would pile them up
+			// for the whole request and walk the lot on every call, twice per order read.
+			if ( ! empty( $this->loading_order_ids ) ) {
+				foreach ( $this->get_currencies_for_order_ids( $this->loading_order_ids ) as $currency_code ) {
+					$currency_format = $this->localization_service->get_currency_format( $currency_code );
+					if ( isset( $currency_format['num_decimals'] ) ) {
+						$this->loading_order_decimals = max( $this->loading_order_decimals, absint( $currency_format['num_decimals'] ) );
+					}
+				}
+				$this->loading_order_ids = [];
+			}
+
+			return max( $decimals, $this->loading_order_decimals );
 		}
 
 		$currency_code = $this->get_currency_code();
@@ -553,12 +607,33 @@ class FrontendCurrencies {
 	 * Runs on `woocommerce_order_class`, which `WC_Order_Factory` fires right before it reads an order.
 	 * The flag is confirmed and cleared in is_loading_order().
 	 *
+	 * The order id is recorded too, so get_price_decimals() can raise the floor to the precision the
+	 * order's own currency needs. Without it the floor is only as high as the store and the enabled
+	 * currencies, which rounds an order in any other currency.
+	 *
+	 * The filter supplies the order type and id as undeclared arguments. Reading them at runtime keeps
+	 * the public one-argument signature compatible with subclasses.
+	 *
 	 * @param string $classname The order class name.
 	 *
 	 * @return string The unchanged order class name.
 	 */
 	public function flag_order_loading( $classname ) {
+		// A clear flag means no factory read is in progress, so this one starts from nothing: an
+		// object-cache wakeup since the last factory read leaves its precision behind, and that must not
+		// carry over to these orders. Later ids in the same batch find the flag already set.
+		if ( ! $this->maybe_loading_order ) {
+			$this->loading_order_ids      = [];
+			$this->loading_order_decimals = 0;
+		}
 		$this->maybe_loading_order = true;
+
+		// Keyed by id so an order announced more than once before the next price lookup is resolved once.
+		$order_id = func_num_args() > 2 ? absint( func_get_arg( 2 ) ) : 0;
+		if ( 0 < $order_id ) {
+			$this->loading_order_ids[ $order_id ] = $order_id;
+		}
+
 		return $classname;
 	}
 
@@ -705,12 +780,107 @@ class FrontendCurrencies {
 			if ( $this->maybe_loading_order ) {
 				return true;
 			}
+
+			// The factory has finished, so the ids it announced are no longer loading. Leaving them, or the
+			// precision they implied, would raise the decimals of unrelated prices later in the request.
+			// The resolved currencies themselves stay cached, see $order_currency_cache.
+			$this->loading_order_ids      = [];
+			$this->loading_order_decimals = 0;
 		}
 
 		// An order held in a persistent object cache is re-read when it is unserialized: WC_Data::__wakeup()
 		// calls WC_Abstract_Order::__construct(), which skips WC_Order_Factory and so flag_order_loading().
 		// Without this, the order would load at the selected currency's decimals. Match the order
 		// constructor, not WC_Data::__wakeup(), which products and other data objects share.
-		return $this->utils->is_call_in_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH );
+		if ( ! $this->utils->is_call_in_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH ) ) {
+			return false;
+		}
+
+		// No id was announced on this path, so ask the order that is constructing. Its id is set before
+		// the read begins, and without it the floor would fall back to the store and enabled currencies
+		// and round an order in any other currency on every cached page view. A wakeup reads one order
+		// outside any factory window, so it starts from nothing: the precision an earlier wakeup needed
+		// must not carry over to this order.
+		$this->loading_order_ids      = [];
+		$this->loading_order_decimals = 0;
+		$this->record_constructing_order_id();
+
+		return true;
+	}
+
+	/**
+	 * Records the id of the order currently being constructed, when one can be identified.
+	 *
+	 * Only called once is_loading_order() has confirmed the constructor is on the stack, because
+	 * collecting objects from the backtrace costs more than the check that gets us here.
+	 *
+	 * @return void
+	 */
+	private function record_constructing_order_id() {
+		$order = $this->utils->get_object_from_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH );
+		if ( ! $order instanceof WC_Order ) {
+			return;
+		}
+
+		$order_id = absint( $order->get_id() );
+		if ( 0 < $order_id ) {
+			$this->loading_order_ids[ $order_id ] = $order_id;
+		}
+	}
+
+	/**
+	 * Returns the stored currency of each of the given orders.
+	 *
+	 * Read straight from storage because this runs while an order is being read: `wc_get_order()` here
+	 * would re-enter the same read. Resolved ids are cached on the instance for the request, see
+	 * $order_currency_cache. Ids with no stored order or no currency are left out, so a deleted order
+	 * cannot contribute a decimal count.
+	 *
+	 * @param array $order_ids Order ids to look up.
+	 *
+	 * @return array Currency code keyed by order id, in the order the ids were given.
+	 */
+	private function get_currencies_for_order_ids( array $order_ids ): array {
+		global $wpdb;
+
+		$ids     = array_values( array_unique( array_filter( array_map( 'absint', $order_ids ) ) ) );
+		$missing = array_values( array_diff( $ids, array_keys( $this->order_currency_cache ) ) );
+
+		if ( ! empty( $missing ) && ! \WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
+			// The legacy read has already loaded each order's meta, so this is normally served from the
+			// meta cache. update_meta_cache() skips ids that are cached and loads the rest in one query.
+			update_meta_cache( 'post', $missing );
+			foreach ( $missing as $id ) {
+				$currency = get_post_meta( $id, '_order_currency', true );
+				if ( is_string( $currency ) && '' !== $currency ) {
+					$this->order_currency_cache[ $id ] = $currency;
+				}
+			}
+		} elseif ( ! empty( $missing ) ) {
+			// There is no public API for one column of the orders table, so read it directly.
+			// OrderUtil::get_table_for_orders() only exists from WooCommerce 7.9, and the plugin supports 7.6.
+			$orders_table = method_exists( OrderUtil::class, 'get_table_for_orders' )
+				? OrderUtil::get_table_for_orders()
+				: $wpdb->prefix . 'wc_orders';
+			$placeholders = implode( ',', array_fill( 0, count( $missing ), '%d' ) );
+
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Cached on the instance for the request; the table name comes from OrderUtil or $wpdb->prefix and the %d placeholders are generated from a count, not from input.
+			$rows = $wpdb->get_results( $wpdb->prepare( "SELECT id, currency FROM {$orders_table} WHERE id IN ({$placeholders})", $missing ) );
+
+			foreach ( (array) $rows as $row ) {
+				if ( ! empty( $row->currency ) ) {
+					$this->order_currency_cache[ (int) $row->id ] = (string) $row->currency;
+				}
+			}
+		}
+
+		$currencies = [];
+		foreach ( $ids as $id ) {
+			if ( isset( $this->order_currency_cache[ $id ] ) ) {
+				$currencies[ $id ] = $this->order_currency_cache[ $id ];
+			}
+		}
+
+		return $currencies;
 	}
 }

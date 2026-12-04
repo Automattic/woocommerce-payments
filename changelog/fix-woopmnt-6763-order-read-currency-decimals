@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep an order's own decimals on My Account order and subscription lists when its currency is not one of the enabled Multi-Currency currencies
