@@ -7,6 +7,7 @@
 
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\PaymentMethods\Configs\Definitions\AmazonPayDefinition;
 
@@ -236,7 +237,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Trait_Test extends WCPAY_UnitTestCa
 					'status'               => Intent_Status::REQUIRES_ACTION,
 					'customer_id'          => 'cus_amazon_renewal',
 					'payment_method_id'    => 'pm_amazon_renewal',
-					'payment_method_types' => [ 'amazon_pay' ],
+					'payment_method_types' => [ Payment_Method::AMAZON_PAY ],
 				],
 				false
 			)
