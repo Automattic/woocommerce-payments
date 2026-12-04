@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Verify service-level transaction and order data contracts.
+PHPUnit tests: Verify service-level transaction and order data contracts.
