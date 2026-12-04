@@ -1932,9 +1932,9 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_payment_method_mismatch_logging
 	 *
 	 * @param string $posted_payment_method The payment_method value the client posted.
-	 * @param int    $expected_warnings     How many mismatch warnings the request logs.
+	 * @param int    $expected_warnings     How many warnings the request logs.
 	 */
-	public function test_process_payment_logs_a_posted_payment_method_of_another_gateway_once( string $posted_payment_method, int $expected_warnings ) {
+	public function test_process_payment_logs_a_posted_payment_method_of_another_gateway( string $posted_payment_method, int $expected_warnings ) {
 		$order                   = WC_Helper_Order::create_order();
 		$_POST['payment_method'] = $posted_payment_method;
 		$logged                  = $this->capture_wcpay_logs();
@@ -1944,13 +1944,20 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
 
-		$warnings = array_filter(
-			$logged->getArrayCopy(),
-			function ( $entry ) {
-				return 'warning' === $entry['level'] && false !== strpos( $entry['message'], 'Ignoring the posted payment method' );
-			}
-		);
-		$this->assertCount( $expected_warnings, $warnings );
+		$this->assertCount( $expected_warnings, $this->filter_warnings( $logged ) );
+	}
+
+	/**
+	 * The subscription "new payment method" order note calls prepare_payment_information() on the card gateway while
+	 * another gateway is legitimately posted, so preparing the payment information alone logs nothing.
+	 */
+	public function test_prepare_payment_information_does_not_log_a_posted_payment_method_of_another_gateway() {
+		$_POST['payment_method'] = WC_Payment_Gateway_WCPay::GATEWAY_ID . '_amazon_pay';
+		$logged                  = $this->capture_wcpay_logs();
+
+		$this->prepare_payment_information( WC_Helper_Order::create_order() );
+
+		$this->assertCount( 0, $this->filter_warnings( $logged ) );
 	}
 
 	/**
@@ -2858,6 +2865,23 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		WC_Payments::mode()->dev();
 
 		return $logged;
+	}
+
+	/**
+	 * Returns the warning-level entries from captured logs.
+	 *
+	 * @param ArrayObject $logged Captured log entries.
+	 * @return array
+	 */
+	private function filter_warnings( ArrayObject $logged ): array {
+		return array_values(
+			array_filter(
+				$logged->getArrayCopy(),
+				function ( $entry ) {
+					return 'warning' === $entry['level'];
+				}
+			)
+		);
 	}
 
 	/**
