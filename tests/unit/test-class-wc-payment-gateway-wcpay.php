@@ -3358,6 +3358,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 		$this->assertSame(
 			[
+				// Pin the status returned to the capture caller independently of the intent fixture.
 				'status'        => 'succeeded',
 				'id'            => $intent_id,
 				'message'       => null,
