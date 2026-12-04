@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Exercise checkout payment attempts with real intent decoding.
+PHPUnit tests: Exercise checkout payment attempts with real intent decoding.
