@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Restore logger context and verify service registration.
+PHPUnit tests: Restore logger context and verify service registration.
