@@ -6,6 +6,7 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Currency;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyApiClientInterface;
@@ -352,12 +353,12 @@ class WCPay_Multi_Currency_Rest_Controller_Tests extends WCPAY_UnitTestCase {
 	public function test_get_public_config_returns_expected_response() {
 		update_option( '_wcpay_feature_mc_cache_optimized', '1' );
 		$config = [
-			'default_currency'    => 'USD',
-			'selected_currency'   => 'GBP',
+			'default_currency'    => Currency_Code::UNITED_STATES_DOLLAR,
+			'selected_currency'   => Currency_Code::POUND_STERLING,
 			'charm_only_products' => true,
 			'currencies'          => [
 				'USD' => [
-					'code'         => 'USD',
+					'code'         => Currency_Code::UNITED_STATES_DOLLAR,
 					'symbol'       => '$',
 					'rate'         => 1.0,
 					'decimals'     => 2,
@@ -368,7 +369,7 @@ class WCPay_Multi_Currency_Rest_Controller_Tests extends WCPAY_UnitTestCase {
 					'charm'        => 0.0,
 				],
 				'GBP' => [
-					'code'         => 'GBP',
+					'code'         => Currency_Code::POUND_STERLING,
 					'symbol'       => '£',
 					'rate'         => 0.75,
 					'decimals'     => 3,
