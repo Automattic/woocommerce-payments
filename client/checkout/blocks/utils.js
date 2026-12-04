@@ -83,3 +83,16 @@ export const getStripeElementOptions = (
 
 	return options;
 };
+
+/**
+ * The enabled payment methods that get their own Blocks payment method.
+ *
+ * Link has none: it's part of the card fields.
+ *
+ * @param {Object} paymentMethodsConfig The UPE payment methods config, keyed by payment method.
+ * @return {Array<[string, Object]>} The payment method names and configs.
+ */
+export const getBlocksPaymentMethods = ( paymentMethodsConfig ) =>
+	Object.entries( paymentMethodsConfig ).filter(
+		( [ upeName ] ) => upeName !== 'link'
+	);
