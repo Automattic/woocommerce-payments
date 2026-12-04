@@ -6,6 +6,7 @@
  */
 
 use Automattic\Jetpack\Connection\Manager;
+use WCPay\Constants\Country_Code;
 use WCPay\Database_Cache;
 
 /**
@@ -34,7 +35,7 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 			'has_submitted_vat_data' => false,
 			'status'                 => 'complete',
 			'payments_enabled'       => true,
-			'country'                => 'DE',
+			'country'                => Country_Code::GERMANY,
 		];
 
 		$server_globals = array_intersect_key( $GLOBALS, array_flip( [ 'wp_rest_server', 'wp_rest_additional_fields' ] ) );
@@ -74,7 +75,7 @@ class WC_REST_Payments_VAT_Controller_Test extends WCPAY_UnitTestCase {
 				'valid'        => true,
 				'name'         => self::LOOKUP_NAME,
 				'address'      => self::LOOKUP_ADDRESS,
-				'country_code' => 'DE',
+				'country_code' => Country_Code::GERMANY,
 				'vat_number'   => self::VAT_NUMBER,
 			],
 			$save_request                              => [
