@@ -1997,7 +1997,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			"card reader capture, $hpos, loaded again" => [ '', '', $card_reader, true, true, 'pi_test_card_reader' ],
 		];
 
-		if ( $this->hpos_is_available_for_pay_action() ) {
+		// HPOS before WooCommerce 7.9 writes the loaded status even when only the gateway changed.
+		if ( version_compare( WC_VERSION, '7.9', '>=' ) ) {
 			return $cases;
 		}
 
@@ -2377,7 +2378,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * a retry in another tab does. The attempt the order names when it is saved is the one removed and
 	 * cancelled.
 	 *
-	 * @dataProvider provider_pay_action_order_storage
+	 * @dataProvider provider_order_storage
 	 *
 	 * @param bool $hpos_with_data_caching Whether to use HPOS and enable data caching where available.
 	 */
@@ -2393,7 +2394,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->finish_removing_earlier_attempts();
 
 		$this->assertNull( $this->get_stored_meta( $order->get_id(), '_intent_id' ) );
-		$this->assertSame( [ 'pi_test_retry_attempt' ], wc_get_order( $order->get_id() )->get_meta( '_wcpay_superseded_intent_ids' ) );
+		$reloaded = wc_get_order( $order->get_id() );
+		if ( $hpos_with_data_caching && version_compare( WC_VERSION, '8.1', '<' ) ) {
+			// Before WooCommerce 8.1, HPOS metadata writes leave the cached order object stale.
+			$reloaded->read_meta_data( true );
+		}
+		$this->assertSame( [ 'pi_test_retry_attempt' ], $reloaded->get_meta( '_wcpay_superseded_intent_ids' ) );
 	}
 
 	/**
@@ -2568,6 +2574,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			'customer_invoice',
 			'customer_invoice_paid',
 		];
+
+		$this->assertEqualsCanonicalizing( $email_ids, WC_Payments_Order_Service::TEST_MODE_INDICATOR_EMAIL_IDS );
 
 		foreach ( $email_ids as $email_id ) {
 			remove_filter( "woocommerce_email_subject_{$email_id}", [ WC_Payments::get_order_service(), 'maybe_add_test_mode_to_email_subject' ] );
@@ -5309,13 +5317,6 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * From WooCommerce 8.0 the storage option alone can select HPOS.
-	 */
-	private function hpos_is_available_for_pay_action(): bool {
-		return version_compare( WC_VERSION, '8.0', '>=' );
-	}
-
-	/**
 	 * Where orders are stored.
 	 *
 	 * @return array
@@ -5327,19 +5328,6 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			'the posts table' => [ false ],
 			$hpos             => [ true ],
 		];
-	}
-
-	/**
-	 * Storage configurations for the pay-action race.
-	 *
-	 * @return array
-	 */
-	public function provider_pay_action_order_storage(): array {
-		if ( $this->hpos_is_available_for_pay_action() ) {
-			return $this->provider_order_storage();
-		}
-
-		return [ 'the posts table' => [ false ] ];
 	}
 
 	public function test_get_intent_id_for_order() {
