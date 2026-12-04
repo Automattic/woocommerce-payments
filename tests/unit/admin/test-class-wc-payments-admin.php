@@ -14,6 +14,17 @@ use Automattic\Jetpack\Constants;
  */
 class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
+	private const ADMIN_GLOBALS = [
+		'current_screen' => true,
+		'menu'           => true,
+		'submenu'        => true,
+		'taxnow'         => true,
+		'theorder'       => true,
+		'typenow'        => true,
+	];
+
+	private const SCREEN_ID = 'woocommerce_page_wc-settings';
+
 	/**
 	 * A gateway ID WooPayments registers, so WooCommerce's exact lookup resolves it.
 	 */
@@ -100,11 +111,19 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	private $mock_database_cache;
 
 	/**
-	 * Backup object of $GLOBALS['current_screen'].
-	 *
-	 * @var object
+	 * @var array
 	 */
-	private $current_screen_backup;
+	private $previous_admin_globals;
+
+	/**
+	 * @var ReflectionProperty
+	 */
+	private $screen_registry;
+
+	/**
+	 * @var array
+	 */
+	private $previous_screen_entry;
 
 	/**
 	 * @var WC_Payments_Admin
@@ -112,16 +131,32 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	private $payments_admin;
 
 	public function set_up() {
+		$this->previous_admin_globals = array_intersect_key( $GLOBALS, self::ADMIN_GLOBALS );
 		parent::set_up();
 
-		global $menu, $submenu;
+		if ( ! class_exists( WP_Screen::class ) ) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+		}
 
-		$menu    = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-		$submenu = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->screen_registry = new ReflectionProperty( WP_Screen::class, '_registry' );
+		$this->screen_registry->setAccessible( true );
+		$registry                    = $this->screen_registry->getValue();
+		$this->previous_screen_entry = array_intersect_key( $registry, [ self::SCREEN_ID => true ] );
+		// WP_Screen::get() can reinitialize an inactive screen with matching ID.
+		unset( $registry[ self::SCREEN_ID ] );
+		$this->screen_registry->setValue( null, $registry );
 
-		// Mock screen.
-		$this->current_screen_backup = $GLOBALS['current_screen'] ?? null;
-		$GLOBALS['current_screen']   = $this->get_screen_mock(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$screen = WP_Screen::get( self::SCREEN_ID );
+
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
+		unset( $GLOBALS['theorder'] );
+		$GLOBALS['menu']           = null;
+		$GLOBALS['submenu']        = null;
+		$GLOBALS['current_screen'] = $screen;
+		$GLOBALS['typenow']        = $screen->post_type;
+		$GLOBALS['taxnow']         = $screen->taxonomy;
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+
 		if ( ! did_action( 'current_screen' ) ) {
 			do_action( 'current_screen', $GLOBALS['current_screen'] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		}
@@ -179,14 +214,23 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
-		// Restore screen backup.
-		if ( $this->current_screen_backup ) {
-			$GLOBALS['current_screen'] = $this->current_screen_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		try {
+			parent::tear_down();
+		} finally {
+			if ( $this->screen_registry ) {
+				$registry = $this->screen_registry->getValue();
+				unset( $registry[ self::SCREEN_ID ] );
+				$this->screen_registry->setValue( null, $registry + $this->previous_screen_entry );
+			}
+
+			foreach ( self::ADMIN_GLOBALS as $name => $unused ) {
+				if ( array_key_exists( $name, $this->previous_admin_globals ) ) {
+					$GLOBALS[ $name ] = $this->previous_admin_globals[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
 		}
-
-		unset( $GLOBALS['theorder'] );
-
-		parent::tear_down();
 	}
 
 	public function test_it_does_not_render_settings_badge(): void {
@@ -311,52 +355,50 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_reports_route_redirects_when_feature_flag_is_enabled_but_account_is_invalid() {
-		add_filter(
-			'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME,
-			function () {
-				return '1';
-			}
-		);
+		$flag_hook      = 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME;
+		$enable_reports = static function () {
+			return '1';
+		};
 
 		$this->mock_current_user_is_admin();
 
 		$this->mock_account->method( 'is_stripe_account_valid' )->willReturn( false );
 		$this->mock_account->method( 'has_working_jetpack_connection' )->willReturn( true );
 
+		add_filter( $flag_hook, $enable_reports );
 		try {
 			$this->payments_admin->add_payments_menu();
-
-			$_GET = [
-				'page' => 'wc-admin',
-				'path' => '/payments/reports',
-			];
 
 			$this->mock_account
 				->expects( $this->once() )
 				->method( 'redirect_to_onboarding_welcome_page' );
 
-			$this->assertTrue( $this->payments_admin->maybe_redirect_from_payments_admin_child_pages() );
+			$redirected = $this->run_child_page_redirect(
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/reports',
+				]
+			);
+			$this->assertTrue( $redirected );
 		} finally {
-			$_GET = [];
-			remove_all_filters( 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME );
+			remove_filter( $flag_hook, $enable_reports );
 		}
 	}
 
 	public function test_reports_menu_item_is_visible_when_feature_flag_is_enabled() {
 		global $submenu;
 
-		add_filter(
-			'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME,
-			function () {
-				return '1';
-			}
-		);
+		$flag_hook      = 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME;
+		$enable_reports = static function () {
+			return '1';
+		};
 
 		$this->mock_current_user_is_admin();
 
 		$this->mock_account->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->mock_account->method( 'has_working_jetpack_connection' )->willReturn( true );
 
+		add_filter( $flag_hook, $enable_reports );
 		try {
 			$this->payments_admin->add_payments_menu();
 
@@ -364,7 +406,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 			$this->assertArrayHasKey( 'wc-admin&path=/payments/reports', $item_names_by_urls );
 		} finally {
-			remove_all_filters( 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME );
+			remove_filter( $flag_hook, $enable_reports );
 		}
 	}
 
@@ -380,8 +422,6 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$this->mock_current_user_is_admin();
 		$this->payments_admin->add_payments_menu();
 
-		$_GET = $get_params;
-
 		$this->mock_account
 			->method( 'has_working_jetpack_connection' )
 			->willReturn( $has_working_jetpack_connection );
@@ -394,7 +434,28 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 			->expects( $this->exactly( $expected_times_redirect_called ) )
 			->method( 'redirect_to_onboarding_welcome_page' );
 
-		$this->payments_admin->maybe_redirect_from_payments_admin_child_pages();
+		$this->run_child_page_redirect( $get_params );
+	}
+
+	/**
+	 * Runs the merchant child-page redirect with the case query.
+	 *
+	 * @param array $query Merchant admin request query.
+	 * @return bool Whether the request redirected.
+	 */
+	private function run_child_page_redirect( array $query ): bool {
+		$previous_get = array_intersect_key( $GLOBALS, [ '_GET' => true ] );
+		$_GET         = $query;
+
+		try {
+			return $this->payments_admin->maybe_redirect_from_payments_admin_child_pages();
+		} finally {
+			if ( array_key_exists( '_GET', $previous_get ) ) {
+				$_GET = $previous_get['_GET'];
+			} else {
+				unset( $_GET );
+			}
+		}
 	}
 
 	/**
@@ -671,30 +732,58 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	 * @param bool   $should_enqueue Whether the spotlight assets should be enqueued.
 	 */
 	public function test_enqueue_wc_payment_settings_spotlight( string $request_query, string $wc_version, bool $should_enqueue ) {
-		global $wp_scripts, $wp_styles;
+		$registry_names      = [
+			'wp_scripts',
+			'wp_styles',
+			'wp_script_modules',
+			'wp_interactivity',
+		];
+		$previous_registries = array_intersect_key( $GLOBALS, array_flip( $registry_names ) );
+		$previous_request    = array_intersect_key( $GLOBALS, [ '_REQUEST' => true ] );
+		$previous_version    = array_intersect_key( Constants::$set_constants, [ 'WC_VERSION' => true ] );
+		$scripts             = null;
 
-		$wp_scripts = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_styles  = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		parse_str( $request_query, $_REQUEST );
+		try {
+			foreach ( $registry_names as $name ) {
+				unset( $GLOBALS[ $name ] );
+			}
+			parse_str( $request_query, $_REQUEST );
+			Constants::set_constant( 'WC_VERSION', $wc_version );
+			$this->mock_pm_promotions_service->method( 'get_visible_promotions' )->willReturn( [ [ 'type' => 'spotlight' ] ] );
 
-		$GLOBALS['current_screen']->id = 'woocommerce_page_wc-settings';
-		Constants::set_constant( 'WC_VERSION', $wc_version );
-		$this->mock_pm_promotions_service->method( 'get_visible_promotions' )->willReturn( [ [ 'type' => 'spotlight' ] ] );
+			$scripts = wp_scripts();
+			wp_register_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0', true );
+			wp_register_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0' );
 
-		wp_register_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0', true );
-		wp_register_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0' );
+			$this->payments_admin->enqueue_wc_payment_settings_spotlight();
 
-		$this->payments_admin->enqueue_wc_payment_settings_spotlight();
+			$this->assertSame( $should_enqueue, wp_script_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
+			$this->assertSame( $should_enqueue, wp_style_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
+		} finally {
+			if ( $scripts ) {
+				remove_action( 'init', [ $scripts, 'init' ], 0 );
+			}
 
-		$this->assertSame( $should_enqueue, wp_script_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
-		$this->assertSame( $should_enqueue, wp_style_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
+			foreach ( $registry_names as $name ) {
+				if ( array_key_exists( $name, $previous_registries ) ) {
+					$GLOBALS[ $name ] = $previous_registries[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
 
-		wp_dequeue_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		wp_dequeue_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		wp_deregister_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		wp_deregister_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		$_REQUEST = [];
-		Constants::clear_constants();
+			if ( array_key_exists( '_REQUEST', $previous_request ) ) {
+				$_REQUEST = $previous_request['_REQUEST'];
+			} else {
+				unset( $_REQUEST );
+			}
+
+			if ( array_key_exists( 'WC_VERSION', $previous_version ) ) {
+				Constants::set_constant( 'WC_VERSION', $previous_version['WC_VERSION'] );
+			} else {
+				Constants::clear_single_constant( 'WC_VERSION' );
+			}
+		}
 	}
 
 	public function test_transaction_fee_shows_its_currency_code_when_it_differs_from_the_order_currency() {
@@ -1051,20 +1140,5 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		}
 
 		return null;
-	}
-
-	/**
-	 * Returns an object mocking what we need from \WP_Screen.
-	 *
-	 * @return object
-	 */
-	private function get_screen_mock(): object {
-		$screen_mock = $this->getMockBuilder( \stdClass::class )->setMethods( [ 'in_admin', 'add_option' ] )->getMock();
-		$screen_mock->method( 'in_admin' )->willReturn( true );
-		foreach ( [ 'id', 'base', 'action', 'post_type' ] as $key ) {
-			$screen_mock->{$key} = '';
-		}
-
-		return $screen_mock;
 	}
 }
