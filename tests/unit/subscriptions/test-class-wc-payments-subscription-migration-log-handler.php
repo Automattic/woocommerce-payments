@@ -88,7 +88,7 @@ class WC_Payments_Subscription_Migration_Log_Handler_Test extends WCPAY_UnitTest
 			$db_logger->debug( 'Expired WooCommerce record', [ 'source' => 'other-woocommerce-source' ] );
 			$db_logger->debug( 'Current WooCommerce record', [ 'source' => 'other-woocommerce-source' ] );
 
-			$old_timestamp = gmdate( 'Y-m-d H:i:s', time() - YEAR_IN_SECONDS );
+			$old_timestamp = ( (int) gmdate( 'Y' ) - 1 ) . '-01-15 12:00:00';
 			$wpdb->query(
 				$wpdb->prepare(
 					"UPDATE `{$wpdb->prefix}woocommerce_log` SET timestamp = %s WHERE message IN ( %s, %s )",
@@ -111,6 +111,7 @@ class WC_Payments_Subscription_Migration_Log_Handler_Test extends WCPAY_UnitTest
 			$this->assertCount( 2, $after );
 			$retained_fields = array_flip( [ 'log_id', 'level', 'source', 'message', 'timestamp' ] );
 			$this->assertSame( array_intersect_key( $before[0], $retained_fields ), array_intersect_key( $after[0], $retained_fields ) );
+			$this->assertNull( $after[0]['context'] );
 			$this->assertSame( $before[2], $after[1] );
 		} finally {
 			$wpdb->query( "DROP TEMPORARY TABLE `{$wpdb->prefix}woocommerce_log`" );
