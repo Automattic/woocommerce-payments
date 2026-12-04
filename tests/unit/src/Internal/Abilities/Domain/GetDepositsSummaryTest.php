@@ -16,28 +16,42 @@ use WCPay\Internal\Abilities\Domain\GetDepositsSummary;
 class GetDepositsSummaryTest extends WCPAY_UnitTestCase {
 
 	public function test_execute_delegates_to_deposits_summary_endpoint(): void {
-		$canned = [
-			'count'    => 5,
-			'currency' => 'usd',
+		$cases = [
+			'unfiltered' => [
+				[],
+				[
+					'count'    => 5,
+					'currency' => 'usd',
+				],
+			],
+			'filtered'   => [
+				[ 'store_currency_is' => 'usd' ],
+				[
+					'count'    => 2,
+					'currency' => 'usd',
+				],
+			],
 		];
-		$filter = function ( $result, $server, $request ) use ( $canned ) {
-			if ( $request->get_route() === '/wc/v3/payments/deposits/summary' ) {
-				return new \WP_REST_Response( $canned, 200 );
+
+		foreach ( $cases as $scenario => [ $input, $canned ] ) {
+			$filter = function ( $result, $server, $request ) use ( $input, $canned ) {
+				if ( $request->get_route() === '/wc/v3/payments/deposits/summary' ) {
+					$this->assertSame( 'GET', $request->get_method() );
+					$currency_query = array_intersect_key( $request->get_query_params(), [ 'store_currency_is' => true ] );
+					$this->assertSame( $input, $currency_query );
+					return new \WP_REST_Response( $canned, 200 );
+				}
+				return $result;
+			};
+			add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
+
+			try {
+				$result = GetDepositsSummary::execute( $input );
+			} finally {
+				remove_filter( 'rest_pre_dispatch', $filter, 10 );
 			}
-			return $result;
-		};
-		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
-		try {
-			$result = GetDepositsSummary::execute( [] );
-		} finally {
-			remove_filter( 'rest_pre_dispatch', $filter, 10 );
+			$this->assertSame( $canned, $result, "Expected the {$scenario} deposits summary body." );
 		}
-
-		$this->assertSame(
-			$canned,
-			$result,
-			'execute() must delegate to /wc/v3/payments/deposits/summary and unwrap the response.'
-		);
 	}
 }
