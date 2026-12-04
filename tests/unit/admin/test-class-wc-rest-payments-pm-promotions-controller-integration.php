@@ -125,14 +125,6 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 		$this->assertArrayHasKey( 'image', $data[0] );
 	}
 
-	public function test_get_promotions_returns_401_for_unauthenticated_user() {
-		wp_set_current_user( 0 );
-
-		$response = $this->dispatch_as_guest( new WP_REST_Request( 'GET', self::ROUTE ) );
-
-		$this->assertSame( 401, $response->get_status() );
-	}
-
 	public function test_activate_promotion_calls_service_with_id() {
 		$service = $this->mock_promotions_service();
 
@@ -266,21 +258,33 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 		);
 	}
 
-	public function test_check_permission_returns_true_for_admin() {
-		$this->assertTrue( $this->controller()->check_permission() );
+	/**
+	 * @dataProvider promotion_role_provider
+	 */
+	public function test_role_controls_promotion_access( string $role, int $status, ?array $visible_ids ) {
+		if ( 'administrator' !== $role ) {
+			wp_set_current_user( 'guest' === $role ? 0 : self::factory()->user->create( [ 'role' => $role ] ) );
+		}
+		$service = $this->prepare_promotions( [ $this->spotlight() ] );
+		$visible = $service->get_visible_promotions();
+		$this->assertSame( $visible_ids, null === $visible ? null : array_column( $visible, 'id' ) );
+
+		$response = $this->with_rest_server(
+			static function ( WP_REST_Server $server ) {
+				return $server->dispatch( new WP_REST_Request( 'GET', self::ROUTE ) );
+			},
+			$this->controller( $service )
+		);
+		$this->assertSame( $status, $response->get_status() );
 	}
 
-	public function test_check_permission_returns_false_for_non_admin() {
-		$subscriber_id = self::factory()->user->create( [ 'role' => 'subscriber' ] );
-		wp_set_current_user( $subscriber_id );
-
-		$this->assertFalse( $this->controller()->check_permission() );
-	}
-
-	public function test_check_permission_returns_false_for_guest() {
-		wp_set_current_user( 0 );
-
-		$this->assertFalse( $this->controller()->check_permission() );
+	public function promotion_role_provider(): array {
+		return [
+			'administrator' => [ 'administrator', 200, [ 'march-klarna__spotlight' ] ],
+			'shop manager'  => [ 'shop_manager', 200, [ 'march-klarna__spotlight' ] ],
+			'subscriber'    => [ 'subscriber', 403, null ],
+			'guest'         => [ 'guest', 401, null ],
+		];
 	}
 
 	public function test_full_workflow_get_dismiss_verify() {
