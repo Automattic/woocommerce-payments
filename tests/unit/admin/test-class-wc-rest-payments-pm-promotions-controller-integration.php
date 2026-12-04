@@ -308,6 +308,7 @@ class WC_REST_Payments_PM_Promotions_Controller_Integration_Test extends WCPAY_U
 				$this->assertSame( 200, $response->get_status() );
 				$promotions_data = $response->get_data();
 				$this->assertIsArray( $promotions_data );
+				// Pin the public promotion payload independently of the gateway IDs used in setup.
 				$this->assertSame(
 					[
 						[
