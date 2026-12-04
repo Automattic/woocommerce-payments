@@ -682,12 +682,15 @@ export async function mountStripePaymentElement(
 	// WooCommerce can replace the payment boxes while Stripe.js loads, and
 	// the mount loop for the old box can wake after the live box mounted.
 	// Mounting the shared element into the removed box would take the
-	// fields off the page.
-	if ( ! domElement.isConnected ) {
+	// fields off the page. Another update that keeps the box can start a
+	// second loop on it, which must not mount the element a second time.
+	const components = gatewayUPEComponents[ paymentMethodType ];
+	if ( ! domElement.isConnected || components.mountedIn === domElement ) {
 		return;
 	}
 	clearStripeJsSlowNotice( domElement );
 	upeElement.mount( domElement );
+	components.mountedIn = domElement;
 	upeElement.on( 'loaderror', ( e ) => {
 		// setting the flag to true to prevent the form from being submitted.
 		gatewayUPEComponents[ paymentMethodType ].hasLoadError = true;
@@ -924,6 +927,7 @@ export function __resetGatewayUPEComponentsElement( paymentMethodType ) {
 	if ( gatewayUPEComponents[ paymentMethodType ]?.upeElement ) {
 		delete gatewayUPEComponents[ paymentMethodType ].upeElement;
 		delete gatewayUPEComponents[ paymentMethodType ].linkEmail;
+		delete gatewayUPEComponents[ paymentMethodType ].mountedIn;
 	}
 	if ( gatewayUPEComponents[ paymentMethodType ] ) {
 		gatewayUPEComponents[ paymentMethodType ].hasLoadError = false;

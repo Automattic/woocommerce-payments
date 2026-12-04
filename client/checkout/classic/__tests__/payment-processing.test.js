@@ -1793,6 +1793,30 @@ describe( 'Stripe.js slow to load', () => {
 		expect( mockMountFunction ).toHaveBeenCalledWith( cardElement );
 	} );
 
+	test( 'a second mount loop on the same box leaves the mounted element alone', async () => {
+		let resolveFirstStripe;
+		const firstAskedForStripe = new Promise( ( asked ) => {
+			apiMock.getStripeForUPE.mockImplementationOnce( () => {
+				asked();
+				return new Promise( ( resolve ) => {
+					resolveFirstStripe = resolve;
+				} );
+			} );
+		} );
+		// A second updated_checkout that keeps the box starts another loop.
+		const firstMount = mountStripePaymentElement( apiMock, cardElement );
+		await firstAskedForStripe;
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		resolveFirstStripe( {
+			elements: mockElements,
+			createPaymentMethod: mockCreatePaymentMethod,
+		} );
+		await firstMount;
+
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	test( 'a replaced box getting Stripe.js last reuses the live element', async () => {
 		let resolveReplacedStripe;
 		const replacedAskedForStripe = new Promise( ( asked ) => {
