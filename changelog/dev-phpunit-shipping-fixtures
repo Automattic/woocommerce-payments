@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Scope shipping setup to orders and carts that need it.
+PHPUnit tests: Scope shipping setup to orders and carts that need it.
