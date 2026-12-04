@@ -1583,6 +1583,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// shopper's payment_data (see get_posted_payment_method()), so it may belong to another gateway.
 			$token = $payment_information->get_payment_token();
 			if ( null !== $token && $token->get_gateway_id() !== $this->id ) {
+				Logger::warning(
+					sprintf(
+						'Refusing a saved token of the %s gateway on the %s gateway (order #%d).',
+						$token->get_gateway_id(),
+						$this->id,
+						$order->get_id()
+					)
+				);
 				throw new Process_Payment_Exception(
 					__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
 					'payment_token_gateway_mismatch'
