@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Only waive order confirmation email verification for the session whose WooPayments payment actually succeeded.
+Only waive order confirmation email verification for the session whose WooPayments payment actually succeeded or was authorized for manual capture.

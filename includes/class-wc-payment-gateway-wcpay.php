@@ -2494,9 +2494,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 		// Remember the intent this session paid so the order confirmation page can recognise the
 		// genuine payer without trusting query-string params. The session cannot be reconstructed
-		// from a leaked order key. Only a charged intent counts: a pending offline voucher or an
-		// unfinished 3DS challenge has not paid anything yet.
-		if ( Intent_Status::SUCCEEDED === $status ) {
+		// from a leaked order key. Only a charged or authorized intent counts: a pending offline
+		// voucher or an unfinished 3DS challenge has not paid anything yet.
+		if ( Intent_Status::SUCCEEDED === $status || Intent_Status::REQUIRES_CAPTURE === $status ) {
 			if ( WC()->session && '' !== (string) $intent_id ) {
 				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY, (string) $intent_id );
 				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
