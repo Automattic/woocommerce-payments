@@ -63,8 +63,7 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 		parent::set_up();
 
 		$screen_globals         = array_intersect_key( $GLOBALS, array_fill_keys( self::SCREEN_GLOBALS, true ) );
-		$this->original_context = [ $_SERVER, $_GET, $screen_globals ];
-		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
+		$this->original_context = [ $_GET, $screen_globals ];
 		unset( $_GET['currency'], $_GET['currency_is'], $_GET['currency_is_not'] );
 		set_current_screen( 'dashboard' );
 
@@ -86,7 +85,7 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 			$this->delete_mock_orders();
 		} finally {
 			if ( null !== $this->original_context ) {
-				[ $_SERVER, $_GET, $screen ] = $this->original_context;
+				[ $_GET, $screen ] = $this->original_context;
 				foreach ( self::SCREEN_GLOBALS as $key ) {
 					if ( array_key_exists( $key, $screen ) ) {
 						$GLOBALS[ $key ] = $screen[ $key ];
@@ -794,7 +793,13 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 	 */
 	private function init_hooks_for_report_request() {
 		$this->add_mock_order_with_meta();
-		$this->with_admin_analytics( fn() => $this->analytics->init_hooks() );
+		$original_server        = $_SERVER;
+		$_SERVER['REQUEST_URI'] = '/' . rest_get_url_prefix() . '/wc-analytics/reports/products';
+		try {
+			$this->with_admin_analytics( fn() => $this->analytics->init_hooks() );
+		} finally {
+			$_SERVER = $original_server;
+		}
 	}
 
 	/**
