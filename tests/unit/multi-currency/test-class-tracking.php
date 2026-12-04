@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Currency;
 
 /**
@@ -298,15 +299,15 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 	 */
 	private function add_mock_orders_with_meta() {
 		$groups = [
-			[ 'BIF', 'woocommerce_payments', 12345, self::POSTED_EXCHANGE_RATE ],
-			[ 'BIF', 'stripe', 12345, self::POSTED_EXCHANGE_RATE ],
-			[ 'BIF', null, 0, self::POSTED_EXCHANGE_RATE ],
-			[ 'CAD', 'woocommerce_payments', 123.45, self::POSTED_EXCHANGE_RATE ],
-			[ 'CAD', 'stripe', 123.45, self::POSTED_EXCHANGE_RATE ],
-			[ 'CAD', null, 0, self::POSTED_EXCHANGE_RATE ],
-			[ 'USD', 'woocommerce_payments', 123.45, null ],
-			[ 'USD', 'stripe', 123.45, null ],
-			[ 'USD', null, 0, null ],
+			[ Currency_Code::BURUNDIAN_FRANC, 'woocommerce_payments', 12345, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::BURUNDIAN_FRANC, 'stripe', 12345, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::BURUNDIAN_FRANC, null, 0, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::CANADIAN_DOLLAR, 'woocommerce_payments', 123.45, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::CANADIAN_DOLLAR, 'stripe', 123.45, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::CANADIAN_DOLLAR, null, 0, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::UNITED_STATES_DOLLAR, 'woocommerce_payments', 123.45, null ],
+			[ Currency_Code::UNITED_STATES_DOLLAR, 'stripe', 123.45, null ],
+			[ Currency_Code::UNITED_STATES_DOLLAR, null, 0, null ],
 		];
 
 		foreach ( $groups as [ $currency, $gateway, $total, $rate ] ) {
@@ -315,7 +316,7 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 			}
 		}
 
-		$this->save_order( 'wc-pending', 'CAD', 'stripe', 123.45, self::POSTED_EXCHANGE_RATE );
+		$this->save_order( 'wc-pending', Currency_Code::CANADIAN_DOLLAR, 'stripe', 123.45, self::POSTED_EXCHANGE_RATE );
 	}
 
 	private function save_order( $status, $currency, $gateway, $total, $rate ) {
