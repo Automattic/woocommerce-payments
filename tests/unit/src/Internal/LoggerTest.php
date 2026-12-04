@@ -136,6 +136,7 @@ class LoggerTest extends WCPAY_UnitTestCase {
 	 */
 	public function provider_log_levels() {
 		return [
+			// The second column is the severity WooCommerce receives for each logger method.
 			[ 'emergency', 'emergency' ],
 			[ 'alert', 'alert' ],
 			[ 'critical', 'critical' ],
