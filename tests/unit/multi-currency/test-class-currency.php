@@ -5,23 +5,14 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Currency;
 
 /**
  * WCPay\MultiCurrency\Currency unit tests.
  */
 class WCPay_Multi_Currency_Currency_Tests extends WCPAY_UnitTestCase {
-	/**
-	 * Currency instance.
-	 *
-	 * @var Currency
-	 */
-	private $currency;
-
-	/**
-	 * @var int
-	 */
-	private $timestamp_for_testing;
+	const SUPPLIED_TIMESTAMP = 1609459200;
 
 	/**
 	 * WC_Payments_Localization_Service.
@@ -36,27 +27,40 @@ class WCPay_Multi_Currency_Currency_Tests extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->timestamp_for_testing = strtotime( '1 January 2021' );
-		$this->localization_service  = WC_Payments::get_localization_service();
-		$this->currency              = new Currency( $this->localization_service, 'USD', 1.0, $this->timestamp_for_testing );
+		$this->localization_service = WC_Payments::get_localization_service();
 	}
 
 	public function test_should_include_all_data_when_serialized() {
-		$json = wp_json_encode( $this->currency );
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		$json = wp_json_encode( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1.0, self::SUPPLIED_TIMESTAMP ) );
 
-		$this->assertSame(
-			'{"code":"USD","rate":1,"name":"United States (US) dollar","id":"usd","is_default":true,"flag":"\ud83c\uddfa\ud83c\uddf8","symbol":"$","symbol_position":"left","is_zero_decimal":false,"last_updated":' . $this->timestamp_for_testing . '}',
+		$this->assertJsonStringEqualsJsonString(
+			'{"code":"USD","rate":1,"name":"United States (US) dollar","id":"usd","is_default":true,"flag":"\ud83c\uddfa\ud83c\uddf8","symbol":"$","symbol_position":"left","is_zero_decimal":false,"last_updated":1609459200}',
+			$json
+		);
+
+		update_option( 'woocommerce_currency', Currency_Code::SAMOAN_TALA );
+		$json = wp_json_encode( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1.0, self::SUPPLIED_TIMESTAMP ) );
+
+		$this->assertJsonStringEqualsJsonString(
+			'{"code":"USD","rate":1,"name":"United States (US) dollar","id":"usd","is_default":false,"flag":"\ud83c\uddfa\ud83c\uddf8","symbol":"$","symbol_position":"left","is_zero_decimal":false,"last_updated":1609459200}',
 			$json
 		);
 	}
 
 	public function test_should_decode_entities_when_serialized() {
-		$json = wp_json_encode( new Currency( $this->localization_service, 'WST' ) );
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		$json = wp_json_encode( new Currency( $this->localization_service, Currency_Code::SAMOAN_TALA ) );
 
-		$this->assertSame(
+		$this->assertJsonStringEqualsJsonString(
 			'{"code":"WST","rate":1,"name":"Samoan t\u0101l\u0101","id":"wst","is_default":false,"flag":"\ud83c\uddfc\ud83c\uddf8","symbol":"T","symbol_position":"left","is_zero_decimal":false,"last_updated":null}',
 			$json
 		);
+
+		update_option( 'woocommerce_currency', Currency_Code::SAMOAN_TALA );
+		$json = wp_json_encode( new Currency( $this->localization_service, Currency_Code::SAMOAN_TALA ) );
+
+		$this->assertTrue( json_decode( $json, true )['is_default'] );
 	}
 
 	public function test_should_decode_quotes_in_currency_data_when_serialized() {
@@ -86,6 +90,7 @@ class WCPay_Multi_Currency_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_name_returns_currency_name_for_valid_currency() {
-		$this->assertSame( 'United States (US) dollar', $this->currency->get_name() );
+		$currency = new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR );
+		$this->assertSame( 'United States (US) dollar', $currency->get_name() );
 	}
 }
