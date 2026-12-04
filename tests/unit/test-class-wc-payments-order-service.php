@@ -5978,6 +5978,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 	public function provider_handle_failed_refund(): array {
 		return [
+			// Both statuses are read back from stored orders, before and after the refund event.
 			'Order not refunded - no status change'       => [ null, 1000, 'processing', 'processing', '$10.00' ],
 			'Order fully refunded - status changes to failed' => [ 50.00, 5000, 'refunded', 'failed', '$50.00' ],
 			'Order partially refunded - no status change' => [ 12.50, 1250, 'processing', 'processing', '$12.50' ],
@@ -6819,6 +6820,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order->save_meta_data();
 
 		$this->assertFalse( $this->order_service->has_live_sale() );
+		// Use the stored option name so a rename cannot hide existing merchant data.
 		$this->assertFalse( get_option( 'wcpay_has_live_sale' ) );
 	}
 
