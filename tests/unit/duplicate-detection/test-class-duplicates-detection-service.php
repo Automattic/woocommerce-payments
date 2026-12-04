@@ -114,6 +114,7 @@ class Duplicates_Detection_Service_Test extends WCPAY_UnitTestCase {
 		$this->set_duplicates( CardDefinition::get_id(), 'yes', 'yes' );
 		$this->enable_woopayments_wallets();
 
+		// Match the third-party Apple Pay gateway by its registered ID.
 		foreach ( [ 'woocommerce_payments_ideal', 'another_plugin_ideal', 'woocommerce_payments_klarna', 'another_plugin_klarna', 'apple_pay' ] as $id ) {
 			$gateway          = new Test_Gateway();
 			$gateway->id      = $id;
