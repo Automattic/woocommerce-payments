@@ -113,17 +113,25 @@ class WC_Payments_Express_Checkout_Store_API_Extension_Test extends WCPAY_UnitTe
 
 		// Store API cart requests have no cart or checkout page context.
 		$previous_subscription_state = WC_Subscriptions_Cart::cart_contains_subscription();
+		$contexts                    = [];
+		$record_context              = static function ( $usage, $context ) use ( &$contexts ) {
+			$contexts[] = $context;
+			return $usage;
+		};
+		add_filter( 'wcpay_express_checkout_setup_future_usage', $record_context, 10, 2 );
 		try {
 			WC_Subscriptions_Cart::set_cart_contains_subscription( true );
 			$subscription_data = $extension->extend_cart_data();
 			WC_Subscriptions_Cart::set_cart_contains_subscription( false );
 			$plain_cart_data = $extension->extend_cart_data();
 		} finally {
+			remove_filter( 'wcpay_express_checkout_setup_future_usage', $record_context );
 			WC_Subscriptions_Cart::set_cart_contains_subscription( $previous_subscription_state );
 		}
 
 		$this->assertSame( 'off_session', $subscription_data['setup_future_usage'] );
 		$this->assertNull( $plain_cart_data['setup_future_usage'] );
+		$this->assertSame( [ 'cart', 'cart' ], $contexts );
 	}
 
 	public function test_extend_cart_schema_describes_the_methods_field() {

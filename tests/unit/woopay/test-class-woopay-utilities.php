@@ -85,12 +85,16 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 	 * @return void
 	 */
 	public function test_is_country_available( $ip_address, $expected ) {
-		$_SERVER['REMOTE_ADDR'] = $ip_address;
-
 		WC_Payments::mode()->live();
 
-		$woopay_utilities = new WooPay_Utilities();
-		$actual           = $woopay_utilities->is_country_available();
+		$original_server = $_SERVER;
+		try {
+			$_SERVER['REMOTE_ADDR'] = $ip_address;
+			$actual                 = ( new WooPay_Utilities() )->is_country_available();
+		} finally {
+			$_SERVER = $original_server;
+		}
+
 		$this->assertSame( $expected, $actual );
 	}
 
