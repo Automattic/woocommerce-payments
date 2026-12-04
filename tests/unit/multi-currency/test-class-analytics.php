@@ -155,10 +155,10 @@ class WCPay_Multi_Currency_Analytics_Tests extends WCPAY_UnitTestCase {
 			true
 		);
 
+		// Analytics calls Array.sort() on the JSON list it receives in the browser.
+		$options = json_decode( wp_json_encode( $options ) );
 		$this->assertIsArray( $options );
-		// Analytics calls Array.sort() on this setting in the browser.
-		$this->assertSame( array_values( $options ), $options );
-		usort( $options, static fn( $a, $b ) => $a['value'] <=> $b['value'] );
+		usort( $options, static fn( $a, $b ) => $a->value <=> $b->value );
 		$this->assertJsonStringEqualsJsonString(
 			'[{"label":"Canadian dollar","value":"CAD"},{"label":"United States (US) dollar","value":"USD"},{"label":"Samoan tālā","value":"WST"}]',
 			wp_json_encode( $options )
