@@ -3372,6 +3372,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$note_text = html_entity_decode( wp_strip_all_tags( $notes[0]->content ) );
 		$this->assertMatchesRegularExpression( $amount_pattern, $note_text );
 		$this->assertStringContainsString( $intent_id, $note_text );
+		$this->assertSame( 'ch_mock', $order->get_meta( '_charge_id', true ) );
 		$this->assertSame( 'succeeded', $order->get_meta( '_intention_status', true ) );
 		$this->assertSame( 'processing', $order->get_status() );
 	}
