@@ -1460,7 +1460,18 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$amount    = '15.00';
 		$created   = 1700000000;
 		$product   = WC_Helper_Product::create_simple_product();
-		$order     = new WC_Order();
+
+		$sibling = new WC_Order();
+		$sibling->set_currency( Currency_Code::EURO );
+		$sibling->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$sibling->set_total( $amount );
+		$sibling->update_meta_data( '_intent_id', 'pi_unrelated_payment' );
+		$sibling->update_meta_data( '_charge_id', 'ch_unrelated_payment' );
+		$sibling->save();
+
+		$order = new WC_Order();
+		// WooCommerce lists newer orders first. A lookup by meta key alone would select the sibling.
+		$order->set_date_created( time() - DAY_IN_SECONDS );
 		$order->set_currency( Currency_Code::EURO );
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$order->set_payment_method_title( 'Card' );
@@ -1475,14 +1486,6 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$order->set_total( $amount );
 		$order->update_meta_data( '_intent_id', $intent_id );
 		$order->save();
-
-		$sibling = new WC_Order();
-		$sibling->set_currency( Currency_Code::EURO );
-		$sibling->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$sibling->set_total( $amount );
-		$sibling->update_meta_data( '_intent_id', 'pi_unrelated_payment' );
-		$sibling->update_meta_data( '_charge_id', 'ch_unrelated_payment' );
-		$sibling->save();
 
 		$this->event_body['type']           = 'payment_intent.succeeded';
 		$this->event_body['livemode']       = true;
@@ -4161,7 +4164,17 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	private function process_external_refund( int $amount ): array {
 		$order_total = '18.00';
-		$order       = new WC_Order();
+
+		$sibling = new WC_Order();
+		$sibling->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$sibling->set_status( Order_Status::PROCESSING );
+		$sibling->set_total( $order_total );
+		$sibling->update_meta_data( '_charge_id', 'ch_refund_sibling' );
+		$sibling->save();
+
+		$order = new WC_Order();
+		// WooCommerce lists newer orders first. A lookup by meta key alone would select the sibling.
+		$order->set_date_created( time() - DAY_IN_SECONDS );
 		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$order->set_status( Order_Status::PROCESSING );
@@ -4175,13 +4188,6 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$item->set_total( $order_total );
 		$order->add_item( $item );
 		$order->save();
-
-		$sibling = new WC_Order();
-		$sibling->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
-		$sibling->set_status( Order_Status::PROCESSING );
-		$sibling->set_total( $order_total );
-		$sibling->update_meta_data( '_charge_id', 'ch_refund_sibling' );
-		$sibling->save();
 
 		$this->event_body['type']           = 'charge.refunded';
 		$this->event_body['livemode']       = true;

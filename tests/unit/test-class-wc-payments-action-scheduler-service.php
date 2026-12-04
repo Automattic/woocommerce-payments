@@ -271,25 +271,25 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		$hook  = 'wcpay_test_deferred_' . uniqid();
 		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
 		$jobs  = [
-			[ $hook, [ 1 ], $group ],
-			[ $hook . '_other', [ 1 ], $group ],
-			[ $hook, [ 2 ], $group ],
-			[ $hook, [ 1 ], 'another_group' ],
+			[ $hook, [ 1 ], $group, 100 ],
+			[ $hook . '_other', [ 1 ], $group, 101 ],
+			[ $hook, [ 2 ], $group, 102 ],
+			[ $hook, [ 1 ], 'another_group', 103 ],
 		];
 
 		try {
 			$this->with_uninitialized_action_scheduler(
 				function () use ( $jobs ) {
-					foreach ( $jobs as [ $job_hook, $job_args, $job_group ] ) {
-						$this->action_scheduler_service->schedule_job( 100, $job_hook, $job_args, $job_group );
+					foreach ( $jobs as [ $job_hook, $job_args, $job_group, $timestamp ] ) {
+						$this->action_scheduler_service->schedule_job( $timestamp, $job_hook, $job_args, $job_group );
 					}
 
 					do_action( 'action_scheduler_init' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the existing Action Scheduler init hook in isolation.
 				}
 			);
 
-			foreach ( $jobs as [ $job_hook, $job_args, $job_group ] ) {
-				$this->assertSame( 100, as_next_scheduled_action( $job_hook, $job_args, $job_group ) );
+			foreach ( $jobs as [ $job_hook, $job_args, $job_group, $timestamp ] ) {
+				$this->assertSame( $timestamp, as_next_scheduled_action( $job_hook, $job_args, $job_group ) );
 			}
 		} finally {
 			foreach ( $jobs as [ $job_hook, $job_args, $job_group ] ) {
