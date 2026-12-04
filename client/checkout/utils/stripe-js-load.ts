@@ -18,6 +18,12 @@ export const getStripeJsUnavailableMessage = (): string =>
 		'woocommerce-payments'
 	);
 
+export const getPaymentDetailsLoadingMessage = (): string =>
+	__(
+		'The payment details are still loading. Please try again in a moment.',
+		'woocommerce-payments'
+	);
+
 /**
  * Resolves with the promise's value, or with `settleTimeout` once `ms` pass
  * first. The promise itself keeps running.

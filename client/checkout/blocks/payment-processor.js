@@ -17,6 +17,7 @@ import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
 import { useCustomerData, getStripeElementOptions } from './utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
+import { getPaymentDetailsLoadingMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { getLinkEmail } from 'wcpay/checkout/utils/upe';
 import { CardSkeleton } from './components/card-skeleton';
@@ -182,10 +183,7 @@ const PaymentProcessor = ( {
 					if ( ! isElementSettled ) {
 						return {
 							type: 'error',
-							message: __(
-								'The payment details are still loading. Please try again in a moment.',
-								'woocommerce-payments'
-							),
+							message: getPaymentDetailsLoadingMessage(),
 						};
 					}
 

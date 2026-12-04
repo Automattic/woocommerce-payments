@@ -27,6 +27,8 @@ import {
 } from 'wcpay/express-checkout/block-buttons';
 
 import { getDeferredIntentCreationUPEFields } from './payment-elements';
+import { guardPlaceOrderUntilPaymentMethodsLoad } from './guard-place-order';
+import { getBlocksPaymentMethods } from './utils';
 import { handleWooPayEmailInput } from '../woopay/email-input-iframe';
 import { recordUserEvent } from 'tracks';
 import wooPayExpressCheckoutPaymentMethod from '../woopay/express-button/woopay-express-checkout-payment-method';
@@ -49,57 +51,67 @@ const api = new WCPayAPI(
 	request
 );
 
-Object.entries( enabledPaymentMethodsConfig )
-	.filter( ( [ upeName ] ) => upeName !== 'link' )
-	.forEach( ( [ upeName, upeConfig ] ) => {
-		// Label component renders the payment method title using the standard
-		// PaymentMethodLabel from WooCommerce Blocks, with icons as a sibling
-		// element for proper flexbox layout.
-		const Label = ( props ) => (
-			<PaymentMethodLabel
-				{ ...props }
-				title={ upeConfig.title }
-				paymentMethodId={ upeName }
-				icon={ upeConfig.icon }
-				darkIcon={ upeConfig.darkIcon }
-			/>
-		);
+const registeredPaymentMethods = getBlocksPaymentMethods(
+	enabledPaymentMethodsConfig
+);
 
-		registerPaymentMethod( {
-			name: upeConfig.gatewayId,
-			content: getDeferredIntentCreationUPEFields(
-				upeName,
-				enabledPaymentMethodsConfig,
-				api,
-				upeConfig.testingInstructions
-			),
-			edit: getDeferredIntentCreationUPEFields(
-				upeName,
-				enabledPaymentMethodsConfig,
-				api,
-				upeConfig.testingInstructions
-			),
-			savedTokenComponent: <SavedTokenHandler api={ api } />,
-			canMakePayment: ( cartData ) => {
-				const billingCountry = cartData.billingAddress.country;
-				const needsPayment = cartData.cart.cartNeedsPayment;
-				const isRestrictedInAnyCountry = !! upeConfig.countries.length;
-				const isAvailableInTheCountry =
-					! isRestrictedInAnyCountry ||
-					upeConfig.countries.includes( billingCountry );
-				// We used to check if stripe was loaded with `getStripeForUPE`, but we can't guarantee it will be loaded synchronously.
-				return needsPayment && isAvailableInTheCountry;
-			},
-			paymentMethodId: upeConfig.gatewayId,
-			label: <Label />,
-			ariaLabel: 'WooPayments',
-			supports: {
-				showSavedCards: getUPEConfig( 'isSavedCardsEnabled' ) ?? false,
-				showSaveOption: upeConfig.showSaveOption ?? false,
-				features: getUPEConfig( 'features' ),
-			},
-		} );
+registeredPaymentMethods.forEach( ( [ upeName, upeConfig ] ) => {
+	// Label component renders the payment method title using the standard
+	// PaymentMethodLabel from WooCommerce Blocks, with icons as a sibling
+	// element for proper flexbox layout.
+	const Label = ( props ) => (
+		<PaymentMethodLabel
+			{ ...props }
+			title={ upeConfig.title }
+			paymentMethodId={ upeName }
+			icon={ upeConfig.icon }
+			darkIcon={ upeConfig.darkIcon }
+		/>
+	);
+
+	registerPaymentMethod( {
+		name: upeConfig.gatewayId,
+		content: getDeferredIntentCreationUPEFields(
+			upeName,
+			enabledPaymentMethodsConfig,
+			api,
+			upeConfig.testingInstructions
+		),
+		edit: getDeferredIntentCreationUPEFields(
+			upeName,
+			enabledPaymentMethodsConfig,
+			api,
+			upeConfig.testingInstructions
+		),
+		savedTokenComponent: <SavedTokenHandler api={ api } />,
+		canMakePayment: ( cartData ) => {
+			const billingCountry = cartData.billingAddress.country;
+			const needsPayment = cartData.cart.cartNeedsPayment;
+			const isRestrictedInAnyCountry = !! upeConfig.countries.length;
+			const isAvailableInTheCountry =
+				! isRestrictedInAnyCountry ||
+				upeConfig.countries.includes( billingCountry );
+			// We used to check if stripe was loaded with `getStripeForUPE`, but we can't guarantee it will be loaded synchronously.
+			return needsPayment && isAvailableInTheCountry;
+		},
+		paymentMethodId: upeConfig.gatewayId,
+		label: <Label />,
+		ariaLabel: 'WooPayments',
+		supports: {
+			showSavedCards: getUPEConfig( 'isSavedCardsEnabled' ) ?? false,
+			showSaveOption: upeConfig.showSaveOption ?? false,
+			features: getUPEConfig( 'features' ),
+		},
 	} );
+} );
+
+if ( document.querySelector( '[data-block-name="woocommerce/checkout"]' ) ) {
+	guardPlaceOrderUntilPaymentMethodsLoad(
+		registeredPaymentMethods.map(
+			( [ , upeConfig ] ) => upeConfig.gatewayId
+		)
+	);
+}
 
 const addCheckoutTracking = () => {
 	const placeOrderButton = document.getElementsByClassName(
