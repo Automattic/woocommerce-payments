@@ -11,6 +11,9 @@ import {
 	__resetGatewayUPEComponentsElement,
 	__resetHasCheckoutCompleted,
 	isMissingRequiredAddressFieldsForBNPL,
+	startStripeJsSlowNotice,
+	mountStripePaymentElements,
+	restoreStripeJsSlowNotices,
 } from '../payment-processing';
 import { getAppearance } from '../../upe-styles';
 import { getUPEConfig } from 'wcpay/utils/checkout';
@@ -29,6 +32,7 @@ import {
 	isUsingSavedPaymentMethod,
 } from '../upe-utils';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
+import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 import $ from 'jquery';
 
 jest.mock( '../../upe-styles' );
@@ -176,7 +180,9 @@ describe( 'Stripe Payment Element mounting', () => {
 	let mockDomElement;
 
 	beforeEach( () => {
+		// Real boxes are on the page, and a removed one is never mounted.
 		mockDomElement = document.createElement( 'div' );
+		document.body.appendChild( mockDomElement );
 		eventHandlersFromElementsCreate = {};
 		getUPEConfig.mockImplementation( ( argument ) => {
 			if ( argument === 'paymentMethodsConfig' ) {
@@ -207,6 +213,7 @@ describe( 'Stripe Payment Element mounting', () => {
 	} );
 
 	afterEach( () => {
+		mockDomElement.remove();
 		jest.clearAllMocks();
 	} );
 
@@ -1412,5 +1419,736 @@ describe( 'isMissingRequiredAddressFieldsForBNPL', () => {
 		expect(
 			isMissingRequiredAddressFieldsForBNPL( params, 'afterpay_clearpay' )
 		).toBe( true );
+	} );
+} );
+
+describe( 'Stripe.js slow to load', () => {
+	// The notice copy is a placeholder pending review, so these tests check
+	// where the notice shows and that submits carry it, not its wording.
+	const SLOW_LOAD_MS = stripeJsSlowLoadMs;
+	const checkoutForm = {
+		submit: jest.fn(),
+		addClass: jest.fn( () => ( { block: jest.fn() } ) ),
+		removeClass: jest.fn( () => ( { unblock: jest.fn() } ) ),
+		attr: jest.fn().mockReturnValue( 'checkout' ),
+	};
+	let cardElement;
+	let idealElement;
+
+	const createUpeElement = ( paymentMethodType ) => {
+		const element = document.createElement( 'div' );
+		element.classList.add( 'wcpay-upe-element' );
+		element.dataset.paymentMethodType = paymentMethodType;
+		document.body.appendChild( element );
+		return element;
+	};
+
+	const getNotice = ( element ) =>
+		element.querySelector( '.wcpay-stripe-js-unavailable' );
+
+	const removeAllErrorNotices = () =>
+		document
+			.querySelectorAll( '.woocommerce-error' )
+			.forEach( ( notice ) => notice.remove() );
+
+	// The markup WooCommerce renders around a method: its radio, then its
+	// box with the fields and the "save payment method" checkbox.
+	let listItem;
+	const createPaymentMethodListItem = ( paymentMethodType ) => {
+		listItem = document.createElement( 'li' );
+		listItem.innerHTML = `
+			<input type="radio" name="payment_method" aria-describedby="wcpay-test-description" />
+			<div class="payment_box">
+				<div class="wcpay-upe-element" data-payment-method-type="${ paymentMethodType }"></div>
+				<p class="woocommerce-SavedPaymentMethods-saveNew"></p>
+			</div>`;
+		document.body.appendChild( listItem );
+		return listItem;
+	};
+
+	// Stripe.js as getStripe() sees it once it's ready: `window.Stripe`
+	// defined and the Stripe.js tag carrying its `src`.
+	const loadStripeJs = ( { withSrc = true } = {} ) => {
+		window.Stripe = jest.fn();
+		const tag = document.createElement( 'script' );
+		tag.id = 'stripe-js';
+		if ( withSrc ) {
+			tag.setAttribute( 'src', 'https://js.stripe.com/v3/' );
+		}
+		document.head.appendChild( tag );
+	};
+
+	beforeEach( () => {
+		jest.useFakeTimers();
+		eventHandlersFromElementsCreate = {};
+		getFingerprint.mockImplementation( () => 'fingerprint' );
+		cardElement = createUpeElement( 'card' );
+		idealElement = createUpeElement( 'ideal' );
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+		delete window.Stripe;
+		delete window.wcpayStripeJsOriginCheckDisabled;
+		document.querySelector( 'script#stripe-js' )?.remove();
+		document.querySelector( '[role="status"]' )?.remove();
+		cardElement.remove();
+		idealElement.remove();
+		listItem?.remove();
+		listItem = undefined;
+		__resetGatewayUPEComponentsElement( 'card' );
+		__resetGatewayUPEComponentsElement( 'ideal' );
+		__resetHasCheckoutCompleted();
+		jest.clearAllMocks();
+	} );
+
+	test( 'shows the notice on every unmounted method after 5 s', () => {
+		startStripeJsSlowNotice( [ cardElement, idealElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+		expect( getNotice( idealElement ) ).not.toBeEmptyDOMElement();
+	} );
+
+	test( 'skips a method whose fields already mounted', () => {
+		cardElement.appendChild( document.createElement( 'iframe' ) );
+		startStripeJsSlowNotice( [ cardElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( getNotice( cardElement ) ).toBeNull();
+	} );
+
+	test( 'shows no notice when Stripe.js has loaded but mounting is slow', async () => {
+		loadStripeJs();
+		startStripeJsSlowNotice( [ cardElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		const noticeBeforeMount = getNotice( cardElement );
+		jest.useRealTimers();
+		await mountStripePaymentElement( apiMock, cardElement );
+		await processPayment( apiMock, checkoutForm, 'card' );
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+		expect( noticeBeforeMount ).toBeNull();
+		expect( mockCreatePaymentMethod ).toHaveBeenCalled();
+	} );
+
+	test( 'shows no notice without a Stripe.js tag when the origin check is off', () => {
+		// The wcpay_enforce_stripe_js_origin filter lets getStripe() go on
+		// without the tag, so the method isn't blocked either.
+		window.Stripe = jest.fn();
+		window.wcpayStripeJsOriginCheckDisabled = true;
+		startStripeJsSlowNotice( [ cardElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( getNotice( cardElement ) ).toBeNull();
+	} );
+
+	test( 'shows the notice while the Stripe.js tag waits for its src', () => {
+		// Another tag defined window.Stripe, but getStripe() keeps waiting
+		// until a script optimizer restores the Stripe.js src.
+		loadStripeJs( { withSrc: false } );
+		startStripeJsSlowNotice( [ cardElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+	} );
+
+	test( 'overlapping timers show a single notice per method', () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		startStripeJsSlowNotice( [ cardElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect(
+			cardElement.querySelectorAll( '.wcpay-stripe-js-unavailable' )
+		).toHaveLength( 1 );
+	} );
+
+	test( 'cancelling before 5 s prevents the notice', () => {
+		const cancel = startStripeJsSlowNotice( [ cardElement ] );
+
+		cancel();
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( cardElement.querySelector( '.woocommerce-error' ) ).toBeNull();
+	} );
+
+	test( 'clears the notice when the element mounts late', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		expect(
+			cardElement.querySelector( '.wcpay-stripe-js-unavailable' )
+		).toBeNull();
+		expect( mockMountFunction ).toHaveBeenCalledWith( cardElement );
+	} );
+
+	test( 'submitting the method while the notice shows explains why', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		const noticeText = getNotice( cardElement ).textContent;
+		jest.useRealTimers();
+
+		await processPayment( apiMock, checkoutForm, 'card' );
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+		expect( showErrorCheckout ).toHaveBeenCalledWith( noticeText );
+		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+	} );
+
+	test( 'a saved card still pays while the notice blocks the method', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		getSelectedUPEGatewayPaymentMethod.mockReturnValueOnce( 'card' );
+		isUsingSavedPaymentMethod.mockReturnValueOnce( true );
+		jest.useRealTimers();
+
+		const result = processPaymentIfNotUsingSavedMethod(
+			apiMock,
+			checkoutForm
+		);
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+		// Returning nothing lets WooCommerce submit the form.
+		expect( result ).toBeUndefined();
+		expect( showErrorCheckout ).not.toHaveBeenCalled();
+		expect( appendFraudPreventionTokenInputToForm ).toHaveBeenCalledWith(
+			checkoutForm
+		);
+	} );
+
+	test( 'submitting works again once the element mounts late', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		const noticeText = getNotice( cardElement ).textContent;
+		jest.useRealTimers();
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		await processPayment( apiMock, checkoutForm, 'card' );
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+		expect( showErrorCheckout ).not.toHaveBeenCalledWith( noticeText );
+		expect( mockCreatePaymentMethod ).toHaveBeenCalled();
+	} );
+
+	test( 'submitting works again after a late mount even if the notice was removed first', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		// WooCommerce's coupon handlers remove every .woocommerce-error
+		// without firing checkout_error.
+		removeAllErrorNotices();
+		jest.useRealTimers();
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		await processPayment( apiMock, checkoutForm, 'card' );
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+		expect( mockCreatePaymentMethod ).toHaveBeenCalled();
+	} );
+
+	test( 'a late mount after the notice was removed restores the box', async () => {
+		createPaymentMethodListItem( 'card' );
+		const element = listItem.querySelector( '.wcpay-upe-element' );
+		const saveNew = listItem.querySelector(
+			'.woocommerce-SavedPaymentMethods-saveNew'
+		);
+		startStripeJsSlowNotice( [ element ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		expect( saveNew ).toHaveStyle( { display: 'none' } );
+		removeAllErrorNotices();
+
+		await mountStripePaymentElement( apiMock, element );
+
+		expect( element.style.padding ).toBe( '' );
+		expect( saveNew.style.display ).toBe( '' );
+	} );
+
+	test( 'a Stripe load error keeps the method blocked through a remount', async () => {
+		jest.useRealTimers();
+		await mountStripePaymentElement( apiMock, cardElement );
+		eventHandlersFromElementsCreate.loaderror.forEach( ( handler ) =>
+			handler( { error: { message: 'Invalid configuration' } } )
+		);
+
+		await mountStripePaymentElement( apiMock, cardElement );
+		await processPayment( apiMock, checkoutForm, 'card' );
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+		expect( showErrorCheckout ).toHaveBeenCalledWith(
+			'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.'
+		);
+		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+	} );
+
+	test( 'tells screen readers when the fields load after the notice', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		// The status region must exist before its text changes, or screen
+		// readers don't announce it.
+		const status = document.querySelector( '[role="status"]' );
+		expect( status ).toBeEmptyDOMElement();
+
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		expect( status ).not.toBeEmptyDOMElement();
+	} );
+
+	test( 'says nothing when the fields load without a notice', async () => {
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		expect( document.querySelector( '[role="status"]' ) ).toBeNull();
+	} );
+
+	test( 'announces the notice to screen readers', () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( getNotice( cardElement ) ).toHaveAttribute( 'role', 'alert' );
+	} );
+
+	test( 'announces a method only once when its box is replaced', () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		// WooCommerce replaces the payment fragment when the total changes.
+		cardElement.remove();
+		cardElement = createUpeElement( 'card' );
+
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( getNotice( cardElement ) ).not.toBeNull();
+		expect( getNotice( cardElement ) ).not.toHaveAttribute( 'role' );
+	} );
+
+	test( 'a timer for a replaced box leaves the announcement for the live one', () => {
+		const replacedElement = cardElement;
+		startStripeJsSlowNotice( [ replacedElement ] );
+		replacedElement.remove();
+		cardElement = createUpeElement( 'card' );
+		startStripeJsSlowNotice( [ cardElement ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( getNotice( replacedElement ) ).toBeNull();
+		expect( getNotice( cardElement ) ).toHaveAttribute( 'role', 'alert' );
+	} );
+
+	test( 'a late mount clears the live box when a replaced box mounted first', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		// WooCommerce replaces the payment fragment while Stripe.js is
+		// pending, and updated_checkout puts the notice in the new box.
+		const replacedElement = cardElement;
+		replacedElement.remove();
+		cardElement = createUpeElement( 'card' );
+		restoreStripeJsSlowNotices();
+
+		// Both mount loops resume once Stripe.js arrives, the old one first.
+		await mountStripePaymentElement( apiMock, replacedElement );
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		expect( getNotice( cardElement ) ).toBeNull();
+		expect( cardElement.style.padding ).toBe( '' );
+	} );
+
+	test( 'a replaced box mounting first keeps the method blocked until the live box mounts', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		const noticeText = getNotice( cardElement ).textContent;
+		const replacedElement = cardElement;
+		replacedElement.remove();
+		cardElement = createUpeElement( 'card' );
+		restoreStripeJsSlowNotices();
+		jest.useRealTimers();
+
+		await mountStripePaymentElement( apiMock, replacedElement );
+		await processPayment( apiMock, checkoutForm, 'card' );
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+		expect( showErrorCheckout ).toHaveBeenCalledWith( noticeText );
+		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+	} );
+
+	test( 'a replaced box waking last leaves the fields in the live box', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		const replacedElement = cardElement;
+		replacedElement.remove();
+		cardElement = createUpeElement( 'card' );
+		restoreStripeJsSlowNotices();
+
+		// The new mount loop wakes first, then the one for the replaced box.
+		await mountStripePaymentElement( apiMock, cardElement );
+		await mountStripePaymentElement( apiMock, replacedElement );
+
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+		expect( mockMountFunction ).toHaveBeenCalledWith( cardElement );
+	} );
+
+	test( 'a second mount loop on the same box leaves the mounted element alone', async () => {
+		let resolveFirstStripe;
+		const firstAskedForStripe = new Promise( ( asked ) => {
+			apiMock.getStripeForUPE.mockImplementationOnce( () => {
+				asked();
+				return new Promise( ( resolve ) => {
+					resolveFirstStripe = resolve;
+				} );
+			} );
+		} );
+		// A second updated_checkout that keeps the box starts another loop.
+		const firstMount = mountStripePaymentElement( apiMock, cardElement );
+		await firstAskedForStripe;
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		resolveFirstStripe( {
+			elements: mockElements,
+			createPaymentMethod: mockCreatePaymentMethod,
+		} );
+		await firstMount;
+
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'a replaced box getting Stripe.js last reuses the live element', async () => {
+		let resolveReplacedStripe;
+		const replacedAskedForStripe = new Promise( ( asked ) => {
+			apiMock.getStripeForUPE.mockImplementationOnce( () => {
+				asked();
+				return new Promise( ( resolve ) => {
+					resolveReplacedStripe = resolve;
+				} );
+			} );
+		} );
+		const replacedElement = cardElement;
+		const replacedMount = mountStripePaymentElement(
+			apiMock,
+			replacedElement
+		);
+		await replacedAskedForStripe;
+		// WooCommerce replaces the box, and the new loop gets Stripe.js first.
+		replacedElement.remove();
+		cardElement = createUpeElement( 'card' );
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		resolveReplacedStripe( {
+			elements: mockElements,
+			createPaymentMethod: mockCreatePaymentMethod,
+		} );
+		await replacedMount;
+
+		expect( mockCreateFunction ).toHaveBeenCalledTimes( 1 );
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+		expect( mockMountFunction ).toHaveBeenCalledWith( cardElement );
+	} );
+
+	test( 'points the method radio at the notice while it shows', async () => {
+		createPaymentMethodListItem( 'card' );
+		const element = listItem.querySelector( '.wcpay-upe-element' );
+		const radio = listItem.querySelector( 'input[name="payment_method"]' );
+		startStripeJsSlowNotice( [ element ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect( radio ).toHaveAttribute(
+			'aria-describedby',
+			`wcpay-test-description ${ getNotice( element ).id }`
+		);
+
+		await mountStripePaymentElement( apiMock, element );
+
+		expect( radio ).toHaveAttribute(
+			'aria-describedby',
+			'wcpay-test-description'
+		);
+	} );
+
+	test( 'with saved methods listed, points the new payment method radio at the notice', () => {
+		createPaymentMethodListItem( 'card' );
+		// WooCommerce lists saved methods first, ending with a "new
+		// payment method" radio that reveals the fields.
+		listItem
+			.querySelector( '.payment_box' )
+			.insertAdjacentHTML(
+				'afterbegin',
+				'<input type="radio" name="wc-woocommerce_payments-payment-token" value="new" />'
+			);
+		const element = listItem.querySelector( '.wcpay-upe-element' );
+		startStripeJsSlowNotice( [ element ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect(
+			listItem.querySelector( 'input[value="new"]' )
+		).toHaveAttribute( 'aria-describedby', getNotice( element ).id );
+		expect(
+			listItem.querySelector( 'input[name="payment_method"]' )
+		).toHaveAttribute( 'aria-describedby', 'wcpay-test-description' );
+	} );
+
+	test( 'points the method radio at the notice when a theme wraps the box', () => {
+		createPaymentMethodListItem( 'card' );
+		const paymentBox = listItem.querySelector( '.payment_box' );
+		const wrapper = document.createElement( 'div' );
+		paymentBox.replaceWith( wrapper );
+		wrapper.appendChild( paymentBox );
+		const element = listItem.querySelector( '.wcpay-upe-element' );
+		listItem.classList.add( 'wc_payment_method' );
+		startStripeJsSlowNotice( [ element ] );
+
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		expect(
+			listItem.querySelector( 'input[name="payment_method"]' )
+		).toHaveAttribute(
+			'aria-describedby',
+			`wcpay-test-description ${ getNotice( element ).id }`
+		);
+	} );
+
+	describe( 'focus on the "save payment method" checkbox', () => {
+		let checkbox;
+		let radio;
+
+		beforeEach( () => {
+			createPaymentMethodListItem( 'card' );
+			listItem.querySelector(
+				'.woocommerce-SavedPaymentMethods-saveNew'
+			).innerHTML = '<input type="checkbox" />';
+			checkbox = listItem.querySelector( 'input[type="checkbox"]' );
+			radio = listItem.querySelector( 'input[name="payment_method"]' );
+			// jsdom lays nothing out, so mark the radio as rendered.
+			radio.getClientRects = () => [ {} ];
+		} );
+
+		test( 'moves to the notice when WooCommerce hides the only radio', () => {
+			// With a single gateway, WooCommerce hides its radio.
+			radio.getClientRects = () => [];
+			const element = listItem.querySelector( '.wcpay-upe-element' );
+			checkbox.focus();
+			startStripeJsSlowNotice( [ element ] );
+
+			jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+			expect( checkbox.ownerDocument.activeElement ).toBe(
+				getNotice( element )
+			);
+			expect( getNotice( element ) ).toHaveAttribute( 'tabindex', '-1' );
+		} );
+
+		test( 'goes back to the checkbox when a late mount removes the focused notice', async () => {
+			radio.getClientRects = () => [];
+			checkbox.getClientRects = () => [ {} ];
+			const element = listItem.querySelector( '.wcpay-upe-element' );
+			checkbox.focus();
+			startStripeJsSlowNotice( [ element ] );
+			jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+			await mountStripePaymentElement( apiMock, element );
+
+			expect( checkbox.ownerDocument.activeElement ).toBe( checkbox );
+		} );
+
+		test( 'moves to a filled notice after a Stripe load error', async () => {
+			radio.getClientRects = () => [];
+			const element = listItem.querySelector( '.wcpay-upe-element' );
+			await mountStripePaymentElement( apiMock, element );
+			let textOnFocus;
+			element.addEventListener( 'focusin', ( event ) => {
+				textOnFocus = event.target.textContent;
+			} );
+			checkbox.focus();
+
+			eventHandlersFromElementsCreate.loaderror.forEach( ( handler ) =>
+				handler( { error: { message: 'Invalid configuration' } } )
+			);
+
+			expect( textOnFocus ).toBe( 'Invalid configuration' );
+		} );
+
+		test( 'moves to the method radio when the notice hides the checkbox', () => {
+			checkbox.focus();
+			startStripeJsSlowNotice( [
+				listItem.querySelector( '.wcpay-upe-element' ),
+			] );
+
+			jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+			expect( checkbox.ownerDocument.activeElement ).toBe(
+				listItem.querySelector( 'input[name="payment_method"]' )
+			);
+		} );
+
+		test( 'lands on a radio that already describes the filled notice', () => {
+			const element = listItem.querySelector( '.wcpay-upe-element' );
+			let stateOnFocus;
+			radio.addEventListener( 'focus', () => {
+				const notice = getNotice( element );
+				stateOnFocus = {
+					describedBy: radio.getAttribute( 'aria-describedby' ),
+					noticeId: notice?.id,
+					noticeText: notice?.textContent,
+					noticeRole: notice?.getAttribute( 'role' ),
+				};
+			} );
+			checkbox.focus();
+			startStripeJsSlowNotice( [ element ] );
+
+			jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+			expect( stateOnFocus ).toEqual( {
+				describedBy: `wcpay-test-description ${ getNotice( element ).id }`,
+				noticeId: getNotice( element ).id,
+				noticeText: getNotice( element ).textContent,
+				noticeRole: 'alert',
+			} );
+		} );
+
+		describe( 'when the shopper is elsewhere', () => {
+			let elsewhere;
+
+			beforeEach( () => {
+				elsewhere = document.createElement( 'input' );
+				document.body.appendChild( elsewhere );
+			} );
+
+			afterEach( () => {
+				elsewhere.remove();
+			} );
+
+			test( 'stays put', () => {
+				elsewhere.focus();
+				startStripeJsSlowNotice( [
+					listItem.querySelector( '.wcpay-upe-element' ),
+				] );
+
+				jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+				expect( checkbox.ownerDocument.activeElement ).toBe(
+					elsewhere
+				);
+			} );
+		} );
+	} );
+
+	test( 'puts the notice back after a checkout error removes it', () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		removeAllErrorNotices();
+
+		restoreStripeJsSlowNotices();
+
+		expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+		expect( getNotice( cardElement ) ).not.toHaveAttribute( 'role' );
+	} );
+
+	test( 'does not put the notice back once the element has mounted', async () => {
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		restoreStripeJsSlowNotices();
+
+		expect( cardElement.querySelector( '.woocommerce-error' ) ).toBeNull();
+	} );
+
+	describe( 'mounting every method', () => {
+		afterEach( () => {
+			delete window.Stripe;
+		} );
+
+		test( 'mounts each method and cancels the notice', async () => {
+			const onMounted = jest.fn();
+
+			await mountStripePaymentElements(
+				apiMock,
+				[ cardElement, idealElement ],
+				'shortcode_checkout',
+				onMounted
+			);
+			jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+			expect( mockMountFunction ).toHaveBeenCalledWith( cardElement );
+			expect( mockMountFunction ).toHaveBeenCalledWith( idealElement );
+			expect( onMounted ).toHaveBeenCalledWith( cardElement );
+			expect( onMounted ).toHaveBeenCalledWith( idealElement );
+			expect( document.querySelector( '.woocommerce-error' ) ).toBeNull();
+		} );
+
+		test( 'an early failure without Stripe.js still shows the notice after 5 s', async () => {
+			delete window.Stripe;
+			apiMock.getStripeForUPE.mockRejectedValueOnce(
+				new Error( 'Stripe.js provenance check failed' )
+			);
+
+			await mountStripePaymentElements( apiMock, [ cardElement ] );
+			jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+			expect( console ).toHaveWarnedWith(
+				'WooPayments: the payment fields could not be mounted without Stripe.js.',
+				new Error( 'Stripe.js provenance check failed' )
+			);
+		} );
+
+		test.each( [
+			'Something else broke',
+			// A foreign Stripe.js is an integrity failure, not a blocked
+			// one, so the ad blocker notice would mislead.
+			'Stripe.js provenance check failed',
+		] )(
+			'a failure with Stripe.js loaded rejects and shows no notice: %s',
+			async ( message ) => {
+				loadStripeJs();
+				apiMock.getStripeForUPE.mockRejectedValueOnce(
+					new Error( message )
+				);
+
+				await expect(
+					mountStripePaymentElements( apiMock, [ cardElement ] )
+				).rejects.toThrow( message );
+				// Without Stripe.js the timer's own guard would let the
+				// notice through, so only a cancelled timer keeps it away.
+				delete window.Stripe;
+				jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+				expect(
+					cardElement.querySelector( '.woocommerce-error' )
+				).toBeNull();
+			}
+		);
+
+		test( 'a failure while the Stripe.js tag waits for its src keeps the notice', async () => {
+			loadStripeJs( { withSrc: false } );
+			apiMock.getStripeForUPE.mockRejectedValueOnce(
+				new Error( 'Stripe object not found' )
+			);
+
+			await mountStripePaymentElements( apiMock, [ cardElement ] );
+			jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+			expect( console ).toHaveWarned();
+		} );
+	} );
+
+	test( 'a failed mount of one method keeps its notice and rejects', async () => {
+		apiMock.getStripeForUPE.mockRejectedValueOnce(
+			new Error( 'Stripe object not found' )
+		);
+		startStripeJsSlowNotice( [ cardElement ] );
+		jest.advanceTimersByTime( SLOW_LOAD_MS );
+
+		await expect(
+			mountStripePaymentElement( apiMock, cardElement )
+		).rejects.toThrow( 'Stripe object not found' );
+
+		expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
 	} );
 } );

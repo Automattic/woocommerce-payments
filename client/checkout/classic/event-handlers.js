@@ -16,7 +16,8 @@ import {
 import {
 	processPayment,
 	processPaymentIfNotUsingSavedMethod,
-	mountStripePaymentElement,
+	mountStripePaymentElements,
+	restoreStripeJsSlowNotices,
 	renderTerms,
 	updateLinkEmail,
 	createAndConfirmSetupIntent,
@@ -72,9 +73,15 @@ jQuery( function ( $ ) {
 		unblockUI( $forms );
 	} );
 
+	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
+
 	$( document.body ).on( 'updated_checkout', () => {
 		swapDarkIcons();
 		maybeMountStripePaymentElement( 'shortcode_checkout' );
+		// Only after the mount check above, which runs synchronously: it
+		// mounts only into empty boxes, so a notice put back first would
+		// stop a replaced payment fragment from ever getting its fields.
+		restoreStripeJsSlowNotices();
 		injectPaymentMethodLogos();
 	} );
 
@@ -396,14 +403,12 @@ jQuery( function ( $ ) {
 		const $upeElements = $upeForms.find( '.wcpay-upe-element' );
 
 		if ( $upeElements.length && ! $upeElements.children().length ) {
-			for ( const upeElement of $upeElements.toArray() ) {
-				await mountStripePaymentElement(
-					api,
-					upeElement,
-					elementsLocation
-				);
-				restrictPaymentMethodToLocation( upeElement );
-			}
+			await mountStripePaymentElements(
+				api,
+				$upeElements.toArray(),
+				elementsLocation,
+				restrictPaymentMethodToLocation
+			);
 		}
 	}
 

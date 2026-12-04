@@ -10,7 +10,7 @@ import {
 } from 'wcpay/utils/express-checkout';
 import {
 	assertStripeJsOrigin,
-	isStripeJsSrcPending,
+	isStripeJsReady,
 } from '../utils/verify-stripe-origin';
 
 /**
@@ -72,7 +72,7 @@ export default class WCPayAPI {
 		const maxWaitTime = 600 * 1000; // 600 seconds
 		const waitInterval = 100;
 		let currentWaitTime = 0;
-		while ( ! window.Stripe || isStripeJsSrcPending() ) {
+		while ( ! isStripeJsReady() ) {
 			await new Promise( ( resolve ) =>
 				setTimeout( resolve, waitInterval )
 			);
