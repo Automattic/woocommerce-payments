@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Verify analytics rates and release storefront currency objects.
+PHPUnit tests: Verify analytics rates and release storefront currency objects.
