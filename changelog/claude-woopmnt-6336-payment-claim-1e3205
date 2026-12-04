@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop two overlapping payment requests for one order from charging it twice. The second request waits for the first and then shows its result.

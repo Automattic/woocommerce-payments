@@ -7,6 +7,8 @@
 
 namespace WCPay;
 
+use Automattic\WooCommerce\Caches\OrderCache;
+use Automattic\WooCommerce\Internal\DataStores\Orders\OrdersTableDataStore;
 use Automattic\WooCommerce\Utilities\OrderUtil;
 use WC_Order;
 use WC_Payment_Gateway_WCPay;
@@ -54,6 +56,33 @@ class Duplicate_Payment_Prevention_Service {
 	const FLAG_PREVIOUS_SUCCESSFUL_INTENT = 'wcpay_previous_successful_intent';
 
 	/**
+	 * Prefix of the `wc_rate_limits` key that marks an order as being paid by a request.
+	 */
+	private const PAYMENT_CLAIM_KEY_PREFIX = 'wcpay_payment_claim_';
+
+	/**
+	 * Seconds a claim lasts. Longer than a request's calls to the server, which time out after 70 seconds each.
+	 */
+	private const PAYMENT_CLAIM_EXPIRY_SECONDS = 300;
+
+	/**
+	 * How many times a request waits for another request paying the same order. About ten seconds in all.
+	 */
+	private const PAYMENT_CLAIM_WAITS = 20;
+
+	/**
+	 * Length of each wait, in microseconds.
+	 */
+	private const PAYMENT_CLAIM_WAIT_MICROSECONDS = 500000;
+
+	/**
+	 * The claims this request holds: the expiry it stored, by order ID.
+	 *
+	 * @var int[]
+	 */
+	private $payment_claims = [];
+
+	/**
 	 * WC_Payments_Order_Service instance.
 	 *
 	 * @var WC_Payments_Order_Service
@@ -76,6 +105,289 @@ class Duplicate_Payment_Prevention_Service {
 	public function init( WC_Payment_Gateway_WCPay $gateway, WC_Payments_Order_Service $order_service ) {
 		$this->gateway       = $gateway;
 		$this->order_service = $order_service;
+	}
+
+	/**
+	 * Claims the order for this request, so that no other request pays it at the same time.
+	 *
+	 * The duplicate checks read the order, and two requests paying it at once both find it unpaid. So the claim
+	 * comes first. While another request holds the order, this one waits for it. Once claimed, the order is read
+	 * again from storage, since another request may have paid it or changed it since this one loaded it. If
+	 * that request settled the order, this one returns the order received page and does nothing else.
+	 *
+	 * Release the claim with `release_order_payment_claim()`. A request that exits first releases it at
+	 * shutdown. If the claim cannot be stored on two tries in a row, the payment goes ahead without one.
+	 *
+	 * @param WC_Order $order The order being paid. Read again from storage once claimed.
+	 *
+	 * @return array|null Null when this request may go on to pay the order, its payment result otherwise.
+	 */
+	public function claim_order_payment( WC_Order $order ): ?array {
+		$claimed     = $this->try_to_claim_order_payment( $order );
+		$table_works = null !== $claimed;
+		for ( $waits = 0; true !== $claimed; ++$waits ) {
+			// A failed query can be another request's lock on the claim, as a deadlock between two requests taking
+			// it is, so it counts as held. Only a table that has failed on every try, twice, lets the payment go
+			// ahead without a claim.
+			if ( null === $claimed && ! $table_works && $waits > 0 ) {
+				\WC_Payments_Utils::log_to_wc( sprintf( 'Order %d was paid without a claim, which could not be stored.', $order->get_id() ) );
+				break;
+			}
+			if ( self::PAYMENT_CLAIM_WAITS === $waits ) {
+				return $this->refuse_payment_while_order_is_being_paid( $order );
+			}
+			$this->wait_before_claiming_again();
+			$claimed     = $this->try_to_claim_order_payment( $order );
+			$table_works = $table_works || null !== $claimed;
+		}
+
+		$loaded_status = $order->get_status();
+		$this->reload_order( $order );
+
+		if ( $order->get_status() !== $loaded_status && $this->was_settled_by_another_request( $order ) ) {
+			return $this->show_payment_made_by_another_request( $order );
+		}
+
+		return null;
+	}
+
+	/**
+	 * Releases this request's claim on the order, so the next payment for it can start.
+	 *
+	 * @param WC_Order $order The order.
+	 *
+	 * @return void
+	 */
+	public function release_order_payment_claim( WC_Order $order ): void {
+		$this->release_payment_claim( $order->get_id() );
+	}
+
+	/**
+	 * Releases every claim this request still holds.
+	 *
+	 * Hooked on `shutdown` once an order is claimed, since `exit` and fatal errors skip the gateway's `finally`.
+	 *
+	 * @return void
+	 */
+	public function release_all_order_payment_claims(): void {
+		foreach ( array_keys( $this->payment_claims ) as $order_id ) {
+			$this->release_payment_claim( $order_id );
+		}
+	}
+
+	/**
+	 * Pauses before trying to claim the order again.
+	 *
+	 * @return void
+	 */
+	protected function wait_before_claiming_again(): void {
+		usleep( self::PAYMENT_CLAIM_WAIT_MICROSECONDS );
+	}
+
+	/**
+	 * Reads the order again from storage, past this request's caches, as another request may have saved it
+	 * since this one loaded it.
+	 *
+	 * Left stale, the status would have a later save undo the other request's payment, and the total would
+	 * charge or compare an amount the order no longer has. The data store read sets the stored values as
+	 * loaded, so saving the order records no status transition.
+	 *
+	 * @param WC_Order $order The order being paid.
+	 *
+	 * @return void
+	 */
+	private function reload_order( WC_Order $order ): void {
+		$order_id = $order->get_id();
+
+		wp_cache_delete( $order_id, 'posts' );
+		wp_cache_delete( $order_id, 'post_meta' );
+
+		if ( \WC_Payments_Utils::is_hpos_tables_usage_enabled() && class_exists( OrdersTableDataStore::class ) ) {
+			$orders_table_data_store = wc_get_container()->get( OrdersTableDataStore::class );
+			// Internal to WooCommerce, and missing from the older versions the plugin supports.
+			if ( method_exists( $orders_table_data_store, 'clear_cached_data' ) ) {
+				$orders_table_data_store->clear_cached_data( [ $order_id ] );
+			}
+		}
+
+		// So that callers which load the order again after the payment, as the Store API does, read it as stored.
+		if ( class_exists( OrderCache::class ) ) {
+			wc_get_container()->get( OrderCache::class )->remove( $order_id );
+		}
+
+		$order->get_data_store()->read( $order );
+		$order->read_meta_data( true );
+	}
+
+	/**
+	 * Whether another request settled the order after this one loaded it: moved it to a status the shopper can't
+	 * pay in, other than cancelled, such as paid, on hold with an authorization or a voucher, refunded, or a
+	 * store's own status for paid orders. WooCommerce sends only payable orders to the gateway, and the wait must
+	 * not let others in.
+	 *
+	 * @param WC_Order $order The order being paid, as stored.
+	 *
+	 * @return bool
+	 */
+	private function was_settled_by_another_request( WC_Order $order ): bool {
+		// A subscription's card change runs against a subscription that is not payable.
+		if ( $this->gateway->is_changing_payment_method_for_subscription() ) {
+			return false;
+		}
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
+		$declared = apply_filters( 'woocommerce_valid_order_statuses_for_payment', [ Order_Status::PENDING, Order_Status::FAILED ], $order );
+
+		// A declined payment leaves the order failed, which stays payable whatever a callback returns. Nothing paid
+		// a cancelled order either, so both go on to the checks.
+		$not_settled = array_merge( [ Order_Status::PENDING, Order_Status::FAILED, Order_Status::CANCELLED ], array_filter( (array) $declared, 'is_string' ) );
+		if ( $order->has_status( $not_settled ) ) {
+			return false;
+		}
+
+		if ( ! $order->has_status( wc_get_is_paid_statuses() ) ) {
+			return true;
+		}
+
+		/** This filter is documented in includes/class-duplicate-payment-prevention-service.php */
+		return (bool) apply_filters( 'wcpay_should_prevent_payment_for_paid_order', true, $order, $order->get_status() );
+	}
+
+	/**
+	 * Sends the shopper to the order received page for the payment another request made, and leaves the order,
+	 * the session and the payment as they are.
+	 *
+	 * @param WC_Order $order The order being paid, as stored.
+	 *
+	 * @return array The successful payment result.
+	 */
+	private function show_payment_made_by_another_request( WC_Order $order ): array {
+		\WC_Payments_Utils::log_to_wc( sprintf( 'Order %d was settled by another request after this request loaded it, so this request did not pay it.', $order->get_id() ), 'info' );
+
+		$return_url = $this->gateway->get_return_url( $order );
+		$return_url = add_query_arg( self::FLAG_PREVIOUS_SUCCESSFUL_INTENT, 'yes', $return_url );
+
+		return [ // nosemgrep: audit.php.wp.security.xss.query-arg -- https://woocommerce.github.io/code-reference/classes/WC-Payment-Gateway.html#method_get_return_url is passed in.
+			'result'   => 'success',
+			'redirect' => $return_url,
+		];
+	}
+
+	/**
+	 * Stores a claim on the order, unless another request holds one that has not expired.
+	 *
+	 * The insert both checks and claims, so two requests cannot both get the order. An ignored insert changes
+	 * no row on any connection, where an unchanged update counts as one on some.
+	 *
+	 * @param WC_Order $order The order being paid.
+	 *
+	 * @return bool|null True when claimed, false when another request holds the order, null when the claim
+	 *                   could not be stored.
+	 */
+	private function try_to_claim_order_payment( WC_Order $order ): ?bool {
+		global $wpdb;
+
+		$key = self::PAYMENT_CLAIM_KEY_PREFIX . $order->get_id();
+		$now = time();
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The claim must not be cached.
+		$cleared = $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}wc_rate_limits WHERE rate_limit_key = %s AND rate_limit_expiry < %d",
+				$key,
+				$now
+			)
+		);
+		$expiry  = $now + self::PAYMENT_CLAIM_EXPIRY_SECONDS;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The claim must not be cached.
+		$claimed = false === $cleared ? false : $wpdb->query(
+			$wpdb->prepare(
+				"INSERT IGNORE INTO {$wpdb->prefix}wc_rate_limits (rate_limit_key, rate_limit_expiry, rate_limit_remaining) VALUES (%s, %d, 0)",
+				$key,
+				$expiry
+			)
+		);
+		if ( false === $claimed ) {
+			\WC_Payments_Utils::log_to_wc( sprintf( 'Could not claim order %d for payment: %s', $order->get_id(), $wpdb->last_error ) );
+			return null;
+		}
+		if ( 0 === $claimed ) {
+			return false;
+		}
+
+		$this->payment_claims[ $order->get_id() ] = $expiry;
+		add_action( 'shutdown', [ $this, 'release_all_order_payment_claims' ] );
+
+		return true;
+	}
+
+	/**
+	 * Deletes this request's claim on the order. A claim another request took over once this one expired stays.
+	 *
+	 * @param int $order_id The order.
+	 *
+	 * @return void
+	 */
+	private function release_payment_claim( int $order_id ): void {
+		global $wpdb;
+
+		if ( ! isset( $this->payment_claims[ $order_id ] ) ) {
+			return;
+		}
+
+		$expiry = $this->payment_claims[ $order_id ];
+		unset( $this->payment_claims[ $order_id ] );
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The claim must not be cached.
+		$released = $wpdb->query(
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}wc_rate_limits WHERE rate_limit_key = %s AND rate_limit_expiry = %d",
+				self::PAYMENT_CLAIM_KEY_PREFIX . $order_id,
+				$expiry
+			)
+		);
+		if ( false === $released ) {
+			\WC_Payments_Utils::log_to_wc( sprintf( 'Could not release the payment claim on order %d: %s', $order_id, $wpdb->last_error ) );
+		}
+	}
+
+	/**
+	 * Stops a payment while another request is still paying the order. The order is left as it is.
+	 *
+	 * @param WC_Order $order The order being paid.
+	 *
+	 * @return array The failed payment result.
+	 */
+	private function refuse_payment_while_order_is_being_paid( WC_Order $order ): array {
+		\WC_Payments_Utils::log_to_wc( sprintf( 'Order %d was still being paid by another request, so this request did not pay it.', $order->get_id() ), 'warning' );
+
+		return $this->fail_payment(
+			$order,
+			__( 'A payment for this order is already in progress. Please wait a moment, then check your order status before trying again.', 'woocommerce-payments' ),
+			'payment_already_in_progress'
+		);
+	}
+
+	/**
+	 * Shows the shopper why the payment did not start, on either checkout, and returns the failed result.
+	 *
+	 * @param WC_Order $order      The order being paid.
+	 * @param string   $message    The translated message for the shopper.
+	 * @param string   $error_code The error code for the payment result.
+	 *
+	 * @return array The failed payment result.
+	 */
+	private function fail_payment( WC_Order $order, string $message, string $error_code ): array {
+		// The classic checkout shows the notice. The block checkout shows what the gateway's error action puts
+		// on the payment result.
+		wc_add_notice( $message, 'error' );
+		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php */
+		do_action( 'wcpay_update_payment_result_on_error', new Process_Payment_Exception( $message, $error_code ), $order );
+
+		return [
+			'result'   => 'fail',
+			'redirect' => '',
+		];
 	}
 
 	/**
@@ -333,17 +645,11 @@ class Duplicate_Payment_Prevention_Service {
 			$intent_id
 		);
 
-		// The classic checkout shows the notice. The block checkout shows what the gateway's error action puts
-		// on the payment result.
-		$message = __( 'Your earlier payment attempt for this order is still in progress. Please wait a moment and try again.', 'woocommerce-payments' );
-		wc_add_notice( $message, 'error' );
-		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php */
-		do_action( 'wcpay_update_payment_result_on_error', new Process_Payment_Exception( $message, 'earlier_payment_attempt_in_progress' ), $order );
-
-		return [
-			'result'   => 'fail',
-			'redirect' => '',
-		];
+		return $this->fail_payment(
+			$order,
+			__( 'Your earlier payment attempt for this order is still in progress. Please wait a moment and try again.', 'woocommerce-payments' ),
+			'earlier_payment_attempt_in_progress'
+		);
 	}
 
 	/**

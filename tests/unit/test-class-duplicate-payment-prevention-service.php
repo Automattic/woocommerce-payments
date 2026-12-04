@@ -27,6 +27,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	const RETURN_URL = 'https://example.com/order-received';
 
+	const CHANGED_TOTAL = '1001.00';
+
 	/**
 	 * A payment WooPay charged and posts with its request.
 	 */
@@ -54,6 +56,27 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	private $mock_gateway;
 
 	/**
+	 * The `query` filter that makes `wc_rate_limits` queries fail, while one is in place.
+	 *
+	 * @var callable|null
+	 */
+	private $query_breaker;
+
+	/**
+	 * Whether `$wpdb` suppressed errors before a test broke the queries.
+	 *
+	 * @var bool
+	 */
+	private $suppressed_errors;
+
+	/**
+	 * Messages written to the WooCommerce log, while they are captured.
+	 *
+	 * @var string[]
+	 */
+	private $logged = [];
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -69,6 +92,12 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 * Post-test teardown
 	 */
 	public function tear_down() {
+		global $wpdb;
+
+		$this->restore_rate_limit_queries();
+		remove_filter( 'woocommerce_logger_log_message', [ $this, 'capture_log_message' ] );
+		remove_action( 'shutdown', [ $this->service, 'release_all_order_payment_claims' ] );
+		$wpdb->query( "DELETE FROM {$wpdb->prefix}wc_rate_limits WHERE rate_limit_key LIKE 'wcpay_payment_claim_%'" );
 		unset( $_POST['platform-checkout-intent'] );
 		wc_clear_notices();
 		WC()->session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER, null );
@@ -1187,5 +1216,606 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertNull(
 			WC()->session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER )
 		);
+	}
+
+	public function test_claim_order_payment_lets_the_first_request_pay() {
+		$order = WC_Helper_Order::create_order();
+
+		$result = $this->service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+		$this->assertEqualsWithDelta( time() + 300, $this->get_claim_expiry( $order->get_id() ), 2 );
+	}
+
+	public function test_claim_order_payment_stops_a_request_while_another_request_pays_the_order() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits();
+		$errors  = [];
+		$record  = function ( $e ) use ( &$errors ) {
+			$errors[] = $e->get_error_code();
+		};
+		add_action( 'wcpay_update_payment_result_on_error', $record );
+
+		$result = $service->claim_order_payment( $order );
+
+		remove_action( 'wcpay_update_payment_result_on_error', $record );
+		$this->assertSame(
+			[
+				'result'   => 'fail',
+				'redirect' => '',
+			],
+			$result
+		);
+		$this->assertSame( 20, $service->waits );
+		$this->assertSame( [ 'payment_already_in_progress' ], $errors );
+		$this->assertSame( 'A payment for this order is already in progress. Please wait a moment, then check your order status before trying again.', wc_get_notices( 'error' )[0]['notice'] );
+		$stored_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'pending', $stored_order->get_status() );
+		$this->assertSame( [], wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+	}
+
+	public function test_claim_order_payment_lets_a_request_pay_once_the_other_request_is_done() {
+		$order = WC_Helper_Order::create_order();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+		$this->assertSame( 1, $service->waits );
+		$this->assertEqualsWithDelta( time() + 300, $this->get_claim_expiry( $order->get_id() ), 2 );
+	}
+
+	public function test_claim_order_payment_takes_over_a_claim_that_expired() {
+		$order = WC_Helper_Order::create_order();
+		$this->insert_claim( $order->get_id(), time() - 1 );
+		$service = $this->service_that_waits();
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+		$this->assertSame( 0, $service->waits );
+		$this->assertEqualsWithDelta( time() + 300, $this->get_claim_expiry( $order->get_id() ), 2 );
+	}
+
+	/**
+	 * @dataProvider provide_order_stores
+	 */
+	public function test_claim_order_payment_reads_the_order_as_another_request_stored_it( bool $hpos ) {
+		if ( $hpos ) {
+			$this->store_orders_in_hpos_with_data_caching();
+		} else {
+			$this->set_order_storage( false );
+		}
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		wc_get_order( $order->get_id() );
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::FAILED, self::CHANGED_TOTAL );
+				$this->write_intent_id_in_another_request( $order->get_id(), self::ATTACHED_INTENT_ID );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+		$this->assertSame( 'failed', $order->get_status() );
+		$this->assertEquals( '1001.00', $order->get_total() );
+		$this->assertSame( 'pi_attached_intent_id', $order->get_meta( '_intent_id' ) );
+		$this->assertSame( 'failed', wc_get_order( $order->get_id() )->get_status() );
+	}
+
+	public function provide_order_stores(): array {
+		return [
+			'posts'                  => [ false ],
+			'HPOS with data caching' => [ true ],
+		];
+	}
+
+	public function test_saving_a_claimed_order_records_no_status_change() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::FAILED );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$service->claim_order_payment( $order );
+		$order->save();
+
+		$this->assertSame( 'failed', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( [], wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+	}
+
+	/**
+	 * @dataProvider provide_statuses_another_request_leaves_a_settled_order_in
+	 */
+	public function test_claim_order_payment_shows_the_payment_another_request_made( string $settled_status ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$this->mock_gateway->method( 'get_return_url' )->willReturn( self::RETURN_URL );
+		$service = $this->service_that_waits(
+			function () use ( $order, $settled_status ) {
+				$this->save_as_another_request( $order->get_id(), $settled_status );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertSame(
+			[
+				'result'   => 'success',
+				'redirect' => 'https://example.com/order-received?wcpay_previous_successful_intent=yes',
+			],
+			$result
+		);
+		$this->assertSame( $settled_status, wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( [], wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+		$this->assertNull( WC()->session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER ) );
+	}
+
+	public function provide_statuses_another_request_leaves_a_settled_order_in(): array {
+		return [
+			'paid'                     => [ Order_Status::PROCESSING ],
+			'authorized or on voucher' => [ Order_Status::ON_HOLD ],
+			'refunded'                 => [ Order_Status::REFUNDED ],
+			'a store\'s own status'    => [ 'awaiting-shipment' ],
+		];
+	}
+
+	public function test_claim_order_payment_lets_a_request_pay_an_order_the_other_request_did_not() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::FAILED );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	public function test_claim_order_payment_leaves_an_order_paid_before_this_request_loaded_it_to_the_checks() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PROCESSING );
+		$order->save();
+
+		$result = $this->service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	/**
+	 * @dataProvider provide_payable_status_declarations
+	 */
+	public function test_claim_order_payment_lets_a_request_pay_an_order_left_payable( $declared, string $status_left ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$declare = function () use ( $declared ) {
+			return $declared;
+		};
+		add_filter( 'woocommerce_valid_order_statuses_for_payment', $declare );
+		$service = $this->service_that_waits(
+			function () use ( $order, $status_left ) {
+				$this->save_as_another_request( $order->get_id(), $status_left );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		remove_filter( 'woocommerce_valid_order_statuses_for_payment', $declare );
+		$this->assertNull( $result );
+	}
+
+	public function provide_payable_status_declarations(): array {
+		return [
+			'declined, with failed dropped by a callback' => [ [ Order_Status::PENDING ], Order_Status::FAILED ],
+			'declined, with a callback returning null'    => [ null, Order_Status::FAILED ],
+			'a status the store declares payable'         => [ [ Order_Status::PENDING, Order_Status::FAILED, 'awaiting-pay' ], 'awaiting-pay' ],
+		];
+	}
+
+	public function test_claim_order_payment_lets_a_request_go_on_when_another_request_cancelled_the_order() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::CANCELLED );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	public function test_claim_order_payment_defers_to_an_extension_letting_a_paid_order_be_paid() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		add_filter( 'wcpay_should_prevent_payment_for_paid_order', '__return_false' );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::PROCESSING );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		remove_filter( 'wcpay_should_prevent_payment_for_paid_order', '__return_false' );
+		$this->assertNull( $result );
+	}
+
+	public function test_claim_order_payment_lets_a_subscription_card_change_go_on() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$this->mock_gateway->method( 'is_changing_payment_method_for_subscription' )->willReturn( true );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				$this->save_as_another_request( $order->get_id(), Order_Status::PROCESSING );
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+	}
+
+	/**
+	 * @dataProvider provide_claim_statements
+	 */
+	public function test_claim_order_payment_keeps_waiting_when_a_claim_query_fails_after_a_wait( string $statement ) {
+		$order = WC_Helper_Order::create_order();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $statement ) {
+				if ( null === $this->query_breaker ) {
+					$this->break_rate_limit_queries( $statement );
+				}
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->restore_rate_limit_queries();
+		$this->assertSame( 'fail', $result['result'] );
+		$this->assertSame( 20, $service->waits );
+		$this->assertNotNull( $this->get_claim_expiry( $order->get_id() ) );
+	}
+
+	public function provide_claim_statements(): array {
+		return [
+			'insert fails'         => [ 'INSERT' ],
+			'expired delete fails' => [ 'DELETE' ],
+		];
+	}
+
+	public function test_released_claim_lets_the_next_request_pay() {
+		$order = WC_Helper_Order::create_order();
+		$this->service->claim_order_payment( $order );
+
+		$this->service->release_order_payment_claim( $order );
+
+		$this->assertNull( $this->get_claim_expiry( $order->get_id() ) );
+		$this->assertNull( $this->service_that_waits()->claim_order_payment( $order ) );
+	}
+
+	public function test_release_leaves_a_claim_another_request_took_over() {
+		$order = WC_Helper_Order::create_order();
+		$this->service->claim_order_payment( $order );
+		// Another request took the claim over after this one's expired.
+		$this->delete_claim( $order->get_id() );
+		$this->insert_claim( $order->get_id(), time() + 600 );
+
+		$this->service->release_order_payment_claim( $order );
+
+		$this->assertEqualsWithDelta( time() + 600, $this->get_claim_expiry( $order->get_id() ), 2 );
+	}
+
+	public function test_claiming_an_order_hooks_its_release_on_shutdown() {
+		$order = WC_Helper_Order::create_order();
+		$this->assertFalse( has_action( 'shutdown', [ $this->service, 'release_all_order_payment_claims' ] ) );
+
+		$this->service->claim_order_payment( $order );
+
+		$this->assertSame( 10, has_action( 'shutdown', [ $this->service, 'release_all_order_payment_claims' ] ) );
+	}
+
+	public function test_release_all_releases_the_claims_a_request_still_holds() {
+		// A request that exits skips the gateway's `finally`, so the shutdown release finds its claims.
+		$order       = WC_Helper_Order::create_order();
+		$other_order = WC_Helper_Order::create_order();
+		$this->service->claim_order_payment( $order );
+		$this->service->claim_order_payment( $other_order );
+
+		$this->service->release_all_order_payment_claims();
+
+		$this->assertNull( $this->get_claim_expiry( $order->get_id() ) );
+		$this->assertNull( $this->get_claim_expiry( $other_order->get_id() ) );
+	}
+
+	public function test_claim_order_payment_waits_when_its_first_claim_query_fails_while_another_request_holds_the_order() {
+		$order   = WC_Helper_Order::create_order();
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				if ( null !== $this->query_breaker ) {
+					$this->restore_rate_limit_queries();
+					$this->insert_claim( $order->get_id(), time() + 300 );
+				}
+			}
+		);
+		$this->break_rate_limit_queries( 'INSERT' );
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->restore_rate_limit_queries();
+		$this->assertSame( 'fail', $result['result'] );
+		$this->assertSame( 20, $service->waits );
+	}
+
+	public function test_claim_order_payment_takes_the_order_once_a_failed_claim_query_works_again() {
+		$order = WC_Helper_Order::create_order();
+		$this->insert_claim( $order->get_id(), time() + 300 );
+		$service = $this->service_that_waits(
+			function () use ( $order ) {
+				if ( null === $this->query_breaker ) {
+					$this->break_rate_limit_queries( 'INSERT' );
+					return;
+				}
+				$this->restore_rate_limit_queries();
+				$this->delete_claim( $order->get_id() );
+			}
+		);
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->assertNull( $result );
+		$this->assertSame( 2, $service->waits );
+		$this->assertEqualsWithDelta( time() + 300, $this->get_claim_expiry( $order->get_id() ), 2 );
+	}
+
+	public function test_claim_order_payment_lets_the_payment_through_and_logs_when_the_claim_cannot_be_stored() {
+		$order   = WC_Helper_Order::create_order();
+		$service = $this->service_that_waits();
+		$this->capture_log();
+		$this->break_rate_limit_queries( 'INSERT' );
+
+		$result = $service->claim_order_payment( $order );
+
+		$this->restore_rate_limit_queries();
+		$this->assertNull( $result );
+		$this->assertSame( 1, $service->waits );
+		$this->assertCount( 2, $this->logged );
+		$this->assertStringStartsWith( sprintf( 'Could not claim order %d for payment: ', $order->get_id() ), $this->logged[0] );
+		$this->assertSame( sprintf( 'Order %d was paid without a claim, which could not be stored.', $order->get_id() ), $this->logged[1] );
+	}
+
+	public function test_failure_to_release_a_claim_is_logged() {
+		$order = WC_Helper_Order::create_order();
+		$this->service->claim_order_payment( $order );
+		$this->capture_log();
+		$this->break_rate_limit_queries( 'DELETE' );
+
+		$this->service->release_order_payment_claim( $order );
+
+		$this->restore_rate_limit_queries();
+		$this->assertCount( 1, $this->logged );
+		$this->assertStringStartsWith( sprintf( 'Could not release the payment claim on order %d: ', $order->get_id() ), $this->logged[0] );
+	}
+
+	/**
+	 * A service whose waits between claim attempts take no time, counted in `$waits`.
+	 *
+	 * @param callable|null $on_wait Runs on each wait, standing in for the other request.
+	 *
+	 * @return Duplicate_Payment_Prevention_Service
+	 */
+	private function service_that_waits( ?callable $on_wait = null ): Duplicate_Payment_Prevention_Service {
+		$service = new class( $on_wait ) extends Duplicate_Payment_Prevention_Service {
+			/**
+			 * @var int
+			 */
+			public $waits = 0;
+
+			/**
+			 * @var callable|null
+			 */
+			private $on_wait;
+
+			/**
+			 * @param callable|null $on_wait Runs on each wait.
+			 */
+			public function __construct( ?callable $on_wait ) {
+				$this->on_wait = $on_wait;
+			}
+
+			/**
+			 * Counts the wait instead of sleeping.
+			 */
+			protected function wait_before_claiming_again(): void {
+				++$this->waits;
+				if ( null !== $this->on_wait ) {
+					( $this->on_wait )();
+				}
+			}
+		};
+		$service->init( $this->mock_gateway, $this->mock_order_service );
+
+		return $service;
+	}
+
+	/**
+	 * Stores the order's status, and optionally its total, as another request would: straight to the database,
+	 * so that this request's caches still hold what it loaded.
+	 *
+	 * @param int         $order_id The order.
+	 * @param string      $status   The status, without the `wc-` prefix.
+	 * @param string|null $total    The total, or null to leave it.
+	 */
+	private function save_as_another_request( int $order_id, string $status, ?string $total = null ): void {
+		global $wpdb;
+
+		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
+			// get_table_for_orders() only exists from WooCommerce 7.9, and the plugin supports 7.6.
+			$orders_table = method_exists( \Automattic\WooCommerce\Utilities\OrderUtil::class, 'get_table_for_orders' )
+				? \Automattic\WooCommerce\Utilities\OrderUtil::get_table_for_orders()
+				: $wpdb->prefix . 'wc_orders';
+			$columns      = [ 'status' => 'wc-' . $status ];
+			if ( null !== $total ) {
+				$columns['total_amount'] = $total;
+			}
+			$wpdb->update( $orders_table, $columns, [ 'id' => $order_id ] );
+			return;
+		}
+
+		$wpdb->update( $wpdb->posts, [ 'post_status' => 'wc-' . $status ], [ 'ID' => $order_id ] );
+		if ( null !== $total ) {
+			$wpdb->update(
+				$wpdb->postmeta,
+				[ 'meta_value' => $total ], // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_value
+				[
+					'post_id'  => $order_id,
+					'meta_key' => '_order_total', // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key
+				]
+			);
+		}
+	}
+
+	/**
+	 * Stores a claim on the order, as another request would.
+	 *
+	 * @param int $order_id The order.
+	 * @param int $expiry   When the claim expires.
+	 */
+	private function insert_claim( int $order_id, int $expiry ): void {
+		global $wpdb;
+
+		$wpdb->insert(
+			"{$wpdb->prefix}wc_rate_limits",
+			[
+				'rate_limit_key'       => 'wcpay_payment_claim_' . $order_id,
+				'rate_limit_expiry'    => $expiry,
+				'rate_limit_remaining' => 0,
+			]
+		);
+	}
+
+	/**
+	 * Removes the order's claim, as the request holding it would.
+	 *
+	 * @param int $order_id The order.
+	 */
+	private function delete_claim( int $order_id ): void {
+		global $wpdb;
+
+		$wpdb->delete( "{$wpdb->prefix}wc_rate_limits", [ 'rate_limit_key' => 'wcpay_payment_claim_' . $order_id ] );
+	}
+
+	/**
+	 * When the order's claim expires.
+	 *
+	 * @param int $order_id The order.
+	 *
+	 * @return int|null The expiry, or null when nobody holds the order.
+	 */
+	private function get_claim_expiry( int $order_id ): ?int {
+		global $wpdb;
+
+		$expiry = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT rate_limit_expiry FROM {$wpdb->prefix}wc_rate_limits WHERE rate_limit_key = %s",
+				'wcpay_payment_claim_' . $order_id
+			)
+		);
+
+		return null === $expiry ? null : (int) $expiry;
+	}
+
+	/**
+	 * Makes `wc_rate_limits` queries that start with the given statement fail, until `restore_rate_limit_queries()`.
+	 *
+	 * @param string $statement The SQL statement to break, such as `INSERT` or `DELETE`.
+	 */
+	private function break_rate_limit_queries( string $statement ): void {
+		global $wpdb;
+
+		$this->suppressed_errors = $wpdb->suppress_errors( true );
+		$this->query_breaker     = function ( $query ) use ( $statement ) {
+			if ( false !== strpos( $query, 'wc_rate_limits' ) && 0 === strpos( ltrim( $query ), $statement ) ) {
+				return 'SELECT * FROM wcpay_missing_rate_limits_table';
+			}
+			return $query;
+		};
+		add_filter( 'query', $this->query_breaker );
+	}
+
+	/**
+	 * Lets `wc_rate_limits` queries run again after `break_rate_limit_queries()`.
+	 */
+	private function restore_rate_limit_queries(): void {
+		global $wpdb;
+
+		if ( null === $this->query_breaker ) {
+			return;
+		}
+
+		remove_filter( 'query', $this->query_breaker );
+		$wpdb->suppress_errors( $this->suppressed_errors );
+		$this->query_breaker = null;
+	}
+
+	/**
+	 * Starts collecting the messages written to the WooCommerce log in `$this->logged`.
+	 */
+	private function capture_log(): void {
+		add_filter( 'woocommerce_logger_log_message', [ $this, 'capture_log_message' ] );
+	}
+
+	/**
+	 * Records a WooCommerce log message once, since the logger runs this filter for each of its handlers.
+	 *
+	 * @param string $message The message.
+	 *
+	 * @return string
+	 */
+	public function capture_log_message( $message ) {
+		if ( ! in_array( $message, $this->logged, true ) ) {
+			$this->logged[] = $message;
+		}
+		return $message;
 	}
 }

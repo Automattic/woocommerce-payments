@@ -1496,6 +1496,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$previous_intent_id = '';
 
 		try {
+			// First, so a request overlapping another payment of this order neither charges nor changes it.
+			$claim_response = $this->duplicate_payment_prevention_service->claim_order_payment( $order );
+			if ( is_array( $claim_response ) ) {
+				return $claim_response;
+			}
+
 			$previous_intent_id = $this->order_service->get_intent_id_for_order( $order );
 
 			$is_request_composed_by_woopay = $this->is_request_composed_by_woopay();
@@ -1771,6 +1777,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			if ( $this->failed_transaction_rate_limiter ) {
 				$this->failed_transaction_rate_limiter->release();
 			}
+			$this->duplicate_payment_prevention_service->release_order_payment_claim( $order );
 		}
 	}
 
