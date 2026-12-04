@@ -1906,6 +1906,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		$result_order = wc_get_order( $order->get_id() );
 		$this->assertFalse( $result_order->is_paid() );
+		// Check the stored WooCommerce status after rejecting the unrelated intent.
 		$this->assertSame( 'pending', $result_order->get_status() );
 		$this->assertSame(
 			add_query_arg( 'upe_process_redirect_order_id_mismatched', 'yes', wc_get_checkout_url() ),
