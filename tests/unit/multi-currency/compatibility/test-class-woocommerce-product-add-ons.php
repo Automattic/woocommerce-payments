@@ -5,7 +5,9 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Compatibility\WooCommerceProductAddOns;
+use WCPay\MultiCurrency\Currency;
 use WCPay\MultiCurrency\MultiCurrency;
 use WCPay\MultiCurrency\Utils;
 
@@ -17,7 +19,7 @@ class WCPay_Multi_Currency_WooCommerceProductAddOns_Tests extends WCPAY_UnitTest
 	/**
 	 * Mock WCPay\MultiCurrency\MultiCurrency.
 	 *
-	 * @var WCPay\MultiCurrency\MultiCurrency|PHPUnit_Framework_MockObject_MockObject
+	 * @var MultiCurrency&\PHPUnit\Framework\MockObject\MockObject
 	 */
 	private $mock_multi_currency;
 
@@ -78,33 +80,72 @@ class WCPay_Multi_Currency_WooCommerceProductAddOns_Tests extends WCPAY_UnitTest
 	/**
 	 * @dataProvider ajax_filter_provider
 	 */
-	public function test_registers_ajax_filters_properly( $filter, $function_name ) {
-		// Add filter to make it seem like it is an ajax request, then re-init WooCommerceProductAddOns.
-		add_filter( 'wp_doing_ajax', '__return_true' );
-		$this->woocommerce_product_add_ons = new WooCommerceProductAddOns( $this->mock_multi_currency, $this->mock_utils );
-
-		$priority = has_filter( $filter, [ $this->woocommerce_product_add_ons, $function_name ] );
-		$this->assertGreaterThan(
-			10,
-			$priority,
-			"Filter '$filter' was not registered with '$function_name' with a priority higher than the default."
+	public function test_ajax_converts_each_unit_before_scaling_the_quantity( string $filter ) {
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		$localization   = WC_Payments::get_localization_service();
+		$yen            = new Currency( $localization, Currency_Code::JAPANESE_YEN, 150.0 );
+		$multi_currency = new MultiCurrency(
+			WC_Payments::get_settings_service(),
+			WC_Payments::get_payments_api_client(),
+			WC_Payments::get_account_service(),
+			$localization,
+			WC_Payments::get_database_cache()
 		);
-		$this->assertLessThan(
-			100,
-			$priority,
-			"Filter '$filter' was registered with '$function_name' with a priority higher than than 100, which can cause double conversions."
+		$yen->set_rounding( '0' );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $yen );
+		// Supply the shopper's currency and run the real conversion and rounding.
+		$this->mock_multi_currency->method( 'get_price' )->with( $this->anything(), 'product' )->willReturnCallback(
+			static function ( $price, $type, ?Currency $currency = null ) use ( $multi_currency, $yen ) {
+				return $multi_currency->get_price( $price, $type, $currency ?? $yen );
+			}
 		);
+		$doing_ajax = static function () {
+			return true;
+		};
 
-		// Remove all ajax filters, and re-init WooCommerceProductAddOns again.
-		remove_all_filters( 'wp_doing_ajax' );
-		$this->woocommerce_product_add_ons = new WooCommerceProductAddOns( $this->mock_multi_currency, $this->mock_utils );
+		// In an existing AJAX context the adapter from set_up() also registered this hook.
+		$setup_callback = [ $this->woocommerce_product_add_ons, 'get_product_calculation_price' ];
+		$setup_priority = has_filter( $filter, $setup_callback );
+		if ( false !== $setup_priority ) {
+			remove_filter( $filter, $setup_callback, $setup_priority );
+		}
+
+		$add_option_price = static function ( $price ) {
+			return $price + 0.75;
+		};
+		$observed_price   = null;
+		$observe_price    = static function ( $price ) use ( &$observed_price ) {
+			$observed_price = $price;
+			return $price;
+		};
+
+		add_filter( 'wp_doing_ajax', $doing_ajax, PHP_INT_MAX );
+		add_filter( $filter, $observe_price, 100 );
+		try {
+			new WooCommerceProductAddOns( $this->mock_multi_currency, new Utils() );
+			// Register after conversion so the two callbacks also distinguish priorities 10 and 100.
+			add_filter( $filter, $add_option_price, 10 );
+			/**
+			 * Product Add-Ons passes the line price, quantity and product to the tax-specific hook.
+			 *
+			 * @since 3.2.0 WooPayments added compatibility with these hooks.
+			 */
+			$converted = apply_filters( $filter, 0.0, 3, new WC_Product() );
+		} finally {
+			remove_filter( $filter, $add_option_price, 10 );
+			remove_filter( $filter, $observe_price, 100 );
+			remove_filter( 'wp_doing_ajax', $doing_ajax, PHP_INT_MAX );
+		}
+
+		// Three USD 0.25 units round individually to 38 JPY each.
+		$this->assertSame( 114.0, $observed_price );
+		$this->assertSame( 114.0, $converted );
 	}
 
 	public function ajax_filter_provider() {
 		return [
-			// Product Add-Ons filters.
-			[ 'woocommerce_product_addons_ajax_get_product_price_including_tax', 'get_product_calculation_price' ],
-			[ 'woocommerce_product_addons_ajax_get_product_price_excluding_tax', 'get_product_calculation_price' ],
+			'including tax' => [ 'woocommerce_product_addons_ajax_get_product_price_including_tax' ],
+			'excluding tax' => [ 'woocommerce_product_addons_ajax_get_product_price_excluding_tax' ],
 		];
 	}
 
@@ -121,15 +162,6 @@ class WCPay_Multi_Currency_WooCommerceProductAddOns_Tests extends WCPAY_UnitTest
 	public function test_get_addons_price_returns_converted_price() {
 		$this->mock_multi_currency->method( 'get_price' )->with( 50, 'product' )->willReturn( 75.00 );
 		$this->assertEquals( 75.00, $this->woocommerce_product_add_ons->get_addons_price( 50, [ 'price_type' => 'flat_fee' ] ) );
-	}
-
-	public function test_get_product_calculation_price_returns_correctly() {
-		$price = 42;
-		$this->mock_multi_currency->method( 'get_price' )->with( $price, 'product' )->willReturn( (float) $price );
-		for ( $i = 1; $i < 5; $i++ ) {
-			$expected = $price * $i;
-			$this->assertEquals( $expected, $this->woocommerce_product_add_ons->get_product_calculation_price( $expected, $i, WC_Helper_Product::create_simple_product() ) );
-		}
 	}
 
 	public function test_order_line_item_meta_returns_flat_fee_data_correctly() {
