@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Verify real order-backed refunds and gateway refusal reasons.
+PHPUnit tests: Verify real order-backed refunds and gateway refusal reasons.
