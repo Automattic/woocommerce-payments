@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Verify renewal recovery, token repair and subscription registration.
+PHPUnit tests: Verify renewal recovery, token repair and subscription registration.
