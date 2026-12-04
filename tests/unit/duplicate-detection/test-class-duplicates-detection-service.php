@@ -74,8 +74,10 @@ class Duplicates_Detection_Service_Test extends WCPAY_UnitTestCase {
 
 		$result = $this->service->find_duplicates();
 
-		$this->assertCount( 1, $result );
-		$this->assertEquals( 'card', array_keys( $result )[0] );
+		$this->assert_duplicate_groups(
+			[ 'card' => [ 'woocommerce_payments', 'another_plugin_card' ] ],
+			$result
+		);
 	}
 
 	public function test_two_cc_one_enabled() {
@@ -91,8 +93,10 @@ class Duplicates_Detection_Service_Test extends WCPAY_UnitTestCase {
 
 		$result = $this->service->find_duplicates();
 
-		$this->assertCount( 1, $result );
-		$this->assertEquals( \WCPay\PaymentMethods\Configs\Definitions\IdealDefinition::get_id(), array_keys( $result )[0] );
+		$this->assert_duplicate_groups(
+			[ 'ideal' => [ 'woocommerce_payments_ideal', 'another_plugin_ideal' ] ],
+			$result
+		);
 	}
 
 	public function test_two_bnpls_enabled() {
@@ -100,19 +104,36 @@ class Duplicates_Detection_Service_Test extends WCPAY_UnitTestCase {
 
 		$result = $this->service->find_duplicates();
 
-		$this->assertCount( 1, $result );
-		$this->assertEquals( \WCPay\PaymentMethods\Configs\Definitions\KlarnaDefinition::get_id(), array_keys( $result )[0] );
+		$this->assert_duplicate_groups(
+			[ 'klarna' => [ 'woocommerce_payments_klarna', 'another_plugin_klarna' ] ],
+			$result
+		);
 	}
 
 	public function test_two_prbs_enabled() {
 		$this->set_duplicates( CardDefinition::get_id(), 'yes', 'yes' );
-		$this->woopayments_gateway->is_payment_request_enabled_value = true;
-		$this->woopayments_gateway->enabled                          = 'yes';
-		$this->gateway_from_another_plugin->id                       = 'apple_pay';
+		$this->enable_woopayments_wallets();
+
+		// Match the third-party Apple Pay gateway by its registered ID.
+		foreach ( [ 'woocommerce_payments_ideal', 'another_plugin_ideal', 'woocommerce_payments_klarna', 'another_plugin_klarna', 'apple_pay' ] as $id ) {
+			$gateway          = new Test_Gateway();
+			$gateway->id      = $id;
+			$gateway->enabled = 'yes';
+
+			WC()->payment_gateways()->payment_gateways[] = $gateway;
+		}
 
 		$result = $this->service->find_duplicates();
 
-		$this->assertEquals( 'apple_pay_google_pay', array_keys( $result )[0] );
+		$this->assert_duplicate_groups(
+			[
+				'card'                 => [ 'woocommerce_payments', 'another_plugin_card' ],
+				'ideal'                => [ 'woocommerce_payments_ideal', 'another_plugin_ideal' ],
+				'klarna'               => [ 'woocommerce_payments_klarna', 'another_plugin_klarna' ],
+				'apple_pay_google_pay' => [ 'woocommerce_payments', 'apple_pay' ],
+			],
+			$result
+		);
 	}
 
 	public function test_woopayments_wallets_only_are_not_duplicates() {
@@ -280,6 +301,28 @@ class Duplicates_Detection_Service_Test extends WCPAY_UnitTestCase {
 		$result = $this->service->find_duplicates();
 
 		$this->assertEmpty( $result );
+	}
+
+	/**
+	 * Compares complete groups independently of how gateways were registered.
+	 *
+	 * @param array $expected Expected gateway IDs by method.
+	 * @param array $actual Reported gateway IDs by method.
+	 */
+	private function assert_duplicate_groups( array $expected, array $actual ): void {
+		foreach ( $actual as $method => $gateway_ids ) {
+			$this->assertIsArray( $gateway_ids );
+			$this->assertSame( array_values( $gateway_ids ), $gateway_ids, "Gateway IDs for $method must be a list." );
+		}
+
+		$sort_members = static function ( array $gateway_ids ): array {
+			sort( $gateway_ids, SORT_STRING );
+			return $gateway_ids;
+		};
+
+		ksort( $expected );
+		ksort( $actual );
+		$this->assertSame( array_map( $sort_members, $expected ), array_map( $sort_members, $actual ) );
 	}
 
 	private function enable_woopayments_wallets() {
