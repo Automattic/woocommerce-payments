@@ -1369,13 +1369,21 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 * WooCommerce versions, where `WC()->is_rest_api_request()` only matches `wp-json/`.
 	 */
 	public function test_clear_url_price_params_is_noop_on_rest_route_query_request() {
-		$this->clear_url_price_params_for_request(
-			'/?rest_route=/wc/store/v1/products&currency=EUR&min_price=10&max_price=50',
-			static function ( $location ) {
-				throw new Exception( 'Unexpected redirect during ?rest_route= REST request to: ' . $location );
-			},
-			[ 'rest_route' => '/wc/store/v1/products' ]
-		);
+		$is_rest_request = static function () {
+			return false;
+		};
+		add_filter( 'woocommerce_is_rest_api_request', $is_rest_request, PHP_INT_MAX );
+		try {
+			$this->clear_url_price_params_for_request(
+				'/?rest_route=/wc/store/v1/products&currency=EUR&min_price=10&max_price=50',
+				static function ( $location ) {
+					throw new Exception( 'Unexpected redirect during ?rest_route= REST request to: ' . $location );
+				},
+				[ 'rest_route' => '/wc/store/v1/products' ]
+			);
+		} finally {
+			remove_filter( 'woocommerce_is_rest_api_request', $is_rest_request, PHP_INT_MAX );
+		}
 		$this->addToAssertionCount( 1 );
 	}
 
