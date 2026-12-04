@@ -156,9 +156,14 @@ export default class WCPayAPI {
 	 *
 	 * @param {string}  redirectUrl             The redirect URL, returned from the server.
 	 * @param {boolean} shouldSavePaymentMethod Whether the payment method should be saved.
+	 * @param {boolean} usedIsolatedCart        Whether the order used a separate product-page cart.
 	 * @return {Promise<string>|boolean} A redirect URL on success, or `true` if no confirmation is needed.
 	 */
-	confirmIntent( redirectUrl, shouldSavePaymentMethod = false ) {
+	confirmIntent(
+		redirectUrl,
+		shouldSavePaymentMethod = false,
+		usedIsolatedCart = false
+	) {
 		// The `confirmationToken` group is optional, it's needed for `SetupIntent`s through the ECE.
 		// Format: #wcpay-confirm-{si|pi}:{orderId}:{clientSecret}:{nonce}[:{confirmationToken}]
 		const partials = redirectUrl.match(
@@ -266,6 +271,7 @@ export default class WCPayAPI {
 						// order status call works when a guest user creates an account during checkout.
 						_ajax_nonce: nonce,
 						intent_id: intentId,
+						...( usedIsolatedCart && { wcpay_isolated_cart: '1' } ),
 						should_save_payment_method: shouldSavePaymentMethod
 							? 'true'
 							: 'false',
