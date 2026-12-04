@@ -20,6 +20,7 @@ class WC_Payments_Subscription_Migration_Log_Handler_Test extends WCPAY_UnitTest
 			->disableOriginalConstructor()
 			->getMock();
 
+		// Pin the source merchants use to find migration messages in WooCommerce logs.
 		$mock_logger->expects( $this->once() )
 			->method( 'debug' )
 			->with( 'test message', [ 'source' => 'woopayments-subscription-migration' ] );
