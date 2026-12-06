@@ -39,6 +39,7 @@ import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import {
 	getStripeJsUnavailableMessage,
+	isStripeJsWaitError,
 	stripeJsSlowLoadMs,
 } from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
@@ -728,23 +729,16 @@ export async function mountStripePaymentElements(
 			onMounted( domElement );
 		}
 	} catch ( error ) {
-		// Without Stripe.js, the notice timer keeps running so the boxes
-		// still get explained, and the loop stops because every remaining
-		// method waits on the same Stripe.js. With Stripe.js ready, the
-		// failure is not Stripe.js being blocked (for example a foreign
-		// Stripe.js failing the provenance check), so the ad blocker notice
-		// would mislead: the error surfaces as it did before this loop.
-		if ( isStripeJsReady() ) {
+		// Only a failed wait for a Stripe.js that isn't ready is what the
+		// notice explains: the timer keeps running so the boxes still get
+		// it, and the loop stops because every remaining method waits on the
+		// same Stripe.js. Anything else, such as missing checkout config or
+		// a foreign Stripe.js that did load, isn't an ad blocker, so the
+		// notice would mislead: the error surfaces as it did before this loop.
+		if ( isStripeJsReady() || ! isStripeJsWaitError( error ) ) {
 			cancelSlowNotice();
 			throw error;
 		}
-		// Not every failure here is a blocked script, so keep a trace for
-		// whoever debugs the store; the shopper only sees the notice.
-		// eslint-disable-next-line no-console
-		console.warn(
-			'WooPayments: the payment fields could not be mounted without Stripe.js.',
-			error
-		);
 		return;
 	}
 	cancelSlowNotice();

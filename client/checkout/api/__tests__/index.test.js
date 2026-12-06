@@ -4,6 +4,7 @@
 import WCPayAPI from '..';
 import request from 'wcpay/checkout/utils/request';
 import { getConfig } from 'wcpay/utils/checkout';
+import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
 
 jest.mock( 'wcpay/checkout/utils/request', () =>
 	jest.fn( () => Promise.resolve( {} ).finally( () => {} ) )
@@ -62,6 +63,16 @@ describe( 'WCPayAPI', () => {
 			await expect( api.getStripe() ).rejects.toThrow(
 				'Stripe.js provenance check failed.'
 			);
+		} );
+
+		test( 'getStripe marks its wait failures so callers can tell them apart', async () => {
+			window.Stripe = undefined;
+			addStripeJsTag( REPOINTED_SRC );
+			const api = new WCPayAPI( {}, request );
+
+			const error = await api.getStripe().catch( ( e ) => e );
+
+			expect( isStripeJsWaitError( error ) ).toBe( true );
 		} );
 
 		test( 'createStripe throws for callers that skip getStripe', () => {
@@ -151,6 +162,7 @@ describe( 'WCPayAPI', () => {
 				expect( ( await failure ).message ).toBe(
 					'Stripe.js provenance check failed.'
 				);
+				expect( isStripeJsWaitError( await failure ) ).toBe( true );
 
 				expect( StripeMock ).not.toHaveBeenCalled();
 			}, 30000 );
