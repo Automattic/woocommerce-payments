@@ -22,6 +22,7 @@ function expectBusinessDetailsDialog( description: string ) {
 		screen.getByRole( 'dialog', { name: 'Update business details' } )
 	);
 	expect( dialog.getByText( description ) ).toBeVisible();
+	expect( dialog.getAllByText( 'Warning notice' ) ).toHaveLength( 2 );
 	expect(
 		dialog.getByText(
 			'The provided document was from an unsupported country.'
@@ -33,6 +34,7 @@ function expectBusinessDetailsDialog( description: string ) {
 		)
 	).toBeVisible();
 	expect( dialog.getByRole( 'button', { name: 'Cancel' } ) ).toBeEnabled();
+	expect( dialog.getByRole( 'button', { name: 'Close' } ) ).toBeEnabled();
 	expect(
 		dialog.getByRole( 'button', { name: 'Update business details' } )
 	).toBeEnabled();
