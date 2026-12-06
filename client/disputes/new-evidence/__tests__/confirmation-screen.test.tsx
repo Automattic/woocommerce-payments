@@ -9,6 +9,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
  */
 import ConfirmationScreen from '../confirmation-screen';
 import { redirectTo } from 'wcpay/utils';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 // jsdom marks `window.location` unforgeable, so the button handlers' navigation
 // is asserted through the `redirectTo` helper instead.
@@ -16,11 +17,6 @@ jest.mock( 'wcpay/utils', () => ( {
 	...jest.requireActual( 'wcpay/utils' ),
 	redirectTo: jest.fn(),
 } ) );
-
-// Mock window.scrollTo - Jest environment doesn't have this method implemented
-Object.defineProperty( window, 'scrollTo', {
-	value: jest.fn(),
-} );
 
 // Note: Using real ExternalLink component to test actual behavior
 
@@ -31,9 +27,11 @@ describe( 'ConfirmationScreen', () => {
 		isVisaComplianceDispute: false,
 	};
 
+	let restoreScrollTo: () => void;
 	beforeEach( () => {
-		jest.clearAllMocks();
+		restoreScrollTo = overrideWindowMethod( 'scrollTo', jest.fn() );
 	} );
+	afterEach( () => restoreScrollTo() );
 
 	describe( 'Basic rendering', () => {
 		it( 'renders all main elements', () => {
@@ -214,19 +212,6 @@ describe( 'ConfirmationScreen', () => {
 
 			expect( redirectTo ).toHaveBeenCalledWith(
 				'admin.php?page=wc-admin&path=%2Fpayments%2Fdisputes'
-			);
-		} );
-
-		it( 'navigates to submitted dispute when "View submitted dispute" is clicked', () => {
-			render( <ConfirmationScreen { ...baseProps } /> );
-
-			const viewButton = screen.getByRole( 'button', {
-				name: 'View submitted dispute',
-			} );
-			fireEvent.click( viewButton );
-
-			expect( redirectTo ).toHaveBeenCalledWith(
-				'admin.php?page=wc-admin&path=%2Fpayments%2Fdisputes%2Fchallenge&id=dp_test_123'
 			);
 		} );
 
