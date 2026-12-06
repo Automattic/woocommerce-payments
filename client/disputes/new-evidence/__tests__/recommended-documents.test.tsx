@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -51,18 +51,28 @@ describe( 'RecommendedDocuments', () => {
 
 	it( 'calls upload/remove handlers', () => {
 		render( <RecommendedDocuments fields={ fields } /> );
-		// Simulate file upload for first field
-		const fileInput = screen.getAllByTestId(
+		const receiptField = screen
+			.getByText( 'Order receipt' )
+			.closest( 'li' );
+		const fileInput = within( receiptField as HTMLElement ).getByTestId(
 			'form-file-upload-input'
-		)[ 0 ];
-		fireEvent.change( fileInput, {
-			target: { files: [ new File( [ '' ], 'test.pdf' ) ] },
+		);
+		const file = new File( [ 'Order receipt' ], 'test.pdf', {
+			type: 'application/pdf',
 		} );
-		expect( fields[ 0 ].onFileChange ).toHaveBeenCalled();
-		// Simulate remove for second field
-		const removeButtons = screen.getAllByLabelText( /Remove file/i );
-		fireEvent.click( removeButtons[ 0 ] );
-		expect( fields[ 1 ].onFileRemove ).toHaveBeenCalled();
+		fireEvent.change( fileInput, {
+			target: { files: [ file ] },
+		} );
+		expect( fields[ 0 ].onFileChange ).toHaveBeenCalledTimes( 1 );
+		const [ fieldKey, uploadedFile ] =
+			fields[ 0 ].onFileChange.mock.calls[ 0 ];
+		expect( fieldKey ).toBe( 'doc1' );
+		expect( uploadedFile ).toBe( file );
+		expect( fields[ 1 ].onFileChange ).not.toHaveBeenCalled();
+
+		fireEvent.click( screen.getByLabelText( /Remove file/i ) );
+		expect( fields[ 1 ].onFileRemove ).toHaveBeenCalledTimes( 1 );
+		expect( fields[ 0 ].onFileRemove ).not.toHaveBeenCalled();
 	} );
 
 	describe( 'helper link functionality', () => {

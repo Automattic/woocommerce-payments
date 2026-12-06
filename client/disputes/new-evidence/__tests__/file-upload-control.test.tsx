@@ -67,10 +67,14 @@ describe( 'FileUploadControl', () => {
 	it( 'calls onFileChange when file is selected', () => {
 		render( <FileUploadControl { ...baseProps } /> );
 		const fileInput = screen.getByTestId( 'form-file-upload-input' );
-		fireEvent.change( fileInput, {
-			target: { files: [ new File( [ '' ], 'test.pdf' ) ] },
+		const file = new File( [ 'Order receipt' ], 'test.pdf', {
+			type: 'application/pdf',
 		} );
-		expect( baseProps.onFileChange ).toHaveBeenCalled();
+		fireEvent.change( fileInput, {
+			target: { files: [ file ] },
+		} );
+		expect( baseProps.onFileChange ).toHaveBeenCalledTimes( 1 );
+		expect( baseProps.onFileChange.mock.calls[ 0 ][ 0 ] ).toBe( file );
 	} );
 
 	it( 'calls onFileRemove when remove button is clicked', () => {

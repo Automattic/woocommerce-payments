@@ -8,6 +8,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
  * Internal dependencies
  */
 import ProductDetails from '../product-details';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 // Mock wcpaySettings global
 declare const global: {
@@ -19,6 +20,7 @@ declare const global: {
 };
 
 describe( 'ProductDetails', () => {
+	let restoreSettings: () => void;
 	const baseProps = {
 		productType: 'physical_product',
 		onProductTypeChange: jest.fn(),
@@ -28,12 +30,15 @@ describe( 'ProductDetails', () => {
 	};
 
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( global, 'wcpaySettings', {
+			...global.wcpaySettings,
 			featureFlags: {
+				...global.wcpaySettings.featureFlags,
 				isDisputeAdditionalEvidenceTypesEnabled: false,
 			},
-		};
+		} );
 	} );
+	afterEach( () => restoreSettings() );
 
 	it( 'renders product type selector and description', () => {
 		render( <ProductDetails { ...baseProps } /> );
@@ -65,7 +70,10 @@ describe( 'ProductDetails', () => {
 		fireEvent.change( screen.getByLabelText( /PRODUCT TYPE/i ), {
 			target: { value: 'digital_product_or_service' },
 		} );
-		expect( baseProps.onProductTypeChange ).toHaveBeenCalled();
+		expect( baseProps.onProductTypeChange ).toHaveBeenCalledTimes( 1 );
+		expect( baseProps.onProductTypeChange.mock.calls[ 0 ][ 0 ] ).toBe(
+			'digital_product_or_service'
+		);
 	} );
 
 	it( 'does not show Booking/Reservation option when feature flag is disabled', () => {
