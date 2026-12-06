@@ -393,11 +393,18 @@ describe( 'ReportFeedbackSurvey', () => {
 				.getAllByText(
 					'Your feedback could not be sent. Please try again.'
 				)
-				.some( ( message ) =>
-					message.closest(
-						'[aria-live="polite"], [aria-live="assertive"], [role="alert"]'
-					)
-				)
+				.some( ( message ) => {
+					const region = message.closest(
+						'[aria-live], [role="alert"], [role="status"]'
+					);
+					const politeness = region?.getAttribute( 'aria-live' );
+					return (
+						! message.closest( '[aria-hidden="true"], [hidden]' ) &&
+						( politeness === 'polite' ||
+							politeness === 'assertive' ||
+							politeness === null )
+					);
+				} )
 		).toBe( true );
 		expect(
 			screen.getByLabelText(
