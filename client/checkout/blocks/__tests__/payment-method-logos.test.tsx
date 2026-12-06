@@ -26,7 +26,6 @@ function renderLogos( maxElements: number ) {
 				<PaymentMethodsLogos
 					maxElements={ maxElements }
 					paymentMethods={ mockPaymentMethods }
-					breakpointConfigs={ [] }
 				/>
 			</label>
 		</>
@@ -34,6 +33,14 @@ function renderLogos( maxElements: number ) {
 }
 
 describe( 'PaymentMethodsLogos', () => {
+	beforeEach( () => {
+		jest.replaceProperty( window, 'innerWidth', 1024 );
+	} );
+
+	afterEach( () => {
+		jest.restoreAllMocks();
+	} );
+
 	it( 'displays the first three logos when there is overflow', () => {
 		renderLogos( 3 );
 

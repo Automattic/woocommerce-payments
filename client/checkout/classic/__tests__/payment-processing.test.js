@@ -269,6 +269,9 @@ describe( 'Stripe Payment Element mounting', () => {
 	} );
 
 	test( 'Terms are not rendered when no selected payment method is found', async () => {
+		mockDomElement.dataset.paymentMethodType = 'card';
+		await mountStripePaymentElement( apiMock, mockDomElement );
+
 		const event = {
 			target: {
 				checked: true,
