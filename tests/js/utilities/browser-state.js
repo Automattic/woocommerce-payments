@@ -21,9 +21,9 @@ const nativeTimers = {
 	cancelAnimationFrame,
 };
 
-export function overrideWindowMethod( name, value ) {
-	const descriptor = Object.getOwnPropertyDescriptor( window, name );
-	Object.defineProperty( window, name, {
+export function overrideProperty( owner, name, value ) {
+	const descriptor = Object.getOwnPropertyDescriptor( owner, name );
+	Object.defineProperty( owner, name, {
 		configurable: true,
 		writable: true,
 		enumerable: descriptor?.enumerable ?? true,
@@ -32,25 +32,66 @@ export function overrideWindowMethod( name, value ) {
 
 	return () => {
 		if ( descriptor ) {
-			Object.defineProperty( window, name, descriptor );
+			Object.defineProperty( owner, name, descriptor );
 		} else {
-			Reflect.deleteProperty( window, name );
+			Reflect.deleteProperty( owner, name );
 		}
 	};
 }
 
-export function installScopedBrowserClock() {
-	// Give navigation, focus and UI stores a queue separate from the caller's clock.
-	const target = { ...nativeTimers };
-	const clock = new ModernFakeTimers( { config: {}, global: target } );
-	clock.useFakeTimers( { now: Date.now() } );
-	const restoreMethods = Object.entries( target ).map( ( [ name, value ] ) =>
-		overrideWindowMethod( name, value )
+export function overrideWindowMethod( name, value ) {
+	return overrideProperty( window, name, value );
+}
+
+export function captureExpectedConsoleError( message, error ) {
+	const calls = [];
+	const incomingError = Reflect.get( console, 'error' );
+	const restore = overrideProperty(
+		console,
+		'error',
+		new Proxy( incomingError, {
+			apply( target, thisArg, args ) {
+				if (
+					args.length === 2 &&
+					args[ 0 ] === message &&
+					args[ 1 ] === error
+				) {
+					calls.push( args );
+					return;
+				}
+				return Reflect.apply( target, thisArg, args );
+			},
+		} )
 	);
+	return { calls, restore };
+}
+
+export function installScopedBrowserClock( {
+	now = Date.now(),
+	dateOnly = false,
+} = {} ) {
+	// Give navigation, focus and UI stores a queue separate from the caller's clock.
+	const target = { ...nativeTimers, Promise };
+	const clock = new ModernFakeTimers( { config: {}, global: target } );
+	clock.useFakeTimers( { now } );
+	const methods = dateOnly ? [ 'Date' ] : Object.keys( nativeTimers );
+	const restoreMethods = methods.map( ( name ) =>
+		overrideWindowMethod( name, target[ name ] )
+	);
+	const restore = () => {
+		try {
+			clock.dispose();
+		} finally {
+			restoreMethods.forEach( ( restoreMethod ) => restoreMethod() );
+		}
+	};
 
 	return {
 		advanceBy: ( milliseconds ) =>
 			clock.advanceTimersByTime( milliseconds ),
+		advanceByAsync: ( milliseconds ) =>
+			clock.advanceTimersByTimeAsync( milliseconds ),
+		restore,
 		finish: async ( restoreFixtures ) => {
 			try {
 				try {
@@ -66,8 +107,7 @@ export function installScopedBrowserClock() {
 				// Unmount cancels component timers, and history restoration queues work.
 				await act( async () => clock.runOnlyPendingTimers() );
 			} finally {
-				clock.dispose();
-				restoreMethods.forEach( ( restore ) => restore() );
+				restore();
 			}
 		},
 	};
