@@ -2,7 +2,7 @@
 /**
  * External dependencies
  */
-import { render, waitFor } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 import { useUserPreferences } from '@woocommerce/data';
 import userEvent from '@testing-library/user-event';
@@ -13,6 +13,11 @@ import userEvent from '@testing-library/user-event';
 import DisputesList from '..';
 import { useDisputes, useDisputesSummary } from 'wcpay/data/disputes';
 import { useSettings } from 'wcpay/data/settings';
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 import React, { act } from 'react';
 import {
 	CachedDispute,
@@ -169,13 +174,22 @@ const mockDisputes = [
 ];
 
 describe( 'Disputes list', () => {
-	const realDateNow = Date.now;
+	let restoreDateNow: () => void;
+	let restoreSettings: () => void;
 
 	beforeEach( () => {
-		// mock Date.now that moment library uses to get current date for testing purposes
-		Date.now = jest.fn( () =>
-			new Date( '2019-11-07T12:33:37.000Z' ).getTime()
+		restoreDateNow = overrideProperty( Date, 'now', () =>
+			Date.parse( '2019-11-07T12:33:37.000Z' )
 		);
+		mockApiFetch.mockReset();
+		mockUseDisputes.mockReturnValue( {
+			isLoading: false,
+			disputes: mockDisputes,
+		} );
+		mockUseDisputesSummary.mockReturnValue( {
+			isLoading: false,
+			disputesSummary: { count: mockDisputes.length },
+		} );
 
 		mockUseSettings.mockReturnValue( {
 			isLoading: false,
@@ -190,7 +204,7 @@ describe( 'Disputes list', () => {
 			isRequesting: false,
 		} as any );
 
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( global, 'wcpaySettings', {
 			zeroDecimalCurrencies: [],
 			connect: {
 				country: 'US',
@@ -208,19 +222,15 @@ describe( 'Disputes list', () => {
 			},
 			dateFormat: 'Y-m-d',
 			timeFormat: 'g:iA',
-		};
+		} );
 	} );
 
 	afterEach( () => {
-		Date.now = realDateNow;
+		restoreSettings();
+		restoreDateNow();
 	} );
 
 	test( 'renders correctly', () => {
-		mockUseDisputes.mockReturnValue( {
-			isLoading: false,
-			disputes: mockDisputes,
-		} );
-
 		mockUseDisputesSummary.mockReturnValue( {
 			isLoading: false,
 			disputesSummary: {
@@ -233,11 +243,6 @@ describe( 'Disputes list', () => {
 	} );
 
 	test( 'renders columns hidden as per user preferences', () => {
-		mockUseDisputes.mockReturnValue( {
-			isLoading: false,
-			disputes: mockDisputes,
-		} );
-
 		mockUseDisputesSummary.mockReturnValue( {
 			isLoading: false,
 			disputesSummary: {
@@ -268,20 +273,17 @@ describe( 'Disputes list', () => {
 
 	describe( 'Download button', () => {
 		test( 'renders when there are one or more disputes', () => {
-			mockUseDisputes.mockReturnValue( {
-				disputes: mockDisputes,
-				isLoading: false,
-			} );
-
-			const { queryByRole } = render( <DisputesList /> );
-			const button = queryByRole( 'button', { name: 'Export' } );
-
-			expect( button ).not.toBeNull();
+			const { getByRole } = render( <DisputesList /> );
+			expect( getByRole( 'button', { name: 'Export' } ) ).toBeEnabled();
 		} );
 
 		test( 'does not render when there are no disputes', () => {
 			mockUseDisputes.mockReturnValue( {
 				disputes: [],
+				isLoading: false,
+			} );
+			mockUseDisputesSummary.mockReturnValue( {
+				disputesSummary: { count: 0 },
 				isLoading: false,
 			} );
 
@@ -293,50 +295,60 @@ describe( 'Disputes list', () => {
 	} );
 
 	describe( 'CSV download', () => {
-		beforeEach( () => {
-			jest.restoreAllMocks();
-			mockUseDisputes.mockReturnValue( {
-				disputes: mockDisputes,
-				isLoading: false,
-			} );
-
-			mockUseDisputesSummary.mockReturnValue( {
-				isLoading: false,
-				disputesSummary: {
-					count: 3,
-				},
-			} );
-		} );
-
 		test( 'should fetch export after confirmation when download button is selected for unfiltered exports larger than 1000.', async () => {
-			window.confirm = jest.fn( () => true );
+			const confirm = jest.fn( () => true );
+			const restoreConfirm = overrideWindowMethod( 'confirm', confirm );
+			const clock = installScopedBrowserClock();
 			mockUseDisputesSummary.mockReturnValue( {
 				disputesSummary: {
 					count: 1100,
 				},
 				isLoading: false,
 			} );
+			mockApiFetch
+				.mockResolvedValueOnce( { export_id: 'disputes-export' } )
+				.mockResolvedValue( { status: 'pending' } );
 
-			const { getByRole } = render( <DisputesList /> );
-
-			await act( async () => {
-				await userEvent.click(
-					getByRole( 'button', { name: 'Export' } )
+			try {
+				const { getByRole, getByText, unmount } = render(
+					<DisputesList />
 				);
-			} );
+				expect( getByText( 'Page 1 of 44' ) ).toBeInTheDocument();
+				expect(
+					getByRole( 'button', { name: 'Next Page' } )
+				).toBeEnabled();
 
-			expect( window.confirm ).toHaveBeenCalledTimes( 1 );
-			expect( window.confirm ).toHaveBeenCalledWith(
-				"You are about to export 1100 disputes. If you'd like to reduce the size of your export, you can use one or more filters. Would you like to continue?"
-			);
-
-			await waitFor( () => {
-				expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
-				expect( mockApiFetch ).toHaveBeenCalledWith( {
-					method: 'POST',
-					path: '/wc/v3/payments/disputes/download?user_email=mock%40example.com&locale=en_US',
+				await act( async () => {
+					await userEvent.click(
+						getByRole( 'button', { name: 'Export' } )
+					);
 				} );
-			} );
+
+				expect( confirm ).toHaveBeenCalledTimes( 1 );
+				expect( confirm ).toHaveBeenCalledWith(
+					"You are about to export 1100 disputes. If you'd like to reduce the size of your export, you can use one or more filters. Would you like to continue?"
+				);
+				expect( mockApiFetch.mock.calls ).toStrictEqual( [
+					[
+						{
+							method: 'POST',
+							path: '/wc/v3/payments/disputes/download?user_email=mock%40example.com&locale=en_US',
+						},
+					],
+				] );
+
+				await act( () => clock.advanceByAsync( 1000 ) );
+				expect( mockApiFetch ).toHaveBeenNthCalledWith( 2, {
+					method: 'GET',
+					path: '/wc/v3/payments/disputes/download/disputes-export',
+				} );
+
+				unmount();
+				await act( () => clock.advanceByAsync( 1000 ) );
+				expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
+			} finally {
+				await clock.finish( restoreConfirm );
+			}
 		} );
 	} );
 } );
