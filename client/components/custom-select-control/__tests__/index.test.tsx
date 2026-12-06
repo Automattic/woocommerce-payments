@@ -77,8 +77,14 @@ describe( 'CustomSelectControl', () => {
 				menu.getAttribute( 'aria-activedescendant' ) ?? ''
 			)
 		).toBe( selected );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[ 'Pineapple', 'Mango', 'Orange' ].map( ( name ) =>
+				choices.getByRole( 'option', { name } )
+			)
+		);
 		expect(
-			within( menu )
+			choices
 				.getAllByRole( 'option' )
 				.map( ( option ) => option.textContent )
 		).toEqual( [ 'Pineapple', 'Mango', 'Orange' ] );
@@ -94,8 +100,14 @@ describe( 'CustomSelectControl', () => {
 		await user.click( toggle );
 
 		const menu = screen.getByRole( 'listbox', { name: 'Favourite fruit' } );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[ '🍍 Pineapple', '🥭 Mango', '🍊 Orange' ].map( ( name ) =>
+				choices.getByRole( 'option', { name } )
+			)
+		);
 		expect(
-			within( menu )
+			choices
 				.getAllByRole( 'option' )
 				.map( ( option ) => option.textContent )
 		).toEqual( [ '🍍Pineapple', '🥭Mango', '🍊Orange' ] );

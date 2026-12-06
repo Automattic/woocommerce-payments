@@ -70,8 +70,14 @@ describe( 'InlineLabelSelect', () => {
 				menu.getAttribute( 'aria-activedescendant' ) ?? ''
 			)
 		).toBe( selected );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[ 'EUR €', 'JPY ¥ Japanese Yen', 'GBP £ British Pound' ].map(
+				( name ) => choices.getByRole( 'option', { name } )
+			)
+		);
 		expect(
-			within( menu )
+			choices
 				.getAllByRole( 'option' )
 				.map( ( option ) => option.textContent )
 		).toEqual( [ 'EUR €', 'JPY ¥Japanese Yen', 'GBP £British Pound' ] );
@@ -96,8 +102,16 @@ describe( 'InlineLabelSelect', () => {
 		await user.click( toggle );
 
 		const menu = screen.getByRole( 'listbox', { name: 'Currency' } );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[
+				'💶 EUR €',
+				'💴 JPY ¥ Japanese Yen',
+				'💷 GBP £ British Pound',
+			].map( ( name ) => choices.getByRole( 'option', { name } ) )
+		);
 		expect(
-			within( menu )
+			choices
 				.getAllByRole( 'option' )
 				.map( ( option ) => option.textContent )
 		).toEqual( [
