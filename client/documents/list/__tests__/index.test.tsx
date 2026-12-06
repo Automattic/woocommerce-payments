@@ -164,6 +164,9 @@ describe( 'Documents list', () => {
 			'columnheader',
 			{ name: 'Download' }
 		);
+		expect( type ).toBeVisible();
+		expect( description ).toBeVisible();
+		expect( download ).toBeVisible();
 		const rows = table
 			.getAllByRole< HTMLTableRowElement >( 'row' )
 			.slice( 1 );
