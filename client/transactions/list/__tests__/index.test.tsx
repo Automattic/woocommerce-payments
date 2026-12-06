@@ -24,6 +24,10 @@ import {
 	useTransactionsSummary,
 } from 'wcpay/data/transactions';
 import type { Transaction } from 'wcpay/data/transactions/hooks';
+import {
+	installScopedTimeouts,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 
 jest.mock( '@woocommerce/data', () => {
 	const actualModule = jest.requireActual( '@woocommerce/data' );
@@ -80,6 +84,24 @@ const mockUseTransactionsSummary =
 const mockUseUserPreferences = useUserPreferences as jest.MockedFunction<
 	typeof useUserPreferences
 >;
+
+function expectTransactionCell(
+	table: HTMLElement,
+	row: HTMLTableRowElement,
+	heading: RegExp,
+	value: string
+) {
+	const header = within( table ).getByRole< HTMLTableCellElement >(
+		'columnheader',
+		{
+			name: heading,
+		}
+	);
+	const cell = within( row ).getByRole( 'cell', { name: value } );
+	expect( cell ).toBe( row.cells[ header.cellIndex ] );
+	expect( cell ).toBeVisible();
+	return cell;
+}
 
 declare const global: {
 	wcpaySettings: {
@@ -307,7 +329,7 @@ describe( 'Transactions list', () => {
 		getHistory().replace( incomingUrl, incomingLocation.state );
 	} );
 
-	test( 'renders correctly when filtered by payout', () => {
+	test( 'renders correctly when filtered by payout', async () => {
 		mockUseTransactions.mockReturnValue( {
 			transactions: getMockTransactions().filter(
 				( txn: Transaction ) => txn.deposit_id === 'po_mock'
@@ -318,12 +340,12 @@ describe( 'Transactions list', () => {
 
 		mockUseTransactionsSummary.mockReturnValue( {
 			transactionsSummary: {
-				count: 3,
+				count: 1,
 				currency: 'usd',
 				store_currencies: [ 'usd' ],
-				fees: 30,
-				total: 300,
-				net: 270,
+				fees: 50,
+				total: 1500,
+				net: 1450,
 			},
 			isLoading: false,
 		} );
@@ -333,10 +355,14 @@ describe( 'Transactions list', () => {
 		expect(
 			screen.getByRole( 'heading', { name: 'Transactions' } )
 		).toBeVisible();
-		const table = within(
-			screen.getByRole( 'table', { name: 'Transactions' } )
-		);
-		const row = within( table.getByRole( 'row', { name: /custom-125/ } ) );
+		const payoutTable = screen.getByRole( 'table', {
+			name: 'Transactions',
+		} );
+		const table = within( payoutTable );
+		const payoutRow = table.getByRole< HTMLTableRowElement >( 'row', {
+			name: /custom-125/,
+		} );
+		const row = within( payoutRow );
 		expect( table.getAllByRole( 'row' ) ).toHaveLength( 2 );
 		expect(
 			row.getByRole( 'link', { name: 'Jan 5, 2020 / 4:22AM' } )
@@ -347,9 +373,14 @@ describe( 'Transactions list', () => {
 		expect(
 			row.getByRole( 'link', { name: 'custom-125' } )
 		).toHaveAttribute( 'href', 'https://example.com/order/125' );
-		expect( row.getByRole( 'cell', { name: '$15.00' } ) ).toBeVisible();
-		expect( row.getByRole( 'cell', { name: '-$0.50' } ) ).toBeVisible();
-		expect( row.getByRole( 'cell', { name: '$14.50' } ) ).toBeVisible();
+		const amount = expectTransactionCell(
+			payoutTable,
+			payoutRow,
+			/^Amount in Payout Currency/,
+			'$15.00'
+		);
+		expectTransactionCell( payoutTable, payoutRow, /^Fees/, '-$0.50' );
+		expectTransactionCell( payoutTable, payoutRow, /^Net/, '$14.50' );
 		expect(
 			table.queryByRole( 'columnheader', { name: 'Payout date' } )
 		).not.toBeInTheDocument();
@@ -364,7 +395,7 @@ describe( 'Transactions list', () => {
 			screen.getByRole( 'button', { name: 'Export' } )
 		).toBeEnabled();
 		expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
-			/^3\s*transactions\s*\$3\.00\s*total\s*\$0\.30\s*fees\s*\$2\.70\s*net$/
+			/^1\s*transaction\s*\$15\.00\s*total\s*\$0\.50\s*fees\s*\$14\.50\s*net$/
 		);
 		expect( mockUseTransactions ).toHaveBeenLastCalledWith(
 			expect.any( Object ),
@@ -374,6 +405,23 @@ describe( 'Transactions list', () => {
 			expect.any( Object ),
 			'po_mock'
 		);
+
+		const timeouts = installScopedTimeouts();
+		try {
+			// The conversion control is a focusable span without an accessible name.
+			const indicator = within( amount ).getByTestId(
+				'conversion-indicator'
+			);
+			await user.hover( indicator );
+			await act( async () => {
+				timeouts.advanceBy( 700 );
+			} );
+			expect( screen.getByRole( 'tooltip' ) ).toHaveTextContent(
+				/^Converted from MOK 30\.00$/
+			);
+		} finally {
+			timeouts.restore();
+		}
 	} );
 
 	describe( 'when not filtered by payout', () => {
@@ -404,10 +452,19 @@ describe( 'Transactions list', () => {
 			expect(
 				screen.queryByRole( 'button', { name: 'All currencies' } )
 			).not.toBeInTheDocument();
-			const table = within(
-				screen.getByRole( 'table', { name: 'Transactions' } )
-			);
-			expect( table.getAllByRole( 'row' ) ).toHaveLength( 4 );
+			const transactionsTable = screen.getByRole( 'table', {
+				name: 'Transactions',
+			} );
+			const table = within( transactionsTable );
+			expect(
+				table
+					.getAllByRole( 'rowheader' )
+					.map( ( cell ) => cell.textContent )
+			).toStrictEqual( [
+				'Jan 2, 2020 / 5:46PM',
+				'Jan 5, 2020 / 4:22AM',
+				'Jan 2, 2020 / 7:55PM',
+			] );
 			expect(
 				table.getByRole( 'button', { name: 'Date and time' } )
 			).toHaveAccessibleDescription(
@@ -442,9 +499,10 @@ describe( 'Transactions list', () => {
 				} )
 			).not.toBeInTheDocument();
 
-			const refund = within(
-				table.getByRole( 'row', { name: /custom-123/ } )
-			);
+			const refundRow = table.getByRole< HTMLTableRowElement >( 'row', {
+				name: /custom-123/,
+			} );
+			const refund = within( refundRow );
 			expect(
 				refund.getByRole( 'link', { name: 'Jan 2, 2020 / 5:46PM' } )
 			).toHaveAttribute(
@@ -460,13 +518,28 @@ describe( 'Transactions list', () => {
 			for ( const name of [
 				'Refund',
 				'Online store',
-				'$10.00',
-				'-$0.50',
-				'$9.50',
 				/Future payout/,
 			] ) {
 				expect( refund.getByRole( 'cell', { name } ) ).toBeVisible();
 			}
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Amount in Payout Currency/,
+				'$10.00'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Fees/,
+				'-$0.50'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Net/,
+				'$9.50'
+			);
 			expect( refund.getByLabelText( 'Visa' ) ).toBeVisible();
 			expect( refund.getByText( /1234/ ) ).toBeVisible();
 
@@ -540,23 +613,36 @@ describe( 'Transactions list', () => {
 			{
 				suffix: '',
 				count: 10,
+				total: 1000,
+				fees: 100,
+				net: 900,
 				text: /^10\s*transactions\s*\$10\.00\s*total\s*\$1\.00\s*fees\s*\$9\.00\s*net$/,
 			},
 			{
 				suffix: ' with a single transaction',
 				count: 1,
-				text: /^1\s*transaction\s*\$10\.00\s*total\s*\$1\.00\s*fees\s*\$9\.00\s*net$/,
+				total: 1500,
+				fees: 50,
+				net: 1450,
+				text: /^1\s*transaction\s*\$15\.00\s*total\s*\$0\.50\s*fees\s*\$14\.50\s*net$/,
 			},
 		] )(
 			'renders table summary only when the transactions summary data is available$suffix',
-			( { count, text } ) => {
+			( { count, total, fees, net, text } ) => {
+				if ( count === 1 ) {
+					mockUseTransactions.mockReturnValue( {
+						transactions: [ getMockTransactions()[ 1 ] ],
+						isLoading: false,
+						transactionsError: undefined,
+					} );
+				}
 				const transactionsSummary = {
 					count,
 					currency: 'usd',
 					store_currencies: [ 'usd' ],
-					fees: 100,
-					total: 1000,
-					net: 900,
+					fees,
+					total,
+					net,
 				};
 				mockUseTransactionsSummary.mockReturnValue( {
 					transactionsSummary: { count },
@@ -757,14 +843,16 @@ describe( 'Transactions list', () => {
 	} );
 
 	describe( 'CSV download', () => {
-		let confirmExport: jest.SpiedFunction< typeof window.confirm >;
+		let confirmExport: jest.MockedFunction< typeof window.confirm >;
+		let restoreConfirm: () => void;
 		beforeEach( () => {
-			confirmExport = jest.spyOn( window, 'confirm' );
+			confirmExport = jest.fn();
+			restoreConfirm = overrideWindowMethod( 'confirm', confirmExport );
 			mockApiFetch.mockReset();
 		} );
 
 		afterEach( () => {
-			confirmExport.mockRestore();
+			restoreConfirm();
 			mockApiFetch.mockReset();
 		} );
 
