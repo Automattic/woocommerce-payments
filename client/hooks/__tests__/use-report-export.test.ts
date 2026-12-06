@@ -32,7 +32,8 @@ describe( 'useReportExport', () => {
 		userEmail: 'test@example.com',
 	};
 	let clock: ReturnType< typeof installScopedBrowserClock >;
-	let restoreAnchorClick: () => void;
+	let restoreAnchorMethods: Array< () => void >;
+	let navigationTarget: HTMLBaseElement;
 	let downloads: string[];
 
 	const advancePolling = ( milliseconds = pollingInterval ) =>
@@ -50,32 +51,71 @@ describe( 'useReportExport', () => {
 		clock = installScopedBrowserClock();
 		downloads = [];
 
+		// jsdom does not open new browsing contexts. Leave the click uncanceled.
+		navigationTarget = document.createElement( 'base' );
+		navigationTarget.target = '_blank';
+		document.head.prepend( navigationTarget );
+
 		// Detached anchors cannot bubble their click to the document.
-		const anchorPrototype = HTMLAnchorElement.prototype;
-		const click = anchorPrototype.click;
-		restoreAnchorClick = overrideProperty(
-			anchorPrototype,
-			'click',
-			function ( this: HTMLAnchorElement ) {
-				const recordDownload = ( event: MouseEvent ) => {
-					event.preventDefault();
-					downloads.push( this.href );
-				};
-				this.addEventListener( 'click', recordDownload );
-				try {
-					return click.call( this );
-				} finally {
-					this.removeEventListener( 'click', recordDownload );
+		const observedAnchors = new WeakSet< HTMLAnchorElement >();
+		const observeActivation = < Result >(
+			anchor: HTMLAnchorElement,
+			activate: () => Result
+		): Result => {
+			if ( observedAnchors.has( anchor ) ) {
+				return activate();
+			}
+			observedAnchors.add( anchor );
+			const clicks: Array< { event: MouseEvent; href: string } > = [];
+			const recordClick = ( event: MouseEvent ) => {
+				if ( event instanceof MouseEvent && event.target === anchor ) {
+					clicks.push( { event, href: anchor.href } );
+				}
+			};
+			anchor.addEventListener( 'click', recordClick, true );
+			try {
+				return activate();
+			} finally {
+				anchor.removeEventListener( 'click', recordClick, true );
+				observedAnchors.delete( anchor );
+				for ( const { event, href } of clicks ) {
+					if ( ! event.defaultPrevented ) {
+						downloads.push( href );
+					}
 				}
 			}
-		);
+		};
+
+		const anchorPrototype = HTMLAnchorElement.prototype;
+		const { click, dispatchEvent } = anchorPrototype;
+		restoreAnchorMethods = [
+			overrideProperty(
+				anchorPrototype,
+				'click',
+				function ( this: HTMLAnchorElement ) {
+					return observeActivation( this, () => click.call( this ) );
+				}
+			),
+			overrideProperty(
+				anchorPrototype,
+				'dispatchEvent',
+				function ( this: HTMLAnchorElement, event: Event ) {
+					return event instanceof MouseEvent && event.type === 'click'
+						? observeActivation( this, () =>
+								dispatchEvent.call( this, event )
+							)
+						: dispatchEvent.call( this, event );
+				}
+			),
+		];
 	} );
 
 	afterEach( () => {
 		try {
 			cleanup();
 		} finally {
-			restoreAnchorClick();
+			restoreAnchorMethods.forEach( ( restore ) => restore() );
+			navigationTarget.remove();
 			clock.restore();
 			mockApiFetch.mockReset();
 		}
@@ -105,6 +145,7 @@ describe( 'useReportExport', () => {
 
 		await drainPolling();
 
+		expect( result.current.isExportInProgress ).toBe( false );
 		expect( mockApiFetch.mock.calls ).toStrictEqual( [
 			[
 				{
@@ -136,6 +177,8 @@ describe( 'useReportExport', () => {
 		expect( mockCreateNotice.mock.calls ).toStrictEqual( [
 			[ 'error', 'There was a problem generating your export.' ],
 		] );
+		await drainPolling();
+		expect( result.current.isExportInProgress ).toBe( false );
 
 		await act( async () => {
 			await result.current.requestReportExport( {
@@ -146,6 +189,7 @@ describe( 'useReportExport', () => {
 		expect( result.current.isExportInProgress ).toBe( false );
 		await drainPolling();
 
+		expect( result.current.isExportInProgress ).toBe( false );
 		expect( mockApiFetch.mock.calls ).toStrictEqual( [
 			[
 				{
@@ -295,6 +339,7 @@ describe( 'useReportExport', () => {
 
 		await drainPolling();
 
+		expect( result.current.isExportInProgress ).toBe( false );
 		expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
 		expect( downloads ).toStrictEqual( [
 			'https://example.test/file.csv?force_download=true',
