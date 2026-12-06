@@ -36,8 +36,19 @@ describe( 'SaveSettingsSection', () => {
 		is_payment_request_enabled: false,
 		is_woopay_enabled: false,
 	};
+	let incomingNoticeIds;
+
+	const getCaseNotices = () =>
+		select( noticesStore )
+			.getNotices()
+			.filter( ( { id } ) => ! incomingNoticeIds.has( id ) );
 
 	beforeEach( () => {
+		incomingNoticeIds = new Set(
+			select( noticesStore )
+				.getNotices()
+				.map( ( { id } ) => id )
+		);
 		settings.updateSettings( INITIAL_SETTINGS );
 		settings.finishResolution( 'getSettings', [] );
 	} );
@@ -48,7 +59,7 @@ describe( 'SaveSettingsSection', () => {
 		settings.updateIsSavingSettings( false, null );
 		settings.invalidateResolution( 'getSettings', [] );
 
-		for ( const { id } of select( noticesStore ).getNotices() ) {
+		for ( const { id } of getCaseNotices() ) {
 			dispatch( noticesStore ).removeNotice( id );
 		}
 	} );
@@ -138,7 +149,7 @@ describe( 'SaveSettingsSection', () => {
 			behavior: 'smooth',
 			block: 'center',
 		} );
-		expect( select( noticesStore ).getNotices() ).toEqual( [
+		expect( getCaseNotices() ).toEqual( [
 			expect.objectContaining( {
 				status: 'error',
 				content: 'Error saving settings.',
@@ -152,7 +163,7 @@ describe( 'SaveSettingsSection', () => {
 		await userEvent.click( saveButton() );
 
 		await waitFor( () => {
-			expect( select( noticesStore ).getNotices() ).toContainEqual(
+			expect( getCaseNotices() ).toContainEqual(
 				expect.objectContaining( {
 					status: 'success',
 					content: 'Settings saved.',
