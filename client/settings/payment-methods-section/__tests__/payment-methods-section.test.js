@@ -135,6 +135,11 @@ describe( 'PaymentMethodsSection', () => {
 
 		renderSection();
 
+		const cards = methodRow( 'Credit / Debit Cards' );
+		expect(
+			cards.queryAllByText( /pending|more information (?:is )?needed/i )
+		).toHaveLength( 0 );
+
 		for ( const name of [
 			'BECS Direct Debit',
 			'Bancontact',
