@@ -4,9 +4,9 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { userEvent as user } from 'jest-utils/user-event-timers';
-import { getQuery, updateQueryString } from '@woocommerce/navigation';
+import { getHistory, getQuery } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
@@ -48,41 +48,42 @@ declare const global: {
 	wooPaymentsPaymentMethodsConfig: Record< string, { title: string } >;
 };
 
-global.wcSettings = {
-	countries: {
-		US: 'United States of America',
-		CA: 'Canada',
-		UK: 'United Kingdom',
-	},
-};
-
-global.wooPaymentsPaymentMethodsConfig = {
-	sofort: {
-		title: 'Sofort',
-	},
-};
+function getOptions( select: HTMLElement ) {
+	return within( select )
+		.getAllByRole< HTMLOptionElement >( 'option' )
+		.map( ( option ) => [ option.value, option.textContent ] );
+}
 
 describe( 'Transactions filters', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-		jest.useFakeTimers();
-	} );
-
-	afterAll( () => {
-		jest.useRealTimers();
-	} );
+	let incomingPath: string;
+	let incomingState: ReturnType< typeof getHistory >[ 'location' ][ 'state' ];
+	let incomingSettings: typeof global.wcSettings;
+	let incomingConfig: PropertyDescriptor | undefined;
 
 	beforeEach( async () => {
-		// the query string is preserved across tests, so we need to reset it
-		updateQueryString( {}, '/', {} );
+		incomingPath =
+			window.location.pathname +
+			window.location.search +
+			window.location.hash;
+		incomingState = getHistory().location.state;
+		getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
+		jest.useFakeTimers();
 
+		incomingSettings = global.wcSettings;
+		incomingConfig = Object.getOwnPropertyDescriptor(
+			window,
+			'wooPaymentsPaymentMethodsConfig'
+		);
 		global.wcSettings = {
+			...incomingSettings,
 			countries: {
 				US: 'United States of America',
 				CA: 'Canada',
 				UK: 'United Kingdom',
 			},
+		};
+		global.wooPaymentsPaymentMethodsConfig = {
+			sofort: { title: 'Sofort' },
 		};
 
 		const { rerender } = render(
@@ -112,8 +113,23 @@ describe( 'Transactions filters', () => {
 	// Waiting for the microtask queue to be flushed to prevent "TypeError: Cannot read properties of null (reading 'documentElement')"
 	// See https://github.com/floating-ui/floating-ui/issues/1908 and https://floating-ui.com/docs/react#testing
 	afterEach( async () => {
-		// eslint-disable-next-line @typescript-eslint/no-empty-function
-		await act( async () => {} );
+		try {
+			// eslint-disable-next-line @typescript-eslint/no-empty-function
+			await act( async () => {} );
+		} finally {
+			jest.useRealTimers();
+			global.wcSettings = incomingSettings;
+			if ( incomingConfig ) {
+				Object.defineProperty(
+					window,
+					'wooPaymentsPaymentMethodsConfig',
+					incomingConfig
+				);
+			} else {
+				delete window.wooPaymentsPaymentMethodsConfig;
+			}
+			getHistory().replace( incomingPath, incomingState );
+		}
 	} );
 
 	describe( 'when filtering by date', () => {
@@ -177,14 +193,27 @@ describe( 'Transactions filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /transaction type$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /transaction type$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'charge', 'Charge' ],
+				[ 'payment', 'Payment' ],
+				[ 'payment_failure_refund', 'Payment failure refund' ],
+				[ 'payment_refund', 'Payment refund' ],
+				[ 'refund', 'Refund' ],
+				[ 'refund_failure', 'Refund failure' ],
+				[ 'partial_capture_reversal', 'Uncaptured amount released' ],
+				[ 'dispute', 'Dispute' ],
+				[ 'dispute_reversal', 'Dispute reversal' ],
+				[ 'card_reader_fee', 'Reader fee' ],
+				[ 'financing_payout', 'Loan disbursement' ],
+				[ 'financing_paydown', 'Loan repayment' ],
+				[ 'fee_refund', 'Fee refund' ],
+				[ 'network_costs', 'Network costs' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			// need to include $ in name, otherwise "Select a transaction type filter" is also matched.
@@ -234,14 +263,16 @@ describe( 'Transactions filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /customer currency$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /customer currency$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'eur', 'Euro' ],
+				[ 'usd', 'United States (US) dollar' ],
+				[ 'gbp', 'Pound sterling' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			await user.selectOptions(
@@ -280,14 +311,16 @@ describe( 'Transactions filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /payment method$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /payment method$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'visa', 'Visa' ],
+				[ 'mastercard', 'Mastercard' ],
+				[ 'sofort', 'Sofort' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			await user.selectOptions(
@@ -326,14 +359,15 @@ describe( 'Transactions filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /transaction device type$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /transaction device type$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'android', 'Android' ],
+				[ 'ios', 'iPhone' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			// need to include $ in name, otherwise "Select a transaction type filter" is also matched.
@@ -374,14 +408,16 @@ describe( 'Transactions filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /transaction sales channel$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /transaction sales channel$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'online', 'Online store' ],
+				[ 'in_person', 'In-Person' ],
+				[ 'in_person_pos', 'In-Person (POS)' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			await user.selectOptions(
@@ -421,14 +457,16 @@ describe( 'Transactions filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /transaction customer country$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /transaction customer country$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'US', 'United States of America' ],
+				[ 'CA', 'Canada' ],
+				[ 'UK', 'United Kingdom' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			// need to include $ in name, otherwise "Select a transaction type filter" is also matched.
@@ -459,32 +497,6 @@ describe( 'Transactions filters', () => {
 		} );
 	} );
 
-	describe( 'loan filter visibility', () => {
-		test( 'should not show Loan filter when no loans are available', () => {
-			const g = global as any;
-			const originalLoans = g.wcpaySettings.accountLoans.loans;
-			g.wcpaySettings.accountLoans.loans = [];
-			try {
-				const filters = getAdvancedFilters();
-				expect( filters.filters.loan_id_is ).toBeUndefined();
-			} finally {
-				g.wcpaySettings.accountLoans.loans = originalLoans;
-			}
-		} );
-
-		test( 'should show Loan filter when loans are available', () => {
-			const g = global as any;
-			const originalLoans = g.wcpaySettings.accountLoans.loans;
-			g.wcpaySettings.accountLoans.loans = [ 'flxln_123456|active' ];
-			try {
-				const filters = getAdvancedFilters();
-				expect( filters.filters.loan_id_is ).toBeDefined();
-			} finally {
-				g.wcpaySettings.accountLoans.loans = originalLoans;
-			}
-		} );
-	} );
-
 	describe( 'when filtering by risk level', () => {
 		let ruleSelector: HTMLElement;
 
@@ -495,14 +507,16 @@ describe( 'Transactions filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /transaction Risk level$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /transaction Risk level$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ '0', 'Normal' ],
+				[ '1', 'Elevated' ],
+				[ '2', 'Highest' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			// need to include $ in name, otherwise "Select a transaction type filter" is also matched.
@@ -530,6 +544,41 @@ describe( 'Transactions filters', () => {
 			await user.click( screen.getByRole( 'link', { name: /Filter/ } ) );
 
 			expect( getQuery().risk_level_is_not ).toEqual( '1' );
+		} );
+	} );
+} );
+
+describe( 'Transactions filters', () => {
+	describe( 'loan filter visibility', () => {
+		test( 'should not show Loan filter when no loans are available', () => {
+			const g = global as any;
+			const originalLoans = g.wcpaySettings.accountLoans.loans;
+			g.wcpaySettings.accountLoans.loans = [];
+			try {
+				const filters = getAdvancedFilters();
+				expect( filters.filters.loan_id_is ).toBeUndefined();
+			} finally {
+				g.wcpaySettings.accountLoans.loans = originalLoans;
+			}
+		} );
+
+		test( 'should show Loan filter when loans are available', () => {
+			const g = global as any;
+			const originalLoans = g.wcpaySettings.accountLoans.loans;
+			g.wcpaySettings.accountLoans.loans = [ 'flxln_123456|active' ];
+			try {
+				const filters = getAdvancedFilters();
+				expect(
+					filters.filters.loan_id_is?.input.options
+				).toStrictEqual( [
+					{
+						label: 'ID: flxln_123456 | In Progress',
+						value: 'flxln_123456',
+					},
+				] );
+			} finally {
+				g.wcpaySettings.accountLoans.loans = originalLoans;
+			}
 		} );
 	} );
 } );
