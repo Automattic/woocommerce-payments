@@ -336,8 +336,8 @@ describe( 'VAT form', () => {
 
 				it( 'should complete the form when the VAT details are submitted successfully', async () => {
 					mockApiFetch.mockResolvedValueOnce( {
-						address: 'Test address',
-						name: 'Test company',
+						address: '1 Saved Street',
+						name: 'Saved Company',
 						vat_number: null,
 					} );
 
@@ -360,8 +360,8 @@ describe( 'VAT form', () => {
 					expect( mockOnCompleted ).toHaveBeenCalledTimes( 1 );
 					expect( mockOnCompleted ).toHaveBeenCalledWith(
 						null,
-						'Test company',
-						'Test address'
+						'Saved Company',
+						'1 Saved Street'
 					);
 				} );
 			} );
@@ -545,9 +545,9 @@ describe( 'VAT form', () => {
 
 				it( 'should complete the form when the VAT details are submitted successfully', async () => {
 					mockApiFetch.mockResolvedValueOnce( {
-						address: 'Test address',
-						name: 'Test company',
-						vat_number: '123456789',
+						address: '1 Saved Street',
+						name: 'Saved Company',
+						vat_number: 'GB123456789',
 					} );
 
 					await act( async () => {
@@ -569,9 +569,9 @@ describe( 'VAT form', () => {
 
 					expect( mockOnCompleted ).toHaveBeenCalledTimes( 1 );
 					expect( mockOnCompleted ).toHaveBeenCalledWith(
-						'123456789',
-						'Test company',
-						'Test address'
+						'GB123456789',
+						'Saved Company',
+						'1 Saved Street'
 					);
 				} );
 			} );
