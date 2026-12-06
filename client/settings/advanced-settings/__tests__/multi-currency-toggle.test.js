@@ -13,25 +13,28 @@ import { useMultiCurrency } from 'wcpay/data/settings';
 import MultiCurrencyToggle from '../multi-currency-toggle';
 
 jest.mock( 'wcpay/data/settings', () => ( {
-	useMultiCurrency: jest.fn().mockReturnValue( [ true, jest.fn() ] ),
+	useMultiCurrency: jest.fn(),
 } ) );
 
 describe( 'MultiCurrencyToggle', () => {
-	afterEach( () => {
-		jest.clearAllMocks();
+	beforeEach( () => {
+		useMultiCurrency.mockReturnValue( [ true, jest.fn() ] );
 	} );
 
 	it( 'renders the component', () => {
 		render( <MultiCurrencyToggle /> );
 
 		expect(
-			screen.queryByLabelText( 'Enable Multi-Currency' )
-		).toBeInTheDocument();
+			screen.getByRole( 'checkbox', { name: 'Enable Multi-Currency' } )
+		).toBeChecked();
 	} );
 
-	it.each( [ [ true ], [ false ] ] )(
-		'updates Multi-Currency enabled state to %s when toggling checkbox',
-		async ( isEnabled ) => {
+	it.each( [
+		[ true, false ],
+		[ false, true ],
+	] )(
+		'updates Multi-Currency from %s to %s when toggling the checkbox',
+		async ( isEnabled, nextEnabled ) => {
 			const updateIsMultiCurrencyEnabledMock = jest.fn();
 			useMultiCurrency.mockReturnValue( [
 				isEnabled,
@@ -46,7 +49,7 @@ describe( 'MultiCurrencyToggle', () => {
 
 			await userEvent.click( enableMultiCurrencyCheckbox );
 			expect( updateIsMultiCurrencyEnabledMock ).toHaveBeenCalledWith(
-				! isEnabled
+				nextEnabled
 			);
 		}
 	);
