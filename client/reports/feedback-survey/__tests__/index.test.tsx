@@ -299,7 +299,7 @@ describe( 'ReportFeedbackSurvey', () => {
 		mockUpdateUserPreferences.mockRejectedValueOnce(
 			new Error( 'preference write failed' )
 		);
-		const { container } = renderSurvey();
+		renderSurvey();
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'This report was helpful' } )
@@ -334,7 +334,7 @@ describe( 'ReportFeedbackSurvey', () => {
 			wc_payments_reports_feedback_dismissed: expect.any( Number ),
 		} );
 		expect(
-			within( container ).queryByText(
+			screen.queryByText(
 				'Your feedback could not be sent. Please try again.'
 			)
 		).not.toBeInTheDocument();
@@ -388,6 +388,17 @@ describe( 'ReportFeedbackSurvey', () => {
 				'Your feedback could not be sent. Please try again.'
 			)
 		).toBeVisible();
+		expect(
+			screen
+				.getAllByText(
+					'Your feedback could not be sent. Please try again.'
+				)
+				.some( ( message ) =>
+					message.closest(
+						'[aria-live="polite"], [aria-live="assertive"], [role="alert"]'
+					)
+				)
+		).toBe( true );
 		expect(
 			screen.getByLabelText(
 				'What did you use this report for? (optional)'
