@@ -56,12 +56,14 @@ describe( 'Multi-Currency store settings', () => {
 		expect(
 			screen.getByRole( 'heading', { name: 'Store settings' } )
 		).toBeVisible();
-		expect(
-			screen.getByRole( 'link', { name: /Learn more/ } )
-		).toHaveAttribute(
+		const helpLink = screen.getByRole( 'link', {
+			name: 'Learn more (opens in a new tab)',
+		} );
+		expect( helpLink ).toHaveAttribute(
 			'href',
 			'https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/#store-settings'
 		);
+		expect( helpLink ).toHaveAttribute( 'target', '_blank' );
 		expect(
 			screen.getByRole( 'checkbox', { name: autoCurrencyLabel } )
 		).toHaveAccessibleDescription(
@@ -109,6 +111,12 @@ describe( 'Multi-Currency store settings', () => {
 
 	test( 'store settings button is disabled when not dirty', () => {
 		render( <StoreSettings /> );
+		const saveStatus = screen.getByRole( 'status' );
+		expect( saveStatus ).toBeEmptyDOMElement();
+		expect( saveStatus.closest( '[aria-busy]' ) ).toHaveAttribute(
+			'aria-busy',
+			'false'
+		);
 		expect(
 			screen.getByRole( 'button', { name: /Save changes/ } )
 		).toBeDisabled();
