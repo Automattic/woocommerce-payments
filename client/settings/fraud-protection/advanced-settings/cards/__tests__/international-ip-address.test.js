@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { within } from '@testing-library/react';
+import { getDefaultNormalizer, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -103,7 +103,8 @@ describe( 'International IP address card', () => {
 				'href',
 				'admin.php?page=wc-settings&tab=general'
 			);
-			expect( card.getByText( message ) ).toHaveTextContent(
+			const noticeText = card.getByText( message ).textContent;
+			expect( getDefaultNormalizer()( noticeText ) ).toBe(
 				`${ message } Canada, United States`
 			);
 			expect(

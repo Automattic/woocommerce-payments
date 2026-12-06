@@ -50,9 +50,12 @@ describe( 'purchase price threshold card', () => {
 		expect(
 			card.getByRole( 'heading', { name: 'Purchase Price Threshold' } )
 		).toBeVisible();
-		expect(
-			card.getByRole( 'checkbox', { name: toggleName } )
-		).not.toBeChecked();
+		const toggle = card.getByRole( 'checkbox', { name: toggleName } );
+		expect( toggle ).not.toBeChecked();
+		expect( toggle ).toHaveAccessibleDescription(
+			'This filter compares the purchase price of an order to the minimum and maximum purchase amounts that you specify. ' +
+				'When enabled the payment will be blocked.'
+		);
 		expect( card.queryByRole( 'textbox' ) ).not.toBeInTheDocument();
 		expect( card.queryByText( warning ) ).not.toBeInTheDocument();
 	} );
@@ -67,13 +70,23 @@ describe( 'purchase price threshold card', () => {
 		expect(
 			card.getByRole( 'checkbox', { name: toggleName } )
 		).toBeChecked();
-		// WooCommerce's generated label IDs do not match AmountInput's explicit IDs.
-		// Check the visible labels and the two textboxes in their displayed order.
-		expect( card.getByText( 'Minimum purchase price' ) ).toBeVisible();
-		expect( card.getByText( 'Maximum purchase price' ) ).toBeVisible();
-		const fields = card.getAllByRole( 'textbox' );
-		expect( fields ).toHaveLength( 2 );
-		const [ minimum, maximum ] = fields;
+		// AmountInput's explicit IDs break the generated label associations.
+		// Find each textbox within the field that displays its label.
+		const minimumLabel = card.getByText( 'Minimum purchase price', {
+			selector: 'label',
+		} );
+		const maximumLabel = card.getByText( 'Maximum purchase price', {
+			selector: 'label',
+		} );
+		expect( minimumLabel ).toBeVisible();
+		expect( maximumLabel ).toBeVisible();
+		expect( card.getAllByRole( 'textbox' ) ).toHaveLength( 2 );
+		const minimum = within( minimumLabel.parentElement ).getByRole(
+			'textbox'
+		);
+		const maximum = within( maximumLabel.parentElement ).getByRole(
+			'textbox'
+		);
 
 		expect( minimum ).toBeEnabled();
 		expect( maximum ).toBeEnabled();

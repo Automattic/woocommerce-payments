@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { within } from '@testing-library/react';
+import { getDefaultNormalizer, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -35,7 +35,8 @@ describe( 'Allowed countries rule card notice tests', () => {
 			expect(
 				notice.getByText( 'Information notice' )
 			).toBeInTheDocument();
-			expect( notice.getByText( message ) ).toHaveTextContent(
+			const noticeText = notice.getByText( message ).textContent;
+			expect( getDefaultNormalizer()( noticeText ) ).toBe(
 				`${ message } Canada, United States`
 			);
 		}

@@ -50,9 +50,12 @@ describe( 'order items threshold card', () => {
 		expect(
 			card.getByRole( 'heading', { name: 'Order Items Threshold' } )
 		).toBeVisible();
-		expect(
-			card.getByRole( 'checkbox', { name: toggleName } )
-		).not.toBeChecked();
+		const toggle = card.getByRole( 'checkbox', { name: toggleName } );
+		expect( toggle ).not.toBeChecked();
+		expect( toggle ).toHaveAccessibleDescription(
+			'This filter compares the amount of items in an order to the minimum and maximum counts that you specify. ' +
+				'When enabled the payment will be blocked.'
+		);
 		expect( card.queryByRole( 'spinbutton' ) ).not.toBeInTheDocument();
 		expect( card.queryByText( warning ) ).not.toBeInTheDocument();
 	} );
@@ -76,6 +79,8 @@ describe( 'order items threshold card', () => {
 
 		expect( minimum ).toBeEnabled();
 		expect( maximum ).toBeEnabled();
+		expect( minimum ).toHaveAttribute( 'min', '1' );
+		expect( maximum ).toHaveAttribute( 'min', '1' );
 		expect( minimum ).toHaveAccessibleDescription(
 			'Leave blank for no limit'
 		);
