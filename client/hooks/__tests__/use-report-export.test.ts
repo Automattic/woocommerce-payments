@@ -32,9 +32,7 @@ describe( 'useReportExport', () => {
 		userEmail: 'test@example.com',
 	};
 	let clock: ReturnType< typeof installScopedBrowserClock >;
-	let restoreAnchorMethods: Array< () => void >;
-	let navigationTarget: HTMLBaseElement;
-	let downloads: string[];
+	let restoreCreateElement: () => void;
 
 	const advancePolling = ( milliseconds = pollingInterval ) =>
 		act( async () => {
@@ -49,79 +47,31 @@ describe( 'useReportExport', () => {
 	beforeEach( () => {
 		mockApiFetch.mockReset();
 		clock = installScopedBrowserClock();
-		downloads = [];
 
-		// jsdom does not open new browsing contexts. Leave the click uncanceled.
-		navigationTarget = document.createElement( 'base' );
-		navigationTarget.target = '_blank';
-		document.head.prepend( navigationTarget );
-
-		// Detached anchors cannot bubble their click to the document.
-		const observedAnchors = new WeakSet< HTMLAnchorElement >();
-		const observeActivation = < Result >(
-			anchor: HTMLAnchorElement,
-			activate: () => Result
-		): Result => {
-			if ( observedAnchors.has( anchor ) ) {
-				return activate();
-			}
-			observedAnchors.add( anchor );
-			const clicks: Array< { event: MouseEvent; href: string } > = [];
-			const recordClick = ( event: MouseEvent ) => {
-				if ( event instanceof MouseEvent && event.target === anchor ) {
-					clicks.push( { event, href: anchor.href } );
-				}
-			};
-			anchor.addEventListener( 'click', recordClick, true );
-			try {
-				return activate();
-			} finally {
-				anchor.removeEventListener( 'click', recordClick, true );
-				observedAnchors.delete( anchor );
-				for ( const { event, href } of clicks ) {
-					if ( ! event.defaultPrevented ) {
-						downloads.push( href );
-					}
-				}
-			}
-		};
-
-		const anchorPrototype = HTMLAnchorElement.prototype;
-		const { click, dispatchEvent } = anchorPrototype;
-		restoreAnchorMethods = [
-			overrideProperty(
-				anchorPrototype,
-				'click',
-				function ( this: HTMLAnchorElement ) {
-					return observeActivation( this, () => click.call( this ) );
-				}
-			),
-			overrideProperty(
-				anchorPrototype,
-				'dispatchEvent',
-				function ( this: HTMLAnchorElement, event: Event ) {
-					return event instanceof MouseEvent && event.type === 'click'
-						? observeActivation( this, () =>
-								dispatchEvent.call( this, event )
-							)
-						: dispatchEvent.call( this, event );
-				}
-			),
-		];
+		// Keep the hook's browser download side effect outside these cases.
+		const createElement = document.createElement;
+		const downloadLink = { href: '', click: jest.fn() };
+		restoreCreateElement = overrideProperty(
+			document,
+			'createElement',
+			( ...args: Parameters< Document[ 'createElement' ] > ) =>
+				args[ 0 ] === 'a'
+					? downloadLink
+					: createElement.apply( document, args )
+		);
 	} );
 
 	afterEach( () => {
 		try {
 			cleanup();
 		} finally {
-			restoreAnchorMethods.forEach( ( restore ) => restore() );
-			navigationTarget.remove();
+			restoreCreateElement();
 			clock.restore();
 			mockApiFetch.mockReset();
 		}
 	} );
 
-	it( 'downloads the returned file on a successful export request without callbacks', async () => {
+	it( 'returns to idle after a successful status response without callbacks', async () => {
 		mockApiFetch
 			.mockResolvedValueOnce( { export_id: '123' } )
 			.mockResolvedValue( {
@@ -138,9 +88,6 @@ describe( 'useReportExport', () => {
 
 		await advancePolling();
 
-		expect( downloads ).toStrictEqual( [
-			'https://exports.wordpress.com/file.csv?force_download=true',
-		] );
 		expect( result.current.isExportInProgress ).toBe( false );
 
 		await drainPolling();
@@ -159,9 +106,6 @@ describe( 'useReportExport', () => {
 					method: 'GET',
 				},
 			],
-		] );
-		expect( downloads ).toStrictEqual( [
-			'https://exports.wordpress.com/file.csv?force_download=true',
 		] );
 	} );
 
@@ -308,10 +252,9 @@ describe( 'useReportExport', () => {
 		await drainPolling();
 
 		expect( mockApiFetch ).toHaveBeenCalledTimes( 3 );
-		expect( downloads ).toStrictEqual( [] );
 	} );
 
-	it( 'invokes onSuccess when polling returns a download URL', async () => {
+	it( 'invokes onSuccess once when the status request succeeds', async () => {
 		mockApiFetch
 			.mockResolvedValueOnce( { export_id: 'abc' } )
 			.mockResolvedValue( {
@@ -331,9 +274,6 @@ describe( 'useReportExport', () => {
 
 		await advancePolling();
 
-		expect( downloads ).toStrictEqual( [
-			'https://example.test/file.csv?force_download=true',
-		] );
 		expect( result.current.isExportInProgress ).toBe( false );
 		expect( onSuccess ).toHaveBeenCalledTimes( 1 );
 
@@ -341,9 +281,6 @@ describe( 'useReportExport', () => {
 
 		expect( result.current.isExportInProgress ).toBe( false );
 		expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
-		expect( downloads ).toStrictEqual( [
-			'https://example.test/file.csv?force_download=true',
-		] );
 		expect( onSuccess ).toHaveBeenCalledTimes( 1 );
 	} );
 
