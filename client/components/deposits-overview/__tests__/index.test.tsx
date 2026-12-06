@@ -239,15 +239,16 @@ describe( 'Deposits Overview information', () => {
 			action: string;
 			origin: string;
 			pathname: string;
-			query: Record< string, string >;
+			query: [ string, string ][];
 		}[] = [];
 		const unblock = history.block( ( { action, location } ) => {
 			const url = new URL( history.createHref( location ), originalUrl );
+			url.searchParams.sort();
 			destinations.push( {
 				action,
 				origin: url.origin,
 				pathname: url.pathname,
-				query: Object.fromEntries( url.searchParams ),
+				query: Array.from( url.searchParams ),
 			} );
 		} );
 		try {
@@ -264,7 +265,10 @@ describe( 'Deposits Overview information', () => {
 				action: 'PUSH',
 				origin: window.location.origin,
 				pathname: '/admin.php',
-				query: { page: 'wc-admin', path: '/payments/payouts' },
+				query: [
+					[ 'page', 'wc-admin' ],
+					[ 'path', '/payments/payouts' ],
+				],
 			},
 		] );
 		expect( window.location.href ).toBe( originalUrl );
