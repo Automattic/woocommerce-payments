@@ -1,8 +1,9 @@
 /**
  * External dependencies
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -23,34 +24,65 @@ describe( 'Form fields components', () => {
 		);
 	} );
 
-	it( 'renders SelectField component with provided props', () => {
+	it( 'selects a different option through the named SelectField', async () => {
 		const options = [
-			{ key: 'Option 1', value: 'option-1' },
-			{ key: 'Option 2', value: 'option-2' },
+			{ key: 'option-1', name: 'Option 1' },
+			{ key: 'option-2', name: 'Option 2' },
 		];
-		render(
-			<SelectField
-				label="Test Label"
-				options={ options }
-				onChange={ jest.fn() }
-			/>
+
+		const Field = () => {
+			const [ value, setValue ] = useState( options[ 0 ] );
+			return (
+				<SelectField
+					label="Test Label"
+					options={ options }
+					value={ value }
+					onChange={ ( { selectedItem } ) =>
+						setValue( selectedItem ?? value )
+					}
+				/>
+			);
+		};
+		render( <Field /> );
+
+		const toggle = screen.getByRole( 'button', { name: 'Test Label' } );
+		expect( toggle ).toHaveTextContent( 'Option 1' );
+		await userEvent.click( toggle );
+		await userEvent.click(
+			screen.getByRole( 'option', { name: 'Option 2' } )
 		);
-		expect( screen.getByText( 'Test Label' ) ).toBeInTheDocument();
+		expect( toggle ).toHaveTextContent( 'Option 2' );
 	} );
 
-	it( 'renders GroupedSelectField component with provided props', () => {
+	it( 'selects an option from the group through the named GroupedSelectField', async () => {
 		const options = [
+			{ key: 'a', name: 'Group A', items: [ 'option-1', 'option-2' ] },
 			{ key: 'option-1', name: 'Option 1', group: 'a' },
-			{ key: 'option-2', name: 'Option 2', group: 'b' },
+			{ key: 'option-2', name: 'Option 2', group: 'a' },
 		];
-		render(
-			<GroupedSelectField
-				label="Test Label"
-				options={ options }
-				onChange={ jest.fn() }
-			/>
+
+		const Field = () => {
+			const [ value, setValue ] = useState( options[ 1 ] );
+			return (
+				<GroupedSelectField
+					label="Test Label"
+					options={ options }
+					value={ value }
+					onChange={ ( { selectedItem } ) =>
+						setValue( selectedItem ?? value )
+					}
+				/>
+			);
+		};
+		render( <Field /> );
+
+		const toggle = screen.getByRole( 'button', { name: /^Test Label/ } );
+		expect( toggle ).toHaveTextContent( 'Option 1' );
+		await userEvent.click( toggle );
+		await userEvent.click(
+			screen.getByRole( 'option', { name: 'Option 2' } )
 		);
-		expect( screen.getByText( 'Test Label' ) ).toBeInTheDocument();
+		expect( toggle ).toHaveTextContent( 'Option 2' );
 	} );
 
 	it( 'renders TextField component with error', () => {
