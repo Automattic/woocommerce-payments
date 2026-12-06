@@ -54,10 +54,12 @@ describe( 'Deposits Overview Utils / getDepositDate', () => {
 describe( 'Deposits Overview Utils / getDepositMonthlyAnchorLabel', () => {
 	const legacyEnglishLocale = 'en-wcpay-test';
 	let incomingLocale: string;
+	let incomingMomentNow: typeof momentLib.now;
 
 	beforeEach( () => {
 		incomingLocale = momentLib.locale();
-		jest.useFakeTimers( { now: new Date( '2024-01-15T12:00:00Z' ) } );
+		incomingMomentNow = momentLib.now;
+		momentLib.now = () => Date.UTC( 2024, 0, 15, 12 );
 		// Model the older WordPress English locale that omits ordinal suffixes.
 		momentLib.defineLocale( legacyEnglishLocale, {
 			parentLocale: 'en',
@@ -66,9 +68,9 @@ describe( 'Deposits Overview Utils / getDepositMonthlyAnchorLabel', () => {
 	} );
 
 	afterEach( () => {
+		momentLib.now = incomingMomentNow;
 		momentLib.defineLocale( legacyEnglishLocale, null );
 		momentLib.locale( incomingLocale );
-		jest.useRealTimers();
 	} );
 
 	const expectedLabels = [

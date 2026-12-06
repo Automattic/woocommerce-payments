@@ -12,6 +12,7 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  * Internal dependencies
  */
 import { DocumentsFilters } from '../';
+import { installScopedTimeouts } from 'jest-utils/browser-state';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
@@ -20,10 +21,15 @@ jest.mock( 'wcpay/utils/wc-settings', () => ( {
 
 async function addAdvancedFilter( filter: string ) {
 	await user.click( screen.getByRole( 'button', { name: /Add a Filter/i } ) );
-	await user.click( screen.getByRole( 'button', { name: filter } ) );
-	// AdvancedFilters schedules focus on the new fieldset with a zero-delay timer.
-	act( () => jest.advanceTimersByTime( 0 ) );
-	expect( screen.getByRole( 'group', { name: filter } ) ).toHaveFocus();
+	const timeouts = installScopedTimeouts();
+	try {
+		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		// AdvancedFilters schedules focus on the new fieldset with a zero-delay timer.
+		act( () => timeouts.advanceBy( 0 ) );
+		expect( screen.getByRole( 'group', { name: filter } ) ).toHaveFocus();
+	} finally {
+		timeouts.restore();
+	}
 }
 
 function getOptions( select: HTMLElement ) {
@@ -43,7 +49,6 @@ describe( 'Documents filters', () => {
 			window.location.hash;
 		incomingState = getHistory().location.state;
 		getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
-		jest.useFakeTimers();
 
 		const { rerender } = render( <DocumentsFilters /> );
 
@@ -64,7 +69,6 @@ describe( 'Documents filters', () => {
 			// eslint-disable-next-line @typescript-eslint/no-empty-function
 			await act( async () => {} );
 		} finally {
-			jest.useRealTimers();
 			getHistory().replace( incomingPath, incomingState );
 		}
 	} );
@@ -74,7 +78,7 @@ describe( 'Documents filters', () => {
 
 		beforeEach( async () => {
 			await addAdvancedFilter( 'Date' );
-			ruleSelector = await screen.findByRole( 'combobox', {
+			ruleSelector = screen.getByRole( 'combobox', {
 				name: /document date filter/i,
 			} );
 		} );

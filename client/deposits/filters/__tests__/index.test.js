@@ -12,6 +12,7 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  */
 import { DepositsFilters } from '../';
 import { filters } from '../config';
+import { installScopedTimeouts } from 'jest-utils/browser-state';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
@@ -37,7 +38,6 @@ describe( 'Deposits filters', () => {
 		incomingState = getHistory().location.state;
 		incomingCurrencyFilter = { ...filters[ 0 ] };
 		getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
-		jest.useFakeTimers();
 
 		const { rerender } = render( <DepositsFilters /> );
 
@@ -58,7 +58,6 @@ describe( 'Deposits filters', () => {
 			// eslint-disable-next-line @typescript-eslint/no-empty-function, testing-library/no-unnecessary-act
 			await act( async () => {} );
 		} finally {
-			jest.useRealTimers();
 			Object.assign( filters[ 0 ], incomingCurrencyFilter );
 			getHistory().replace( incomingPath, incomingState );
 		}
@@ -206,6 +205,12 @@ describe( 'Deposits filters', () => {
 		await user.click(
 			screen.getByRole( 'button', { name: /Add a Filter/i } )
 		);
-		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		const timeouts = installScopedTimeouts();
+		try {
+			await user.click( screen.getByRole( 'button', { name: filter } ) );
+			act( () => timeouts.advanceBy( 0 ) );
+		} finally {
+			timeouts.restore();
+		}
 	}
 } );

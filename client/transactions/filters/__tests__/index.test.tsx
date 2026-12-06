@@ -13,6 +13,7 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  */
 import { TransactionsFilters } from '../';
 import { getAdvancedFilters } from '../config';
+import { installScopedTimeouts } from 'jest-utils/browser-state';
 import { Transaction } from 'wcpay/data/transactions';
 import PAYMENT_METHOD_IDS, {
 	PAYMENT_METHOD_BRANDS,
@@ -32,7 +33,13 @@ jest.mock( 'tracks', () => ( {
 
 async function addAdvancedFilter( filter: string ) {
 	await user.click( screen.getByRole( 'button', { name: /Add a Filter/i } ) );
-	await user.click( screen.getByRole( 'button', { name: filter } ) );
+	const timeouts = installScopedTimeouts();
+	try {
+		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		act( () => timeouts.advanceBy( 0 ) );
+	} finally {
+		timeouts.restore();
+	}
 }
 
 const storeCurrencies = [ 'eur', 'usd' ];
@@ -67,7 +74,6 @@ describe( 'Transactions filters', () => {
 			window.location.hash;
 		incomingState = getHistory().location.state;
 		getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
-		jest.useFakeTimers();
 
 		incomingSettings = global.wcSettings;
 		incomingConfig = Object.getOwnPropertyDescriptor(
@@ -117,7 +123,6 @@ describe( 'Transactions filters', () => {
 			// eslint-disable-next-line @typescript-eslint/no-empty-function
 			await act( async () => {} );
 		} finally {
-			jest.useRealTimers();
 			global.wcSettings = incomingSettings;
 			if ( incomingConfig ) {
 				Object.defineProperty(
