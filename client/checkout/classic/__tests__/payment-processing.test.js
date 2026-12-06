@@ -249,7 +249,8 @@ describe( 'Stripe Payment Element mounting', () => {
 		expect( apiMock.getStripeForUPE ).toHaveBeenCalled();
 		expect( mockElements ).toHaveBeenCalled();
 		expect( mockCreateFunction ).toHaveBeenCalled();
-		expect( mockMountFunction ).toHaveBeenCalledWith( mockDomElement );
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+		expect( mockMountFunction.mock.lastCall[ 0 ] ).toBe( mockDomElement );
 	} );
 
 	test( 'Terms are rendered for an already mounted element which should be saved', async () => {
@@ -288,12 +289,9 @@ describe( 'Stripe Payment Element mounting', () => {
 
 		expect( apiMock.getStripeForUPE ).toHaveBeenCalled();
 		expect( mockElements ).toHaveBeenCalledTimes( 1 );
-		expect( mockMountFunction ).toHaveBeenNthCalledWith(
-			1,
-			mockDomElement
-		);
-		expect( mockMountFunction ).toHaveBeenNthCalledWith(
-			2,
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 2 );
+		expect( mockMountFunction.mock.calls[ 0 ][ 0 ] ).toBe( mockDomElement );
+		expect( mockMountFunction.mock.calls[ 1 ][ 0 ] ).toBe(
 			replacementElement
 		);
 	} );

@@ -118,7 +118,7 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 
 		const newContainer = document.querySelector( '#remember-me' );
 
-		expect( mockCreateRoot ).toHaveBeenLastCalledWith( newContainer );
+		expect( mockCreateRoot.mock.lastCall[ 0 ] ).toBe( newContainer );
 	} );
 
 	it( 'does not mount into a detached container when the payment options block is missing', () => {
@@ -143,6 +143,6 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 		const container = document.querySelector( '#remember-me' );
 
 		expect( container ).not.toBeNull();
-		expect( mockCreateRoot ).toHaveBeenCalledWith( container );
+		expect( mockCreateRoot.mock.lastCall[ 0 ] ).toBe( container );
 	} );
 } );
