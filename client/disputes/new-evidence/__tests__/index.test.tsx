@@ -10,6 +10,7 @@ import {
 	waitFor,
 	cleanup,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
 import { useDispatch } from '@wordpress/data';
 
@@ -747,12 +748,18 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 						name: 'Thanks for sharing your response!',
 					} )
 				).not.toBeInTheDocument();
-				expect( screen.getByLabelText( letterLabel ) ).toHaveValue(
+				const recoveredLetter = screen.getByLabelText( letterLabel );
+				expect( recoveredLetter ).toHaveValue(
 					'The merchant delivered the goods on time.'
 				);
 				expect(
 					screen.getByRole( 'button', { name: action } )
 				).toBeEnabled();
+
+				await userEvent.type( recoveredLetter, ' Signed on delivery.' );
+				expect( recoveredLetter ).toHaveValue(
+					'The merchant delivered the goods on time. Signed on delivery.'
+				);
 			}
 		);
 	} );
