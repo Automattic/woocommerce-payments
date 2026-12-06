@@ -87,6 +87,10 @@ describe( 'usePaymentFailHandler', () => {
 } );
 
 describe( 'useFingerprint', () => {
+	afterEach( () => {
+		jest.restoreAllMocks();
+	} );
+
 	it( 'should return fingerprint', async () => {
 		const mockVisitorId = 'test-visitor-id';
 		const mockGetFingerprint = jest
@@ -148,6 +152,8 @@ describe( 'useFingerprint', () => {
 
 		expect( mockGetFingerprint ).toHaveBeenCalledTimes( 1 );
 		expect( fingerprint ).toBe( '' );
-		expect( error ).toBe( fingerprintModule.FINGERPRINT_GENERIC_ERROR );
+		expect( error ).toBe(
+			'An error was encountered when preparing the payment form. Please try again later.'
+		);
 	} );
 } );
