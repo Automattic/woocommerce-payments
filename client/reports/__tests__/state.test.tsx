@@ -36,9 +36,13 @@ describe( 'Reports tab states', () => {
 	it( 'renders the Balance report without wrapping it in a group', async () => {
 		render( <ReportsTabPanel tab="balance" onReload={ jest.fn() } /> );
 
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			'Loading report'
+		);
 		expect(
 			await screen.findByText( 'Balance summary table' )
 		).toBeInTheDocument();
+		expect( screen.queryByRole( 'status' ) ).not.toBeInTheDocument();
 		expect( screen.queryByRole( 'group' ) ).not.toBeInTheDocument();
 	} );
 } );
