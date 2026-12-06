@@ -16,6 +16,9 @@ jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
 } ) );
 
+const STRIPE_PENDING = Symbol( 'pending Stripe result' );
+const STRIPE_POLL_INTERVAL = 100;
+
 const addStripeJsTag = ( src ) => {
 	const script = document.createElement( 'script' );
 	script.id = 'stripe-js';
@@ -37,6 +40,7 @@ describe( 'WCPayAPI', () => {
 
 		afterEach( () => {
 			jest.restoreAllMocks();
+			jest.useRealTimers();
 			window.Stripe = undefined;
 			delete window.wcpayStripeJsOriginCheckDisabled;
 			document.head
@@ -55,13 +59,15 @@ describe( 'WCPayAPI', () => {
 		} );
 
 		test( 'getStripe rejects without waiting when Stripe never loads', async () => {
+			jest.useFakeTimers();
 			window.Stripe = undefined;
 			addStripeJsTag( REPOINTED_SRC );
 			const api = new WCPayAPI( {}, request );
 
-			await expect( api.getStripe() ).rejects.toThrow(
-				'Stripe.js provenance check failed.'
-			);
+			await expect(
+				Promise.race( [ api.getStripe(), STRIPE_PENDING ] )
+			).rejects.toThrow( 'Stripe.js provenance check failed.' );
+			expect( jest.getTimerCount() ).toBe( 0 );
 		} );
 
 		test( 'createStripe throws for callers that skip getStripe', () => {
@@ -115,10 +121,6 @@ describe( 'WCPayAPI', () => {
 				document.head.appendChild( script );
 			} );
 
-			afterEach( () => {
-				jest.useRealTimers();
-			} );
-
 			test( 'getStripe waits for an optimizer to restore the src, then constructs Stripe', async () => {
 				const api = new WCPayAPI(
 					{ publishableKey: PUBLISHABLE_KEY },
@@ -138,22 +140,36 @@ describe( 'WCPayAPI', () => {
 				expect( StripeMock ).toHaveBeenCalledTimes( 1 );
 			} );
 
-			// The longer timeout covers stepping through 6,000 polls of the 600-second wait.
 			test( 'getStripe rejects and never constructs Stripe when the src is never restored', async () => {
 				const api = new WCPayAPI(
 					{ publishableKey: PUBLISHABLE_KEY },
 					request
 				);
 
-				const failure = api.getStripe().catch( ( error ) => error );
-				await jest.advanceTimersByTimeAsync( 601 * 1000 );
+				const stripe = api.getStripe();
+				const outcome = stripe.catch( ( error ) => error );
 
-				expect( ( await failure ).message ).toBe(
-					'Stripe.js provenance check failed.'
-				);
+				// Let each poll resume and schedule its next timer without
+				// a real event-loop turn for each 100 ms of fake time.
+				for (
+					let elapsed = 0;
+					elapsed < 600_000;
+					elapsed += STRIPE_POLL_INTERVAL
+				) {
+					jest.advanceTimersByTime( STRIPE_POLL_INTERVAL );
+					await Promise.resolve();
+				}
+				await expect(
+					Promise.race( [ outcome, STRIPE_PENDING ] )
+				).resolves.toBe( STRIPE_PENDING );
+
+				await jest.advanceTimersByTimeAsync( 1000 );
+				await expect(
+					Promise.race( [ stripe, STRIPE_PENDING ] )
+				).rejects.toThrow( 'Stripe.js provenance check failed.' );
 
 				expect( StripeMock ).not.toHaveBeenCalled();
-			}, 30000 );
+			} );
 		} );
 	} );
 
@@ -171,26 +187,19 @@ describe( 'WCPayAPI', () => {
 		test( 'waits for Stripe to be available in the global scope', async () => {
 			jest.useFakeTimers();
 			const api = new WCPayAPI( {}, request );
-			let stripeInstance = null;
+			const stripe = api.getStripe();
+			const outcome = stripe.catch( ( error ) => error );
 
-			api.getStripe().then( ( result ) => {
-				stripeInstance = result;
-			} );
-
-			jest.runOnlyPendingTimers();
-			await Promise.resolve();
-
-			expect( stripeInstance ).toBeNull();
-
+			await jest.advanceTimersByTimeAsync( STRIPE_POLL_INTERVAL );
+			await expect(
+				Promise.race( [ outcome, STRIPE_PENDING ] )
+			).resolves.toBe( STRIPE_PENDING );
 			window.Stripe = function Stripe() {};
 
-			jest.runOnlyPendingTimers();
-			await Promise.resolve();
-
-			jest.runOnlyPendingTimers();
-			await Promise.resolve();
-
-			expect( stripeInstance ).toBeInstanceOf( window.Stripe );
+			await jest.advanceTimersByTimeAsync( STRIPE_POLL_INTERVAL );
+			await expect(
+				Promise.race( [ stripe, STRIPE_PENDING ] )
+			).resolves.toBeInstanceOf( window.Stripe );
 		} );
 
 		test( 'resolves immediately if Stripe is already available', async () => {
