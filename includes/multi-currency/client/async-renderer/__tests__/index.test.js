@@ -3,12 +3,48 @@
  */
 import { WCPayAsyncPriceRenderer } from '../index';
 
+// Give renderer timeouts their own queue without advancing an enclosing clock.
+const controlTimeouts = () => {
+	const originalSetTimeout = global.setTimeout;
+	const originalClearTimeout = global.clearTimeout;
+	const scheduled = new Map();
+	let nextId = 0;
+	let elapsed = 0;
+
+	global.setTimeout = ( callback, delay = 0 ) => {
+		nextId += 1;
+		scheduled.set( nextId, { callback, due: elapsed + delay } );
+		return nextId;
+	};
+	global.clearTimeout = ( id ) => {
+		scheduled.delete( id );
+	};
+
+	return {
+		advanceBy( milliseconds ) {
+			elapsed += milliseconds;
+			for ( const [ id, { callback, due } ] of scheduled ) {
+				if ( due <= elapsed ) {
+					scheduled.delete( id );
+					callback();
+				}
+			}
+		},
+		restore() {
+			global.setTimeout = originalSetTimeout;
+			global.clearTimeout = originalClearTimeout;
+		},
+	};
+};
+
 describe( 'WCPayAsyncPriceRenderer', () => {
 	let renderer;
 	const cacheKey = 'wcpay_mc_async_config';
 	let originalGlobals;
 	let originalBody;
 	let originalCache;
+	let clock;
+	let convertSpy;
 
 	const mockConfig = {
 		default_currency: 'USD',
@@ -52,6 +88,8 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	};
 
 	beforeEach( () => {
+		clock = undefined;
+		convertSpy = undefined;
 		originalGlobals = Object.fromEntries(
 			[ 'fetch', 'jQuery', 'wcpayAsyncPriceConfig' ].map( ( name ) => [
 				name,
@@ -72,8 +110,8 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 				renderer.destroy();
 			}
 		} finally {
-			jest.restoreAllMocks();
-			jest.useRealTimers();
+			convertSpy?.mockRestore();
+			clock?.restore();
 			for ( const [ name, descriptor ] of Object.entries(
 				originalGlobals
 			) ) {
@@ -237,7 +275,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 		} );
 
 		it( 'shows error state when config fetch times out', async () => {
-			jest.useFakeTimers();
+			clock = controlTimeouts();
 			global.fetch = jest
 				.fn()
 				.mockImplementation( () => new Promise( () => {} ) ); // never resolves
@@ -250,7 +288,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			document.body.appendChild( wrapper );
 
 			const initPromise = renderer.init();
-			jest.advanceTimersByTime( 10000 );
+			clock.advanceBy( 10000 );
 			await initPromise;
 
 			expect(
@@ -978,7 +1016,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 				'updated_wc_div',
 			] );
 
-			const convertSpy = jest
+			convertSpy = jest
 				.spyOn( renderer, 'convertAllPrices' )
 				.mockImplementation( () => {} );
 
@@ -1063,13 +1101,19 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	} );
 
 	describe( 'fetchConfig', () => {
-		const now = new Date( '2026-01-15T12:00:00Z' );
+		const now = Date.parse( '2026-01-15T12:00:00Z' );
+		let originalDateNow;
 		const apiUrl =
 			'https://example.com/wp-json/wc/v3/payments/multi-currency/public/config';
 
 		beforeEach( () => {
-			jest.useFakeTimers( { now } );
+			originalDateNow = Date.now;
+			Date.now = () => now;
 			global.wcpayAsyncPriceConfig = { apiUrl };
+		} );
+
+		afterEach( () => {
+			Date.now = originalDateNow;
 		} );
 
 		it( 'fetches config from the API URL', async () => {
@@ -1369,8 +1413,8 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 
 	describe( 'observeDynamicContent', () => {
 		it( 'debounces rapid DOM mutations into a single convertAllPrices call', async () => {
-			jest.useFakeTimers();
-			const convertSpy = jest
+			clock = controlTimeouts();
+			convertSpy = jest
 				.spyOn( renderer, 'convertAllPrices' )
 				.mockImplementation( () => {} );
 
@@ -1383,12 +1427,11 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 				document.body.appendChild( el );
 			}
 
-			// Debounce timer not yet elapsed — no conversion yet.
+			// Let the observer queue the timeout, then check both sides of the delay.
+			await Promise.resolve();
+			clock.advanceBy( 49 );
 			expect( convertSpy ).not.toHaveBeenCalled();
-
-			// advanceTimersByTimeAsync flushes microtasks (MutationObserver
-			// callbacks) as well as the 50ms debounce timer.
-			await jest.advanceTimersByTimeAsync( 50 );
+			clock.advanceBy( 1 );
 
 			expect( convertSpy ).toHaveBeenCalledTimes( 1 );
 		} );
