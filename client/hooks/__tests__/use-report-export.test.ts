@@ -18,7 +18,8 @@ const mockCreateNotice = jest.fn();
 const mockApiFetch = apiFetch as jest.MockedFunction< typeof apiFetch >;
 const mockUseDispatch = useDispatch as jest.MockedFunction< any >;
 
-const maxRetries = 5; // Match the value in the hook
+const maxRetries = 5;
+const pollingInterval = 1000;
 
 describe( 'useReportExport', () => {
 	// Common test props
@@ -68,7 +69,7 @@ describe( 'useReportExport', () => {
 
 		await act( async () => {
 			await result.current.requestReportExport( testProps );
-			jest.runAllTimers();
+			await jest.runAllTimersAsync();
 		} );
 
 		// Verify API calls
@@ -122,9 +123,7 @@ describe( 'useReportExport', () => {
 		await act( async () => {
 			// Run each polling attempt
 			for ( let i = 0; i < maxRetries; i++ ) {
-				jest.advanceTimersByTime( 1000 ); // Advance by polling interval
-				// Wait for any pending promises to resolve
-				await Promise.resolve();
+				await jest.advanceTimersByTimeAsync( pollingInterval );
 			}
 		} );
 
@@ -162,8 +161,7 @@ describe( 'useReportExport', () => {
 
 		await act( async () => {
 			for ( let i = 0; i < maxRetries; i++ ) {
-				jest.advanceTimersByTime( 1000 );
-				await Promise.resolve();
+				await jest.advanceTimersByTimeAsync( pollingInterval );
 			}
 		} );
 
@@ -209,8 +207,7 @@ describe( 'useReportExport', () => {
 				...testProps,
 				onSuccess,
 			} );
-			jest.advanceTimersByTime( 1000 );
-			await Promise.resolve();
+			await jest.advanceTimersByTimeAsync( pollingInterval );
 		} );
 
 		unmount();
@@ -275,8 +272,7 @@ describe( 'useReportExport', () => {
 
 		await act( async () => {
 			for ( let i = 0; i < maxRetries; i++ ) {
-				jest.advanceTimersByTime( 1000 );
-				await Promise.resolve();
+				await jest.advanceTimersByTimeAsync( pollingInterval );
 			}
 		} );
 
@@ -304,8 +300,7 @@ describe( 'useReportExport', () => {
 
 			await act( async () => {
 				for ( let i = 0; i < maxRetries; i++ ) {
-					jest.advanceTimersByTime( 1000 );
-					await Promise.resolve();
+					await jest.advanceTimersByTimeAsync( pollingInterval );
 				}
 			} );
 
@@ -326,16 +321,14 @@ describe( 'useReportExport', () => {
 			} );
 
 			await act( async () => {
-				jest.advanceTimersByTime( 1000 );
-				await Promise.resolve();
+				await jest.advanceTimersByTimeAsync( pollingInterval );
 			} );
 
 			expect( secondOnError ).not.toHaveBeenCalled();
 
 			await act( async () => {
 				for ( let i = 0; i < maxRetries - 1; i++ ) {
-					jest.advanceTimersByTime( 1000 );
-					await Promise.resolve();
+					await jest.advanceTimersByTimeAsync( pollingInterval );
 				}
 			} );
 
@@ -360,8 +353,7 @@ describe( 'useReportExport', () => {
 
 		await act( async () => {
 			await result.current.requestReportExport( testProps );
-			jest.advanceTimersByTime( 1000 );
-			await Promise.resolve();
+			await jest.advanceTimersByTimeAsync( pollingInterval );
 		} );
 
 		unmount();
