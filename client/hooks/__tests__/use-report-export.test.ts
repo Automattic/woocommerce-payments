@@ -32,7 +32,7 @@ describe( 'useReportExport', () => {
 		userEmail: 'test@example.com',
 	};
 	let clock: ReturnType< typeof installScopedBrowserClock >;
-	let restoreCreateElement: () => void;
+	let restoreAnchorClick: () => void;
 	let downloads: string[];
 
 	const advancePolling = ( milliseconds = pollingInterval ) =>
@@ -40,25 +40,33 @@ describe( 'useReportExport', () => {
 			await clock.advanceByAsync( milliseconds );
 		} );
 
+	const drainPolling = () =>
+		act( async () => {
+			await clock.runAllTimersAsync();
+		} );
+
 	beforeEach( () => {
 		mockApiFetch.mockReset();
 		clock = installScopedBrowserClock();
 		downloads = [];
 
-		// Record clicks on the real download link and prevent jsdom navigation.
-		const createElement = document.createElement;
-		restoreCreateElement = overrideProperty(
-			document,
-			'createElement',
-			( ...args: Parameters< Document[ 'createElement' ] > ) => {
-				const element = createElement.apply( document, args );
-				if ( element instanceof HTMLAnchorElement ) {
-					element.addEventListener( 'click', ( event ) => {
-						event.preventDefault();
-						downloads.push( element.href );
-					} );
+		// Detached anchors cannot bubble their click to the document.
+		const anchorPrototype = HTMLAnchorElement.prototype;
+		const click = anchorPrototype.click;
+		restoreAnchorClick = overrideProperty(
+			anchorPrototype,
+			'click',
+			function ( this: HTMLAnchorElement ) {
+				const recordDownload = ( event: MouseEvent ) => {
+					event.preventDefault();
+					downloads.push( this.href );
+				};
+				this.addEventListener( 'click', recordDownload );
+				try {
+					return click.call( this );
+				} finally {
+					this.removeEventListener( 'click', recordDownload );
 				}
-				return element;
 			}
 		);
 	} );
@@ -67,7 +75,7 @@ describe( 'useReportExport', () => {
 		try {
 			cleanup();
 		} finally {
-			restoreCreateElement();
+			restoreAnchorClick();
 			clock.restore();
 			mockApiFetch.mockReset();
 		}
@@ -93,7 +101,9 @@ describe( 'useReportExport', () => {
 		expect( downloads ).toStrictEqual( [
 			'https://exports.wordpress.com/file.csv?force_download=true',
 		] );
-		await advancePolling( pollingDuration );
+		expect( result.current.isExportInProgress ).toBe( false );
+
+		await drainPolling();
 
 		expect( mockApiFetch.mock.calls ).toStrictEqual( [
 			[
@@ -109,13 +119,23 @@ describe( 'useReportExport', () => {
 				},
 			],
 		] );
-		expect( result.current.isExportInProgress ).toBe( false );
+		expect( downloads ).toStrictEqual( [
+			'https://exports.wordpress.com/file.csv?force_download=true',
+		] );
 	} );
 
 	it( 'returns to idle, reports a request error and shows a notice when the export POST fails', async () => {
-		mockApiFetch.mockRejectedValueOnce( new Error( 'Failed to export' ) );
+		mockApiFetch.mockRejectedValue( new Error( 'Failed to export' ) );
 		const onError = jest.fn();
 		const { result } = renderHook( useReportExport );
+
+		await act( async () => {
+			await result.current.requestReportExport( testProps );
+		} );
+		expect( result.current.isExportInProgress ).toBe( false );
+		expect( mockCreateNotice.mock.calls ).toStrictEqual( [
+			[ 'error', 'There was a problem generating your export.' ],
+		] );
 
 		await act( async () => {
 			await result.current.requestReportExport( {
@@ -123,9 +143,16 @@ describe( 'useReportExport', () => {
 				onError,
 			} );
 		} );
-		await advancePolling( pollingDuration );
+		expect( result.current.isExportInProgress ).toBe( false );
+		await drainPolling();
 
 		expect( mockApiFetch.mock.calls ).toStrictEqual( [
+			[
+				{
+					path: '/wc/v3/payments/transactions/download?status=paid',
+					method: 'POST',
+				},
+			],
 			[
 				{
 					path: '/wc/v3/payments/transactions/download?status=paid',
@@ -135,11 +162,11 @@ describe( 'useReportExport', () => {
 		] );
 		expect( mockCreateNotice.mock.calls ).toStrictEqual( [
 			[ 'error', 'There was a problem generating your export.' ],
+			[ 'error', 'There was a problem generating your export.' ],
 		] );
 		expect( onError.mock.calls ).toStrictEqual( [
 			[ { reason: 'request' } ],
 		] );
-		expect( result.current.isExportInProgress ).toBe( false );
 	} );
 
 	it( 'reports a timeout and returns to idle after five pending responses', async () => {
@@ -201,16 +228,17 @@ describe( 'useReportExport', () => {
 		expect( result.current.isExportInProgress ).toBe( false );
 	} );
 
-	it( 'cancels polling on unmount after receiving a pending status', async () => {
+	it( 'cancels polling on unmount before the first GET and after a pending status', async () => {
 		mockApiFetch
-			.mockResolvedValueOnce( { export_id: '123' } )
+			.mockResolvedValueOnce( { export_id: 'before-first-poll' } )
 			.mockResolvedValue( { status: 'pending' } );
-		const { result, unmount } = renderHook( useReportExport );
+		const waiting = renderHook( useReportExport );
 
 		await act( async () => {
-			await result.current.requestReportExport( testProps );
+			await waiting.result.current.requestReportExport( testProps );
 		} );
-		await advancePolling();
+		waiting.unmount();
+		await drainPolling();
 		expect( mockApiFetch.mock.calls ).toStrictEqual( [
 			[
 				{
@@ -218,18 +246,24 @@ describe( 'useReportExport', () => {
 					method: 'POST',
 				},
 			],
-			[
-				{
-					path: '/wc/v3/payments/transactions/download/123',
-					method: 'GET',
-				},
-			],
 		] );
 
-		unmount();
-		await advancePolling( pollingDuration );
+		mockApiFetch.mockResolvedValueOnce( { export_id: 'pending-export' } );
+		const pending = renderHook( useReportExport );
+		await act( async () => {
+			await pending.result.current.requestReportExport( testProps );
+		} );
+		await advancePolling();
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 3 );
+		expect( mockApiFetch ).toHaveBeenLastCalledWith( {
+			path: '/wc/v3/payments/transactions/download/pending-export',
+			method: 'GET',
+		} );
 
-		expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
+		pending.unmount();
+		await drainPolling();
+
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 3 );
 		expect( downloads ).toStrictEqual( [] );
 	} );
 
@@ -256,7 +290,15 @@ describe( 'useReportExport', () => {
 		expect( downloads ).toStrictEqual( [
 			'https://example.test/file.csv?force_download=true',
 		] );
-		await advancePolling();
+		expect( result.current.isExportInProgress ).toBe( false );
+		expect( onSuccess ).toHaveBeenCalledTimes( 1 );
+
+		await drainPolling();
+
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
+		expect( downloads ).toStrictEqual( [
+			'https://example.test/file.csv?force_download=true',
+		] );
 		expect( onSuccess ).toHaveBeenCalledTimes( 1 );
 	} );
 

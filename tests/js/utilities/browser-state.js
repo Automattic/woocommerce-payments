@@ -91,6 +91,7 @@ export function installScopedBrowserClock( {
 			clock.advanceTimersByTime( milliseconds ),
 		advanceByAsync: ( milliseconds ) =>
 			clock.advanceTimersByTimeAsync( milliseconds ),
+		runAllTimersAsync: () => clock.runAllTimersAsync(),
 		restore,
 		finish: async ( restoreFixtures ) => {
 			try {
