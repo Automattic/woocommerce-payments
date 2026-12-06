@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -17,7 +17,7 @@ import {
 } from '../deposit-notices';
 import { useSelectedCurrencyOverview } from 'wcpay/overview/hooks';
 import { useDeposits } from 'wcpay/data/deposits';
-import clearWordPressAnnouncements from 'jest-utils/clear-wordpress-announcements';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type { CachedDeposit } from 'wcpay/types/deposits';
 import type * as AccountOverview from 'wcpay/types/account-overview';
 
@@ -112,6 +112,7 @@ const mockUseDeposits = jest.mocked( useDeposits );
 
 let account: AccountOverview.Account;
 const originalSettings = global.wcpaySettings;
+let restoreAnnouncements: () => void;
 
 const mockOverview = ( overview: AccountOverview.Overview ) =>
 	mockUseSelectedCurrencyOverview.mockReturnValue( {
@@ -121,6 +122,7 @@ const mockOverview = ( overview: AccountOverview.Overview ) =>
 	} );
 
 beforeEach( () => {
+	restoreAnnouncements = preserveWordPressAnnouncements();
 	account = createAccount();
 	mockOverview( createOverview( 'usd' ) );
 	mockUseDeposits.mockReturnValue( {
@@ -169,7 +171,7 @@ beforeEach( () => {
 
 afterEach( () => {
 	global.wcpaySettings = originalSettings;
-	clearWordPressAnnouncements();
+	restoreAnnouncements();
 } );
 
 describe( 'Deposits Overview information', () => {
@@ -309,6 +311,14 @@ describe( 'Deposits Overview information', () => {
 		expect( getByText( /^Your payouts are/ ) ).toHaveTextContent(
 			'Your payouts are temporarily suspended.'
 		);
+		expect(
+			screen.getByText(
+				/^Your payouts are temporarily suspended\s*\. Learn more$/,
+				{
+					selector: '[aria-live="polite"]',
+				}
+			)
+		).toBeInTheDocument();
 
 		// Check that the buttons are rendered as expected.
 		getByText( 'View full payout history' );

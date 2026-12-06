@@ -13,7 +13,7 @@ import {
 	useInstantDeposit,
 } from 'wcpay/data/deposits';
 import { useSelectedCurrency } from 'wcpay/overview/hooks';
-import clearWordPressAnnouncements from 'jest-utils/clear-wordpress-announcements';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type * as AccountOverview from 'wcpay/types/account-overview';
 
 const mockAccount: AccountOverview.Account = {
@@ -145,8 +145,10 @@ const createMockOverview = (
 
 describe( 'AccountBalances', () => {
 	const originalSettings = global.wcpaySettings;
+	let restoreAnnouncements: () => void;
 
 	beforeEach( () => {
+		restoreAnnouncements = preserveWordPressAnnouncements();
 		global.wcpaySettings = { ...originalSettings, ...mockWcPaySettings };
 		mockUseSelectedCurrency.mockReturnValue( {
 			selectedCurrency: undefined,
@@ -156,7 +158,7 @@ describe( 'AccountBalances', () => {
 
 	afterEach( () => {
 		global.wcpaySettings = originalSettings;
-		clearWordPressAnnouncements();
+		restoreAnnouncements();
 	} );
 
 	test( 'renders the first currency when no currency was selected', () => {

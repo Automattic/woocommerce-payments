@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event';
  */
 import DuplicateNotice from '..';
 import { saveOption } from 'wcpay/data/settings/actions';
-import clearWordPressAnnouncements from 'jest-utils/clear-wordpress-announcements';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 
 jest.mock( 'wcpay/data/settings/actions', () => ( {
 	saveOption: jest.fn(),
@@ -21,8 +21,13 @@ const noticeText =
 	'This payment method is enabled by other extensions. Review extensions to improve the shopper experience.';
 
 describe( 'DuplicateNotice', () => {
+	let restoreAnnouncements: () => void;
+	beforeEach( () => {
+		restoreAnnouncements = preserveWordPressAnnouncements();
+	} );
+
 	afterEach( () => {
-		clearWordPressAnnouncements();
+		restoreAnnouncements();
 	} );
 
 	test( 'does not render when the payment method is dismissed', () => {
@@ -65,6 +70,9 @@ describe( 'DuplicateNotice', () => {
 				/This payment method is enabled by other extensions/
 			)
 		).toHaveTextContent( noticeText );
+		expect(
+			screen.getByText( noticeText, { selector: '[aria-live="polite"]' } )
+		).toBeInTheDocument();
 	} );
 
 	test( 'renders correctly when the payment method is not dismissed', () => {
@@ -81,6 +89,9 @@ describe( 'DuplicateNotice', () => {
 				/This payment method is enabled by other extensions/
 			)
 		).toHaveTextContent( noticeText );
+		expect(
+			screen.getByText( noticeText, { selector: '[aria-live="polite"]' } )
+		).toBeInTheDocument();
 	} );
 
 	test( 'dismissal persists the payment method and its gateways', async () => {
