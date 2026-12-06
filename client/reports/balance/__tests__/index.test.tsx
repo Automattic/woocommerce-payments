@@ -1,4 +1,7 @@
-/** @format */
+/**
+ * @format
+ * @jest-environment ./tests/js/jest-environment-dataviews.js
+ */
 
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
@@ -855,11 +858,9 @@ describe( 'BalanceReport', () => {
 		const chargesRow = screen.getByRole( 'row', {
 			name: /Total charges captured/,
 		} );
-		expect(
-			screen.getByRole( 'row', {
-				name: /Total charges captured 8 items/,
-			} )
-		).toBe( chargesRow );
+		expect( chargesRow ).toHaveAccessibleName(
+			/Total charges captured\s*8 items/
+		);
 		expect( within( chargesRow ).getByText( '8' ) ).toHaveAttribute(
 			'aria-hidden',
 			'true'
