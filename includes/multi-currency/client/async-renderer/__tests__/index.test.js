@@ -1,41 +1,18 @@
 /**
+ * External dependencies
+ */
+import { createRequire } from 'node:module';
+
+/**
  * Internal dependencies
  */
 import { WCPayAsyncPriceRenderer } from '../index';
 
-// Give renderer timeouts their own queue without advancing an enclosing clock.
-const controlTimeouts = () => {
-	const originalSetTimeout = global.setTimeout;
-	const originalClearTimeout = global.clearTimeout;
-	const scheduled = new Map();
-	let nextId = 0;
-	let elapsed = 0;
-
-	global.setTimeout = ( callback, delay = 0 ) => {
-		nextId += 1;
-		scheduled.set( nextId, { callback, due: elapsed + delay } );
-		return nextId;
-	};
-	global.clearTimeout = ( id ) => {
-		scheduled.delete( id );
-	};
-
-	return {
-		advanceBy( milliseconds ) {
-			elapsed += milliseconds;
-			for ( const [ id, { callback, due } ] of scheduled ) {
-				if ( due <= elapsed ) {
-					scheduled.delete( id );
-					callback();
-				}
-			}
-		},
-		restore() {
-			global.setTimeout = originalSetTimeout;
-			global.clearTimeout = originalClearTimeout;
-		},
-	};
-};
+// Resolve the clock through Jest's declared environment dependency.
+const requireFromJestEnvironment = createRequire(
+	require.resolve( '@jest/environment-jsdom-abstract' )
+);
+const { ModernFakeTimers } = requireFromJestEnvironment( '@jest/fake-timers' );
 
 describe( 'WCPayAsyncPriceRenderer', () => {
 	let renderer;
@@ -43,8 +20,35 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	let originalGlobals;
 	let originalBody;
 	let originalCache;
-	let clock;
+	const clockTarget = {
+		Date,
+		setTimeout,
+		clearTimeout,
+		setInterval,
+		clearInterval,
+		console,
+	};
+	let isolatedClock;
+	let originalClockGlobals;
 	let convertSpy;
+
+	const useIsolatedClock = ( now = 0 ) => {
+		// Use a separate Jest clock so a surrounding fixture keeps its pending timers.
+		isolatedClock ??= new ModernFakeTimers( {
+			config: {},
+			global: clockTarget,
+		} );
+		isolatedClock.useFakeTimers( { now } );
+		originalClockGlobals = {
+			Date: global.Date,
+			setTimeout: global.setTimeout,
+			clearTimeout: global.clearTimeout,
+		};
+		for ( const name of Object.keys( originalClockGlobals ) ) {
+			global[ name ] = clockTarget[ name ];
+		}
+		return isolatedClock;
+	};
 
 	const mockConfig = {
 		default_currency: 'USD',
@@ -88,7 +92,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	};
 
 	beforeEach( () => {
-		clock = undefined;
+		originalClockGlobals = undefined;
 		convertSpy = undefined;
 		originalGlobals = Object.fromEntries(
 			[ 'fetch', 'jQuery', 'wcpayAsyncPriceConfig' ].map( ( name ) => [
@@ -111,7 +115,10 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			}
 		} finally {
 			convertSpy?.mockRestore();
-			clock?.restore();
+			if ( originalClockGlobals ) {
+				Object.assign( global, originalClockGlobals );
+				isolatedClock.useRealTimers();
+			}
 			for ( const [ name, descriptor ] of Object.entries(
 				originalGlobals
 			) ) {
@@ -129,6 +136,8 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			}
 		}
 	} );
+
+	afterAll( () => isolatedClock?.dispose() );
 
 	describe( 'init', () => {
 		const apiUrl =
@@ -275,7 +284,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 		} );
 
 		it( 'shows error state when config fetch times out', async () => {
-			clock = controlTimeouts();
+			const clock = useIsolatedClock();
 			global.fetch = jest
 				.fn()
 				.mockImplementation( () => new Promise( () => {} ) ); // never resolves
@@ -288,7 +297,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			document.body.appendChild( wrapper );
 
 			const initPromise = renderer.init();
-			clock.advanceBy( 10000 );
+			clock.advanceTimersByTime( 10000 );
 			await initPromise;
 
 			expect(
@@ -1102,18 +1111,12 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 
 	describe( 'fetchConfig', () => {
 		const now = Date.parse( '2026-01-15T12:00:00Z' );
-		let originalDateNow;
 		const apiUrl =
 			'https://example.com/wp-json/wc/v3/payments/multi-currency/public/config';
 
 		beforeEach( () => {
-			originalDateNow = Date.now;
-			Date.now = () => now;
+			useIsolatedClock( now );
 			global.wcpayAsyncPriceConfig = { apiUrl };
-		} );
-
-		afterEach( () => {
-			Date.now = originalDateNow;
 		} );
 
 		it( 'fetches config from the API URL', async () => {
@@ -1413,25 +1416,26 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 
 	describe( 'observeDynamicContent', () => {
 		it( 'debounces rapid DOM mutations into a single convertAllPrices call', async () => {
-			clock = controlTimeouts();
+			const clock = useIsolatedClock();
 			convertSpy = jest
 				.spyOn( renderer, 'convertAllPrices' )
 				.mockImplementation( () => {} );
 
 			renderer.observeDynamicContent();
 
-			// Add three price elements in rapid succession.
+			// Give each update its own observer callback, 10 ms after the previous one.
 			for ( let i = 0; i < 3; i++ ) {
+				clock.advanceTimersByTime( 10 );
 				const el = document.createElement( 'span' );
 				el.setAttribute( 'data-wcpay-price', String( i ) );
 				document.body.appendChild( el );
+				await Promise.resolve();
 			}
 
-			// Let the observer queue the timeout, then check both sides of the delay.
-			await Promise.resolve();
-			clock.advanceBy( 49 );
+			// The previous timeouts should have been canceled.
+			clock.advanceTimersByTime( 49 );
 			expect( convertSpy ).not.toHaveBeenCalled();
-			clock.advanceBy( 1 );
+			clock.advanceTimersByTime( 1 );
 
 			expect( convertSpy ).toHaveBeenCalledTimes( 1 );
 		} );
