@@ -214,17 +214,37 @@ describe( 'Multi-Currency enabled currencies list', () => {
 		renderTask();
 
 		expect( screen.getByText( 'Add currencies' ) ).toBeVisible();
-		expect(
-			screen.getByText( 'United States (US) dollar ($ USD)', {
-				selector: 'strong',
-			} )
-		).toBeVisible();
-		expect(
-			screen.getByRole( 'heading', { name: 'Recommended currencies' } )
-		).toBeVisible();
-		expect(
-			screen.getByRole( 'heading', { name: 'All currencies' } )
-		).toBeVisible();
+		const storeCurrency = screen.getByText(
+			'United States (US) dollar ($ USD)',
+			{ selector: 'strong' }
+		);
+		expect( storeCurrency ).toBeVisible();
+		expect( storeCurrency.closest( 'p' ) ).toHaveTextContent(
+			"Your store's default currency is United States (US) dollar ($ USD)."
+		);
+		const recommendedHeading = screen.getByRole( 'heading', {
+			name: 'Recommended currencies',
+		} );
+		const allCurrenciesHeading = screen.getByRole( 'heading', {
+			name: 'All currencies',
+		} );
+		expect( recommendedHeading ).toBeVisible();
+		expect( allCurrenciesHeading ).toBeVisible();
+
+		const currencyChoices = screen.getAllByRole( 'checkbox' );
+		const recommendedChoices = currencyChoices.filter(
+			( choice ) =>
+				recommendedHeading.compareDocumentPosition( choice ) ===
+					Node.DOCUMENT_POSITION_FOLLOWING &&
+				allCurrenciesHeading.compareDocumentPosition( choice ) ===
+					Node.DOCUMENT_POSITION_PRECEDING
+		);
+		expect( recommendedChoices ).toHaveLength( 6 );
+		for ( const label of recommendedCurrencyLabels ) {
+			expect( recommendedChoices ).toContain(
+				getCurrencyCheckbox( label )
+			);
+		}
 		expect( getSearch() ).toHaveAttribute(
 			'placeholder',
 			'Search currencies'
@@ -239,7 +259,7 @@ describe( 'Multi-Currency enabled currencies list', () => {
 		] ) {
 			expect( getCurrencyCheckbox( label ) ).not.toBeChecked();
 		}
-		expect( screen.getAllByRole( 'checkbox' ) ).toHaveLength( 11 );
+		expect( currencyChoices ).toHaveLength( 11 );
 		expect(
 			screen.getByRole( 'button', { name: 'Add 6 currencies' } )
 		).toBeEnabled();
@@ -335,19 +355,26 @@ describe( 'Multi-Currency enabled currencies list', () => {
 		} );
 		renderTask();
 
-		expect(
-			screen.getByText( 'United States (US) dollar ($ USD)', {
-				selector: 'strong',
-			} )
-		).toBeVisible();
-		expect(
-			screen.getByText(
-				'Canadian dollar ($ CAD), Pound sterling (£ GBP), Euro (€ EUR), United Arab Emirates dirham (د.إ AED), ' +
-					'Congolese franc (Fr CDF), Australian dollar ($ AUD), Japanese yen (¥ JPY), Indian rupee (₹ INR), ' +
-					'Danish krone (DKK), Burundian franc (Fr BIF), and Chilean peso ($ CLP)',
-				{ selector: 'strong' }
-			)
-		).toBeVisible();
+		const storeCurrency = screen.getByText(
+			'United States (US) dollar ($ USD)',
+			{ selector: 'strong' }
+		);
+		expect( storeCurrency ).toBeVisible();
+		expect( storeCurrency.closest( 'p' ) ).toHaveTextContent(
+			"Your store's default currency is United States (US) dollar ($ USD)."
+		);
+		const enabledCurrenciesText =
+			'Canadian dollar ($ CAD), Pound sterling (£ GBP), Euro (€ EUR), United Arab Emirates dirham (د.إ AED), ' +
+			'Congolese franc (Fr CDF), Australian dollar ($ AUD), Japanese yen (¥ JPY), Indian rupee (₹ INR), ' +
+			'Danish krone (DKK), Burundian franc (Fr BIF), and Chilean peso ($ CLP)';
+		const enabledCurrencySummary = screen.getByText(
+			enabledCurrenciesText,
+			{ selector: 'strong' }
+		);
+		expect( enabledCurrencySummary ).toBeVisible();
+		expect( enabledCurrencySummary.closest( 'p' ) ).toHaveTextContent(
+			`You've already added ${ enabledCurrenciesText } to your store.`
+		);
 		expect( getSearch() ).toHaveAttribute(
 			'placeholder',
 			'Search currencies'
