@@ -4,6 +4,7 @@
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { getHistory } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
@@ -226,27 +227,49 @@ describe( 'Deposits Overview information', () => {
 			'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments#payout-schedule'
 		);
 
-		const historyLength = window.history.length;
+		const originalUrl = window.location.href;
+		const originalState = window.history.state;
+		const originalLength = window.history.length;
+		const history = getHistory();
+		// Browser history initializes its index by updating the current entry.
+		if ( window.history.state !== originalState ) {
+			window.history.replaceState( originalState, '' );
+		}
+		const destinations: {
+			action: string;
+			origin: string;
+			pathname: string;
+			query: Record< string, string >;
+		}[] = [];
+		const unblock = history.block( ( { action, location } ) => {
+			const url = new URL( history.createHref( location ), originalUrl );
+			destinations.push( {
+				action,
+				origin: url.origin,
+				pathname: url.pathname,
+				query: Object.fromEntries( url.searchParams ),
+			} );
+		} );
 		try {
 			await userEvent.click(
 				overview.getByRole( 'button', {
 					name: 'View full payout history',
 				} )
 			);
-			expect( window.location.pathname ).toBe( '/admin.php' );
-			const query = new URLSearchParams( window.location.search );
-			expect( query.get( 'page' ) ).toBe( 'wc-admin' );
-			expect( query.get( 'path' ) ).toBe( '/payments/payouts' );
 		} finally {
-			if ( window.history.length > historyLength ) {
-				await new Promise< void >( ( resolve ) => {
-					window.addEventListener( 'popstate', () => resolve(), {
-						once: true,
-					} );
-					window.history.back();
-				} );
-			}
+			unblock();
 		}
+		expect( destinations ).toEqual( [
+			{
+				action: 'PUSH',
+				origin: window.location.origin,
+				pathname: '/admin.php',
+				query: { page: 'wc-admin', path: '/payments/payouts' },
+			},
+		] );
+		expect( window.location.href ).toBe( originalUrl );
+		expect( window.history.state ).toEqual( originalState );
+		expect( window.history.length ).toBe( originalLength );
 	} );
 
 	test( 'does not render the icon when loading', () => {
