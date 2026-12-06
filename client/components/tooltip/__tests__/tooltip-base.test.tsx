@@ -12,9 +12,15 @@ import { userEvent } from 'jest-utils/user-event-timers';
  */
 import TooltipBase from '../tooltip-base';
 
-jest.useFakeTimers();
-
 describe( 'TooltipBase', () => {
+	beforeEach( () => {
+		jest.useFakeTimers();
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
 	it( 'does not render its content when hidden', () => {
 		const handleHideMock = jest.fn();
 		render(
