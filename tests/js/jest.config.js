@@ -16,11 +16,9 @@ module.exports = {
 		'^react-dom$': '<rootDir>/node_modules/react-dom',
 		// WordPress and WooCommerce admin provide one shared script per handle.
 		// Resolve the packages for those handles from WooCommerce Components.
+		// Rich Text loads the live-region implementation for its own package graph.
 		'^@woocommerce/components$': wooCommerceComponents,
 		'^@woocommerce/data$': resolveAdminExternal( '@woocommerce/data' ),
-		'^@wordpress/rich-text$': resolveAdminExternal(
-			'@wordpress/rich-text'
-		),
 		'^@wordpress/keyboard-shortcuts$': resolveAdminExternal(
 			'@wordpress/keyboard-shortcuts'
 		),
