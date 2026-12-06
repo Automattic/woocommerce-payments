@@ -47,12 +47,6 @@ describe( 'NotificationSettings', () => {
 		} );
 	} );
 
-	it( 'renders the notification settings section', () => {
-		render( <NotificationSettings /> );
-
-		expect( screen.getByLabelText( 'Email address' ) ).toBeInTheDocument();
-	} );
-
 	it( 'renders with the communications email input', () => {
 		const testEmail = 'communications@example.com';
 		mockUseAccountCommunicationsEmail.mockReturnValue( [
@@ -63,7 +57,7 @@ describe( 'NotificationSettings', () => {
 		render( <NotificationSettings /> );
 
 		expect( screen.getByLabelText( 'Email address' ) ).toHaveValue(
-			testEmail
+			'communications@example.com'
 		);
 	} );
 } );
