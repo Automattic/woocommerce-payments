@@ -15,18 +15,16 @@ import StoreSettingsTask from '..';
 jest.mock( 'multi-currency/data', () => ( {
 	useStoreSettings: jest.fn(),
 	useCurrencies: jest.fn(),
-	useSettings: jest.fn(),
-	useMultiCurrency: jest.fn(),
 } ) );
 jest.mock( 'multi-currency/interface/data', () => ( {
 	useSettings: jest.fn(),
 	useMultiCurrency: jest.fn(),
 } ) );
 
-const changeableSettings = [
-	'enable_storefront_switcher',
-	'enable_auto_currency',
-];
+const autoCurrencyLabel =
+	'Automatically switch customers to their local currency if it has been enabled';
+const currencySwitcherLabel =
+	'Add a currency switcher to the Storefront theme on breadcrumb section.';
 
 const mockUpdateStoreSettingValues = jest.fn();
 const mockSaveStoreSettings = jest.fn();
@@ -43,18 +41,22 @@ useCurrencies.mockReturnValue( {
 	},
 } );
 
-useStoreSettings.mockReturnValue( {
-	storeSettings: {
-		enable_storefront_switcher: false,
-		enable_auto_currency: false,
-		site_theme: 'Storefront',
-		store_url: 'store_path',
-	},
-	isDirty: false,
-	isSaving: false,
-	updateStoreSettingValues: mockUpdateStoreSettingValues,
-	saveStoreSettings: mockSaveStoreSettings,
-} );
+const mockStoreSettings = ( settings = {}, state = {} ) => {
+	useStoreSettings.mockReturnValue( {
+		storeSettings: {
+			enable_storefront_switcher: false,
+			enable_auto_currency: false,
+			site_theme: 'Storefront',
+			store_url: 'store_path',
+			...settings,
+		},
+		isDirty: false,
+		isSaving: false,
+		updateStoreSettingValues: mockUpdateStoreSettingValues,
+		saveStoreSettings: mockSaveStoreSettings,
+		...state,
+	} );
+};
 
 useSettings.mockReturnValue( {
 	saveSettings: jest.fn().mockResolvedValue( {} ),
@@ -63,48 +65,70 @@ useSettings.mockReturnValue( {
 
 const setCompletedMock = jest.fn();
 
-const createContainer = () => {
-	const { container } = render(
+const renderTask = () =>
+	render(
 		<WizardTaskContext.Provider
 			value={ { isActive: true, setCompleted: setCompletedMock } }
 		>
 			<StoreSettingsTask />
 		</WizardTaskContext.Provider>
 	);
-	return container;
-};
 
 describe( 'Multi-Currency store settings', () => {
-	afterEach( () => {
-		jest.clearAllMocks();
-	} );
-
 	beforeEach( () => {
+		jest.clearAllMocks();
+		mockStoreSettings();
 		useMultiCurrency.mockReturnValue( [ true, jest.fn() ] );
 	} );
 
-	test( 'store settings task renders correctly', () => {
-		const container = createContainer();
-		expect( container ).toMatchSnapshot(
-			'snapshot-multi-currency-store_settings'
+	test( 'offers both settings, Preview and Continue in the review step', () => {
+		renderTask();
+		expect( screen.getByText( 'Review store settings' ) ).toBeVisible();
+		expect(
+			screen.getByText(
+				'These settings can be changed any time by visiting the Multi-Currency settings'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByRole( 'checkbox', { name: autoCurrencyLabel } )
+		).toHaveAccessibleDescription(
+			'Customers will be notified via store alert banner.'
 		);
+		expect(
+			screen.getByRole( 'checkbox', { name: currencySwitcherLabel } )
+		).toHaveAccessibleDescription(
+			'A currency switcher is also available in your widgets.'
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Preview' } )
+		).toBeEnabled();
+		expect(
+			screen.getByRole( 'button', { name: 'Continue' } )
+		).toBeEnabled();
 	} );
 
 	test( 'store settings are default unchecked', () => {
-		createContainer();
-		changeableSettings.forEach( ( setting ) => {
-			expect( screen.getByTestId( setting ) ).not.toBeChecked();
-		} );
+		renderTask();
+		expect(
+			screen.getByRole( 'checkbox', { name: autoCurrencyLabel } )
+		).not.toBeChecked();
+		expect(
+			screen.getByRole( 'checkbox', { name: currencySwitcherLabel } )
+		).not.toBeChecked();
 	} );
 
 	test( 'store settings checkbox calls updateStoreSettingValues on click', () => {
-		createContainer();
-		fireEvent.click( screen.getByTestId( 'enable_auto_currency' ) );
+		renderTask();
+		fireEvent.click(
+			screen.getByRole( 'checkbox', { name: autoCurrencyLabel } )
+		);
 		expect( mockUpdateStoreSettingValues ).toHaveBeenCalledWith( {
 			enable_auto_currency: true,
 		} );
 
-		fireEvent.click( screen.getByTestId( 'enable_storefront_switcher' ) );
+		fireEvent.click(
+			screen.getByRole( 'checkbox', { name: currencySwitcherLabel } )
+		);
 		expect( mockUpdateStoreSettingValues ).toHaveBeenCalledWith( {
 			enable_storefront_switcher: true,
 		} );
@@ -113,7 +137,7 @@ describe( 'Multi-Currency store settings', () => {
 	test( 'multi-currency is enabled if it was previously disabled', () => {
 		useMultiCurrency.mockReturnValue( [ false, jest.fn() ] );
 
-		createContainer();
+		renderTask();
 		const { saveSettings } = useSettings();
 		const [ , updateIsMultiCurrencyEnabled ] = useMultiCurrency();
 
@@ -129,7 +153,7 @@ describe( 'Multi-Currency store settings', () => {
 	} );
 
 	test( 'store settings are saved with continue button click', () => {
-		createContainer();
+		renderTask();
 		fireEvent.click(
 			screen.getByRole( 'button', {
 				name: /Continue/,
@@ -139,7 +163,7 @@ describe( 'Multi-Currency store settings', () => {
 	} );
 
 	test( 'store settings preview should open a modal with an iframe', () => {
-		createContainer();
+		renderTask();
 		fireEvent.click(
 			screen.getByRole( 'button', {
 				name: /Preview/,
@@ -160,20 +184,12 @@ describe( 'Multi-Currency store settings', () => {
 	} );
 
 	test( 'store settings preview should open a modal with an iframe with the correct settings', () => {
-		useStoreSettings.mockReturnValue( {
-			storeSettings: {
-				enable_storefront_switcher: true,
-				enable_auto_currency: false,
-				site_theme: 'Storefront',
-				store_url: 'store_path',
-			},
-			isDirty: true,
-			isSaving: false,
-			updateStoreSettingValues: mockUpdateStoreSettingValues,
-			saveStoreSettings: mockSaveStoreSettings,
-		} );
+		mockStoreSettings(
+			{ enable_storefront_switcher: true },
+			{ isDirty: true }
+		);
 
-		createContainer();
+		renderTask();
 
 		fireEvent.click(
 			screen.getByRole( 'button', {
