@@ -1,4 +1,9 @@
 /**
+ * External dependencies
+ */
+import { setImmediate } from 'node:timers/promises';
+
+/**
  * Internal dependencies
  */
 import WCPayAPI from '..';
@@ -18,6 +23,11 @@ jest.mock( 'wcpay/utils/checkout', () => ( {
 
 const STRIPE_PENDING = Symbol( 'pending Stripe result' );
 const STRIPE_POLL_INTERVAL = 100;
+
+const stripeResultThisTurn = ( stripe ) => {
+	const endOfTurn = setImmediate( STRIPE_PENDING );
+	return Promise.race( [ stripe, endOfTurn ] ).finally( () => endOfTurn );
+};
 
 const addStripeJsTag = ( src ) => {
 	const script = document.createElement( 'script' );
@@ -65,7 +75,7 @@ describe( 'WCPayAPI', () => {
 			const api = new WCPayAPI( {}, request );
 
 			await expect(
-				Promise.race( [ api.getStripe(), STRIPE_PENDING ] )
+				stripeResultThisTurn( api.getStripe() )
 			).rejects.toThrow( 'Stripe.js provenance check failed.' );
 			expect( jest.getTimerCount() ).toBe( 0 );
 		} );
@@ -149,24 +159,27 @@ describe( 'WCPayAPI', () => {
 				const stripe = api.getStripe();
 				const outcome = stripe.catch( ( error ) => error );
 
-				// Let each poll resume and schedule its next timer without
-				// a real event-loop turn for each 100 ms of fake time.
+				// Drain each poll's promise reactions while the fake clock
+				// stays at the current poll time.
 				for (
 					let elapsed = 0;
 					elapsed < 600_000;
 					elapsed += STRIPE_POLL_INTERVAL
 				) {
 					jest.advanceTimersByTime( STRIPE_POLL_INTERVAL );
-					await Promise.resolve();
+					await setImmediate();
 				}
-				await expect(
-					Promise.race( [ outcome, STRIPE_PENDING ] )
-				).resolves.toBe( STRIPE_PENDING );
+				await expect( stripeResultThisTurn( outcome ) ).resolves.toBe(
+					STRIPE_PENDING
+				);
 
 				await jest.advanceTimersByTimeAsync( 1000 );
 				await expect(
-					Promise.race( [ stripe, STRIPE_PENDING ] )
-				).rejects.toThrow( 'Stripe.js provenance check failed.' );
+					stripeResultThisTurn( stripe )
+				).rejects.toHaveProperty(
+					'message',
+					'Stripe.js provenance check failed.'
+				);
 
 				expect( StripeMock ).not.toHaveBeenCalled();
 			} );
@@ -191,14 +204,14 @@ describe( 'WCPayAPI', () => {
 			const outcome = stripe.catch( ( error ) => error );
 
 			await jest.advanceTimersByTimeAsync( STRIPE_POLL_INTERVAL );
-			await expect(
-				Promise.race( [ outcome, STRIPE_PENDING ] )
-			).resolves.toBe( STRIPE_PENDING );
+			await expect( stripeResultThisTurn( outcome ) ).resolves.toBe(
+				STRIPE_PENDING
+			);
 			window.Stripe = function Stripe() {};
 
 			await jest.advanceTimersByTimeAsync( STRIPE_POLL_INTERVAL );
 			await expect(
-				Promise.race( [ stripe, STRIPE_PENDING ] )
+				stripeResultThisTurn( stripe )
 			).resolves.toBeInstanceOf( window.Stripe );
 		} );
 
