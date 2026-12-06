@@ -4,7 +4,8 @@
  * External dependencies
  */
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -13,14 +14,19 @@ import { CopyButton } from '..';
 
 describe( 'CopyButton', () => {
 	it( 'renders the button correctly', () => {
-		const { container: copyButtonContainer } = render(
+		render(
 			<CopyButton
 				textToCopy="test_bank_reference_id"
 				label="Copy bank reference ID to clipboard"
 			/>
 		);
 
-		expect( copyButtonContainer ).toMatchSnapshot();
+		const button = screen.getByRole( 'button', {
+			name: 'Copy bank reference ID to clipboard',
+		} );
+		expect( button ).toHaveAttribute( 'title', 'Copy to clipboard' );
+		expect( button ).toHaveAttribute( 'type', 'button' );
+		expect( button ).not.toHaveClass( 'state--copied' );
 	} );
 
 	describe( 'when the button is clicked', () => {
@@ -32,35 +38,37 @@ describe( 'CopyButton', () => {
 				/>
 			);
 
-			const button = screen.queryByRole( 'button', {
-				name: /Copy bank reference ID to clipboard/i,
+			const button = screen.getByRole( 'button', {
+				name: 'Copy bank reference ID to clipboard',
 			} );
-
-			if ( ! button ) {
-				throw new Error( 'Button not found' );
-			}
-
-			//Mock the clipboard API
-			Object.assign( navigator, {
-				clipboard: {
-					writeText: jest.fn().mockResolvedValueOnce( undefined ),
-				},
-			} );
-
-			await act( async () => {
-				fireEvent.click( button );
-			} );
-
-			expect( navigator.clipboard.writeText ).toHaveBeenCalledWith(
-				'test_bank_reference_id'
+			const originalClipboard = Object.getOwnPropertyDescriptor(
+				navigator,
+				'clipboard'
 			);
-			expect( button ).toHaveClass( 'state--copied' );
-
-			act( () => {
-				fireEvent.animationEnd( button );
+			const writeText = jest.fn().mockResolvedValueOnce( undefined );
+			Object.defineProperty( navigator, 'clipboard', {
+				configurable: true,
+				value: { writeText },
 			} );
-
-			expect( button ).not.toHaveClass( 'state--copied' );
+			try {
+				await userEvent.click( button );
+				expect( writeText ).toHaveBeenCalledWith(
+					'test_bank_reference_id'
+				);
+				expect( button ).toHaveClass( 'state--copied' );
+				fireEvent.animationEnd( button );
+				expect( button ).not.toHaveClass( 'state--copied' );
+			} finally {
+				if ( originalClipboard ) {
+					Object.defineProperty(
+						navigator,
+						'clipboard',
+						originalClipboard
+					);
+				} else {
+					Reflect.deleteProperty( navigator, 'clipboard' );
+				}
+			}
 		} );
 	} );
 } );
