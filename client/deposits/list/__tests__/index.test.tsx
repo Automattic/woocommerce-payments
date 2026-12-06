@@ -15,6 +15,7 @@ import { useUserPreferences } from '@woocommerce/data';
  */
 import { DepositsList } from '../';
 import { filters } from '../../filters/config';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 import { useDeposits, useDepositsSummary } from 'wcpay/data/deposits';
 import {
 	CachedDeposit,
@@ -121,21 +122,33 @@ function expectPayoutRow(
 	status: string,
 	type: string
 ) {
-	const row = within(
-		within( table ).getByRole( 'row', { name: new RegExp( date ) } )
-	);
-	expect( row.getByRole( 'link', { name: date } ) ).toHaveAttribute(
+	const row = within( table ).getByRole< HTMLTableRowElement >( 'row', {
+		name: new RegExp( date ),
+	} );
+	const href = `admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=${ id }`;
+	const details = within( row ).getByRole( 'rowheader' );
+	expect( within( details ).getByRole( 'link' ) ).toHaveAttribute(
 		'href',
-		`admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=${ id }`
+		href
 	);
-	for ( const name of [
-		amount,
-		status,
-		type,
-		'MOCK BANK •••• 1234 (USD)',
-		'mock_reference_key',
+	for ( const [ heading, name ] of [
+		[ 'Date', date ],
+		[ 'Amount', amount ],
+		[ 'Status', status ],
+		[ 'Type', type ],
+		[ 'Bank account', 'MOCK BANK •••• 1234 (USD)' ],
+		[ 'Bank reference ID', 'mock_reference_key' ],
 	] ) {
-		expect( row.getByRole( 'cell', { name } ) ).toBeVisible();
+		const column = within( table ).getByRole< HTMLTableCellElement >(
+			'columnheader',
+			{ name: new RegExp( `^${ heading }(?:\\s|$)` ) }
+		);
+		const link = within( row.cells[ column.cellIndex ] ).getByRole(
+			'link',
+			{ name }
+		);
+		expect( link ).toHaveAttribute( 'href', href );
+		expect( link ).toBeVisible();
 	}
 }
 
@@ -226,7 +239,19 @@ describe( 'Deposits list', () => {
 		expect( screen.getByText( /Payout currency/ ) ).toBeVisible();
 		expect( screen.getByRole( 'button', { name: 'All' } ) ).toBeVisible();
 		const table = screen.getByRole( 'table', { name: 'Payout history' } );
-		expect( within( table ).getAllByRole( 'row' ) ).toHaveLength( 4 );
+		const dates = within( table )
+			.getAllByRole( 'row' )
+			.slice( 1 )
+			.map(
+				( row ) =>
+					within( row ).getByRole( 'link', { name: /^Jan / } )
+						.textContent
+			);
+		expect( dates ).toStrictEqual( [
+			'Jan 2 2020',
+			'Jan 3 2020',
+			'Jan 4 2020',
+		] );
 		expectPayoutRow(
 			table,
 			'Jan 2 2020',
@@ -359,9 +384,11 @@ describe( 'Deposits list', () => {
 	} );
 
 	describe( 'CSV download', () => {
-		let confirmExport: jest.SpiedFunction< typeof window.confirm >;
+		let confirmExport: jest.MockedFunction< typeof window.confirm >;
+		let restoreConfirm: () => void;
 		beforeEach( () => {
-			confirmExport = jest.spyOn( window, 'confirm' );
+			confirmExport = jest.fn();
+			restoreConfirm = overrideWindowMethod( 'confirm', confirmExport );
 			mockApiFetch.mockReset();
 			mockUseDepositsSummary.mockReturnValue( {
 				depositsSummary: {
@@ -374,7 +401,7 @@ describe( 'Deposits list', () => {
 		} );
 
 		afterEach( () => {
-			confirmExport.mockRestore();
+			restoreConfirm();
 			mockApiFetch.mockReset();
 		} );
 
