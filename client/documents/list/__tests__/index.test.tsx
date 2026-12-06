@@ -20,6 +20,7 @@ import { DocumentsList } from '../';
 import { useDocuments, useDocumentsSummary } from 'wcpay/data/documents';
 import type { Document } from 'wcpay/data/documents/hooks';
 import VatForm from 'wcpay/vat/form';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 jest.mock( 'wcpay/data/documents', () => ( {
 	useDocuments: jest.fn(),
@@ -152,29 +153,42 @@ describe( 'Documents list', () => {
 		).toHaveAccessibleDescription(
 			'Sort by Date and time in ascending order'
 		);
+		const type = table.getByRole< HTMLTableCellElement >( 'columnheader', {
+			name: 'Type',
+		} );
+		const description = table.getByRole< HTMLTableCellElement >(
+			'columnheader',
+			{ name: 'Description' }
+		);
+		const download = table.getByRole< HTMLTableCellElement >(
+			'columnheader',
+			{ name: 'Download' }
+		);
+		const rows = table
+			.getAllByRole< HTMLTableRowElement >( 'row' )
+			.slice( 1 );
 		expect(
-			table.getByRole( 'columnheader', { name: 'Type' } )
-		).toBeVisible();
-		expect(
-			table.getByRole( 'columnheader', { name: 'Description' } )
-		).toBeVisible();
-		expect(
-			table.getByRole( 'columnheader', { name: 'Download' } )
-		).toBeVisible();
-		for ( const date of [ 'Jan 2, 2020', 'Jan 4, 2020' ] ) {
-			const row = within(
-				table.getByRole( 'row', { name: new RegExp( date ) } )
+			rows.map(
+				( row ) => within( row ).getByRole( 'rowheader' ).textContent
+			)
+		).toStrictEqual( [ 'Jan 2, 2020', 'Jan 4, 2020' ] );
+		for ( const row of rows ) {
+			const invoiceType = within( row ).getByRole( 'cell', {
+				name: 'Tax Invoice',
+			} );
+			const invoiceDescription = within( row ).getByRole( 'cell', {
+				name: 'Tax invoice without proper period dates',
+			} );
+			expect( invoiceType ).toBe( row.cells[ type.cellIndex ] );
+			expect( invoiceType ).toBeVisible();
+			expect( invoiceDescription ).toBe(
+				row.cells[ description.cellIndex ]
 			);
+			expect( invoiceDescription ).toBeVisible();
 			expect(
-				row.getByRole( 'cell', { name: 'Tax Invoice' } )
-			).toBeVisible();
-			expect(
-				row.getByRole( 'cell', {
-					name: 'Tax invoice without proper period dates',
+				within( row.cells[ download.cellIndex ] ).getByRole( 'button', {
+					name: 'Download',
 				} )
-			).toBeVisible();
-			expect(
-				row.getByRole( 'button', { name: 'Download' } )
 			).toBeEnabled();
 		}
 		expect(
@@ -240,12 +254,14 @@ describe( 'Documents list', () => {
 } );
 
 describe( 'Document download button', () => {
-	let openDownload: jest.SpiedFunction< typeof window.open >;
+	let openDownload: jest.MockedFunction< typeof window.open >;
+	let restoreOpen: () => void;
 	beforeEach( () => {
-		openDownload = jest.spyOn( window, 'open' ).mockReturnValue( null );
+		openDownload = jest.fn( () => null );
+		restoreOpen = overrideWindowMethod( 'open', openDownload );
 	} );
 	afterEach( () => {
-		openDownload.mockRestore();
+		restoreOpen();
 		jest.mocked( VatForm ).mockReset();
 	} );
 
@@ -391,9 +407,11 @@ describe( 'Document download button', () => {
 } );
 
 describe( 'Direct document download', () => {
-	let openDownload: jest.SpiedFunction< typeof window.open >;
+	let openDownload: jest.MockedFunction< typeof window.open >;
+	let restoreOpen: () => void;
 	beforeEach( () => {
-		openDownload = jest.spyOn( window, 'open' ).mockReturnValue( null );
+		openDownload = jest.fn( () => null );
+		restoreOpen = overrideWindowMethod( 'open', openDownload );
 		mockUseDocuments.mockReturnValue( {
 			documents: [],
 			isLoading: false,
@@ -410,7 +428,7 @@ describe( 'Direct document download', () => {
 		};
 	} );
 	afterEach( () => {
-		openDownload.mockRestore();
+		restoreOpen();
 	} );
 
 	it( 'should not download the document if document type is missing', () => {
