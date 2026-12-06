@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { createRequire } from 'node:module';
+import { act, cleanup } from '@testing-library/react';
 
 // Use the clock bundled with the declared Jest environment.
 const requireFromJestEnvironment = createRequire(
@@ -10,10 +11,14 @@ const requireFromJestEnvironment = createRequire(
 const { ModernFakeTimers } = requireFromJestEnvironment( '@jest/fake-timers' );
 const nativeTimers = {
 	Date,
+	performance,
 	setTimeout,
 	clearTimeout,
 	setInterval,
 	clearInterval,
+	queueMicrotask,
+	requestAnimationFrame,
+	cancelAnimationFrame,
 };
 
 export function overrideWindowMethod( name, value ) {
@@ -34,27 +39,36 @@ export function overrideWindowMethod( name, value ) {
 	};
 }
 
-export function installScopedTimeouts() {
-	// Advance only work scheduled by this test, even under another fake clock.
+export function installScopedBrowserClock() {
+	// Give navigation, focus and UI stores a queue separate from the caller's clock.
 	const target = { ...nativeTimers };
 	const clock = new ModernFakeTimers( { config: {}, global: target } );
-	clock.useFakeTimers( {
-		doNotFake: [ 'Date', 'setInterval', 'clearInterval' ],
-	} );
-	const restoreSet = overrideWindowMethod( 'setTimeout', target.setTimeout );
-	const restoreClear = overrideWindowMethod(
-		'clearTimeout',
-		target.clearTimeout
+	clock.useFakeTimers( { now: Date.now() } );
+	const restoreMethods = Object.entries( target ).map( ( [ name, value ] ) =>
+		overrideWindowMethod( name, value )
 	);
 
 	return {
 		advanceBy: ( milliseconds ) =>
 			clock.advanceTimersByTime( milliseconds ),
-		restore: () => {
-			restoreSet();
-			restoreClear();
-			clock.clearAllTimers();
-			clock.dispose();
+		finish: async ( restoreFixtures ) => {
+			try {
+				try {
+					// Let floating UI finish its queued work before removing its elements.
+					await act( async () => clock.advanceTimersByTime( 0 ) );
+				} finally {
+					try {
+						cleanup();
+					} finally {
+						restoreFixtures();
+					}
+				}
+				// Unmount cancels component timers, and history restoration queues work.
+				await act( async () => clock.runOnlyPendingTimers() );
+			} finally {
+				clock.dispose();
+				restoreMethods.forEach( ( restore ) => restore() );
+			}
 		},
 	};
 }

@@ -12,25 +12,12 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  * Internal dependencies
  */
 import { DocumentsFilters } from '../';
-import { installScopedTimeouts } from 'jest-utils/browser-state';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
 	getSetting: jest.fn( ( key ) => ( key === 'wcVersion' ? 7.8 : '' ) ),
 } ) );
-
-async function addAdvancedFilter( filter: string ) {
-	await user.click( screen.getByRole( 'button', { name: /Add a Filter/i } ) );
-	const timeouts = installScopedTimeouts();
-	try {
-		await user.click( screen.getByRole( 'button', { name: filter } ) );
-		// AdvancedFilters schedules focus on the new fieldset with a zero-delay timer.
-		act( () => timeouts.advanceBy( 0 ) );
-		expect( screen.getByRole( 'group', { name: filter } ) ).toHaveFocus();
-	} finally {
-		timeouts.restore();
-	}
-}
 
 function getOptions( select: HTMLElement ) {
 	return within( select )
@@ -41,8 +28,10 @@ function getOptions( select: HTMLElement ) {
 describe( 'Documents filters', () => {
 	let incomingPath: string;
 	let incomingState: ReturnType< typeof getHistory >[ 'location' ][ 'state' ];
+	let browserClock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( async () => {
+		browserClock = installScopedBrowserClock();
 		incomingPath =
 			window.location.pathname +
 			window.location.search +
@@ -62,16 +51,21 @@ describe( 'Documents filters', () => {
 		rerender( <DocumentsFilters /> );
 	} );
 
-	// Waiting for the microtask queue to be flushed to prevent "TypeError: Cannot read properties of null (reading 'documentElement')"
-	// See https://github.com/floating-ui/floating-ui/issues/1908 and https://floating-ui.com/docs/react#testing
-	afterEach( async () => {
-		try {
-			// eslint-disable-next-line @typescript-eslint/no-empty-function
-			await act( async () => {} );
-		} finally {
+	afterEach( () =>
+		browserClock.finish( () => {
 			getHistory().replace( incomingPath, incomingState );
-		}
-	} );
+		} )
+	);
+
+	async function addAdvancedFilter( filter: string ) {
+		await user.click(
+			screen.getByRole( 'button', { name: /Add a Filter/i } )
+		);
+		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		// AdvancedFilters schedules focus on the new fieldset with a zero-delay timer.
+		act( () => browserClock.advanceBy( 0 ) );
+		expect( screen.getByRole( 'group', { name: filter } ) ).toHaveFocus();
+	}
 
 	describe( 'when filtering by date', () => {
 		let ruleSelector: HTMLElement;

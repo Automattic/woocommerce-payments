@@ -25,7 +25,7 @@ import {
 } from 'wcpay/data/transactions';
 import type { Transaction } from 'wcpay/data/transactions/hooks';
 import {
-	installScopedTimeouts,
+	installScopedBrowserClock,
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
 
@@ -246,8 +246,10 @@ describe( 'Transactions list', () => {
 	let incomingUrl: string;
 	let incomingSettings: typeof global.wcpaySettings;
 	let incomingPaymentMethods: PropertyDescriptor | undefined;
+	let browserClock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( () => {
+		browserClock = installScopedBrowserClock();
 		incomingUrl =
 			window.location.pathname +
 			window.location.search +
@@ -315,19 +317,21 @@ describe( 'Transactions list', () => {
 		window.wcpaySettings.timeFormat = 'g:iA';
 	} );
 
-	afterEach( () => {
-		global.wcpaySettings = incomingSettings;
-		if ( incomingPaymentMethods ) {
-			Object.defineProperty(
-				window,
-				'wooPaymentsPaymentMethodsConfig',
-				incomingPaymentMethods
-			);
-		} else {
-			delete window.wooPaymentsPaymentMethodsConfig;
-		}
-		getHistory().replace( incomingUrl, incomingLocation.state );
-	} );
+	afterEach( () =>
+		browserClock.finish( () => {
+			global.wcpaySettings = incomingSettings;
+			if ( incomingPaymentMethods ) {
+				Object.defineProperty(
+					window,
+					'wooPaymentsPaymentMethodsConfig',
+					incomingPaymentMethods
+				);
+			} else {
+				delete window.wooPaymentsPaymentMethodsConfig;
+			}
+			getHistory().replace( incomingUrl, incomingLocation.state );
+		} )
+	);
 
 	test( 'renders correctly when filtered by payout', async () => {
 		mockUseTransactions.mockReturnValue( {
@@ -406,22 +410,17 @@ describe( 'Transactions list', () => {
 			'po_mock'
 		);
 
-		const timeouts = installScopedTimeouts();
-		try {
-			// The conversion control is a focusable span without an accessible name.
-			const indicator = within( amount ).getByTestId(
-				'conversion-indicator'
-			);
-			await user.hover( indicator );
-			await act( async () => {
-				timeouts.advanceBy( 700 );
-			} );
-			expect( screen.getByRole( 'tooltip' ) ).toHaveTextContent(
-				/^Converted from MOK 30\.00$/
-			);
-		} finally {
-			timeouts.restore();
-		}
+		// The conversion control is a focusable span without an accessible name.
+		const indicator = within( amount ).getByTestId(
+			'conversion-indicator'
+		);
+		await user.hover( indicator );
+		await act( async () => {
+			browserClock.advanceBy( 700 );
+		} );
+		expect( screen.getByRole( 'tooltip' ) ).toHaveTextContent(
+			/^Converted from MOK 30\.00$/
+		);
 	} );
 
 	describe( 'when not filtered by payout', () => {

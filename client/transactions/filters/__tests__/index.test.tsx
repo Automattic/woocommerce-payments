@@ -13,7 +13,7 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  */
 import { TransactionsFilters } from '../';
 import { getAdvancedFilters } from '../config';
-import { installScopedTimeouts } from 'jest-utils/browser-state';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 import { Transaction } from 'wcpay/data/transactions';
 import PAYMENT_METHOD_IDS, {
 	PAYMENT_METHOD_BRANDS,
@@ -30,17 +30,6 @@ jest.mock( 'tracks', () => ( {
 		PAGE_VIEW: 'page_view',
 	},
 } ) );
-
-async function addAdvancedFilter( filter: string ) {
-	await user.click( screen.getByRole( 'button', { name: /Add a Filter/i } ) );
-	const timeouts = installScopedTimeouts();
-	try {
-		await user.click( screen.getByRole( 'button', { name: filter } ) );
-		act( () => timeouts.advanceBy( 0 ) );
-	} finally {
-		timeouts.restore();
-	}
-}
 
 const storeCurrencies = [ 'eur', 'usd' ];
 const customerCurrencies = [ 'eur', 'usd', 'gbp' ];
@@ -66,8 +55,10 @@ describe( 'Transactions filters', () => {
 	let incomingState: ReturnType< typeof getHistory >[ 'location' ][ 'state' ];
 	let incomingSettings: typeof global.wcSettings;
 	let incomingConfig: PropertyDescriptor | undefined;
+	let browserClock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( async () => {
+		browserClock = installScopedBrowserClock();
 		incomingPath =
 			window.location.pathname +
 			window.location.search +
@@ -116,13 +107,8 @@ describe( 'Transactions filters', () => {
 		);
 	} );
 
-	// Waiting for the microtask queue to be flushed to prevent "TypeError: Cannot read properties of null (reading 'documentElement')"
-	// See https://github.com/floating-ui/floating-ui/issues/1908 and https://floating-ui.com/docs/react#testing
-	afterEach( async () => {
-		try {
-			// eslint-disable-next-line @typescript-eslint/no-empty-function
-			await act( async () => {} );
-		} finally {
+	afterEach( () =>
+		browserClock.finish( () => {
 			global.wcSettings = incomingSettings;
 			if ( incomingConfig ) {
 				Object.defineProperty(
@@ -134,8 +120,16 @@ describe( 'Transactions filters', () => {
 				delete window.wooPaymentsPaymentMethodsConfig;
 			}
 			getHistory().replace( incomingPath, incomingState );
-		}
-	} );
+		} )
+	);
+
+	async function addAdvancedFilter( filter: string ) {
+		await user.click(
+			screen.getByRole( 'button', { name: /Add a Filter/i } )
+		);
+		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		act( () => browserClock.advanceBy( 0 ) );
+	}
 
 	describe( 'when filtering by date', () => {
 		let ruleSelector: HTMLElement;

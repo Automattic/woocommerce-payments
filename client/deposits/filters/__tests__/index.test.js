@@ -12,7 +12,7 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  */
 import { DepositsFilters } from '../';
 import { filters } from '../config';
-import { installScopedTimeouts } from 'jest-utils/browser-state';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
@@ -29,8 +29,10 @@ describe( 'Deposits filters', () => {
 	let incomingPath;
 	let incomingState;
 	let incomingCurrencyFilter;
+	let browserClock;
 
 	beforeEach( async () => {
+		browserClock = installScopedBrowserClock();
 		incomingPath =
 			window.location.pathname +
 			window.location.search +
@@ -51,17 +53,12 @@ describe( 'Deposits filters', () => {
 		rerender( <DepositsFilters /> );
 	} );
 
-	// Waiting for the microtask queue to be flushed to prevent "TypeError: Cannot read properties of null (reading 'documentElement')"
-	// See https://github.com/floating-ui/floating-ui/issues/1908 and https://floating-ui.com/docs/react#testing
-	afterEach( async () => {
-		try {
-			// eslint-disable-next-line @typescript-eslint/no-empty-function, testing-library/no-unnecessary-act
-			await act( async () => {} );
-		} finally {
+	afterEach( () =>
+		browserClock.finish( () => {
 			Object.assign( filters[ 0 ], incomingCurrencyFilter );
 			getHistory().replace( incomingPath, incomingState );
-		}
-	} );
+		} )
+	);
 
 	describe( 'when filtering by date', () => {
 		let ruleSelector;
@@ -205,12 +202,7 @@ describe( 'Deposits filters', () => {
 		await user.click(
 			screen.getByRole( 'button', { name: /Add a Filter/i } )
 		);
-		const timeouts = installScopedTimeouts();
-		try {
-			await user.click( screen.getByRole( 'button', { name: filter } ) );
-			act( () => timeouts.advanceBy( 0 ) );
-		} finally {
-			timeouts.restore();
-		}
+		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		act( () => browserClock.advanceBy( 0 ) );
 	}
 } );
