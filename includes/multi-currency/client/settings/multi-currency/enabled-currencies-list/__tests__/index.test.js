@@ -318,14 +318,14 @@ describe( 'Multi-Currency enabled currencies list', () => {
 		const modal = within(
 			screen.getByRole( 'dialog', { name: 'Remove Euro' } )
 		);
-		expect(
-			modal.getByText( 'Euro (EUR €)', { selector: 'strong' } )
-		).toBeVisible();
-		expect(
-			modal.getByText(
-				/Your customers will no longer be able to pay in this currency/
-			)
-		).toBeVisible();
+		const currency = modal.getByText( 'Euro (EUR €)', {
+			selector: 'strong',
+		} );
+		expect( currency ).toBeVisible();
+		expect( currency.closest( 'p' ) ).toHaveTextContent(
+			'Are you sure you want to remove Euro (EUR €)? Your customers will no longer be able to pay in this currency ' +
+				'and use payment methods listed below.'
+		);
 		expect(
 			modal.getByText(
 				'You can add Euro (EUR €) again at any time in Multi-Currency settings.'
