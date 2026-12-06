@@ -171,9 +171,15 @@ describe( 'ClickTooltip', () => {
 	it( 'renders and hides its content when clicked', async () => {
 		const handleHideMock = jest.fn();
 		render(
-			<ClickTooltip content="Tooltip content" onHide={ handleHideMock }>
-				<span>Trigger element</span>
-			</ClickTooltip>
+			<>
+				<ClickTooltip
+					content="Tooltip content"
+					onHide={ handleHideMock }
+				>
+					<span>Trigger element</span>
+				</ClickTooltip>
+				<button type="button">Outside tooltip</button>
+			</>
 		);
 
 		jest.runAllTimers();
@@ -202,6 +208,21 @@ describe( 'ClickTooltip', () => {
 			screen.queryByText( 'Tooltip content' )
 		).not.toBeInTheDocument();
 		expect( handleHideMock ).toHaveBeenCalled();
+
+		handleHideMock.mockClear();
+		await userEvent.click( screen.getByText( 'Trigger element' ) );
+		expect(
+			screen.getByRole( 'tooltip', { name: 'Tooltip content' } )
+		).toBeVisible();
+		expect( handleHideMock ).not.toHaveBeenCalled();
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Outside tooltip' } )
+		);
+		expect(
+			screen.queryByRole( 'tooltip', { name: 'Tooltip content' } )
+		).not.toBeInTheDocument();
+		expect( handleHideMock ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( `doesn't show or hide on hover events`, () => {
