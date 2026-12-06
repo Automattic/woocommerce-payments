@@ -7,6 +7,7 @@ import 'whatwg-fetch';
  * Internal dependencies
  */
 import { server } from './utilities/msw-server';
+import { finalizeMswTest } from './jest-msw-lifecycle';
 
 const unhandledRequests = [];
 
@@ -22,7 +23,7 @@ beforeAll( () => {
 	} );
 } );
 
-afterEach( () => {
+global[ finalizeMswTest ] = () => {
 	const requests = unhandledRequests.splice( 0 );
 	server.resetHandlers();
 
@@ -32,7 +33,7 @@ afterEach( () => {
 			`Requests without matching MSW handlers:\n${ requests.join( '\n' ) }`
 		);
 	}
-} );
+};
 
 afterAll( () => {
 	server.close();

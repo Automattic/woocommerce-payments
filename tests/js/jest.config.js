@@ -51,6 +51,7 @@ module.exports = {
 		'<rootDir>/tests/js/jest-msw-setup.js',
 	],
 	preset: '@wordpress/jest-preset-default',
+	testEnvironment: '<rootDir>/tests/js/jest-environment-jsdom.js',
 	testMatch: [
 		'**/__tests__/**/*.(js|ts|tsx)',
 		'**/?(*.)(spec|test).(js|ts|tsx)',
