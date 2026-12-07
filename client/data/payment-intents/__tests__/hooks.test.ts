@@ -11,7 +11,7 @@ import { createElement, PropsWithChildren } from 'react';
 /**
  * Internal dependencies
  */
-import { usePaymentIntentWithChargeFallback } from '../hooks';
+import { usePaymentIntentWithChargeFallback } from '..';
 import { store as paymentIntentsStore } from '../store';
 import { store as chargesStore } from '../../charges/store';
 import { store as timelineStore } from '../../timeline/store';

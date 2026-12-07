@@ -11,7 +11,7 @@ import { createElement, PropsWithChildren } from 'react';
 /**
  * Internal dependencies
  */
-import { useCharge, useChargeFromOrder } from '../hooks';
+import { useCharge, useChargeFromOrder } from '..';
 import { store } from '../store';
 import { chargeId, chargeMock } from '../../payment-intents/__fixtures__';
 
