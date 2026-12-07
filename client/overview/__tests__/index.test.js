@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { getHistory } from '@woocommerce/navigation';
 import { createMemoryHistory } from 'history';
 import userEvent from '@testing-library/user-event';
@@ -97,6 +97,30 @@ const loanOfferErrorText =
 
 const serverLinkErrorText =
 	'There was a problem redirecting you to the requested link. Please check that it is valid and try again.';
+
+// Skip transparent wrappers when locating and measuring the layout panels.
+const layoutAncestors = ( element ) => {
+	const ancestors = [];
+	for (
+		let parent = element.parentElement;
+		parent;
+		parent = parent.parentElement
+	) {
+		if ( getComputedStyle( parent ).display !== 'contents' ) {
+			ancestors.push( parent );
+		}
+	}
+	return ancestors;
+};
+
+const layoutChildren = ( element ) =>
+	Array.from( element.children ).flatMap( ( child ) => {
+		const { display } = getComputedStyle( child );
+		if ( display === 'contents' ) {
+			return layoutChildren( child );
+		}
+		return display === 'none' ? [] : [ child ];
+	} );
 
 describe( 'Overview page', () => {
 	let restoreCase;
@@ -256,28 +280,35 @@ describe( 'Overview page', () => {
 		};
 		global.wcpaySettings.wpcomReconnectUrl =
 			'https://example.test/reconnect';
-		const { rerender } = render( <OverviewPage /> );
+		const { container, rerender } = render( <OverviewPage /> );
 
-		const reconnect = screen.getByRole( 'button', { name: 'Reconnect' } );
+		const page = within( container );
+		const reconnect = page.getByRole( 'button', { name: 'Reconnect' } );
 		expect( reconnect ).toBeEnabled();
-		const balance = screen.getByText( 'Balance', { exact: true } );
-		expect( balance ).toBeVisible();
-		// At the point where the task and balance branches meet, capture
-		// the entire task panel so leaving an empty panel still fails.
-		let taskPanel = reconnect.parentElement;
-		while ( taskPanel && ! taskPanel.parentElement?.contains( balance ) ) {
-			taskPanel = taskPanel.parentElement;
-		}
-		expect( taskPanel ).toBeInTheDocument();
+		const expectVisibleBalance = () => {
+			const heading = page.getByText( 'Balance' );
+			const funds = page.getByLabelText( 'Available funds' );
+			expect( heading ).toBeVisible();
+			expect( funds ).toBeVisible();
+			expect( funds ).toHaveTextContent( /^\$125\.00$/ );
+			return heading;
+		};
+		const populatedLayout = layoutAncestors( expectVisibleBalance() );
+		const sharedLevel = populatedLayout.findIndex( ( parent ) =>
+			parent.contains( reconnect )
+		);
+		const populatedPanels = layoutChildren(
+			populatedLayout[ sharedLevel ]
+		);
 		global.wcpaySettings.wpcomReconnectUrl = undefined;
 		rerender( <OverviewPage /> );
 
-		expect( taskPanel ).not.toBeInTheDocument();
 		expect(
-			screen.queryByRole( 'button', { name: 'Reconnect' } )
+			page.queryByRole( 'button', { name: 'Reconnect' } )
 		).not.toBeInTheDocument();
-		expect( screen.getByText( 'Balance', { exact: true } ) ).toBe(
-			balance
+		const remainingLayout = layoutAncestors( expectVisibleBalance() );
+		expect( layoutChildren( remainingLayout[ sharedLevel ] ) ).toHaveLength(
+			populatedPanels.length - 1
 		);
 	} );
 
