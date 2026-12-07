@@ -21,6 +21,17 @@ const termsDialog = () =>
 	screen.getByRole( 'dialog', { name: TOS_MODAL_HEADING } );
 const disableDialog = () =>
 	screen.getByRole( 'dialog', { name: DISABLE_PLUGIN_MODAL_HEADING } );
+const expectTermsLink = ( controls ) => {
+	const terms = controls.getByRole( 'link', {
+		name: /Terms of Service/i,
+	} );
+	expect( terms ).toHaveAccessibleName( /opens in a new tab/i );
+	expect( terms ).toHaveAttribute( 'href', 'https://wordpress.com/tos' );
+	expect( terms ).toHaveAttribute( 'target', '_blank' );
+	expect( terms.getAttribute( 'rel' )?.split( /\s+/ ) ).toEqual(
+		expect.arrayContaining( [ 'noopener', 'noreferrer' ] )
+	);
+};
 
 describe( 'ToS modal', () => {
 	let originalSettings;
@@ -63,11 +74,7 @@ describe( 'ToS modal', () => {
 		expect( dialog ).toHaveTextContent(
 			'To continue using WooPayments, please review and agree to our Terms of Service'
 		);
-		const terms = controls.getByRole( 'link', {
-			name: /Terms of Service/,
-		} );
-		expect( terms ).toHaveAttribute( 'href', 'https://wordpress.com/tos' );
-		expect( terms ).toHaveAttribute( 'target', '_blank' );
+		expectTermsLink( controls );
 		expect(
 			controls.getByRole( 'button', { name: 'Accept' } )
 		).toBeEnabled();
@@ -116,11 +123,7 @@ describe( 'ToS modal', () => {
 			'you’ll no longer be able to capture credit card payments using WooPayments. ' +
 				'Your previous transaction and payout data will still be available.'
 		);
-		const terms = controls.getByRole( 'link', {
-			name: /Terms of Service/,
-		} );
-		expect( terms ).toHaveAttribute( 'href', 'https://wordpress.com/tos' );
-		expect( terms ).toHaveAttribute( 'target', '_blank' );
+		expectTermsLink( controls );
 		expect(
 			controls.getByRole( 'button', { name: 'Back' } )
 		).toBeEnabled();

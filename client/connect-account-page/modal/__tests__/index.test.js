@@ -33,14 +33,23 @@ const renderLocationCheck = () => {
 };
 
 describe( 'Onboarding: location check dialog', () => {
+	let previousWarningCount;
+
+	beforeEach( () => {
+		previousWarningCount = global.console.warn.mock.calls.length;
+	} );
+
 	afterEach( () => {
 		// WooCommerce logs this warning once per file, regardless of which case renders first.
 		const warnings = global.console.warn.mock.calls;
-		const index = warnings.findIndex(
-			( [ message ] ) => message === listDeprecation
+		const warningIndex = warnings.findIndex(
+			( args, index ) =>
+				index >= previousWarningCount &&
+				args.length === 1 &&
+				args[ 0 ] === listDeprecation
 		);
-		if ( index !== -1 ) {
-			warnings.splice( index, 1 );
+		if ( warningIndex !== -1 ) {
+			warnings.splice( warningIndex, 1 );
 		}
 	} );
 
@@ -62,12 +71,18 @@ describe( 'Onboarding: location check dialog', () => {
 				.getAllByRole( 'listitem' )
 				.map( ( item ) => item.textContent )
 		).toStrictEqual( [ 'United Kingdom (UK)', 'United States (US)' ] );
-		const help = controls.getByRole( 'link', { name: /Learn more/ } );
+		const help = controls.getByRole( 'link', {
+			name: /Learn more/i,
+		} );
+		expect( help ).toHaveAccessibleName( /opens in a new tab/i );
 		expect( help ).toHaveAttribute(
 			'href',
 			'https://woocommerce.com/document/woopayments/compatibility/countries/'
 		);
 		expect( help ).toHaveAttribute( 'target', '_blank' );
+		expect( help.getAttribute( 'rel' )?.split( /\s+/ ) ).toEqual(
+			expect.arrayContaining( [ 'noopener', 'noreferrer' ] )
+		);
 		expect( dialog ).toHaveTextContent(
 			'about setting up business entities in foreign countries.'
 		);
@@ -88,14 +103,20 @@ describe( 'Onboarding: location check dialog', () => {
 		const continueButton = controls.getByRole( 'button', {
 			name: 'Continue',
 		} );
-		const cancelButton = controls.getByRole( 'button', { name: 'Cancel' } );
 		expect( continueButton ).not.toHaveClass( 'is-busy' );
 		await user.click( continueButton );
 
 		expect( onConfirmed ).toHaveBeenCalledTimes( 1 );
-		expect( dialog ).toBeVisible();
+		const pendingDialog = screen.getByRole( 'dialog', {
+			name: 'WooPayments',
+		} );
+		const pending = within( pendingDialog );
+		expect( pendingDialog ).toBeVisible();
 		// WordPress Button exposes its visible busy indicator through this class.
-		expect( continueButton ).toHaveClass( 'is-busy' );
+		expect(
+			pending.getByRole( 'button', { name: 'Continue' } )
+		).toHaveClass( 'is-busy' );
+		const cancelButton = pending.getByRole( 'button', { name: 'Cancel' } );
 		expect( cancelButton ).toBeDisabled();
 		await user.click( cancelButton );
 		expect( onDeclined ).not.toHaveBeenCalled();
@@ -109,6 +130,8 @@ describe( 'Onboarding: location check dialog', () => {
 
 		expect( onDeclined ).toHaveBeenCalledTimes( 1 );
 		expect( onConfirmed ).not.toHaveBeenCalled();
-		expect( dialog ).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'dialog', { name: 'WooPayments' } )
+		).not.toBeInTheDocument();
 	} );
 } );
