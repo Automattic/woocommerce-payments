@@ -308,19 +308,23 @@ test( 'confirms the selected currency and records the instant payout', async () 
 			name: 'Get €123.45 now',
 		} );
 		app.fireEvent.click( eurButton );
+		// The confirmation and notice currently use the USD symbol. Both
+		// formats use the store's configured separators and symbol position.
 		expect(
 			dialog()
 				.getAllByRole( 'listitem' )
 				.map( ( item ) => item.textContent )
 		).toStrictEqual( [
 			expect.stringMatching(
-				/^Balance available for instant payout: .+123\.45$/
+				/^Balance available for instant payout: [$€]123\.45$/
 			),
-			expect.stringMatching( /^1\.5% service fee: -.+1\.85$/ ),
-			expect.stringMatching( /^Net payout amount: .+121\.60$/ ),
+			expect.stringMatching( /^1\.5% service fee: -[$€]1\.85$/ ),
+			expect.stringMatching( /^Net payout amount: [$€]121\.60$/ ),
 		] );
 		const confirmEur = () =>
-			dialog().getByRole( 'button', { name: /^Pay out .+121\.60 now$/ } );
+			dialog().getByRole( 'button', {
+				name: /^Pay out [$€]121\.60 now$/,
+			} );
 		expect( confirmEur() ).toBeEnabled();
 		app.fireEvent.click( confirmEur() );
 		await app.waitFor( () => expect( posts ).toHaveLength( 1 ) );
@@ -351,7 +355,7 @@ test( 'confirms the selected currency and records the instant payout', async () 
 			expect.objectContaining( {
 				status: 'success',
 				content: expect.stringMatching(
-					/^Instant payout for .+121\.60 in transit\.$/
+					/^Instant payout for [$€]121\.60 in transit\.$/
 				),
 				actions: [
 					{
