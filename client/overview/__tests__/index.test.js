@@ -61,9 +61,7 @@ jest.mock( 'wcpay/data/deposits', () => ( {
 	useDeposits: jest
 		.fn()
 		.mockReturnValue( { deposits: [], isLoading: false } ),
-	useAllDepositsOverviews: jest
-		.fn()
-		.mockReturnValue( { overviews: { currencies: [] } } ),
+	useAllDepositsOverviews: () => mockInputs.balances,
 } ) );
 jest.mock( 'wcpay/data/disputes', () => ( {
 	useDisputes: ( ...args ) => mockInputs.useDisputes( ...args ),
@@ -157,6 +155,7 @@ describe( 'Overview page', () => {
 			getQuery: jest.fn().mockReturnValue( {} ),
 			history: createMemoryHistory(),
 			settings: { enabled_payment_method_ids: [ 'foo', 'bar' ] },
+			balances: { overviews: { currencies: [] } },
 			useDisputes: jest
 				.fn()
 				.mockReturnValue( { disputes: [], isLoading: false } ),
@@ -247,23 +246,39 @@ describe( 'Overview page', () => {
 	} );
 
 	it( 'shows the task section only when the merchant has a task', () => {
-		const { container, rerender } = render( <OverviewPage /> );
-		const cards = () =>
-			container.querySelectorAll( '[data-wp-component="Card"]' ).length;
-		const cardsWithoutTasks = cards();
+		mockInputs.balances = {
+			overviews: {
+				account: null,
+				currencies: [
+					{ currency: 'USD', available: { amount: 12500 } },
+				],
+			},
+		};
+		global.wcpaySettings.wpcomReconnectUrl =
+			'https://example.test/reconnect';
+		const { rerender } = render( <OverviewPage /> );
 
+		const reconnect = screen.getByRole( 'button', { name: 'Reconnect' } );
+		expect( reconnect ).toBeEnabled();
+		const balance = screen.getByText( 'Balance', { exact: true } );
+		expect( balance ).toBeVisible();
+		// At the point where the task and balance branches meet, capture
+		// the entire task panel so leaving an empty panel still fails.
+		let taskPanel = reconnect.parentElement;
+		while ( taskPanel && ! taskPanel.parentElement?.contains( balance ) ) {
+			taskPanel = taskPanel.parentElement;
+		}
+		expect( taskPanel ).toBeInTheDocument();
+		global.wcpaySettings.wpcomReconnectUrl = undefined;
+		rerender( <OverviewPage /> );
+
+		expect( taskPanel ).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole( 'button', { name: 'Reconnect' } )
 		).not.toBeInTheDocument();
-
-		global.wcpaySettings.wpcomReconnectUrl =
-			'https://example.test/reconnect';
-		rerender( <OverviewPage /> );
-
-		expect(
-			screen.getByRole( 'button', { name: 'Reconnect' } )
-		).toBeEnabled();
-		expect( cards() ).toBe( cardsWithoutTasks + 1 );
+		expect( screen.getByText( 'Balance', { exact: true } ) ).toBe(
+			balance
+		);
 	} );
 
 	it( 'Displays the login error for query param wcpay-login-error=1', () => {
