@@ -10,9 +10,7 @@ import { Query } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { Authorization } from 'wcpay/types/authorizations';
 import {
-	updateAuthorization,
 	updateAuthorizations,
 	updateAuthorizationsSummary,
 	updateErrorForAuthorizations,
@@ -85,7 +83,6 @@ describe( 'getAuthorizations resolver', () => {
 describe( 'getAuthorization resolver', () => {
 	let generator: Generator< unknown >;
 	const mockPaymentIntentId = '42';
-	const mockIsCaptured = false;
 
 	beforeEach( () => {
 		generator = getAuthorization( mockPaymentIntentId );
@@ -103,15 +100,18 @@ describe( 'getAuthorization resolver', () => {
 	test( 'should update state with authorization data', () => {
 		expect(
 			generator.next( {
-				payment_intent_id: mockPaymentIntentId,
-				is_captured: mockIsCaptured,
+				payment_intent_id: 'pi_resolved',
+				is_captured: false,
+				created: 'Sep 7, 2022 / 11:00AM',
 			} ).value
-		).toEqual(
-			updateAuthorization( {
-				payment_intent_id: mockPaymentIntentId,
-				captured: mockIsCaptured,
-			} as Authorization )
-		);
+		).toStrictEqual( {
+			type: 'SET_AUTHORIZATION',
+			data: {
+				payment_intent_id: 'pi_resolved',
+				captured: false,
+				created: 'Sep 7, 2022 / 11:00AM',
+			},
+		} );
 	} );
 } );
 
