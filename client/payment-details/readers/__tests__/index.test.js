@@ -44,8 +44,7 @@ const inactiveReader = {
 	status: 'inactive',
 	fee: { amount: 0, currency: 'usd' },
 };
-const reportUrl =
-	'/wp-admin/admin.php?page=wc-admin&path=%2Fpayments%2Freaders&per_page=25';
+const reportSearch = '?page=wc-admin&path=%2Fpayments%2Freaders&per_page=25';
 const exportDate = new Date( '2026-01-16T00:30:00Z' );
 
 function renderReaderReport( readers ) {
@@ -122,12 +121,8 @@ function expectReaderRows( table ) {
 describe( 'RenderPaymentCardReaderChargeDetails', () => {
 	let restoreSettings;
 	let restoreReaderStats;
-	let incomingUrl;
-	let incomingState;
 
 	beforeEach( () => {
-		incomingUrl = window.location.href;
-		incomingState = getHistory().location.state;
 		restoreReaderStats = overrideProperty(
 			readerStore,
 			'useCardReaderStats',
@@ -149,17 +144,12 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 				},
 			},
 		} );
-		getHistory().replace( reportUrl );
 	} );
 
 	afterEach( () => {
-		try {
-			getHistory().replace( incomingUrl, incomingState );
-		} finally {
-			restoreSettings();
-			restoreReaderStats();
-			mockUseCardReaderStats.mockReset();
-		}
+		restoreSettings();
+		restoreReaderStats();
+		mockUseCardReaderStats.mockReset();
 	} );
 
 	test( 'renders without reader charges', () => {
@@ -234,6 +224,11 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 			now: exportDate.getTime(),
 			dateOnly: true,
 		} );
+		const history = getHistory();
+		const restoreLocation = overrideProperty( history, 'location', {
+			...history.location,
+			search: reportSearch,
+		} );
 		try {
 			renderReaderReport( [ activeReader, inactiveReader ] );
 			userEvent.click( screen.getByRole( 'button', { name: 'Export' } ) );
@@ -252,6 +247,7 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 				screen.getByRole( 'table', { name: 'Card readers' } )
 			);
 		} finally {
+			restoreLocation();
 			clock.restore();
 			restoreDownload();
 		}
