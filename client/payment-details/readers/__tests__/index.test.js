@@ -3,16 +3,18 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
-import { updateQueryString } from '@woocommerce/navigation';
-import os from 'os';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { getHistory } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
  */
 import PaymentCardReaderChargeDetails from '../';
-import { useCardReaderStats } from 'wcpay/data/card-readers';
-import { downloadCSVFile } from '@woocommerce/csv-export';
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+} from 'jest-utils/browser-state';
 
 jest.mock( 'wcpay/data/card-readers', () => ( {
 	useCardReaderStats: jest.fn(),
@@ -27,17 +29,106 @@ jest.mock( '@woocommerce/csv-export', () => {
 	};
 } );
 
-const mockUseCardReaderStats = useCardReaderStats;
-const mockDownloadCSVFile = downloadCSVFile;
+const readerStore = jest.requireMock( 'wcpay/data/card-readers' );
+const csvExport = jest.requireMock( '@woocommerce/csv-export' );
+const mockUseCardReaderStats = jest.fn();
+const activeReader = {
+	reader_id: 1,
+	count: 3,
+	status: 'active',
+	fee: { amount: 300, currency: 'usd' },
+};
+const inactiveReader = {
+	reader_id: 2,
+	count: 1,
+	status: 'inactive',
+	fee: { amount: 0, currency: 'usd' },
+};
+const reportSearch = '?page=wc-admin&path=%2Fpayments%2Freaders&per_page=25';
+const exportDate = new Date( '2026-01-16T00:30:00Z' );
+
+function renderReaderReport( readers ) {
+	mockUseCardReaderStats.mockReturnValue( {
+		readers,
+		chargeError: false,
+		isLoading: false,
+	} );
+
+	render(
+		<PaymentCardReaderChargeDetails
+			chargeId="mock_charge_id"
+			transactionId="mock_transaction_id"
+		/>
+	);
+}
+
+function expectNamedReaderTable() {
+	expect(
+		screen.getByRole( 'heading', { name: 'Card readers' } )
+	).toBeVisible();
+	const columnMenu = screen.getByRole( 'button', {
+		name: 'Choose which values to display',
+	} );
+	expect( columnMenu ).toBeVisible();
+	expect( columnMenu ).toBeEnabled();
+	expect( columnMenu ).toHaveAttribute( 'aria-expanded', 'false' );
+
+	const report = screen.getByRole( 'group', { name: 'Card readers' } );
+	const table = within( report ).getByRole( 'table', {
+		name: 'Card readers',
+	} );
+	expect( table ).toBeVisible();
+	expect( table.caption ).toBeInTheDocument();
+	const labelIds = ( report.getAttribute( 'aria-labelledby' ) ?? '' ).split(
+		/\s+/
+	);
+	expect( labelIds.map( ( id ) => document.getElementById( id ) ) ).toContain(
+		table.caption
+	);
+
+	const headers = within( table ).getAllByRole( 'columnheader' );
+	const expectedHeaders = [ 'Reader id', 'Status', 'Transactions', 'Fee' ];
+	expect(
+		headers.map( ( header ) => header.textContent.trim() )
+	).toStrictEqual( expectedHeaders );
+	headers.forEach( ( header, index ) => {
+		expect( header ).toHaveAttribute( 'scope', 'col' );
+		expect( header ).toHaveAccessibleName( expectedHeaders[ index ] );
+	} );
+	return table;
+}
+
+function expectReaderRows( table ) {
+	const readerRows = within( table ).getAllByRole( 'row' ).slice( 1 );
+	expect(
+		readerRows.map( ( row ) => {
+			const cells = within( row );
+			return [
+				cells.getByRole( 'rowheader' ).textContent.trim(),
+				...cells
+					.getAllByRole( 'cell' )
+					.map( ( cell ) => cell.textContent.trim() ),
+			];
+		} )
+	).toStrictEqual( [
+		[ '1', 'active', '3', '$3.00' ],
+		[ '2', 'inactive', '1', '$0.00' ],
+	] );
+	expect( readerRows[ 0 ] ).toHaveAccessibleName( '1 active 3 $3.00' );
+	expect( readerRows[ 1 ] ).toHaveAccessibleName( '2 inactive 1 $0.00' );
+}
 
 describe( 'RenderPaymentCardReaderChargeDetails', () => {
+	let restoreSettings;
+	let restoreReaderStats;
+
 	beforeEach( () => {
-		jest.clearAllMocks();
-
-		// the query string is preserved across tests, so we need to reset it
-		updateQueryString( {}, '/', {} );
-
-		global.wcpaySettings = {
+		restoreReaderStats = overrideProperty(
+			readerStore,
+			'useCardReaderStats',
+			mockUseCardReaderStats
+		);
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
 			zeroDecimalCurrencies: [],
 			connect: {
 				country: 'US',
@@ -52,54 +143,38 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 					precision: 2,
 				},
 			},
-		};
+		} );
+	} );
+
+	afterEach( () => {
+		restoreSettings();
+		restoreReaderStats();
+		mockUseCardReaderStats.mockReset();
 	} );
 
 	test( 'renders without reader charges', () => {
-		mockUseCardReaderStats.mockReturnValue( {
-			readers: [],
-			chargeError: false,
-			isLoading: false,
-		} );
+		renderReaderReport( [] );
 
-		const { container } = render(
-			<PaymentCardReaderChargeDetails
-				chargeId={ 'mock_charge_id' }
-				transactionId={ 'mock_transaction_id' }
-			/>
-		);
-		expect( container ).toMatchSnapshot();
+		const table = within( expectNamedReaderTable() );
+		const emptyCell = table.getByRole( 'cell', {
+			name: 'No data to display',
+		} );
+		expect( emptyCell ).toBeVisible();
+		expect( emptyCell ).toHaveAttribute( 'colspan', '4' );
+		expect( table.getAllByRole( 'row' ) ).toHaveLength( 2 );
+		expect( table.queryByRole( 'rowheader' ) ).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Export' } )
+		).not.toBeInTheDocument();
 	} );
 
 	test( 'renders reader charges', () => {
-		const readers = [
-			{
-				reader_id: 1,
-				count: 3,
-				status: 'active',
-				fee: { amount: 300, currency: 'usd' },
-			},
-			{
-				reader_id: 2,
-				count: 1,
-				status: 'inactive',
-				fee: { amount: 0, currency: 'usd' },
-			},
-		];
+		renderReaderReport( [ activeReader, inactiveReader ] );
 
-		mockUseCardReaderStats.mockReturnValue( {
-			readers: readers,
-			chargeError: false,
-			isLoading: false,
-		} );
-
-		const { container } = render(
-			<PaymentCardReaderChargeDetails
-				chargeId={ 'mock_charge_id' }
-				transactionId={ 'mock_transaction_id' }
-			/>
-		);
-		expect( container ).toMatchSnapshot();
+		expectReaderRows( expectNamedReaderTable() );
+		const exportButton = screen.getByRole( 'button', { name: 'Export' } );
+		expect( exportButton ).toBeVisible();
+		expect( exportButton ).toBeEnabled();
 	} );
 
 	test( 'renders loading state', () => {
@@ -138,85 +213,43 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 		).toBeInTheDocument();
 	} );
 
-	test( 'should render expected columns in CSV when the download button is clicked', () => {
-		const readers = [
-			{
-				reader_id: 1,
-				count: 3,
-				status: 'active',
-				fee: { amount: 300, currency: 'usd' },
-			},
-		];
-
-		mockUseCardReaderStats.mockReturnValue( {
-			readers: readers,
-			chargeError: false,
-			isLoading: false,
-		} );
-		const { getByRole } = render(
-			<PaymentCardReaderChargeDetails
-				chargeId={ 'mock_charge_id' }
-				transactionId={ 'mock_transaction_id' }
-			/>
+	test( 'exports every displayed reader with the report columns in CSV', () => {
+		const mockDownloadCSVFile = jest.fn();
+		const restoreDownload = overrideProperty(
+			csvExport,
+			'downloadCSVFile',
+			mockDownloadCSVFile
 		);
-		getByRole( 'button', { name: 'Export' } ).click();
-		const expected = [ '"Reader id"', 'Status', 'Transactions', 'Fee' ];
-
-		// checking if columns in CSV are rendered correctly
-		expect(
-			mockDownloadCSVFile.mock.calls[ 0 ][ 1 ]
-				.split( '\n' )[ 0 ]
-				.split( ',' )
-		).toEqual( expected );
-	} );
-
-	test( 'should match the visible rows', () => {
-		const readers = [
-			{
-				reader_id: 1,
-				count: 3,
-				status: 'active',
-				fee: { amount: 300, currency: 'usd' },
-			},
-		];
-
-		mockUseCardReaderStats.mockReturnValue( {
-			readers: readers,
-			chargeError: false,
-			isLoading: false,
+		const clock = installScopedBrowserClock( {
+			now: exportDate.getTime(),
+			dateOnly: true,
 		} );
-		const { getByRole, getAllByRole } = render(
-			<PaymentCardReaderChargeDetails
-				chargeId={ 'mock_charge_id' }
-				transactionId={ 'mock_transaction_id' }
-			/>
-		);
-		getByRole( 'button', { name: 'Export' } ).click();
-		const csvContent = mockDownloadCSVFile.mock.calls[ 0 ][ 1 ];
-		const csvRows = csvContent.split( os.EOL );
-		const displayRows = getAllByRole( 'row' );
-		expect( csvRows.length ).toEqual( displayRows.length );
+		const history = getHistory();
+		const restoreLocation = overrideProperty( history, 'location', {
+			...history.location,
+			search: reportSearch,
+		} );
+		try {
+			renderReaderReport( [ activeReader, inactiveReader ] );
+			userEvent.click( screen.getByRole( 'button', { name: 'Export' } ) );
 
-		const csvFirstTransaction = csvRows[ 1 ].split( ',' );
-		const displayFirstTransaction = Array.from(
-			displayRows[ 1 ].querySelectorAll( 'td' )
-		).map( ( td ) => td.textContent || '' );
-
-		const displayFirstRowHead = Array.from(
-			displayRows[ 1 ].querySelectorAll( 'th' )
-		).map( ( th ) => th.textContent || '' );
-		displayFirstTransaction.unshift( displayFirstRowHead[ 0 ] );
-
-		expect( displayFirstTransaction[ 0 ] ).toBe( csvFirstTransaction[ 0 ] ); // reader id
-		expect( displayFirstTransaction[ 1 ] ).toBe( csvFirstTransaction[ 1 ] ); // status
-		expect( displayFirstTransaction[ 2 ] ).toBe( csvFirstTransaction[ 2 ] ); // count
-		expect(
-			parseFloat( getUnformattedAmount( displayFirstTransaction[ 3 ] ) )
-		).toBe( parseFloat( csvFirstTransaction[ 3 ] ) ); // fee
+			expect( mockDownloadCSVFile ).toHaveBeenCalledTimes( 1 );
+			const [ filename, csv ] = mockDownloadCSVFile.mock.lastCall;
+			expect( filename ).toBe(
+				'card-readers_2026-01-16_per-page-25.csv'
+			);
+			expect( csv.split( /\r?\n/ ) ).toStrictEqual( [
+				'"Reader id",Status,Transactions,Fee',
+				'1,active,3,3',
+				'2,inactive,1,0',
+			] );
+			expectReaderRows(
+				screen.getByRole( 'table', { name: 'Card readers' } )
+			);
+		} finally {
+			restoreLocation();
+			clock.restore();
+			restoreDownload();
+		}
 	} );
-
-	function getUnformattedAmount( formattedAmount ) {
-		const amount = formattedAmount.replace( /[^0-9,.' ]/g, '' ).trim();
-		return amount.replace( ',', '.' ); // Euro fix
-	}
 } );
