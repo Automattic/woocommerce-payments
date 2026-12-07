@@ -10,17 +10,35 @@ describe( 'ECE product bundles compatibility', () => {
 			items: [
 				{
 					key: 'bundle-parent',
+					id: 261,
 					name: 'T-shirt bundle',
 					extensions: {
-						bundles: { bundled_items: [ 'bundle-child' ] },
+						bundles: {
+							bundled_items: [
+								'bundle-child',
+								'bundle-child-logo',
+							],
+						},
 					},
 				},
 				{
 					key: 'bundle-child',
+					id: 13,
 					name: 'T-shirt',
 					extensions: { bundles: { bundled_by: 'bundle-parent' } },
 				},
-				{ key: 'standalone', name: 'Beanie' },
+				{
+					key: 'bundle-child-logo',
+					id: 30,
+					name: 'T-shirt with logo',
+					extensions: { bundles: { bundled_by: 'bundle-parent' } },
+				},
+				{
+					key: 'standalone',
+					id: 13,
+					name: 'T-shirt',
+					extensions: { bundles: [] },
+				},
 			],
 			totals: { total_price: '4500' },
 			needs_shipping: true,
@@ -32,12 +50,23 @@ describe( 'ECE product bundles compatibility', () => {
 			items: [
 				{
 					key: 'bundle-parent',
+					id: 261,
 					name: 'T-shirt bundle',
 					extensions: {
-						bundles: { bundled_items: [ 'bundle-child' ] },
+						bundles: {
+							bundled_items: [
+								'bundle-child',
+								'bundle-child-logo',
+							],
+						},
 					},
 				},
-				{ key: 'standalone', name: 'Beanie' },
+				{
+					key: 'standalone',
+					id: 13,
+					name: 'T-shirt',
+					extensions: { bundles: [] },
+				},
 			],
 			totals: { total_price: '4500' },
 			needs_shipping: true,
