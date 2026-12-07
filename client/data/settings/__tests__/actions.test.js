@@ -4,10 +4,12 @@
 import { updateIsExpressCheckoutInPaymentMethodsEnabled } from '../actions';
 import { SETTINGS_STORE_NAME } from '../../store-names';
 
-jest.mock( '@wordpress/api-fetch', () => jest.fn() );
-
 const savedResponse = {
-	data: { payment_method_statuses: { card: 'active' } },
+	data: {
+		payment_method_statuses: {
+			card_payments: { status: 'active', requirements: [] },
+		},
+	},
 };
 
 describe( 'Settings actions tests', () => {
@@ -19,24 +21,32 @@ describe( 'Settings actions tests', () => {
 		let createErrorNotice;
 
 		beforeEach( async () => {
-			createSuccessNotice = jest.fn();
-			createErrorNotice = jest.fn();
+			const request = jest.fn().mockResolvedValue( savedResponse );
+			const recordSuccessNotice = jest.fn();
+			const recordErrorNotice = jest.fn();
+			mockApiFetch = request;
+			createSuccessNotice = recordSuccessNotice;
+			createErrorNotice = recordErrorNotice;
 			// saveSettings uses the default registry for settings and notices.
 			// Give each case its own registry and the two WP admin notice actions.
 			jest.isolateModules( () => {
+				// This middleware belongs to the API module instance inside the case.
+				const { default: apiFetch } = jest.requireActual(
+					'@wordpress/api-fetch'
+				);
+				apiFetch.use( ( options ) => request( options ) );
 				const { dispatch, registerStore, select } =
 					jest.requireActual( '@wordpress/data' );
-				mockApiFetch = jest.requireMock( '@wordpress/api-fetch' );
 				jest.requireActual( '../store' );
 				registerStore( 'core/notices', {
 					reducer: ( state = {} ) => state,
 					actions: {
 						createSuccessNotice: ( content ) => {
-							createSuccessNotice( content );
+							recordSuccessNotice( content );
 							return { type: 'CREATE_SUCCESS_NOTICE' };
 						},
 						createErrorNotice: ( content ) => {
-							createErrorNotice( content );
+							recordErrorNotice( content );
 							return { type: 'CREATE_ERROR_NOTICE' };
 						},
 					},
@@ -44,7 +54,6 @@ describe( 'Settings actions tests', () => {
 				actions = dispatch( SETTINGS_STORE_NAME );
 				selectors = select( SETTINGS_STORE_NAME );
 			} );
-			mockApiFetch.mockResolvedValue( savedResponse );
 			await actions.finishResolution( 'getSettings', [] );
 		} );
 
@@ -96,7 +105,7 @@ describe( 'Settings actions tests', () => {
 				],
 			] );
 			expect( selectors.getPaymentMethodStatuses() ).toStrictEqual( {
-				card: 'active',
+				card_payments: { status: 'active', requirements: [] },
 			} );
 		} );
 
@@ -146,7 +155,9 @@ describe( 'Settings actions tests', () => {
 			expect( selectors.getSettings() ).toStrictEqual( {
 				enabled_payment_method_ids: [ 'card' ],
 				is_wcpay_enabled: true,
-				payment_method_statuses: { card: 'active' },
+				payment_method_statuses: {
+					card_payments: { status: 'active', requirements: [] },
+				},
 			} );
 			expect( selectors.isDirty() ).toBe( false );
 		} );
