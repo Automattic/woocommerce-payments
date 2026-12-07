@@ -50,9 +50,10 @@ const PaymentElements = ( { api, ...props } ) => {
 
 	// Until here, the guard started in index.js holds Place Order. While Stripe
 	// is missing, useStripeJsLoadGuard refuses it; with Stripe, PaymentProcessor
-	// does once it mounts, which waits for the appearance too. Its effects run
-	// before this one, so its check is registered first.
-	const arePlaceOrderChecksInPlace = ! stripeForUPE || !! appearance;
+	// does once the LoadableBlock below mounts it. Its effects run before this
+	// one, so its check is registered first.
+	const isProcessorMounted = !! stripeForUPE && !! appearance;
+	const arePlaceOrderChecksInPlace = ! stripeForUPE || isProcessorMounted;
 	useEffect( () => {
 		if ( ! arePlaceOrderChecksInPlace ) {
 			return;
@@ -117,10 +118,7 @@ const PaymentElements = ( { api, ...props } ) => {
 
 	return (
 		<>
-			<LoadableBlock
-				isLoading={ ! appearance || ! stripeForUPE }
-				numLines={ 3 }
-			>
+			<LoadableBlock isLoading={ ! isProcessorMounted } numLines={ 3 }>
 				<Elements
 					stripe={ stripeForUPE }
 					options={ {

@@ -216,6 +216,28 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		);
 	} );
 
+	it( "doesn't tell the Place Order guard while Stripe waits for the appearance", () => {
+		getCachedAppearance.mockReturnValueOnce( null );
+		getAppearance.mockReturnValue( undefined );
+		useStripeForUPE.mockReturnValue( STRIPE );
+
+		renderFields();
+
+		expect( screen.queryByText( 'processor' ) ).not.toBeInTheDocument();
+		expect( registerMountedPaymentFields ).not.toHaveBeenCalled();
+	} );
+
+	it( 'tells the Place Order guard once PaymentProcessor mounts', () => {
+		useStripeForUPE.mockReturnValue( STRIPE );
+
+		renderFields();
+
+		expect( screen.getByText( 'processor' ) ).toBeInTheDocument();
+		expect( registerMountedPaymentFields ).toHaveBeenCalledWith(
+			GATEWAY_ID
+		);
+	} );
+
 	it( 'tells the Place Order guard when the fields unmount', () => {
 		const { unmount } = renderFields();
 
