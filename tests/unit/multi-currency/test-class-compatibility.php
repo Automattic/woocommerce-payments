@@ -6,6 +6,15 @@
  */
 
 use WCPay\MultiCurrency\Compatibility;
+use WCPay\MultiCurrency\Compatibility\WooCommerceBookings;
+use WCPay\MultiCurrency\Compatibility\WooCommerceDeposits;
+use WCPay\MultiCurrency\Compatibility\WooCommerceFedEx;
+use WCPay\MultiCurrency\Compatibility\WooCommerceNameYourPrice;
+use WCPay\MultiCurrency\Compatibility\WooCommercePointsAndRewards;
+use WCPay\MultiCurrency\Compatibility\WooCommercePreOrders;
+use WCPay\MultiCurrency\Compatibility\WooCommerceProductAddOns;
+use WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions;
+use WCPay\MultiCurrency\Compatibility\WooCommerceUPS;
 use WCPay\MultiCurrency\Currency;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 use WCPay\MultiCurrency\MultiCurrency;
@@ -66,7 +75,7 @@ class WCPay_Multi_Currency_Compatibility_Tests extends WCPAY_UnitTestCase {
 			->willReturn( [ 'USD' ] );
 
 		$this->compatibility->init_compatibility_classes();
-		$this->assertEquals( 0, count( $this->compatibility->get_compatibility_classes() ) );
+		$this->assertSame( [], $this->compatibility->get_compatibility_classes() );
 	}
 
 	public function test_init_compatibility_classes_adds_classes_if_enabled_currencies() {
@@ -75,7 +84,22 @@ class WCPay_Multi_Currency_Compatibility_Tests extends WCPAY_UnitTestCase {
 			->willReturn( [ 'USD', 'EUR' ] );
 
 		$this->compatibility->init_compatibility_classes();
-		$this->assertGreaterThan( 0, count( $this->compatibility->get_compatibility_classes() ) );
+		$classes = array_map( 'get_class', $this->compatibility->get_compatibility_classes() );
+
+		$this->assertEqualsCanonicalizing(
+			[
+				WooCommerceBookings::class,
+				WooCommerceDeposits::class,
+				WooCommerceFedEx::class,
+				WooCommerceNameYourPrice::class,
+				WooCommercePointsAndRewards::class,
+				WooCommercePreOrders::class,
+				WooCommerceProductAddOns::class,
+				WooCommerceSubscriptions::class,
+				WooCommerceUPS::class,
+			],
+			$classes
+		);
 	}
 
 	public function test_should_convert_coupon_amount_return_true_on_null_coupon() {

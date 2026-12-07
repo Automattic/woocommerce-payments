@@ -59,10 +59,10 @@ class Refund_Charge_Test extends WCPAY_UnitTestCase {
 		$request->set_charge( '1' );
 	}
 
-	public function test_py_prefix_will_not_throw_exception() {
+	public function test_request_uses_alternate_charge_id() {
 		$request = new Refund_Charge( $this->mock_api_client, $this->mock_wc_payments_http_client );
 		$request->set_charge( 'py_xyz' );
-		$this->addToAssertionCount( 1 ); // We're not asserting anything, just not expecting an exception.
+		$this->assertSame( 'py_xyz', $request->get_params()['charge'] );
 	}
 
 	public function test_refund_charge_request_class_is_created() {

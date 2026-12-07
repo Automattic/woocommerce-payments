@@ -19,6 +19,27 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	private $previous_user_id;
 
 	/**
+	 * WooCommerce session paired with the hook map WordPress restores after the test.
+	 *
+	 * @var WC_Session|null
+	 */
+	private $previous_session;
+
+	/**
+	 * WooCommerce cart before this test's simulated request.
+	 *
+	 * @var WC_Cart|null
+	 */
+	private $previous_cart;
+
+	/**
+	 * Server, cookie, and request globals before the simulated checkout.
+	 *
+	 * @var array
+	 */
+	private $previous_request_globals;
+
+	/**
 	 * Names of the cookies WooCommerce tried to set, in order.
 	 * @var string[]
 	 */
@@ -30,10 +51,27 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
+		$this->previous_request_globals = [ $_SERVER, $_COOKIE, $_REQUEST ];
+		unset(
+			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'],
+			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'],
+			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'],
+			$_COOKIE['woocommerce_items_in_cart'],
+			$_COOKIE['woocommerce_cart_hash'],
+			$_REQUEST['rest_route']
+		);
+		$_SERVER['REQUEST_URI'] = '/index.php';
+
 		// Setting the admin as the current user.
 		$this->previous_user_id = get_current_user_id();
 		wp_set_current_user( 1 );
-		WC()->cart->empty_cart();
+
+		$this->previous_session = WC()->session;
+		$this->previous_cart    = WC()->cart;
+		$this->detach_previous_request_callbacks();
+		WC()->session = null;
+		WC()->initialize_session();
+		WC()->cart = new WC_Cart();
 
 		$this->sent_cookies = [];
 		add_filter( 'woocommerce_set_cookie_enabled', [ $this, 'record_sent_cookie' ], 20, 2 );
@@ -41,18 +79,36 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	public function tear_down() {
 		wp_set_current_user( $this->previous_user_id );
-		unset( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] );
-		unset( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'] );
-		unset( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'] );
-		unset( $_COOKIE['woocommerce_items_in_cart'] );
-		unset( $_COOKIE['woocommerce_cart_hash'] );
-		unset( $_SERVER['REQUEST_URI'] );
-		unset( $_REQUEST['rest_route'] );
-		// we need to manually unset the session, otherwise it'll linger between test cases.
-		WC()->session = null;
-		WC()->initialize_session();
+		[ $_SERVER, $_COOKIE, $_REQUEST ] = $this->previous_request_globals;
+
+		WC()->session = $this->previous_session;
+		WC()->cart    = $this->previous_cart;
 
 		parent::tear_down();
+	}
+
+	/**
+	 * Scope WooCommerce callbacks to the new session and cart until WordPress restores the hook map.
+	 */
+	private function detach_previous_request_callbacks(): void {
+		$cart_session = new ReflectionProperty( WC_Cart::class, 'session' );
+		$cart_session->setAccessible( true );
+		$previous_receivers = [ $this->previous_session, $this->previous_cart ];
+		if ( $this->previous_cart ) {
+			$previous_receivers[] = $cart_session->getValue( $this->previous_cart );
+		}
+
+		global $wp_filter;
+		foreach ( $wp_filter as $name => $hook ) {
+			foreach ( $hook->callbacks as $priority => $callbacks ) {
+				foreach ( $callbacks as $callback ) {
+					$receiver = $callback['function'];
+					if ( is_array( $receiver ) && in_array( $receiver[0], $previous_receivers, true ) ) {
+						remove_filter( $name, $receiver, $priority );
+					}
+				}
+			}
+		}
 	}
 
 	public function record_sent_cookie( $enabled, $name ) {

@@ -82,7 +82,7 @@ The E2E workflow (`e2e-test.yml`) uses an optimized PHP version strategy to redu
 - **WC beta**: PHP 8.4 - only when available
 - **WC rc**: PHP 8.4 - only when available
 
-The PR workflow (`e2e-pull-request.yml`) runs only L-1 and latest. The QIT E2E workflows run every WC version on PHP 8.3 and skip WC 7.7.0.
+The PR workflow (`e2e-pull-request.yml`) runs only L-1 and latest. The QIT E2E push workflow (`qit-e2e.yml`) runs L-1, latest, beta and RC on PHP 8.4, WC nightly on PHP 8.4 and 8.3, and WP nightly on PHP 8.4. The QIT PR workflow (`qit-e2e-pr.yml`) runs L-1 and latest on PHP 8.4; the pre-release workflow runs on PHP 8.3. No QIT workflow runs WC 7.7.0.
 
 ### Version Resolution
 

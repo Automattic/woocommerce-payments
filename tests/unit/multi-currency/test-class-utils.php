@@ -56,11 +56,22 @@ class WCPay_Multi_Currency_Utils_Tests extends WCPAY_UnitTestCase {
 
 	public function test_is_page_with_vars_return_true() {
 		global $wp;
-		$wp->query_vars = [
+
+		$original_query_vars = array_intersect_key( get_object_vars( $wp ), [ 'query_vars' => true ] );
+		$wp->query_vars      = [
 			'pagename'       => 'checkout',
 			'order-received' => '42',
 		];
-		$this->assertTrue( $this->utils->is_page_with_vars( [ 'checkout' ], [ 'order-received' ] ) );
+
+		try {
+			$this->assertTrue( $this->utils->is_page_with_vars( [ 'checkout' ], [ 'order-received' ] ) );
+		} finally {
+			if ( array_key_exists( 'query_vars', $original_query_vars ) ) {
+				$wp->query_vars = $original_query_vars['query_vars'];
+			} else {
+				unset( $wp->query_vars );
+			}
+		}
 	}
 
 	public function test_is_admin_api_request_returns_false() {
@@ -80,8 +91,6 @@ class WCPay_Multi_Currency_Utils_Tests extends WCPAY_UnitTestCase {
 		$_SERVER['REQUEST_URI']  = trailingslashit( rest_get_url_prefix() ) . 'wc/store/v1/checkout';
 
 		$this->assertFalse( $this->utils->is_admin_api_request() );
-
-		unset( $_REQUEST['rest_route'] );
 	}
 
 	public function test_matched_store_api_route_takes_precedence_over_the_url() {
