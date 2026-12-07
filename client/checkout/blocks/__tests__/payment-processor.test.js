@@ -4,6 +4,7 @@
  */
 import { render, screen, act } from '@testing-library/react';
 import { useEffect } from 'react';
+import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 /**
  * Internal dependencies
  */
@@ -27,10 +28,12 @@ jest.mock( '../hooks', () => ( {
 jest.mock( '../guard-place-order', () => ( {
 	registerPlaceOrderCheck: jest.fn( () => () => {} ),
 } ) );
+// Like the real registry, the same registered methods on every call.
+const mockPaymentMethods = {
+	woocommerce_payments: { supports: { showSaveOption: false } },
+};
 jest.mock( '@woocommerce/blocks-registry', () => ( {
-	getPaymentMethods: () => ( {
-		woocommerce_payments: { supports: { showSaveOption: false } },
-	} ),
+	getPaymentMethods: () => mockPaymentMethods,
 } ) );
 jest.mock( '@stripe/react-stripe-js', () => ( {
 	PaymentElement: jest.fn(),
@@ -79,11 +82,45 @@ describe( 'PaymentProcessor', () => {
 		);
 
 		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
-			'woocommerce_payments'
+			'woocommerce_payments',
+			{ waitsForStripeJs: false }
 		);
 		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
 			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
 		);
+	} );
+
+	it( 'tells the Place Order guard only once Blocks takes up its check', () => {
+		const { PaymentEvents, getCommittedObservers } =
+			createFakePaymentEvents();
+		const committedObserversAtRegistration = [];
+		registerPlaceOrderCheck.mockImplementation( () => {
+			committedObserversAtRegistration.push(
+				getCommittedObservers().length
+			);
+			return () => {};
+		} );
+
+		render(
+			<PaymentEvents>
+				{ ( onPaymentSetup ) => (
+					<PaymentProcessor
+						activePaymentMethod="woocommerce_payments"
+						api={ mockApi }
+						paymentMethodId="card"
+						emitResponse={ {} }
+						eventRegistration={ { onPaymentSetup } }
+						fingerprint=""
+						shouldSavePayment={ false }
+						upeMethods={ {
+							card: { gatewayId: 'woocommerce_payments' },
+						} }
+					/>
+				) }
+			</PaymentEvents>
+		);
+
+		expect( committedObserversAtRegistration[ 0 ] ).toBe( 1 );
 	} );
 
 	it( 'takes its check back from the Place Order guard when it unmounts', () => {
