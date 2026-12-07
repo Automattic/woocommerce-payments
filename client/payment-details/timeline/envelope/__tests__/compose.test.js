@@ -124,5 +124,19 @@ describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 		expect(
 			adjustments.map( ( adjustment ) => adjustment.textContent.trim() )
 		).toStrictEqual( [ 'Variable fee: -0.15%', 'Fixed fee: -$0.02' ] );
+
+		const textNodes = document.createTreeWalker(
+			details,
+			NodeFilter.SHOW_TEXT
+		);
+		for (
+			let text = textNodes.nextNode();
+			text;
+			text = textNodes.nextNode()
+		) {
+			if ( text.textContent.trim() ) {
+				expect( text.parentElement ).toBeVisible();
+			}
+		}
 	} );
 } );
