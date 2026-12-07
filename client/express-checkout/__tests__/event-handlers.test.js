@@ -514,6 +514,7 @@ describe( 'Express checkout event handlers', () => {
 		} );
 
 		it( 'should abort payment if elements.submit fails', async () => {
+			event.paymentFailed = jest.fn();
 			elements.submit.mockResolvedValue( {
 				error: { message: 'Submit error' },
 			} );
@@ -531,6 +532,7 @@ describe( 'Express checkout event handlers', () => {
 			expect( stripe.createConfirmationToken ).not.toHaveBeenCalled();
 			expect( stripe.createPaymentMethod ).not.toHaveBeenCalled();
 			expect( cartApiPlaceOrderMock ).not.toHaveBeenCalled();
+			expect( event.paymentFailed ).not.toHaveBeenCalled();
 			expect( abortPayment ).toHaveBeenCalledWith( 'Submit error' );
 		} );
 
