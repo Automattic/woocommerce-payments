@@ -1,12 +1,6 @@
 /**
- * External dependencies
- */
-import { applyFilters } from '@wordpress/hooks';
-
-/**
  * Internal dependencies
  */
-import '../wc-subscriptions';
 import { replaceProperties } from '../../__fixtures__/properties';
 
 const buildTrialSubscriptionItem = ( {
@@ -103,7 +97,14 @@ const regularCart = {
 };
 
 describe( 'ECE WC Subscriptions compatibility', () => {
-	let restoreSettings;
+	let applyFilters, restoreSettings;
+
+	beforeAll( () => {
+		jest.isolateModules( () => {
+			( { applyFilters } = require( '@wordpress/hooks' ) );
+			require( '../wc-subscriptions' );
+		} );
+	} );
 
 	beforeEach( () => {
 		restoreSettings = replaceProperties( window, {
@@ -160,25 +161,31 @@ describe( 'ECE WC Subscriptions compatibility', () => {
 		).toBe( regularCart );
 	} );
 
-	it( 'total-amount and eligibility filters pass through for subscriptions with sign-up fees (non-zero cart total)', () => {
-		// Sign-up fees produce a non-zero cart total, so the $0-cart
-		// overrides (total-amount, eligibility) don't activate.
-		const cart = buildTrialCart( {
-			items: [ buildTrialSubscriptionItem( { signUpFees: '500' } ) ],
-			totalPrice: '500',
-		} );
+	it.each( [
+		[ 'when cart total is non-zero', '0' ],
+		[ 'for subscriptions with sign-up fees (non-zero cart total)', '500' ],
+	] )(
+		'total-amount and eligibility filters pass through %s',
+		( _, signUpFees ) => {
+			// Sign-up fees produce a non-zero cart total, so the $0-cart
+			// overrides (total-amount, eligibility) don't activate.
+			const cart = buildTrialCart( {
+				items: [ buildTrialSubscriptionItem( { signUpFees } ) ],
+				totalPrice: '500',
+			} );
 
-		expect(
-			applyFilters( 'wcpay.express-checkout.total-amount', 500, cart )
-		).toBe( 500 );
-		expect(
-			applyFilters(
-				'wcpay.express-checkout.is-cart-eligible',
-				false,
-				cart
-			)
-		).toBe( false );
-	} );
+			expect(
+				applyFilters( 'wcpay.express-checkout.total-amount', 500, cart )
+			).toBe( 500 );
+			expect(
+				applyFilters(
+					'wcpay.express-checkout.is-cart-eligible',
+					false,
+					cart
+				)
+			).toBe( false );
+		}
+	);
 
 	describe( 'total-amount filter', () => {
 		it( 'returns the recurring subscription total for a trial with $0 cart', () => {
