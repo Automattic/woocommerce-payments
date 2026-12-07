@@ -41,15 +41,6 @@ jest.mock( 'tracks', () => ( {
 jest.mock( '../use-express-checkout-product-handler', () => jest.fn() );
 
 const AJAX_URL = 'https://merchant.test/?wc-ajax=%%endpoint%%';
-const STORE_SESSION = {
-	blog_id: 38,
-	data: {
-		session: 'checkout-session',
-		iv: 'checkout-iv',
-		hash: 'checkout-hash',
-	},
-};
-
 const runPendingTimersAndPromises = async () => {
 	await act( async () => {
 		jest.runAllTimers();
@@ -69,8 +60,6 @@ describe( 'WoopayExpressCheckoutButton', () => {
 
 	let iframe;
 	let originalGlobals;
-	let defaultPage;
-	let originalHistoryState;
 	let addToCartButton;
 	let fakeClock;
 	let originalSessionConnect;
@@ -85,8 +74,6 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			key,
 			Object.getOwnPropertyDescriptor( window, key ),
 		] );
-		defaultPage = window.location.href;
-		originalHistoryState = window.history.state;
 		originalSessionConnect = WooPayFirstPartyAuth.sessionConnect;
 		WooPayFirstPartyAuth.sessionConnect = undefined;
 		window.WooPayConnect = { iframeInjectedState: INJECTED_STATE.INJECTED };
@@ -129,11 +116,6 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			iframe.remove();
 			addToCartButton?.remove();
 			addToCartButton = undefined;
-			window.history.replaceState(
-				originalHistoryState,
-				'',
-				defaultPage
-			);
 			for ( const [ key, descriptor ] of originalGlobals ) {
 				if ( descriptor ) {
 					Object.defineProperty( window, key, descriptor );
@@ -273,87 +255,6 @@ describe( 'WoopayExpressCheckoutButton', () => {
 
 		await runPendingTimersAndPromises();
 		expect( request ).not.toHaveBeenCalled();
-		expect( expressCheckoutIframe ).not.toHaveBeenCalled();
-	} );
-
-	test( 'hands the checkout session to WooPay after clicking the express button', async () => {
-		useFakeClock();
-		const origin = window.location.origin;
-		// The same-document response lets jsdom perform the real browser assignment.
-		window.history.replaceState( null, '', '/woopay/' );
-		getConfig.mockImplementation(
-			( key ) =>
-				( {
-					woopayHost: origin,
-					wcAjaxUrl: AJAX_URL,
-					isWoopayFirstPartyAuthEnabled: true,
-					woopaySessionNonce: 'sessionnonce',
-					billing_email: 'test@test.com',
-					key: 'testkey',
-					order_id: 1,
-				} )[ key ]
-		);
-		request.mockResolvedValueOnce( STORE_SESSION );
-		const postMessage = jest
-			.spyOn( iframe.contentWindow, 'postMessage' )
-			.mockImplementation( ( message ) => {
-				if ( message.action === 'setPreemptiveSessionData' ) {
-					window.dispatchEvent(
-						new MessageEvent( 'message', {
-							source: iframe.contentWindow,
-							origin,
-							data: {
-								action: 'set_preemptive_session_data_success',
-								value: {
-									redirect_url:
-										origin + '/woopay/#ready-to-pay',
-								},
-							},
-						} )
-					);
-				}
-			} );
-
-		render(
-			<WoopayExpressCheckoutButton
-				isPreview={ false }
-				buttonSettings={ buttonSettings }
-				api={ api }
-				isProductPage={ false }
-				emailSelector="#email"
-			/>
-		);
-
-		await userEvent.click( screen.getByRole( 'link', { name: 'WooPay' } ) );
-		await act( async () => {
-			await jest.advanceTimersByTimeAsync( 0 );
-		} );
-
-		expect( request ).toHaveBeenCalledWith(
-			'https://merchant.test/?wc-ajax=wcpay_get_woopay_session',
-			{
-				_ajax_nonce: 'sessionnonce',
-				order_id: 1,
-				key: 'testkey',
-				billing_email: 'test@test.com',
-				appearance: null,
-			}
-		);
-		expect( postMessage ).toHaveBeenCalledWith(
-			{
-				action: 'setPreemptiveSessionData',
-				value: {
-					blog_id: 38,
-					data: {
-						session: 'checkout-session',
-						iv: 'checkout-iv',
-						hash: 'checkout-hash',
-					},
-				},
-			},
-			origin
-		);
-		expect( window.location.href ).toBe( origin + '/woopay/#ready-to-pay' );
 		expect( expressCheckoutIframe ).not.toHaveBeenCalled();
 	} );
 

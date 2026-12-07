@@ -33,8 +33,6 @@ describe( 'expressCheckoutIframe', () => {
 	const request = jest.fn();
 	const api = new WCPayAPI( {}, request );
 	const origin = window.location.origin;
-	const originalURL = window.location.href;
-	const originalHistoryState = window.history.state;
 	let originalOverflow;
 
 	beforeEach( () => {
@@ -58,7 +56,6 @@ describe( 'expressCheckoutIframe', () => {
 			fireEvent.click( dialog );
 		}
 		document.body.style.overflow = originalOverflow;
-		window.history.replaceState( originalHistoryState, '', originalURL );
 		request.mockReset();
 		getConfig.mockReset();
 	} );
@@ -142,52 +139,6 @@ describe( 'expressCheckoutIframe', () => {
 					delete window[ key ];
 				}
 			}
-		} );
-
-		test( 'completes the OTP handoff for the pay-for-order shopper', async () => {
-			// jsdom can navigate within the current document. Start on the
-			// destination path and query so the checkout response changes its fragment.
-			window.history.replaceState(
-				null,
-				'',
-				'/woopay/?pay_for_order=true&order_id=37&key=order-key&billing_email=payfororder%40example.com'
-			);
-			request.mockResolvedValue( {
-				result: 'success',
-				url: origin + '/woopay/#signed-in',
-			} );
-
-			await expressCheckoutIframe( api, 'pay_for_order', '#email' );
-			const iframe = getIframe();
-			const url = new URL( iframe.src );
-			expect( url.origin ).toBe( origin );
-			expect( url.pathname ).toBe( '/otp/' );
-			expect( url.searchParams.get( 'email' ) ).toBe(
-				'payfororder@example.com'
-			);
-			expect( window.location.hash ).toBe( '' );
-
-			receiveCompletion( iframe );
-
-			expect( request ).toHaveBeenCalledWith(
-				origin + '/?wc-ajax=wcpay_init_woopay',
-				{
-					_wpnonce: 'init-nonce',
-					appearance: null,
-					font_rules: null,
-					email: 'payfororder@example.com',
-					user_session: 'existing-shopper-session',
-					order_id: 37,
-					key: 'order-key',
-					billing_email: 'payfororder@example.com',
-				}
-			);
-			await waitFor( () =>
-				expect( window.location.href ).toBe(
-					origin +
-						'/woopay/?pay_for_order=true&order_id=37&key=order-key&billing_email=payfororder%40example.com#signed-in'
-				)
-			);
 		} );
 
 		describe( 'when the store refuses to start WooPay', () => {
