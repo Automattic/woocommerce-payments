@@ -5,21 +5,10 @@ import { screen, act, within } from '@testing-library/react';
 import React from 'react';
 import * as ReactDOMClient from 'react-dom/client';
 
-/**
- * Internal dependencies
- */
-import { getConfig } from 'utils/checkout';
-
 const mockReact = React;
 const mockReactDOMClient = ReactDOMClient;
 
-jest.mock( 'utils/checkout', () => ( {
-	getConfig: jest.fn(),
-} ) );
-
-jest.mock( 'tracks', () => ( {
-	recordUserEvent: jest.fn(),
-} ) );
+jest.unmock( 'tracks' );
 
 jest.mock( '../preferred-card-fetch', () => ( {
 	fetchPreferredCard: jest.fn().mockResolvedValue( null ),
@@ -37,20 +26,19 @@ describe( 'renderWooPayExpressButton', () => {
 	let createRoot;
 	let placeholder;
 	let savedCard;
+	let originalConfig;
 
 	beforeEach( () => {
 		savedCard = localStorage.getItem( CACHE_KEY );
 		localStorage.removeItem( CACHE_KEY );
-		getConfig.mockImplementation(
-			( key ) =>
-				( {
-					woopayButton: {
-						type: 'default',
-						theme: 'dark',
-						height: '48',
-					},
-				} )[ key ]
+		originalConfig = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpayConfig'
 		);
+		window.wcpayConfig = {
+			woopayButton: { type: 'default', theme: 'dark', height: '48' },
+			isShopperTrackingEnabled: false,
+		};
 		addListener = jest.spyOn( window, 'addEventListener' );
 		createRoot = jest.spyOn( ReactDOMClient, 'createRoot' );
 		jest.isolateModules( () => {
@@ -78,7 +66,11 @@ describe( 'renderWooPayExpressButton', () => {
 			createRoot.mockRestore();
 			jest.dontMock( 'react' );
 			jest.dontMock( 'react-dom/client' );
-			getConfig.mockReset();
+			if ( originalConfig ) {
+				Object.defineProperty( window, 'wcpayConfig', originalConfig );
+			} else {
+				delete window.wcpayConfig;
+			}
 			placeholder?.remove();
 			placeholder = undefined;
 			if ( savedCard !== null ) {

@@ -2,21 +2,32 @@
  * External dependencies
  */
 import { act, render, screen, within } from '@testing-library/react';
+import React from 'react';
+import * as ReactDOMClient from 'react-dom/client';
 
 /**
  * Internal dependencies
  */
-import wooPayExpressCheckoutPaymentMethod from '../woopay-express-checkout-payment-method';
 import { INJECTED_STATE } from '../../connect/connect-utils';
-import { getConfig } from 'utils/checkout';
 
-jest.mock( 'utils/checkout', () => ( {
-	getConfig: jest.fn(),
-} ) );
+jest.unmock( 'tracks' );
 
-jest.mock( 'tracks', () => ( {
-	recordUserEvent: jest.fn(),
-} ) );
+const loadPaymentMethod = () => {
+	let paymentMethod;
+	// Keep the renderer shared while the shopper gets a fresh page-scoped lookup.
+	jest.doMock( 'react', () => React );
+	jest.doMock( 'react-dom/client', () => ReactDOMClient );
+	try {
+		jest.isolateModules( () => {
+			paymentMethod =
+				require( '../woopay-express-checkout-payment-method' ).default;
+		} );
+		return paymentMethod();
+	} finally {
+		jest.dontMock( 'react' );
+		jest.dontMock( 'react-dom/client' );
+	}
+};
 
 const HOST = 'https://woopay.example';
 const CARD = { brand: 'visa', last4: '4242' };
@@ -26,24 +37,22 @@ test( 'updates the Blocks WooPay button when the preferred card arrives', async 
 	jest.useFakeTimers();
 	const savedCard = localStorage.getItem( CACHE_KEY );
 	localStorage.removeItem( CACHE_KEY );
-	const originalConnect = Object.getOwnPropertyDescriptor(
-		window,
-		'WooPayConnect'
-	);
+	const originalGlobals = [ 'WooPayConnect', 'wcpayConfig' ].map( ( key ) => [
+		key,
+		Object.getOwnPropertyDescriptor( window, key ),
+	] );
 	window.WooPayConnect = { iframeInjectedState: INJECTED_STATE.INJECTED };
-	getConfig.mockImplementation(
-		( key ) =>
-			( {
-				woopayButton: {
-					type: 'default',
-					theme: 'dark',
-					height: '48',
-					context: 'checkout',
-				},
-				woopayHost: HOST,
-				isWoopayFirstPartyAuthEnabled: false,
-			} )[ key ]
-	);
+	window.wcpayConfig = {
+		woopayButton: {
+			type: 'default',
+			theme: 'dark',
+			height: '48',
+			context: 'checkout',
+		},
+		woopayHost: HOST,
+		isWoopayFirstPartyAuthEnabled: false,
+		isShopperTrackingEnabled: false,
+	};
 	const width = jest
 		.spyOn( HTMLElement.prototype, 'getBoundingClientRect' )
 		.mockReturnValue( { width: 300 } );
@@ -65,7 +74,7 @@ test( 'updates the Blocks WooPay button when the preferred card arrives', async 
 	let view;
 
 	try {
-		view = render( wooPayExpressCheckoutPaymentMethod().content );
+		view = render( loadPaymentMethod().content );
 
 		const button = await screen.findByRole( 'button', { name: 'WooPay' } );
 		expect(
@@ -101,21 +110,18 @@ test( 'updates the Blocks WooPay button when the preferred card arrives', async 
 		} finally {
 			postMessage.mockRestore();
 			iframe.remove();
-			if ( originalConnect ) {
-				Object.defineProperty(
-					window,
-					'WooPayConnect',
-					originalConnect
-				);
-			} else {
-				delete window.WooPayConnect;
+			for ( const [ key, descriptor ] of originalGlobals ) {
+				if ( descriptor ) {
+					Object.defineProperty( window, key, descriptor );
+				} else {
+					delete window[ key ];
+				}
 			}
 			if ( savedCard === null ) {
 				localStorage.removeItem( CACHE_KEY );
 			} else {
 				localStorage.setItem( CACHE_KEY, savedCard );
 			}
-			getConfig.mockReset();
 			width.mockRestore();
 			jest.useRealTimers();
 		}
