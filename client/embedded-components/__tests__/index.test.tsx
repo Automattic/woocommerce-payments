@@ -132,12 +132,12 @@ describe( 'EmbeddedAccountOnboarding', () => {
 			fields: 'eventually_due',
 			futureRequirements: 'omit',
 		} );
-		expect( props.onExit ).toBe( mockOnExit );
-
+		props.onExit?.();
 		props.onStepChange?.( { step: 'stripe_user_authentication' } );
-		expect( mockOnStepChange ).toHaveBeenCalledWith(
-			'stripe_user_authentication'
-		);
+		expect( mockOnExit.mock.calls ).toStrictEqual( [ [] ] );
+		expect( mockOnStepChange.mock.calls ).toStrictEqual( [
+			[ 'stripe_user_authentication' ],
+		] );
 	} );
 } );
 
@@ -173,6 +173,9 @@ describe( 'EmbeddedConnectNotificationBanner', () => {
 			fields: 'eventually_due',
 			futureRequirements: 'omit',
 		} );
-		expect( banner.onNotificationsChange ).toBe( onNotificationsChange );
+		banner.onNotificationsChange?.( { total: 3, actionRequired: 1 } );
+		expect( onNotificationsChange.mock.calls ).toStrictEqual( [
+			[ { total: 3, actionRequired: 1 } ],
+		] );
 	} );
 } );
