@@ -36,8 +36,11 @@ class Request_Utils {
 			return $transaction_date;
 		}
 
-		$wall_clock = new DateTime( $transaction_date, new DateTimeZone( 'UTC' ) );
-		$wall_clock->setTimezone( new DateTimeZone( $user_timezone ) );
+		$user_time = new DateTime( $transaction_date, new DateTimeZone( 'UTC' ) );
+		$user_time->setTimezone( new DateTimeZone( $user_timezone ) );
+
+		// Step to the next second on the bare wall clock, in UTC, so a caller timezone that skips midnight does not push it an hour on.
+		$wall_clock = new DateTime( $user_time->format( 'Y-m-d H:i:s' ), new DateTimeZone( 'UTC' ) );
 		if ( $is_upper_bound ) {
 			$wall_clock->modify( '+1 second' );
 		}

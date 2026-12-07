@@ -66,6 +66,7 @@ class Request_Utils_Test extends WCPAY_UnitTestCase {
 			'store with a manual UTC offset'          => [ '+05:45', '+02:00', '2026-01-14 22:00:00', false, '2026-01-14 18:15:00' ],
 			'store with a manual UTC offset, upper'   => [ '+05:45', '+02:00', '2026-01-15 21:59:59', true, '2026-01-15 18:14:59' ],
 			'upper bound in an ordinary hour'         => [ 'America/New_York', '+00:00', '2026-01-15 23:59:59', true, '2026-01-16 04:59:59' ],
+			'caller timezone skips midnight, upper'   => [ 'UTC', 'America/Santiago', '2026-09-06 03:59:59', true, '2026-09-05 23:59:59' ],
 		];
 	}
 
