@@ -1,11 +1,8 @@
 /**
  * External dependencies
  */
-import {
-	render,
-	fireEvent,
-	waitForElementToBeRemoved,
-} from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
 
 /**
@@ -18,39 +15,32 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: jest.fn( () => Promise.resolve() ),
 } ) );
 
-/**
- * Returns HTML element containing modal markup.
- *
- * Modal component is rendered inside React portal rather than inside container returned by testing-library,
- * hence cannot be accessed directly for snapshot matching.
- * https://github.com/WordPress/gutenberg/blob/master/packages/components/src/modal/index.js
- *
- * @return {HTMLElement} Modal element.
- */
-const getModalContainer = () => {
-	const [ modalContainer ] = document.body.getElementsByClassName(
-		'woocommerce-payments__tos-modal'
-	);
-
-	return modalContainer;
-};
-
 const TOS_MODAL_HEADING = 'WooPayments: Terms of Service';
 const DISABLE_PLUGIN_MODAL_HEADING = 'Disable WooPayments';
-
-const renderModal = () => {
-	const { getByRole, ...rest } = render( <TosModal /> );
-	return {
-		...rest,
-		getByRole,
-		getHeading: ( heading ) => getByRole( 'heading', { name: heading } ),
-		clickActionButton: ( name ) =>
-			fireEvent.click( getByRole( 'button', { name } ) ),
-	};
+const termsDialog = () =>
+	screen.getByRole( 'dialog', { name: TOS_MODAL_HEADING } );
+const disableDialog = () =>
+	screen.getByRole( 'dialog', { name: DISABLE_PLUGIN_MODAL_HEADING } );
+const expectTermsLink = ( controls ) => {
+	const terms = controls.getByRole( 'link', {
+		name: /Terms of Service/i,
+	} );
+	expect( terms ).toHaveAccessibleName( /opens in a new tab/i );
+	expect( terms ).toHaveAttribute( 'href', 'https://wordpress.com/tos' );
+	expect( terms ).toHaveAttribute( 'target', '_blank' );
+	expect( terms.getAttribute( 'rel' )?.split( /\s+/ ) ).toEqual(
+		expect.arrayContaining( [ 'noopener', 'noreferrer' ] )
+	);
 };
 
 describe( 'ToS modal', () => {
-	beforeAll( () => {
+	let originalSettings;
+
+	beforeEach( () => {
+		originalSettings = Object.getOwnPropertyDescriptor(
+			global,
+			'wcpay_tos_settings'
+		);
 		global.wcpay_tos_settings = {
 			trackStripeConnected: {
 				is_existing_stripe_account: true,
@@ -58,23 +48,51 @@ describe( 'ToS modal', () => {
 		};
 	} );
 
-	afterAll( () => {
-		delete global.wcpay_tos_settings;
-	} );
-
 	afterEach( () => {
-		jest.clearAllMocks();
+		if ( originalSettings ) {
+			Object.defineProperty(
+				global,
+				'wcpay_tos_settings',
+				originalSettings
+			);
+		} else {
+			delete global.wcpay_tos_settings;
+		}
 	} );
 
 	test( 'should render ToS modal', () => {
-		const { getHeading } = renderModal();
-		expect( getHeading( TOS_MODAL_HEADING ) ).toBeInTheDocument();
-		expect( getModalContainer() ).toMatchSnapshot();
+		render( <TosModal /> );
+
+		const dialog = termsDialog();
+		const controls = within( dialog );
+		expect(
+			controls.getByRole( 'heading', { name: TOS_MODAL_HEADING } )
+		).toBeVisible();
+		expect( dialog ).toHaveTextContent(
+			'By clicking “Accept” you agree to the Terms of Service.'
+		);
+		expect( dialog ).toHaveTextContent(
+			'To continue using WooPayments, please review and agree to our Terms of Service'
+		);
+		expectTermsLink( controls );
+		expect(
+			controls.getByRole( 'button', { name: 'Accept' } )
+		).toBeEnabled();
+		expect(
+			controls.getByRole( 'button', { name: 'Decline' } )
+		).toBeEnabled();
+		expect(
+			controls.queryByRole( 'button', { name: 'Close' } )
+		).not.toBeInTheDocument();
 	} );
 
 	test( 'should accept ToS', async () => {
-		const { clickActionButton, queryByText } = renderModal();
-		clickActionButton( 'Accept' );
+		render( <TosModal /> );
+		const dialog = termsDialog();
+		userEvent.click(
+			within( dialog ).getByRole( 'button', { name: 'Accept' } )
+		);
+		await waitFor( () => expect( dialog ).not.toBeInTheDocument() );
 
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 		expect( apiFetch ).toHaveBeenCalledWith( {
@@ -83,48 +101,83 @@ describe( 'ToS modal', () => {
 			data: { accept: true },
 		} );
 
-		await waitForElementToBeRemoved( () =>
-			queryByText( TOS_MODAL_HEADING )
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+	} );
+
+	test( 'explains the consequences and available actions on decline', async () => {
+		render( <TosModal /> );
+		const agreement = termsDialog();
+		await userEvent.click(
+			within( agreement ).getByRole( 'button', { name: 'Decline' } )
 		);
 
+		const dialog = disableDialog();
+		const controls = within( dialog );
+		expect( agreement ).not.toBeInTheDocument();
 		expect(
-			queryByText( DISABLE_PLUGIN_MODAL_HEADING )
+			controls.getByRole( 'heading', {
+				name: DISABLE_PLUGIN_MODAL_HEADING,
+			} )
+		).toBeVisible();
+		expect( dialog ).toHaveTextContent(
+			'you’ll no longer be able to capture credit card payments using WooPayments. ' +
+				'Your previous transaction and payout data will still be available.'
+		);
+		expectTermsLink( controls );
+		expect(
+			controls.getByRole( 'button', { name: 'Back' } )
+		).toBeEnabled();
+		expect(
+			controls.getByRole( 'button', { name: 'Disable' } )
+		).toBeEnabled();
+		expect(
+			controls.queryByRole( 'button', { name: 'Close' } )
 		).not.toBeInTheDocument();
+		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
-	test( 'should render disable plugin modal on decline', () => {
-		const { clickActionButton, getHeading, queryByText } = renderModal();
-		clickActionButton( 'Decline' );
+	test( 'should return to ToS modal on back', async () => {
+		render( <TosModal /> );
+		await userEvent.click(
+			within( termsDialog() ).getByRole( 'button', { name: 'Decline' } )
+		);
+		const confirmation = disableDialog();
+		await userEvent.click(
+			within( confirmation ).getByRole( 'button', { name: 'Back' } )
+		);
 
-		expect(
-			getHeading( DISABLE_PLUGIN_MODAL_HEADING )
-		).toBeInTheDocument();
-		expect( queryByText( TOS_MODAL_HEADING ) ).not.toBeInTheDocument();
-		expect( getModalContainer() ).toMatchSnapshot();
-	} );
-
-	test( 'should return to ToS modal on back', () => {
-		const { clickActionButton, getHeading, queryByText } = renderModal();
-
-		clickActionButton( 'Decline' );
-
-		expect(
-			getHeading( DISABLE_PLUGIN_MODAL_HEADING )
-		).toBeInTheDocument();
-		expect( queryByText( TOS_MODAL_HEADING ) ).not.toBeInTheDocument();
-
-		clickActionButton( 'Back' );
-
-		expect( getHeading( TOS_MODAL_HEADING ) ).toBeInTheDocument();
-		expect(
-			queryByText( DISABLE_PLUGIN_MODAL_HEADING )
-		).not.toBeInTheDocument();
+		expect( termsDialog() ).toBeVisible();
+		expect( confirmation ).not.toBeInTheDocument();
+		expect( apiFetch ).not.toHaveBeenCalled();
 	} );
 
 	test( 'should decline ToS on disable', async () => {
-		const { clickActionButton, queryByText } = renderModal();
-		clickActionButton( 'Decline' );
-		clickActionButton( 'Disable' );
+		render( <TosModal /> );
+		await userEvent.click(
+			within( termsDialog() ).getByRole( 'button', { name: 'Decline' } )
+		);
+		const dialog = disableDialog();
+		const errors = global.console.error.mock.calls;
+		const previousErrorCount = errors.length;
+		try {
+			userEvent.click(
+				within( dialog ).getByRole( 'button', { name: 'Disable' } )
+			);
+			await waitFor( () => expect( dialog ).not.toBeInTheDocument() );
+		} finally {
+			// jsdom reports full-page navigation without exposing its destination.
+			// Acknowledge only that diagnostic from clicking Disable.
+			const navigationErrorIndex = errors.findIndex(
+				( [ error ], index ) =>
+					index >= previousErrorCount &&
+					error?.type === 'not implemented' &&
+					error.message ===
+						'Not implemented: navigation (except hash changes)'
+			);
+			if ( navigationErrorIndex !== -1 ) {
+				errors.splice( navigationErrorIndex, 1 );
+			}
+		}
 
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 		expect( apiFetch ).toHaveBeenCalledWith( {
@@ -133,10 +186,6 @@ describe( 'ToS modal', () => {
 			data: { accept: false },
 		} );
 
-		await waitForElementToBeRemoved( () =>
-			queryByText( DISABLE_PLUGIN_MODAL_HEADING )
-		);
-
-		expect( queryByText( TOS_MODAL_HEADING ) ).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 } );
