@@ -3,6 +3,7 @@
  */
 import { recordUserEvent } from '..';
 import { getConfig } from 'wcpay/utils/checkout';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 // The tracks module is mocked globally in `tests/js/jest-test-file-setup.js`.
 jest.unmock( '..' );
@@ -81,6 +82,7 @@ const captureListenerCleanup = ( target: EventTarget, name: string ) => {
 describe( 'recordUserEvent', () => {
 	let fetchMock: jest.Mock;
 	let restoreState: () => void;
+	let clock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( () => {
 		const queue = Object.getOwnPropertyDescriptor(
@@ -102,7 +104,7 @@ describe( 'recordUserEvent', () => {
 			'visibilitychange'
 		);
 
-		jest.useFakeTimers();
+		clock = installScopedBrowserClock();
 		Object.defineProperty( window, 'wcpayShopperEventsQueue', {
 			value: { events: [] },
 			configurable: true,
@@ -113,14 +115,16 @@ describe( 'recordUserEvent', () => {
 		mockConfig( true );
 
 		restoreState = () => {
-			cleanupPageHide();
-			cleanupVisibilityChange();
-			jest.clearAllTimers();
-			jest.useRealTimers();
-			restoreProperty( window, 'wcpayShopperEventsQueue', queue );
-			restoreProperty( window, 'fetch', fetch );
-			restoreProperty( navigator, 'sendBeacon', beacon );
-			restoreProperty( document, 'visibilityState', visibility );
+			try {
+				cleanupPageHide();
+				cleanupVisibilityChange();
+				restoreProperty( window, 'wcpayShopperEventsQueue', queue );
+				restoreProperty( window, 'fetch', fetch );
+				restoreProperty( navigator, 'sendBeacon', beacon );
+				restoreProperty( document, 'visibilityState', visibility );
+			} finally {
+				clock.restore();
+			}
 		};
 	} );
 
@@ -130,13 +134,13 @@ describe( 'recordUserEvent', () => {
 
 	it( 'sends events recorded close together in a single request', () => {
 		recordUserEvent( 'product_page_view', { source: 'product' } );
-		jest.advanceTimersByTime( 1999 );
+		clock.advanceBy( 1999 );
 		recordUserEvent( 'gpay_button_load', { source: 'product' } );
 		recordUserEvent( 'applepay_button_load', { source: 'product' } );
 
-		jest.advanceTimersByTime( 1999 );
+		clock.advanceBy( 1999 );
 		expect( fetchMock ).not.toHaveBeenCalled();
-		jest.advanceTimersByTime( 1 );
+		clock.advanceBy( 1 );
 
 		expect( fetchMock ).toHaveBeenCalledTimes( 1 );
 		const [ url, options ] = fetchMock.mock.calls[ 0 ];
@@ -153,13 +157,13 @@ describe( 'recordUserEvent', () => {
 	it( 'does not hold events for longer than the max wait', () => {
 		recordUserEvent( 'product_page_view' );
 		for ( let elapsed = 0; elapsed < 4000; elapsed += 1000 ) {
-			jest.advanceTimersByTime( 1000 );
+			clock.advanceBy( 1000 );
 			recordUserEvent( 'gpay_button_load' );
 		}
 
-		jest.advanceTimersByTime( 999 );
+		clock.advanceBy( 999 );
 		expect( fetchMock ).not.toHaveBeenCalled();
-		jest.advanceTimersByTime( 1 );
+		clock.advanceBy( 1 );
 		expect( fetchMock ).toHaveBeenCalledTimes( 1 );
 		expect(
 			getSentEvents( fetchMock.mock.calls[ 0 ][ 1 ].body )
@@ -257,7 +261,7 @@ describe( 'recordUserEvent', () => {
 		mockConfig( false );
 
 		recordUserEvent( 'product_page_view' );
-		jest.advanceTimersByTime( 5000 );
+		clock.advanceBy( 5000 );
 
 		expect( fetchMock ).not.toHaveBeenCalled();
 	} );
