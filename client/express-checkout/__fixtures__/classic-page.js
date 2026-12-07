@@ -1,4 +1,9 @@
 /**
+ * External dependencies
+ */
+import { act } from '@testing-library/react';
+
+/**
  * Internal dependencies
  */
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
@@ -6,6 +11,51 @@ import { replaceProperties } from './properties';
 
 const attributionId = 'wcpay-express-checkout__order-attribution-inputs';
 const compatibilityNodes = `#${ attributionId }, .a11y-speak-intro-text, .a11y-speak-region`;
+
+/**
+ * Apply the opacity rules from express-checkout-buttons.scss. The PHP-rendered
+ * slot starts transparent and stays that way until the wallet is ready.
+ *
+ * @return {Function} Removes this fixture's stylesheet.
+ */
+export const classicWalletStyles = () => {
+	const style = document.createElement( 'style' );
+	style.textContent = `
+		.wcpay-express-checkout-wrapper #wcpay-express-checkout-element { opacity: 0; }
+		.wcpay-express-checkout-wrapper #wcpay-express-checkout-element.is-ready { opacity: 1; }
+	`;
+	document.head.append( style );
+	return () => style.remove();
+};
+
+/**
+ * Create Store API responses the shopper tests can release out of order.
+ *
+ * @return {Object} Deferred responses and a failure-safe release.
+ */
+export const classicHeldResponses = () => {
+	const pending = new Set();
+	return {
+		hold( response ) {
+			const { resolve, promise } = Promise.withResolvers();
+			const release = () => {
+				pending.delete( release );
+				resolve( response );
+			};
+			pending.add( release );
+			return { promise, release };
+		},
+		async releaseAll() {
+			if ( pending.size ) {
+				await act( async () => {
+					for ( const release of pending ) {
+						release();
+					}
+				} );
+			}
+		},
+	};
+};
 
 /**
  * Supply the jQuery blockUI integration that WooCommerce loads on classic pages.

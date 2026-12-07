@@ -491,6 +491,11 @@ describe( 'ECE product page compatibility', () => {
 
 			await act( async () => {
 				$form.trigger( 'found_variation' );
+			} );
+			expect( wallet ).toHaveAttribute( 'aria-busy', 'true' );
+			expect( refreshMock ).not.toHaveBeenCalled();
+
+			await act( async () => {
 				$form.trigger( 'show_variation' );
 			} );
 

@@ -10,10 +10,13 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 import {
 	classicElementBlockUi,
+	classicHeldResponses,
 	classicPageListeners,
 	classicWalletMount,
+	classicWalletStyles,
 } from '../../__fixtures__/classic-page';
 import { replaceProperties } from '../../__fixtures__/properties';
 import {
@@ -103,6 +106,8 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	let stripeElementMock, stripeInstance;
 	let walletCallbacks,
 		listeners,
+		heldResponses,
+		removeWalletStyles,
 		stripeJsTag,
 		restoreGlobals,
 		restoreJQuery,
@@ -140,6 +145,8 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			document.head.appendChild( stripeJsTag );
 		}
 		listeners = classicPageListeners( $ );
+		heldResponses = classicHeldResponses();
+		removeWalletStyles = classicWalletStyles();
 		apiFetch.mockReset();
 		apiFetch.mockImplementation( async () =>
 			Promise.resolve( {
@@ -197,7 +204,6 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 						<div
 							id="wcpay-express-checkout-element"
 							data-testid="wcpay-express-checkout-element"
-							style={ { display: 'none' } }
 						/>
 						<p
 							id="wcpay-express-checkout-button-separator"
@@ -220,14 +226,19 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		};
 	} );
 
-	afterEach( () => {
-		walletCallbacks.clear();
-		listeners.dispose();
-		stripeJsTag?.remove();
-		apiFetch.mockReset();
-		restoreElementBlockUi();
-		restoreJQuery();
-		restoreGlobals();
+	afterEach( async () => {
+		try {
+			await heldResponses.releaseAll();
+		} finally {
+			walletCallbacks.clear();
+			listeners.dispose();
+			removeWalletStyles();
+			stripeJsTag?.remove();
+			apiFetch.mockReset();
+			restoreElementBlockUi();
+			restoreJQuery();
+			restoreGlobals();
+		}
 	} );
 
 	it( 'should not initialize Stripe if there is no publishable key', async () => {
@@ -379,17 +390,11 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		await showReadyWallet();
 
 		// Hold the second cart response pending, to sit inside the re-init window.
-		let releaseCart;
-		apiFetch.mockImplementation(
-			() =>
-				new Promise( ( resolve ) => {
-					releaseCart = () =>
-						resolve( {
-							json: () => Promise.resolve( cartWithItemsMock ),
-							headers: new Map(),
-						} );
-				} )
-		);
+		const refresh = heldResponses.hold( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		apiFetch.mockImplementationOnce( () => refresh.promise );
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
 
@@ -414,7 +419,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			'assertive'
 		);
 
-		releaseCart();
+		refresh.release();
 		await waitFor( () =>
 			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 )
 		);
@@ -447,23 +452,15 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		// Refresh A is slow and carries the coupon cart, whose total is 0. If A
 		// ever published, the button would hide - which is what makes this
 		// observable rather than a no-op assertion.
-		let releaseSlowRefresh;
 		let slowResponseConsumed = false;
-		apiFetch.mockImplementation(
-			() =>
-				new Promise( ( resolve ) => {
-					releaseSlowRefresh = () =>
-						resolve( {
-							json: () => {
-								slowResponseConsumed = true;
-								return Promise.resolve(
-									cartWithItemsAndCouponMock
-								);
-							},
-							headers: new Map(),
-						} );
-				} )
-		);
+		const slowRefresh = heldResponses.hold( {
+			json: async () => {
+				slowResponseConsumed = true;
+				return cartWithItemsAndCouponMock;
+			},
+			headers: new Map(),
+		} );
+		apiFetch.mockImplementationOnce( () => slowRefresh.promise );
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
 
@@ -485,7 +482,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 		// Release A and synchronize on A actually resuming past its fetch, so the
 		// assertions below run after A had its chance to publish.
-		releaseSlowRefresh();
+		slowRefresh.release();
 		await waitFor( () => expect( slowResponseConsumed ).toBe( true ) );
 		await act( async () => {
 			await Promise.resolve();
@@ -520,8 +517,10 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		// `getStripe()` polls `window.Stripe` every 100 ms until Stripe.js has
 		// loaded, so a refresh can be superseded while it waits there, after it
 		// has already published its cart data.
-		jest.useFakeTimers();
-		const StripeConstructor = global.Stripe;
+		const clock = installScopedBrowserClock();
+		const restoreStripe = replaceProperties( window, {
+			Stripe: undefined,
+		} );
 		delete global.Stripe;
 
 		try {
@@ -554,7 +553,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				} )
 			);
 			await act( async () => {
-				jest.advanceTimersByTime( 50 );
+				clock.advanceBy( 50 );
 			} );
 			$( document.body ).trigger( 'updated_checkout' );
 			await act( async () => {
@@ -564,15 +563,15 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			// Stripe.js lands right after A's tick at 100 ms found it missing:
 			// B's tick at 150 ms proceeds first, A's at 200 ms resumes last.
 			await act( async () => {
-				jest.advanceTimersByTime( 60 );
+				clock.advanceBy( 60 );
 			} );
-			global.Stripe = StripeConstructor;
+			restoreStripe();
 			await act( async () => {
-				jest.advanceTimersByTime( 50 );
+				clock.advanceBy( 50 );
 			} );
 			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
 			await act( async () => {
-				jest.advanceTimersByTime( 100 );
+				clock.advanceBy( 100 );
 			} );
 
 			// Only B built and mounted a generation; A's stale total never did.
@@ -582,7 +581,12 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			);
 			expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 );
 		} finally {
-			jest.useRealTimers();
+			try {
+				restoreStripe();
+				await act( async () => clock.runAllTimersAsync() );
+			} finally {
+				clock.restore();
+			}
 		}
 	} );
 
@@ -629,17 +633,11 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		$.fn.block.mockClear();
 		$.fn.unblock.mockClear();
 
-		let releaseCart;
-		apiFetch.mockImplementation(
-			() =>
-				new Promise( ( resolve ) => {
-					releaseCart = () =>
-						resolve( {
-							json: () => Promise.resolve( cartWithItemsMock ),
-							headers: new Map(),
-						} );
-				} )
-		);
+		const refresh = heldResponses.hold( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		apiFetch.mockImplementationOnce( () => refresh.promise );
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
 
@@ -653,7 +651,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			screen.getByTestId( 'wcpay-express-checkout-element' )
 		).toHaveAttribute( 'aria-busy', 'true' );
 
-		releaseCart();
+		refresh.release();
 		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
@@ -669,18 +667,17 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
 
-		const releases = [];
-		apiFetch.mockImplementation(
-			() =>
-				new Promise( ( resolve ) => {
-					releases.push( () =>
-						resolve( {
-							json: () => Promise.resolve( cartWithItemsMock ),
-							headers: new Map(),
-						} )
-					);
-				} )
-		);
+		const older = heldResponses.hold( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		const newer = heldResponses.hold( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		apiFetch
+			.mockImplementationOnce( () => older.promise )
+			.mockImplementationOnce( () => newer.promise );
 		$.fn.block.mockClear();
 		$( document.body ).trigger( 'updated_checkout' );
 		$( document.body ).trigger( 'updated_checkout' );
@@ -691,13 +688,13 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		expect( $.fn.block ).toHaveBeenCalledTimes( 1 );
 
 		// A (superseded) settles first: B still owns the button, so no unblock.
-		releases[ 0 ]();
+		older.release();
 		await act( async () => {
 			await Promise.resolve();
 		} );
 		expect( $.fn.unblock ).not.toHaveBeenCalled();
 
-		releases[ 1 ]();
+		newer.release();
 		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
 	} );
 

@@ -12,8 +12,10 @@ import apiFetch from '@wordpress/api-fetch';
 import { cartWithItemsMock } from '../../__fixtures__/cart';
 import {
 	classicElementBlockUi,
+	classicHeldResponses,
 	classicPageListeners,
 	classicWalletMount,
+	classicWalletStyles,
 } from '../../__fixtures__/classic-page';
 import { replaceProperties } from '../../__fixtures__/properties';
 
@@ -38,7 +40,6 @@ const productPage = ( form ) => (
 			<div
 				id="wcpay-express-checkout-element"
 				data-testid="wcpay-express-checkout-element"
-				style={ { display: 'none' } }
 			/>
 		</div>
 	</div>
@@ -47,6 +48,8 @@ const productPage = ( form ) => (
 describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 	let stripeElementMock, stripeInstance, stripeJsTag, walletCallbacks, page;
 	let listeners,
+		heldResponses,
+		removeWalletStyles,
 		restoreGlobals,
 		restoreJQuery,
 		restoreBlockUi,
@@ -79,6 +82,8 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			document.head.appendChild( stripeJsTag );
 		}
 		apiFetch.mockReset();
+		heldResponses = classicHeldResponses();
+		removeWalletStyles = classicWalletStyles();
 		listeners = classicPageListeners( $ );
 		restoreBlockUi = classicElementBlockUi( $ );
 		restoreAnimation = replaceProperties( $.fx, { off: true } );
@@ -182,15 +187,20 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		};
 	} );
 
-	afterEach( () => {
-		walletCallbacks.clear();
-		listeners.dispose();
-		stripeJsTag?.remove();
-		apiFetch.mockReset();
-		restoreBlockUi();
-		restoreAnimation();
-		restoreJQuery();
-		restoreGlobals();
+	afterEach( async () => {
+		try {
+			await heldResponses.releaseAll();
+		} finally {
+			walletCallbacks.clear();
+			listeners.dispose();
+			removeWalletStyles();
+			stripeJsTag?.remove();
+			apiFetch.mockReset();
+			restoreBlockUi();
+			restoreAnimation();
+			restoreJQuery();
+			restoreGlobals();
+		}
 	} );
 
 	it( 'should not initialize Stripe if there is no publishable key', async () => {
@@ -339,11 +349,11 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			],
 		} );
 
-		expect(
-			await screen.findByText(
-				'There was an error processing the product with this payment method. Please add the product to the cart, instead.'
-			)
-		).toBeInTheDocument();
+		const recoveryMessage =
+			'There was an error processing the product with this payment method. Please add the product to the cart, instead.';
+		const recoveryNotice = await screen.findByText( recoveryMessage );
+		expect( recoveryNotice ).toBeInTheDocument();
+		const notices = recoveryNotice.parentElement;
 		expect( stripeElementMock.unmount ).toHaveBeenCalledTimes( 1 );
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
@@ -360,6 +370,7 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 
 		expect( submit ).not.toHaveBeenCalled();
 		expect( stripeInstance.createConfirmationToken ).not.toHaveBeenCalled();
+		expect( notices.lastElementChild ).toHaveTextContent( recoveryMessage );
 		expect(
 			screen.queryByText(
 				'Please reopen the payment window and try again.'
@@ -646,7 +657,13 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		await initialize( async () => {
 			( { doAction } = await import( '@wordpress/hooks' ) );
 		} );
-		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
+		expect(
+			screen.getByTestId( 'wcpay-express-checkout-element' )
+		).toBeVisible();
 		$.fn.unblock.mockClear();
 
 		doAction( 'wcpay.express-checkout.update-button-data' );
@@ -662,17 +679,11 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
 	} );
 	it( 'should reject the click while the cart refresh behind `update-button-data` is in flight', async () => {
-		let releaseCart;
-		apiFetch.mockImplementation(
-			() =>
-				new Promise( ( resolve ) => {
-					releaseCart = () =>
-						resolve( {
-							json: () => Promise.resolve( cartWithItemsMock ),
-							headers: new Map(),
-						} );
-				} )
-		);
+		const refresh = heldResponses.hold( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		apiFetch.mockImplementationOnce( () => refresh.promise );
 
 		let doAction;
 		await initialize( async () => {
@@ -695,7 +706,7 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		expect( midRefreshRejectMock ).toHaveBeenCalledTimes( 1 );
 		expect( midRefreshResolveMock ).not.toHaveBeenCalled();
 
-		releaseCart();
+		refresh.release();
 		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
 		// The re-fetch succeeded, so the button is back for real, not hidden
 		// by the failure path (which also unblocks).
@@ -705,13 +716,23 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 
 		const postRefreshResolveMock = jest.fn();
 		const postRefreshRejectMock = jest.fn();
-		stripeElementMock.getRegisteredEvent( 'click' )( {
-			resolve: postRefreshResolveMock,
-			reject: postRefreshRejectMock,
-			expressPaymentType: 'google_pay',
+		const readShopperCart = jest
+			.fn()
+			.mockResolvedValue( cartWithItemsMock );
+		apiFetch.mockResolvedValueOnce( {
+			json: readShopperCart,
+			headers: new Map(),
+		} );
+		await act( async () => {
+			stripeElementMock.getRegisteredEvent( 'click' )( {
+				resolve: postRefreshResolveMock,
+				reject: postRefreshRejectMock,
+				expressPaymentType: 'google_pay',
+			} );
 		} );
 		expect( postRefreshRejectMock ).not.toHaveBeenCalled();
 		expect( postRefreshResolveMock ).toHaveBeenCalled();
+		expect( readShopperCart ).toHaveBeenCalledTimes( 1 );
 	} );
 	it( 'should not let a superseded refetch publish its cart data', async () => {
 		const supersededVariation = {
@@ -746,21 +767,15 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			return stripeInstance;
 		} );
 
-		let releaseSupersededRefetch;
 		let supersededResponseConsumed = false;
-		apiFetch.mockImplementation(
-			() =>
-				new Promise( ( resolve ) => {
-					releaseSupersededRefetch = () =>
-						resolve( {
-							json: () => {
-								supersededResponseConsumed = true;
-								return Promise.resolve( supersededVariation );
-							},
-							headers: new Map(),
-						} );
-				} )
-		);
+		const slowRefresh = heldResponses.hold( {
+			json: async () => {
+				supersededResponseConsumed = true;
+				return supersededVariation;
+			},
+			headers: new Map(),
+		} );
+		apiFetch.mockImplementationOnce( () => slowRefresh.promise );
 
 		let doAction;
 		await initialize( async () => {
@@ -790,7 +805,7 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 
 		// Release the first refetch and synchronize on it resuming, so the
 		// assertions below run after it had its chance to publish.
-		releaseSupersededRefetch();
+		slowRefresh.release();
 		await waitFor( () =>
 			expect( supersededResponseConsumed ).toBe( true )
 		);
