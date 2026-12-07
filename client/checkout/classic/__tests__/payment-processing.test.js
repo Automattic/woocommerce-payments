@@ -2062,10 +2062,6 @@ describe( 'Stripe.js slow to load', () => {
 	} );
 
 	describe( 'mounting every method', () => {
-		afterEach( () => {
-			delete window.Stripe;
-		} );
-
 		test( 'mounts each method and cancels the notice', async () => {
 			const onMounted = jest.fn();
 
@@ -2118,7 +2114,6 @@ describe( 'Stripe.js slow to load', () => {
 		} );
 
 		test( 'an early Stripe.js wait failure without Stripe.js still shows the notice after 5 s', async () => {
-			delete window.Stripe;
 			const waitError = markStripeJsWaitError(
 				new Error( 'Stripe.js provenance check failed' )
 			);
@@ -2135,7 +2130,6 @@ describe( 'Stripe.js slow to load', () => {
 		} );
 
 		test( 'a failure that is not the Stripe.js wait rejects and shows no notice, even without Stripe.js', async () => {
-			delete window.Stripe;
 			apiMock.getStripeForUPE.mockRejectedValueOnce(
 				new TypeError(
 					"Cannot read properties of undefined (reading 'card')"
