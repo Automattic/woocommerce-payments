@@ -1678,13 +1678,43 @@ describe( 'Stripe.js slow to load', () => {
 			'.woocommerce-SavedPaymentMethods-saveNew'
 		);
 		showSlowNotice( element );
-		expect( saveNew ).toHaveStyle( { display: 'none' } );
+		expect( saveNew ).toHaveClass( 'wcpay-save-new-hidden' );
 		removeAllErrorNotices();
 
 		await mountStripePaymentElement( apiMock, element );
 
 		expect( element.style.padding ).toBe( '' );
-		expect( saveNew.style.display ).toBe( '' );
+		expect( saveNew ).not.toHaveClass( 'wcpay-save-new-hidden' );
+	} );
+
+	test( 'keeps the save checkbox hidden when WooCommerce shows it again', () => {
+		createPaymentMethodListItem( 'card' );
+		const saveNew = listItem.querySelector(
+			'.woocommerce-SavedPaymentMethods-saveNew'
+		);
+		showSlowNotice( listItem.querySelector( '.wcpay-upe-element' ) );
+
+		// What WooCommerce's tokenization form does on a token change or
+		// updated_checkout.
+		$( saveNew ).show();
+		restoreStripeJsSlowNotices();
+
+		expect( saveNew ).toHaveClass( 'wcpay-save-new-hidden' );
+	} );
+
+	test( "leaves WooCommerce's own hiding of the save checkbox when the fields load", async () => {
+		createPaymentMethodListItem( 'card' );
+		const element = listItem.querySelector( '.wcpay-upe-element' );
+		const saveNew = listItem.querySelector(
+			'.woocommerce-SavedPaymentMethods-saveNew'
+		);
+		showSlowNotice( element );
+		// The shopper picks a saved card, so WooCommerce hides the checkbox.
+		$( saveNew ).hide();
+
+		await mountStripePaymentElement( apiMock, element );
+
+		expect( saveNew.style.display ).toBe( 'none' );
 	} );
 
 	test( 'a Stripe load error keeps the method blocked through a remount', async () => {

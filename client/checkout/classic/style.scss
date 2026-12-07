@@ -14,6 +14,12 @@
 	}
 }
 
+// While a payment method's fields can't load. `!important` beats the inline
+// display WooCommerce's tokenization form sets with jQuery's show().
+.woocommerce-SavedPaymentMethods-saveNew.wcpay-save-new-hidden {
+	display: none !important;
+}
+
 // Logo styles.
 #payment .payment_methods {
 	li[class*='payment_method_woocommerce_payments'] label {

@@ -26,6 +26,10 @@ import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
  */
 
 const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
+// Hides the "save payment method" box through the stylesheet: WooCommerce's
+// tokenization form calls jQuery's show() on it after token changes and
+// updated_checkout, which would undo an inline display: none.
+const SAVE_NEW_HIDDEN_CLASS = 'wcpay-save-new-hidden';
 
 // Every blocked method recovers when Stripe.js arrives, one mount after
 // another, so "the payment form has loaded" is said once for all of them.
@@ -87,7 +91,12 @@ function setSavePaymentMethodVisible( domElement, isVisible, notice ) {
 			notice.focus();
 		}
 	}
-	savePaymentMethodWrapper.style.display = isVisible ? '' : 'none';
+	// Only the class is touched, so showing it again leaves WooCommerce's own
+	// hiding (e.g. while a saved card is selected) in place.
+	savePaymentMethodWrapper.classList.toggle(
+		SAVE_NEW_HIDDEN_CLASS,
+		! isVisible
+	);
 }
 
 /**
