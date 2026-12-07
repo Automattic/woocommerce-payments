@@ -7,23 +7,31 @@ import { act, cleanup, renderHook } from '@testing-library/react';
  * Internal dependencies
  */
 import { useViewport } from '../use-viewport';
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 
 describe( 'useViewport', () => {
-	let width: jest.ReplaceProperty< typeof window.innerWidth >;
-	let height: jest.ReplaceProperty< typeof window.innerHeight >;
+	let restoreWidth: () => void;
+	let restoreHeight: () => void;
+	let clock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( () => {
-		width = jest.replaceProperty( window, 'innerWidth', 1024 );
-		height = jest.replaceProperty( window, 'innerHeight', 768 );
-		jest.useFakeTimers();
+		restoreWidth = overrideProperty( window, 'innerWidth', 1024 );
+		restoreHeight = overrideProperty( window, 'innerHeight', 768 );
+		clock = installScopedBrowserClock();
 	} );
 
 	afterEach( () => {
-		cleanup();
-		jest.clearAllTimers();
-		jest.useRealTimers();
-		width.restore();
-		height.restore();
+		try {
+			cleanup();
+		} finally {
+			clock.restore();
+			restoreWidth();
+			restoreHeight();
+		}
 	} );
 
 	it( 'reports the size and desktop classification at first render', () => {
@@ -43,8 +51,8 @@ describe( 'useViewport', () => {
 		expect( result.current.isDesktop ).toBe( true );
 
 		act( () => {
-			width.replaceValue( 720 );
-			height.replaceValue( 600 );
+			window.innerWidth = 720;
+			window.innerHeight = 600;
 			window.dispatchEvent( new Event( 'resize' ) );
 		} );
 
@@ -58,8 +66,8 @@ describe( 'useViewport', () => {
 	} );
 
 	it( 'identifies very small mobile screens', () => {
-		width.replaceValue( 300 );
-		height.replaceValue( 600 );
+		window.innerWidth = 300;
+		window.innerHeight = 600;
 		const { result } = renderHook( useViewport );
 
 		expect( result.current ).toStrictEqual( {
@@ -72,28 +80,43 @@ describe( 'useViewport', () => {
 	} );
 
 	it( 'removes the registered resize listener on unmount', () => {
-		const addListener = jest.spyOn( window, 'addEventListener' );
-		const removeListener = jest.spyOn( window, 'removeEventListener' );
-		const getResizeListener = () =>
-			addListener.mock.calls.find(
-				( [ event ] ) => event === 'resize'
-			)?.[ 1 ];
+		const incomingAdd = window.addEventListener;
+		const incomingRemove = window.removeEventListener;
+		const added: Parameters< typeof incomingAdd >[] = [];
+		const removed: Parameters< typeof incomingRemove >[] = [];
+		const restoreAdd = overrideWindowMethod(
+			'addEventListener',
+			( ...args: Parameters< typeof incomingAdd > ) => {
+				incomingAdd.apply( window, args );
+				if ( args[ 0 ] === 'resize' ) {
+					added.push( args );
+				}
+			}
+		);
+		const restoreRemove = overrideWindowMethod(
+			'removeEventListener',
+			( ...args: Parameters< typeof incomingRemove > ) => {
+				incomingRemove.apply( window, args );
+				if ( args[ 0 ] === 'resize' ) {
+					removed.push( args );
+				}
+			}
+		);
 
 		try {
 			const { unmount } = renderHook( useViewport );
-			const resizeListener = getResizeListener();
-			expect( resizeListener ).toEqual( expect.any( Function ) );
+			expect( added ).toHaveLength( 1 );
+			const [ , listener ] = added[ 0 ];
+			expect( listener ).toEqual( expect.any( Function ) );
 			unmount();
-			expect( removeListener ).toHaveBeenCalledWith(
-				'resize',
-				resizeListener
+			expect( removed.map( ( [ , callback ] ) => callback ) ).toContain(
+				listener
 			);
 		} finally {
-			const resizeListener = getResizeListener();
-			addListener.mockRestore();
-			removeListener.mockRestore();
-			if ( resizeListener ) {
-				window.removeEventListener( 'resize', resizeListener );
+			restoreAdd();
+			restoreRemove();
+			for ( const args of added ) {
+				incomingRemove.apply( window, args );
 			}
 		}
 	} );
