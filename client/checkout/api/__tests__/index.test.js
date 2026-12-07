@@ -60,18 +60,12 @@ describe( 'WCPayAPI', () => {
 			addStripeJsTag( REPOINTED_SRC );
 			const api = new WCPayAPI( {}, request );
 
-			await expect( api.getStripe() ).rejects.toThrow(
-				'Stripe.js provenance check failed.'
-			);
-		} );
-
-		test( 'getStripe marks its wait failures so callers can tell them apart', async () => {
-			window.Stripe = undefined;
-			addStripeJsTag( REPOINTED_SRC );
-			const api = new WCPayAPI( {}, request );
-
 			const error = await api.getStripe().catch( ( e ) => e );
 
+			expect( error.message ).toBe(
+				'Stripe.js provenance check failed.'
+			);
+			// Callers tell a failed Stripe.js wait apart from other errors.
 			expect( isStripeJsWaitError( error ) ).toBe( true );
 		} );
 
@@ -204,6 +198,21 @@ describe( 'WCPayAPI', () => {
 
 			expect( stripeInstance ).toBeInstanceOf( window.Stripe );
 		} );
+
+		// What an ad blocker leaves: a genuine Stripe.js tag and no
+		// window.Stripe. The longer timeout covers the 600-second wait.
+		test( 'marks the timeout when Stripe never loads', async () => {
+			jest.useFakeTimers();
+			const api = new WCPayAPI( {}, request );
+
+			const failure = api.getStripe().catch( ( error ) => error );
+			await jest.advanceTimersByTimeAsync( 601 * 1000 );
+
+			expect( ( await failure ).message ).toBe(
+				'Stripe object not found'
+			);
+			expect( isStripeJsWaitError( await failure ) ).toBe( true );
+		}, 30000 );
 
 		test( 'resolves immediately if Stripe is already available', async () => {
 			const api = new WCPayAPI( {}, request );
