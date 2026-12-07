@@ -1,13 +1,7 @@
 /**
  * Internal dependencies
  */
-import {
-	flushShopperEvents,
-	maxBatchedShopperEvents,
-	recordUserEvent,
-	shopperEventsFlushDelay,
-	shopperEventsMaxWait,
-} from '..';
+import { recordUserEvent } from '..';
 import { getConfig } from 'wcpay/utils/checkout';
 
 // The tracks module is mocked globally in `tests/js/jest-test-file-setup.js`.
@@ -38,32 +32,111 @@ const mockConfig = ( isShopperTrackingEnabled: boolean ) => {
 const getSentEvents = ( body: FormData ) =>
 	JSON.parse( body.get( 'tracksEvents' ) as string );
 
+const setVisibility = ( visibilityState: DocumentVisibilityState ) => {
+	Object.defineProperty( document, 'visibilityState', {
+		value: visibilityState,
+		configurable: true,
+	} );
+	document.dispatchEvent( new Event( 'visibilitychange' ) );
+};
+
+const restoreProperty = (
+	owner: object,
+	property: string,
+	descriptor: PropertyDescriptor | undefined
+) => {
+	if ( descriptor ) {
+		Object.defineProperty( owner, property, descriptor );
+	} else {
+		Reflect.deleteProperty( owner, property );
+	}
+};
+
+const captureListenerCleanup = ( target: EventTarget, name: string ) => {
+	const descriptor = Object.getOwnPropertyDescriptor(
+		target,
+		'addEventListener'
+	);
+	const add = target.addEventListener;
+	const owned: [
+		EventListenerOrEventListenerObject,
+		boolean | AddEventListenerOptions | undefined,
+	][] = [];
+
+	target.addEventListener = ( type, listener, options ) => {
+		add.call( target, type, listener, options );
+		if ( type === name && listener ) {
+			owned.push( [ listener, options ] );
+		}
+	};
+
+	return () => {
+		for ( const [ listener, options ] of owned ) {
+			target.removeEventListener( name, listener, options );
+		}
+		restoreProperty( target, 'addEventListener', descriptor );
+	};
+};
+
 describe( 'recordUserEvent', () => {
 	let fetchMock: jest.Mock;
+	let restoreState: () => void;
 
 	beforeEach( () => {
+		const queue = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpayShopperEventsQueue'
+		);
+		const fetch = Object.getOwnPropertyDescriptor( window, 'fetch' );
+		const beacon = Object.getOwnPropertyDescriptor(
+			navigator,
+			'sendBeacon'
+		);
+		const visibility = Object.getOwnPropertyDescriptor(
+			document,
+			'visibilityState'
+		);
+		const cleanupPageHide = captureListenerCleanup( window, 'pagehide' );
+		const cleanupVisibilityChange = captureListenerCleanup(
+			document,
+			'visibilitychange'
+		);
+
 		jest.useFakeTimers();
+		Object.defineProperty( window, 'wcpayShopperEventsQueue', {
+			value: { events: [] },
+			configurable: true,
+			writable: true,
+		} );
 		fetchMock = jest.fn( () => Promise.resolve() );
 		global.fetch = fetchMock;
 		mockConfig( true );
+
+		restoreState = () => {
+			cleanupPageHide();
+			cleanupVisibilityChange();
+			jest.clearAllTimers();
+			jest.useRealTimers();
+			restoreProperty( window, 'wcpayShopperEventsQueue', queue );
+			restoreProperty( window, 'fetch', fetch );
+			restoreProperty( navigator, 'sendBeacon', beacon );
+			restoreProperty( document, 'visibilityState', visibility );
+		};
 	} );
 
 	afterEach( () => {
-		flushShopperEvents();
-		jest.useRealTimers();
-		delete ( navigator as { sendBeacon?: unknown } ).sendBeacon;
-		delete ( document as { visibilityState?: unknown } ).visibilityState;
+		restoreState();
 	} );
 
 	it( 'sends events recorded close together in a single request', () => {
 		recordUserEvent( 'product_page_view', { source: 'product' } );
-		jest.advanceTimersByTime( shopperEventsFlushDelay - 1 );
+		jest.advanceTimersByTime( 1999 );
 		recordUserEvent( 'gpay_button_load', { source: 'product' } );
 		recordUserEvent( 'applepay_button_load', { source: 'product' } );
 
+		jest.advanceTimersByTime( 1999 );
 		expect( fetchMock ).not.toHaveBeenCalled();
-
-		jest.advanceTimersByTime( shopperEventsFlushDelay );
+		jest.advanceTimersByTime( 1 );
 
 		expect( fetchMock ).toHaveBeenCalledTimes( 1 );
 		const [ url, options ] = fetchMock.mock.calls[ 0 ];
@@ -79,23 +152,27 @@ describe( 'recordUserEvent', () => {
 
 	it( 'does not hold events for longer than the max wait', () => {
 		recordUserEvent( 'product_page_view' );
-		for (
-			let elapsed = 0;
-			elapsed < shopperEventsMaxWait;
-			elapsed += shopperEventsFlushDelay / 2
-		) {
-			jest.advanceTimersByTime( shopperEventsFlushDelay / 2 );
+		for ( let elapsed = 0; elapsed < 4000; elapsed += 1000 ) {
+			jest.advanceTimersByTime( 1000 );
 			recordUserEvent( 'gpay_button_load' );
 		}
 
+		jest.advanceTimersByTime( 999 );
+		expect( fetchMock ).not.toHaveBeenCalled();
+		jest.advanceTimersByTime( 1 );
 		expect( fetchMock ).toHaveBeenCalledTimes( 1 );
+		expect(
+			getSentEvents( fetchMock.mock.calls[ 0 ][ 1 ].body )
+		).toHaveLength( 5 );
 	} );
 
 	it( 'sends the queue right away when it is full', () => {
-		for ( let i = 0; i < maxBatchedShopperEvents; i++ ) {
+		for ( let i = 0; i < 19; i++ ) {
 			recordUserEvent( 'cart_page_view' );
 		}
 
+		expect( fetchMock ).not.toHaveBeenCalled();
+		recordUserEvent( 'cart_page_view' );
 		expect( fetchMock ).toHaveBeenCalledTimes( 1 );
 		expect(
 			getSentEvents( fetchMock.mock.calls[ 0 ][ 1 ].body )
@@ -151,20 +228,28 @@ describe( 'recordUserEvent', () => {
 	} );
 
 	it( 'sends queued events when the page becomes hidden', () => {
-		const sendBeacon = jest.fn( () => true );
+		const sendBeacon = jest.fn< boolean, [ string, FormData ] >(
+			() => true
+		);
 		Object.defineProperty( navigator, 'sendBeacon', {
 			value: sendBeacon,
 			configurable: true,
 		} );
-		Object.defineProperty( document, 'visibilityState', {
-			value: 'hidden',
-			configurable: true,
-		} );
-		recordUserEvent( 'cart_page_view' );
+		recordUserEvent( 'cart_page_view', { source: 'cart' } );
 
-		document.dispatchEvent( new Event( 'visibilitychange' ) );
+		setVisibility( 'visible' );
+		expect( sendBeacon ).not.toHaveBeenCalled();
+
+		setVisibility( 'hidden' );
 
 		expect( sendBeacon ).toHaveBeenCalledTimes( 1 );
+		const [ url, body ] = sendBeacon.mock.calls[ 0 ];
+		expect( url ).toBe( 'https://example.com/wp-admin/admin-ajax.php' );
+		expect( body.get( 'action' ) ).toBe( 'platform_tracks' );
+		expect( body.get( 'tracksNonce' ) ).toBe( 'tracks-nonce' );
+		expect( getSentEvents( body ) ).toStrictEqual( [
+			{ name: 'cart_page_view', properties: { source: 'cart' } },
+		] );
 		expect( fetchMock ).not.toHaveBeenCalled();
 	} );
 
@@ -172,7 +257,7 @@ describe( 'recordUserEvent', () => {
 		mockConfig( false );
 
 		recordUserEvent( 'product_page_view' );
-		jest.advanceTimersByTime( shopperEventsMaxWait );
+		jest.advanceTimersByTime( 5000 );
 
 		expect( fetchMock ).not.toHaveBeenCalled();
 	} );
