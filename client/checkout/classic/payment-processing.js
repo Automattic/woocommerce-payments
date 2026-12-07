@@ -490,6 +490,24 @@ function linkStripeJsNoticeToRadio( domElement, isLinked ) {
 }
 
 /**
+ * Whether a box is still waiting for Stripe.js and doesn't show the notice
+ * yet. A box WooCommerce has since replaced is skipped: a notice there would
+ * use up the one announcement where nobody can hear it.
+ *
+ * @param {HTMLElement} domElement The payment method's UPE element.
+ * @param {Object}      components The method's entry in gatewayUPEComponents.
+ * @return {boolean} Whether the box should get the notice.
+ */
+function needsStripeJsNotice( domElement, components ) {
+	return (
+		!! components &&
+		domElement.isConnected &&
+		components.mountedIn !== domElement &&
+		! domElement.querySelector( `.${ STRIPE_JS_NOTICE_CLASS }` )
+	);
+}
+
+/**
  * After a few seconds without Stripe.js, explains in each payment method's
  * box that hasn't mounted yet why its fields are missing, and stops that
  * method from being submitted until it mounts.
@@ -509,18 +527,7 @@ export function startStripeJsSlowNotice( domElements ) {
 		for ( const domElement of domElements ) {
 			const components =
 				gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
-			const isMounted = !! domElement.querySelector( 'iframe' );
-			const hasNotice = !! domElement.querySelector(
-				`.${ STRIPE_JS_NOTICE_CLASS }`
-			);
-			// A box WooCommerce has since replaced would use up the one
-			// announcement where nobody can hear it.
-			if (
-				! domElement.isConnected ||
-				isMounted ||
-				hasNotice ||
-				! components
-			) {
+			if ( ! needsStripeJsNotice( domElement, components ) ) {
 				continue;
 			}
 
@@ -572,8 +579,7 @@ export function restoreStripeJsSlowNotices() {
 			gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
 		if (
 			! components?.loadErrorMessage ||
-			domElement.querySelector( 'iframe' ) ||
-			domElement.querySelector( `.${ STRIPE_JS_NOTICE_CLASS }` )
+			! needsStripeJsNotice( domElement, components )
 		) {
 			continue;
 		}

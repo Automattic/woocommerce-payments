@@ -1514,8 +1514,8 @@ describe( 'Stripe.js slow to load', () => {
 		expect( getNotice( idealElement ) ).not.toBeEmptyDOMElement();
 	} );
 
-	test( 'skips a method whose fields already mounted', () => {
-		cardElement.appendChild( document.createElement( 'iframe' ) );
+	test( 'skips a method whose fields already mounted', async () => {
+		await mountStripePaymentElement( apiMock, cardElement );
 		startStripeJsSlowNotice( [ cardElement ] );
 
 		jest.advanceTimersByTime( SLOW_LOAD_MS );
