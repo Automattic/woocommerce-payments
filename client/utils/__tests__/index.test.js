@@ -53,14 +53,29 @@ describe( 'Utilities', () => {
 	} );
 
 	test( 'file url prefers the nonce api-fetch renews', () => {
-		apiFetch.nonceMiddleware = { nonce: 'renewed_nonce' };
+		const originalNonce = Object.getOwnPropertyDescriptor(
+			apiFetch,
+			'nonceMiddleware'
+		);
+		Object.defineProperty( apiFetch, 'nonceMiddleware', {
+			configurable: true,
+			value: { nonce: 'renewed_nonce' },
+		} );
 
 		try {
 			expect( getFileUrl( 'file_1' ) ).toEqual(
 				'https://site.com/wp-json/wc/v3/payments/file/file_1?_wpnonce=renewed_nonce'
 			);
 		} finally {
-			delete apiFetch.nonceMiddleware;
+			if ( originalNonce ) {
+				Object.defineProperty(
+					apiFetch,
+					'nonceMiddleware',
+					originalNonce
+				);
+			} else {
+				delete apiFetch.nonceMiddleware;
+			}
 		}
 	} );
 
