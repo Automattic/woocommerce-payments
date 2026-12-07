@@ -630,21 +630,24 @@ export function __resetHasCheckoutCompleted() {
 }
 
 /**
- * Used only for testing, resets the gatewayUPEComponents internal cache of elements for a given property.
+ * Used only for testing, resets a payment method's entry in the
+ * gatewayUPEComponents cache: its element, where it is mounted, its Link
+ * email and whether it is blocked.
  *
- * @param {string} paymentMethodType The paymentMethodType we want to remove the upeElement from.
+ * @param {string} paymentMethodType The payment method to reset.
  * @return {void}
  */
 export function __resetGatewayUPEComponentsElement( paymentMethodType ) {
-	if ( gatewayUPEComponents[ paymentMethodType ]?.upeElement ) {
-		delete gatewayUPEComponents[ paymentMethodType ].upeElement;
-		delete gatewayUPEComponents[ paymentMethodType ].linkEmail;
-		delete gatewayUPEComponents[ paymentMethodType ].mountedIn;
+	const components = gatewayUPEComponents[ paymentMethodType ];
+	if ( ! components ) {
+		return;
 	}
-	if ( gatewayUPEComponents[ paymentMethodType ] ) {
-		gatewayUPEComponents[ paymentMethodType ].hasLoadError = false;
-		delete gatewayUPEComponents[ paymentMethodType ].loadErrorMessage;
-	}
+
+	delete components.upeElement;
+	delete components.linkEmail;
+	delete components.mountedIn;
+	delete components.loadErrorMessage;
+	components.hasLoadError = false;
 }
 
 export { isMissingRequiredAddressFieldsForBNPL };
