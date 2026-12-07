@@ -65,8 +65,19 @@ describe( 'Stripe fraud script', () => {
 	} );
 
 	it( 'adds the checkout Stripe.js URL when the page has none', () => {
-		global.wcpaySettings = { stripeJsUrl: V3_URL };
 		global.wcpay_upe_config = { stripeJsUrl: DAHLIA_URL };
+
+		enqueueFraudScripts( FRAUD_SERVICES );
+
+		const checkoutScripts = getStripeJsScripts();
+		expect( checkoutScripts.map( ( script ) => script.src ) ).toEqual( [
+			'https://js.stripe.com/dahlia/stripe.js',
+		] );
+		const [ checkoutScript ] = checkoutScripts;
+		expect( originalScripts.has( checkoutScript ) ).toBe( false );
+		checkoutScript.remove();
+
+		global.wcpaySettings = { stripeJsUrl: V3_URL };
 
 		enqueueFraudScripts( FRAUD_SERVICES );
 
