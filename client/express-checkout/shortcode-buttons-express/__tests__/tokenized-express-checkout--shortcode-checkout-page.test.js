@@ -32,7 +32,7 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: jest.fn(),
 } ) );
 
-const shippedTrialCart = ( total, expressSelected ) => ( {
+const shippedTrialCart = ( { total, expressSelected, tax = '0' } ) => ( {
 	items: [
 		{
 			name: 'Coffee subscription',
@@ -61,6 +61,7 @@ const shippedTrialCart = ( total, expressSelected ) => ( {
 				totals: {
 					total_price: total,
 					total_items: '2000',
+					total_tax: tax,
 					currency_minor_unit: 2,
 					currency_prefix: '$',
 				},
@@ -815,11 +816,21 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			apiFetch
 				.mockResolvedValueOnce( {
 					headers: new Map(),
-					json: () => shippedTrialCart( '2600', false ),
+					json: () =>
+						shippedTrialCart( {
+							total: '2600',
+							expressSelected: false,
+						} ),
 				} )
 				.mockResolvedValueOnce( {
 					headers: new Map( [ [ 'Nonce', 'selected_rate_nonce' ] ] ),
-					json: () => shippedTrialCart( '3250', true ),
+					// The server recalculates tax, so replacing the earlier shipping charge cannot produce this total.
+					json: () =>
+						shippedTrialCart( {
+							total: '3330',
+							expressSelected: true,
+							tax: '80',
+						} ),
 				} )
 				.mockResolvedValueOnce( {
 					headers: new Map(),
@@ -903,10 +914,11 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 					{
 						lineItems: [
 							{
-								name: 'Coffee subscription (recurring) - Recurring total: $32.50 / month on May 9, 2027',
+								name: 'Coffee subscription (recurring) - Recurring total: $33.30 / month on May 9, 2027',
 								amount: 2000,
 							},
 							{ name: 'Shipping', amount: 1250 },
+							{ name: 'Tax', amount: 80 },
 						],
 					},
 				],
@@ -914,7 +926,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect( rateEvent.reject ).not.toHaveBeenCalled();
 			expect( currentElements.update.mock.calls ).toStrictEqual( [
 				[ { amount: 2600, setupFutureUsage: null } ],
-				[ { amount: 3250, setupFutureUsage: null } ],
+				[ { amount: 3330, setupFutureUsage: null } ],
 			] );
 			expect( apiFetch ).toHaveBeenCalledTimes( 3 );
 			expect( apiFetch ).toHaveBeenNthCalledWith(
