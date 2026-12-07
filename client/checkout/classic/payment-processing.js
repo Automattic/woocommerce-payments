@@ -347,21 +347,11 @@ function appendSetupIntentToForm( $form, confirmedIntent ) {
 const getComponents = ( domElement ) =>
 	gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
 
-/**
- * After a few seconds without Stripe.js, explains in each payment method's
- * box that hasn't mounted yet why its fields are missing, and stops that
- * method from being submitted until it mounts.
- *
- * @param {HTMLElement[]} domElements The UPE elements waiting to mount.
- * @return {Function} Cancels the notice if everything mounts in time.
- */
+/** See `startStripeJsSlowNotice()` in `stripe-js-notice.js`. */
 export const startStripeJsSlowNotice = ( domElements ) =>
 	startNotice( domElements, getComponents );
 
-/**
- * Puts the Stripe.js notice back, silently, in boxes still waiting for
- * Stripe.js, after WooCommerce cleared it or replaced the boxes.
- */
+/** See `restoreStripeJsSlowNotices()` in `stripe-js-notice.js`. */
 export const restoreStripeJsSlowNotices = () => restoreNotices( getComponents );
 
 /**
