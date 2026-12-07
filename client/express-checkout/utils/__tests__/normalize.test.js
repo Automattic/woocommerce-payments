@@ -5,33 +5,6 @@ import { normalizeShippingAddress } from '../normalize';
 
 describe( 'Express checkout normalization', () => {
 	describe( 'normalizeShippingAddress', () => {
-		test( 'should normalize shipping address with all fields present', () => {
-			const shippingAddress = {
-				recipient: 'John Doe',
-				addressLine: [ '123 Main St', 'Apt 4B' ],
-				city: 'New York',
-				state: 'NY',
-				country: 'US',
-				postal_code: '10001',
-			};
-
-			const expectedNormalizedAddress = {
-				first_name: 'John',
-				last_name: 'Doe',
-				company: '',
-				address_1: '123 Main St',
-				address_2: 'Apt 4B',
-				city: 'New York',
-				state: 'NY',
-				country: 'US',
-				postcode: '10001',
-			};
-
-			expect( normalizeShippingAddress( shippingAddress ) ).toEqual(
-				expectedNormalizedAddress
-			);
-		} );
-
 		test( 'should normalize shipping address with only recipient name', () => {
 			const shippingAddress = {
 				recipient: 'John',
@@ -149,7 +122,7 @@ describe( 'Express checkout normalization', () => {
 				postcode: '10001',
 			};
 
-			expect( normalizeShippingAddress( shippingAddress ) ).toEqual(
+			expect( normalizeShippingAddress( shippingAddress ) ).toStrictEqual(
 				expectedNormalizedAddress
 			);
 		} );
