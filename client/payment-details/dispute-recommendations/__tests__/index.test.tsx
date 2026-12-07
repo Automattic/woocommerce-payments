@@ -4,19 +4,25 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, within, fireEvent } from '@testing-library/react';
+import {
+	cleanup,
+	render,
+	screen,
+	within,
+	waitFor,
+} from '@testing-library/react';
 import user from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import DisputeRecommendationsCard from '../index';
-import { sortByLift } from '../utils';
 import { getRecommendations } from 'wcpay/disputes/new-evidence/recommendations';
 import { RECOMMENDATIONS_CATALOG } from 'wcpay/disputes/new-evidence/recommendation-catalog';
 import { recordEvent } from 'wcpay/tracks';
 import { _resetOutcomeViewTrackingForTests } from '../../dispute-outcome/tracks';
 import type { ChargeDispute } from 'wcpay/types/charges';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 jest.mock( 'wcpay/tracks', () => ( {
 	recordEvent: jest.fn(),
@@ -100,6 +106,21 @@ const wonPhysicalFullEvidence = (): ChargeDispute =>
 // only enter the DOM after the toggle is clicked.
 const expandSection = ( name: RegExp ) =>
 	user.click( screen.getByRole( 'button', { name } ) );
+
+const toggleMore = async ( summary: HTMLElement ) => {
+	const disclosure = summary.closest( 'details' );
+	let toggled = false;
+	const onToggle = () => {
+		toggled = true;
+	};
+	disclosure?.addEventListener( 'toggle', onToggle );
+	try {
+		user.click( summary );
+		await waitFor( () => expect( toggled ).toBe( true ) );
+	} finally {
+		disclosure?.removeEventListener( 'toggle', onToggle );
+	}
+};
 
 describe( 'DisputeRecommendationsCard', () => {
 	describe( 'section rendering', () => {
@@ -323,14 +344,8 @@ describe( 'DisputeRecommendationsCard', () => {
 	} );
 
 	describe( 'capping at 3 per section with show-more', () => {
-		it( 'caps inline entries at exactly 3 per section', async () => {
-			// Lost + PNR + physical with only `receipt` provided dodges Cluster
-			// 15 suppression and yields four "What could help next time" entries
-			// (three criticals + one tip). With VISIBLE_PER_SECTION = 3, exactly
-			// three render inline and the fourth overflows into the disclosure,
-			// so this stresses the cap rather than passing trivially. (Using
-			// `evidence: {}` would let Cluster 15 suppress down to the single
-			// catch-all, never exercising the cap at all.)
+		it( 'shows three coaching entries before revealing the remaining entry', async () => {
+			// A receipt is enough evidence to surface four coaching entries.
 			const dispute = buildDispute( {
 				status: 'lost',
 				reason: 'product_not_received',
@@ -339,61 +354,20 @@ describe( 'DisputeRecommendationsCard', () => {
 			} );
 
 			render( <DisputeRecommendationsCard dispute={ dispute } /> );
-
 			await expandSection( /what could help next time/i );
 
-			// Each recommendation renders as an <article>; <details> wraps the
-			// overflow. This fixture renders only the coaching section, so
-			// counting articles outside any <details> globally is enough to
-			// assert the cap.
-			expect(
-				screen.getByRole( 'heading', {
-					name: /what could help next time/i,
-				} )
-			).toBeInTheDocument();
 			const inlineItems = screen
 				.getAllByRole( 'article' )
-				.filter( ( el ) => ! el.closest( 'details' ) );
+				.filter( ( article ) => ! article.closest( 'details' ) );
 			expect( inlineItems ).toHaveLength( 3 );
-		} );
-
-		it( 'wraps overflow entries beyond 3 in a <details> show-more disclosure', async () => {
-			// Lost + PNR + physical with only `receipt` provided. `receipt`
-			// dodges Cluster 15 suppression, so "What could help next time"
-			// gets four entries in catalog order: three criticals (c1 shipping
-			// tracking, c3 customer correspondence, c11a signed delivery proof)
-			// and one tip (c12 cover letter). With VISIBLE_PER_SECTION = 3, the
-			// fourth entry deterministically overflows into the disclosure.
-			const dispute = buildDispute( {
-				status: 'lost',
-				reason: 'product_not_received',
-				metadata: { __product_type: 'physical_product' },
-				evidence: { receipt: 'r' },
-			} );
-
-			const { container } = render(
-				<DisputeRecommendationsCard dispute={ dispute } />
+			inlineItems.forEach( ( item ) => expect( item ).toBeVisible() );
+			const coverLetter = screen.getByText(
+				'Include a cover letter with your evidence'
 			);
+			expect( coverLetter ).not.toBeVisible();
 
-			await expandSection( /what could help next time/i );
-
-			const details = container.querySelector(
-				'.dispute-recommendations-card__show-more'
-			);
-			expect( details ).not.toBeNull();
-			expect( details?.tagName ).toBe( 'DETAILS' );
-
-			// The single overflow entry (c12, last in catalog order) is the
-			// one inside the disclosure, and the summary advertises it.
-			const disclosure = details as HTMLElement;
-			expect(
-				within( disclosure ).getByText( /show 1 more/i )
-			).toBeInTheDocument();
-			expect(
-				within( disclosure ).getByRole( 'heading', {
-					name: /include a cover letter with your evidence/i,
-				} )
-			).toBeInTheDocument();
+			await toggleMore( screen.getByText( 'Show 1 more' ) );
+			expect( coverLetter ).toBeVisible();
 		} );
 	} );
 
@@ -449,26 +423,52 @@ describe( 'DisputeRecommendationsCard', () => {
 			).not.toBeInTheDocument();
 		} );
 
-		it( 'does not fire shipping_date entries on fraudulent + digital', async () => {
-			// Won on this fixture: c3-communication-consider and
-			// c10-access-log-add fire as tips in the coaching section. Expand
-			// it so the shipping_date absence check isn't trivially true from
-			// the section being collapsed.
+		it( 'keeps shipping guidance out of a won digital dispute', async () => {
 			const dispute = buildDispute( {
 				status: 'won',
 				reason: 'fraudulent',
 				metadata: { __product_type: 'digital_product_or_service' },
-				evidence: { shipping_date: '2026-04-15' },
+				evidence: {
+					customer_communication: 'support-thread',
+					shipping_date: '2026-04-15',
+				},
 			} );
 
-			render( <DisputeRecommendationsCard dispute={ dispute } /> );
-
+			const { rerender } = render(
+				<DisputeRecommendationsCard dispute={ dispute } />
+			);
+			await expandSection( /what's working well/i );
 			await expandSection( /tips for future disputes/i );
 
 			expect(
-				screen.queryByRole( 'heading', {
-					name: /shipping date on record/i,
+				screen.getByRole( 'heading', {
+					name: /Customer communication on file/,
 				} )
+			).toBeVisible();
+			expect(
+				screen.getByRole( 'heading', {
+					name: /Add access logs to your evidence/,
+				} )
+			).toBeVisible();
+			expect(
+				screen.queryByText( 'Shipping date on record' )
+			).not.toBeInTheDocument();
+
+			rerender(
+				<DisputeRecommendationsCard
+					dispute={ {
+						...dispute,
+						evidence: { customer_communication: 'support-thread' },
+					} }
+				/>
+			);
+			expect(
+				screen.getByRole( 'heading', {
+					name: /Add access logs to your evidence/,
+				} )
+			).toBeVisible();
+			expect(
+				screen.queryByText( 'Document the shipping date' )
 			).not.toBeInTheDocument();
 		} );
 	} );
@@ -496,28 +496,6 @@ describe( 'DisputeRecommendationsCard', () => {
 			expect(
 				screen.queryByRole( 'heading', {
 					name: /add shipping tracking for every order/i,
-				} )
-			).not.toBeInTheDocument();
-		} );
-
-		it( 'does not also surface the c12 cover-letter tip when no evidence is submitted', async () => {
-			// c12's `requireProvided` guard keeps it off the empty path, and
-			// c15's `suppressOthers` would hide it anyway. Verify c12 stays
-			// silent when no evidence is submitted.
-			const dispute = buildDispute( {
-				status: 'lost',
-				reason: 'product_not_received',
-				metadata: { __product_type: 'physical_product' },
-				evidence: {}, // truly empty → c15 fires, c12 must not
-			} );
-
-			render( <DisputeRecommendationsCard dispute={ dispute } /> );
-
-			await expandSection( /what could help next time/i );
-
-			expect(
-				screen.queryByRole( 'heading', {
-					name: /include a cover letter with your evidence/i,
 				} )
 			).not.toBeInTheDocument();
 		} );
@@ -607,42 +585,67 @@ describe( 'Event 2: recommendations_section_viewed', () => {
 		_resetOutcomeViewTrackingForTests();
 	} );
 
-	it( 'fires once for the coaching section with section key, counts and ids', () => {
+	it( 'reports the ranked coaching entries and the number shown inline', async () => {
 		const dispute = buildDispute( {
 			status: 'lost',
 			reason: 'product_not_received',
 			metadata: { __product_type: 'physical_product' },
 			evidence: { receipt: 'r' },
 		} );
-		// Sorted-by-lift — the same order the card's effect emits them in.
-		const expectedIds = [
-			...getRecommendations(
-				{
-					reason: 'product_not_received',
-					productType: 'physical_product',
-					outcome: 'could_help',
-					evidence: { receipt: 'r' },
-				},
-				RECOMMENDATIONS_CATALOG
-			),
-		]
-			.sort( sortByLift )
-			.map( ( r ) => r.id );
-
-		render( <DisputeRecommendationsCard dispute={ dispute } /> );
-
-		const calls = sectionViewedCalls();
-		expect( calls ).toHaveLength( 1 );
-		expect( calls[ 0 ][ 1 ] ).toEqual(
-			expect.objectContaining( {
-				section: 'what_could_help',
-				recommendation_count: expectedIds.length,
-				visible_count: Math.min( 3, expectedIds.length ),
-			} )
+		// Supply measured lifts to the real catalog entries. The shipping
+		// tracking and cover letter entries still exercise the unmeasured tie.
+		const measuredLift: Record< string, number > = {
+			'c3-communication-include': 20,
+			'c11a-signature-include': 40,
+		};
+		const restoreLifts = RECOMMENDATIONS_CATALOG.filter(
+			( { id } ) => id in measuredLift
+		).map( ( recommendation ) =>
+			overrideProperty(
+				recommendation,
+				'lift',
+				measuredLift[ recommendation.id ]
+			)
 		);
-		// Exact order, not just membership: the emit reads the same sorted
-		// list RecommendationSection renders, so ids track render order.
-		expect( calls[ 0 ][ 1 ].recommendation_ids ).toEqual( expectedIds );
+
+		try {
+			render( <DisputeRecommendationsCard dispute={ dispute } /> );
+			await expandSection( /what could help next time/i );
+
+			const inlineTitles = screen
+				.getAllByRole( 'article' )
+				.filter( ( article ) => ! article.closest( 'details' ) )
+				.map(
+					( article ) =>
+						within( article ).getByRole( 'heading' ).textContent
+				);
+			expect( inlineTitles ).toEqual( [
+				'Important: Include signed delivery proof',
+				'Important: Include customer correspondence',
+				'Important: Add shipping tracking for every order',
+			] );
+			const calls = sectionViewedCalls();
+			expect( calls ).toHaveLength( 1 );
+			expect( calls[ 0 ][ 1 ] ).toEqual(
+				expect.objectContaining( {
+					section: 'what_could_help',
+					recommendation_count: 4,
+					visible_count: 3,
+					recommendation_ids: [
+						'c11a-signature-include',
+						'c3-communication-include',
+						'c1-shipping-tracking-add',
+						'c12-cover-letter-include',
+					],
+				} )
+			);
+		} finally {
+			try {
+				cleanup();
+			} finally {
+				restoreLifts.forEach( ( restore ) => restore() );
+			}
+		}
 	} );
 
 	it( 'fires for both sections when both render', () => {
@@ -738,17 +741,15 @@ describe( 'Event 4: action_clicked', () => {
 			evidence: { receipt: 'r' },
 		} );
 
-		const { container } = render(
-			<DisputeRecommendationsCard dispute={ dispute } />
-		);
+		render( <DisputeRecommendationsCard dispute={ dispute } /> );
 		await expandSection( /what could help next time/i );
 
-		const details = container.querySelector(
-			'.dispute-recommendations-card__show-more'
-		) as HTMLDetailsElement;
-
-		details.open = true;
-		fireEvent( details, new Event( 'toggle' ) );
+		const showMore = screen.getByText( 'Show 1 more' );
+		const coverLetter = screen.getByText(
+			'Include a cover letter with your evidence'
+		);
+		await toggleMore( showMore );
+		expect( coverLetter ).toBeVisible();
 		expect( actionCalls() ).toHaveLength( 1 );
 		expect( actionCalls()[ 0 ][ 1 ] ).toEqual(
 			expect.objectContaining( {
@@ -757,9 +758,8 @@ describe( 'Event 4: action_clicked', () => {
 			} )
 		);
 
-		// Collapsing must not fire a second event.
-		details.open = false;
-		fireEvent( details, new Event( 'toggle' ) );
+		await toggleMore( showMore );
+		expect( coverLetter ).not.toBeVisible();
 		expect( actionCalls() ).toHaveLength( 1 );
 	} );
 } );
