@@ -1476,19 +1476,20 @@ describe( 'Stripe.js slow to load', () => {
 			.querySelectorAll( '.woocommerce-error' )
 			.forEach( ( notice ) => notice.remove() );
 
-	// The markup WooCommerce renders around a method: its radio, then its
-	// box with the fields and the "save payment method" checkbox.
+	// The markup WooCommerce renders around the card method: its radio, then
+	// its box with the fields and the "save payment method" checkbox.
+	// Returns the card's UPE element.
 	let listItem;
-	const createPaymentMethodListItem = ( paymentMethodType ) => {
+	const createCardListItem = () => {
 		listItem = document.createElement( 'li' );
 		listItem.innerHTML = `
 			<input type="radio" name="payment_method" aria-describedby="wcpay-test-description" />
 			<div class="payment_box">
-				<div class="wcpay-upe-element" data-payment-method-type="${ paymentMethodType }"></div>
+				<div class="wcpay-upe-element" data-payment-method-type="card"></div>
 				<p class="woocommerce-SavedPaymentMethods-saveNew"></p>
 			</div>`;
 		document.body.appendChild( listItem );
-		return listItem;
+		return listItem.querySelector( '.wcpay-upe-element' );
 	};
 
 	// Stripe.js as getStripe() sees it once it's ready: `window.Stripe`
@@ -1676,8 +1677,7 @@ describe( 'Stripe.js slow to load', () => {
 	} );
 
 	test( 'a late mount after the notice was removed restores the box', async () => {
-		createPaymentMethodListItem( 'card' );
-		const element = listItem.querySelector( '.wcpay-upe-element' );
+		const element = createCardListItem();
 		const saveNew = listItem.querySelector(
 			'.woocommerce-SavedPaymentMethods-saveNew'
 		);
@@ -1692,11 +1692,11 @@ describe( 'Stripe.js slow to load', () => {
 	} );
 
 	test( 'keeps the save checkbox hidden when WooCommerce shows it again', () => {
-		createPaymentMethodListItem( 'card' );
+		const element = createCardListItem();
 		const saveNew = listItem.querySelector(
 			'.woocommerce-SavedPaymentMethods-saveNew'
 		);
-		showSlowNotice( listItem.querySelector( '.wcpay-upe-element' ) );
+		showSlowNotice( element );
 
 		// What WooCommerce's tokenization form does on a token change or
 		// updated_checkout.
@@ -1707,8 +1707,7 @@ describe( 'Stripe.js slow to load', () => {
 	} );
 
 	test( "leaves WooCommerce's own hiding of the save checkbox when the fields load", async () => {
-		createPaymentMethodListItem( 'card' );
-		const element = listItem.querySelector( '.wcpay-upe-element' );
+		const element = createCardListItem();
 		const saveNew = listItem.querySelector(
 			'.woocommerce-SavedPaymentMethods-saveNew'
 		);
@@ -1930,8 +1929,7 @@ describe( 'Stripe.js slow to load', () => {
 	} );
 
 	test( 'points the method radio at the notice while it shows', async () => {
-		createPaymentMethodListItem( 'card' );
-		const element = listItem.querySelector( '.wcpay-upe-element' );
+		const element = createCardListItem();
 		const radio = listItem.querySelector( 'input[name="payment_method"]' );
 		showSlowNotice( element );
 
@@ -1949,7 +1947,7 @@ describe( 'Stripe.js slow to load', () => {
 	} );
 
 	test( 'with saved methods listed, points the new payment method radio at the notice', () => {
-		createPaymentMethodListItem( 'card' );
+		const element = createCardListItem();
 		// WooCommerce lists saved methods first, ending with a "new
 		// payment method" radio that reveals the fields.
 		listItem
@@ -1958,7 +1956,6 @@ describe( 'Stripe.js slow to load', () => {
 				'afterbegin',
 				'<input type="radio" name="wc-woocommerce_payments-payment-token" value="new" />'
 			);
-		const element = listItem.querySelector( '.wcpay-upe-element' );
 		startStripeJsSlowNotice( [ element ] );
 
 		jest.advanceTimersByTime( stripeJsSlowLoadMs );
@@ -1972,12 +1969,11 @@ describe( 'Stripe.js slow to load', () => {
 	} );
 
 	test( 'points the method radio at the notice when a theme wraps the box', () => {
-		createPaymentMethodListItem( 'card' );
+		const element = createCardListItem();
 		const paymentBox = listItem.querySelector( '.payment_box' );
 		const wrapper = document.createElement( 'div' );
 		paymentBox.replaceWith( wrapper );
 		wrapper.appendChild( paymentBox );
-		const element = listItem.querySelector( '.wcpay-upe-element' );
 		listItem.classList.add( 'wc_payment_method' );
 		startStripeJsSlowNotice( [ element ] );
 
@@ -1994,9 +1990,10 @@ describe( 'Stripe.js slow to load', () => {
 	describe( 'focus on the "save payment method" checkbox', () => {
 		let checkbox;
 		let radio;
+		let element;
 
 		beforeEach( () => {
-			createPaymentMethodListItem( 'card' );
+			element = createCardListItem();
 			listItem.querySelector(
 				'.woocommerce-SavedPaymentMethods-saveNew'
 			).innerHTML = '<input type="checkbox" />';
@@ -2009,7 +2006,6 @@ describe( 'Stripe.js slow to load', () => {
 		test( 'moves to the notice when WooCommerce hides the only radio', () => {
 			// With a single gateway, WooCommerce hides its radio.
 			radio.getClientRects = () => [];
-			const element = listItem.querySelector( '.wcpay-upe-element' );
 			checkbox.focus();
 			startStripeJsSlowNotice( [ element ] );
 
@@ -2024,7 +2020,6 @@ describe( 'Stripe.js slow to load', () => {
 		test( 'goes back to the checkbox when a late mount removes the focused notice', async () => {
 			radio.getClientRects = () => [];
 			checkbox.getClientRects = () => [ {} ];
-			const element = listItem.querySelector( '.wcpay-upe-element' );
 			checkbox.focus();
 			showSlowNotice( element );
 
@@ -2035,7 +2030,6 @@ describe( 'Stripe.js slow to load', () => {
 
 		test( 'moves to a filled notice after a Stripe load error', async () => {
 			radio.getClientRects = () => [];
-			const element = listItem.querySelector( '.wcpay-upe-element' );
 			await mountStripePaymentElement( apiMock, element );
 			let textOnFocus;
 			element.addEventListener( 'focusin', ( event ) => {
@@ -2052,9 +2046,7 @@ describe( 'Stripe.js slow to load', () => {
 
 		test( 'moves to the method radio when the notice hides the checkbox', () => {
 			checkbox.focus();
-			startStripeJsSlowNotice( [
-				listItem.querySelector( '.wcpay-upe-element' ),
-			] );
+			startStripeJsSlowNotice( [ element ] );
 
 			jest.advanceTimersByTime( stripeJsSlowLoadMs );
 
@@ -2064,7 +2056,6 @@ describe( 'Stripe.js slow to load', () => {
 		} );
 
 		test( 'lands on a radio that already describes the filled notice', () => {
-			const element = listItem.querySelector( '.wcpay-upe-element' );
 			let stateOnFocus;
 			radio.addEventListener( 'focus', () => {
 				const notice = getNotice( element );
@@ -2100,9 +2091,7 @@ describe( 'Stripe.js slow to load', () => {
 
 			test( 'stays put', () => {
 				elsewhere.focus();
-				startStripeJsSlowNotice( [
-					listItem.querySelector( '.wcpay-upe-element' ),
-				] );
+				startStripeJsSlowNotice( [ element ] );
 
 				jest.advanceTimersByTime( stripeJsSlowLoadMs );
 
