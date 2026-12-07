@@ -2084,6 +2084,38 @@ describe( 'Stripe.js slow to load', () => {
 			expect( document.querySelector( '.woocommerce-error' ) ).toBeNull();
 		} );
 
+		// onMounted applies the method's country restriction, which a box
+		// that already holds the element still needs.
+		test( 'calls onMounted for a box that already holds the element', async () => {
+			const onMounted = jest.fn();
+			await mountStripePaymentElement( apiMock, cardElement );
+
+			await mountStripePaymentElements(
+				apiMock,
+				[ cardElement ],
+				'shortcode_checkout',
+				onMounted
+			);
+
+			expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+			expect( onMounted ).toHaveBeenCalledWith( cardElement );
+		} );
+
+		test( 'calls onMounted for a box removed from the page', async () => {
+			const onMounted = jest.fn();
+			cardElement.remove();
+
+			await mountStripePaymentElements(
+				apiMock,
+				[ cardElement ],
+				'shortcode_checkout',
+				onMounted
+			);
+
+			expect( mockMountFunction ).not.toHaveBeenCalled();
+			expect( onMounted ).toHaveBeenCalledWith( cardElement );
+		} );
+
 		test( 'an early Stripe.js wait failure without Stripe.js still shows the notice after 5 s', async () => {
 			delete window.Stripe;
 			const waitError = markStripeJsWaitError(
