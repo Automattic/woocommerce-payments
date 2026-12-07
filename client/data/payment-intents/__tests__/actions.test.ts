@@ -1,6 +1,11 @@
 /** @format */
 
 /**
+ * External dependencies
+ */
+import type { APIFetchOptions } from '@wordpress/api-fetch';
+
+/**
  * Internal dependencies
  */
 import {
@@ -9,9 +14,6 @@ import {
 } from '../../store-names';
 import { Charge } from 'wcpay/types/charges';
 
-jest.mock( '@wordpress/api-fetch', () => jest.fn() );
-
-type ApiFetch = typeof import( '@wordpress/api-fetch' ).default;
 type DataRegistry = typeof import( '@wordpress/data' );
 type Notice = { status: 'success' | 'error'; content: string };
 
@@ -49,7 +51,7 @@ const charge = {
 
 describe( 'refundCharge', () => {
 	let registry: DataRegistry;
-	let mockApiFetch: jest.MockedFunction< ApiFetch >;
+	let mockApiFetch: jest.Mock< Promise< unknown >, [ APIFetchOptions ] >;
 
 	const refundCharge = ( target: Charge, reason: string | null ) =>
 		(
@@ -69,15 +71,22 @@ describe( 'refundCharge', () => {
 		 ).getNotices();
 
 	beforeEach( () => {
+		const request = jest
+			.fn< Promise< unknown >, [ APIFetchOptions ] >()
+			.mockResolvedValue( { id: 501, amount: '25.00' } );
+		mockApiFetch = request;
 		// Isolate the default registry, including resolution metadata and notices.
 		// Import only the entry store, as on a fresh payment details page.
 		jest.isolateModules( () => {
+			// This middleware belongs to the API module instance inside the case.
+			const { default: apiFetch } = jest.requireActual(
+				'@wordpress/api-fetch'
+			) as typeof import( '@wordpress/api-fetch' );
+			apiFetch.use( ( options ) => request( options ) );
 			registry = jest.requireActual( '@wordpress/data' );
-			mockApiFetch = jest.requireMock( '@wordpress/api-fetch' );
 			jest.requireActual( '../store' );
 			registerNotices( registry );
 		} );
-		mockApiFetch.mockResolvedValue( { id: 501, amount: '25.00' } );
 	} );
 
 	afterEach( () => {
@@ -110,6 +119,8 @@ describe( 'refundCharge', () => {
 	} );
 
 	it( 'refunds the captured amount of a partially captured charge', async () => {
+		mockApiFetch.mockResolvedValueOnce( { id: 502, amount: '10.00' } );
+
 		await refundCharge(
 			{
 				...charge,
@@ -157,19 +168,22 @@ describe( 'refundCharge', () => {
 			null
 		);
 
-		expect( mockApiFetch.mock.calls ).toStrictEqual( [
-			[
-				{
-					path: '/wc/v3/payments/refund/',
-					method: 'post',
-					data: {
-						charge_id: 'ch_flagged',
-						order_id: undefined,
-						amount: 700,
-						reason: null,
-					},
+		// apiFetch serializes data as JSON, which omits undefined properties.
+		expect(
+			mockApiFetch.mock.calls.map( ( [ { data, ...request } ] ) => ( {
+				...request,
+				data: JSON.parse( JSON.stringify( data ) ),
+			} ) )
+		).toStrictEqual( [
+			{
+				path: '/wc/v3/payments/refund/',
+				method: 'post',
+				data: {
+					charge_id: 'ch_flagged',
+					amount: 700,
+					reason: null,
 				},
-			],
+			},
 		] );
 		expect( getNotices() ).toStrictEqual( [
 			{ status: 'success', content: 'Refunded payment #pi_1.' },
