@@ -176,7 +176,9 @@ describe( 'Stripe Payment Element mounting', () => {
 	let mockDomElement;
 
 	beforeEach( () => {
+		// Real boxes are on the page, and a removed one is never mounted.
 		mockDomElement = document.createElement( 'div' );
+		document.body.appendChild( mockDomElement );
 		eventHandlersFromElementsCreate = {};
 		getUPEConfig.mockImplementation( ( argument ) => {
 			if ( argument === 'paymentMethodsConfig' ) {
@@ -207,6 +209,7 @@ describe( 'Stripe Payment Element mounting', () => {
 	} );
 
 	afterEach( () => {
+		mockDomElement.remove();
 		jest.clearAllMocks();
 	} );
 

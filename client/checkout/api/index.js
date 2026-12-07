@@ -10,8 +10,9 @@ import {
 } from 'wcpay/utils/express-checkout';
 import {
 	assertStripeJsOrigin,
-	isStripeJsSrcPending,
+	isStripeJsReady,
 } from '../utils/verify-stripe-origin';
+import { markStripeJsWaitError } from '../utils/stripe-js-load';
 
 /**
  * Handles generic connections to the server and Stripe.
@@ -65,22 +66,26 @@ export default class WCPayAPI {
 	}
 
 	async getStripe( forceAccountRequest = false ) {
-		// Fail now on a foreign `src` rather than wait for a `window.Stripe` that may
-		// never load. A missing `src` is waited for: an optimizer may restore it.
-		assertStripeJsOrigin( { allowNoSrc: true } );
+		try {
+			// Fail now on a foreign `src` rather than wait for a `window.Stripe` that may
+			// never load. A missing `src` is waited for: an optimizer may restore it.
+			assertStripeJsOrigin( { allowNoSrc: true } );
 
-		const maxWaitTime = 600 * 1000; // 600 seconds
-		const waitInterval = 100;
-		let currentWaitTime = 0;
-		while ( ! window.Stripe || isStripeJsSrcPending() ) {
-			await new Promise( ( resolve ) =>
-				setTimeout( resolve, waitInterval )
-			);
-			currentWaitTime += waitInterval;
-			if ( currentWaitTime > maxWaitTime ) {
-				assertStripeJsOrigin();
-				throw new Error( 'Stripe object not found' );
+			const maxWaitTime = 600 * 1000; // 600 seconds
+			const waitInterval = 100;
+			let currentWaitTime = 0;
+			while ( ! isStripeJsReady() ) {
+				await new Promise( ( resolve ) =>
+					setTimeout( resolve, waitInterval )
+				);
+				currentWaitTime += waitInterval;
+				if ( currentWaitTime > maxWaitTime ) {
+					assertStripeJsOrigin();
+					throw new Error( 'Stripe object not found' );
+				}
 			}
+		} catch ( error ) {
+			throw markStripeJsWaitError( error );
 		}
 		return this.__getStripe( forceAccountRequest );
 	}

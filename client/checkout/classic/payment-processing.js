@@ -1,9 +1,4 @@
 /**
- * External dependencies
- */
-import { __ } from '@wordpress/i18n';
-
-/**
  * Internal dependencies
  */
 import { getUPEConfig } from 'wcpay/utils/checkout';
@@ -37,6 +32,15 @@ import {
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
+import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
+import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
+import {
+	clearStripeJsSlowNotice,
+	getBlockedMethodMessage,
+	restoreStripeJsSlowNotices as restoreNotices,
+	showStripeLoadError,
+	startStripeJsSlowNotice as startNotice,
+} from './stripe-js-notice';
 
 // It looks like on file import there are some side effects. Should probably be fixed.
 const gatewayUPEComponents = {};
@@ -255,7 +259,8 @@ async function createStripePaymentMethod(
  * @param {Object} api               The API object used to create the Stripe payment element.
  * @param {string} paymentMethodType The type of Stripe payment method to create.
  * @param {string} elementsLocation  The location of the UPE elements.
- * @return {Object} A promise that resolves with the created Stripe payment element.
+ * @return {Object} A promise that resolves with the Stripe payment element: the one another mount loop
+ *                  stored while Stripe.js loaded, if any, else a new one.
  */
 async function createStripePaymentElement(
 	api,
@@ -288,6 +293,16 @@ async function createStripePaymentElement(
 	};
 
 	const stripe = await api.getStripeForUPE( paymentMethodType );
+
+	// When WooCommerce replaces the payment boxes while Stripe.js loads, the
+	// mount loops for the old and new boxes both wait here. Creating a second
+	// element would replace the one already mounted in the live box with one
+	// that is never mounted, so reuse it.
+	const existingElement =
+		gatewayUPEComponents[ paymentMethodType ].upeElement;
+	if ( existingElement ) {
+		return existingElement;
+	}
 
 	const elements = stripe.elements( options );
 	const upeSettings = getUpeSettings( paymentMethodType );
@@ -328,6 +343,16 @@ function appendSetupIntentToForm( $form, confirmedIntent ) {
 
 	$form.append( input );
 }
+
+const getComponents = ( domElement ) =>
+	gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
+
+/** See `startStripeJsSlowNotice()` in `stripe-js-notice.js`. */
+export const startStripeJsSlowNotice = ( domElements ) =>
+	startNotice( domElements, getComponents );
+
+/** See `restoreStripeJsSlowNotices()` in `stripe-js-notice.js`. */
+export const restoreStripeJsSlowNotices = () => restoreNotices( getComponents );
 
 /**
  * Mounts the existing Stripe Payment Element to the DOM element.
@@ -376,26 +401,71 @@ export async function mountStripePaymentElement(
 			paymentMethodType,
 			elementsLocation
 		) );
+	// WooCommerce can replace the payment boxes while Stripe.js loads, and
+	// the mount loop for the old box can wake after the live box mounted.
+	// Mounting the shared element into the removed box would take the
+	// fields off the page. Another update that keeps the box can start a
+	// second loop on it, which must not mount the element a second time.
+	const components = gatewayUPEComponents[ paymentMethodType ];
+	if ( ! domElement.isConnected || components.mountedIn === domElement ) {
+		return;
+	}
+	clearStripeJsSlowNotice( domElement, components );
 	upeElement.mount( domElement );
-	upeElement.on( 'loaderror', ( e ) => {
-		// setting the flag to true to prevent the form from being submitted.
-		gatewayUPEComponents[ paymentMethodType ].hasLoadError = true;
-		// unset any styling to ensure the WC error message wrapper can take more width.
-		domElement.style.padding = '0';
-		// creating a new element to be added to the DOM, so that the message can be displayed.
-		const messageWrapper = document.createElement( 'div' );
-		messageWrapper.classList.add( 'woocommerce-error' );
-		messageWrapper.innerHTML = e.error.message;
-		messageWrapper.style.margin = '0';
-		domElement.appendChild( messageWrapper );
-		// hiding any "save payment method" checkboxes.
-		const savePaymentMethodWrapper = domElement
-			.closest( '.payment_box' )
-			?.querySelector( '.woocommerce-SavedPaymentMethods-saveNew' );
-		if ( savePaymentMethodWrapper ) {
-			savePaymentMethodWrapper.style.display = 'none';
+	components.mountedIn = domElement;
+	upeElement.on( 'loaderror', ( e ) =>
+		showStripeLoadError( domElement, components, e.error.message )
+	);
+}
+
+/**
+ * Mounts each payment method's element in turn. If Stripe.js hasn't loaded
+ * after a few seconds, the boxes still waiting explain why.
+ *
+ * @param {Object}        api              The API object.
+ * @param {HTMLElement[]} domElements      The UPE elements to mount.
+ * @param {string}        elementsLocation The location of the UPE elements.
+ * @param {Function}      onMounted        Called with each element after its mount
+ *                                         attempt, including boxes that were
+ *                                         skipped.
+ */
+export async function mountStripePaymentElements(
+	api,
+	domElements,
+	elementsLocation,
+	onMounted = () => {}
+) {
+	const cancelSlowNotice = startStripeJsSlowNotice( domElements );
+	try {
+		for ( const domElement of domElements ) {
+			await mountStripePaymentElement(
+				api,
+				domElement,
+				elementsLocation
+			);
+			onMounted( domElement );
 		}
-	} );
+	} catch ( error ) {
+		// Only a failed wait for a Stripe.js that isn't ready is what the
+		// notice explains: the timer keeps running so the boxes still get
+		// it, and the loop stops because every remaining method waits on the
+		// same Stripe.js. Anything else, such as missing checkout config or
+		// a foreign Stripe.js that did load, isn't an ad blocker, so the
+		// notice would mislead: the error surfaces as it did before this loop.
+		if ( isStripeJsReady() || ! isStripeJsWaitError( error ) ) {
+			cancelSlowNotice();
+			throw error;
+		}
+		// The notice tells the shopper; this keeps the cause for whoever
+		// debugs the empty box.
+		// eslint-disable-next-line no-console
+		console.warn(
+			'WooPayments: the payment fields could not be mounted because Stripe.js did not load.',
+			error
+		);
+		return;
+	}
+	cancelSlowNotice();
 }
 
 /**
@@ -494,17 +564,12 @@ export const processPayment = (
 		try {
 			await blockUI( $form );
 
-			const { elements, hasLoadError } =
-				gatewayUPEComponents[ paymentMethodType ];
-
-			if ( hasLoadError ) {
-				throw new Error(
-					__(
-						'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
-						'woocommerce-payments'
-					)
-				);
+			const components = gatewayUPEComponents[ paymentMethodType ];
+			const blockedMessage = getBlockedMethodMessage( components );
+			if ( blockedMessage ) {
+				throw new Error( blockedMessage );
 			}
+			const { elements } = components;
 
 			await validateElements( elements );
 			const paymentMethodObject = await createStripePaymentMethod(
@@ -565,16 +630,24 @@ export function __resetHasCheckoutCompleted() {
 }
 
 /**
- * Used only for testing, resets the gatewayUPEComponents internal cache of elements for a given property.
+ * Used only for testing, resets a payment method's entry in the
+ * gatewayUPEComponents cache: its element, where it is mounted, its Link
+ * email and whether it is blocked.
  *
- * @param {string} paymentMethodType The paymentMethodType we want to remove the upeElement from.
+ * @param {string} paymentMethodType The payment method to reset.
  * @return {void}
  */
 export function __resetGatewayUPEComponentsElement( paymentMethodType ) {
-	if ( gatewayUPEComponents[ paymentMethodType ]?.upeElement ) {
-		delete gatewayUPEComponents[ paymentMethodType ].upeElement;
-		delete gatewayUPEComponents[ paymentMethodType ].linkEmail;
+	const components = gatewayUPEComponents[ paymentMethodType ];
+	if ( ! components ) {
+		return;
 	}
+
+	delete components.upeElement;
+	delete components.linkEmail;
+	delete components.mountedIn;
+	delete components.loadErrorMessage;
+	components.hasLoadError = false;
 }
 
 export { isMissingRequiredAddressFieldsForBNPL };
