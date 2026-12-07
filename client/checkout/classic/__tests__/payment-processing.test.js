@@ -1433,7 +1433,10 @@ describe( 'Stripe.js slow to load', () => {
 	const checkoutForm = {
 		submit: jest.fn(),
 		addClass: jest.fn( () => ( { block: jest.fn() } ) ),
-		removeClass: jest.fn( () => ( { unblock: jest.fn() } ) ),
+		removeClass: jest.fn( () => ( {
+			unblock: jest.fn(),
+			submit: checkoutForm.submit,
+		} ) ),
 		attr: jest.fn().mockReturnValue( 'checkout' ),
 	};
 	let cardElement;
@@ -1650,6 +1653,7 @@ describe( 'Stripe.js slow to load', () => {
 
 		expect( showErrorCheckout ).not.toHaveBeenCalledWith( noticeText );
 		expect( mockCreatePaymentMethod ).toHaveBeenCalled();
+		expect( checkoutForm.submit ).toHaveBeenCalled();
 	} );
 
 	test( 'submitting works again after a late mount even if the notice was removed first', async () => {
@@ -1664,6 +1668,7 @@ describe( 'Stripe.js slow to load', () => {
 		await new Promise( ( resolve ) => setImmediate( resolve ) );
 
 		expect( mockCreatePaymentMethod ).toHaveBeenCalled();
+		expect( checkoutForm.submit ).toHaveBeenCalled();
 	} );
 
 	test( 'a late mount after the notice was removed restores the box', async () => {
