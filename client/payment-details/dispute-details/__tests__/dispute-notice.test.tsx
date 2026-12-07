@@ -2,7 +2,13 @@
 /**
  * External dependencies
  */
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+	cleanup,
+	getDefaultNormalizer,
+	render,
+	screen,
+	within,
+} from '@testing-library/react';
 import React from 'react';
 import type { DateSettings } from '@wordpress/date/build-types';
 
@@ -112,16 +118,30 @@ describe( 'DisputeNotice - Visa Compliance', () => {
 			/>
 		);
 
-		expect(
-			within( container ).getByText(
-				'Your customer’s bank claims this payment violates Visa’s rules. If you accept the dispute, you will forfeit the funds and pay the dispute fee. Challenging adds an additional $500 USD dispute fee that is only returned to you if you win.'
+		const expectedNotice =
+			'Your customer’s bank claims this payment violates Visa’s rules. You can challenge the dispute by 11:59 PM on September 9, 2023, or accept it. If you accept the dispute, you will forfeit the funds and pay the dispute fee. Challenging adds an additional $500 USD dispute fee that is only returned to you if you win.';
+		const normalizeText = getDefaultNormalizer();
+		const hasNoticeText = ( element: Element ) =>
+			normalizeText( element.textContent ?? '' ) === expectedNotice;
+		const notice = within( container ).getByText(
+			( directText, element ) =>
+				element !== null &&
+				hasNoticeText( element ) &&
+				! Array.from( element.children ).some( hasNoticeText )
+		);
+		expect( notice ).toBeVisible();
+
+		// Text inside a hidden descendant still contributes to textContent.
+		const noticeTextElements = Array.from(
+			notice.querySelectorAll( '*' )
+		).filter( ( element ) =>
+			Array.from( element.childNodes ).some(
+				( node ) => node instanceof Text && node.data.trim() !== ''
 			)
-		).toBeVisible();
-		expect(
-			within( container ).getByText(
-				'You can challenge the dispute by 11:59 PM on September 9, 2023, or accept it.'
-			)
-		).toBeVisible();
+		);
+		for ( const element of noticeTextElements ) {
+			expect( element ).toBeVisible();
+		}
 	} );
 
 	test( 'does not render Visa compliance text for other dispute reasons', () => {
