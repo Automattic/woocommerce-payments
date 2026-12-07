@@ -153,13 +153,13 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 	function sync() {
 		const payment = select( WC_STORE_PAYMENT );
 		const checkout = select( WC_STORE_CHECKOUT );
-		if ( ! payment || ! checkout ) {
+		const cart = select( WC_STORE_CART );
+		if ( ! payment || ! checkout || ! cart ) {
 			return;
 		}
 
 		// A free order submits without any payment method.
-		const needsPayment =
-			select( WC_STORE_CART )?.getCartData?.().needsPayment ?? true;
+		const { needsPayment } = cart.getCartData();
 		const activeMethod = payment.getActivePaymentMethod();
 		const isInitialized = payment.paymentMethodsInitialized();
 		// The card fields, or SavedTokenHandler for a saved card, register

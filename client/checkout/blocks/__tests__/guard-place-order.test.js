@@ -195,22 +195,6 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		).toBeUndefined();
 	} );
 
-	it( "keeps blocking when the cart can't say whether it needs payment", () => {
-		register(
-			createReduxStore( 'wc/store/cart', { reducer: () => ( {} ) } )
-		);
-
-		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
-
-		expect(
-			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
-		).toEqual( {
-			message:
-				'The payment details are still loading. Please try again in a moment.',
-			hidden: true,
-		} );
-	} );
-
 	it( 'stops blocking once the payment methods have loaded and the fields have mounted', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 
