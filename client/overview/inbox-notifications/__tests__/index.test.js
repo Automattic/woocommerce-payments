@@ -133,8 +133,15 @@ describe( 'InboxPanel', () => {
 		);
 	}
 
-	const placeholder = () =>
-		container.querySelector( '.woocommerce-inbox-message.is-placeholder' );
+	const placeholder = () => {
+		// The loading section precedes the section that holds the notes.
+		// Hidden icons and other affordances inside notes are outside it.
+		const notesArea = container.firstElementChild?.lastElementChild;
+		const skeleton = notesArea?.previousElementSibling?.firstElementChild;
+		return skeleton?.getAttribute( 'aria-hidden' ) === 'true'
+			? skeleton
+			: null;
+	};
 
 	function expectPlaceholderAndNoNotes() {
 		expect( placeholder() ).toBeVisible();
@@ -156,6 +163,7 @@ describe( 'InboxPanel', () => {
 		expect(
 			screen.getByRole( 'link', { name: 'Verify your payout details' } )
 		).toBeVisible();
+		expect( placeholder() ).not.toBeInTheDocument();
 	} );
 
 	test( 'shows only the placeholder while batch updating cached notes', async () => {
@@ -168,6 +176,7 @@ describe( 'InboxPanel', () => {
 		expect(
 			screen.getByRole( 'link', { name: 'Verify your payout details' } )
 		).toBeVisible();
+		expect( placeholder() ).not.toBeInTheDocument();
 	} );
 
 	test( 'shows actionable notes once the inbox is ready', async () => {
