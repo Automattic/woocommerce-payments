@@ -48,6 +48,24 @@ const mockLoans = [
 	},
 ];
 
+const activeLoanSummary = {
+	details: {
+		advance_amount: 100000,
+		advance_paid_out_at: 1729505500.7316985,
+		currency: 'usd',
+		current_repayment_interval: {
+			due_at: 1735294500,
+			paid_amount: 0,
+			remaining_amount: 12223,
+		},
+		fee_amount: 10000,
+		paid_amount: 0,
+		remaining_amount: 110000,
+		repayments_begin_at: 1730110500,
+		withhold_rate: 0.15,
+	},
+};
+
 declare const global: {
 	wcpaySettings: {
 		zeroDecimalCurrencies: string[];
@@ -63,7 +81,10 @@ declare const global: {
 };
 
 describe( 'CapitalPage', () => {
+	let originalSettings: typeof global.wcpaySettings;
+
 	beforeEach( () => {
+		originalSettings = global.wcpaySettings;
 		global.wcpaySettings = {
 			zeroDecimalCurrencies: [],
 			connect: {
@@ -74,6 +95,14 @@ describe( 'CapitalPage', () => {
 			dateFormat: 'M j, Y',
 		};
 
+		( useLoans as jest.Mock ).mockReturnValue( {
+			loans: mockLoans,
+			isLoading: false,
+		} );
+		( useActiveLoanSummary as jest.Mock ).mockReturnValue( {
+			summary: activeLoanSummary,
+			isLoading: false,
+		} );
 		mockUseUserPreferences.mockReturnValue( {
 			updateUserPreferences: jest.fn(),
 			wc_payments_capital_loans_hidden_columns: '',
@@ -81,33 +110,14 @@ describe( 'CapitalPage', () => {
 		} as any );
 	} );
 
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
+		jest.mocked( useLoans ).mockReset();
+		jest.mocked( useActiveLoanSummary ).mockReset();
+		mockUseUserPreferences.mockReset();
+	} );
+
 	it( 'renders the TableCard component with loan data', () => {
-		( useLoans as jest.Mock ).mockReturnValue( {
-			loans: mockLoans,
-			isLoading: false,
-		} );
-
-		( useActiveLoanSummary as jest.Mock ).mockReturnValue( {
-			summary: {
-				details: {
-					advance_amount: 100000,
-					advance_paid_out_at: 1729505500.7316985,
-					currency: 'usd',
-					current_repayment_interval: {
-						due_at: 1735294500,
-						paid_amount: 0,
-						remaining_amount: 12223,
-					},
-					fee_amount: 10000,
-					paid_amount: 0,
-					remaining_amount: 110000,
-					repayments_begin_at: 1730110500,
-					withhold_rate: 0.15,
-				},
-				isLoading: false,
-			},
-		} );
-
 		const { container } = render( <CapitalPage /> );
 
 		expect(
@@ -134,10 +144,6 @@ describe( 'CapitalPage', () => {
 	} );
 
 	it( 'hides the columns saved as hidden in user preferences', () => {
-		( useLoans as jest.Mock ).mockReturnValue( {
-			loans: mockLoans,
-			isLoading: false,
-		} );
 		mockUseUserPreferences.mockReturnValue( {
 			updateUserPreferences: jest.fn(),
 			wc_payments_capital_loans_hidden_columns: [ 'fee_amount' ],
@@ -146,6 +152,8 @@ describe( 'CapitalPage', () => {
 
 		render( <CapitalPage /> );
 
+		expect( screen.getByText( 'Active loan overview' ) ).toBeVisible();
+		expect( screen.getByText( 'Total repaid' ) ).toBeVisible();
 		expect(
 			screen.queryByRole( 'columnheader', { name: /Fixed fee/ } )
 		).not.toBeInTheDocument();
@@ -159,10 +167,6 @@ describe( 'CapitalPage', () => {
 
 	it( 'saves hidden columns to user preferences when a column is toggled', async () => {
 		const updateUserPreferences = jest.fn();
-		( useLoans as jest.Mock ).mockReturnValue( {
-			loans: mockLoans,
-			isLoading: false,
-		} );
 		mockUseUserPreferences.mockReturnValue( {
 			updateUserPreferences,
 			wc_payments_capital_loans_hidden_columns: '',
@@ -171,6 +175,7 @@ describe( 'CapitalPage', () => {
 
 		render( <CapitalPage /> );
 
+		expect( screen.getByText( 'Total repaid' ) ).toBeVisible();
 		await user.click(
 			screen.getByRole( 'button', {
 				name: 'Choose which values to display',
