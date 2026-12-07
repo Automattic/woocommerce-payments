@@ -985,5 +985,38 @@ describe( 'Express checkout event handlers', () => {
 			expect( completePayment ).toHaveBeenCalledWith( '/received' );
 			expect( abortPayment ).not.toHaveBeenCalled();
 		} );
+
+		it( 'should confirm without the isolated cart flag when the order used the regular cart', async () => {
+			const threeDSRedirectUrl =
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce';
+			const receivedUrl = '/received';
+			cartApiPlaceOrderMock.mockResolvedValue( {
+				payment_result: {
+					payment_status: 'success',
+					payment_details: [
+						{ key: 'redirect', value: threeDSRedirectUrl },
+					],
+					redirect_url: '',
+				},
+			} );
+			api.confirmIntent.mockResolvedValue( receivedUrl );
+
+			await onConfirmHandler(
+				api,
+				stripe,
+				elements,
+				completePayment,
+				abortPayment,
+				event
+			);
+
+			expect( api.confirmIntent ).toHaveBeenCalledWith(
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce',
+				false,
+				false
+			);
+			expect( completePayment ).toHaveBeenCalledWith( '/received' );
+			expect( abortPayment ).not.toHaveBeenCalled();
+		} );
 	} );
 } );
