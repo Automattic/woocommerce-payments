@@ -1,14 +1,54 @@
 /**
+ * External dependencies
+ */
+import { createRequire } from 'node:module';
+
+/**
  * Internal dependencies
  */
 import { WCPayAsyncPriceRenderer } from '../index';
 
+// Resolve the clock through Jest's declared environment dependency.
+const requireFromJestEnvironment = createRequire(
+	require.resolve( '@jest/environment-jsdom-abstract' )
+);
+const { ModernFakeTimers } = requireFromJestEnvironment( '@jest/fake-timers' );
+
 describe( 'WCPayAsyncPriceRenderer', () => {
 	let renderer;
-	// Save the global fetch reference (MSW-intercepted) so we can restore it
-	// after tests that override global.fetch with jest.fn(). Deleting
-	// global.fetch breaks MSW's server.close() cleanup.
-	let savedFetch;
+	const cacheKey = 'wcpay_mc_async_config';
+	let originalGlobals;
+	let originalBody;
+	let originalCache;
+	const clockTarget = {
+		Date,
+		setTimeout,
+		clearTimeout,
+		setInterval,
+		clearInterval,
+		console,
+	};
+	let isolatedClock;
+	let originalClockGlobals;
+	let convertSpy;
+
+	const useIsolatedClock = ( now = 0 ) => {
+		// Use a separate Jest clock so a surrounding fixture keeps its pending timers.
+		isolatedClock ??= new ModernFakeTimers( {
+			config: {},
+			global: clockTarget,
+		} );
+		isolatedClock.useFakeTimers( { now } );
+		originalClockGlobals = {
+			Date: global.Date,
+			setTimeout: global.setTimeout,
+			clearTimeout: global.clearTimeout,
+		};
+		for ( const name of Object.keys( originalClockGlobals ) ) {
+			global[ name ] = clockTarget[ name ];
+		}
+		return isolatedClock;
+	};
 
 	const mockConfig = {
 		default_currency: 'USD',
@@ -52,30 +92,64 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	};
 
 	beforeEach( () => {
-		savedFetch = global.fetch;
+		originalClockGlobals = undefined;
+		convertSpy = undefined;
+		originalGlobals = Object.fromEntries(
+			[ 'fetch', 'jQuery', 'wcpayAsyncPriceConfig' ].map( ( name ) => [
+				name,
+				Object.getOwnPropertyDescriptor( global, name ),
+			] )
+		);
+		originalBody = Array.from( document.body.childNodes );
+		originalCache = sessionStorage.getItem( cacheKey );
+		document.body.replaceChildren();
+		sessionStorage.removeItem( cacheKey );
 		renderer = new WCPayAsyncPriceRenderer();
 		renderer.config = mockConfig;
 	} );
+
+	afterEach( () => {
+		try {
+			if ( renderer.observer || renderer.wcEventHandler ) {
+				renderer.destroy();
+			}
+		} finally {
+			convertSpy?.mockRestore();
+			if ( originalClockGlobals ) {
+				Object.assign( global, originalClockGlobals );
+				isolatedClock.useRealTimers();
+			}
+			for ( const [ name, descriptor ] of Object.entries(
+				originalGlobals
+			) ) {
+				if ( descriptor ) {
+					Object.defineProperty( global, name, descriptor );
+				} else {
+					delete global[ name ];
+				}
+			}
+			document.body.replaceChildren( ...originalBody );
+			if ( originalCache === null ) {
+				sessionStorage.removeItem( cacheKey );
+			} else {
+				sessionStorage.setItem( cacheKey, originalCache );
+			}
+		}
+	} );
+
+	afterAll( () => isolatedClock?.dispose() );
 
 	describe( 'init', () => {
 		const apiUrl =
 			'https://example.com/wp-json/wc/v3/payments/multi-currency/public/config';
 
 		beforeEach( () => {
-			document.body.textContent = '';
+			renderer = new WCPayAsyncPriceRenderer();
 			global.wcpayAsyncPriceConfig = { apiUrl };
 			global.jQuery = jest.fn( () => ( {
 				on: jest.fn().mockReturnThis(),
 				off: jest.fn(),
 			} ) );
-			sessionStorage.clear();
-		} );
-
-		afterEach( () => {
-			renderer.destroy();
-			delete global.jQuery;
-			delete global.wcpayAsyncPriceConfig;
-			global.fetch = savedFetch;
 		} );
 
 		it( 'fetches config and converts prices on success', async () => {
@@ -94,6 +168,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			await renderer.init();
 
 			expect( renderer.config ).toEqual( mockConfig );
+			expect( span.textContent ).toBe( '8,99\u00a0€' );
 			expect( span.classList.contains( 'wcpay-price-converted' ) ).toBe(
 				true
 			);
@@ -201,13 +276,15 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			} );
 
 			await renderer.init();
+			// A cache hit would hide a second initialization from the fetch spy.
+			sessionStorage.removeItem( cacheKey );
 			await renderer.init();
 
 			expect( global.fetch ).toHaveBeenCalledTimes( 1 );
 		} );
 
 		it( 'shows error state when config fetch times out', async () => {
-			jest.useFakeTimers();
+			const clock = useIsolatedClock();
 			global.fetch = jest
 				.fn()
 				.mockImplementation( () => new Promise( () => {} ) ); // never resolves
@@ -220,14 +297,12 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			document.body.appendChild( wrapper );
 
 			const initPromise = renderer.init();
-			jest.advanceTimersByTime( 10000 );
+			clock.advanceTimersByTime( 10000 );
 			await initPromise;
 
 			expect(
 				document.querySelector( '.wcpay-price-error' )
 			).not.toBeNull();
-
-			jest.useRealTimers();
 		} );
 	} );
 
@@ -369,10 +444,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	} );
 
 	describe( 'convertAllPrices', () => {
-		beforeEach( () => {
-			document.body.textContent = '';
-		} );
-
 		it( 'converts skeleton elements to formatted prices', () => {
 			// Build test DOM matching SSR markup: wrapper IS woocommerce-Price-amount.
 			const span = document.createElement( 'span' );
@@ -395,6 +466,8 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			// The <bdi> is appended directly — no extra wrapper.
 			const bdi = el.querySelector( 'bdi' );
 			expect( bdi ).not.toBeNull();
+			expect( bdi.parentElement ).toBe( el );
+			expect( bdi.textContent ).toBe( '8,99\u00a0€' );
 			expect(
 				bdi.querySelector( '.woocommerce-Price-currencySymbol' )
 			).not.toBeNull();
@@ -471,14 +544,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			document.body.appendChild( wrapper );
 			return wrapper;
 		};
-
-		beforeEach( () => {
-			document.body.textContent = '';
-		} );
-
-		afterEach( () => {
-			delete global.wcpayAsyncPriceConfig;
-		} );
 
 		it( 'formats price with default currency when available', () => {
 			global.wcpayAsyncPriceConfig = {
@@ -647,7 +712,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 
 	describe( 'convertScreenReaderText', () => {
 		beforeEach( () => {
-			document.body.textContent = '';
 			global.wcpayAsyncPriceConfig = {
 				apiUrl: 'https://example.com/api',
 				srText: {
@@ -656,10 +720,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 					range: 'Price range: %1$s through %2$s',
 				},
 			};
-		} );
-
-		afterEach( () => {
-			delete global.wcpayAsyncPriceConfig;
 		} );
 
 		it( 'converts sale_original screen-reader-text', () => {
@@ -792,10 +852,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			return wrapper;
 		};
 
-		beforeEach( () => {
-			document.body.textContent = '';
-		} );
-
 		it( 'rebuilds the label from the visible prices', () => {
 			const wrapper = renderBlockPriceRange( {
 				srText: 'Price between $14.00 and $18.00',
@@ -906,7 +962,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 
 	describe( 'convertAllPrices calls convertScreenReaderText', () => {
 		beforeEach( () => {
-			document.body.textContent = '';
 			global.wcpayAsyncPriceConfig = {
 				apiUrl: 'https://example.com/api',
 				srText: {
@@ -915,10 +970,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 					range: 'Price range: %1$s through %2$s',
 				},
 			};
-		} );
-
-		afterEach( () => {
-			delete global.wcpayAsyncPriceConfig;
 		} );
 
 		it( 'converts screen-reader-text alongside skeleton prices', () => {
@@ -949,27 +1000,32 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			expect( srSpan.classList.contains( 'wcpay-sr-converted' ) ).toBe(
 				true
 			);
+			expect( srSpan.textContent ).toBe(
+				'Original price was: 42,99\u00a0€.'
+			);
 		} );
 	} );
 
 	describe( 'listenToWooCommerceEvents', () => {
-		afterEach( () => {
-			delete global.jQuery;
-		} );
-
 		it( 'calls convertAllPrices when a bound WooCommerce event fires', () => {
 			let boundHandler;
-			global.jQuery = jest.fn( () => ( {
-				on: jest.fn().mockImplementation( ( _events, handler ) => {
-					boundHandler = handler;
-					return { on: jest.fn() };
-				} ),
-				off: jest.fn(),
-			} ) );
+			const on = jest.fn( ( _event, handler ) => {
+				boundHandler = handler;
+				return { on: jest.fn() };
+			} );
+			global.jQuery = jest.fn( () => ( { on, off: jest.fn() } ) );
 
 			renderer.listenToWooCommerceEvents();
 
-			const convertSpy = jest
+			expect(
+				on.mock.calls.map( ( [ event ] ) => event ).toSorted()
+			).toStrictEqual( [
+				'updated_cart_totals',
+				'updated_checkout',
+				'updated_wc_div',
+			] );
+
+			convertSpy = jest
 				.spyOn( renderer, 'convertAllPrices' )
 				.mockImplementation( () => {} );
 
@@ -977,7 +1033,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			boundHandler();
 
 			expect( convertSpy ).toHaveBeenCalledTimes( 1 );
-			convertSpy.mockRestore();
 		} );
 	} );
 
@@ -1012,8 +1067,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 				handler
 			);
 			expect( renderer.wcEventHandler ).toBeNull();
-
-			delete global.jQuery;
 		} );
 	} );
 
@@ -1057,18 +1110,13 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	} );
 
 	describe( 'fetchConfig', () => {
+		const now = Date.parse( '2026-01-15T12:00:00Z' );
 		const apiUrl =
 			'https://example.com/wp-json/wc/v3/payments/multi-currency/public/config';
 
 		beforeEach( () => {
+			useIsolatedClock( now );
 			global.wcpayAsyncPriceConfig = { apiUrl };
-			sessionStorage.clear();
-		} );
-
-		afterEach( () => {
-			delete global.wcpayAsyncPriceConfig;
-			global.fetch = savedFetch;
-			sessionStorage.clear();
 		} );
 
 		it( 'fetches config from the API URL', async () => {
@@ -1122,11 +1170,11 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 
 			await renderer.fetchConfig();
 
-			const stored = sessionStorage.getItem( 'wcpay_mc_async_config' );
+			const stored = sessionStorage.getItem( cacheKey );
 			expect( stored ).not.toBeNull();
 			const parsed = JSON.parse( stored );
 			expect( parsed.data ).toEqual( mockConfig );
-			expect( parsed.timestamp ).toBeGreaterThan( 0 );
+			expect( parsed.timestamp ).toBe( 1768478400000 );
 		} );
 
 		it( 'returns cached config without fetching', async () => {
@@ -1134,10 +1182,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 				data: mockConfig,
 				timestamp: Date.now(),
 			};
-			sessionStorage.setItem(
-				'wcpay_mc_async_config',
-				JSON.stringify( entry )
-			);
+			sessionStorage.setItem( cacheKey, JSON.stringify( entry ) );
 			global.fetch = jest.fn();
 
 			const config = await renderer.fetchConfig();
@@ -1151,10 +1196,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 				data: mockConfig,
 				timestamp: Date.now() - 400000, // 6+ minutes ago.
 			};
-			sessionStorage.setItem(
-				'wcpay_mc_async_config',
-				JSON.stringify( entry )
-			);
+			sessionStorage.setItem( cacheKey, JSON.stringify( entry ) );
 			global.fetch = jest.fn().mockResolvedValue( {
 				ok: true,
 				json: () => Promise.resolve( mockConfig ),
@@ -1166,7 +1208,7 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 		} );
 
 		it( 'fetches fresh config when sessionStorage has invalid data', async () => {
-			sessionStorage.setItem( 'wcpay_mc_async_config', 'not-json' );
+			sessionStorage.setItem( cacheKey, 'not-json' );
 			global.fetch = jest.fn().mockResolvedValue( {
 				ok: true,
 				json: () => Promise.resolve( mockConfig ),
@@ -1199,10 +1241,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			document.body.appendChild( select );
 			return select;
 		};
-
-		beforeEach( () => {
-			document.body.textContent = '';
-		} );
 
 		it( 'syncs the switcher to the selected currency', () => {
 			const select = createSwitcher( 'USD', [ 'USD', 'EUR' ] );
@@ -1271,7 +1309,6 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 			document.querySelector( '.woocommerce-store-notice' );
 
 		beforeEach( () => {
-			document.body.textContent = '';
 			renderer.config = {
 				...mockConfig,
 				geolocation_notice: {
@@ -1378,37 +1415,29 @@ describe( 'WCPayAsyncPriceRenderer', () => {
 	} );
 
 	describe( 'observeDynamicContent', () => {
-		beforeEach( () => {
-			document.body.textContent = '';
-		} );
-
 		it( 'debounces rapid DOM mutations into a single convertAllPrices call', async () => {
-			jest.useFakeTimers();
-			const convertSpy = jest
+			const clock = useIsolatedClock();
+			convertSpy = jest
 				.spyOn( renderer, 'convertAllPrices' )
 				.mockImplementation( () => {} );
 
 			renderer.observeDynamicContent();
 
-			// Add three price elements in rapid succession.
+			// Give each update its own observer callback, 10 ms after the previous one.
 			for ( let i = 0; i < 3; i++ ) {
+				clock.advanceTimersByTime( 10 );
 				const el = document.createElement( 'span' );
 				el.setAttribute( 'data-wcpay-price', String( i ) );
 				document.body.appendChild( el );
+				await Promise.resolve();
 			}
 
-			// Debounce timer not yet elapsed — no conversion yet.
+			// The previous timeouts should have been canceled.
+			clock.advanceTimersByTime( 49 );
 			expect( convertSpy ).not.toHaveBeenCalled();
-
-			// advanceTimersByTimeAsync flushes microtasks (MutationObserver
-			// callbacks) as well as the 50ms debounce timer.
-			await jest.advanceTimersByTimeAsync( 50 );
+			clock.advanceTimersByTime( 1 );
 
 			expect( convertSpy ).toHaveBeenCalledTimes( 1 );
-
-			renderer.destroy();
-			convertSpy.mockRestore();
-			jest.useRealTimers();
 		} );
 	} );
 } );
