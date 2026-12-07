@@ -20,6 +20,7 @@ import {
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { useFingerprint, useStripeJsLoadGuard } from './hooks';
+import { registerMountedPaymentFields } from './guard-place-order';
 import { getStripeJsUnavailableMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { LoadableBlock } from 'wcpay/components/loadable';
 import PaymentProcessor from './payment-processor';
@@ -27,10 +28,10 @@ import { getPaymentMethodTypes } from 'wcpay/checkout/utils/upe';
 
 const PaymentElements = ( { api, ...props } ) => {
 	const stripeForUPE = useStripeForUPE( api, props.paymentMethodId );
-	const gatewayId = props.upeMethods?.[ props.paymentMethodId ]?.gatewayId;
+	const gatewayId = props.upeMethods[ props.paymentMethodId ].gatewayId;
 	const isStripeJsSlow = useStripeJsLoadGuard( stripeForUPE, {
 		isActive: props.activePaymentMethod === gatewayId,
-		onPaymentSetup: props.eventRegistration?.onPaymentSetup,
+		onPaymentSetup: props.eventRegistration.onPaymentSetup,
 	} );
 	const containerRef = useRef( null );
 
@@ -46,6 +47,18 @@ const PaymentElements = ( { api, ...props } ) => {
 		)
 	);
 	const [ fontRules, setFontRules ] = useState( [] );
+
+	// Until here, the guard started in index.js holds Place Order. While Stripe
+	// is missing, useStripeJsLoadGuard refuses it; with Stripe, PaymentProcessor
+	// does once it mounts, which waits for the appearance too. Its effects run
+	// before this one, so its check is registered first.
+	const arePlaceOrderChecksInPlace = ! stripeForUPE || !! appearance;
+	useEffect( () => {
+		if ( ! arePlaceOrderChecksInPlace ) {
+			return;
+		}
+		return registerMountedPaymentFields( gatewayId );
+	}, [ arePlaceOrderChecksInPlace, gatewayId ] );
 
 	const [ fingerprint, fingerprintErrorMessage ] = useFingerprint();
 	const amount = Number( getUPEConfig( 'cartTotal' ) );

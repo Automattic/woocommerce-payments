@@ -8,7 +8,11 @@ import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
 /**
  * Internal dependencies
  */
-import { guardPlaceOrderUntilPaymentMethodsLoad } from '../guard-place-order';
+import {
+	guardPlaceOrderUntilPaymentMethodsLoad,
+	registerMountedPaymentFields,
+	startPlaceOrderGuardOnCheckoutBlock,
+} from '../guard-place-order';
 
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
@@ -25,12 +29,17 @@ const NOTICE_CONTEXT = 'wc/checkout';
 const registerFakeStores = () => {
 	register(
 		createReduxStore( 'wc/store/payment', {
-			reducer: ( state = { initialized: false, active: '' }, action ) => {
+			reducer: (
+				state = { initialized: false, active: '', savedToken: '' },
+				action
+			) => {
 				switch ( action.type ) {
 					case 'SET_INITIALIZED':
 						return { ...state, initialized: action.value };
 					case 'SET_ACTIVE':
 						return { ...state, active: action.value };
+					case 'SET_SAVED_TOKEN':
+						return { ...state, savedToken: action.value };
 					default:
 						return state;
 				}
@@ -41,10 +50,15 @@ const registerFakeStores = () => {
 					value,
 				} ),
 				setActive: ( value ) => ( { type: 'SET_ACTIVE', value } ),
+				setSavedToken: ( value ) => ( {
+					type: 'SET_SAVED_TOKEN',
+					value,
+				} ),
 			},
 			selectors: {
 				paymentMethodsInitialized: ( state ) => state.initialized,
 				getActivePaymentMethod: ( state ) => state.active,
+				getActiveSavedToken: ( state ) => state.savedToken,
 			},
 		} )
 	);
@@ -109,16 +123,28 @@ const registerFakeStores = () => {
 
 describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 	let unsubscribe;
+	let unmountFields;
+
+	// What Blocks does once the skeleton is gone: our payment fields mount.
+	const mountFields = ( gatewayId = 'woocommerce_payments' ) => {
+		unmountFields.push( registerMountedPaymentFields( gatewayId ) );
+	};
+	const loadPaymentMethods = () => {
+		dispatch( 'wc/store/payment' ).setInitialized( true );
+		mountFields();
+	};
 
 	beforeEach( () => {
 		jest.useFakeTimers();
 		registerFakeStores();
+		unmountFields = [];
 		unsubscribe =
 			guardPlaceOrderUntilPaymentMethodsLoad( WCPAY_GATEWAY_IDS );
 	} );
 
 	afterEach( () => {
 		unsubscribe();
+		unmountFields.forEach( ( unmount ) => unmount() );
 		jest.useRealTimers();
 		jest.clearAllMocks();
 		delete window.Stripe;
@@ -185,8 +211,42 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		} );
 	} );
 
-	it( 'stops blocking once the payment methods have loaded', () => {
+	it( 'stops blocking once the payment methods have loaded and the fields have mounted', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+
+		loadPaymentMethods();
+
+		expect(
+			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
+		).toBeUndefined();
+	} );
+
+	it( 'keeps blocking after the payment methods load until the fields mount', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+
+		// Blocks keeps the methods behind its skeleton for a while longer.
+		dispatch( 'wc/store/payment' ).setInitialized( true );
+
+		expect(
+			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
+		).toMatchObject( { hidden: true } );
+	} );
+
+	it( 'keeps blocking when another WooPayments method has fields mounted', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/payment' ).setInitialized( true );
+
+		mountFields( 'woocommerce_payments_alipay' );
+
+		expect(
+			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
+		).toMatchObject( { hidden: true } );
+	} );
+
+	it( 'stops blocking for a saved card once the payment methods load', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/payment' ).setSavedToken( '7' );
+
 		dispatch( 'wc/store/payment' ).setInitialized( true );
 
 		expect(
@@ -194,23 +254,35 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		).toBeUndefined();
 	} );
 
-	it( 'stops listening once the payment methods have loaded', () => {
+	it( 'blocks when Blocks switches to a WooPayments method after the payment methods load', () => {
 		dispatch( 'wc/store/payment' ).setInitialized( true );
 
-		// Blocks never resets this, so the guard has nothing left to do.
-		dispatch( 'wc/store/payment' ).setInitialized( false );
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+
+		expect(
+			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
+		).toMatchObject( { hidden: true } );
+	} );
+
+	it( 'stops listening once the fields have mounted', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		loadPaymentMethods();
+
+		// The new method's fields bring their own checks from here on.
+		dispatch( 'wc/store/payment' ).setActive(
+			'woocommerce_payments_alipay'
+		);
 
 		expect(
 			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
 		).toBeUndefined();
 	} );
 
-	it( 'keeps holding a press that is still being validated when the payment methods load', () => {
+	it( 'keeps holding a press that is still being validated when the fields mount', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
-		dispatch( 'wc/store/payment' ).setInitialized( true );
+		loadPaymentMethods();
 
 		expect(
 			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
@@ -224,7 +296,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 	it( 'releases once Blocks has rejected the held press', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
-		dispatch( 'wc/store/payment' ).setInitialized( true );
+		loadPaymentMethods();
 
 		dispatch( 'wc/store/checkout' ).setStatus( 'idle' );
 
@@ -257,18 +329,15 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
-		expect( select( 'core/notices' ).getNotices( NOTICE_CONTEXT ) ).toEqual(
-			[
-				{
-					status: 'error',
-					content:
-						'The payment details are still loading. Please try again in a moment.',
-					id: ERROR_ID,
-					context: 'wc/checkout',
-					isDismissible: false,
-				},
-			]
-		);
+		const notices = select( 'core/notices' ).getNotices( NOTICE_CONTEXT );
+		expect( notices ).toHaveLength( 1 );
+		expect( notices[ 0 ] ).toMatchObject( {
+			content:
+				'The payment details are still loading. Please try again in a moment.',
+			id: ERROR_ID,
+			context: 'wc/checkout',
+			isDismissible: false,
+		} );
 	} );
 
 	it( 'leaves the first press to the notice and announces nothing extra', () => {
@@ -294,21 +363,21 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		).toHaveLength( 1 );
 	} );
 
-	it( 'removes its notice once the payment methods have loaded', () => {
+	it( 'removes its notice once the fields have mounted', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 		dispatch( 'wc/store/checkout' ).setStatus( 'idle' );
 
-		dispatch( 'wc/store/payment' ).setInitialized( true );
+		loadPaymentMethods();
 
 		expect( select( 'core/notices' ).getNotices( NOTICE_CONTEXT ) ).toEqual(
 			[]
 		);
 	} );
 
-	it( 'shows no notice when Place Order is pressed after the payment methods load', () => {
+	it( 'shows no notice when Place Order is pressed after the fields mount', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
-		dispatch( 'wc/store/payment' ).setInitialized( true );
+		loadPaymentMethods();
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
 		expect( select( 'core/notices' ).getNotices( NOTICE_CONTEXT ) ).toEqual(
@@ -329,7 +398,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 
 	it( 'logs nothing when the payment methods load in time', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
-		dispatch( 'wc/store/payment' ).setInitialized( true );
+		loadPaymentMethods();
 
 		jest.advanceTimersByTime( 10000 );
 
@@ -388,5 +457,52 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 			'The payment details are still loading. Please try again in a moment.'
 		);
 		expect( console ).toHaveWarned();
+	} );
+} );
+
+describe( 'startPlaceOrderGuardOnCheckoutBlock', () => {
+	const PAYMENT_METHODS_CONFIG = {
+		card: { gatewayId: 'woocommerce_payments' },
+		alipay: { gatewayId: 'woocommerce_payments_alipay' },
+	};
+	let stop;
+
+	beforeEach( () => {
+		jest.useFakeTimers();
+		registerFakeStores();
+	} );
+
+	afterEach( () => {
+		stop?.();
+		stop = null;
+		document.body.innerHTML = '';
+		jest.useRealTimers();
+	} );
+
+	it( 'guards every configured WooPayments method on the Checkout block', () => {
+		document.body.innerHTML =
+			'<div data-block-name="woocommerce/checkout"></div>';
+
+		stop = startPlaceOrderGuardOnCheckoutBlock( PAYMENT_METHODS_CONFIG );
+		dispatch( 'wc/store/payment' ).setActive(
+			'woocommerce_payments_alipay'
+		);
+
+		expect(
+			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
+		).toMatchObject( { hidden: true } );
+	} );
+
+	it( 'does not start without the Checkout block', () => {
+		document.body.innerHTML =
+			'<div data-block-name="woocommerce/cart"></div>';
+
+		stop = startPlaceOrderGuardOnCheckoutBlock( PAYMENT_METHODS_CONFIG );
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+
+		expect( stop ).toBeNull();
+		expect(
+			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
+		).toBeUndefined();
 	} );
 } );

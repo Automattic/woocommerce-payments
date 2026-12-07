@@ -25,6 +25,20 @@ export const getPaymentDetailsLoadingMessage = (): string =>
 	);
 
 /**
+ * The message for a Place Order press refused while Stripe.js is missing.
+ */
+export const getStripeJsWaitMessage = ( hasWaitedTooLong: boolean ): string =>
+	hasWaitedTooLong
+		? getStripeJsUnavailableMessage()
+		: getPaymentDetailsLoadingMessage();
+
+/**
+ * How long until `ms` have passed since page load, or 0 once they have.
+ */
+export const getTimeLeftSincePageLoad = ( ms: number ): number =>
+	Math.max( 0, ms - performance.now() );
+
+/**
  * Resolves with the promise's value, or with `settleTimeout` once `ms` pass
  * first. The promise itself keeps running.
  */

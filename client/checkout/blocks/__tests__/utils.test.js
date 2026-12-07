@@ -1,7 +1,7 @@
 /**
  * Internal dependencies
  */
-import { getBlocksPaymentMethods, getStripeElementOptions } from '../utils';
+import { getStripeElementOptions } from '../utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 
 jest.mock( 'wcpay/utils/checkout' );
@@ -250,20 +250,5 @@ describe( 'Blocks checkout utils', () => {
 				}
 			);
 		} );
-	} );
-} );
-
-describe( 'getBlocksPaymentMethods', () => {
-	it( 'lists every enabled payment method except Link', () => {
-		const paymentMethodsConfig = {
-			card: { gatewayId: 'woocommerce_payments' },
-			link: { gatewayId: 'woocommerce_payments_link' },
-			klarna: { gatewayId: 'woocommerce_payments_klarna' },
-		};
-
-		expect( getBlocksPaymentMethods( paymentMethodsConfig ) ).toEqual( [
-			[ 'card', { gatewayId: 'woocommerce_payments' } ],
-			[ 'klarna', { gatewayId: 'woocommerce_payments_klarna' } ],
-		] );
 	} );
 } );

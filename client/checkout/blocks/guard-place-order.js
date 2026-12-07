@@ -9,21 +9,55 @@ import { speak } from '@wordpress/a11y';
  */
 import {
 	getPaymentDetailsLoadingMessage,
-	getStripeJsUnavailableMessage,
+	getStripeJsWaitMessage,
+	getTimeLeftSincePageLoad,
 	stripeJsSlowLoadMs,
 } from 'wcpay/checkout/utils/stripe-js-load';
-import { WC_STORE_CART } from 'wcpay/checkout/constants';
+import {
+	WC_STORE_CART,
+	WC_STORE_CHECKOUT,
+	WC_STORE_PAYMENT,
+	WC_STORE_VALIDATION,
+	WC_CHECKOUT_NOTICE_CONTEXT,
+} from 'wcpay/checkout/constants';
 
 const VALIDATION_ERROR_ID = 'wcpay-payment-methods-loading';
 // From page load. The express checks give up on Stripe.js after
 // stripeJsSlowLoadMs, so the payment methods should have loaded well before.
 const PAYMENT_METHODS_STUCK_MS = stripeJsSlowLoadMs * 2;
-// A held press counts as a failed checkout, so Blocks scrolls to the top of
-// the checkout, which is where this context's notices render.
-const NOTICE_CONTEXT = 'wc/checkout';
+
+// The WooPayments payment fields mounted right now, by gateway ID, and the
+// guards to tell when that changes.
+const mountedFields = new Map();
+const fieldsListeners = new Set();
+
+const notifyFieldsListeners = () =>
+	fieldsListeners.forEach( ( listener ) => listener() );
+
+/**
+ * Tells the Place Order guard that a WooPayments method's fields have mounted,
+ * so its own Place Order checks are in place.
+ *
+ * @param {string} gatewayId The gateway ID of the method whose fields mounted.
+ * @return {Function} Call it when the fields unmount.
+ */
+export const registerMountedPaymentFields = ( gatewayId ) => {
+	mountedFields.set( gatewayId, ( mountedFields.get( gatewayId ) ?? 0 ) + 1 );
+	notifyFieldsListeners();
+
+	return () => {
+		const count = mountedFields.get( gatewayId ) - 1;
+		if ( count > 0 ) {
+			mountedFields.set( gatewayId, count );
+		} else {
+			mountedFields.delete( gatewayId );
+		}
+		notifyFieldsListeners();
+	};
+};
 
 const hold = () =>
-	dispatch( 'wc/store/validation' ).setValidationErrors( {
+	dispatch( WC_STORE_VALIDATION ).setValidationErrors( {
 		[ VALIDATION_ERROR_ID ]: {
 			message: getPaymentDetailsLoadingMessage(),
 			hidden: true,
@@ -31,22 +65,21 @@ const hold = () =>
 	} );
 
 const release = () => {
-	dispatch( 'wc/store/validation' ).clearValidationError(
-		VALIDATION_ERROR_ID
-	);
+	dispatch( WC_STORE_VALIDATION ).clearValidationError( VALIDATION_ERROR_ID );
 	// Blocks only clears checkout notices on a submit that gets through, so
 	// the notice would outlive the wait.
 	dispatch( 'core/notices' ).removeNotice(
 		VALIDATION_ERROR_ID,
-		NOTICE_CONTEXT
+		WC_CHECKOUT_NOTICE_CONTEXT
 	);
 };
 
 // Blocks shows nothing for a validation error with no field, so say why
-// Place Order did nothing.
+// Place Order did nothing. A held press counts as a failed checkout, so Blocks
+// scrolls to the top of the checkout, where this context's notices render.
 const explainHeldPress = ( message ) => {
 	const isSameNoticeShown = select( 'core/notices' )
-		.getNotices( NOTICE_CONTEXT )
+		.getNotices( WC_CHECKOUT_NOTICE_CONTEXT )
 		.some(
 			( notice ) =>
 				notice.id === VALIDATION_ERROR_ID && notice.content === message
@@ -58,27 +91,22 @@ const explainHeldPress = ( message ) => {
 	}
 	dispatch( 'core/notices' ).createErrorNotice( message, {
 		id: VALIDATION_ERROR_ID,
-		context: NOTICE_CONTEXT,
+		context: WC_CHECKOUT_NOTICE_CONTEXT,
 		// It goes away on its own, which shouldn't pull a focused Dismiss
 		// button out from under a keyboard user.
 		isDismissible: false,
 	} );
 };
 
-// After the wait, a missing Stripe.js is the likely reason.
-const getHeldPressMessage = ( hasWaitedTooLong ) =>
-	hasWaitedTooLong && ! window.Stripe
-		? getStripeJsUnavailableMessage()
-		: getPaymentDetailsLoadingMessage();
-
 /**
  * Stops Place Order from submitting a WooPayments method before its fields mount.
  *
  * Blocks renders no payment method, so none of our Place Order guards, until
  * every express method has answered canMakePayment, which waits for Stripe.js.
- * The shopper's remembered method can already be ours by then, and Place Order
- * is enabled, so it would submit without payment details and fail the order.
- * A validation error is the one block Blocks honours before any payment method
+ * Even then it keeps the methods behind a skeleton for up to 2 s more. The
+ * shopper's remembered method can already be ours by then, and Place Order is
+ * enabled, so it would submit without payment details and fail the order. A
+ * validation error is the one block Blocks honours before any payment method
  * component exists.
  *
  * @param {string[]} gatewayIds The WooPayments gateway IDs registered with Blocks.
@@ -88,15 +116,12 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 	let isBlocking = false;
 	let wasBeforeProcessing = false;
 	let hasWaitedTooLong = false;
-	let isStopped = false;
 
-	// Only runs once unsubscribe and stuckTimer below are set.
+	// Only runs once unsubscribe and stuckTimer below are set. Every step is
+	// safe to repeat.
 	const stop = () => {
-		if ( isStopped ) {
-			return;
-		}
-		isStopped = true;
 		unsubscribe();
+		fieldsListeners.delete( sync );
 		clearTimeout( stuckTimer );
 		// After unsubscribing, so releasing can't put the hold back.
 		if ( isBlocking ) {
@@ -105,9 +130,9 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 		}
 	};
 
-	const sync = () => {
-		const payment = select( 'wc/store/payment' );
-		const checkout = select( 'wc/store/checkout' );
+	function sync() {
+		const payment = select( WC_STORE_PAYMENT );
+		const checkout = select( WC_STORE_CHECKOUT );
 		if ( ! payment || ! checkout ) {
 			return;
 		}
@@ -115,16 +140,25 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 		// A free order submits without any payment method.
 		const needsPayment =
 			select( WC_STORE_CART )?.getCartData?.().needsPayment ?? true;
-		const isLoading =
+		const activeMethod = payment.getActivePaymentMethod();
+		const isInitialized = payment.paymentMethodsInitialized();
+		// Blocks renders no fields for a saved token, and paying with one
+		// needs none.
+		const areFieldsReady =
+			isInitialized &&
+			( mountedFields.has( activeMethod ) ||
+				!! payment.getActiveSavedToken?.() );
+		const isWaitingForFields =
 			needsPayment &&
-			! payment.paymentMethodsInitialized() &&
-			gatewayIds.includes( payment.getActivePaymentMethod() );
+			gatewayIds.includes( activeMethod ) &&
+			! areFieldsReady;
 		const isBeforeProcessing = checkout.isBeforeProcessing();
 		const isNewSubmit = isBeforeProcessing && ! wasBeforeProcessing;
 		// Blocks checks validation errors a render after the press, so a press
-		// held just before the payment methods load would otherwise get through
-		// before our payment fields mount.
-		const shouldBlock = isLoading || ( isBlocking && isBeforeProcessing );
+		// held just before the fields mount would otherwise get through before
+		// they register their own checks.
+		const shouldBlock =
+			isWaitingForFields || ( isBlocking && isBeforeProcessing );
 
 		// The effects below call this listener again, so the state goes first.
 		const hasBlockingChanged = shouldBlock !== isBlocking;
@@ -139,34 +173,62 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 			}
 		}
 		if ( shouldBlock && isNewSubmit ) {
-			explainHeldPress( getHeldPressMessage( hasWaitedTooLong ) );
+			// After the wait, a missing Stripe.js is the likely reason.
+			explainHeldPress(
+				getStripeJsWaitMessage( hasWaitedTooLong && ! window.Stripe )
+			);
 		}
-		// Blocks never marks the payment methods as loading again.
-		if ( payment.paymentMethodsInitialized() && ! shouldBlock ) {
+		// Once our fields have mounted after the skeleton, switching methods
+		// mounts the new method's fields with it, and they bring their own
+		// checks. Until then, keep watching: Blocks can still switch the active
+		// method to ours while the skeleton shows.
+		if (
+			isInitialized &&
+			mountedFields.has( activeMethod ) &&
+			! shouldBlock
+		) {
 			stop();
 		}
-	};
+	}
 
 	const unsubscribe = subscribe( sync );
+	fieldsListeners.add( sync );
 
 	// Blocks waits on every canMakePayment with no time limit, so if one never
 	// answers, Place Order stays on hold. Say so where it can be diagnosed.
-	const stuckTimer = setTimeout(
-		() => {
-			hasWaitedTooLong = true;
-			if ( isBlocking ) {
-				// eslint-disable-next-line no-console
-				console.warn(
-					'WooPayments: Place Order is on hold because WooCommerce has not finished loading the payment methods. ' +
-						'A payment method may never have answered canMakePayment.'
-				);
-			}
-		},
-		Math.max( 0, PAYMENT_METHODS_STUCK_MS - performance.now() )
-	);
+	const stuckTimer = setTimeout( () => {
+		hasWaitedTooLong = true;
+		if ( isBlocking ) {
+			// eslint-disable-next-line no-console
+			console.warn(
+				'WooPayments: Place Order is on hold because WooCommerce has not finished loading the payment methods. ' +
+					'A payment method may never have answered canMakePayment.'
+			);
+		}
+	}, getTimeLeftSincePageLoad( PAYMENT_METHODS_STUCK_MS ) );
 
 	// The remembered method is in the store before this runs.
 	sync();
 
 	return stop;
+};
+
+/**
+ * Starts the Place Order guard when the page has the Checkout block.
+ *
+ * @param {Object} paymentMethodsConfig The UPE payment methods config, keyed by payment method.
+ * @return {Function|null} Stops the guard, or null when it didn't start.
+ */
+export const startPlaceOrderGuardOnCheckoutBlock = ( paymentMethodsConfig ) => {
+	if (
+		! document.querySelector( '[data-block-name="woocommerce/checkout"]' )
+	) {
+		return null;
+	}
+
+	return guardPlaceOrderUntilPaymentMethodsLoad(
+		Object.values( paymentMethodsConfig ).map(
+			( { gatewayId } ) => gatewayId
+		)
+	);
 };
