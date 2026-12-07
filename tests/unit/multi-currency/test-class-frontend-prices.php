@@ -1477,6 +1477,36 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertEquals( 500, $cached['max_price'] );
 	}
 
+	/**
+	 * The range comes from WooCommerce's internal classes, which may change. A failure there must leave the
+	 * range to WooCommerce, unconverted, instead of breaking the page.
+	 */
+	public function test_convert_price_filter_range_leaves_the_range_to_woocommerce_when_its_internals_fail() {
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) ) {
+			$this->markTestSkipped( 'The Product Filters data provider needs WooCommerce 9.9 or later.' );
+		}
+
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+		add_action(
+			'pre_get_posts',
+			static function () {
+				throw new \Error( 'Call to undefined method FilterData::get_filtered_price()' );
+			}
+		);
+		$query_vars = [
+			'post_type'   => 'product',
+			'post_status' => 'publish',
+			'post__in'    => [ PHP_INT_MAX ],
+		];
+
+		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', $query_vars, [] ) );
+
+		// The recursion guard is reset, so the next call reaches WooCommerce again.
+		remove_all_actions( 'pre_get_posts' );
+		$this->assertSame( [], $this->frontend_prices->convert_price_filter_range( null, 'price', $query_vars, [] ) );
+	}
+
 	public function test_convert_price_filter_range_ignores_other_filter_types() {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );

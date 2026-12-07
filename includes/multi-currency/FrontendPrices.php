@@ -499,6 +499,9 @@ class FrontendPrices {
 				$pre       = $container->get( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class )
 					->with( $container->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
 					->get_filtered_price( $query_vars );
+			} catch ( \Throwable $e ) {
+				// These classes are internal to WooCommerce and may change. Leave the range to WooCommerce, unconverted.
+				return $pre;
 			} finally {
 				$this->converting_price_range = false;
 			}
