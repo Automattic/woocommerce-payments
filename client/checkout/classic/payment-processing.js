@@ -2,7 +2,6 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
-import { speak } from '@wordpress/a11y';
 
 /**
  * Internal dependencies
@@ -38,12 +37,14 @@ import {
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import {
-	getStripeJsUnavailableMessage,
-	isStripeJsWaitError,
-	stripeJsSlowLoadMs,
-} from 'wcpay/checkout/utils/stripe-js-load';
+import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
+import {
+	clearStripeJsSlowNotice,
+	renderLoadErrorNotice,
+	restoreStripeJsSlowNotices as restoreNotices,
+	startStripeJsSlowNotice as startNotice,
+} from './stripe-js-notice';
 
 // It looks like on file import there are some side effects. Should probably be fixed.
 const gatewayUPEComponents = {};
@@ -347,137 +348,8 @@ function appendSetupIntentToForm( $form, confirmedIntent ) {
 	$form.append( input );
 }
 
-/**
- * Adds an error box in place of a payment method's fields, so the WC error
- * styling can take the full width, and hides its "save payment method" box.
- *
- * @param {HTMLElement} domElement The payment method's UPE element.
- * @param {Function}    [prepare]  Fills the box before it reaches the page.
- * @return {HTMLElement} The error box.
- */
-function renderLoadErrorNotice( domElement, prepare ) {
-	domElement.style.padding = '0';
-	const messageWrapper = document.createElement( 'div' );
-	messageWrapper.classList.add( 'woocommerce-error' );
-	messageWrapper.style.margin = '0';
-	prepare?.( messageWrapper );
-	domElement.appendChild( messageWrapper );
-	setSavePaymentMethodVisible( domElement, false, messageWrapper );
-	return messageWrapper;
-}
-
-/**
- * Shows or hides the payment method's "save payment method" box.
- *
- * @param {HTMLElement} domElement The payment method's UPE element.
- * @param {boolean}     isVisible  Whether to show the box.
- * @param {HTMLElement} [notice]   Takes focus when the radio can't.
- */
-function setSavePaymentMethodVisible( domElement, isVisible, notice ) {
-	const savePaymentMethodWrapper = domElement
-		.closest( '.payment_box' )
-		?.querySelector( '.woocommerce-SavedPaymentMethods-saveNew' );
-	if ( ! savePaymentMethodWrapper ) {
-		return;
-	}
-
-	// The notice can appear on a timer while the shopper is on the
-	// checkbox; hiding it would drop their focus to the page body.
-	if (
-		! isVisible &&
-		savePaymentMethodWrapper.contains(
-			savePaymentMethodWrapper.ownerDocument.activeElement
-		)
-	) {
-		// WooCommerce hides the radio when it is the only payment method.
-		const radio = getMethodRadio( domElement );
-		if ( isRendered( radio ) ) {
-			radio.focus();
-		} else if ( notice ) {
-			notice.setAttribute( 'tabindex', '-1' );
-			notice.focus();
-		}
-	}
-	savePaymentMethodWrapper.style.display = isVisible ? '' : 'none';
-}
-
-/**
- * Finds the radio that leads to the method's fields: the "new payment
- * method" radio when saved payment methods are listed, else the method's own.
- *
- * @param {HTMLElement} domElement The payment method's UPE element.
- * @return {HTMLInputElement|null} The radio, if the markup has one.
- */
-function getMethodRadio( domElement ) {
-	const paymentBox = domElement.closest( '.payment_box' );
-	return (
-		paymentBox?.querySelector(
-			'input[name$="-payment-token"][value="new"]'
-		) ??
-		// Themes can wrap the box, so look from the method's list item.
-		(
-			paymentBox?.closest( '.wc_payment_method' ) ??
-			paymentBox?.parentElement
-		)?.querySelector( 'input[name="payment_method"]' ) ??
-		null
-	);
-}
-
-const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
-
-const getStripeJsNoticeId = ( domElement ) =>
-	`${ STRIPE_JS_NOTICE_CLASS }-${ domElement.dataset.paymentMethodType }`;
-
-/**
- * Points the radio that leads to the method's fields at the notice, so
- * screen readers convey it when the shopper reaches the method. A notice
- * added while its box is hidden is never announced on its own.
- *
- * With saved payment methods listed, that is the "new payment method"
- * radio: a selected saved method hides the fields and still works, so the
- * method's own radio must not call it unavailable.
- *
- * @param {HTMLElement} domElement The payment method's UPE element.
- * @param {boolean}     isLinked   Whether to add or remove the reference.
- */
-function linkStripeJsNoticeToRadio( domElement, isLinked ) {
-	const radio = getMethodRadio( domElement );
-	if ( ! radio ) {
-		return;
-	}
-
-	const noticeId = getStripeJsNoticeId( domElement );
-	const ids = ( radio.getAttribute( 'aria-describedby' ) || '' )
-		.split( /\s+/ )
-		.filter( ( id ) => id && id !== noticeId );
-	if ( isLinked ) {
-		ids.push( noticeId );
-	}
-
-	if ( ids.length ) {
-		radio.setAttribute( 'aria-describedby', ids.join( ' ' ) );
-	} else {
-		radio.removeAttribute( 'aria-describedby' );
-	}
-}
-
-/**
- * Whether a box is still waiting for Stripe.js and doesn't show the notice
- * yet. A box WooCommerce has since replaced is skipped: a notice there would
- * use up the one announcement where nobody can hear it.
- *
- * @param {HTMLElement} domElement The payment method's UPE element.
- * @param {Object}      components The method's entry in gatewayUPEComponents.
- * @return {boolean} Whether the box should get the notice.
- */
-function needsStripeJsNotice( domElement, components ) {
-	return (
-		!! components &&
-		domElement.isConnected &&
-		components.mountedIn !== domElement &&
-		! domElement.querySelector( `.${ STRIPE_JS_NOTICE_CLASS }` )
-	);
-}
+const getComponents = ( domElement ) =>
+	gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
 
 /**
  * After a few seconds without Stripe.js, explains in each payment method's
@@ -487,124 +359,14 @@ function needsStripeJsNotice( domElement, components ) {
  * @param {HTMLElement[]} domElements The UPE elements waiting to mount.
  * @return {Function} Cancels the notice if everything mounts in time.
  */
-export function startStripeJsSlowNotice( domElements ) {
-	const timeoutId = setTimeout( () => {
-		// Stripe.js is here, so the fields are only slow to mount. The ad
-		// blocker notice would mislead, and blocking the method could stop a
-		// payment that is about to work.
-		if ( isStripeJsReady() ) {
-			return;
-		}
-
-		for ( const domElement of domElements ) {
-			const components =
-				gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
-			if ( ! needsStripeJsNotice( domElement, components ) ) {
-				continue;
-			}
-
-			// Announce only the first notice for a method. WooCommerce
-			// replaces the payment boxes whenever the order total changes,
-			// and repeating the alert each time would interrupt the shopper
-			// with news they already have.
-			const isFirstNotice = ! components.loadErrorMessage;
-			components.loadErrorMessage = getStripeJsUnavailableMessage();
-			renderStripeJsSlowNotice( domElement, isFirstNotice );
-		}
-	}, stripeJsSlowLoadMs );
-
-	return () => clearTimeout( timeoutId );
-}
-
-/**
- * Adds the Stripe.js notice. It is filled, linked and given its role before
- * it reaches the page and before focus can move to the radio, so screen
- * readers find it complete.
- *
- * @param {HTMLElement} domElement    The payment method's UPE element.
- * @param {boolean}     [isAnnounced] Whether to announce it as an alert.
- */
-function renderStripeJsSlowNotice( domElement, isAnnounced = false ) {
-	linkStripeJsNoticeToRadio( domElement, true );
-	renderLoadErrorNotice( domElement, ( notice ) => {
-		notice.classList.add( STRIPE_JS_NOTICE_CLASS );
-		notice.id = getStripeJsNoticeId( domElement );
-		notice.textContent = getStripeJsUnavailableMessage();
-		if ( isAnnounced ) {
-			notice.setAttribute( 'role', 'alert' );
-		}
-	} );
-}
+export const startStripeJsSlowNotice = ( domElements ) =>
+	startNotice( domElements, getComponents );
 
 /**
  * Puts the Stripe.js notice back, silently, in boxes still waiting for
- * Stripe.js. Checkout errors clear every `.woocommerce-error` on the page,
- * this one included, and a replaced payment fragment brings back empty
- * boxes, while the method stays blocked.
+ * Stripe.js, after WooCommerce cleared it or replaced the boxes.
  */
-export function restoreStripeJsSlowNotices() {
-	for ( const domElement of document.querySelectorAll(
-		'.wcpay-upe-element'
-	) ) {
-		const components =
-			gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
-		if (
-			! components?.loadErrorMessage ||
-			! needsStripeJsNotice( domElement, components )
-		) {
-			continue;
-		}
-
-		renderStripeJsSlowNotice( domElement );
-	}
-}
-
-function clearStripeJsSlowNotice( domElement ) {
-	const components =
-		gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
-	const wasBlocked = !! components?.loadErrorMessage;
-	const notice = domElement.querySelector( `.${ STRIPE_JS_NOTICE_CLASS }` );
-	if ( ! wasBlocked && ! notice ) {
-		return;
-	}
-
-	if ( wasBlocked ) {
-		delete components.loadErrorMessage;
-		// The notice was announced, so say the method works again.
-		speak(
-			__( 'The payment form has loaded.', 'woocommerce-payments' ),
-			'polite'
-		);
-	}
-
-	// The box is reset whenever it was blocked or still shows the notice.
-	// WooCommerce's coupon and update_order_review handlers remove every
-	// .woocommerce-error but leave the box's styling behind.
-	const noticeHadFocus = !! notice?.contains(
-		notice.ownerDocument.activeElement
-	);
-	notice?.remove();
-	domElement.style.padding = '';
-	setSavePaymentMethodVisible( domElement, true );
-	linkStripeJsNoticeToRadio( domElement, false );
-
-	// The notice takes focus when the radio is hidden; removing it would
-	// drop that focus to the page body.
-	if ( noticeHadFocus ) {
-		[
-			getMethodRadio( domElement ),
-			domElement
-				.closest( '.payment_box' )
-				?.querySelector(
-					'.woocommerce-SavedPaymentMethods-saveNew input'
-				),
-		]
-			.find( isRendered )
-			?.focus();
-	}
-}
-
-const isRendered = ( element ) => !! element?.getClientRects().length;
+export const restoreStripeJsSlowNotices = () => restoreNotices( getComponents );
 
 /**
  * Mounts the existing Stripe Payment Element to the DOM element.
@@ -662,7 +424,7 @@ export async function mountStripePaymentElement(
 	if ( ! domElement.isConnected || components.mountedIn === domElement ) {
 		return;
 	}
-	clearStripeJsSlowNotice( domElement );
+	clearStripeJsSlowNotice( domElement, components );
 	upeElement.mount( domElement );
 	components.mountedIn = domElement;
 	upeElement.on( 'loaderror', ( e ) => {
