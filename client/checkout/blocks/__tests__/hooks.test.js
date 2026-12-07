@@ -261,6 +261,7 @@ describe( 'useStripeJsLoadGuard with the real useStripeForUPE', () => {
 		renderHook( () =>
 			useStripeJsLoadGuard( useStripeForUPE( api, 'card' ), {
 				isActive: true,
+				onPaymentSetup: jest.fn( () => jest.fn() ),
 			} )
 		);
 
@@ -271,19 +272,23 @@ describe( 'useStripeJsLoadGuard with the real useStripeForUPE', () => {
 		).toHaveLength( 1 );
 	} );
 
-	it( 'leaves the payment error alone when an inactive method mounts', async () => {
-		const api = { getStripeForUPE: jest.fn().mockResolvedValue( {} ) };
+	it( 'lets Place Order through for an inactive method while Stripe.js loads', () => {
+		const api = {
+			getStripeForUPE: jest.fn( () => new Promise( () => {} ) ),
+		};
+		let paymentSetupObserver;
+		const onPaymentSetup = jest.fn( ( observer ) => {
+			paymentSetupObserver = observer;
+			return jest.fn();
+		} );
 
 		renderHook( () =>
 			useStripeJsLoadGuard( useStripeForUPE( api, 'card' ), {
 				isActive: false,
+				onPaymentSetup,
 			} )
 		);
 
-		await waitFor( () => expect( api.getStripeForUPE ).toHaveBeenCalled() );
-		await act( async () => {} );
-		expect(
-			select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
-		).toHaveLength( 1 );
+		expect( paymentSetupObserver() ).toBeUndefined();
 	} );
 } );

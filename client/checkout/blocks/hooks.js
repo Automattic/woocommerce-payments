@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { useEffect, useRef, useState } from '@wordpress/element';
+import { usePrevious } from '@wordpress/compose';
 import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { dispatch, select } from '@wordpress/data';
@@ -11,10 +12,14 @@ import { dispatch, select } from '@wordpress/data';
  */
 import confirmCardPayment from './confirm-card-payment.js';
 import {
-	getPaymentDetailsLoadingMessage,
-	getStripeJsUnavailableMessage,
+	getStripeJsWaitMessage,
+	getTimeLeftSincePageLoad,
 	stripeJsSlowLoadMs,
 } from '../utils/stripe-js-load';
+import {
+	WC_PAYMENT_ERROR_NOTICE_ID,
+	WC_PAYMENTS_NOTICE_CONTEXT,
+} from '../constants';
 import {
 	getFingerprint,
 	FINGERPRINT_GENERIC_ERROR,
@@ -117,7 +122,7 @@ export const useIsStripeJsSlow = ( stripe ) => {
 
 		const timeoutId = setTimeout(
 			() => setHasWaitedTooLong( true ),
-			Math.max( 0, stripeJsSlowLoadMs - performance.now() )
+			getTimeLeftSincePageLoad( stripeJsSlowLoadMs )
 		);
 		return () => clearTimeout( timeoutId );
 	}, [ isMissing ] );
@@ -134,10 +139,10 @@ export const useIsStripeJsSlow = ( stripe ) => {
  * error a refused press left is cleared, and if the unavailable notice had
  * shown, screen reader users hear that the form loaded.
  *
- * @param {Object|null} stripe                   The Stripe instance, or null while it loads.
+ * @param {Object|null} stripe                 The Stripe instance, or null while it loads.
  * @param {Object}      options
- * @param {boolean}     options.isActive         Whether this method is the active one.
- * @param {Function}    [options.onPaymentSetup] Blocks' payment setup observer registration.
+ * @param {boolean}     options.isActive       Whether this method is the active one.
+ * @param {Function}    options.onPaymentSetup Blocks' payment setup observer registration.
  * @return {boolean} True once Stripe has been missing for too long.
  */
 export const useStripeJsLoadGuard = (
@@ -145,53 +150,51 @@ export const useStripeJsLoadGuard = (
 	{ isActive, onPaymentSetup }
 ) => {
 	const isStripeJsSlow = useIsStripeJsSlow( stripe );
+	const wasStripeJsSlow = usePrevious( isStripeJsSlow );
 	const isStripeMissing = ! stripe;
 
 	// The unavailable notice is announced when it appears. Without this, a
 	// screen reader user isn't told the fields came back after a late load.
-	const wasStripeJsSlowRef = useRef( false );
 	useEffect( () => {
-		if ( wasStripeJsSlowRef.current && ! isStripeJsSlow ) {
+		if ( wasStripeJsSlow && ! isStripeJsSlow ) {
 			speak(
 				__( 'The payment form has loaded.', 'woocommerce-payments' ),
 				'polite'
 			);
 		}
-		wasStripeJsSlowRef.current = isStripeJsSlow;
-	}, [ isStripeJsSlow ] );
+	}, [ wasStripeJsSlow, isStripeJsSlow ] );
 
 	// A press refused below leaves Blocks' payment error up, and Blocks only
 	// clears it on the next submit. Only clear our own refusal: another error,
-	// such as a decline, stays. A later press can also be refused by an
-	// observer that runs before ours, under the same notice ID.
-	const didRefusePressRef = useRef( false );
+	// such as a decline, stays. Blocks gives whichever observer refuses first
+	// the same notice ID, so match the exact message we returned. The
+	// PaymentProcessor, the other source of the "still loading" copy, only
+	// mounts once Stripe has loaded, so it can't have refused in the meantime.
+	const refusedMessageRef = useRef( null );
 	useEffect( () => {
-		if ( isStripeMissing || ! didRefusePressRef.current ) {
+		const refusedMessage = refusedMessageRef.current;
+		if ( isStripeMissing || ! refusedMessage ) {
 			return;
 		}
-		didRefusePressRef.current = false;
+		refusedMessageRef.current = null;
 
-		const refusalMessages = [
-			getPaymentDetailsLoadingMessage(),
-			getStripeJsUnavailableMessage(),
-		];
 		const isOurRefusalShown = select( 'core/notices' )
-			.getNotices( 'wc/checkout/payments' )
+			.getNotices( WC_PAYMENTS_NOTICE_CONTEXT )
 			.some(
 				( notice ) =>
-					notice.id === 'wc-payment-error' &&
-					refusalMessages.includes( notice.content )
+					notice.id === WC_PAYMENT_ERROR_NOTICE_ID &&
+					notice.content === refusedMessage
 			);
 		if ( isOurRefusalShown ) {
 			dispatch( 'core/notices' ).removeNotice(
-				'wc-payment-error',
-				'wc/checkout/payments'
+				WC_PAYMENT_ERROR_NOTICE_ID,
+				WC_PAYMENTS_NOTICE_CONTEXT
 			);
 		}
 	}, [ isStripeMissing ] );
 
 	useEffect( () => {
-		if ( ! isStripeMissing || ! onPaymentSetup ) {
+		if ( ! isStripeMissing ) {
 			return;
 		}
 
@@ -200,13 +203,9 @@ export const useStripeJsLoadGuard = (
 				return;
 			}
 
-			didRefusePressRef.current = true;
-			return {
-				type: 'error',
-				message: isStripeJsSlow
-					? getStripeJsUnavailableMessage()
-					: getPaymentDetailsLoadingMessage(),
-			};
+			const message = getStripeJsWaitMessage( isStripeJsSlow );
+			refusedMessageRef.current = message;
+			return { type: 'error', message };
 		} );
 	}, [ isStripeMissing, onPaymentSetup, isActive, isStripeJsSlow ] );
 
