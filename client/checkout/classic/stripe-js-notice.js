@@ -31,9 +31,10 @@ const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
 // updated_checkout, which would undo an inline display: none.
 const SAVE_NEW_HIDDEN_CLASS = 'wcpay-save-new-hidden';
 
-// Every blocked method recovers when Stripe.js arrives, one mount after
-// another, so "the payment form has loaded" is said once for all of them.
-let isRecoveryAnnounced = false;
+// Whether screen readers heard the notice and haven't yet heard that the
+// payment form loaded. Every blocked method recovers when Stripe.js arrives,
+// one mount after another, so the recovery is said once for all of them.
+let isBlockageAnnounced = false;
 
 const isRendered = ( element ) => !! element?.getClientRects().length;
 
@@ -173,22 +174,19 @@ function needsStripeJsNotice( domElement, components ) {
 }
 
 /**
- * Adds the Stripe.js notice. It is filled, linked and given its role before
- * it reaches the page and before focus can move to the radio, so screen
- * readers find it complete.
+ * Adds the Stripe.js notice. It is filled and linked before it reaches the
+ * page and before focus can move to the radio, so screen readers find it
+ * complete. It has no live role: some screen readers repeat an alert each
+ * time WooCommerce slides its box open, so it is announced with speak().
  *
- * @param {HTMLElement} domElement    The payment method's UPE element.
- * @param {boolean}     [isAnnounced] Whether to announce it as an alert.
+ * @param {HTMLElement} domElement The payment method's UPE element.
  */
-function renderStripeJsSlowNotice( domElement, isAnnounced = false ) {
+function renderStripeJsSlowNotice( domElement ) {
 	linkStripeJsNoticeToRadio( domElement, true );
 	renderLoadErrorNotice( domElement, ( notice ) => {
 		notice.classList.add( STRIPE_JS_NOTICE_CLASS );
 		notice.id = getStripeJsNoticeId( domElement );
 		notice.textContent = getStripeJsUnavailableMessage();
-		if ( isAnnounced ) {
-			notice.setAttribute( 'role', 'alert' );
-		}
 	} );
 }
 
@@ -210,22 +208,28 @@ export function startStripeJsSlowNotice( domElements, getComponents ) {
 			return;
 		}
 
+		let shouldAnnounce = false;
 		for ( const domElement of domElements ) {
 			const components = getComponents( domElement );
 			if ( ! needsStripeJsNotice( domElement, components ) ) {
 				continue;
 			}
 
-			// Announce only the first notice for a method. WooCommerce
-			// replaces the payment boxes whenever the order total changes,
-			// and repeating the alert each time would interrupt the shopper
-			// with news they already have.
-			const isFirstNotice = ! components.loadErrorMessage;
-			if ( isFirstNotice ) {
-				isRecoveryAnnounced = false;
+			// Announce only a method's first notice, and only in a box the
+			// shopper can see. WooCommerce replaces the payment boxes
+			// whenever the order total changes, and repeating the news each
+			// time would interrupt the shopper. A hidden box's notice reaches
+			// them through the radio once they pick the method.
+			if ( ! components.loadErrorMessage && isRendered( domElement ) ) {
+				shouldAnnounce = true;
 			}
 			components.loadErrorMessage = getStripeJsUnavailableMessage();
-			renderStripeJsSlowNotice( domElement, isFirstNotice );
+			renderStripeJsSlowNotice( domElement );
+		}
+
+		if ( shouldAnnounce ) {
+			isBlockageAnnounced = true;
+			speak( getStripeJsUnavailableMessage(), 'assertive' );
 		}
 	}, stripeJsSlowLoadMs );
 
@@ -274,9 +278,9 @@ export function clearStripeJsSlowNotice( domElement, components ) {
 		delete components.loadErrorMessage;
 	}
 
-	// The notice was announced, so say the payment form works again.
-	if ( wasBlocked && ! isRecoveryAnnounced ) {
-		isRecoveryAnnounced = true;
+	// Only follow up a notice screen readers heard.
+	if ( wasBlocked && isBlockageAnnounced ) {
+		isBlockageAnnounced = false;
 		speak(
 			__( 'The payment form has loaded.', 'woocommerce-payments' ),
 			'polite'
@@ -308,4 +312,11 @@ export function clearStripeJsSlowNotice( domElement, components ) {
 			.find( isRendered )
 			?.focus();
 	}
+}
+
+/**
+ * Used only for testing, forgets whether the notice was announced.
+ */
+export function __resetStripeJsNoticeAnnouncement() {
+	isBlockageAnnounced = false;
 }

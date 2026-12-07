@@ -36,6 +36,7 @@ import {
 	stripeJsSlowLoadMs,
 	markStripeJsWaitError,
 } from 'wcpay/checkout/utils/stripe-js-load';
+import { __resetStripeJsNoticeAnnouncement } from '../stripe-js-notice';
 import $ from 'jquery';
 import { speak } from '@wordpress/a11y';
 
@@ -1446,6 +1447,8 @@ describe( 'Stripe.js slow to load', () => {
 		const element = document.createElement( 'div' );
 		element.classList.add( 'wcpay-upe-element' );
 		element.dataset.paymentMethodType = paymentMethodType;
+		// jsdom lays nothing out, so mark the box as shown.
+		element.getClientRects = () => [ {} ];
 		document.body.appendChild( element );
 		return element;
 	};
@@ -1520,6 +1523,7 @@ describe( 'Stripe.js slow to load', () => {
 		__resetGatewayUPEComponentsElement( 'card' );
 		__resetGatewayUPEComponentsElement( 'ideal' );
 		__resetHasCheckoutCompleted();
+		__resetStripeJsNoticeAnnouncement();
 		jest.clearAllMocks();
 	} );
 
@@ -1738,12 +1742,13 @@ describe( 'Stripe.js slow to load', () => {
 		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
 	} );
 
+	// The copy is a placeholder, so these check the announcements, not their
+	// words: the notice is assertive, the recovery polite.
 	test( 'tells screen readers when the fields load after the notice', async () => {
 		showSlowNotice( cardElement );
 
 		await mountStripePaymentElement( apiMock, cardElement );
 
-		// The copy is a placeholder, so check the announcement, not its words.
 		expect( speak ).toHaveBeenCalledWith( expect.any( String ), 'polite' );
 	} );
 
@@ -1753,7 +1758,24 @@ describe( 'Stripe.js slow to load', () => {
 		await mountStripePaymentElement( apiMock, cardElement );
 		await mountStripePaymentElement( apiMock, idealElement );
 
-		expect( speak ).toHaveBeenCalledTimes( 1 );
+		expect( speak ).toHaveBeenCalledTimes( 2 );
+		expect( speak ).toHaveBeenLastCalledWith(
+			expect.any( String ),
+			'polite'
+		);
+	} );
+
+	test( 'tells screen readers again after a new blockage and recovery', async () => {
+		showSlowNotice( cardElement );
+		await mountStripePaymentElement( apiMock, cardElement );
+		replaceCardBox();
+
+		showSlowNotice( cardElement );
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		expect(
+			speak.mock.calls.map( ( [ , politeness ] ) => politeness )
+		).toEqual( [ 'assertive', 'polite', 'assertive', 'polite' ] );
 	} );
 
 	test( 'says nothing when the fields load without a notice', async () => {
@@ -1762,12 +1784,29 @@ describe( 'Stripe.js slow to load', () => {
 		expect( speak ).not.toHaveBeenCalled();
 	} );
 
-	test( 'announces the notice to screen readers', () => {
-		startStripeJsSlowNotice( [ cardElement ] );
+	test( 'announces the notice to screen readers without a live role', () => {
+		showSlowNotice( cardElement );
 
-		jest.advanceTimersByTime( stripeJsSlowLoadMs );
+		expect( speak ).toHaveBeenCalledWith(
+			getNotice( cardElement ).textContent,
+			'assertive'
+		);
+		expect( getNotice( cardElement ) ).not.toHaveAttribute( 'role' );
+	} );
 
-		expect( getNotice( cardElement ) ).toHaveAttribute( 'role', 'alert' );
+	test( 'announces several methods blocked at once a single time', () => {
+		showSlowNotice( cardElement, idealElement );
+
+		expect( speak ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'leaves a notice in a hidden box and its recovery unannounced', async () => {
+		cardElement.getClientRects = () => [];
+		showSlowNotice( cardElement );
+
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		expect( speak ).not.toHaveBeenCalled();
 	} );
 
 	test( 'announces a method only once when its box is replaced', () => {
@@ -1777,7 +1816,7 @@ describe( 'Stripe.js slow to load', () => {
 		showSlowNotice( cardElement );
 
 		expect( getNotice( cardElement ) ).not.toBeNull();
-		expect( getNotice( cardElement ) ).not.toHaveAttribute( 'role' );
+		expect( speak ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	test( 'a timer for a replaced box leaves the announcement for the live one', () => {
@@ -1788,7 +1827,8 @@ describe( 'Stripe.js slow to load', () => {
 		jest.advanceTimersByTime( stripeJsSlowLoadMs );
 
 		expect( getNotice( replacedElement ) ).toBeNull();
-		expect( getNotice( cardElement ) ).toHaveAttribute( 'role', 'alert' );
+		expect( getNotice( cardElement ) ).not.toBeNull();
+		expect( speak ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	test( 'a late mount clears the live box when a replaced box mounted first', async () => {
@@ -2032,7 +2072,6 @@ describe( 'Stripe.js slow to load', () => {
 					describedBy: radio.getAttribute( 'aria-describedby' ),
 					noticeId: notice?.id,
 					noticeText: notice?.textContent,
-					noticeRole: notice?.getAttribute( 'role' ),
 				};
 			} );
 			checkbox.focus();
@@ -2044,7 +2083,6 @@ describe( 'Stripe.js slow to load', () => {
 				describedBy: `wcpay-test-description ${ getNotice( element ).id }`,
 				noticeId: getNotice( element ).id,
 				noticeText: getNotice( element ).textContent,
-				noticeRole: 'alert',
 			} );
 		} );
 
@@ -2082,7 +2120,7 @@ describe( 'Stripe.js slow to load', () => {
 		restoreStripeJsSlowNotices();
 
 		expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
-		expect( getNotice( cardElement ) ).not.toHaveAttribute( 'role' );
+		expect( speak ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	test( 'does not put the notice back once the element has mounted', async () => {
