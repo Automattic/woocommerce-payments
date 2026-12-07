@@ -3,6 +3,9 @@
  */
 import WooPayDirectCheckout from '../woopay-direct-checkout';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { getConfig } from 'wcpay/utils/checkout';
+import request from 'wcpay/checkout/utils/request';
+import { INJECTED_STATE } from '../../connect/connect-utils';
 
 // jsdom marks `window.location` unforgeable, so the redirect is asserted
 // through the `redirectTo` helper the direct-checkout flow calls.
@@ -10,6 +13,18 @@ jest.mock( 'wcpay/utils/navigation', () => ( {
 	redirectTo: jest.fn(),
 } ) );
 
+jest.mock( 'wcpay/utils/checkout', () => ( {
+	getConfig: jest.fn(),
+} ) );
+jest.mock( 'wcpay/checkout/utils/request', () => jest.fn() );
+
+const WOOPAY_HOST = 'https://woopay.test';
+const AJAX_URL = 'https://merchant.test/?wc-ajax=%%endpoint%%';
+const MERCHANT_SESSION = {
+	blog_id: 29,
+	data: { session: 'cart-session', iv: 'cart-iv', hash: 'cart-hash' },
+};
+const ENCRYPTED_SHOPPER = 'encrypted-shopper-identity';
 const MERCHANT_CHECKOUT_URL = 'https://merchant.test/checkout';
 const WOOPAY_CHECKOUT_URL =
 	'https://woopay.test/woopay?platform_checkout_key=1234567890';
@@ -33,6 +48,59 @@ const click = ( element ) => {
 describe( 'WooPayDirectCheckout', () => {
 	describe( 'addRedirectToWooPayEventListener', () => {
 		let classicCheckoutButton;
+		let iframe;
+		let originalConnect;
+		let storeFixtures;
+		let connectClock;
+
+		const mountConnect = ( redirectResponse ) => {
+			originalConnect = Object.getOwnPropertyDescriptor(
+				window,
+				'WooPayConnect'
+			);
+			window.WooPayConnect = {
+				iframeInjectedState: INJECTED_STATE.INJECTED,
+			};
+			iframe = document.createElement( 'iframe' );
+			iframe.id = 'woopay-connect-iframe';
+			document.body.appendChild( iframe );
+
+			const replies = {
+				getIsUserLoggedIn: {
+					action: 'get_is_user_logged_in_success',
+					value: true,
+				},
+				getEncryptedData: {
+					action: 'get_encrypted_data_success',
+					value: ENCRYPTED_SHOPPER,
+				},
+				setRedirectSessionData: {
+					action: 'set_redirect_session_data_success',
+					value: redirectResponse,
+				},
+			};
+			return jest
+				.spyOn( iframe.contentWindow, 'postMessage' )
+				.mockImplementation( ( { action } ) => {
+					if ( replies[ action ] ) {
+						window.dispatchEvent(
+							new MessageEvent( 'message', {
+								origin: WOOPAY_HOST,
+								source: iframe.contentWindow,
+								data: replies[ action ],
+							} )
+						);
+					}
+				} );
+		};
+
+		const useRealCheckoutSession = ( redirectResponse ) => {
+			WooPayDirectCheckout.getWooPayCheckoutUrl.mockRestore();
+			request.mockResolvedValue( MERCHANT_SESSION );
+			jest.useFakeTimers();
+			connectClock = true;
+			return mountConnect( redirectResponse );
+		};
 
 		const appendCartBlockButton = ( innerHTML ) => {
 			const wrapper = document.createElement( 'div' );
@@ -40,6 +108,7 @@ describe( 'WooPayDirectCheckout', () => {
 				'wp-block-woocommerce-proceed-to-checkout-block';
 			wrapper.innerHTML = innerHTML;
 			document.body.appendChild( wrapper );
+			storeFixtures.push( wrapper );
 			return wrapper;
 		};
 
@@ -48,10 +117,22 @@ describe( 'WooPayDirectCheckout', () => {
 			button.href = href;
 			button.className = 'wc-block-mini-cart__footer-checkout';
 			document.body.appendChild( button );
+			storeFixtures.push( button );
 			return button;
 		};
 
 		beforeEach( () => {
+			storeFixtures = [];
+			connectClock = false;
+			getConfig.mockImplementation(
+				( key ) =>
+					( {
+						woopayHost: WOOPAY_HOST,
+						wcAjaxUrl: AJAX_URL,
+						woopaySessionNonce: 'merchant-nonce',
+						woopayMinimumSessionData: MERCHANT_SESSION,
+					} )[ key ]
+			);
 			classicCheckoutButton = document.createElement( 'a' );
 			classicCheckoutButton.href = MERCHANT_CHECKOUT_URL;
 			classicCheckoutButton.classList.add( 'checkout-button' );
@@ -62,6 +143,7 @@ describe( 'WooPayDirectCheckout', () => {
 			divContainer.appendChild( classicCheckoutButton );
 
 			document.body.appendChild( divContainer );
+			storeFixtures.push( divContainer );
 
 			jest.spyOn( WooPayDirectCheckout, 'teardown' );
 			jest.spyOn(
@@ -78,12 +160,37 @@ describe( 'WooPayDirectCheckout', () => {
 			).mockResolvedValue( true );
 		} );
 
-		afterEach( () => {
-			WooPayDirectCheckout.removeRedirectToWooPayEventListener();
-			WooPayDirectCheckout.teardown();
-			document.body.replaceChildren();
-			jest.restoreAllMocks();
-			jest.clearAllMocks();
+		afterEach( async () => {
+			try {
+				if ( connectClock ) {
+					await jest.runAllTimersAsync();
+				}
+			} finally {
+				if ( connectClock ) {
+					jest.useRealTimers();
+				}
+				WooPayDirectCheckout.removeRedirectToWooPayEventListener();
+				WooPayDirectCheckout.teardown();
+				jest.restoreAllMocks();
+				getConfig.mockReset();
+				request.mockReset();
+				for ( const element of storeFixtures ) {
+					element.remove();
+				}
+				if ( iframe ) {
+					iframe.remove();
+					iframe = undefined;
+					if ( originalConnect ) {
+						Object.defineProperty(
+							window,
+							'WooPayConnect',
+							originalConnect
+						);
+					} else {
+						delete window.WooPayConnect;
+					}
+				}
+			}
 		} );
 
 		it( 'redirects a Cart block button rendered after the redirect was enabled', async () => {
@@ -94,6 +201,7 @@ describe( 'WooPayDirectCheckout', () => {
 				'<div class="wp-block-woocommerce-proceed-to-checkout-block">' +
 				'<a href="https://merchant.test/checkout">Proceed to checkout</a></div>';
 			document.body.appendChild( container );
+			storeFixtures.push( container );
 
 			click( container.querySelector( 'a' ) );
 			await flushPromises();
@@ -116,18 +224,6 @@ describe( 'WooPayDirectCheckout', () => {
 			expect( redirectTo ).toHaveBeenCalledWith(
 				'https://woopay.test/woopay?checkout_redirect=1&blog_id=1&session=1&iv=1&hash=1'
 			);
-		} );
-
-		it( 'handles a click once when the redirect is enabled again', async () => {
-			WooPayDirectCheckout.addRedirectToWooPayEventListener( true );
-			WooPayDirectCheckout.addRedirectToWooPayEventListener( true );
-
-			click( classicCheckoutButton );
-			await flushPromises();
-
-			expect(
-				WooPayDirectCheckout.getWooPayCheckoutUrl
-			).toHaveBeenCalledTimes( 1 );
 		} );
 
 		it( 'uses the login state from the latest call', async () => {
@@ -269,6 +365,7 @@ describe( 'WooPayDirectCheckout', () => {
 			WooPayDirectCheckout.addRedirectToWooPayEventListener( true );
 			const otherButton = document.createElement( 'button' );
 			document.body.appendChild( otherButton );
+			storeFixtures.push( otherButton );
 
 			const event = click( otherButton );
 			await flushPromises();
@@ -279,7 +376,8 @@ describe( 'WooPayDirectCheckout', () => {
 			).not.toHaveBeenCalled();
 		} );
 
-		it( 'stops redirecting after the listener is removed', async () => {
+		it( 'stops redirecting after repeated enables and one removal', async () => {
+			WooPayDirectCheckout.addRedirectToWooPayEventListener( true );
 			WooPayDirectCheckout.addRedirectToWooPayEventListener( true );
 			WooPayDirectCheckout.removeRedirectToWooPayEventListener();
 			const miniCartButton = appendMiniCartButton(
@@ -296,42 +394,88 @@ describe( 'WooPayDirectCheckout', () => {
 			expect( redirectTo ).not.toHaveBeenCalled();
 		} );
 
-		it( 'should add loading spinner when shortcode cart button is clicked', () => {
+		it( 'shows a loading spinner while the shortcode cart redirect is pending', async () => {
+			let settle;
+			const result = new Promise( ( resolve ) => {
+				settle = resolve;
+			} );
+			WooPayDirectCheckout.getWooPayMinimumSessionUrl.mockReturnValue(
+				result
+			);
 			WooPayDirectCheckout.addRedirectToWooPayEventListener( false );
 
-			click( classicCheckoutButton );
+			try {
+				click( classicCheckoutButton );
+				await flushPromises();
 
-			expect(
-				classicCheckoutButton.querySelector(
-					'span.wc-block-components-spinner'
-				)
-			).not.toBeNull();
+				expect(
+					classicCheckoutButton.querySelector(
+						'span.wc-block-components-spinner'
+					)
+				).toBeVisible();
+				expect( redirectTo ).not.toHaveBeenCalled();
+			} finally {
+				settle( WOOPAY_MINIMUM_SESSION_URL );
+				await flushPromises();
+			}
 		} );
 
 		it( 'should redirect not logged in user to WooPay minimum session URL', async () => {
+			WooPayDirectCheckout.getWooPayMinimumSessionUrl.mockRestore();
 			WooPayDirectCheckout.addRedirectToWooPayEventListener( false );
 
 			click( classicCheckoutButton );
 			await flushPromises();
 
-			expect(
-				WooPayDirectCheckout.getWooPayMinimumSessionUrl
-			).toHaveBeenCalled();
 			expect( WooPayDirectCheckout.teardown ).toHaveBeenCalled();
 			expect( redirectTo ).toHaveBeenCalledWith(
-				'https://woopay.test/woopay?checkout_redirect=1&blog_id=1&session=1&iv=1&hash=1'
+				'https://woopay.test/woopay/?checkout_redirect=1&blog_id=29&session=cart-session&iv=cart-iv&hash=cart-hash'
 			);
 		} );
 
 		it( 'should redirect logged in user to WooPay checkout URL', async () => {
-			WooPayDirectCheckout.addRedirectToWooPayEventListener( true );
+			const sendToWooPay = useRealCheckoutSession( {
+				redirect_url: WOOPAY_CHECKOUT_URL,
+			} );
+			const login = WooPayDirectCheckout.isUserLoggedIn();
+			await jest.advanceTimersByTimeAsync( 0 );
+
+			expect( sendToWooPay ).toHaveBeenCalledWith(
+				{ action: 'getIsUserLoggedIn' },
+				'https://woopay.test'
+			);
+			const loggedIn = await login;
+			expect( loggedIn ).toBe( true );
+			WooPayDirectCheckout.addRedirectToWooPayEventListener( loggedIn );
 
 			click( classicCheckoutButton );
-			await flushPromises();
+			await jest.advanceTimersByTimeAsync( 0 );
 
-			expect(
-				WooPayDirectCheckout.getWooPayCheckoutUrl
-			).toHaveBeenCalled();
+			expect( sendToWooPay ).toHaveBeenCalledWith(
+				{ action: 'getEncryptedData' },
+				'https://woopay.test'
+			);
+			expect( request ).toHaveBeenCalledWith(
+				'https://merchant.test/?wc-ajax=wcpay_get_woopay_session',
+				{
+					_ajax_nonce: 'merchant-nonce',
+					encrypted_data: 'encrypted-shopper-identity',
+				}
+			);
+			expect( sendToWooPay ).toHaveBeenCalledWith(
+				{
+					action: 'setRedirectSessionData',
+					value: {
+						blog_id: 29,
+						data: {
+							session: 'cart-session',
+							iv: 'cart-iv',
+							hash: 'cart-hash',
+						},
+					},
+				},
+				'https://woopay.test'
+			);
 			expect( WooPayDirectCheckout.teardown ).toHaveBeenCalled();
 			expect( redirectTo ).toHaveBeenCalledWith(
 				'https://woopay.test/woopay?platform_checkout_key=1234567890'
@@ -339,20 +483,18 @@ describe( 'WooPayDirectCheckout', () => {
 		} );
 
 		it( 'should redirect to merchant checkout if WooPay checkout URL is not available', async () => {
-			// Throw an error to simulate a failure in getting the WooPay checkout URL.
-			WooPayDirectCheckout.getWooPayCheckoutUrl.mockRejectedValue(
-				new Error( 'Could not retrieve WooPay checkout URL.' )
-			);
-			jest.spyOn( console, 'warn' ).mockImplementation( () => {} );
+			useRealCheckoutSession( {} );
+			const warn = jest
+				.spyOn( console, 'warn' )
+				.mockImplementation( () => {} );
 
 			WooPayDirectCheckout.addRedirectToWooPayEventListener( true );
-
 			click( classicCheckoutButton );
-			await flushPromises();
+			await jest.advanceTimersByTimeAsync( 0 );
 
-			expect(
-				WooPayDirectCheckout.getWooPayCheckoutUrl
-			).toHaveBeenCalled();
+			expect( warn ).toHaveBeenCalledWith(
+				new Error( 'Could not retrieve WooPay checkout URL.' )
+			);
 			expect( WooPayDirectCheckout.teardown ).toHaveBeenCalled();
 			expect( redirectTo ).toHaveBeenCalledWith(
 				'https://merchant.test/checkout'
