@@ -26,33 +26,37 @@ const VALIDATION_ERROR_ID = 'wcpay-payment-methods-loading';
 // stripeJsSlowLoadMs, so the payment methods should have loaded well before.
 const PAYMENT_METHODS_STUCK_MS = stripeJsSlowLoadMs * 2;
 
-// The WooPayments payment fields mounted right now, by gateway ID, and the
-// guards to tell when that changes.
-const mountedFields = new Map();
-const fieldsListeners = new Set();
+// How many Place Order checks each WooPayments method has in place right now,
+// by gateway ID, and the guards to tell when that changes.
+const placeOrderChecks = new Map();
+const checksListeners = new Set();
 
-const notifyFieldsListeners = () =>
-	fieldsListeners.forEach( ( listener ) => listener() );
+const notifyChecksListeners = () =>
+	checksListeners.forEach( ( listener ) => listener() );
 
 /**
- * Tells the Place Order guard that a WooPayments method's fields have mounted,
- * so its own Place Order checks are in place.
+ * Tells the Place Order guard that a WooPayments method has a Place Order
+ * check in place, so the guard can let go for that method. Call it right
+ * after registering the check's onPaymentSetup observer.
  *
- * @param {string} gatewayId The gateway ID of the method whose fields mounted.
- * @return {Function} Call it when the fields unmount.
+ * @param {string} gatewayId The gateway ID of the method the check is for.
+ * @return {Function} Call it when the check is removed.
  */
-export const registerMountedPaymentFields = ( gatewayId ) => {
-	mountedFields.set( gatewayId, ( mountedFields.get( gatewayId ) ?? 0 ) + 1 );
-	notifyFieldsListeners();
+export const registerPlaceOrderCheck = ( gatewayId ) => {
+	placeOrderChecks.set(
+		gatewayId,
+		( placeOrderChecks.get( gatewayId ) ?? 0 ) + 1
+	);
+	notifyChecksListeners();
 
 	return () => {
-		const count = mountedFields.get( gatewayId ) - 1;
+		const count = placeOrderChecks.get( gatewayId ) - 1;
 		if ( count > 0 ) {
-			mountedFields.set( gatewayId, count );
+			placeOrderChecks.set( gatewayId, count );
 		} else {
-			mountedFields.delete( gatewayId );
+			placeOrderChecks.delete( gatewayId );
 		}
-		notifyFieldsListeners();
+		notifyChecksListeners();
 	};
 };
 
@@ -121,7 +125,7 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 	// safe to repeat.
 	const stop = () => {
 		unsubscribe();
-		fieldsListeners.delete( sync );
+		checksListeners.delete( sync );
 		clearTimeout( stuckTimer );
 		// After unsubscribing, so releasing can't put the hold back.
 		if ( isBlocking ) {
@@ -146,7 +150,7 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 		// needs none.
 		const areFieldsReady =
 			isInitialized &&
-			( mountedFields.has( activeMethod ) ||
+			( placeOrderChecks.has( activeMethod ) ||
 				!! payment.getActiveSavedToken?.() );
 		const isWaitingForFields =
 			needsPayment &&
@@ -184,7 +188,7 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 		// method to ours while the skeleton shows.
 		if (
 			isInitialized &&
-			mountedFields.has( activeMethod ) &&
+			placeOrderChecks.has( activeMethod ) &&
 			! shouldBlock
 		) {
 			stop();
@@ -192,7 +196,7 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 	}
 
 	const unsubscribe = subscribe( sync );
-	fieldsListeners.add( sync );
+	checksListeners.add( sync );
 
 	// Blocks waits on every canMakePayment with no time limit, so if one never
 	// answers, Place Order stays on hold. Say so where it can be diagnosed.

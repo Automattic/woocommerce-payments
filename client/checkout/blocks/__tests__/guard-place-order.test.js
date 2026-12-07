@@ -10,7 +10,7 @@ import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
  */
 import {
 	guardPlaceOrderUntilPaymentMethodsLoad,
-	registerMountedPaymentFields,
+	registerPlaceOrderCheck,
 	startPlaceOrderGuardOnCheckoutBlock,
 } from '../guard-place-order';
 
@@ -127,7 +127,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 
 	// What Blocks does once the skeleton is gone: our payment fields mount.
 	const mountFields = ( gatewayId = 'woocommerce_payments' ) => {
-		unmountFields.push( registerMountedPaymentFields( gatewayId ) );
+		unmountFields.push( registerPlaceOrderCheck( gatewayId ) );
 	};
 	const loadPaymentMethods = () => {
 		dispatch( 'wc/store/payment' ).setInitialized( true );

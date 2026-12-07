@@ -11,6 +11,7 @@ import { dispatch, select } from '@wordpress/data';
  * Internal dependencies
  */
 import confirmCardPayment from './confirm-card-payment.js';
+import { registerPlaceOrderCheck } from './guard-place-order';
 import {
 	getStripeJsWaitMessage,
 	getTimeLeftSincePageLoad,
@@ -141,13 +142,14 @@ export const useIsStripeJsSlow = ( stripe ) => {
  *
  * @param {Object|null} stripe                 The Stripe instance, or null while it loads.
  * @param {Object}      options
+ * @param {string}      options.gatewayId      The method's gateway ID.
  * @param {boolean}     options.isActive       Whether this method is the active one.
  * @param {Function}    options.onPaymentSetup Blocks' payment setup observer registration.
  * @return {boolean} True once Stripe has been missing for too long.
  */
 export const useStripeJsLoadGuard = (
 	stripe,
-	{ isActive, onPaymentSetup }
+	{ gatewayId, isActive, onPaymentSetup }
 ) => {
 	const isStripeJsSlow = useIsStripeJsSlow( stripe );
 	const wasStripeJsSlow = usePrevious( isStripeJsSlow );
@@ -198,7 +200,7 @@ export const useStripeJsLoadGuard = (
 			return;
 		}
 
-		return onPaymentSetup( () => {
+		const removeRefusal = onPaymentSetup( () => {
 			if ( ! isActive ) {
 				return;
 			}
@@ -207,7 +209,20 @@ export const useStripeJsLoadGuard = (
 			refusedMessageRef.current = message;
 			return { type: 'error', message };
 		} );
-	}, [ isStripeMissing, onPaymentSetup, isActive, isStripeJsSlow ] );
+		// Only once the refusal above is in place can the Place Order guard
+		// let go.
+		const unregisterCheck = registerPlaceOrderCheck( gatewayId );
+		return () => {
+			unregisterCheck();
+			removeRefusal();
+		};
+	}, [
+		isStripeMissing,
+		onPaymentSetup,
+		gatewayId,
+		isActive,
+		isStripeJsSlow,
+	] );
 
 	return isStripeJsSlow;
 };

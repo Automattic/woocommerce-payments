@@ -20,7 +20,6 @@ import {
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { useFingerprint, useStripeJsLoadGuard } from './hooks';
-import { registerMountedPaymentFields } from './guard-place-order';
 import { getStripeJsUnavailableMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { LoadableBlock } from 'wcpay/components/loadable';
 import PaymentProcessor from './payment-processor';
@@ -30,6 +29,7 @@ const PaymentElements = ( { api, ...props } ) => {
 	const stripeForUPE = useStripeForUPE( api, props.paymentMethodId );
 	const gatewayId = props.upeMethods[ props.paymentMethodId ].gatewayId;
 	const isStripeJsSlow = useStripeJsLoadGuard( stripeForUPE, {
+		gatewayId,
 		isActive: props.activePaymentMethod === gatewayId,
 		onPaymentSetup: props.eventRegistration.onPaymentSetup,
 	} );
@@ -47,19 +47,6 @@ const PaymentElements = ( { api, ...props } ) => {
 		)
 	);
 	const [ fontRules, setFontRules ] = useState( [] );
-
-	// Until here, the guard started in index.js holds Place Order. While Stripe
-	// is missing, useStripeJsLoadGuard refuses it; with Stripe, PaymentProcessor
-	// does once the LoadableBlock below mounts it. Its effects run before this
-	// one, so its check is registered first.
-	const isProcessorMounted = !! stripeForUPE && !! appearance;
-	const arePlaceOrderChecksInPlace = ! stripeForUPE || isProcessorMounted;
-	useEffect( () => {
-		if ( ! arePlaceOrderChecksInPlace ) {
-			return;
-		}
-		return registerMountedPaymentFields( gatewayId );
-	}, [ arePlaceOrderChecksInPlace, gatewayId ] );
 
 	const [ fingerprint, fingerprintErrorMessage ] = useFingerprint();
 	const amount = Number( getUPEConfig( 'cartTotal' ) );
@@ -118,7 +105,10 @@ const PaymentElements = ( { api, ...props } ) => {
 
 	return (
 		<>
-			<LoadableBlock isLoading={ ! isProcessorMounted } numLines={ 3 }>
+			<LoadableBlock
+				isLoading={ ! stripeForUPE || ! appearance }
+				numLines={ 3 }
+			>
 				<Elements
 					stripe={ stripeForUPE }
 					options={ {

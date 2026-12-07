@@ -14,7 +14,7 @@ import { getDeferredIntentCreationUPEFields } from '../payment-elements';
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import { getCachedAppearance } from 'wcpay/utils/appearance-cache';
 import { getAppearance } from 'wcpay/checkout/upe-styles';
-import { registerMountedPaymentFields } from '../guard-place-order';
+import { registerPlaceOrderCheck } from '../guard-place-order';
 
 jest.mock( '@wordpress/a11y', () => ( {
 	speak: jest.fn(),
@@ -64,7 +64,7 @@ jest.mock( '@stripe/react-stripe-js', () => ( {
 jest.mock( '../payment-processor', () => () => <div>processor</div> );
 
 jest.mock( '../guard-place-order', () => ( {
-	registerMountedPaymentFields: jest.fn(),
+	registerPlaceOrderCheck: jest.fn(),
 } ) );
 
 jest.mock(
@@ -94,7 +94,7 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 
 	let onPaymentSetup;
 	let unsubscribePaymentSetup;
-	let unregisterFields;
+	let unregisterCheck;
 
 	const waitMs = ( ms ) =>
 		act( () => {
@@ -144,8 +144,8 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		unsubscribePaymentSetup = jest.fn();
 		onPaymentSetup = jest.fn( () => unsubscribePaymentSetup );
 		useStripeForUPE.mockReturnValue( null );
-		unregisterFields = jest.fn();
-		registerMountedPaymentFields.mockReturnValue( unregisterFields );
+		unregisterCheck = jest.fn();
+		registerPlaceOrderCheck.mockReturnValue( unregisterCheck );
 	} );
 
 	afterEach( () => {
@@ -208,42 +208,38 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		}
 	);
 
-	it( 'tells the Place Order guard its checks are in place while Stripe is missing', () => {
+	it( 'tells the Place Order guard once its refusal is in place while Stripe is missing', () => {
 		renderFields();
 
-		expect( registerMountedPaymentFields ).toHaveBeenCalledWith(
-			GATEWAY_ID
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith( GATEWAY_ID );
+		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
+			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
 		);
 	} );
 
-	it( "doesn't tell the Place Order guard while Stripe waits for the appearance", () => {
-		getCachedAppearance.mockReturnValueOnce( null );
-		getAppearance.mockReturnValue( undefined );
+	it( 'leaves telling the Place Order guard to PaymentProcessor once Stripe is there', () => {
 		useStripeForUPE.mockReturnValue( STRIPE );
 
 		renderFields();
 
-		expect( screen.queryByText( 'processor' ) ).not.toBeInTheDocument();
-		expect( registerMountedPaymentFields ).not.toHaveBeenCalled();
+		expect( registerPlaceOrderCheck ).not.toHaveBeenCalled();
 	} );
 
-	it( 'tells the Place Order guard once PaymentProcessor mounts', () => {
-		useStripeForUPE.mockReturnValue( STRIPE );
+	it( 'takes its check back from the Place Order guard when Stripe arrives', () => {
+		const { stripeArrives } = renderFields();
 
-		renderFields();
+		stripeArrives();
 
-		expect( screen.getByText( 'processor' ) ).toBeInTheDocument();
-		expect( registerMountedPaymentFields ).toHaveBeenCalledWith(
-			GATEWAY_ID
-		);
+		expect( unregisterCheck ).toHaveBeenCalledTimes( 1 );
+		expect( unsubscribePaymentSetup ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'tells the Place Order guard when the fields unmount', () => {
+	it( 'takes its check back from the Place Order guard when it unmounts', () => {
 		const { unmount } = renderFields();
 
 		unmount();
 
-		expect( unregisterFields ).toHaveBeenCalledTimes( 1 );
+		expect( unregisterCheck ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( "leaves another observer's error from a later press alone when Stripe arrives", () => {
