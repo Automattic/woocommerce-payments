@@ -1,30 +1,18 @@
 /**
+ * External dependencies
+ */
+import { addFilter, removeFilter } from '@wordpress/hooks';
+
+/**
  * Internal dependencies
  */
 import {
 	checkPaymentMethodIsAvailable,
 	_resetForTesting,
 } from '../checkPaymentMethodIsAvailable';
+import { replaceProperties } from '../../__fixtures__/properties';
 
 const ENABLED_METHODS = [ 'payment_request', 'amazon_pay' ];
-
-// Mock the utils index module.
-jest.mock( '..', () => ( {
-	getExpressCheckoutData: jest.fn( ( key ) => {
-		if ( key === 'checkout' ) {
-			return { currency_decimals: 2 };
-		}
-		return null;
-	} ),
-} ) );
-
-jest.mock( '../../transformers/wc-to-stripe', () => ( {
-	transformPrice: jest.fn( ( price ) => price ),
-} ) );
-
-jest.mock( '@wordpress/hooks', () => ( {
-	applyFilters: jest.fn( ( _, value ) => value ),
-} ) );
 
 describe( 'checkPaymentMethodIsAvailable', () => {
 	let mockApi;
@@ -32,6 +20,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	let mockElements;
 	let mockStripe;
 	let eventHandlers;
+	let restoreSettings;
 
 	const createCart = ( totalPrice, currencyCode, extensions = {} ) => ( {
 		cartTotals: {
@@ -44,7 +33,12 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	} );
 
 	beforeEach( () => {
-		_resetForTesting();
+		restoreSettings = replaceProperties( window, {
+			wcpayExpressCheckoutParams: {
+				button_context: 'checkout',
+				checkout: { stripe_minor_unit: 2 },
+			},
+		} );
 		eventHandlers = {};
 
 		mockEceButton = {
@@ -83,15 +77,35 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		};
 	} );
 
-	it( 'returns true for available method', async () => {
-		const result = await checkPaymentMethodIsAvailable(
-			'applePay',
-			createCart( '1000', 'USD' ),
-			mockApi,
-			ENABLED_METHODS
-		);
+	afterEach( () => {
+		// If a fault leaves a probe mounted, remove this test's element only.
+		for ( const [ container ] of mockEceButton.mount.mock.calls ) {
+			container.remove();
+		}
+		_resetForTesting();
+		restoreSettings();
+	} );
 
-		expect( result ).toBe( true );
+	it( 'returns true for available method', async () => {
+		const hook = 'wcpay.express-checkout.total-amount';
+		const namespace = 'test/checkout-total';
+		window.wcpayExpressCheckoutParams.checkout.stripe_minor_unit = 0;
+		addFilter( hook, namespace, ( amount ) => amount + 2 );
+		try {
+			const result = await checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( '1525', 'JPY' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+
+			expect( result ).toBe( true );
+			expect( mockStripe.elements ).toHaveBeenCalledWith(
+				expect.objectContaining( { currency: 'jpy', amount: 17 } )
+			);
+		} finally {
+			removeFilter( hook, namespace );
+		}
 	} );
 
 	it( 'returns false for unavailable method', async () => {
@@ -147,37 +161,43 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	} );
 
 	it( 'returns false when stripe has error', async () => {
-		mockApi.loadStripeForExpressCheckout.mockResolvedValue( {
+		mockApi.loadStripeForExpressCheckout.mockResolvedValueOnce( {
 			error: 'some error',
 		} );
+		const cart = createCart( '1000', 'USD' );
+		const probe = () =>
+			checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
 
-		const result = await checkPaymentMethodIsAvailable(
-			'applePay',
-			createCart( '1000', 'USD' ),
-			mockApi,
-			ENABLED_METHODS
-		);
-
-		expect( result ).toBe( false );
+		await expect( probe() ).resolves.toBe( false );
+		await expect( probe() ).resolves.toBe( true );
 	} );
 
 	it( 'returns false when stripe loading throws', async () => {
-		mockApi.loadStripeForExpressCheckout.mockRejectedValue(
+		mockApi.loadStripeForExpressCheckout.mockRejectedValueOnce(
 			new Error( 'load failed' )
 		);
+		const cart = createCart( '1000', 'USD' );
+		const probe = () =>
+			checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
 
-		const result = await checkPaymentMethodIsAvailable(
-			'applePay',
-			createCart( '1000', 'USD' ),
-			mockApi,
-			ENABLED_METHODS
-		);
-
-		expect( result ).toBe( false );
+		await expect( probe() ).resolves.toBe( false );
+		await expect( probe() ).resolves.toBe( true );
 	} );
 
 	it( 'returns false on loaderror event', async () => {
-		mockEceButton.mount.mockImplementation( () => {
+		let connectedAtMount;
+		mockEceButton.mount.mockImplementation( ( container ) => {
+			connectedAtMount = container.isConnected;
 			Promise.resolve().then( () => {
 				if ( eventHandlers.loaderror ) {
 					eventHandlers.loaderror();
@@ -193,6 +213,11 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		);
 
 		expect( result ).toBe( false );
+		expect( connectedAtMount ).toBe( true );
+		expect( mockEceButton.unmount ).toHaveBeenCalledTimes( 1 );
+		expect(
+			mockEceButton.mount.mock.calls[ 0 ][ 0 ]
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'different methods with same cart share one check', async () => {
@@ -213,7 +238,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'different cart totals trigger separate checks', async () => {
+	it( 'different cart currencies trigger separate checks at the same amount', async () => {
 		await checkPaymentMethodIsAvailable(
 			'applePay',
 			createCart( '1000', 'USD' ),
@@ -222,12 +247,15 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		);
 		await checkPaymentMethodIsAvailable(
 			'applePay',
-			createCart( '2000', 'EUR' ),
+			createCart( '1000', 'EUR' ),
 			mockApi,
 			ENABLED_METHODS
 		);
 
 		expect( mockStripe.elements ).toHaveBeenCalledTimes( 2 );
+		expect( mockStripe.elements ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { currency: 'eur', amount: 1000 } )
+		);
 	} );
 
 	it( 'loads stripe only once across multiple calls', async () => {
@@ -266,10 +294,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	// setupFutureUsage diverges from the one the real button mints with, availability is
 	// answered for a different payment than the shopper actually makes.
 	describe( 'setupFutureUsage', () => {
-		afterEach( () => {
-			delete global.wcpayExpressCheckoutParams;
-		} );
-
 		it( 'passes the value the server declared on the cart', async () => {
 			await checkPaymentMethodIsAvailable(
 				'applePay',
@@ -295,19 +319,19 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				ENABLED_METHODS
 			);
 
-			expect( mockStripe.elements ).toHaveBeenCalledWith(
-				expect.not.objectContaining( {
-					setupFutureUsage: expect.anything(),
-				} )
-			);
+			expect(
+				Object.hasOwn(
+					mockStripe.elements.mock.calls[ 0 ][ 0 ],
+					'setupFutureUsage'
+				)
+			).toBe( false );
 		} );
 
 		// The page-load globals go stale the moment the shopper edits the cart without a
 		// reload, so the live cart has to win.
 		it( 'reads the live cart rather than the page-load globals', async () => {
-			global.wcpayExpressCheckoutParams = {
-				setup_future_usage: 'off_session',
-			};
+			window.wcpayExpressCheckoutParams.setup_future_usage =
+				'off_session';
 
 			await checkPaymentMethodIsAvailable(
 				'applePay',
@@ -318,11 +342,12 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				ENABLED_METHODS
 			);
 
-			expect( mockStripe.elements ).toHaveBeenCalledWith(
-				expect.not.objectContaining( {
-					setupFutureUsage: expect.anything(),
-				} )
-			);
+			expect(
+				Object.hasOwn(
+					mockStripe.elements.mock.calls[ 0 ][ 0 ],
+					'setupFutureUsage'
+				)
+			).toBe( false );
 		} );
 
 		// Holding amount and currency fixed is what makes this discriminating: it leaves
