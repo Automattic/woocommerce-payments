@@ -1,9 +1,10 @@
 /**
  * External dependencies
  */
-import { sprintf } from '@wordpress/i18n';
+import type { DateSettings } from '@wordpress/date/build-types';
 import React from 'react';
-import { render, within } from '@testing-library/react';
+import moment from 'moment-timezone';
+import { getDefaultNormalizer, render, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -16,27 +17,32 @@ import {
 	getDiscountBadgeText,
 	getDiscountTooltipText,
 } from '../account-fees';
-import { formatCurrency } from 'multi-currency/interface/functions';
+import { overrideProperty } from 'jest-utils/browser-state';
 import { BaseFee, DiscountFee, FeeStructure } from 'wcpay/types/fees';
 
-jest.mock( 'multi-currency/interface/functions', () => ( {
-	formatCurrency: jest.fn( ( amount: number ): string => {
-		return sprintf( '$%.2f', amount / 100 );
-	} ),
-} ) );
+const { __experimentalGetSettings: getDateSettings, setSettings } =
+	jest.requireActual< typeof import( '@wordpress/date/build-types' ) >(
+		'@wordpress/date'
+	);
+const { toBeVisible } = jest.requireActual< {
+	toBeVisible: ( element: HTMLElement ) => { pass: boolean };
+} >( '@testing-library/jest-dom/matchers' );
+
+function getVisibleText( element: Element ) {
+	const walker = document.createTreeWalker( element, NodeFilter.SHOW_TEXT );
+	const text = [];
+	for ( let node = walker.nextNode(); node; node = walker.nextNode() ) {
+		if ( node.parentElement && toBeVisible( node.parentElement ).pass ) {
+			text.push( node.textContent );
+		}
+	}
+	return getDefaultNormalizer()( text.join( '' ) );
+}
 
 declare const global: {
 	wcpaySettings: {
-		// The fee link keys on the account country; `connect.country` is the
-		// store base country and is here so tests can make the two diverge.
-		accountStatus?: {
-			country: string;
-		};
-		connect?: {
-			country: string;
-		};
-		dateFormat?: string;
-		timeFormat?: string;
+		accountStatus?: { country: string };
+		connect?: { country: string };
 	};
 };
 
@@ -78,6 +84,73 @@ const mockAccountFees = (
 };
 
 describe( 'Account fees utility functions', () => {
+	const dateLocale = 'wcpay-account-fees-test';
+	let restoreSettings: () => void;
+	let originalDateSettings: DateSettings;
+	let originalLocale: string;
+
+	beforeEach( () => {
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
+			accountStatus: { country: 'US' },
+			connect: { country: 'US' },
+			zeroDecimalCurrencies: [],
+			dateFormat: 'M j, Y',
+			timeFormat: 'g:i a',
+			currencyData: {
+				US: {
+					code: 'USD',
+					symbol: '$',
+					symbolPosition: 'left',
+					thousandSeparator: ',',
+					decimalSeparator: '.',
+					precision: 2,
+				},
+				DE: {
+					code: 'EUR',
+					symbol: '€',
+					symbolPosition: 'left',
+					thousandSeparator: ',',
+					decimalSeparator: '.',
+					precision: 2,
+				},
+			},
+		} );
+		originalDateSettings = getDateSettings() as DateSettings;
+		originalLocale = moment.locale();
+		setSettings( {
+			...originalDateSettings,
+			l10n: {
+				...originalDateSettings.l10n,
+				locale: dateLocale,
+				monthsShort: [
+					'Jan',
+					'Feb',
+					'Mar',
+					'Apr',
+					'May',
+					'Jun',
+					'Jul',
+					'Aug',
+					'Sep',
+					'Oct',
+					'Nov',
+					'Dec',
+				],
+			},
+			timezone: { string: 'America/New_York', offset: '-5', abbr: 'EST' },
+		} );
+	} );
+
+	afterEach( () => {
+		try {
+			setSettings( originalDateSettings );
+		} finally {
+			moment.updateLocale( dateLocale, null );
+			moment.locale( originalLocale );
+			restoreSettings();
+		}
+	} );
+
 	describe( 'getCurrentBaseFee()', () => {
 		it( 'returns first discount regardless of amount', () => {
 			const accountFees = mockAccountFees(
@@ -230,22 +303,22 @@ describe( 'Account fees utility functions', () => {
 			);
 		} );
 
-		it( 'formats currencies using formatCurrency()', () => {
+		it( 'displays the base and discounted fee in the fee currency', () => {
 			const accountFees = mockAccountFees(
 				{
 					percentage_rate: 0.123,
 					fixed_rate: 456.78,
-					currency: 'USD',
+					currency: 'EUR',
 				},
 				[ { discount: 0.1 } ]
 			);
 
-			formatAccountFeesDescription( accountFees );
+			const { container } = render(
+				formatAccountFeesDescription( accountFees )
+			);
 
-			// Current fee description
-			expect( formatCurrency ).toHaveBeenCalledWith(
-				accountFees.base.fixed_rate * 0.9,
-				accountFees.base.currency
+			expect( getVisibleText( container ) ).toBe(
+				'12.3% + €4.57 per transaction 11.07% + €4.11 per transaction (10% discount)'
 			);
 		} );
 	} );
@@ -286,13 +359,6 @@ describe( 'Account fees utility functions', () => {
 	} );
 
 	describe( 'formatMethodFeesTooltip()', () => {
-		beforeAll( () => {
-			global.wcpaySettings = { accountStatus: { country: 'US' } };
-		} );
-		afterAll( () => {
-			global.wcpaySettings = { accountStatus: { country: '' } };
-		} );
-
 		it( 'displays base percentage and fixed fee - no custom fee nor discount', () => {
 			const methodFees = mockAccountFees( {
 				percentage_rate: 0.123,
@@ -350,16 +416,6 @@ describe( 'Account fees utility functions', () => {
 	} );
 
 	describe( 'formatMethodFeesTooltip() country fee links', () => {
-		let originalWcpaySettings: typeof global.wcpaySettings;
-
-		beforeEach( () => {
-			originalWcpaySettings = global.wcpaySettings;
-		} );
-
-		afterEach( () => {
-			global.wcpaySettings = originalWcpaySettings;
-		} );
-
 		const renderTooltipForCountry = ( country: string ) => {
 			global.wcpaySettings = {
 				...global.wcpaySettings,
@@ -482,14 +538,6 @@ describe( 'Account fees utility functions', () => {
 	} );
 
 	describe( 'getDiscountBadgeText()', () => {
-		beforeAll( () => {
-			global.wcpaySettings = {
-				...global.wcpaySettings,
-				dateFormat: 'M j, Y',
-				timeFormat: 'g:i a',
-			};
-		} );
-
 		it( 'returns discount percentage with end date when end_time is provided', () => {
 			const discountFee: DiscountFee = {
 				discount: 0.5,
@@ -504,8 +552,7 @@ describe( 'Account fees utility functions', () => {
 
 			const result = getDiscountBadgeText( discountFee );
 
-			expect( result ).toContain( '50%' );
-			expect( result ).toContain( 'off fees through' );
+			expect( result ).toBe( '50% off fees through Feb 26, 2026' );
 		} );
 
 		it( 'returns discount percentage without date when end_time is null', () => {
@@ -560,19 +607,11 @@ describe( 'Account fees utility functions', () => {
 	} );
 
 	describe( 'getDiscountTooltipText()', () => {
-		beforeAll( () => {
-			global.wcpaySettings = {
-				...global.wcpaySettings,
-				dateFormat: 'M j, Y',
-				timeFormat: 'g:i a',
-			};
-		} );
-
 		it( 'returns text with volume allowance and end time', () => {
 			const discountFee: DiscountFee = {
 				discount: 0.5,
 				end_time: '2026-02-27 04:20:49',
-				volume_allowance: 100000,
+				volume_allowance: 123456,
 				volume_currency: 'usd',
 				current_volume: null,
 				currency: 'USD',
@@ -582,17 +621,16 @@ describe( 'Account fees utility functions', () => {
 
 			const result = getDiscountTooltipText( discountFee );
 
-			expect( result ).toContain( '50%' );
-			expect( result ).toContain( 'first' );
-			expect( result ).toContain( 'total payment volume' );
-			expect( result ).toContain( 'or through' );
+			expect( result ).toBe(
+				'You are saving 50% on processing fees for the first $1,234.56 of total payment volume or through Feb 26, 2026.'
+			);
 		} );
 
 		it( 'returns text with only volume allowance when end_time is null', () => {
 			const discountFee: DiscountFee = {
 				discount: 0.3,
 				end_time: null,
-				volume_allowance: 50000,
+				volume_allowance: 50250,
 				volume_currency: 'usd',
 				current_volume: null,
 				currency: 'USD',
@@ -602,10 +640,9 @@ describe( 'Account fees utility functions', () => {
 
 			const result = getDiscountTooltipText( discountFee );
 
-			expect( result ).toContain( '30%' );
-			expect( result ).toContain( 'first' );
-			expect( result ).toContain( 'total payment volume' );
-			expect( result ).not.toContain( 'through' );
+			expect( result ).toBe(
+				'You are saving 30% on processing fees for the first $502.50 of total payment volume.'
+			);
 		} );
 
 		it( 'returns text with only end time when volume_allowance is null', () => {
@@ -622,10 +659,9 @@ describe( 'Account fees utility functions', () => {
 
 			const result = getDiscountTooltipText( discountFee );
 
-			expect( result ).toContain( '20%' );
-			expect( result ).toContain( 'through' );
-			expect( result ).not.toContain( 'first' );
-			expect( result ).not.toContain( 'total payment volume' );
+			expect( result ).toBe(
+				'You are saving 20% on processing fees through Feb 26, 2026.'
+			);
 		} );
 
 		it( 'returns basic text when neither volume_allowance nor end_time are provided', () => {
@@ -657,9 +693,11 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			getDiscountTooltipText( discountFeeWithVolumeCurrency );
-
-			expect( formatCurrency ).toHaveBeenCalledWith( 10000, 'eur' );
+			expect(
+				getDiscountTooltipText( discountFeeWithVolumeCurrency )
+			).toBe(
+				'You are saving 10% on processing fees for the first €100.00 of total payment volume.'
+			);
 
 			const discountFeeWithoutVolumeCurrency: DiscountFee = {
 				discount: 0.1,
@@ -672,9 +710,11 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			getDiscountTooltipText( discountFeeWithoutVolumeCurrency );
-
-			expect( formatCurrency ).toHaveBeenCalledWith( 10000, 'USD' );
+			expect(
+				getDiscountTooltipText( discountFeeWithoutVolumeCurrency )
+			).toBe(
+				'You are saving 10% on processing fees for the first $100.00 of total payment volume.'
+			);
 		} );
 	} );
 } );
