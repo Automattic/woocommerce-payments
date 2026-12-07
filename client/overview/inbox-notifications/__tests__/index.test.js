@@ -137,10 +137,11 @@ describe( 'InboxPanel', () => {
 		// The loading section precedes the section that holds the notes.
 		// Hidden icons and other affordances inside notes are outside it.
 		const notesArea = container.firstElementChild?.lastElementChild;
-		const skeleton = notesArea?.previousElementSibling?.firstElementChild;
-		return skeleton?.getAttribute( 'aria-hidden' ) === 'true'
-			? skeleton
-			: null;
+		return (
+			notesArea?.previousElementSibling?.querySelector(
+				'[aria-hidden="true"]'
+			) ?? null
+		);
 	};
 
 	function expectPlaceholderAndNoNotes() {
