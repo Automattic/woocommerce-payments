@@ -148,29 +148,15 @@ describe( 'RECOMMENDATIONS_CATALOG runtime behavior', () => {
 	} );
 
 	describe( 'no critical recommendation ever renders for a won dispute', () => {
-		// Every critical gates on `outcome: could_help`, so none should appear
-		// for a won dispute. Assert the invariant against the real catalog.
-		it( 'returns zero criticals for any keep_doing context', () => {
-			// Every reason any entry gates on, sourced from the catalog so a
-			// future entry on a new reason is covered automatically.
-			const reasons = [
-				...new Set(
-					RECOMMENDATIONS_CATALOG.flatMap(
-						( entry ) => entry.when.reasonIn
-					)
-				),
-			];
-			reasons.forEach( ( reason ) => {
-				expect(
-					criticalIds(
-						context( {
-							outcome: 'keep_doing',
-							reason,
-							evidence: {},
-						} )
-					)
-				).toEqual( [] );
-			} );
+		it( 'limits every active critical recommendation to could_help', () => {
+			const criticalsWithWrongOutcome = RECOMMENDATIONS_CATALOG.filter(
+				( { retired, urgency, when } ) =>
+					! retired &&
+					urgency === 'critical' &&
+					when.outcome !== 'could_help'
+			).map( ( { id } ) => id );
+
+			expect( criticalsWithWrongOutcome ).toStrictEqual( [] );
 		} );
 	} );
 } );
