@@ -644,6 +644,8 @@ class WC_Payments {
 		// To avoid register the same hooks twice.
 		wcpay_get_container()->get( \WCPay\Internal\Service\DuplicatePaymentPreventionService::class )->init_hooks();
 
+		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsRedirectService::class )->init_hooks();
+
 		self::$apple_pay_registration = new WC_Payments_Apple_Pay_Registration( self::$api_client, self::$account, self::get_gateway() );
 		self::$apple_pay_registration->init_hooks();
 
@@ -729,6 +731,7 @@ class WC_Payments {
 		require_once __DIR__ . '/migrations/class-additional-payment-methods-admin-notes-removal.php';
 		require_once __DIR__ . '/migrations/class-qualitative-feedback-admin-note-removal.php';
 		require_once __DIR__ . '/migrations/class-link-woopay-mutual-exclusion-handler.php';
+		require_once __DIR__ . '/migrations/class-link-woopay-mutual-exclusion-cleanup.php';
 		require_once __DIR__ . '/migrations/class-gateway-settings-sync.php';
 		require_once __DIR__ . '/migrations/class-delete-active-woopay-webhook.php';
 		require_once __DIR__ . '/migrations/class-payment-method-deprecation-settings-update.php';
@@ -747,6 +750,7 @@ class WC_Payments {
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Additional_Payment_Methods_Admin_Notes_Removal(), 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Qualitative_Feedback_Admin_Note_Removal(), 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Link_WooPay_Mutual_Exclusion_Handler( self::get_gateway() ), 'maybe_migrate' ] );
+		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Link_WooPay_Mutual_Exclusion_Cleanup( self::get_gateway(), self::get_payment_gateway_map() ), 'maybe_migrate' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ new \WCPay\Migrations\Gateway_Settings_Sync( self::get_gateway(), self::get_payment_gateway_map() ), 'maybe_sync' ] );
 		add_action( 'woocommerce_woocommerce_payments_updated', [ '\WCPay\Migrations\Delete_Active_WooPay_Webhook', 'maybe_delete' ] );
 		/**
@@ -1213,13 +1217,20 @@ class WC_Payments {
 		$script_asset_path            = WCPAY_ABSPATH . $script . '.asset.php';
 		$script_asset                 = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
 		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies );
-		wp_register_script(
+		$registered                   = wp_register_script(
 			$handler,
 			$script_src_url,
 			$script_asset['dependencies'],
 			self::get_file_version( $script_file ),
 			true
 		);
+
+		// Only bundles that import @wordpress/i18n declare wp-i18n, and setting translations on any other bundle
+		// would add wp-i18n to its dependencies. Only set translations when this call registered the handle, so a
+		// handle another plugin registered first keeps its own dependencies and text domain.
+		if ( $registered && in_array( 'wp-i18n', $script_asset['dependencies'], true ) ) {
+			wp_set_script_translations( $handler, 'woocommerce-payments' );
+		}
 	}
 
 	/**
@@ -1983,9 +1994,9 @@ class WC_Payments {
 			// we need to conditionally add it to avoid polluting the logs with notices.
 			// by the time WordPress outputs scripts in the footer, WC Core's lazy registration has already run (the cart block renders before `wp_footer`).
 			$cart_block_deps = wp_script_is( 'wc-cart-block-frontend', 'registered' ) ? [ 'wc-cart-block-frontend' ] : [];
-			self::register_script_with_dependencies( 'WCPAY_CART_BLOCK', 'dist/cart-block', $cart_block_deps );
+			self::register_script_with_dependencies( 'WCPAY_BNPL_CART_BLOCK', 'dist/bnpl-cart-block', $cart_block_deps );
 			if ( [] !== WC_Payments_Utils::get_active_bnpl_payment_method_ids( self::get_gateway() ) ) {
-				wp_enqueue_script( 'WCPAY_CART_BLOCK' );
+				wp_enqueue_script( 'WCPAY_BNPL_CART_BLOCK' );
 			}
 
 			// Enqueue cart block styles.

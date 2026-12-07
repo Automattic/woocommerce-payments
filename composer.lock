@@ -4,20 +4,20 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d71c68b759b1b4e51d3903061365ed36",
+    "content-hash": "7cdc4aa529f4c645548e4881105e06d7",
     "packages": [
         {
             "name": "automattic/jetpack-a8c-mc-stats",
-            "version": "v4.0.1",
+            "version": "v4.1.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/jetpack-a8c-mc-stats.git",
-                "reference": "805f9a0a2c711e7dbf770f16b98e1901585ec5d1"
+                "reference": "419d41bfde3e394a2527b1260507fb1877eb0e68"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-a8c-mc-stats/zipball/805f9a0a2c711e7dbf770f16b98e1901585ec5d1",
-                "reference": "805f9a0a2c711e7dbf770f16b98e1901585ec5d1",
+                "url": "https://api.github.com/repos/Automattic/jetpack-a8c-mc-stats/zipball/419d41bfde3e394a2527b1260507fb1877eb0e68",
+                "reference": "419d41bfde3e394a2527b1260507fb1877eb0e68",
                 "shasum": ""
             },
             "require": {
@@ -34,7 +34,7 @@
             "extra": {
                 "mirror-repo": "Automattic/jetpack-a8c-mc-stats",
                 "branch-alias": {
-                    "dev-trunk": "4.0.x-dev"
+                    "dev-trunk": "4.1.x-dev"
                 },
                 "changelogger": {
                     "link-template": "https://github.com/Automattic/jetpack-a8c-mc-stats/compare/v${old}...v${new}"
@@ -51,9 +51,9 @@
             ],
             "description": "Used to record internal usage stats for Automattic. Not visible to site owners.",
             "support": {
-                "source": "https://github.com/Automattic/jetpack-a8c-mc-stats/tree/v4.0.1"
+                "source": "https://github.com/Automattic/jetpack-a8c-mc-stats/tree/v4.1.0"
             },
-            "time": "2026-10-20T16:01:46+00:00"
+            "time": "2026-11-16T15:45:47+00:00"
         },
         {
             "name": "automattic/jetpack-admin-ui",
@@ -175,16 +175,16 @@
         },
         {
             "name": "automattic/jetpack-autoloader",
-            "version": "v6.0.2",
+            "version": "v6.0.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/jetpack-autoloader.git",
-                "reference": "18acbf9d5231961f7bcda63b9f12bef42dc4dcd8"
+                "reference": "d7ac81dbe5c7ef4ad32fffe32a584d6b111b2440"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-autoloader/zipball/18acbf9d5231961f7bcda63b9f12bef42dc4dcd8",
-                "reference": "18acbf9d5231961f7bcda63b9f12bef42dc4dcd8",
+                "url": "https://api.github.com/repos/Automattic/jetpack-autoloader/zipball/d7ac81dbe5c7ef4ad32fffe32a584d6b111b2440",
+                "reference": "d7ac81dbe5c7ef4ad32fffe32a584d6b111b2440",
                 "shasum": ""
             },
             "require": {
@@ -232,9 +232,9 @@
                 "wordpress"
             ],
             "support": {
-                "source": "https://github.com/Automattic/jetpack-autoloader/tree/v6.0.2"
+                "source": "https://github.com/Automattic/jetpack-autoloader/tree/v6.0.4"
             },
-            "time": "2026-10-20T16:01:49+00:00"
+            "time": "2026-11-16T15:45:09+00:00"
         },
         {
             "name": "automattic/jetpack-config",
@@ -301,21 +301,21 @@
         },
         {
             "name": "automattic/jetpack-connection",
-            "version": "v9.16.2",
+            "version": "v9.17.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/Automattic/jetpack-connection.git",
-                "reference": "2cdf67c9216f18a10e8bb442be98c40f4d822def"
+                "reference": "83acc98f23331ae4418ac4addf036fd3f37f418d"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/Automattic/jetpack-connection/zipball/2cdf67c9216f18a10e8bb442be98c40f4d822def",
-                "reference": "2cdf67c9216f18a10e8bb442be98c40f4d822def",
+                "url": "https://api.github.com/repos/Automattic/jetpack-connection/zipball/83acc98f23331ae4418ac4addf036fd3f37f418d",
+                "reference": "83acc98f23331ae4418ac4addf036fd3f37f418d",
                 "shasum": ""
             },
             "require": {
                 "automattic/jetpack-a8c-mc-stats": "^4.0.1",
-                "automattic/jetpack-admin-ui": "^0.14.13",
+                "automattic/jetpack-admin-ui": "^0.14.14",
                 "automattic/jetpack-assets": "^5.0.19",
                 "automattic/jetpack-constants": "^4.0.1",
                 "automattic/jetpack-ip": "^0.7.1",
@@ -338,7 +338,7 @@
                 "textdomain": "jetpack-connection",
                 "mirror-repo": "Automattic/jetpack-connection",
                 "branch-alias": {
-                    "dev-trunk": "9.16.x-dev"
+                    "dev-trunk": "9.17.x-dev"
                 },
                 "changelogger": {
                     "link-template": "https://github.com/Automattic/jetpack-connection/compare/v${old}...v${new}"
@@ -370,9 +370,9 @@
             ],
             "description": "Everything needed to connect to the Jetpack infrastructure",
             "support": {
-                "source": "https://github.com/Automattic/jetpack-connection/tree/v9.16.2"
+                "source": "https://github.com/Automattic/jetpack-connection/tree/v9.17.2"
             },
-            "time": "2026-11-04T18:42:40+00:00"
+            "time": "2026-11-09T16:46:10+00:00"
         },
         {
             "name": "automattic/jetpack-constants",
@@ -1912,16 +1912,16 @@
         },
         {
             "name": "php-stubs/woocommerce-stubs",
-            "version": "v11.2.1",
+            "version": "v11.3.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/php-stubs/woocommerce-stubs.git",
-                "reference": "8cfdb86cad90da64441317e1bebe5f71a437a074"
+                "reference": "a897f9ad0552482e9d50d3937daab20dfb97265c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/php-stubs/woocommerce-stubs/zipball/8cfdb86cad90da64441317e1bebe5f71a437a074",
-                "reference": "8cfdb86cad90da64441317e1bebe5f71a437a074",
+                "url": "https://api.github.com/repos/php-stubs/woocommerce-stubs/zipball/a897f9ad0552482e9d50d3937daab20dfb97265c",
+                "reference": "a897f9ad0552482e9d50d3937daab20dfb97265c",
                 "shasum": ""
             },
             "require": {
@@ -1950,9 +1950,9 @@
             ],
             "support": {
                 "issues": "https://github.com/php-stubs/woocommerce-stubs/issues",
-                "source": "https://github.com/php-stubs/woocommerce-stubs/tree/v11.2.1"
+                "source": "https://github.com/php-stubs/woocommerce-stubs/tree/v11.3.0"
             },
-            "time": "2026-10-09T20:26:55+00:00"
+            "time": "2026-11-12T00:45:07+00:00"
         },
         {
             "name": "php-stubs/wordpress-stubs",
@@ -2491,11 +2491,11 @@
         },
         {
             "name": "phpstan/phpstan",
-            "version": "2.3.5",
+            "version": "2.3.6",
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/645a1bd6bead15fc1b8474137467961d0fa30a79",
-                "reference": "645a1bd6bead15fc1b8474137467961d0fa30a79",
+                "url": "https://api.github.com/repos/phpstan/phpstan/zipball/00cedebb76cc82c1592414fa4f616cefdccda16f",
+                "reference": "00cedebb76cc82c1592414fa4f616cefdccda16f",
                 "shasum": ""
             },
             "require": {
@@ -2551,7 +2551,7 @@
                     "type": "github"
                 }
             ],
-            "time": "2026-11-03T12:14:22+00:00"
+            "time": "2026-11-15T19:58:26+00:00"
         },
         {
             "name": "phpunit/php-code-coverage",
@@ -4671,8 +4671,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2024-09-25T14:11:13+00:00",
-            "published-time": "2024-11-27T12:25:26+00:00"
+            "time": "2024-09-25T14:11:13+00:00"
         },
         {
             "name": "symfony/finder",
@@ -4818,8 +4817,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-04-10T16:19:22+00:00",
-            "published-time": "2026-04-26T14:44:50+00:00"
+            "time": "2026-04-10T16:19:22+00:00"
         },
         {
             "name": "symfony/polyfill-intl-grapheme",
@@ -5235,8 +5233,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-09-25T15:50:05+00:00",
-            "published-time": "2026-09-30T10:23:35+00:00"
+            "time": "2026-09-25T15:50:05+00:00"
         },
         {
             "name": "symfony/process",
@@ -5550,8 +5547,7 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-03T13:19:21+00:00",
-            "published-time": "2026-11-04T10:51:46+00:00"
+            "time": "2026-11-03T13:19:21+00:00"
         },
         {
             "name": "szepeviktor/phpstan-wordpress",
@@ -5715,16 +5711,16 @@
         },
         {
             "name": "woocommerce/php-stubs",
-            "version": "v2026.10.23.4",
+            "version": "v2026.11.19",
             "source": {
                 "type": "git",
                 "url": "https://github.com/woocommerce/php-stubs.git",
-                "reference": "71b58e28da692342af5d3ca78d9d60e72eb450b5"
+                "reference": "4d46852a3678f7f7a738ef2b0f9b54728901d4c3"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/woocommerce/php-stubs/zipball/71b58e28da692342af5d3ca78d9d60e72eb450b5",
-                "reference": "71b58e28da692342af5d3ca78d9d60e72eb450b5",
+                "url": "https://api.github.com/repos/woocommerce/php-stubs/zipball/4d46852a3678f7f7a738ef2b0f9b54728901d4c3",
+                "reference": "4d46852a3678f7f7a738ef2b0f9b54728901d4c3",
                 "shasum": ""
             },
             "type": "library",
@@ -5743,22 +5739,22 @@
             ],
             "support": {
                 "issues": "https://github.com/woocommerce/php-stubs/issues",
-                "source": "https://github.com/woocommerce/php-stubs/tree/v2026.10.23.4"
+                "source": "https://github.com/woocommerce/php-stubs/tree/v2026.11.19"
             },
-            "time": "2026-10-23T21:12:23+00:00"
+            "time": "2026-11-19T03:05:39+00:00"
         },
         {
             "name": "woocommerce/qit-cli",
-            "version": "1.3.3",
+            "version": "1.3.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/woocommerce/qit-cli.git",
-                "reference": "d9b2cd3586a9969681228a40608f14088fcaf4ea"
+                "reference": "9b4ff30f52fe911411b3f652c9abb602fc11ce27"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/woocommerce/qit-cli/zipball/d9b2cd3586a9969681228a40608f14088fcaf4ea",
-                "reference": "d9b2cd3586a9969681228a40608f14088fcaf4ea",
+                "url": "https://api.github.com/repos/woocommerce/qit-cli/zipball/9b4ff30f52fe911411b3f652c9abb602fc11ce27",
+                "reference": "9b4ff30f52fe911411b3f652c9abb602fc11ce27",
                 "shasum": ""
             },
             "require": {
@@ -5776,9 +5772,9 @@
             "description": "A command line interface for WooCommerce Quality Insights Toolkit (QIT).",
             "support": {
                 "issues": "https://github.com/woocommerce/qit-cli/issues",
-                "source": "https://github.com/woocommerce/qit-cli/tree/1.3.3"
+                "source": "https://github.com/woocommerce/qit-cli/tree/1.3.4"
             },
-            "time": "2026-10-28T13:16:29+00:00"
+            "time": "2026-11-13T16:34:35+00:00"
         },
         {
             "name": "woocommerce/woocommerce-sniffs",
@@ -6021,5 +6017,5 @@
     "platform-overrides": {
         "php": "7.4"
     },
-    "plugin-api-version": "2.11.0"
+    "plugin-api-version": "2.9.0"
 }

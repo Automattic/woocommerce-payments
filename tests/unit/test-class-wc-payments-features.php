@@ -31,6 +31,7 @@ class WC_Payments_Features_Test extends WCPAY_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway() );
 
 		// Mock the main class's cache service.
 		$this->_cache     = WC_Payments::get_database_cache();
@@ -268,6 +269,7 @@ class WC_Payments_Features_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_is_woopay_direct_checkout_enabled_returns_true_when_woopayments_gateway_enabled() {
+		WC_Payments::get_gateway()->settings['platform_checkout'] = 'yes';
 		update_option( 'woocommerce_woocommerce_payments_settings', [ 'enabled' => 'yes' ] );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '1' );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_DIRECT_CHECKOUT_FLAG_NAME, '1' );
@@ -281,6 +283,7 @@ class WC_Payments_Features_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_is_woopay_direct_checkout_enabled_returns_false_when_woopayments_gateway_disabled() {
+		WC_Payments::get_gateway()->settings['platform_checkout'] = 'yes';
 		update_option( 'woocommerce_woocommerce_payments_settings', [ 'enabled' => 'no' ] );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '1' );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_DIRECT_CHECKOUT_FLAG_NAME, '1' );
@@ -294,18 +297,22 @@ class WC_Payments_Features_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_is_woopay_direct_checkout_enabled_returns_false_when_flag_is_false() {
+		WC_Payments::get_gateway()->settings['platform_checkout'] = 'yes';
+		update_option( 'woocommerce_woocommerce_payments_settings', [ 'enabled' => 'yes' ] );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '1' );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_DIRECT_CHECKOUT_FLAG_NAME, '0' );
 		$this->mock_cache->method( 'get' )->willReturn(
 			[
 				'platform_checkout_eligible'        => true,
-				'platform_direct_checkout_eligible' => false,
+				'platform_direct_checkout_eligible' => true,
 			]
 		);
 		$this->assertFalse( WC_Payments_Features::is_woopay_direct_checkout_enabled() );
 	}
 
 	public function test_is_woopay_direct_checkout_enabled_returns_false_when_woopay_eligible_is_false() {
+		WC_Payments::get_gateway()->settings['platform_checkout'] = 'yes';
+		update_option( 'woocommerce_woocommerce_payments_settings', [ 'enabled' => 'yes' ] );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '1' );
 		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_DIRECT_CHECKOUT_FLAG_NAME, '1' );
 		$this->mock_cache->method( 'get' )->willReturn(
@@ -315,19 +322,6 @@ class WC_Payments_Features_Test extends WCPAY_UnitTestCase {
 			]
 		);
 		$this->assertFalse( WC_Payments_Features::is_woopay_direct_checkout_enabled() );
-	}
-
-	public function test_is_woopay_direct_checkout_enabled_returns_true_when_first_party_auth_is_disabled() {
-		update_option( 'woocommerce_woocommerce_payments_settings', [ 'enabled' => 'yes' ] );
-		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '1' );
-		$this->set_feature_flag_option( WC_Payments_Features::WOOPAY_DIRECT_CHECKOUT_FLAG_NAME, '1' );
-		$this->mock_cache->method( 'get' )->willReturn(
-			[
-				'platform_checkout_eligible'        => true,
-				'platform_direct_checkout_eligible' => true,
-			]
-		);
-		$this->assertTrue( WC_Payments_Features::is_woopay_direct_checkout_enabled() );
 	}
 
 	public function test_is_wcpay_frt_review_feature_active_returns_true() {

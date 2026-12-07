@@ -21,6 +21,11 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	];
 
 	public function set_up() {
+		$option_keys = [ 'woocommerce_woocommerce_payments_version' ];
+		foreach ( WC_Payments::get_payment_gateway_map() as $gateway ) {
+			$option_keys[] = $gateway->get_option_key();
+		}
+		$this->capture_option_cache( ...$option_keys );
 		parent::set_up();
 
 		// Mock the main class's cache service.
@@ -52,11 +57,32 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_it_calls_upgrade_hook_during_upgrade() {
+		$gateways = WC_Payments::get_payment_gateway_map();
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->preserve_gateway_settings( ...array_values( $gateways ) );
+
+		$selected_gateway   = $gateways[ Payment_Method::BANCONTACT ];
+		$unselected_gateway = $gateways[ Payment_Method::EPS ];
+		foreach ( [ $selected_gateway, $unselected_gateway ] as $gateway ) {
+			$gateway->disable();
+			$gateway->update_option( 'upe_enabled_payment_method_ids', [] );
+		}
+
+		$card_gateway = $gateways[ Payment_Method::CARD ];
+		$card_gateway->update_option( 'manual_capture', 'no' );
+		$card_gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::BANCONTACT ] );
 		update_option( 'woocommerce_woocommerce_payments_version', '1.0.0' );
 
 		$upgrade_run_count = did_action( 'woocommerce_woocommerce_payments_updated' );
 		WC_Payments::install_actions();
-		$this->assertEquals( $upgrade_run_count + 1, did_action( 'woocommerce_woocommerce_payments_updated' ) );
+
+		$selected_settings   = get_option( $selected_gateway->get_option_key(), [] );
+		$unselected_settings = get_option( $unselected_gateway->get_option_key(), [] );
+		$this->assertSame( 1, did_action( 'woocommerce_woocommerce_payments_updated' ) - $upgrade_run_count );
+		$this->assertSame( 'yes', $selected_settings['enabled'] ?? null );
+		$this->assertSame( 'no', $unselected_settings['enabled'] ?? null );
+		$this->assertSame( [ 'card', 'bancontact' ], $selected_settings['upe_enabled_payment_method_ids'] ?? null );
+		$this->assertSame( [ 'card', 'bancontact' ], $unselected_settings['upe_enabled_payment_method_ids'] ?? null );
 	}
 
 	/**
@@ -86,15 +112,17 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			WC_Payments::enqueue_cart_scripts();
 
 			$this->assertTrue( wp_script_is( 'WCPAY_CART', 'enqueued' ) );
-			$this->assertTrue( wp_script_is( 'WCPAY_CART_BLOCK', 'registered' ) );
-			$this->assertSame( $should_enqueue, wp_script_is( 'WCPAY_CART_BLOCK', 'enqueued' ) );
+			$this->assertTrue( wp_script_is( 'WCPAY_BNPL_CART_BLOCK', 'registered' ) );
+			$this->assertStringEndsWith( '/dist/bnpl-cart-block.js', wp_scripts()->registered['WCPAY_BNPL_CART_BLOCK']->src );
+			$this->assertSame( $should_enqueue, wp_script_is( 'WCPAY_BNPL_CART_BLOCK', 'enqueued' ) );
 			$this->assertTrue( wp_style_is( 'WCPAY_CART_BLOCK', 'enqueued' ) );
+			$this->assertStringEndsWith( '/dist/cart-block.css', wp_styles()->registered['WCPAY_CART_BLOCK']->src );
 		} finally {
 			$GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the cart page context.
 			wp_dequeue_script( 'WCPAY_CART' );
 			wp_deregister_script( 'WCPAY_CART' );
-			wp_dequeue_script( 'WCPAY_CART_BLOCK' );
-			wp_deregister_script( 'WCPAY_CART_BLOCK' );
+			wp_dequeue_script( 'WCPAY_BNPL_CART_BLOCK' );
+			wp_deregister_script( 'WCPAY_BNPL_CART_BLOCK' );
 			wp_dequeue_style( 'WCPAY_CART_BLOCK' );
 			wp_deregister_style( 'WCPAY_CART_BLOCK' );
 		}
@@ -350,6 +378,59 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		$this->assertContainsAllGateways( $woopayments_gateway_ids, $result );
 		$this->assertSequentialOrdering( $woopayments_gateway_ids, $result );
 		$this->assertEquals( count( $woopayments_gateway_ids ), count( $result ) );
+	}
+
+	/**
+	 * @dataProvider scripts_using_wp_i18n
+	 *
+	 * @param string $script       Script path relative to the plugin, without extension.
+	 * @param array  $dependencies Extra dependencies passed by the caller.
+	 */
+	public function test_register_script_with_dependencies_sets_translations_for_scripts_using_wp_i18n( $script, $dependencies ) {
+		$handle = 'wcpay-test-i18n-script';
+
+		try {
+			WC_Payments::register_script_with_dependencies( $handle, $script, $dependencies );
+
+			$this->assertSame( 'woocommerce-payments', wp_scripts()->registered[ $handle ]->textdomain );
+		} finally {
+			wp_deregister_script( $handle );
+		}
+	}
+
+	public function scripts_using_wp_i18n() {
+		return [
+			'wp-i18n in the asset manifest' => [ 'tests/unit/fixtures/script-assets/i18n-script', [] ],
+			'wp-i18n passed by the caller'  => [ 'tests/unit/fixtures/script-assets/no-manifest-script', [ 'wp-i18n' ] ],
+		];
+	}
+
+	public function test_register_script_with_dependencies_leaves_scripts_without_wp_i18n_untouched() {
+		$handle = 'wcpay-test-no-i18n-script';
+
+		try {
+			WC_Payments::register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script', [ 'jquery' ] );
+
+			$this->assertNull( wp_scripts()->registered[ $handle ]->textdomain );
+			$this->assertSame( [ 'jquery' ], wp_scripts()->registered[ $handle ]->deps );
+		} finally {
+			wp_deregister_script( $handle );
+		}
+	}
+
+	public function test_register_script_with_dependencies_leaves_a_handle_registered_by_another_plugin_untouched() {
+		$handle = 'wcpay-test-taken-script';
+		wp_register_script( $handle, 'https://example.org/other-plugin.js', [ 'jquery' ], '1.0', true );
+
+		try {
+			WC_Payments::register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/i18n-script' );
+
+			$this->assertSame( 'https://example.org/other-plugin.js', wp_scripts()->registered[ $handle ]->src );
+			$this->assertNull( wp_scripts()->registered[ $handle ]->textdomain );
+			$this->assertSame( [ 'jquery' ], wp_scripts()->registered[ $handle ]->deps );
+		} finally {
+			wp_deregister_script( $handle );
+		}
 	}
 
 	/**

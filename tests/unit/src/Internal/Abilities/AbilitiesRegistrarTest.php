@@ -56,6 +56,19 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_read_opt_out_leaves_existing_classes_unchanged(): void {
+		add_filter( self::READ_FILTER, '__return_false' );
+
+		$caller = [ '\\Some\\Other\\Class' ];
+
+		AbilitiesRegistrar::init();
+
+		/** WooCommerce consumes the class list returned by this filter. */
+		$result = apply_filters( 'woocommerce_ability_definition_classes', $caller ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+
+		$this->assertSame( [ '\\Some\\Other\\Class' ], $result );
+	}
+
 	/**
 	 * `init()` runs on `plugins_loaded`, before the theme's `functions.php`
 	 * loads, so it must not read the enablement filters.

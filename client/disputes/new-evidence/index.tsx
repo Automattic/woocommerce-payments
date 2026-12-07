@@ -47,6 +47,11 @@ import ShippingDetails from './shipping-details';
 import CoverLetter from './cover-letter';
 import { resolveProductType } from './resolve-product-type';
 import {
+	resolveEvidenceStatuses,
+	refundStatuses,
+	duplicateStatuses,
+} from './resolve-evidence-status';
+import {
 	Button,
 	HorizontalRule,
 	Spinner,
@@ -98,6 +103,11 @@ const steps = [
 	},
 ];
 
+const ownUploadErrorCodes = [
+	'wcpay_evidence_file_max_size',
+	'wcpay_evidence_file_php_upload_error',
+];
+
 const getDisputePath = ( id: string ) =>
 	`/wc/v3/payments/disputes/${ encodePathSegment( id ) }`;
 
@@ -138,10 +148,12 @@ export default ( { query }: { query: { id: string } } ) => {
 	const settings = useGetSettings();
 	const { isLoading: isLoadingSettings } = useSettings();
 	const bankName = dispute?.charge ? getBankName( dispute.charge ) : null;
-	const [ refundStatus, setRefundStatus ] = useState(
-		'refund_has_been_issued'
+	const [ refundStatus, setRefundStatus ] = useState< string >(
+		refundStatuses[ 0 ]
 	);
-	const [ duplicateStatus, setDuplicateStatus ] = useState( 'is_duplicate' );
+	const [ duplicateStatus, setDuplicateStatus ] = useState< string >(
+		duplicateStatuses[ 0 ]
+	);
 
 	// Refs for heading elements to focus on step navigation
 	const stepHeadingRef = useRef< HTMLHeadingElement >( null );
@@ -186,6 +198,12 @@ export default ( { query }: { query: { id: string } } ) => {
 					isFeatureFlagEnabled
 				);
 				setProductType( suggestedProductType );
+				const savedStatuses = resolveEvidenceStatuses(
+					d,
+					suggestedProductType
+				);
+				setRefundStatus( savedStatuses.refundStatus );
+				setDuplicateStatus( savedStatuses.duplicateStatus );
 				// Load saved product description from evidence or level3 line items
 				const level3ProductNames = d.charge?.level3?.line_items
 					?.map( ( item: any ) => item.product_description )
@@ -276,8 +294,8 @@ export default ( { query }: { query: { id: string } } ) => {
 							getBusinessDetails(),
 							settings,
 							fetchedBankName,
-							refundStatus,
-							duplicateStatus,
+							savedStatuses.refundStatus,
+							savedStatuses.duplicateStatus,
 							suggestedProductType
 						);
 						setIsCoverLetterManuallyEdited(
@@ -301,8 +319,8 @@ export default ( { query }: { query: { id: string } } ) => {
 						getBusinessDetails(),
 						settings,
 						fetchedBankName,
-						refundStatus,
-						duplicateStatus,
+						savedStatuses.refundStatus,
+						savedStatuses.duplicateStatus,
 						suggestedProductType
 					);
 					setCoverLetter( generatedCoverLetter );
@@ -684,10 +702,16 @@ export default ( { query }: { query: { id: string } } ) => {
 				} )
 			);
 
-			// Update metadata with the current productType
+			// Save the choices that pick the document layout, so it shows the same slots on reload.
 			const updatedMetadata = {
 				...dispute.metadata,
 				__product_type: productType,
+				...( dispute.reason === 'credit_not_processed' && {
+					__refund_status: refundStatus,
+				} ),
+				...( dispute.reason === 'duplicate' && {
+					__duplicate_status: duplicateStatus,
+				} ),
 			};
 
 			// Save to the dispute the server returned, not the ID from the page URL.
@@ -999,12 +1023,20 @@ export default ( { query }: { query: { id: string } } ) => {
 				message: getErrorMessage( err ),
 			} );
 
-			// Display error as WordPress admin notice
+			// The plugin's own upload messages already say what went wrong. Others,
+			// from Stripe or apiFetch, get a prefix saying the upload failed.
+			const errorCode = ( err as { code?: unknown } | null )?.code;
 			createErrorNotice(
-				sprintf(
-					__( 'Failed to upload file. (%s)', 'woocommerce-payments' ),
-					getErrorMessage( err )
-				)
+				typeof errorCode === 'string' &&
+					ownUploadErrorCodes.includes( errorCode )
+					? getErrorMessage( err )
+					: sprintf(
+							__(
+								'Failed to upload file. (%s)',
+								'woocommerce-payments'
+							),
+							getErrorMessage( err )
+						)
 			);
 
 			// Force reload evidence components.
