@@ -82,8 +82,8 @@ describe( 'Charge utilities', () => {
 			expect( utils.isChargeFailed( paidCharge ) ).toEqual( false );
 		} );
 
-		test( 'should not identify a successful charge as failed', () => {
-			expect( utils.isChargeBlocked( paidCharge ) ).toEqual( false );
+		test( 'should not identify a successful charge as blocked', () => {
+			expect( utils.isChargeBlocked( paidCharge ) ).toBe( false );
 		} );
 
 		test( 'should identify a fully refunded charge as fully refunded', () => {
