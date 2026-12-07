@@ -2086,16 +2086,19 @@ describe( 'Stripe.js slow to load', () => {
 
 		test( 'an early Stripe.js wait failure without Stripe.js still shows the notice after 5 s', async () => {
 			delete window.Stripe;
-			apiMock.getStripeForUPE.mockRejectedValueOnce(
-				markStripeJsWaitError(
-					new Error( 'Stripe.js provenance check failed' )
-				)
+			const waitError = markStripeJsWaitError(
+				new Error( 'Stripe.js provenance check failed' )
 			);
+			apiMock.getStripeForUPE.mockRejectedValueOnce( waitError );
 
 			await mountStripePaymentElements( apiMock, [ cardElement ] );
 			jest.advanceTimersByTime( SLOW_LOAD_MS );
 
 			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+			expect( console ).toHaveWarnedWith(
+				'WooPayments: the payment fields could not be mounted because Stripe.js did not load.',
+				waitError
+			);
 		} );
 
 		test( 'a failure that is not the Stripe.js wait rejects and shows no notice, even without Stripe.js', async () => {
@@ -2145,14 +2148,19 @@ describe( 'Stripe.js slow to load', () => {
 
 		test( 'a failure while the Stripe.js tag waits for its src keeps the notice', async () => {
 			loadStripeJs( { withSrc: false } );
-			apiMock.getStripeForUPE.mockRejectedValueOnce(
-				markStripeJsWaitError( new Error( 'Stripe object not found' ) )
+			const waitError = markStripeJsWaitError(
+				new Error( 'Stripe object not found' )
 			);
+			apiMock.getStripeForUPE.mockRejectedValueOnce( waitError );
 
 			await mountStripePaymentElements( apiMock, [ cardElement ] );
 			jest.advanceTimersByTime( SLOW_LOAD_MS );
 
 			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+			expect( console ).toHaveWarnedWith(
+				'WooPayments: the payment fields could not be mounted because Stripe.js did not load.',
+				waitError
+			);
 		} );
 	} );
 

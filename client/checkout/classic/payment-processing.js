@@ -739,6 +739,13 @@ export async function mountStripePaymentElements(
 			cancelSlowNotice();
 			throw error;
 		}
+		// The notice tells the shopper; this keeps the cause for whoever
+		// debugs the empty box.
+		// eslint-disable-next-line no-console
+		console.warn(
+			'WooPayments: the payment fields could not be mounted because Stripe.js did not load.',
+			error
+		);
 		return;
 	}
 	cancelSlowNotice();
