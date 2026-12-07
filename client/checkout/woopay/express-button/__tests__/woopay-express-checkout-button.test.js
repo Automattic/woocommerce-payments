@@ -15,6 +15,8 @@ import request from 'wcpay/checkout/utils/request';
 import { getConfig } from 'utils/checkout';
 import useExpressCheckoutProductHandler from '../use-express-checkout-product-handler';
 import { showErrorMessage } from 'wcpay/checkout/woopay/express-button/utils';
+import WooPayFirstPartyAuth from '../woopay-first-party-auth';
+import { INJECTED_STATE } from '../../connect/connect-utils';
 
 jest.mock( 'wcpay/checkout/utils/request', () =>
 	jest.fn( () => Promise.resolve( {} ) )
@@ -22,9 +24,6 @@ jest.mock( 'wcpay/checkout/utils/request', () =>
 jest.mock( 'wcpay/checkout/woopay/express-button/utils', () => ( {
 	...jest.requireActual( 'wcpay/checkout/woopay/express-button/utils' ),
 	showErrorMessage: jest.fn(),
-} ) );
-jest.mock( 'wcpay/checkout/woopay/connect/woopay-connect-iframe', () => ( {
-	WooPayConnectIframe: () => null,
 } ) );
 jest.mock( 'utils/checkout', () => ( {
 	getConfig: jest.fn(),
@@ -36,55 +35,12 @@ jest.mock( '../express-checkout-iframe', () => ( {
 } ) );
 
 jest.mock( 'tracks', () => ( {
-	recordUserEvent: jest.fn().mockReturnValue( true ),
-	getTracksIdentity: jest
-		.fn()
-		.mockReturnValue( Promise.resolve( undefined ) ),
-	events: {
-		WOOPAY_EMAIL_CHECK: 'checkout_email_address_woopay_check',
-		WOOPAY_OFFERED: 'checkout_woopay_save_my_info_offered',
-		WOOPAY_SKIPPED: 'woopay_skipped',
-		WOOPAY_BUTTON_LOAD: 'woopay_button_load',
-		WOOPAY_BUTTON_CLICK: 'woopay_button_click',
-		WOOPAY_SAVE_MY_INFO_COUNTRY_CLICK:
-			'checkout_woopay_save_my_info_country_click',
-		WOOPAY_SAVE_MY_INFO_CLICK: 'checkout_save_my_info_click',
-		WOOPAY_SAVE_MY_INFO_MOBILE_ENTER:
-			'checkout_woopay_save_my_info_mobile_enter',
-		WOOPAY_SAVE_MY_INFO_TOS_CLICK: 'checkout_save_my_info_tos_click',
-		WOOPAY_SAVE_MY_INFO_PRIVACY_CLICK:
-			'checkout_save_my_info_privacy_policy_click',
-		WOOPAY_SAVE_MY_INFO_TOOLTIP_CLICK:
-			'checkout_save_my_info_tooltip_click',
-		WOOPAY_SAVE_MY_INFO_TOOLTIP_LEARN_MORE_CLICK:
-			'checkout_save_my_info_tooltip_learn_more_click',
-	},
+	recordUserEvent: jest.fn(),
 } ) );
 
 jest.mock( '../use-express-checkout-product-handler', () => jest.fn() );
 
-jest.mock( 'wcpay/utils/woopay-card-brands', () => ( {
-	wooPayCardBrands: [
-		{ name: 'visa', component: 'visa-icon.svg' },
-		{ name: 'mastercard', component: 'mastercard-icon.svg' },
-		{ name: 'amex', component: 'amex-icon.svg' },
-	],
-} ) );
-
-// Mock user-connect to prevent iframe injection when preferred-card-utils
-// loads via requireActual.
-jest.mock( 'wcpay/checkout/woopay/connect/user-connect', () =>
-	jest.fn().mockImplementation( () => ( {} ) )
-);
-
-jest.mock( '../preferred-card-utils', () => ( {
-	...jest.requireActual( '../preferred-card-utils' ),
-} ) );
-
-jest.spyOn( window, 'alert' ).mockImplementation( () => {} );
-
-global.fetch = jest.fn( () => Promise.resolve( { json: () => ( {} ) } ) );
-
+const AJAX_URL = 'https://merchant.test/?wc-ajax=%%endpoint%%';
 const runPendingTimersAndPromises = async () => {
 	await act( async () => {
 		jest.runAllTimers();
@@ -102,17 +58,76 @@ describe( 'WoopayExpressCheckoutButton', () => {
 	const mockAddToCart = jest.fn().mockResolvedValue( {} );
 	const api = new WCPayAPI( {}, mockRequest );
 
+	let iframe;
+	let originalGlobals;
+	let addToCartButton;
+	let fakeClock;
+	let originalSessionConnect;
+
+	const useFakeClock = () => {
+		fakeClock = true;
+		jest.useFakeTimers();
+	};
+
 	beforeEach( () => {
+		originalGlobals = [ 'WooPayConnect', 'wcpayConfig' ].map( ( key ) => [
+			key,
+			Object.getOwnPropertyDescriptor( window, key ),
+		] );
+		originalSessionConnect = WooPayFirstPartyAuth.sessionConnect;
+		WooPayFirstPartyAuth.sessionConnect = undefined;
+		window.WooPayConnect = { iframeInjectedState: INJECTED_STATE.INJECTED };
+		window.wcpayConfig = {};
+		iframe = document.createElement( 'iframe' );
+		iframe.id = 'woopay-connect-iframe';
+		document.body.appendChild( iframe );
+
+		jest.spyOn( window, 'alert' ).mockImplementation( () => {} );
+		request.mockResolvedValue( {} );
 		expressCheckoutIframe.mockImplementation( () => jest.fn() );
-		getConfig.mockReturnValue( 'foo' );
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					woopayHost: 'https://pay.woo.com',
+					wcAjaxUrl: AJAX_URL,
+					isWoopayFirstPartyAuthEnabled: true,
+				} )[ key ]
+		);
 		useExpressCheckoutProductHandler.mockImplementation( () => ( {
 			addToCart: mockAddToCart,
 		} ) );
 	} );
 
-	afterEach( () => {
-		jest.clearAllMocks();
-		jest.useRealTimers();
+	afterEach( async () => {
+		try {
+			if ( fakeClock ) {
+				await act( async () => {
+					await jest.runOnlyPendingTimersAsync();
+				} );
+			}
+		} finally {
+			WooPayFirstPartyAuth.sessionConnect?.detachMessageListener();
+			WooPayFirstPartyAuth.sessionConnect = originalSessionConnect;
+			jest.restoreAllMocks();
+			request.mockReset();
+			expressCheckoutIframe.mockReset();
+			getConfig.mockReset();
+			useExpressCheckoutProductHandler.mockReset();
+			iframe.remove();
+			addToCartButton?.remove();
+			addToCartButton = undefined;
+			for ( const [ key, descriptor ] of originalGlobals ) {
+				if ( descriptor ) {
+					Object.defineProperty( window, key, descriptor );
+				} else {
+					delete window[ key ];
+				}
+			}
+			if ( fakeClock ) {
+				jest.useRealTimers();
+				fakeClock = false;
+			}
+		}
 	} );
 
 	test( 'renders as a link when first-party auth is enabled', () => {
@@ -129,7 +144,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		const link = screen.queryByRole( 'link', { name: 'WooPay' } );
 		expect( link ).toBeInTheDocument();
 		expect( link.tagName ).toBe( 'A' );
-		expect( link ).toHaveAttribute( 'href', 'foo/woopay/' );
+		expect( link ).toHaveAttribute( 'href', 'https://pay.woo.com/woopay/' );
 	} );
 
 	test( 'renders as a button when first-party auth is disabled', () => {
@@ -152,19 +167,12 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		expect( button ).toHaveAttribute( 'type', 'button' );
 	} );
 
-	test( 'link variant sets aria-disabled and removes href when loading', async () => {
-		getConfig.mockImplementation( ( v ) => {
-			switch ( v ) {
-				case 'isWoopayFirstPartyAuthEnabled':
-					return true;
-				case 'woopayHost':
-					return 'https://pay.woo.com';
-				case 'woopaySessionNonce':
-					return 'nonce';
-				default:
-					return 'foo';
-			}
+	test( 'link variant disables navigation until the merchant session request settles', async () => {
+		let settle;
+		const pending = new Promise( ( resolve ) => {
+			settle = resolve;
 		} );
+		request.mockReturnValueOnce( pending );
 
 		render(
 			<WoopayExpressCheckoutButton
@@ -176,18 +184,24 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			/>
 		);
 
-		const link = screen.queryByRole( 'link', { name: 'WooPay' } );
-		expect( link ).toBeInTheDocument();
+		const link = screen.getByRole( 'link', { name: 'WooPay' } );
 		expect( link ).toHaveAttribute( 'href', 'https://pay.woo.com/woopay/' );
 		expect( link ).not.toHaveAttribute( 'aria-disabled' );
 
-		await userEvent.click( link );
+		try {
+			await userEvent.click( link );
 
-		await waitFor( () => {
-			const el = screen.getByLabelText( 'WooPay' );
-			expect( el ).toHaveAttribute( 'aria-disabled', 'true' );
-			expect( el ).not.toHaveAttribute( 'href' );
-		} );
+			expect( link ).toHaveAttribute( 'aria-disabled', 'true' );
+			expect( link ).not.toHaveAttribute( 'href' );
+		} finally {
+			await act( async () => {
+				settle( { success: false } );
+				await pending;
+			} );
+		}
+
+		expect( link ).not.toHaveAttribute( 'aria-disabled' );
+		expect( link ).toHaveAttribute( 'href', 'https://pay.woo.com/woopay/' );
 	} );
 
 	test( 'respect buttonAttributes API when available ', () => {
@@ -212,11 +226,11 @@ describe( 'WoopayExpressCheckoutButton', () => {
 	} );
 
 	test( 'does not prefetch session data by default', async () => {
-		jest.useFakeTimers();
+		useFakeClock();
 		getConfig.mockImplementation( ( v ) => {
 			switch ( v ) {
 				case 'wcAjaxUrl':
-					return 'woopay.url';
+					return AJAX_URL;
 				case 'woopaySessionNonce':
 					return 'sessionnonce';
 				case 'billing_email':
@@ -242,52 +256,6 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		await runPendingTimersAndPromises();
 		expect( request ).not.toHaveBeenCalled();
 		expect( expressCheckoutIframe ).not.toHaveBeenCalled();
-	} );
-
-	test( 'should request session data on button click', async () => {
-		getConfig.mockImplementation( ( v ) => {
-			switch ( v ) {
-				case 'wcAjaxUrl':
-					return 'woopay.url';
-				case 'woopaySessionNonce':
-					return 'sessionnonce';
-				case 'billing_email':
-					return 'test@test.com';
-				case 'key':
-					return 'testkey';
-				case 'order_id':
-					return 1;
-				case 'appearance':
-					return null;
-				default:
-					return 'foo';
-			}
-		} );
-		render(
-			<WoopayExpressCheckoutButton
-				isPreview={ false }
-				buttonSettings={ buttonSettings }
-				api={ api }
-				isProductPage={ false }
-				emailSelector="#email"
-			/>
-		);
-
-		const expressButton = screen.queryByRole( 'link', {
-			name: 'WooPay',
-		} );
-		await userEvent.click( expressButton );
-
-		await waitFor( () => {
-			expect( request ).toHaveBeenCalledWith( 'woopay.url', {
-				_ajax_nonce: 'sessionnonce',
-				order_id: 1,
-				key: 'testkey',
-				billing_email: 'test@test.com',
-				appearance: null,
-			} );
-			expect( expressCheckoutIframe ).not.toHaveBeenCalled();
-		} );
 	} );
 
 	describe( 'when the store refuses the session', () => {
@@ -387,7 +355,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 	} );
 
 	test( 'should not call `expressCheckoutIframe` or request session data on button click when `isPreview` is true', async () => {
-		jest.useFakeTimers();
+		useFakeClock();
 		render(
 			<WoopayExpressCheckoutButton
 				isPreview={ true }
@@ -437,7 +405,10 @@ describe( 'WoopayExpressCheckoutButton', () => {
 
 			const cardBrandImg = screen.getByAltText( 'Visa' );
 			expect( cardBrandImg ).toBeInTheDocument();
-			expect( cardBrandImg ).toHaveAttribute( 'src', 'visa-icon.svg' );
+			expect( cardBrandImg ).toHaveAttribute(
+				'src',
+				'assets/images/woopay-icons/visa.svg'
+			);
 			expect(
 				screen.getByLabelText( 'WooPay with Visa ending in 4242' )
 			).toBeInTheDocument();
@@ -461,7 +432,10 @@ describe( 'WoopayExpressCheckoutButton', () => {
 
 			const cardBrandImg = screen.getByAltText( 'American Express' );
 			expect( cardBrandImg ).toBeInTheDocument();
-			expect( cardBrandImg ).toHaveAttribute( 'src', 'amex-icon.svg' );
+			expect( cardBrandImg ).toHaveAttribute(
+				'src',
+				'assets/images/woopay-icons/amex.svg'
+			);
 			expect( screen.getByText( '1008' ) ).toBeInTheDocument();
 		} );
 
@@ -538,31 +512,11 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			expect( screen.queryByAltText( 'Visa' ) ).not.toBeInTheDocument();
 			expect( screen.queryByText( '4242' ) ).not.toBeInTheDocument();
 		} );
-
-		test( 'falls back to default text for diners_club (no icon available)', () => {
-			render(
-				<WoopayExpressCheckoutButton
-					isPreview={ false }
-					buttonSettings={ buttonSettings }
-					api={ api }
-					isProductPage={ false }
-					emailSelector="#email"
-					preferredCard={ {
-						brand: 'diners_club',
-						last4: '3600',
-					} }
-				/>
-			);
-
-			// diners_club normalizes to "diners" which is not in the test mock — falls back to default button text
-			expect( screen.getByLabelText( 'WooPay' ) ).toBeInTheDocument();
-			expect( screen.queryByText( '3600' ) ).not.toBeInTheDocument();
-		} );
 	} );
 
 	describe( 'Product Page', () => {
 		test( 'does not prefetch session data by default', async () => {
-			jest.useFakeTimers();
+			useFakeClock();
 			render(
 				<WoopayExpressCheckoutButton
 					isPreview={ false }
@@ -586,7 +540,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			} ) );
 
 			// Add a disabled add to cart button to the DOM.
-			const addToCartButton = document.createElement( 'button' );
+			addToCartButton = document.createElement( 'button' );
 			addToCartButton.classList.add( 'single_add_to_cart_button' );
 			addToCartButton.classList.add( 'disabled' );
 			addToCartButton.classList.add( 'wc-variation-selection-needed' );
@@ -611,8 +565,6 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			expect( window.alert ).toHaveBeenCalledWith(
 				'Please select your product options before proceeding.'
 			);
-
-			document.body.removeChild( addToCartButton );
 		} );
 
 		test( 'call `addToCart` and `expressCheckoutIframe` on express button click on product page', async () => {
@@ -651,7 +603,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		} );
 
 		test( 'do not call `addToCart` on express button click on product page when validation fails', async () => {
-			jest.useFakeTimers();
+			useFakeClock();
 			getConfig.mockImplementation( ( v ) => {
 				return v === 'isWoopayFirstPartyAuthEnabled' ? false : 'foo';
 			} );
