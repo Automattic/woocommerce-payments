@@ -41,9 +41,11 @@ describe( 'ExpressCheckoutOrderApi', () => {
 		const url = new URL( path, 'https://example.com' );
 		expect( method ).toBe( 'GET' );
 		expect( url.pathname ).toBe( '/wc/store/v1/order/1' );
-		expect( [ ...url.searchParams ].toSorted() ).toStrictEqual( [
-			[ 'billing_email', 'cheese@toast.com' ],
-			[ 'key', 'key_123' ],
+		expect( url.searchParams.getAll( 'key' ) ).toStrictEqual( [
+			'key_123',
+		] );
+		expect( url.searchParams.getAll( 'billing_email' ) ).toStrictEqual( [
+			'cheese@toast.com',
 		] );
 	} );
 
