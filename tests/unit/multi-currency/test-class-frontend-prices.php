@@ -1602,6 +1602,145 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( '75', $modified_query['meta_query'][1]['value'] );
 	}
 
+	public function test_registers_collection_price_filter_conversion_after_woocommerce() {
+		$this->assertSame( 20, has_filter( 'query_loop_block_query_vars', [ $this->frontend_prices, 'convert_collection_price_filter_query_vars' ] ) );
+	}
+
+	/**
+	 * On WooCommerce 11.4+ a non-inherited collection reads its own wcp-{id}- params, which the request
+	 * filter never sees.
+	 */
+	public function test_convert_collection_price_filter_query_vars_converts_local_params() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$frontend_prices = $this->frontend_prices_reading_local_filter_params( true );
+		$block           = $this->collection_block(
+			[
+				'query' => [
+					'isProductCollectionBlock' => true,
+					'inherit'                  => false,
+				],
+			]
+		);
+		$query           = [
+			'post_type'  => 'product',
+			'min_price'  => '30',
+			'max_price'  => '40',
+			'priceRange' => [
+				'min' => 5,
+				'max' => 50,
+			],
+		];
+
+		$this->assertSame(
+			[
+				'post_type'  => 'product',
+				'min_price'  => '40',
+				'max_price'  => '54',
+				'priceRange' => [
+					'min' => 5,
+					'max' => 50,
+				],
+			],
+			$frontend_prices->convert_collection_price_filter_query_vars( $query, $block, 1 )
+		);
+	}
+
+	/**
+	 * Each case is already converted by the request filter, or is not a collection's own filter.
+	 *
+	 * @dataProvider collection_price_filter_skip_provider
+	 *
+	 * @param array $context            The block context.
+	 * @param bool  $reads_local_params Whether WooCommerce reads wcp-{id}- params (11.4+).
+	 */
+	public function test_convert_collection_price_filter_query_vars_skips( array $context, bool $reads_local_params ) {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$frontend_prices = $this->frontend_prices_reading_local_filter_params( $reads_local_params );
+		$query           = [
+			'post_type' => 'product',
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+
+		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $this->collection_block( $context ), 1 ) );
+	}
+
+	public function collection_price_filter_skip_provider() {
+		return [
+			'inherited collection'     => [
+				[
+					'query' => [
+						'isProductCollectionBlock' => true,
+						'inherit'                  => true,
+					],
+				],
+				true,
+			],
+			'not a product collection' => [ [ 'query' => [ 'inherit' => false ] ], true ],
+			// On 11.3 the top-level vars come from the query var the request filter converted.
+			'WooCommerce before 11.4'  => [
+				[
+					'query' => [
+						'isProductCollectionBlock' => true,
+						'inherit'                  => false,
+					],
+				],
+				false,
+			],
+		];
+	}
+
+	public function test_convert_collection_price_filter_query_vars_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$frontend_prices = $this->frontend_prices_reading_local_filter_params( true );
+		$block           = $this->collection_block(
+			[
+				'query' => [
+					'isProductCollectionBlock' => true,
+					'inherit'                  => false,
+				],
+			]
+		);
+		$query           = [
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+
+		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $block, 1 ) );
+	}
+
+	/**
+	 * A FrontendPrices whose WooCommerce version check answers as given.
+	 *
+	 * @param bool $reads_local_params Whether WooCommerce reads wcp-{id}- params.
+	 * @return WCPay\MultiCurrency\FrontendPrices
+	 */
+	private function frontend_prices_reading_local_filter_params( bool $reads_local_params ) {
+		$frontend_prices = $this->getMockBuilder( WCPay\MultiCurrency\FrontendPrices::class )
+			->setConstructorArgs( [ $this->mock_multi_currency, $this->mock_compatibility ] )
+			->onlyMethods( [ 'collection_reads_local_filter_params' ] )
+			->getMock();
+		$frontend_prices->method( 'collection_reads_local_filter_params' )->willReturn( $reads_local_params );
+
+		return $frontend_prices;
+	}
+
+	/**
+	 * A block with the given context.
+	 *
+	 * @param array $context The block context.
+	 * @return \WP_Block
+	 */
+	private function collection_block( array $context ) {
+		$block          = $this->createMock( \WP_Block::class );
+		$block->context = $context;
+
+		return $block;
+	}
+
 	/**
 	 * Sets a USD store and the shopper's selected currency on the mocked MultiCurrency.
 	 *

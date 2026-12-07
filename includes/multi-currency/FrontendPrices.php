@@ -137,6 +137,8 @@ class FrontendPrices {
 		// Price Filter Hooks.
 		add_filter( 'rest_post_dispatch', [ $this, 'maybe_modify_price_ranges_rest_response' ], 10, 3 );
 		add_filter( 'request', [ $this, 'convert_price_filter_query_vars' ] );
+		// 20 so WooCommerce has copied the collection's own price params into the query at 10.
+		add_filter( 'query_loop_block_query_vars', [ $this, 'convert_collection_price_filter_query_vars' ], 20, 3 );
 		// 1000 so a plugin that answers the range itself, such as a search service, has answered first.
 		add_filter( 'woocommerce_pre_product_filter_data', [ $this, 'convert_price_filter_range' ], 1000, 4 );
 	}
@@ -288,13 +290,60 @@ class FrontendPrices {
 	 * @return array The query vars, with the price bounds that are present in the store currency.
 	 */
 	public function convert_price_filter_query_vars( $query_vars ) {
+		return $this->convert_price_filter_bounds( $query_vars );
+	}
+
+	/**
+	 * Converts a Product Collection's own price filter params from the selected currency to the store currency.
+	 *
+	 * Hooked to `query_loop_block_query_vars`. From WooCommerce 11.4, a collection that does not inherit the
+	 * main query reads its price filter from its own `wcp-{id}-min_price` and `wcp-{id}-max_price` URL params,
+	 * which the `request` filter never sees. An inherited collection, and every collection on earlier versions,
+	 * takes the amounts from the query vars convert_price_filter_query_vars() already converted.
+	 *
+	 * @param array     $query The query vars WooCommerce built for the block.
+	 * @param \WP_Block $block The block being rendered.
+	 * @param int       $_unused_page The current page number.
+	 *
+	 * @return array The query vars, with the price bounds that are present in the store currency.
+	 */
+	public function convert_collection_price_filter_query_vars( $query, $block, $_unused_page ) {
+		$collection_query = $block->context['query'] ?? [];
+
+		if ( empty( $collection_query['isProductCollectionBlock'] ) || ! empty( $collection_query['inherit'] ) || ! $this->collection_reads_local_filter_params() ) {
+			return $query;
+		}
+
+		return $this->convert_price_filter_bounds( $query );
+	}
+
+	/**
+	 * Whether a non-inherited Product Collection reads its own `wcp-{id}-` filter params, through
+	 * WooCommerce's internal Params::get_filter_params() (WooCommerce 11.4+).
+	 *
+	 * @return bool
+	 */
+	protected function collection_reads_local_filter_params(): bool {
+		// -dev so 11.4 pre-releases, which already read these params, count too.
+		return defined( 'WC_VERSION' ) && version_compare( WC_VERSION, '11.4.0-dev', '>=' );
+	}
+
+	/**
+	 * Converts the `min_price` and `max_price` entries that are present from the selected currency to the
+	 * store currency, leaving every other entry as it is.
+	 *
+	 * @param array $values Query vars or request params.
+	 *
+	 * @return array The values, with the price bounds converted.
+	 */
+	private function convert_price_filter_bounds( array $values ): array {
 		foreach ( [ 'min_price', 'max_price' ] as $key ) {
-			if ( isset( $query_vars[ $key ] ) ) {
-				$query_vars[ $key ] = $this->convert_price_filter_bound( $query_vars[ $key ], 'max_price' === $key );
+			if ( isset( $values[ $key ] ) ) {
+				$values[ $key ] = $this->convert_price_filter_bound( $values[ $key ], 'max_price' === $key );
 			}
 		}
 
-		return $query_vars;
+		return $values;
 	}
 
 	/**
