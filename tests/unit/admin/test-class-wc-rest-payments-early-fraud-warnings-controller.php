@@ -42,6 +42,7 @@ class WC_REST_Payments_Early_Fraud_Warnings_Controller_Test extends WCPAY_UnitTe
 	private $database_cache;
 
 	public function set_up() {
+		$this->capture_option_cache( Database_Cache::EARLY_FRAUD_WARNING_ORDERS_KEY, Database_Cache::EARLY_FRAUD_WARNING_ORDERS_KEY_TEST_MODE );
 		parent::set_up();
 
 		$this->api_client     = $this->createMock( WC_Payments_API_Client::class );
@@ -86,33 +87,48 @@ class WC_REST_Payments_Early_Fraud_Warnings_Controller_Test extends WCPAY_UnitTe
 	}
 
 	public function test_test_mode_reads_the_test_mode_cache_key() {
-		// Arrange: The store is in test mode.
-		WC_Payments::mode()->test();
-
-		// Assert: The test-mode list is the one read.
-		$this->database_cache
-			->expects( $this->once() )
-			->method( 'get_or_add' )
-			->with( 'wcpay_test_early_fraud_warning_orders_cache' )
-			->willReturn( [] );
-
-		// Act.
-		$this->controller->get_active_early_fraud_warnings( new WP_REST_Request( 'GET' ) );
+		$this->assert_active_warnings_match_mode( true );
 	}
 
 	public function test_live_mode_reads_the_live_mode_cache_key() {
-		// Arrange: The store is in live mode.
-		WC_Payments::mode()->live();
+		$this->assert_active_warnings_match_mode( false );
+	}
 
-		// Assert: The live-mode list is the one read.
-		$this->database_cache
-			->expects( $this->once() )
-			->method( 'get_or_add' )
-			->with( 'wcpay_early_fraud_warning_orders_cache' )
-			->willReturn( [] );
+	/**
+	 * Assert each store mode sees its own warnings when both caches are populated.
+	 *
+	 * @param bool $test_mode Whether the store is in test mode.
+	 */
+	private function assert_active_warnings_match_mode( bool $test_mode ): void {
+		$this->restore_captured_option_cache_on_tear_down();
 
-		// Act.
-		$this->controller->get_active_early_fraud_warnings( new WP_REST_Request( 'GET' ) );
+		$live_warnings = [
+			[
+				'order_id'     => 42,
+				'order_number' => 'INV-42',
+				'charge_id'    => 'ch_live_fixture',
+				'created'      => 1719800000,
+			],
+		];
+		$test_warnings = [
+			[
+				'order_id'     => 57,
+				'order_number' => 'INV-57',
+				'charge_id'    => 'ch_test_fixture',
+				'created'      => 1719900000,
+			],
+		];
+
+		$cache = new Database_Cache();
+		$cache->add( Database_Cache::EARLY_FRAUD_WARNING_ORDERS_KEY, $live_warnings );
+		$cache->add( Database_Cache::EARLY_FRAUD_WARNING_ORDERS_KEY_TEST_MODE, $test_warnings );
+		$controller = new WC_REST_Payments_Early_Fraud_Warnings_Controller( $this->api_client, $this->order_service, new Database_Cache() );
+		$test_mode ? WC_Payments::mode()->test() : WC_Payments::mode()->live();
+
+		$response = $controller->get_active_early_fraud_warnings( new WP_REST_Request( 'GET' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( $test_mode ? $test_warnings : $live_warnings, $response->get_data() );
 	}
 
 	public function test_a_cache_miss_returns_an_empty_list_rather_than_null() {

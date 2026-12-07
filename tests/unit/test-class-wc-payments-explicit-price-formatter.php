@@ -155,10 +155,6 @@ class WC_Payments_Explicit_Price_Formatter_Test extends WCPAY_UnitTestCase {
 	public function test_get_explicit_price_with_store_currency_on_frontend_with_one_enabled_currency() {
 		$this->prepare_one_enabled_currency();
 		$this->assertSame( '$10.30', WC_Payments_Explicit_Price_Formatter::get_explicit_price( '$10.30' ) );
-	}
-
-	public function test_get_explicit_price_skips_already_explicit_prices_on_frontend_with_one_enabled_currency() {
-		$this->prepare_one_enabled_currency();
 		$this->assertSame( '$10.30 USD', WC_Payments_Explicit_Price_Formatter::get_explicit_price( '$10.30 USD' ) );
 	}
 

@@ -30,6 +30,7 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 		$mock_subscription          = new WC_Subscription();
 		$mock_wcpay_subscription_id = 'wcpay_subscription_id_12345';
 
+		$mock_subscription->set_content( 'Subscription to migrate' );
 		$mock_subscription->update_meta_data( '_wcpay_subscription_id', $mock_wcpay_subscription_id );
 		$mock_subscription->save();
 
@@ -41,7 +42,7 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'get_subscription' )
-			->with( $mock_wcpay_subscription_id )
+			->with( 'wcpay_subscription_id_12345' )
 			->willReturn(
 				[
 					'id'     => $mock_wcpay_subscription_id,
@@ -51,7 +52,7 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'cancel_subscription' )
-			->with( $mock_wcpay_subscription_id )
+			->with( 'wcpay_subscription_id_12345' )
 			->willReturn(
 				[
 					'id' => $mock_wcpay_subscription_id,
@@ -61,9 +62,19 @@ class WC_Payments_Subscriptions_Migrator_Test extends WCPAY_UnitTestCase {
 		$this->assertEmpty( $mock_subscription->get_meta( '_migrated_wcpay_subscription_id' ) );
 
 		$migrator = new WC_Payments_Subscriptions_Migrator( $this->mock_api_client );
-		$migrator->migrate_wcpay_subscription( $mock_subscription->get_id() );
 
-		// set WCPay Subscription ID.
-		$this->assertEquals( $mock_wcpay_subscription_id, $mock_subscription->get_meta( '_migrated_wcpay_subscription_id' ) );
+		// The migration log handler tests cover writing these diagnostics.
+		$discard_migration_log = static function ( $message, $level, $context ) {
+			return WC_Log_Levels::DEBUG === $level && WC_Payments_Subscription_Migration_Log_Handler::HANDLE === ( $context['source'] ?? null ) ? null : $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $discard_migration_log, PHP_INT_MAX, 3 );
+		try {
+			$migrator->migrate_wcpay_subscription( $mock_subscription->get_id() );
+		} finally {
+			remove_filter( 'woocommerce_logger_log_message', $discard_migration_log, PHP_INT_MAX );
+		}
+
+		$migrated_subscription = new WC_Subscription( $mock_subscription->get_id() );
+		$this->assertSame( 'wcpay_subscription_id_12345', $migrated_subscription->get_meta( '_migrated_wcpay_subscription_id' ) );
 	}
 }

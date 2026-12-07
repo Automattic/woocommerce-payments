@@ -102,7 +102,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_capture_terminal_payment_success() {
-		$order       = $this->create_mock_order();
+		$order       = $this->create_mock_order( WC_Helper_Order::create_order() );
 		$mock_intent = WC_Helper_Intention::create_intention(
 			[
 				'status'   => Intent_Status::REQUIRES_CAPTURE,
@@ -176,8 +176,8 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 		$was_test = $mode->is_test();
 		$store_is_live ? $mode->live() : $mode->test();
 
-		$order = $this->create_mock_order();
-		$order->set_total( 50 );
+		$order = $this->create_mock_order( WC_Helper_Order::create_order() );
+		$order->set_total( '50' );
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, $stale_mode );
 		// WooCommerce's payment mode, read by the WC Tracker, exists from WooCommerce 11.5.
 		$records_payment_mode = method_exists( $order, 'set_payment_mode' );
@@ -235,7 +235,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_capture_terminal_payment_succeeded_intent() {
-		$order       = $this->create_mock_order();
+		$order       = $this->create_mock_order( WC_Helper_Order::create_order() );
 		$mock_intent = WC_Helper_Intention::create_intention(
 			[
 				'metadata' => [
@@ -293,7 +293,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	public function test_capture_terminal_payment_completed_order() {
 		// This scenario may occur when `process_webhook_payment_intent_succeeded`
 		// is triggered before the terminal payment is captured in the backend.
-		$order = $this->create_mock_order();
+		$order = $this->create_mock_order( WC_Helper_Order::create_order() );
 		$order->update_status( Order_Status::COMPLETED );
 
 		$mock_intent = WC_Helper_Intention::create_intention(
@@ -651,7 +651,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_prepare_terminal_payment_path_traversal_intent_ids
 	 */
 	public function test_prepare_terminal_payment_rejects_payment_intent_ids_with_path_traversal_patterns( string $payment_intent_id ) {
-		$order = $this->create_mock_order();
+		$order = wc_create_order( [ 'status' => Order_Status::ON_HOLD ] );
 
 		$request = new WP_REST_Request( 'POST' );
 		$request->set_body_params(
@@ -661,13 +661,24 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 			]
 		);
 
-		$response = $this->controller->prepare_terminal_payment( $request );
+		$prepare_requests = 0;
+		$observe_prepare  = static function ( $prepare_request ) use ( &$prepare_requests ) {
+			++$prepare_requests;
+			return $prepare_request;
+		};
+		add_filter( 'wcpay_prepare_terminal_payment_request', $observe_prepare );
+		try {
+			$response = $this->controller->prepare_terminal_payment( $request );
+		} finally {
+			remove_filter( 'wcpay_prepare_terminal_payment_request', $observe_prepare );
+		}
 
 		$this->assertInstanceOf( 'WP_Error', $response );
 		$data = $response->get_error_data();
 		$this->assertArrayHasKey( 'status', $data );
 		$this->assertSame( 400, $data['status'] );
 		$this->assertSame( 'wcpay_invalid_payment_intent_id', $response->get_error_code() );
+		$this->assertSame( 0, $prepare_requests );
 	}
 
 	public function provider_prepare_terminal_payment_path_traversal_intent_ids(): array {
@@ -1444,7 +1455,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_create_terminal_intent_success() {
-		$order  = $this->create_mock_order();
+		$order  = $this->create_mock_order( WC_Helper_Order::create_order() );
 		$intent = WC_Helper_Intention::create_intention(
 			[
 				'id'       => 'pi_abcxyz',
@@ -1809,15 +1820,24 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 502, $data['status'] );
 	}
 
-	private function create_mock_order() {
+	private function create_mock_order( ?WC_Order $order = null ): WC_Order {
 		$charge = $this->create_charge_object();
 
-		$order = WC_Helper_Order::create_order();
+		if ( null === $order ) {
+			$order = new WC_Order();
+			$order->set_customer_id( 1 );
+			$order->set_total( '50' );
+			$order->set_created_via( 'checkout' );
+			$order->set_cart_hash( 'test_cart_hash' );
+			$order->set_payment_method( 'bacs' );
+		}
+
 		$order->set_transaction_id( $this->mock_intent_id );
 		$order->update_meta_data( '_intent_id', $this->mock_intent_id );
 		$order->update_meta_data( '_charge_id', $charge->get_id() );
 		$order->update_meta_data( '_intention_status', Intent_Status::REQUIRES_CAPTURE );
-		$order->update_status( Order_Status::ON_HOLD );
+		$order->set_status( Order_Status::ON_HOLD );
+		$order->save();
 		return $order;
 	}
 
@@ -1860,7 +1880,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_capture_terminal_payment_allows_charging_order_with_intent_meta
 	 */
 	public function test_capture_terminal_payment_allows_charging_order_with_intent_meta( string $order_meta_intent_status ) {
-		$order = $this->create_mock_order();
+		$order = $this->create_mock_order( WC_Helper_Order::create_order() );
 		$order->update_meta_data( WC_Payments_Order_Service::INTENT_ID_META_KEY, $this->mock_intent_id );
 		$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, $order_meta_intent_status );
 		$order->save_meta_data();
@@ -2005,7 +2025,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_capture_terminal_payment_with_subscription_product_sets_generated_card_on_user() {
-		$order = $this->create_mock_order();
+		$order = $this->create_mock_order( WC_Helper_Order::create_order() );
 
 		$subscription = new WC_Subscription();
 		$subscription->set_parent( $order );
@@ -2082,7 +2102,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_capture_terminal_payment_with_subscription_product_sets_manual_renewal
 	 */
 	public function test_capture_terminal_payment_with_subscription_product_sets_manual_renewal( bool $manual_renewal_required_setting, bool $initial_subscription_manual_renewal, bool $expected_subscription_manual_renewal ) {
-		$order = $this->create_mock_order();
+		$order = $this->create_mock_order( WC_Helper_Order::create_order() );
 
 		$subscription = new WC_Subscription();
 		$subscription->set_parent( $order );
@@ -2170,16 +2190,6 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	/**
-	 * Cleanup after all tests.
-	 */
-	public static function tear_down_after_class() {
-		WC_Subscriptions::set_wcs_order_contains_subscription( null );
-		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
-		WC_Subscriptions::set_wcs_is_manual_renewal_required( null );
-		parent::tear_down_after_class();
-	}
-
 	private function mock_wcs_order_contains_subscription( $value ) {
 		WC_Subscriptions::set_wcs_order_contains_subscription(
 			function ( $_unused_order ) use ( $value ) {
@@ -2205,7 +2215,7 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_capture_terminal_payment_with_subscription_product_returns_success_even_if_no_generated_card() {
-		$order = $this->create_mock_order();
+		$order = $this->create_mock_order( WC_Helper_Order::create_order() );
 
 		$subscription = new WC_Subscription();
 		$subscription->set_parent( $order );
