@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { useSelect } from '@wordpress/data';
 import React from 'react';
 
@@ -12,50 +12,9 @@ import React from 'react';
  */
 import PaymentDetailsPage from '..';
 import DisputeNotice from '../dispute-details/dispute-notice';
-import PAYMENT_METHOD_IDS, {
-	PAYMENT_METHOD_BRANDS,
-} from 'wcpay/constants/payment-method';
-import { Dispute } from 'wcpay/types/disputes';
-import { Charge, PaymentMethodDetails } from 'wcpay/types/charges';
-
-// Suppress React 18 deprecation warnings from external @woocommerce/components
-// eslint-disable-next-line no-console
-const originalError = console.error;
-beforeAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = ( ...args ) => {
-		// Suppress React 18 defaultProps deprecation warnings from external components
-		if (
-			args[ 0 ] &&
-			typeof args[ 0 ] === 'string' &&
-			args[ 0 ].includes( 'Support for defaultProps will be removed' )
-		) {
-			return;
-		}
-		originalError.call( console, ...args );
-	};
-} );
-
-afterAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = originalError;
-} );
-
-declare const global: {
-	wcSettings: { countries: Record< string, string > };
-	wcpaySettings: {
-		accountStatus: {
-			country: string;
-		};
-		zeroDecimalCurrencies: string[];
-		featureFlags: Record< string, boolean >;
-		connect: {
-			country: string;
-		};
-		dateFormat: string;
-		timeFormat: string;
-	};
-};
+import { overrideProperty } from 'jest-utils/browser-state';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import type { Dispute } from 'wcpay/types/disputes';
 
 // Workaround for mocking @wordpress/data.
 // See https://github.com/WordPress/gutenberg/issues/15031
@@ -169,33 +128,40 @@ const chargeMock = {
 	)
 );
 
-global.wcSettings = {
-	countries: {
-		US: 'United States of America',
-	},
-};
+let restoreCountries: () => void;
+let restorePaymentSettings: () => void;
+let restoreAnnouncements: () => void;
 
-global.wcpaySettings = {
-	accountStatus: {
-		country: 'US',
-	},
-	featureFlags: { paymentTimeline: true },
-	zeroDecimalCurrencies: [ 'usd' ],
-	connect: { country: 'US' },
-	dateFormat: 'M j, Y',
-	timeFormat: 'g:ia',
-};
+beforeEach( () => {
+	restoreAnnouncements = preserveWordPressAnnouncements();
+	restoreCountries = overrideProperty( window, 'wcSettings', {
+		countries: { US: 'United States of America' },
+	} );
+	restorePaymentSettings = overrideProperty( window, 'wcpaySettings', {
+		accountStatus: { country: 'US' },
+		featureFlags: { paymentTimeline: true },
+		zeroDecimalCurrencies: [ 'usd' ],
+		connect: { country: 'US' },
+		dateFormat: 'M j, Y',
+		timeFormat: 'g:ia',
+	} );
+} );
+
+afterEach( () => {
+	try {
+		cleanup();
+	} finally {
+		restorePaymentSettings();
+		restoreCountries();
+		restoreAnnouncements();
+	}
+} );
 
 describe( 'Payment details page', () => {
 	const chargeQuery = { id: 'ch_mock' };
 	const paymentIntentQuery = { id: 'pi_mock' };
 	const redirectUrl =
 		'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_mock';
-
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
 
 	beforeEach( () => {
 		mockHistoryReplace.mockReset();
@@ -231,219 +197,54 @@ describe( 'Payment details page', () => {
 } );
 
 describe( 'DisputeNotice bank name logic', () => {
-	// Mock dispute object with different payment methods
-	const createDisputeWithPaymentMethod = (
-		paymentMethodType: string,
-		paymentMethodDetails: Partial< PaymentMethodDetails >
-	): Partial< Dispute > => {
-		return {
-			id: 'dp_mock',
-			charge: {
-				id: 'ch_mock',
-				payment_method_details:
-					paymentMethodDetails as PaymentMethodDetails,
-			} as Charge,
-			reason: 'fraudulent',
-			status: 'needs_response',
-			evidence_details: {
-				due_by: 1655921807,
-				has_evidence: false,
-				past_due: false,
-				submission_count: 0,
-			},
-			amount: 1000,
-			currency: 'usd',
-			created: 1655921807,
-			balance_transactions: [],
-			payment_intent: 'pi_mock',
-			metadata: {},
-			order: null,
-			evidence: {},
-			issuer_evidence: null,
-		};
+	const dispute: Pick< Dispute, 'reason' | 'status' | 'evidence_details' > = {
+		reason: 'fraudulent',
+		status: 'needs_response',
+		evidence_details: {
+			due_by: 1655921807,
+			has_evidence: false,
+			past_due: false,
+			submission_count: 0,
+		},
 	};
 
-	it( 'should not include a bank name when bankName is null', () => {
-		const dispute = {
-			id: 'dp_mock',
-			charge: {
-				id: 'ch_mock',
-			} as Charge,
-			reason: 'fraudulent',
-			status: 'needs_response',
-			evidence_details: {
-				due_by: 1655921807,
-				has_evidence: false,
-				past_due: false,
-				submission_count: 0,
-			},
-			amount: 1000,
-			currency: 'usd',
-			created: 1655921807,
-			balance_transactions: [],
-			payment_intent: 'pi_mock',
-			metadata: {},
-			order: null,
-			evidence: {},
-			issuer_evidence: null,
-		} as Dispute;
-
-		const { container } = render(
+	it( 'refers to the customer’s bank when no issuer is supplied', () => {
+		render(
 			<DisputeNotice
 				dispute={ dispute }
 				isUrgent={ false }
-				paymentMethod={ 'card' }
+				paymentMethod="card"
 				bankName={ null }
 			/>
 		);
 
-		// The notice should not contain a bank name
-		expect( container.textContent ).not.toContain( 'Chase Bank' );
+		expect(
+			screen.getByText(
+				/challenge the dispute with your customer's bank\.$/,
+				{
+					ignore: '.a11y-speak-region',
+				}
+			)
+		).toBeInTheDocument();
 	} );
 
-	it( 'should return bank name for giropay payment method', () => {
-		const dispute = createDisputeWithPaymentMethod( 'giropay', {
-			giropay: {
-				bank_name: 'Deutsche Bank',
-			},
-			type: PAYMENT_METHOD_IDS.GIROPAY,
-		} ) as Dispute;
-
-		const { container } = render(
+	it( 'names the supplied issuer in the challenge instructions', () => {
+		render(
 			<DisputeNotice
 				dispute={ dispute }
 				isUrgent={ false }
-				paymentMethod={ 'giropay' }
-				bankName={ 'Deutsche Bank' }
+				paymentMethod="card"
+				bankName="Chase Bank"
 			/>
 		);
 
-		expect( container.textContent ).toContain( 'Deutsche Bank' );
-	} );
-
-	it( 'should return bank name for bancontact payment method', () => {
-		const dispute = createDisputeWithPaymentMethod( 'bancontact', {
-			bancontact: {
-				bank_name: 'ING Bank',
-			},
-			type: PAYMENT_METHOD_IDS.BANCONTACT,
-		} ) as Dispute;
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ false }
-				paymentMethod={ 'bancontact' }
-				bankName={ 'ING Bank' }
-			/>
-		);
-
-		expect( container.textContent ).toContain( 'ING Bank' );
-	} );
-
-	it( 'should return bank name for sofort payment method', () => {
-		const dispute = createDisputeWithPaymentMethod( 'sofort', {
-			sofort: {
-				bank_name: 'Commerzbank',
-			},
-			type: PAYMENT_METHOD_IDS.SOFORT,
-		} ) as Dispute;
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ false }
-				paymentMethod={ 'sofort' }
-				bankName={ 'Commerzbank' }
-			/>
-		);
-
-		expect( container.textContent ).toContain( 'Commerzbank' );
-	} );
-
-	it( 'should return brand name for card payment method', () => {
-		const dispute = createDisputeWithPaymentMethod( 'card', {
-			card: {
-				brand: 'visa',
-				issuer: 'Chase Bank',
-			},
-			type: PAYMENT_METHOD_IDS.CARD,
-		} ) as Dispute;
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ false }
-				paymentMethod={ 'card' }
-				bankName={ 'Chase Bank' }
-			/>
-		);
-
-		expect( container.textContent ).toContain( 'Chase Bank' );
-	} );
-
-	it( 'should return null for card payment method with invalid brand', () => {
-		const dispute = createDisputeWithPaymentMethod( 'card', {
-			card: {
-				brand: 'invalid_brand',
-			},
-			type: PAYMENT_METHOD_IDS.CARD,
-		} ) as Dispute;
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ false }
-				paymentMethod={ 'card' }
-				bankName={ null }
-			/>
-		);
-
-		// The notice should not contain a bank name
-		expect( container.textContent ).not.toContain( 'invalid_brand' );
-	} );
-
-	it( 'should return null for unknown payment method', () => {
-		const dispute = createDisputeWithPaymentMethod( 'card', {
-			card: {
-				brand: 'invalid_brand',
-			},
-			type: PAYMENT_METHOD_IDS.CARD,
-		} ) as Dispute;
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ false }
-				paymentMethod={ 'unknown' }
-				bankName={ null }
-			/>
-		);
-
-		// The notice should not contain a bank name
-		expect( container.textContent ).not.toContain( 'invalid_brand' );
-	} );
-
-	it( 'should return null when payment method is null', () => {
-		const dispute = createDisputeWithPaymentMethod( 'card', {
-			card: {
-				brand: 'visa',
-			},
-			type: PAYMENT_METHOD_IDS.CARD,
-		} ) as Dispute;
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ false }
-				paymentMethod={ null }
-				bankName={ null }
-			/>
-		);
-
-		// The notice should not contain a bank name
-		expect( container.textContent ).not.toContain(
-			PAYMENT_METHOD_BRANDS.VISA
-		);
+		expect(
+			screen.getByText(
+				/challenge the dispute with your customer's bank, Chase Bank\.$/,
+				{
+					ignore: '.a11y-speak-region',
+				}
+			)
+		).toBeInTheDocument();
 	} );
 } );

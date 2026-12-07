@@ -2,48 +2,23 @@
 /**
  * External dependencies
  */
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
 import PaymentDetailsTimeline from '../';
 import { useTimeline } from 'wcpay/data/timeline';
-
-// eslint-disable-next-line no-console
-const originalError = console.error;
-beforeAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = ( ...args ) => {
-		// Suppress React 18 defaultProps deprecation warnings from external components
-		if (
-			args[ 0 ] &&
-			typeof args[ 0 ] === 'string' &&
-			args[ 0 ].includes( 'Support for defaultProps will be removed' )
-		) {
-			return;
-		}
-		originalError.call( console, ...args );
-	};
-} );
-
-afterAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = originalError;
-} );
+import { overrideProperty } from 'jest-utils/browser-state';
 
 jest.mock( 'wcpay/data/timeline', () => ( {
 	useTimeline: jest.fn(),
 } ) );
 
 describe( 'PaymentDetailsTimeline', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
+	let restorePaymentSettings;
 
 	beforeEach( () => {
-		jest.clearAllMocks();
-		global.wcpaySettings = {
+		restorePaymentSettings = overrideProperty( window, 'wcpaySettings', {
 			featureFlags: {
 				paymentTimeline: true,
 			},
@@ -62,11 +37,15 @@ describe( 'PaymentDetailsTimeline', () => {
 				},
 			},
 			dateFormat: 'M j, Y',
-		};
+		} );
 	} );
 
 	afterEach( () => {
-		delete global.wcpaySettings;
+		try {
+			cleanup();
+		} finally {
+			restorePaymentSettings();
+		}
 	} );
 
 	test( 'renders loading', () => {
