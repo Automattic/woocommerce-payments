@@ -1712,6 +1712,15 @@ describe( 'Stripe.js slow to load', () => {
 		expect( speak ).toHaveBeenCalledWith( expect.any( String ), 'polite' );
 	} );
 
+	test( 'tells screen readers once when several methods load after the notice', async () => {
+		showSlowNotice( cardElement, idealElement );
+
+		await mountStripePaymentElement( apiMock, cardElement );
+		await mountStripePaymentElement( apiMock, idealElement );
+
+		expect( speak ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	test( 'says nothing when the fields load without a notice', async () => {
 		await mountStripePaymentElement( apiMock, cardElement );
 

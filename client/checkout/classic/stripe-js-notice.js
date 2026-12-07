@@ -27,6 +27,10 @@ import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
 
 const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
 
+// Every blocked method recovers when Stripe.js arrives, one mount after
+// another, so "the payment form has loaded" is said once for all of them.
+let isRecoveryAnnounced = false;
+
 const isRendered = ( element ) => !! element?.getClientRects().length;
 
 /**
@@ -208,6 +212,9 @@ export function startStripeJsSlowNotice( domElements, getComponents ) {
 			// and repeating the alert each time would interrupt the shopper
 			// with news they already have.
 			const isFirstNotice = ! components.loadErrorMessage;
+			if ( isFirstNotice ) {
+				isRecoveryAnnounced = false;
+			}
 			components.loadErrorMessage = getStripeJsUnavailableMessage();
 			renderStripeJsSlowNotice( domElement, isFirstNotice );
 		}
@@ -256,7 +263,11 @@ export function clearStripeJsSlowNotice( domElement, components ) {
 
 	if ( wasBlocked ) {
 		delete components.loadErrorMessage;
-		// The notice was announced, so say the method works again.
+	}
+
+	// The notice was announced, so say the payment form works again.
+	if ( wasBlocked && ! isRecoveryAnnounced ) {
+		isRecoveryAnnounced = true;
 		speak(
 			__( 'The payment form has loaded.', 'woocommerce-payments' ),
 			'polite'
