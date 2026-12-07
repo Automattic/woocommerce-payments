@@ -316,7 +316,7 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 
 	it( 'mounts the fields after a late load even with no cached appearance', () => {
 		getCachedAppearance.mockReturnValueOnce( null );
-		getAppearance.mockReturnValue( { theme: 'stripe' } );
+		getAppearance.mockReturnValueOnce( { theme: 'stripe' } );
 		const { stripeArrives } = renderFields();
 		waitMs( 5000 );
 
