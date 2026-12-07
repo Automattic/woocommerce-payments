@@ -1,21 +1,21 @@
 /** @format **/
 
 /**
+ * External dependencies
+ */
+import { render, screen, within } from '@testing-library/react';
+
+/**
  * Internal dependencies
  */
 import { composeCapturedBodyFromBreakdown } from '../compose';
-
-const findBreakdownList = ( lines ) =>
-	lines.find(
-		( line ) =>
-			line &&
-			typeof line === 'object' &&
-			line.props?.className === 'fee-breakdown-list'
-	);
+import { overrideProperty } from 'jest-utils/browser-state';
 
 describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
+	let restoreSettings;
+
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
 			shouldUseExplicitPrice: true,
 			zeroDecimalCurrencies: [ 'jpy' ],
 			connect: { country: 'US' },
@@ -29,7 +29,11 @@ describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 					precision: 2,
 				},
 			},
-		};
+		} );
+	} );
+
+	afterEach( () => {
+		restoreSettings();
 	} );
 
 	const buildEnvelopeWithDiscount = () => ( {
@@ -109,45 +113,16 @@ describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 
 	test( 'discount row renders as parent label + signed Variable/Fixed sub-bullets', () => {
 		const event = buildEnvelopeWithDiscount();
-		const lines = composeCapturedBodyFromBreakdown( event );
-		const list = findBreakdownList( lines );
-		expect( list ).toBeTruthy();
+		render( <>{ composeCapturedBodyFromBreakdown( event ) }</> );
 
-		const items = Array.isArray( list.props.children )
-			? list.props.children
-			: [ list.props.children ];
-
-		// Find the discount item — it's the only `<li>` whose children are
-		// an array (label + nested <ul>), the others render flat strings.
-		const discountItem = items.find(
-			( li ) =>
-				li &&
-				Array.isArray( li.props?.children ) &&
-				li.props.children.some(
-					( child ) =>
-						child &&
-						typeof child === 'object' &&
-						child.props?.className === 'discount-split-list'
-				)
+		const discountLabel = screen.getByText( 'Discount' );
+		expect( discountLabel ).toBeVisible();
+		const details = within( discountLabel.closest( 'li' ) ).getByRole(
+			'list'
 		);
-		expect( discountItem ).toBeTruthy();
-
-		const subUl = discountItem.props.children.find(
-			( child ) =>
-				child &&
-				typeof child === 'object' &&
-				child.props?.className === 'discount-split-list'
-		);
-		const subItems = Array.isArray( subUl.props.children )
-			? subUl.props.children
-			: [ subUl.props.children ];
-		const subTexts = subItems.map( ( li ) => li.props.children );
-
-		// Negative signs preserved on both the percentage and the fixed
-		// component — matches the legacy `map-events.js` snapshot output.
-		expect( subTexts ).toEqual( [
-			'Variable fee: -0.15%',
-			'Fixed fee: -$0.02',
-		] );
+		const adjustments = within( details ).getAllByRole( 'listitem' );
+		expect(
+			adjustments.map( ( adjustment ) => adjustment.textContent.trim() )
+		).toStrictEqual( [ 'Variable fee: -0.15%', 'Fixed fee: -$0.02' ] );
 	} );
 } );
