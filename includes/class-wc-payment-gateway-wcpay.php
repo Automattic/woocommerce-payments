@@ -4843,6 +4843,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 
 			if ( $intent->is_authorized() ) {
+				// Stock reduction is left to WooCommerce core (see note in process_payment_for_order()).
 				// Confirmation runs on the shopper's cookie session, even when the order used a separate product cart.
 				$used_isolated_cart = isset( $_POST['wcpay_isolated_cart'] ) && '1' === $_POST['wcpay_isolated_cart'];
 				if ( ! $is_subscription_payment_method_change && ! $used_isolated_cart ) {
