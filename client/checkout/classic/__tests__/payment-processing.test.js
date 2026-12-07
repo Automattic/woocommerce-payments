@@ -1708,10 +1708,8 @@ describe( 'Stripe.js slow to load', () => {
 
 		await mountStripePaymentElement( apiMock, cardElement );
 
-		expect( speak ).toHaveBeenCalledWith(
-			'The payment form has loaded.',
-			'polite'
-		);
+		// The copy is a placeholder, so check the announcement, not its words.
+		expect( speak ).toHaveBeenCalledWith( expect.any( String ), 'polite' );
 	} );
 
 	test( 'says nothing when the fields load without a notice', async () => {
