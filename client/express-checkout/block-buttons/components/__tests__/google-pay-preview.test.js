@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -51,10 +51,15 @@ describe( 'GooglePayPreview', () => {
 				sdkScript.dispatchEvent( new Event( 'load' ) );
 			} );
 
+			const previewHost = preview.container.querySelector(
+				'#express-checkout-button-preview-googlePay'
+			);
+			expect( previewHost ).toHaveStyle( { height: '55px' } );
 			expect(
-				screen.getByRole( 'button', { name: 'Google Pay' } )
-					.parentElement
-			).toHaveStyle( { height: '55px' } );
+				within( previewHost ).getByRole( 'button', {
+					name: 'Google Pay',
+				} )
+			).toBeInTheDocument();
 		} finally {
 			try {
 				preview?.unmount();

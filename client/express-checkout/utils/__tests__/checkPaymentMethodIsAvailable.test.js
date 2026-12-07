@@ -1,26 +1,19 @@
 /**
- * External dependencies
- */
-import { addFilter, removeFilter } from '@wordpress/hooks';
-
-/**
  * Internal dependencies
  */
-import {
-	checkPaymentMethodIsAvailable,
-	_resetForTesting,
-} from '../checkPaymentMethodIsAvailable';
 import { replaceProperties } from '../../__fixtures__/properties';
 
 const ENABLED_METHODS = [ 'payment_request', 'amazon_pay' ];
 
 describe( 'checkPaymentMethodIsAvailable', () => {
+	let checkPaymentMethodIsAvailable, addFilter, removeFilter;
 	let mockApi;
 	let mockEceButton;
 	let mockElements;
 	let mockStripe;
 	let eventHandlers;
 	let restoreSettings;
+	let mountedContainers, connectedAtMount, notifyOnMount;
 
 	const createCart = ( totalPrice, currencyCode, extensions = {} ) => ( {
 		cartTotals: {
@@ -33,6 +26,12 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	} );
 
 	beforeEach( () => {
+		jest.isolateModules( () => {
+			( {
+				checkPaymentMethodIsAvailable,
+			} = require( '../checkPaymentMethodIsAvailable' ) );
+			( { addFilter, removeFilter } = require( '@wordpress/hooks' ) );
+		} );
 		restoreSettings = replaceProperties( window, {
 			wcpayExpressCheckoutParams: {
 				button_context: 'checkout',
@@ -40,24 +39,34 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			},
 		} );
 		eventHandlers = {};
+		mountedContainers = [];
+		connectedAtMount = false;
+		notifyOnMount = jest.fn( () =>
+			eventHandlers.ready( {
+				availablePaymentMethods: {
+					applePay: true,
+					googlePay: false,
+					amazonPay: true,
+				},
+			} )
+		);
 
 		mockEceButton = {
 			on: jest.fn( ( event, handler ) => {
 				eventHandlers[ event ] = handler;
 			} ),
-			mount: jest.fn( () => {
+			mount: jest.fn( ( target ) => {
+				const container =
+					typeof target === 'string'
+						? document.querySelector( target )
+						: target;
+				if ( ! container ) {
+					throw new Error( 'Stripe mount target is missing' );
+				}
+				mountedContainers.push( container );
+				connectedAtMount = container.isConnected;
 				// Trigger the ready event asynchronously after mount.
-				Promise.resolve().then( () => {
-					if ( eventHandlers.ready ) {
-						eventHandlers.ready( {
-							availablePaymentMethods: {
-								applePay: true,
-								googlePay: false,
-								amazonPay: true,
-							},
-						} );
-					}
-				} );
+				Promise.resolve().then( notifyOnMount );
 			} ),
 			unmount: jest.fn(),
 		};
@@ -79,11 +88,13 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 
 	afterEach( () => {
 		// If a fault leaves a probe mounted, remove this test's element only.
-		for ( const [ container ] of mockEceButton.mount.mock.calls ) {
-			container.remove();
+		try {
+			for ( const container of mountedContainers ) {
+				container.remove();
+			}
+		} finally {
+			restoreSettings();
 		}
-		_resetForTesting();
-		restoreSettings();
 	} );
 
 	it( 'returns true for available method', async () => {
@@ -120,10 +131,8 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	} );
 
 	it( 're-probes instead of reusing a false result when an empty cart gets its first product', async () => {
-		mockEceButton.mount.mockImplementationOnce( () => {
-			Promise.resolve().then( () =>
-				eventHandlers.ready( { availablePaymentMethods: undefined } )
-			);
+		notifyOnMount.mockImplementationOnce( () => {
+			eventHandlers.ready( { availablePaymentMethods: undefined } );
 		} );
 
 		const emptyCartResult = await checkPaymentMethodIsAvailable(
@@ -195,15 +204,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	} );
 
 	it( 'returns false on loaderror event', async () => {
-		let connectedAtMount;
-		mockEceButton.mount.mockImplementation( ( container ) => {
-			connectedAtMount = container.isConnected;
-			Promise.resolve().then( () => {
-				if ( eventHandlers.loaderror ) {
-					eventHandlers.loaderror();
-				}
-			} );
-		} );
+		notifyOnMount.mockImplementationOnce( () => eventHandlers.loaderror() );
 
 		const result = await checkPaymentMethodIsAvailable(
 			'applePay',
@@ -215,9 +216,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		expect( result ).toBe( false );
 		expect( connectedAtMount ).toBe( true );
 		expect( mockEceButton.unmount ).toHaveBeenCalledTimes( 1 );
-		expect(
-			mockEceButton.mount.mock.calls[ 0 ][ 0 ]
-		).not.toBeInTheDocument();
+		expect( mountedContainers[ 0 ] ).not.toBeInTheDocument();
 	} );
 
 	it( 'different methods with same cart share one check', async () => {

@@ -66,7 +66,16 @@ describe( 'Express checkout blocks registration', () => {
 								ready = listener;
 							}
 						},
-						mount: ( container ) => {
+						mount: ( target ) => {
+							const container =
+								typeof target === 'string'
+									? document.querySelector( target )
+									: target;
+							if ( ! container ) {
+								throw new Error(
+									'Stripe mount target is missing'
+								);
+							}
 							probeContainers.push( container );
 							Promise.resolve().then( () =>
 								ready?.( { availablePaymentMethods } )
@@ -83,12 +92,15 @@ describe( 'Express checkout blocks registration', () => {
 	} );
 
 	afterEach( () => {
-		for ( const container of probeContainers ) {
-			container.remove();
+		try {
+			for ( const container of probeContainers ) {
+				container.remove();
+			}
+			reportedAvailability = undefined;
+			ownedAttribution?.remove();
+		} finally {
+			restoreSettings();
 		}
-		reportedAvailability = undefined;
-		ownedAttribution?.remove();
-		restoreSettings();
 	} );
 
 	const registrationFor = ( method ) => {
