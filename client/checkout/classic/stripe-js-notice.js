@@ -61,6 +61,21 @@ function getMethodRadio( domElement ) {
 }
 
 /**
+ * Finds the payment method's "save payment method" box.
+ *
+ * @param {HTMLElement} domElement The payment method's UPE element.
+ * @return {HTMLElement|null} The box, if the method offers saving.
+ */
+function getSavePaymentMethodWrapper( domElement ) {
+	return (
+		domElement
+			.closest( '.payment_box' )
+			?.querySelector( '.woocommerce-SavedPaymentMethods-saveNew' ) ??
+		null
+	);
+}
+
+/**
  * Shows or hides the payment method's "save payment method" box.
  *
  * @param {HTMLElement} domElement The payment method's UPE element.
@@ -68,9 +83,7 @@ function getMethodRadio( domElement ) {
  * @param {HTMLElement} [notice]   Takes focus when the radio can't.
  */
 function setSavePaymentMethodVisible( domElement, isVisible, notice ) {
-	const savePaymentMethodWrapper = domElement
-		.closest( '.payment_box' )
-		?.querySelector( '.woocommerce-SavedPaymentMethods-saveNew' );
+	const savePaymentMethodWrapper = getSavePaymentMethodWrapper( domElement );
 	if ( ! savePaymentMethodWrapper ) {
 		return;
 	}
@@ -333,11 +346,7 @@ export function clearStripeJsSlowNotice( domElement, components ) {
 	if ( noticeHadFocus ) {
 		[
 			getMethodRadio( domElement ),
-			domElement
-				.closest( '.payment_box' )
-				?.querySelector(
-					'.woocommerce-SavedPaymentMethods-saveNew input'
-				),
+			getSavePaymentMethodWrapper( domElement )?.querySelector( 'input' ),
 		]
 			.find( isRendered )
 			?.focus();
