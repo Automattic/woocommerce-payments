@@ -43,6 +43,71 @@ export function overrideWindowMethod( name, value ) {
 	return overrideProperty( window, name, value );
 }
 
+export function trackIsolatedReactDocument( owner ) {
+	// React DOM installs one document listener and marks the document for its
+	// lifetime. A module isolated for one test has a shorter lifetime.
+	const registrationKeys = () =>
+		Object.getOwnPropertyNames( owner ).filter( ( key ) =>
+			key.startsWith( '_reactListening' )
+		);
+	const incomingKeys = new Set( registrationKeys() );
+	const knownKeys = new Set( incomingKeys );
+	const listeners = [];
+	const restoreAdd = overrideProperty(
+		owner,
+		'addEventListener',
+		( type, listener, options ) => {
+			if ( type === 'selectionchange' ) {
+				const marker = registrationKeys().find(
+					( key ) => ! knownKeys.has( key )
+				);
+				if ( marker ) {
+					knownKeys.add( marker );
+					listeners.push( {
+						listener,
+						capture:
+							typeof options === 'boolean'
+								? options
+								: Boolean( options?.capture ),
+					} );
+				}
+			}
+			EventTarget.prototype.addEventListener.call(
+				owner,
+				type,
+				listener,
+				options
+			);
+		}
+	);
+	const restoreRemove = overrideProperty(
+		owner,
+		'removeEventListener',
+		( ...args ) =>
+			EventTarget.prototype.removeEventListener.apply( owner, args )
+	);
+	return () => {
+		try {
+			for ( const { listener, capture } of listeners ) {
+				EventTarget.prototype.removeEventListener.call(
+					owner,
+					'selectionchange',
+					listener,
+					capture
+				);
+			}
+			for ( const marker of registrationKeys().filter(
+				( key ) => ! incomingKeys.has( key )
+			) ) {
+				Reflect.deleteProperty( owner, marker );
+			}
+		} finally {
+			restoreAdd();
+			restoreRemove();
+		}
+	};
+}
+
 export function captureExpectedConsoleError( message, error ) {
 	const calls = [];
 	const incomingError = Reflect.get( console, 'error' );

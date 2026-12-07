@@ -10,7 +10,10 @@ import type { Root } from 'react-dom/client';
  */
 import { fetchUserTokens } from '..';
 import type { Token } from '../types';
-import { overrideProperty } from 'jest-utils/browser-state';
+import {
+	overrideProperty,
+	trackIsolatedReactDocument,
+} from 'jest-utils/browser-state';
 
 const GATEWAY = 'woocommerce_payments_amazon_pay';
 const cardGateway = 'woocommerce_payments';
@@ -134,6 +137,16 @@ describe( 'Payment method selector on the subscription editor', () => {
 		options: SelectorOptions = {},
 		includeAmazon = false
 	) {
+		const incomingSlots = Array.from(
+			document.querySelectorAll( '.wcpay-subscription-payment-method' ),
+			( element ) => ( {
+				element,
+				classes: element.getAttribute( 'class' ) ?? '',
+			} )
+		);
+		const incomingCustomers = document.querySelectorAll(
+			'[id="customer_user"]'
+		);
 		form = document.createElement( 'form' );
 		form.innerHTML = `
 			<label for="customer_user">Customer</label>
@@ -156,42 +169,63 @@ describe( 'Payment method selector on the subscription editor', () => {
 		// Track the real roots only to unmount them before removing the form.
 		const roots: Root[] = [];
 		const restoreJQuery = overrideProperty( globalThis, 'jQuery', jquery );
+		const restoreDocument = trackIsolatedReactDocument( document );
 		let act!: typeof import( '@testing-library/react' ).act;
 		const closeEditor = () => {
 			unmount = undefined;
 			try {
-				act( () =>
+				act?.( () =>
 					roots.splice( 0 ).forEach( ( root ) => root.unmount() )
 				);
 			} finally {
+				restoreDocument();
 				restoreJQuery();
 			}
 		};
 		unmount = closeEditor;
-		jest.isolateModules( () => {
-			( { act } = jest.requireActual( '@testing-library/react/pure' ) );
-			const reactDom =
-				jest.requireActual< typeof import( 'react-dom/client' ) >(
-					'react-dom/client'
-				);
-			const createRoot = reactDom.createRoot;
-			const restoreCreateRoot = overrideProperty(
-				reactDom,
-				'createRoot',
-				( ...args: Parameters< typeof createRoot > ) => {
-					const root = createRoot( ...args );
-					roots.push( root );
-					return root;
-				}
-			);
-			try {
-				act( () => {
-					jest.requireActual( '..' );
-				} );
-			} finally {
-				restoreCreateRoot();
+		try {
+			// Hide only the bootstrap selectors. The incoming elements stay
+			// attached so their focus, selection and event listeners are intact.
+			for ( const { element } of incomingSlots ) {
+				element.classList.remove( 'wcpay-subscription-payment-method' );
 			}
-		} );
+			for ( const element of incomingCustomers ) {
+				element.removeAttribute( 'id' );
+			}
+			jest.isolateModules( () => {
+				( { act } = jest.requireActual(
+					'@testing-library/react/pure'
+				) );
+				const reactDom =
+					jest.requireActual< typeof import( 'react-dom/client' ) >(
+						'react-dom/client'
+					);
+				const createRoot = reactDom.createRoot;
+				const restoreCreateRoot = overrideProperty(
+					reactDom,
+					'createRoot',
+					( ...args: Parameters< typeof createRoot > ) => {
+						const root = createRoot( ...args );
+						roots.push( root );
+						return root;
+					}
+				);
+				try {
+					act( () => {
+						jest.requireActual( '..' );
+					} );
+				} finally {
+					restoreCreateRoot();
+				}
+			} );
+		} finally {
+			for ( const { element, classes } of incomingSlots ) {
+				element.setAttribute( 'class', classes );
+			}
+			for ( const element of incomingCustomers ) {
+				element.id = 'customer_user';
+			}
+		}
 
 		const customer = within( form ).getByRole< HTMLSelectElement >(
 			'combobox',

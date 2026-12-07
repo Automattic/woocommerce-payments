@@ -7,7 +7,10 @@ import { rest } from 'msw';
 /**
  * Internal dependencies
  */
-import { overrideProperty } from 'jest-utils/browser-state';
+import {
+	overrideProperty,
+	trackIsolatedReactDocument,
+} from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import { server } from 'jest-utils/msw-server';
 
@@ -17,13 +20,13 @@ const USD = 'usd';
 const EUR = 'eur';
 const CAD = 'cad';
 const BALANCE = 12345;
-const FEE = 123;
-const NET = 12222;
+const euroFee = 185;
+const euroNet = 12160;
 const addWindowListener = window.addEventListener;
 const completedPayout = {
 	id: 'po_instant_123',
 	currency: EUR,
-	amount: NET,
+	amount: euroNet,
 	status: 'in_transit',
 };
 
@@ -48,19 +51,25 @@ const balancesResponse = ( payoutAmount: number ) => ( {
 				source_types: [],
 			},
 		],
-		instant: [ USD, EUR ].map( ( currency ) => ( {
-			amount: payoutAmount,
-			currency,
-			fee: FEE,
-			net: NET,
-			fee_percentage: 1.5,
-		} ) ),
+		instant: [ USD, EUR ].map( ( currency ) => {
+			// Retain the USD presentation fixture from the original modal test.
+			const amounts =
+				currency === EUR
+					? { fee: euroFee, net: euroNet }
+					: { fee: 123, net: 12222 };
+			return {
+				amount: payoutAmount,
+				currency,
+				...( payoutAmount ? amounts : { fee: 0, net: 0 } ),
+				fee_percentage: 1.5,
+			};
+		} ),
 	},
 } );
 
 function createBalances( container: HTMLElement ) {
 	const React = jest.requireActual< typeof import( 'react' ) >( 'react' );
-	const { act, fireEvent, render, waitFor } = jest.requireActual<
+	const { act, cleanup, fireEvent, render, waitFor } = jest.requireActual<
 		typeof import( '@testing-library/react/pure' )
 	>( '@testing-library/react/pure' );
 	const { register, select, subscribe } =
@@ -81,7 +90,13 @@ function createBalances( container: HTMLElement ) {
 		typeof import( 'wcpay/components/account-balances' )
 	>( 'wcpay/components/account-balances' );
 	const balances = React.createElement( AccountBalances );
-	const view = render( balances, { container } );
+	let view;
+	try {
+		view = render( balances, { container } );
+	} catch ( error ) {
+		cleanup();
+		throw error;
+	}
 
 	return {
 		act,
@@ -145,6 +160,8 @@ test( 'confirms the selected currency and records the instant payout', async () 
 		document.head.querySelectorAll( 'style[data-emotion]' )
 	);
 	const historyListeners: EventListenerOrEventListenerObject[] = [];
+	let restoreDocument:
+		ReturnType< typeof trackIsolatedReactDocument > | undefined;
 	const container = document.body.appendChild(
 		document.createElement( 'div' )
 	);
@@ -231,6 +248,7 @@ test( 'confirms the selected currency and records the instant payout', async () 
 			}
 		);
 		try {
+			restoreDocument = trackIsolatedReactDocument( document );
 			app = mountBalances( container );
 		} finally {
 			restoreAddListener();
@@ -244,6 +262,9 @@ test( 'confirms the selected currency and records the instant payout', async () 
 		app.fireEvent.click( openUsd );
 
 		const usdConfirmation = dialog();
+		expect(
+			usdConfirmation.getByRole( 'heading', { name: CONFIRMATION } )
+		).toBeVisible();
 		expect(
 			usdConfirmation
 				.getAllByRole( 'listitem' )
@@ -287,8 +308,19 @@ test( 'confirms the selected currency and records the instant payout', async () 
 			name: 'Get €123.45 now',
 		} );
 		app.fireEvent.click( eurButton );
+		expect(
+			dialog()
+				.getAllByRole( 'listitem' )
+				.map( ( item ) => item.textContent )
+		).toStrictEqual( [
+			expect.stringMatching(
+				/^Balance available for instant payout: .+123\.45$/
+			),
+			expect.stringMatching( /^1\.5% service fee: -.+1\.85$/ ),
+			expect.stringMatching( /^Net payout amount: .+121\.60$/ ),
+		] );
 		const confirmEur = () =>
-			dialog().getByRole( 'button', { name: /^Pay out .+ now$/ } );
+			dialog().getByRole( 'button', { name: /^Pay out .+121\.60 now$/ } );
 		expect( confirmEur() ).toBeEnabled();
 		app.fireEvent.click( confirmEur() );
 		await app.waitFor( () => expect( posts ).toHaveLength( 1 ) );
@@ -312,14 +344,14 @@ test( 'confirms the selected currency and records the instant payout', async () 
 		expect( app.deposits.getInstantDeposit() ).toStrictEqual( {
 			id: 'po_instant_123',
 			currency: 'eur',
-			amount: 12222,
+			amount: 12160,
 			status: 'in_transit',
 		} );
 		expect( app.notices.getNotices() ).toStrictEqual( [
 			expect.objectContaining( {
 				status: 'success',
 				content: expect.stringMatching(
-					/^Instant payout for .+ in transit\.$/
+					/^Instant payout for .+121\.60 in transit\.$/
 				),
 				actions: [
 					{
@@ -336,13 +368,15 @@ test( 'confirms the selected currency and records the instant payout', async () 
 		expect( overviews ).toBe( 2 );
 	} finally {
 		try {
-			if ( app && hasPendingPayout() ) {
-				await settleRequest( app );
+			if ( app ) {
+				if ( hasPendingPayout() ) {
+					await settleRequest( app );
+				}
 				// The payout invalidates the displayed balances. Let that read
 				// complete before removing its request handler or mounted consumer.
 				await app.waitFor( () => {
 					if (
-						app?.deposits.isResolving(
+						! app?.deposits.hasFinishedResolution(
 							'getAllDepositsOverviews',
 							[]
 						)
@@ -359,6 +393,7 @@ test( 'confirms the selected currency and records the instant payout', async () 
 				app?.unmount();
 			} finally {
 				container.remove();
+				restoreDocument?.();
 				if ( bodyClass === null ) {
 					document.body.removeAttribute( 'class' );
 				} else {
