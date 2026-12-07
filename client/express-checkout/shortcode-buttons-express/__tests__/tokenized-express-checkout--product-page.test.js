@@ -34,7 +34,10 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 
 const productPage = ( form ) => (
 	<div>
-		<div className="woocommerce-notices-wrapper" />
+		<div
+			className="woocommerce-notices-wrapper"
+			data-testid="checkout-notices"
+		/>
 		{ form }
 		<div className="wcpay-express-checkout-wrapper">
 			<div
@@ -351,9 +354,7 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 
 		const recoveryMessage =
 			'There was an error processing the product with this payment method. Please add the product to the cart, instead.';
-		const recoveryNotice = await screen.findByText( recoveryMessage );
-		expect( recoveryNotice ).toBeInTheDocument();
-		const notices = recoveryNotice.parentElement;
+		expect( await screen.findByText( recoveryMessage ) ).toBeVisible();
 		expect( stripeElementMock.unmount ).toHaveBeenCalledTimes( 1 );
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
@@ -370,7 +371,14 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 
 		expect( submit ).not.toHaveBeenCalled();
 		expect( stripeInstance.createConfirmationToken ).not.toHaveBeenCalled();
-		expect( notices.lastElementChild ).toHaveTextContent( recoveryMessage );
+		const notices = within( screen.getByTestId( 'checkout-notices' ) );
+		expect( notices.getByText( recoveryMessage ) ).toBeVisible();
+		// The original recovery text can survive while confirmation adds a conflicting error.
+		for ( const message of notices.queryAllByText(
+			( text ) => text !== '' && text !== recoveryMessage
+		) ) {
+			expect( message ).not.toBeVisible();
+		}
 		expect(
 			screen.queryByText(
 				'Please reopen the payment window and try again.'
