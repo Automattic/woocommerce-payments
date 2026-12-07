@@ -191,9 +191,9 @@ describe( 'ConnectAccountPage', () => {
 			isJetpackConnected: true,
 		};
 		render( <ConnectAccountPage /> );
-		// RTL owns the page root. Capture the location prompt's separate root.
+		// RTL owns the page root. Record roots created during the prompt interaction.
 		const incomingCreateRoot = reactDomClient.createRoot;
-		const promptRoots = new Map<
+		const interactionRoots = new Map<
 			HTMLElement,
 			ReturnType< typeof incomingCreateRoot >
 		>();
@@ -203,11 +203,8 @@ describe( 'ConnectAccountPage', () => {
 			( ...args: Parameters< typeof incomingCreateRoot > ) => {
 				const root = incomingCreateRoot.apply( reactDomClient, args );
 				const [ container ] = args;
-				if (
-					container instanceof HTMLElement &&
-					container.id === 'wcpay-onboarding-location-check-container'
-				) {
-					promptRoots.set( container, root );
+				if ( container instanceof HTMLElement ) {
+					interactionRoots.set( container, root );
 				}
 				return root;
 			}
@@ -241,9 +238,14 @@ describe( 'ConnectAccountPage', () => {
 			expect( redirectTo ).not.toHaveBeenCalled();
 		} finally {
 			restoreCreateRoot();
-			for ( const [ container, root ] of promptRoots ) {
-				act( () => root.unmount() );
-				container.remove();
+			for ( const [ container, root ] of interactionRoots ) {
+				// The prompt container can be named after createRoot returns.
+				if (
+					container.id === 'wcpay-onboarding-location-check-container'
+				) {
+					act( () => root.unmount() );
+					container.remove();
+				}
 			}
 			const listDeprecation =
 				'List with items prop is deprecated is deprecated and will be removed in version 9.0.0. Note: See ExperimentalList / ExperimentalListItem for the new API that will replace this component in future versions.';
