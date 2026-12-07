@@ -132,12 +132,21 @@ describe( 'EmbeddedAccountOnboarding', () => {
 			fields: 'eventually_due',
 			futureRequirements: 'omit',
 		} );
-		props.onExit?.();
+		expect( mockOnStepChange ).not.toHaveBeenCalled();
+		expect( mockOnExit ).not.toHaveBeenCalled();
+
+		const expectedStepCalls = [ [ 'stripe_user_authentication' ] ];
 		props.onStepChange?.( { step: 'stripe_user_authentication' } );
+		expect( mockOnStepChange.mock.calls ).toStrictEqual(
+			expectedStepCalls
+		);
+		expect( mockOnExit ).not.toHaveBeenCalled();
+
+		props.onExit?.();
 		expect( mockOnExit.mock.calls ).toStrictEqual( [ [] ] );
-		expect( mockOnStepChange.mock.calls ).toStrictEqual( [
-			[ 'stripe_user_authentication' ],
-		] );
+		expect( mockOnStepChange.mock.calls ).toStrictEqual(
+			expectedStepCalls
+		);
 	} );
 } );
 
