@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
 import { dirname, join } from 'node:path';
 
@@ -10,6 +10,11 @@ import { dirname, join } from 'node:path';
  */
 import InboxPanel from '..';
 import { overrideProperty } from 'jest-utils/browser-state';
+
+jest.mock( '@woocommerce/experimental', () => ( {
+	...jest.requireActual( '@woocommerce/experimental' ),
+	InboxNotePlaceholder: () => <div>placeholder</div>,
+} ) );
 
 const { store: notesStore } = require(
 	join( dirname( require.resolve( '@woocommerce/data' ) ), 'notes' )
@@ -133,16 +138,7 @@ describe( 'InboxPanel', () => {
 		);
 	}
 
-	const placeholder = () => {
-		// The loading section precedes the section that holds the notes.
-		// Hidden icons and other affordances inside notes are outside it.
-		const notesArea = container.firstElementChild?.lastElementChild;
-		return (
-			notesArea?.previousElementSibling?.querySelector(
-				'[aria-hidden="true"]'
-			) ?? null
-		);
-	};
+	const placeholder = () => within( container ).queryByText( 'placeholder' );
 
 	function expectPlaceholderAndNoNotes() {
 		expect( placeholder() ).toBeVisible();
