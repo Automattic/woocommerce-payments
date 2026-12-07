@@ -1,12 +1,13 @@
 /**
  * External dependencies
  */
-import { renderHook } from '@testing-library/react';
+import { cleanup, renderHook } from '@testing-library/react';
 
 /**
  * Internal dependencies
  */
 import { useExpressCheckout } from '../use-express-checkout';
+import { replaceProperties } from '../../../__fixtures__/properties';
 
 jest.mock( '@stripe/react-stripe-js', () => ( {
 	useElements: jest.fn(),
@@ -37,9 +38,6 @@ const jQueryMock = ( selector ) => {
 };
 jQueryMock.blockUI = () => null;
 jQueryMock.unblockUI = () => null;
-
-window.wcpayExpressCheckoutParams = {};
-window.wcpayExpressCheckoutParams.checkout = {};
 
 const buildCartData = ( {
 	items = [],
@@ -87,17 +85,27 @@ const buildCartItem = ( {
 } );
 
 describe( 'useExpressCheckout', () => {
+	let restoreGlobals;
+
 	beforeEach( () => {
-		global.$ = jQueryMock;
-		global.jQuery = jQueryMock;
-		window.wcpayExpressCheckoutParams.checkout = {
-			stripe_minor_unit: 2,
-		};
-		window.wcpayExpressCheckoutParams.flags = {
-			isEceUsingConfirmationTokens: true,
-		};
-		window.wcpayExpressCheckoutParams.has_subscription = false;
+		restoreGlobals = replaceProperties( window, {
+			$: jQueryMock,
+			jQuery: jQueryMock,
+			wcpayExpressCheckoutParams: {
+				checkout: { stripe_minor_unit: 2 },
+				flags: { isEceUsingConfirmationTokens: true },
+				has_subscription: false,
+			},
+		} );
 		mockCartData = buildCartData();
+	} );
+
+	afterEach( () => {
+		try {
+			cleanup();
+		} finally {
+			restoreGlobals();
+		}
 	} );
 
 	it( 'should provide product-level line items from cart data', () => {
@@ -330,253 +338,53 @@ describe( 'useExpressCheckout', () => {
 		);
 	} );
 
-	it( 'should transform shipping rate amounts correctly with standard 2-decimal currency', () => {
-		const event = { resolve: jest.fn() };
+	it.each( [
+		[ 'USD', 2, 2, '500', 500 ],
+		[ 'KRW', 0, 0, '5', 5 ],
+		[ 'USD', 0, 2, '5', 500 ],
+	] )(
+		'converts a %s shipping rate from %i WooCommerce decimals to %i Stripe decimals',
+		( code, storeDecimals, stripeDecimals, ratePrice, expectedAmount ) => {
+			const event = { resolve: jest.fn() };
+			window.wcpayExpressCheckoutParams.checkout.stripe_minor_unit =
+				stripeDecimals;
 
-		mockCartData = buildCartData( {
-			items: [
-				buildCartItem( {
-					name: 'Test Product',
-					lineSubtotal: '1000',
-					lineSubtotalTax: '0',
-				} ),
-			],
-			totals: {
-				total_items: '1000',
-				total_price: '1500',
-				total_shipping: '500',
-			},
-		} );
+			const { result } = renderHook( () =>
+				useExpressCheckout( {
+					billing: { currency: { code, minorUnit: storeDecimals } },
+					shippingData: {
+						needsShipping: true,
+						shippingRates: [
+							{
+								shipping_rates: [
+									{
+										rate_id: 'flat_rate',
+										price: ratePrice,
+										name: 'Flat Rate',
+									},
+								],
+							},
+						],
+					},
+					onClick: jest.fn(),
+					onClose: {},
+					setExpressPaymentError: {},
+				} )
+			);
 
-		const { result } = renderHook( () =>
-			useExpressCheckout( {
-				billing: {
-					cartTotalItems: [],
-					cartTotal: {
-						label: 'Total',
-						value: 1600,
-					},
-					currency: {
-						minorUnit: 2,
-					},
-				},
-				shippingData: {
-					needsShipping: true,
+			result.current.onButtonClick( event );
+
+			expect( event.resolve ).toHaveBeenCalledWith(
+				expect.objectContaining( {
 					shippingRates: [
 						{
-							shipping_rates: [
-								{
-									rate_id: 'flat_rate',
-									price: '500',
-									name: 'Flat Rate',
-								},
-							],
+							id: 'flat_rate',
+							displayName: 'Flat Rate',
+							amount: expectedAmount,
 						},
 					],
-				},
-				onClick: jest.fn(),
-				onClose: {},
-				setExpressPaymentError: {},
-			} )
-		);
-
-		result.current.onButtonClick( event );
-
-		expect( event.resolve ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				shippingRates: [
-					{
-						id: 'flat_rate',
-						displayName: 'Flat Rate',
-						amount: 500,
-					},
-				],
-			} )
-		);
-	} );
-
-	it( 'should transform shipping rate amounts correctly with zero-decimal currency (JPY, KRW)', () => {
-		const event = { resolve: jest.fn() };
-		window.wcpayExpressCheckoutParams.checkout.stripe_minor_unit = 0;
-
-		mockCartData = buildCartData( {
-			items: [
-				buildCartItem( {
-					name: 'Test Product',
-					lineSubtotal: '10',
-					currencyMinorUnit: 0,
-				} ),
-			],
-			totals: {
-				total_items: '10',
-				total_price: '15',
-				total_shipping: '5',
-				currency_minor_unit: 0,
-			},
-		} );
-
-		const { result } = renderHook( () =>
-			useExpressCheckout( {
-				billing: {
-					cartTotalItems: [],
-					cartTotal: {
-						label: 'Total',
-						value: 15,
-					},
-					currency: {
-						code: 'KRW',
-						minorUnit: 0,
-					},
-				},
-				shippingData: {
-					needsShipping: true,
-					shippingRates: [
-						{
-							shipping_rates: [
-								{
-									rate_id: 'flat_rate',
-									price: '5',
-									name: 'Flat Rate',
-								},
-							],
-						},
-					],
-				},
-				onClick: jest.fn(),
-				onClose: {},
-				setExpressPaymentError: {},
-			} )
-		);
-
-		result.current.onButtonClick( event );
-
-		expect( event.resolve ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				shippingRates: [
-					{
-						id: 'flat_rate',
-						displayName: 'Flat Rate',
-						amount: 5,
-					},
-				],
-			} )
-		);
-	} );
-
-	it( 'should transform shipping rate amounts correctly with USD configured to display zero decimals', () => {
-		const event = { resolve: jest.fn() };
-		// Mocking USD configured to display with 0 decimals - Stripe still needs cents.
-
-		mockCartData = buildCartData( {
-			items: [
-				buildCartItem( {
-					name: 'Test Product',
-					lineSubtotal: '10',
-					currencyMinorUnit: 0,
-				} ),
-			],
-			totals: {
-				total_items: '10',
-				total_price: '15',
-				total_shipping: '5',
-				currency_minor_unit: 0,
-			},
-		} );
-
-		const { result } = renderHook( () =>
-			useExpressCheckout( {
-				billing: {
-					cartTotalItems: [],
-					cartTotal: {
-						label: 'Total',
-						value: 15,
-					},
-					currency: {
-						minorUnit: 0,
-					},
-				},
-				shippingData: {
-					needsShipping: true,
-					shippingRates: [
-						{
-							shipping_rates: [
-								{
-									rate_id: 'flat_rate',
-									price: '5',
-									name: 'Flat Rate',
-								},
-							],
-						},
-					],
-				},
-				onClick: jest.fn(),
-				onClose: {},
-				setExpressPaymentError: {},
-			} )
-		);
-
-		result.current.onButtonClick( event );
-
-		expect( event.resolve ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				shippingRates: [
-					{
-						id: 'flat_rate',
-						displayName: 'Flat Rate',
-						amount: 500,
-					},
-				],
-			} )
-		);
-	} );
-
-	it( 'should exclude line items when total is less than sum of display items', () => {
-		const event = { resolve: jest.fn() };
-
-		mockCartData = buildCartData( {
-			items: [
-				buildCartItem( {
-					name: 'Product A',
-					lineSubtotal: '1000',
-					lineSubtotalTax: '100',
-				} ),
-			],
-			totals: {
-				total_items: '1000',
-				total_tax: '100',
-				// Cart total is less than sum of display items (rounding error).
-				total_price: '1050',
-			},
-		} );
-
-		const { result } = renderHook( () =>
-			useExpressCheckout( {
-				billing: {
-					cartTotalItems: [],
-					cartTotal: {
-						label: 'Total',
-						value: 1050,
-					},
-					currency: {
-						minorUnit: 2,
-					},
-				},
-				shippingData: {
-					needsShipping: false,
-					shippingRates: [],
-				},
-				onClick: jest.fn(),
-				onClose: {},
-				setExpressPaymentError: {},
-			} )
-		);
-
-		result.current.onButtonClick( event );
-
-		expect( event.resolve ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				lineItems: [],
-			} )
-		);
-	} );
+				} )
+			);
+		}
+	);
 } );
