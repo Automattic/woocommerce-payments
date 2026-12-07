@@ -13,6 +13,7 @@ jest.mock( 'checkout/upe-styles', () => ( {
 } ) );
 
 const AJAX_URL = 'https://example.org/?wc-ajax=%%endpoint%%';
+const SAVED_APPEARANCE = { theme: 'stripe' };
 
 describe( 'resolveWoopayAppearance', () => {
 	let page;
@@ -45,7 +46,13 @@ describe( 'resolveWoopayAppearance', () => {
 	} );
 
 	it( 'returns null when global theme support is disabled', () => {
-		getConfig.mockReturnValue( false );
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					isWooPayGlobalThemeSupportEnabled: false,
+					woopayAppearance: SAVED_APPEARANCE,
+				} )[ key ]
+		);
 
 		expect( resolveWoopayAppearance() ).toBeNull();
 		expect( getAppearance ).not.toHaveBeenCalled();
@@ -54,6 +61,13 @@ describe( 'resolveWoopayAppearance', () => {
 
 	it( 'returns null when appearance type is not supported', () => {
 		page.className = 'shop-page';
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					isWooPayGlobalThemeSupportEnabled: true,
+					woopayAppearance: SAVED_APPEARANCE,
+				} )[ key ]
+		);
 
 		expect( resolveWoopayAppearance() ).toBeNull();
 		expect( fetchAppearance ).not.toHaveBeenCalled();
