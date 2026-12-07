@@ -67,9 +67,12 @@ function expectNamedReaderTable() {
 	expect(
 		screen.getByRole( 'heading', { name: 'Card readers' } )
 	).toBeVisible();
-	expect(
-		screen.getByRole( 'button', { name: 'Choose which values to display' } )
-	).toHaveAttribute( 'aria-expanded', 'false' );
+	const columnMenu = screen.getByRole( 'button', {
+		name: 'Choose which values to display',
+	} );
+	expect( columnMenu ).toBeVisible();
+	expect( columnMenu ).toBeEnabled();
+	expect( columnMenu ).toHaveAttribute( 'aria-expanded', 'false' );
 
 	const report = screen.getByRole( 'group', { name: 'Card readers' } );
 	const table = within( report ).getByRole( 'table', {
