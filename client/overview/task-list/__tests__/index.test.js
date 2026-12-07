@@ -13,6 +13,11 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
 import TaskList from '..';
 import { overrideProperty } from 'jest-utils/browser-state';
 
+jest.mock( '@woocommerce/experimental', () => ( {
+	CollapsibleList: ( { children } ) => <div>{ children }</div>,
+	TaskItem: ( { title } ) => <div>{ title }</div>,
+} ) );
+
 let noticesStore;
 jest.isolateModules( () => {
 	( { store: noticesStore } = jest.requireActual(
