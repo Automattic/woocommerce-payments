@@ -13,6 +13,9 @@ import {
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
 
+const usesCapture = ( options?: boolean | EventListenerOptions ) =>
+	typeof options === 'boolean' ? options : ( options?.capture ?? false );
+
 describe( 'useViewport', () => {
 	let restoreWidth: () => void;
 	let restoreHeight: () => void;
@@ -82,41 +85,47 @@ describe( 'useViewport', () => {
 	it( 'removes the registered resize listener on unmount', () => {
 		const incomingAdd = window.addEventListener;
 		const incomingRemove = window.removeEventListener;
-		const added: Parameters< typeof incomingAdd >[] = [];
-		const removed: Parameters< typeof incomingRemove >[] = [];
+		const added: {
+			callback: EventListenerOrEventListenerObject;
+			capture: boolean;
+		}[] = [];
+		const removed: typeof added = [];
 		const restoreAdd = overrideWindowMethod(
 			'addEventListener',
 			( ...args: Parameters< typeof incomingAdd > ) => {
-				incomingAdd.apply( window, args );
-				if ( args[ 0 ] === 'resize' ) {
-					added.push( args );
+				const [ event, callback, options ] = args;
+				if ( event === 'resize' ) {
+					added.push( { callback, capture: usesCapture( options ) } );
 				}
+				incomingAdd.apply( window, args );
 			}
 		);
 		const restoreRemove = overrideWindowMethod(
 			'removeEventListener',
 			( ...args: Parameters< typeof incomingRemove > ) => {
-				incomingRemove.apply( window, args );
-				if ( args[ 0 ] === 'resize' ) {
-					removed.push( args );
+				const [ event, callback, options ] = args;
+				if ( event === 'resize' ) {
+					removed.push( {
+						callback,
+						capture: usesCapture( options ),
+					} );
 				}
+				incomingRemove.apply( window, args );
 			}
 		);
 
 		try {
 			const { unmount } = renderHook( useViewport );
 			expect( added ).toHaveLength( 1 );
-			const [ , listener ] = added[ 0 ];
-			expect( listener ).toEqual( expect.any( Function ) );
+			const [ listener ] = added;
+			expect( listener.callback ).toEqual( expect.any( Function ) );
 			unmount();
-			expect( removed.map( ( [ , callback ] ) => callback ) ).toContain(
-				listener
-			);
+			expect( removed ).toContainEqual( listener );
 		} finally {
 			restoreAdd();
 			restoreRemove();
-			for ( const args of added ) {
-				incomingRemove.apply( window, args );
+			for ( const { callback, capture } of added ) {
+				incomingRemove.call( window, 'resize', callback, capture );
 			}
 		}
 	} );
