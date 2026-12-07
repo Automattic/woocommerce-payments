@@ -85,7 +85,9 @@ describe( 'swapDarkIcons in classic checkout', () => {
 
 		swapDarkIcons();
 
-		expect( icon ).toHaveAttribute( 'src', '/dark-giropay.svg' );
+		expect( icon.src ).toBe(
+			new URL( '/dark-giropay.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'does not swap card brand icons', () => {
@@ -96,8 +98,12 @@ describe( 'swapDarkIcons in classic checkout', () => {
 
 		swapDarkIcons();
 
-		expect( imgs[ 0 ] ).toHaveAttribute( 'src', '/visa.svg' );
-		expect( imgs[ 1 ] ).toHaveAttribute( 'src', '/mc.svg' );
+		expect( imgs[ 0 ].src ).toBe(
+			new URL( '/visa.svg', document.baseURI ).href
+		);
+		expect( imgs[ 1 ].src ).toBe(
+			new URL( '/mc.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'reverts to light icons when background is light', () => {
@@ -105,11 +111,15 @@ describe( 'swapDarkIcons in classic checkout', () => {
 		const [ icon ] = mountPaymentMethod( payment, 'giropay' );
 
 		swapDarkIcons();
-		expect( icon ).toHaveAttribute( 'src', '/dark-giropay.svg' );
+		expect( icon.src ).toBe(
+			new URL( '/dark-giropay.svg', document.baseURI ).href
+		);
 
 		// Now switch to light background and swap again.
 		payment.style.backgroundColor = '#fff';
 		swapDarkIcons();
-		expect( icon ).toHaveAttribute( 'src', '/giropay.svg' );
+		expect( icon.src ).toBe(
+			new URL( '/giropay.svg', document.baseURI ).href
+		);
 	} );
 } );

@@ -24,6 +24,8 @@ const defaultProps = {
 	darkIcon: '/dark-icon.svg',
 };
 
+const getPaymentIcon = () => screen.getByRole( 'img', { name: 'iDEAL' } );
+
 const cacheKey = 'wcpay_appearance_blocks_checkout';
 const version = 'current-style-version';
 const cacheNightTheme = ( cacheVersion = version ) =>
@@ -64,9 +66,8 @@ describe( 'PaymentMethodLabel', () => {
 		cacheNightTheme( 'previous-style-version' );
 		render( <PaymentMethodLabel { ...defaultProps } /> );
 
-		expect( screen.getByRole( 'img', { name: 'iDEAL' } ) ).toHaveAttribute(
-			'src',
-			'/light-icon.svg'
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/light-icon.svg', document.baseURI ).href
 		);
 	} );
 
@@ -74,9 +75,8 @@ describe( 'PaymentMethodLabel', () => {
 		cacheNightTheme();
 		render( <PaymentMethodLabel { ...defaultProps } /> );
 
-		expect( screen.getByRole( 'img', { name: 'iDEAL' } ) ).toHaveAttribute(
-			'src',
-			'/dark-icon.svg'
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/dark-icon.svg', document.baseURI ).href
 		);
 	} );
 
@@ -86,9 +86,8 @@ describe( 'PaymentMethodLabel', () => {
 			<PaymentMethodLabel { ...defaultProps } darkIcon={ undefined } />
 		);
 
-		expect( screen.getByRole( 'img', { name: 'iDEAL' } ) ).toHaveAttribute(
-			'src',
-			'/light-icon.svg'
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/light-icon.svg', document.baseURI ).href
 		);
 	} );
 
@@ -106,17 +105,15 @@ describe( 'PaymentMethodLabel', () => {
 			container: paymentOption,
 		} );
 
-		expect( screen.getByRole( 'img', { name: 'iDEAL' } ) ).toHaveAttribute(
-			'src',
-			'/dark-icon.svg'
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/dark-icon.svg', document.baseURI ).href
 		);
 	} );
 
 	test( 'swaps to dark icon when appearance-cached event fires', () => {
 		render( <PaymentMethodLabel { ...defaultProps } /> );
-		expect( screen.getByRole( 'img', { name: 'iDEAL' } ) ).toHaveAttribute(
-			'src',
-			'/light-icon.svg'
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/light-icon.svg', document.baseURI ).href
 		);
 
 		cacheNightTheme();
@@ -124,9 +121,8 @@ describe( 'PaymentMethodLabel', () => {
 			window.dispatchEvent( new Event( 'wcpay-appearance-cached' ) );
 		} );
 
-		expect( screen.getByRole( 'img', { name: 'iDEAL' } ) ).toHaveAttribute(
-			'src',
-			'/dark-icon.svg'
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/dark-icon.svg', document.baseURI ).href
 		);
 	} );
 } );
