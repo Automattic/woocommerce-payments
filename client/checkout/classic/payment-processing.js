@@ -529,7 +529,6 @@ export function startStripeJsSlowNotice( domElements ) {
 			// and repeating the alert each time would interrupt the shopper
 			// with news they already have.
 			const isFirstNotice = ! components.loadErrorMessage;
-			components.hasLoadError = true;
 			components.loadErrorMessage = getStripeJsUnavailableMessage();
 			renderStripeJsSlowNotice( domElement, isFirstNotice );
 			getStripeJsStatusRegion();
@@ -584,8 +583,6 @@ export function restoreStripeJsSlowNotices() {
 }
 
 function clearStripeJsSlowNotice( domElement ) {
-	// loadErrorMessage is set only by the slow-load notice; a Stripe
-	// loaderror blocks the method without it and must stay in place.
 	const components =
 		gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
 	const wasBlocked = !! components?.loadErrorMessage;
@@ -595,7 +592,6 @@ function clearStripeJsSlowNotice( domElement ) {
 	}
 
 	if ( wasBlocked ) {
-		components.hasLoadError = false;
 		delete components.loadErrorMessage;
 		// The notice was announced, so say the method works again.
 		getStripeJsStatusRegion().textContent = __(
@@ -850,7 +846,9 @@ export const processPayment = (
 			const { elements, hasLoadError, loadErrorMessage } =
 				gatewayUPEComponents[ paymentMethodType ];
 
-			if ( hasLoadError ) {
+			// hasLoadError is Stripe's loaderror; loadErrorMessage is the
+			// notice shown while Stripe.js hasn't loaded.
+			if ( hasLoadError || loadErrorMessage ) {
 				throw new Error(
 					loadErrorMessage ??
 						__(
