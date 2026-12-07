@@ -70,6 +70,14 @@ class FrontendPrices {
 	protected $order_coupon_needs_conversion = false;
 
 	/**
+	 * Whether convert_price_filter_range() is asking WooCommerce for the range, whose lookup runs
+	 * the same filter again.
+	 *
+	 * @var bool
+	 */
+	private $converting_price_range = false;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param MultiCurrency $multi_currency The MultiCurrency instance.
@@ -129,6 +137,8 @@ class FrontendPrices {
 		// Price Filter Hooks.
 		add_filter( 'rest_post_dispatch', [ $this, 'maybe_modify_price_ranges_rest_response' ], 10, 3 );
 		add_filter( 'query_loop_block_query_vars', [ $this, 'maybe_modify_price_ranges_query_var' ], 10, 3 );
+		// 1000 so a plugin that answers the range itself, such as a search service, has answered first.
+		add_filter( 'woocommerce_pre_product_filter_data', [ $this, 'convert_price_filter_range' ], 1000, 4 );
 	}
 
 	/**
@@ -258,6 +268,58 @@ class FrontendPrices {
 		$response->set_data( $data );
 
 		return $response;
+	}
+
+	/**
+	 * Converts the price range shown by the Product Filters price block to the selected currency.
+	 *
+	 * Hooked to `woocommerce_pre_product_filter_data` (WooCommerce 9.9+). WooCommerce caches the range
+	 * without the currency in its key, so it is computed here, ahead of that cache, and only the copy
+	 * returned to the block is converted; the cache keeps the store-currency range.
+	 *
+	 * @param array|null $pre         The range another callback answered, or null.
+	 * @param string     $filter_type The filter type: price, stock, rating or attribute.
+	 * @param array      $query_vars  The query the range is computed for.
+	 * @param array      $_unused_extra Extra arguments for other filter types.
+	 *
+	 * @return array|null The range in the selected currency, or `$pre` unchanged.
+	 */
+	public function convert_price_filter_range( $pre, $filter_type, $query_vars, $_unused_extra ) {
+		if ( 'price' !== $filter_type || $this->converting_price_range ) {
+			return $pre;
+		}
+
+		if ( $this->multi_currency->get_default_currency()->get_code() === $this->multi_currency->get_selected_currency()->get_code() ) {
+			return $pre;
+		}
+
+		if ( ! is_array( $pre ) ) {
+			if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) || ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) ) {
+				return $pre;
+			}
+
+			$this->converting_price_range = true;
+			try {
+				$container = wc_get_container();
+				$pre       = $container->get( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class )
+					->with( $container->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
+					->get_filtered_price( $query_vars );
+			} finally {
+				$this->converting_price_range = false;
+			}
+
+			if ( ! is_array( $pre ) ) {
+				return $pre;
+			}
+		}
+
+		foreach ( [ 'min_price', 'max_price' ] as $key ) {
+			if ( isset( $pre[ $key ] ) && is_numeric( $pre[ $key ] ) ) {
+				$pre[ $key ] = $this->multi_currency->get_price( $pre[ $key ], 'product' );
+			}
+		}
+
+		return $pre;
 	}
 
 	/**

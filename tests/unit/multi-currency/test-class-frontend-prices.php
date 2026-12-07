@@ -1384,6 +1384,107 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( '74', $modified_query['meta_query'][2]['value'] );
 	}
 
+	public function test_registers_price_filter_range_conversion() {
+		$this->assertSame( 1000, has_filter( 'woocommerce_pre_product_filter_data', [ $this->frontend_prices, 'convert_price_filter_range' ] ) );
+	}
+
+	/**
+	 * A range another plugin answered (for example from a search service) is in the store currency too.
+	 */
+	public function test_convert_price_filter_range_converts_an_offloaded_result() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$result = $this->frontend_prices->convert_price_filter_range(
+			[
+				'min_price' => '10',
+				'max_price' => '500',
+			],
+			'price',
+			[],
+			[]
+		);
+
+		$this->assertSame(
+			[
+				'min_price' => 7.5,
+				'max_price' => 375.0,
+			],
+			$result
+		);
+	}
+
+	/**
+	 * With nothing answered yet, WooCommerce's own range is computed, converted, and cached unconverted.
+	 */
+	public function test_convert_price_filter_range_computes_and_converts_when_nothing_answered() {
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) ) {
+			$this->markTestSkipped( 'The Product Filters data provider needs WooCommerce 9.9 or later.' );
+		}
+
+		$cheap = WC_Helper_Product::create_simple_product( false );
+		$cheap->set_regular_price( 10 );
+		$cheap->save();
+		$dear = WC_Helper_Product::create_simple_product( false );
+		$dear->set_regular_price( 500 );
+		$dear->save();
+
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$query_vars = [
+			'post_type'   => 'product',
+			'post_status' => 'publish',
+			'post__in'    => [ $cheap->get_id(), $dear->get_id() ],
+		];
+
+		/** This filter is documented in WooCommerce's FilterData::get_filtered_price(). */
+		$result = apply_filters( 'woocommerce_pre_product_filter_data', null, 'price', $query_vars, [] );
+
+		$this->assertEquals( 7.5, $result['min_price'] );
+		$this->assertEquals( 375.0, $result['max_price'] );
+
+		// The cache is shared by every currency, so it must keep the store-currency range.
+		remove_filter( 'woocommerce_pre_product_filter_data', [ $this->frontend_prices, 'convert_price_filter_range' ], 1000 );
+		$cached = wc_get_container()->get( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class )
+			->with( wc_get_container()->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
+			->get_filtered_price( $query_vars );
+		$this->assertEquals( 10, $cached['min_price'] );
+		$this->assertEquals( 500, $cached['max_price'] );
+	}
+
+	public function test_convert_price_filter_range_ignores_other_filter_types() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+
+		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'attribute', [], [ 'taxonomy' => 'pa_color' ] ) );
+	}
+
+	public function test_convert_price_filter_range_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+
+		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', [], [] ) );
+	}
+
+	/**
+	 * Sets a USD store and the shopper's selected currency on the mocked MultiCurrency.
+	 *
+	 * @param string $selected_code The selected currency code.
+	 */
+	private function use_price_filter_currencies( string $selected_code ) {
+		$this->mock_multi_currency->method( 'get_default_currency' )->willReturn( new WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( new WCPay\MultiCurrency\Currency( $this->localization_service, $selected_code, 0.75 ) );
+	}
+
+	/**
+	 * Converts at 1 USD = 0.75 of the selected currency, without rounding, in both directions.
+	 */
+	private function convert_price_filters_at_rate() {
+		$this->mock_multi_currency->method( 'get_price' )->willReturnCallback( static fn( $value ) => (float) $value * 0.75 );
+		$this->mock_multi_currency->method( 'get_raw_conversion' )->willReturnCallback( static fn( $amount ) => (float) $amount / 0.75 );
+	}
+
 	/**
 	 * Makes WooCommerce report the given currency, as a currency switcher's filter would.
 	 *
