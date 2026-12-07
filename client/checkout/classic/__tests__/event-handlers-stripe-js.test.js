@@ -77,6 +77,7 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 	} );
 
 	afterEach( () => {
+		global.jQuery = $;
 		document.body.innerHTML = '';
 		jest.clearAllMocks();
 	} );
@@ -120,7 +121,12 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 					</div>
 				</form>`;
 			let isolatedMount;
+			let isolatedJQuery;
 			jest.isolateModules( () => {
+				// A jQuery of its own keeps this copy's handlers off the
+				// shared document body the other tests trigger events on.
+				isolatedJQuery = require( 'jquery' );
+				global.jQuery = isolatedJQuery;
 				require( 'wcpay/utils/checkout' ).getUPEConfig.mockImplementation(
 					( key ) =>
 						key === 'publishableKey' ? 'pk_test_123' : undefined
@@ -130,7 +136,7 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 				require( '../event-handlers' );
 			} );
 			// jQuery runs ready callbacks asynchronously.
-			await new Promise( ( resolve ) => $( resolve ) );
+			await new Promise( ( resolve ) => isolatedJQuery( resolve ) );
 
 			expect( isolatedMount ).toHaveBeenCalledWith(
 				expect.anything(),
