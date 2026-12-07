@@ -12,6 +12,11 @@ import apiFetch from '@wordpress/api-fetch';
  */
 import ConnectAccountPage from '..';
 import { redirectTo } from 'wcpay/utils';
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
@@ -19,6 +24,8 @@ const reactDomClient =
 	jest.requireActual< typeof import( 'react-dom/client' ) >(
 		'react-dom/client'
 	);
+const realSetInterval = window.setInterval;
+const realClearInterval = window.clearInterval;
 
 declare const global: {
 	wcpaySettings: {
@@ -184,8 +191,29 @@ describe( 'ConnectAccountPage', () => {
 			isJetpackConnected: true,
 		};
 		render( <ConnectAccountPage /> );
-		// Capture the independent root after RTL has mounted the page it owns.
-		const createRoot = jest.spyOn( reactDomClient, 'createRoot' );
+		// RTL owns the page root. Capture the location prompt's separate root.
+		const incomingCreateRoot = reactDomClient.createRoot;
+		const promptRoots = new Map<
+			HTMLElement,
+			ReturnType< typeof incomingCreateRoot >
+		>();
+		const restoreCreateRoot = overrideProperty(
+			reactDomClient,
+			'createRoot',
+			( ...args: Parameters< typeof incomingCreateRoot > ) => {
+				const root = incomingCreateRoot.apply( reactDomClient, args );
+				const [ container ] = args;
+				if (
+					container instanceof HTMLElement &&
+					container.id === 'wcpay-onboarding-location-check-container'
+				) {
+					promptRoots.set( container, root );
+				}
+				return root;
+			}
+		);
+		const warnings = jest.mocked( globalThis.console.warn ).mock.calls;
+		const previousWarningCount = warnings.length;
 		try {
 			expect(
 				screen.queryByRole( 'dialog', { name: 'WooPayments' } )
@@ -207,30 +235,26 @@ describe( 'ConnectAccountPage', () => {
 			await userEvent.click(
 				controls.getByRole( 'button', { name: 'Cancel' } )
 			);
-			expect( dialog ).not.toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'dialog', { name: 'WooPayments' } )
+			).not.toBeInTheDocument();
 			expect( redirectTo ).not.toHaveBeenCalled();
 		} finally {
-			for ( const [
-				index,
-				[ container ],
-			] of createRoot.mock.calls.entries() ) {
-				const result = createRoot.mock.results[ index ];
-				if ( result.type === 'return' ) {
-					act( () => result.value.unmount() );
-					if ( container instanceof HTMLElement ) {
-						container.remove();
-					}
-				}
+			restoreCreateRoot();
+			for ( const [ container, root ] of promptRoots ) {
+				act( () => root.unmount() );
+				container.remove();
 			}
-			createRoot.mockRestore();
 			const listDeprecation =
 				'List with items prop is deprecated is deprecated and will be removed in version 9.0.0. Note: See ExperimentalList / ExperimentalListItem for the new API that will replace this component in future versions.';
-			const warnings = jest.mocked( globalThis.console.warn ).mock.calls;
-			const index = warnings.findIndex(
-				( [ message ] ) => message === listDeprecation
+			const warningIndex = warnings.findIndex(
+				( args, index ) =>
+					index >= previousWarningCount &&
+					args.length === 1 &&
+					args[ 0 ] === listDeprecation
 			);
-			if ( index !== -1 ) {
-				warnings.splice( index, 1 );
+			if ( warningIndex !== -1 ) {
+				warnings.splice( warningIndex, 1 );
 			}
 		}
 	} );
@@ -239,10 +263,8 @@ describe( 'ConnectAccountPage', () => {
 		let originalFetch: typeof window.fetch;
 		let originalUrl: string;
 		let originalHistoryState: unknown;
-		let intervals: jest.SpyInstance<
-			ReturnType< typeof window.setInterval >,
-			Parameters< typeof window.setInterval >
-		>;
+		let clock: ReturnType< typeof installScopedBrowserClock >;
+		let restoreIntervals: () => void;
 		const fetchSetup = jest.fn();
 		const fetchStatus = jest.mocked( apiFetch );
 
@@ -250,12 +272,32 @@ describe( 'ConnectAccountPage', () => {
 			originalFetch = window.fetch;
 			originalUrl = window.location.href;
 			originalHistoryState = window.history.state;
-			// The loader's zero-delay animation uses a real interval. Track
-			// each interval so an interrupted setup also releases its work.
-			jest.useFakeTimers( {
-				doNotFake: [ 'setInterval', 'clearInterval' ],
-			} );
-			intervals = jest.spyOn( window, 'setInterval' );
+			clock = installScopedBrowserClock();
+			// Keep the loader's zero-delay animation off both fake queues.
+			const owned = new Set< ReturnType< typeof realSetInterval > >();
+			const restoreSetInterval = overrideWindowMethod(
+				'setInterval',
+				( ...args: Parameters< typeof realSetInterval > ) => {
+					const handle = realSetInterval.apply( window, args );
+					owned.add( handle );
+					return handle;
+				}
+			);
+			const restoreClearInterval = overrideWindowMethod(
+				'clearInterval',
+				( handle: ReturnType< typeof realSetInterval > ) => {
+					if ( owned.delete( handle ) ) {
+						realClearInterval.call( window, handle );
+					}
+				}
+			);
+			restoreIntervals = () => {
+				for ( const handle of owned ) {
+					realClearInterval.call( window, handle );
+				}
+				restoreClearInterval();
+				restoreSetInterval();
+			};
 			window.fetch = fetchSetup.mockResolvedValue( {
 				json: async () => ( {
 					success: true,
@@ -277,22 +319,19 @@ describe( 'ConnectAccountPage', () => {
 			try {
 				cleanup();
 			} finally {
-				for ( const interval of intervals.mock.results ) {
-					if ( interval.type === 'return' ) {
-						window.clearInterval( interval.value );
-					}
+				try {
+					restoreIntervals();
+					window.fetch = originalFetch;
+					window.history.replaceState(
+						originalHistoryState,
+						'',
+						originalUrl
+					);
+					fetchSetup.mockReset();
+					fetchStatus.mockReset();
+				} finally {
+					clock.restore();
 				}
-				intervals.mockRestore();
-				jest.clearAllTimers();
-				jest.useRealTimers();
-				window.fetch = originalFetch;
-				window.history.replaceState(
-					originalHistoryState,
-					'',
-					originalUrl
-				);
-				fetchSetup.mockReset();
-				fetchStatus.mockReset();
 			}
 		} );
 
@@ -325,15 +364,18 @@ describe( 'ConnectAccountPage', () => {
 				test_drive: 'true',
 				capabilities: 'card_payments,transfers',
 			} );
-			expect( options ).toStrictEqual( {
+			const { headers, ...requestOptions } = options;
+			expect( requestOptions ).toStrictEqual( {
 				method: 'GET',
 				redirect: 'follow',
 				credentials: 'same-origin',
-				headers: {
-					'content-type': 'application/json',
-					pragma: 'no-cache',
-					'cache-control': 'no-cache',
-				},
+			} );
+			expect(
+				Object.fromEntries( new Headers( headers ) )
+			).toStrictEqual( {
+				'content-type': 'application/json',
+				pragma: 'no-cache',
+				'cache-control': 'no-cache',
 			} );
 			expect( fetchStatus ).toHaveBeenCalledWith( {
 				path: '/wc/v3/payments/accounts',
@@ -351,7 +393,7 @@ describe( 'ConnectAccountPage', () => {
 			expect( fetchStatus ).toHaveBeenCalledTimes( 1 );
 			expect( redirectTo ).not.toHaveBeenCalled();
 			await act( async () => {
-				await jest.advanceTimersByTimeAsync( 2500 );
+				await clock.advanceByAsync( 2500 );
 			} );
 
 			expect( fetchStatus.mock.calls ).toStrictEqual( [
