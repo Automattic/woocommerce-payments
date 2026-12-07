@@ -457,7 +457,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		expect( console ).toHaveWarned();
 	} );
 
-	it( 'keeps asking the shopper to wait after the wait when Stripe.js is there', () => {
+	it( 'asks the shopper to refresh when the payment methods never finish loading', () => {
 		window.Stripe = jest.fn();
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		jest.advanceTimersByTime( 10000 );
@@ -467,9 +467,38 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		expect(
 			select( 'core/notices' ).getNotices( NOTICE_CONTEXT )[ 0 ].content
 		).toBe(
-			'The payment details are still loading. Please try again in a moment.'
+			"Checkout couldn't finish loading the payment options. Please refresh the page or contact the store."
 		);
 		expect( console ).toHaveWarned();
+	} );
+
+	it( 'keeps asking the shopper to wait until 10 s after page load', () => {
+		window.Stripe = jest.fn();
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		jest.advanceTimersByTime( 9999 );
+
+		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
+
+		expect(
+			select( 'core/notices' ).getNotices( NOTICE_CONTEXT )[ 0 ].content
+		).toBe(
+			'The payment details are still loading. Please try again in a moment.'
+		);
+	} );
+
+	it( 'keeps asking the shopper to wait after 10 s when only the fields are left to mount', () => {
+		window.Stripe = jest.fn();
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/payment' ).setInitialized( true );
+		jest.advanceTimersByTime( 10000 );
+
+		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
+
+		expect(
+			select( 'core/notices' ).getNotices( NOTICE_CONTEXT )[ 0 ].content
+		).toBe(
+			'The payment details are still loading. Please try again in a moment.'
+		);
 	} );
 } );
 

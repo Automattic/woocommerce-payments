@@ -9,7 +9,8 @@ import { speak } from '@wordpress/a11y';
  */
 import {
 	getPaymentDetailsLoadingMessage,
-	getStripeJsWaitMessage,
+	getPaymentMethodsStuckMessage,
+	getStripeJsUnavailableMessage,
 	getTimeLeftSincePageLoad,
 	stripeJsSlowLoadMs,
 } from 'wcpay/checkout/utils/stripe-js-load';
@@ -102,6 +103,22 @@ const explainHeldPress = ( message ) => {
 	} );
 };
 
+// Once the payment methods should have loaded, say what is likely wrong
+// instead of asking the shopper to keep trying.
+const getHeldPressMessage = ( isInitialized ) => {
+	if ( getTimeLeftSincePageLoad( PAYMENT_METHODS_STUCK_MS ) > 0 ) {
+		return getPaymentDetailsLoadingMessage();
+	}
+	if ( ! window.Stripe ) {
+		return getStripeJsUnavailableMessage();
+	}
+	// With Stripe.js there, a payment method that never answered
+	// canMakePayment is what keeps Blocks from loading them.
+	return isInitialized
+		? getPaymentDetailsLoadingMessage()
+		: getPaymentMethodsStuckMessage();
+};
+
 /**
  * Stops Place Order from submitting a WooPayments method before its fields mount.
  *
@@ -119,7 +136,6 @@ const explainHeldPress = ( message ) => {
 export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 	let isBlocking = false;
 	let wasBeforeProcessing = false;
-	let hasWaitedTooLong = false;
 
 	// Only runs once unsubscribe and stuckTimer below are set. Every step is
 	// safe to repeat.
@@ -175,10 +191,7 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 			}
 		}
 		if ( shouldBlock && isNewSubmit ) {
-			// After the wait, a missing Stripe.js is the likely reason.
-			explainHeldPress(
-				getStripeJsWaitMessage( hasWaitedTooLong && ! window.Stripe )
-			);
+			explainHeldPress( getHeldPressMessage( isInitialized ) );
 		}
 		// Once our fields have mounted after the skeleton, switching methods
 		// mounts the new method's fields with it, and they bring their own
@@ -199,7 +212,6 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 	// Blocks waits on every canMakePayment with no time limit, so if one never
 	// answers, Place Order stays on hold. Say so where it can be diagnosed.
 	const stuckTimer = setTimeout( () => {
-		hasWaitedTooLong = true;
 		if ( isBlocking ) {
 			// eslint-disable-next-line no-console
 			console.warn(

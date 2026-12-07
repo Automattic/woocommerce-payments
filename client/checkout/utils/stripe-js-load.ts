@@ -24,6 +24,12 @@ export const getPaymentDetailsLoadingMessage = (): string =>
 		'woocommerce-payments'
 	);
 
+export const getPaymentMethodsStuckMessage = (): string =>
+	__(
+		"Checkout couldn't finish loading the payment options. Please refresh the page or contact the store.",
+		'woocommerce-payments'
+	);
+
 /**
  * The message for a Place Order press refused while Stripe.js is missing.
  */
