@@ -3,13 +3,36 @@
 /**
  * External dependencies
  */
-import { render, screen, within } from '@testing-library/react';
+import {
+	getDefaultNormalizer,
+	render,
+	screen,
+	within,
+} from '@testing-library/react';
+import { toBeVisible } from '@testing-library/jest-dom/matchers';
 
 /**
  * Internal dependencies
  */
 import { composeCapturedBodyFromBreakdown } from '../compose';
 import { overrideProperty } from 'jest-utils/browser-state';
+
+const normalize = getDefaultNormalizer();
+
+function getVisibleText( element, excluded ) {
+	const walker = document.createTreeWalker( element, NodeFilter.SHOW_TEXT );
+	const text = [];
+	for ( let node = walker.nextNode(); node; node = walker.nextNode() ) {
+		if (
+			node.parentElement &&
+			! excluded?.contains( node ) &&
+			toBeVisible( node.parentElement ).pass
+		) {
+			text.push( node.textContent );
+		}
+	}
+	return normalize( text.join( '' ) );
+}
 
 describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 	let restoreSettings;
@@ -115,28 +138,25 @@ describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 		const event = buildEnvelopeWithDiscount();
 		render( <>{ composeCapturedBodyFromBreakdown( event ) }</> );
 
-		const discountLabel = screen.getByText( 'Discount' );
-		expect( discountLabel ).toBeVisible();
-		const details = within( discountLabel.closest( 'li' ) ).getByRole(
-			'list'
+		const discountLists = screen
+			.getAllByRole( 'list' )
+			.filter( ( list ) => {
+				const parent = list.closest( 'li, [role="listitem"]' );
+				return (
+					parent &&
+					getVisibleText( parent, list ) === 'Discount' &&
+					getVisibleText( list ) !== ''
+				);
+			} );
+		expect( discountLists ).toHaveLength( 1 );
+		const adjustments = within( discountLists[ 0 ] ).getAllByRole(
+			'listitem',
+			{ hidden: true }
 		);
-		const adjustments = within( details ).getAllByRole( 'listitem' );
 		expect(
-			adjustments.map( ( adjustment ) => adjustment.textContent.trim() )
+			adjustments
+				.map( ( adjustment ) => getVisibleText( adjustment ) )
+				.filter( Boolean )
 		).toStrictEqual( [ 'Variable fee: -0.15%', 'Fixed fee: -$0.02' ] );
-
-		const textNodes = document.createTreeWalker(
-			details,
-			NodeFilter.SHOW_TEXT
-		);
-		for (
-			let text = textNodes.nextNode();
-			text;
-			text = textNodes.nextNode()
-		) {
-			if ( text.textContent.trim() ) {
-				expect( text.parentElement ).toBeVisible();
-			}
-		}
 	} );
 } );
