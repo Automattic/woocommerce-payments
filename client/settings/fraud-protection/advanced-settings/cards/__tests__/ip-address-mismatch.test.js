@@ -2,59 +2,55 @@
  * External dependencies
  */
 import React from 'react';
-import { render } from '@testing-library/react';
+import { within } from '@testing-library/react';
+
 /**
  * Internal dependencies
  */
-import FraudPreventionSettingsContext from '../../context';
+import { renderRule } from 'jest-utils/fraud-protection';
 import IPAddressMismatchRuleCard from '../ip-address-mismatch';
 
-describe( 'International billing address card', () => {
-	const settings = {
-		ip_address_mismatch: {
-			enabled: false,
-			block: false,
-		},
-	};
-	const setSettings = jest.fn();
-	const contextValue = {
-		protectionSettingsUI: settings,
-		setProtectionSettingsUI: setSettings,
-		setIsDirty: jest.fn(),
-	};
-	global.wcSettings = {
-		admin: {
-			preloadSettings: {
-				general: {
-					woocommerce_allowed_countries: 'all',
-					woocommerce_all_except_countries: [],
-					woocommerce_specific_allowed_countries: [],
-				},
-			},
-		},
-	};
-	global.wcpaySettings = {
-		featureFlags: {
-			isFRTReviewFeatureActive: false,
-		},
-	};
+describe( 'IP address mismatch card', () => {
+	const originalWcpaySettings = global.wcpaySettings;
 
-	test( 'renders correctly', () => {
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<IPAddressMismatchRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
+	beforeEach( () => {
+		global.wcpaySettings = {
+			...originalWcpaySettings,
+			featureFlags: { isFRTReviewFeatureActive: false },
+		};
 	} );
 
-	test( 'renders correctly when enabled', () => {
-		settings.ip_address_mismatch.enabled = true;
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<IPAddressMismatchRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
+	afterEach( () => {
+		global.wcpaySettings = originalWcpaySettings;
 	} );
+
+	test.each( [
+		[ 'disabled', false ],
+		[ 'enabled', true ],
+	] )(
+		'shows the %s rule with its matching help and IP address link',
+		( status, enabled ) => {
+			const { container } = renderRule( <IPAddressMismatchRuleCard />, {
+				ip_address_mismatch: { enabled, block: false },
+			} );
+			const card = within( container );
+			expect(
+				card.getByRole( 'heading', { name: 'IP Address Mismatch' } )
+			).toBeVisible();
+
+			const toggle = card.getByRole( 'checkbox', {
+				name: 'Enable IP Address Mismatch filter',
+				checked: enabled,
+			} );
+			expect( toggle ).toHaveAccessibleDescription(
+				/This filter screens for customer's IP address .*in a different country than indicated in their billing address/
+			);
+			expect(
+				card.getByRole( 'link', { name: /^IP address\b/ } )
+			).toHaveAttribute(
+				'href',
+				'https://simple.wikipedia.org/wiki/IP_address'
+			);
+		}
+	);
 } );
