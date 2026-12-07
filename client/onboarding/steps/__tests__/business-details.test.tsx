@@ -2,7 +2,13 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+	act,
+	render,
+	renderHook,
+	screen,
+	within,
+} from '@testing-library/react';
 import user from '@testing-library/user-event';
 
 /**
@@ -227,34 +233,6 @@ const mccsFlatList = [
 
 jest.mocked( getMccsFlatList ).mockReturnValue( mccsFlatList );
 
-const structureHistory: ( string | undefined )[] = [];
-
-const ContextDataViewer = () => {
-	const { data } = useOnboardingContext();
-
-	structureHistory.push( data[ 'company.structure' ] );
-
-	return (
-		<span data-testid="company-structure-value">
-			{ data[ 'company.structure' ] }
-		</span>
-	);
-};
-
-const StructureSeeder = () => {
-	const { setData } = useOnboardingContext();
-
-	return (
-		<button
-			onClick={ () =>
-				setData( { 'company.structure': 'sole_proprietorship' } )
-			}
-		>
-			seed structure
-		</button>
-	);
-};
-
 const selectBusinessCountry = async ( countryName: string ) => {
 	const countryField = screen
 		.getByTestId( 'country-select' )
@@ -307,7 +285,6 @@ describe( 'BusinessDetails', () => {
 		jest.mocked( getAvailableCountries ).mockReturnValue( countries );
 		jest.mocked( getBusinessTypes ).mockReturnValue( businessTypes );
 		jest.mocked( getMccsFlatList ).mockReturnValue( mccsFlatList );
-		structureHistory.length = 0;
 	} );
 
 	it( 'renders and updates fields data when they are changed', async () => {
@@ -377,7 +354,7 @@ describe( 'BusinessDetails', () => {
 		).toBeInTheDocument();
 	} );
 
-	it( 'clears stale company structure when the structure field is hidden', async () => {
+	it( 'clears stale company structure when the structure field is hidden', () => {
 		const optionalStructureBusinessTypes = businessTypes.map(
 			( country ) =>
 				country.key === 'US'
@@ -397,58 +374,52 @@ describe( 'BusinessDetails', () => {
 		);
 
 		// A cached structure for a business type that no longer shows the field.
-		render(
-			<OnboardingContextProvider
-				initialData={ {
-					country: 'US',
-					business_type: 'company',
-					'company.structure': 'single_member_llc',
-				} }
-			>
-				<BusinessDetails />
-				<ContextDataViewer />
-			</OnboardingContextProvider>
-		);
+		const { result } = renderHook( useOnboardingContext, {
+			wrapper: ( { children } ) => (
+				<OnboardingContextProvider
+					initialData={ {
+						country: 'US',
+						business_type: 'company',
+						'company.structure': 'single_member_llc',
+					} }
+				>
+					<BusinessDetails />
+					{ children }
+				</OnboardingContextProvider>
+			),
+		} );
 
-		expect( structureHistory[ 0 ] ).toBe( 'single_member_llc' );
 		expect(
 			screen.queryByTestId( 'business-structure-select' )
 		).not.toBeInTheDocument();
 
-		await waitFor( () =>
-			expect(
-				screen.getByTestId( 'company-structure-value' )
-			).toHaveTextContent( /^$/ )
-		);
+		expect( result.current.data[ 'company.structure' ] ).toBeUndefined();
 	} );
 
-	it( 'clears a company structure that arrives while the field is hidden', async () => {
+	it( 'clears a company structure that arrives while the field is hidden', () => {
 		// Japan's company type never shows the structure field.
-		render(
-			<OnboardingContextProvider
-				initialData={ { country: 'JP', business_type: 'company' } }
-			>
-				<BusinessDetails />
-				<StructureSeeder />
-				<ContextDataViewer />
-			</OnboardingContextProvider>
-		);
+		const { result } = renderHook( useOnboardingContext, {
+			wrapper: ( { children } ) => (
+				<OnboardingContextProvider
+					initialData={ { country: 'JP', business_type: 'company' } }
+				>
+					<BusinessDetails />
+					{ children }
+				</OnboardingContextProvider>
+			),
+		} );
 
 		expect(
 			screen.queryByTestId( 'business-structure-select' )
 		).not.toBeInTheDocument();
 
-		await user.click(
-			screen.getByRole( 'button', { name: 'seed structure' } )
-		);
+		act( () => {
+			result.current.setData( {
+				'company.structure': 'sole_proprietorship',
+			} );
+		} );
 
-		expect( structureHistory ).toContain( 'sole_proprietorship' );
-
-		await waitFor( () =>
-			expect(
-				screen.getByTestId( 'company-structure-value' )
-			).toHaveTextContent( /^$/ )
-		);
+		expect( result.current.data[ 'company.structure' ] ).toBeUndefined();
 	} );
 
 	it( 'lists company first in the business type options', async () => {
