@@ -38,6 +38,35 @@ export const getStripeJsUnavailableMessage = (): string =>
 		'woocommerce-payments'
 	);
 
+export const getPaymentDetailsLoadingMessage = (): string =>
+	__(
+		'The payment details are still loading. Please try again in a moment.',
+		'woocommerce-payments'
+	);
+
+export const getPaymentMethodsStuckMessage = (): string =>
+	__(
+		"Checkout couldn't finish loading the payment options. Please refresh the page or contact the store.",
+		'woocommerce-payments'
+	);
+
+export const getPaymentFormLoadedMessage = (): string =>
+	__( 'The payment form has loaded.', 'woocommerce-payments' );
+
+/**
+ * The message for a Place Order press refused while Stripe.js is missing.
+ */
+export const getStripeJsWaitMessage = ( hasWaitedTooLong: boolean ): string =>
+	hasWaitedTooLong
+		? getStripeJsUnavailableMessage()
+		: getPaymentDetailsLoadingMessage();
+
+/**
+ * How long until `ms` have passed since page load, or 0 once they have.
+ */
+export const getTimeLeftSincePageLoad = ( ms: number ): number =>
+	Math.max( 0, ms - performance.now() );
+
 /**
  * Resolves with the promise's value, or with `settleTimeout` once `ms` pass
  * first. The promise itself keeps running.

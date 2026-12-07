@@ -2,12 +2,20 @@
 /**
  * External dependencies
  */
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, waitFor } from '@testing-library/react';
+import { dispatch, select } from '@wordpress/data';
+import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
 
 /**
  * Internal dependencies
  */
-import { usePaymentFailHandler, useFingerprint } from '../hooks';
+import {
+	usePaymentFailHandler,
+	useFingerprint,
+	useIsStripeJsSlow,
+	useStripeJsLoadGuard,
+} from '../hooks';
+import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import * as fingerprintModule from '../../utils/fingerprint';
 // import { act } from '@testing-library/react';
 
@@ -149,5 +157,138 @@ describe( 'useFingerprint', () => {
 		expect( mockGetFingerprint ).toHaveBeenCalledTimes( 1 );
 		expect( fingerprint ).toBe( '' );
 		expect( error ).toBe( fingerprintModule.FINGERPRINT_GENERIC_ERROR );
+	} );
+} );
+
+describe( 'useIsStripeJsSlow', () => {
+	const STRIPE = { elements: jest.fn() };
+
+	beforeEach( () => {
+		jest.useFakeTimers();
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
+	it( 'is false while Stripe has been missing for under 5 s', () => {
+		const { result } = renderHook( () => useIsStripeJsSlow( null ) );
+
+		act( () => {
+			jest.advanceTimersByTime( 4999 );
+		} );
+
+		expect( result.current ).toBe( false );
+	} );
+
+	it( 'turns true once Stripe has been missing for 5 s', () => {
+		const { result } = renderHook( () => useIsStripeJsSlow( null ) );
+
+		act( () => {
+			jest.advanceTimersByTime( 5000 );
+		} );
+
+		expect( result.current ).toBe( true );
+	} );
+
+	it( 'turns false again when Stripe arrives late', () => {
+		const { result, rerender } = renderHook(
+			( { stripe } ) => useIsStripeJsSlow( stripe ),
+			{ initialProps: { stripe: null } }
+		);
+		act( () => {
+			jest.advanceTimersByTime( 5000 );
+		} );
+
+		rerender( { stripe: STRIPE } );
+
+		expect( result.current ).toBe( false );
+	} );
+
+	it( 'counts the 5 s from page load, not from when the fields mount', () => {
+		// Blocks can take seconds to list the payment methods.
+		jest.advanceTimersByTime( 4000 );
+		const { result } = renderHook( () => useIsStripeJsSlow( null ) );
+
+		act( () => {
+			jest.advanceTimersByTime( 1000 );
+		} );
+
+		expect( result.current ).toBe( true );
+	} );
+
+	it( 'turns true right away when the fields mount after 5 s', () => {
+		jest.advanceTimersByTime( 6000 );
+		const { result } = renderHook( () => useIsStripeJsSlow( null ) );
+
+		act( () => {
+			jest.advanceTimersByTime( 0 );
+		} );
+
+		expect( result.current ).toBe( true );
+	} );
+
+	it( 'never turns true when Stripe is there from the start', () => {
+		const { result } = renderHook( () => useIsStripeJsSlow( STRIPE ) );
+
+		act( () => {
+			jest.advanceTimersByTime( 10000 );
+		} );
+
+		expect( result.current ).toBe( false );
+	} );
+} );
+
+describe( 'useStripeJsLoadGuard with the real useStripeForUPE', () => {
+	const PAYMENT_ERROR = {
+		id: 'wc-payment-error',
+		context: 'wc/checkout/payments',
+	};
+
+	beforeEach( () => {
+		registerFakeNoticesStore();
+		dispatch( 'core/notices' ).createErrorNotice(
+			'The payment details are still loading. Please try again in a moment.',
+			PAYMENT_ERROR
+		);
+	} );
+
+	// useStripeForUPE always starts without Stripe, so every mount goes from
+	// missing to loaded. With no refused press, that clears nothing.
+	it( 'leaves the payment error alone when an active method mounts after Stripe.js loaded', async () => {
+		const api = { getStripeForUPE: jest.fn().mockResolvedValue( {} ) };
+
+		renderHook( () =>
+			useStripeJsLoadGuard( useStripeForUPE( api, 'card' ), {
+				isActive: true,
+				onPaymentSetup: jest.fn( () => jest.fn() ),
+			} )
+		);
+
+		await waitFor( () => expect( api.getStripeForUPE ).toHaveBeenCalled() );
+		await act( async () => {} );
+		expect(
+			select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
+		).toHaveLength( 1 );
+	} );
+
+	it( 'lets Place Order through for an inactive method while Stripe.js loads', () => {
+		const api = {
+			getStripeForUPE: jest.fn( () => new Promise( () => {} ) ),
+		};
+		let paymentSetupObserver;
+		const onPaymentSetup = jest.fn( ( observer ) => {
+			paymentSetupObserver = observer;
+			return jest.fn();
+		} );
+
+		renderHook( () =>
+			useStripeJsLoadGuard( useStripeForUPE( api, 'card' ), {
+				isActive: false,
+				onPaymentSetup,
+			} )
+		);
+
+		expect( paymentSetupObserver() ).toBeUndefined();
 	} );
 } );

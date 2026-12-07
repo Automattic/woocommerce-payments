@@ -11,6 +11,7 @@ import PaymentProcessor from '../payment-processor';
 import { PaymentElement } from '@stripe/react-stripe-js';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
+import { registerPlaceOrderCheck } from '../guard-place-order';
 
 jest.mock( 'wcpay/checkout/utils/validate-elements', () => ( {
 	validateElements: jest.fn().mockResolvedValue(),
@@ -22,6 +23,9 @@ jest.mock( '../utils', () => ( {
 jest.mock( '../hooks', () => ( {
 	usePaymentCompleteHandler: () => null,
 	usePaymentFailHandler: () => null,
+} ) );
+jest.mock( '../guard-place-order', () => ( {
+	registerPlaceOrderCheck: jest.fn( () => () => {} ),
 } ) );
 jest.mock( '@woocommerce/blocks-registry', () => ( {
 	getPaymentMethods: () => ( {
@@ -39,6 +43,7 @@ describe( 'PaymentProcessor', () => {
 	let mockCreatePaymentMethod;
 	beforeEach( () => {
 		global.wcpay_upe_config = { paymentMethodsConfig: {} };
+		registerPlaceOrderCheck.mockClear().mockReturnValue( () => {} );
 		PaymentElement.mockImplementation( ( { onReady } ) => {
 			useEffect( () => {
 				onReady();
@@ -57,6 +62,56 @@ describe( 'PaymentProcessor', () => {
 		};
 	} );
 
+	it( 'tells the Place Order guard only once its check is in place', () => {
+		const onPaymentSetup = jest.fn( () => () => {} );
+
+		render(
+			<PaymentProcessor
+				activePaymentMethod="woocommerce_payments"
+				api={ mockApi }
+				paymentMethodId="card"
+				emitResponse={ {} }
+				eventRegistration={ { onPaymentSetup } }
+				fingerprint=""
+				shouldSavePayment={ false }
+				upeMethods={ { card: { gatewayId: 'woocommerce_payments' } } }
+			/>
+		);
+
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
+			'woocommerce_payments'
+		);
+		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
+			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
+		);
+	} );
+
+	it( 'takes its check back from the Place Order guard when it unmounts', () => {
+		const removeObserver = jest.fn();
+		const unregisterCheck = jest.fn();
+		registerPlaceOrderCheck.mockReturnValue( unregisterCheck );
+		const { unmount } = render(
+			<PaymentProcessor
+				activePaymentMethod="woocommerce_payments"
+				api={ mockApi }
+				paymentMethodId="card"
+				emitResponse={ {} }
+				eventRegistration={ { onPaymentSetup: () => removeObserver } }
+				fingerprint=""
+				shouldSavePayment={ false }
+				upeMethods={ { card: { gatewayId: 'woocommerce_payments' } } }
+			/>
+		);
+
+		unmount();
+
+		// The effect re-runs as the props settle, so count every registration.
+		const registrations = registerPlaceOrderCheck.mock.calls.length;
+		expect( registrations ).toBeGreaterThan( 0 );
+		expect( unregisterCheck ).toHaveBeenCalledTimes( registrations );
+		expect( removeObserver ).toHaveBeenCalledTimes( registrations );
+	} );
+
 	it( 'should render the test mode instructions while in test mode', () => {
 		global.wcpay_upe_config.testMode = true;
 
@@ -66,7 +121,7 @@ describe( 'PaymentProcessor', () => {
 				api={ mockApi }
 				paymentMethodId="card"
 				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup: () => undefined } }
+				eventRegistration={ { onPaymentSetup: () => () => {} } }
 				fingerprint=""
 				shouldSavePayment={ false }
 				testingInstructions="Testing instructions"
@@ -88,7 +143,7 @@ describe( 'PaymentProcessor', () => {
 				api={ mockApi }
 				paymentMethodId="card"
 				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup: () => undefined } }
+				eventRegistration={ { onPaymentSetup: () => () => {} } }
 				fingerprint=""
 				shouldSavePayment={ false }
 				testingInstructions="Testing instructions"
@@ -117,8 +172,10 @@ describe( 'PaymentProcessor', () => {
 				paymentMethodId="card"
 				emitResponse={ {} }
 				eventRegistration={ {
-					onPaymentSetup: ( callback ) =>
-						( onPaymentSetupCallback = callback ),
+					onPaymentSetup: ( callback ) => {
+						onPaymentSetupCallback = callback;
+						return () => {};
+					},
 				} }
 				fingerprint=""
 				shouldSavePayment={ false }
@@ -147,8 +204,10 @@ describe( 'PaymentProcessor', () => {
 					emitResponse={ {} }
 					errorMessage="Some generic error"
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -264,8 +323,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="card"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -324,8 +385,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="card"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -371,8 +434,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="alipay"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -432,8 +497,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="card"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -469,7 +536,7 @@ describe( 'PaymentProcessor', () => {
 				api={ mockApi }
 				paymentMethodId={ paymentMethodId }
 				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup: () => undefined } }
+				eventRegistration={ { onPaymentSetup: () => () => {} } }
 				fingerprint=""
 				shouldSavePayment={ false }
 				upeMethods={ {
