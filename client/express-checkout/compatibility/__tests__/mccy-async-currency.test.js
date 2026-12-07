@@ -1,7 +1,12 @@
 /**
  * External dependencies
  */
-import { applyFilters, removeAllFilters } from '@wordpress/hooks';
+import { applyFilters, removeFilter } from '@wordpress/hooks';
+
+/**
+ * Internal dependencies
+ */
+import { replaceProperties } from '../../__fixtures__/properties';
 
 const FILTER = 'wcpay.express-checkout.resolved-currency';
 
@@ -12,18 +17,23 @@ const FILTER = 'wcpay.express-checkout.resolved-currency';
 require( '../mccy-async-currency' );
 
 describe( 'MCCY async-renderer currency resolver', () => {
+	let restoreGlobals;
+
 	beforeEach( () => {
 		jest.useFakeTimers();
+		restoreGlobals = replaceProperties( window, {
+			wcpayAsyncPriceConfig: undefined,
+			wcpayAsyncCurrency: undefined,
+		} );
 	} );
 
 	afterEach( () => {
 		jest.useRealTimers();
-		delete global.wcpayAsyncPriceConfig;
-		delete window.wcpayAsyncCurrency;
+		restoreGlobals();
 	} );
 
 	afterAll( () => {
-		removeAllFilters( FILTER );
+		removeFilter( FILTER, 'automattic/wcpay/express-checkout/mccy-async' );
 	} );
 
 	test( 'returns the upstream value when async mode is not active', async () => {
@@ -52,9 +62,11 @@ describe( 'MCCY async-renderer currency resolver', () => {
 		global.wcpayAsyncPriceConfig = {};
 		window.wcpayAsyncCurrency = { ready: Promise.resolve( 'EUR' ) };
 
+		const timerCount = jest.getTimerCount();
 		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} );
 
 		await expect( piped ).resolves.toBe( 'eur' );
+		expect( jest.getTimerCount() ).toBe( timerCount );
 	} );
 
 	test( 'falls back to upstream when the renderer reports an empty value', async () => {

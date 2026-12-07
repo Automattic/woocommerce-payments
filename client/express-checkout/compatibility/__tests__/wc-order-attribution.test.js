@@ -1,26 +1,51 @@
+/**
+ * Internal dependencies
+ */
+import { replaceProperties } from '../../__fixtures__/properties';
+
 const ORDER_ATTRIBUTION_ELEMENT_ID =
 	'wcpay-express-checkout__order-attribution-inputs';
 
 describe( 'Order Attribution compatibility', () => {
 	const mockSetOrderTracking = jest.fn();
+	let restoreAttribution, ownedElement;
+
+	const initialize = () => {
+		const existing = document.getElementById(
+			ORDER_ATTRIBUTION_ELEMENT_ID
+		);
+		try {
+			jest.isolateModules( () => {
+				require( '../wc-order-attribution' );
+			} );
+		} finally {
+			if ( ! existing ) {
+				ownedElement = document.getElementById(
+					ORDER_ATTRIBUTION_ELEMENT_ID
+				);
+			}
+		}
+	};
 
 	beforeEach( () => {
-		jest.clearAllMocks();
+		ownedElement = undefined;
+		restoreAttribution = replaceProperties( window, {
+			wc_order_attribution: undefined,
+		} );
+		delete window.wc_order_attribution;
 	} );
 
 	afterEach( () => {
-		delete global.wc_order_attribution;
-		document.getElementById( ORDER_ATTRIBUTION_ELEMENT_ID )?.remove();
+		ownedElement?.remove();
+		restoreAttribution();
 	} );
 
-	it( 'should create the element if it is not present in the DOM', () => {
+	it( 'creates the missing element without the tracking helper', () => {
 		expect(
 			document.getElementById( ORDER_ATTRIBUTION_ELEMENT_ID )
 		).toBeNull();
 
-		jest.isolateModules( () => {
-			require( '../wc-order-attribution' );
-		} );
+		initialize();
 
 		const element = document.getElementById( ORDER_ATTRIBUTION_ELEMENT_ID );
 		expect( element ).not.toBeNull();
@@ -35,10 +60,9 @@ describe( 'Order Attribution compatibility', () => {
 		);
 		existingElement.id = ORDER_ATTRIBUTION_ELEMENT_ID;
 		document.body.appendChild( existingElement );
+		ownedElement = existingElement;
 
-		jest.isolateModules( () => {
-			require( '../wc-order-attribution' );
-		} );
+		initialize();
 
 		const elements = document.querySelectorAll(
 			`#${ ORDER_ATTRIBUTION_ELEMENT_ID }`
@@ -54,20 +78,8 @@ describe( 'Order Attribution compatibility', () => {
 			setOrderTracking: mockSetOrderTracking,
 		};
 
-		jest.isolateModules( () => {
-			require( '../wc-order-attribution' );
-		} );
+		initialize();
 
 		expect( mockSetOrderTracking ).toHaveBeenCalledWith( true );
-	} );
-
-	it( 'should not throw when wc_order_attribution is not available', () => {
-		delete global.wc_order_attribution;
-
-		expect( () => {
-			jest.isolateModules( () => {
-				require( '../wc-order-attribution' );
-			} );
-		} ).not.toThrow();
 	} );
 } );

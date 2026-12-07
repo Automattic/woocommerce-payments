@@ -7,11 +7,7 @@ import { applyFilters } from '@wordpress/hooks';
  * Internal dependencies
  */
 import '../wc-subscriptions';
-
-// Required by transformPrice, which the total-amount filter calls.
-global.wcpayExpressCheckoutParams = {
-	checkout: { currency_decimals: 2 },
-};
+import { replaceProperties } from '../../__fixtures__/properties';
 
 const buildTrialSubscriptionItem = ( {
 	name = 'Premium Plan',
@@ -107,6 +103,16 @@ const regularCart = {
 };
 
 describe( 'ECE WC Subscriptions compatibility', () => {
+	let restoreSettings;
+
+	beforeEach( () => {
+		restoreSettings = replaceProperties( window, {
+			wcpayExpressCheckoutParams: { checkout: { stripe_minor_unit: 2 } },
+		} );
+	} );
+
+	afterEach( () => restoreSettings() );
+
 	it( 'all filters pass through for regular (non-subscription) carts', () => {
 		expect(
 			applyFilters(
@@ -152,23 +158,6 @@ describe( 'ECE WC Subscriptions compatibility', () => {
 		expect(
 			applyFilters( 'wcpay.express-checkout.map-line-items', regularCart )
 		).toBe( regularCart );
-	} );
-
-	it( 'total-amount and eligibility filters pass through when cart total is non-zero', () => {
-		// Non-zero total means the subscription has a sign-up fee or other
-		// upfront charges — $0-cart overrides don't activate.
-		const cart = buildTrialCart( { totalPrice: '500' } );
-
-		expect(
-			applyFilters( 'wcpay.express-checkout.total-amount', 500, cart )
-		).toBe( 500 );
-		expect(
-			applyFilters(
-				'wcpay.express-checkout.is-cart-eligible',
-				false,
-				cart
-			)
-		).toBe( false );
 	} );
 
 	it( 'total-amount and eligibility filters pass through for subscriptions with sign-up fees (non-zero cart total)', () => {
