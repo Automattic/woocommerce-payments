@@ -44,7 +44,7 @@ describe( 'WooPay appearance theming', () => {
 	} );
 
 	test( 'getAppearance for woopay_shortcode_checkout includes WooPay rules with correct link priority', () => {
-		const appearance = getAppearance( 'shortcode_checkout', true );
+		const appearance = getAppearance( 'woopay_shortcode_checkout', true );
 
 		expect( appearance.rules ).toHaveProperty( [ '.Header' ] );
 		expect( appearance.rules ).toHaveProperty( [ '.Footer' ] );
@@ -66,5 +66,11 @@ describe( 'WooPay appearance theming', () => {
 		expect( rules[ '.Label' ].color ).toBe( 'rgb(82, 105, 121)' );
 		expect( variables.colorBackground ).toBe( 'rgb(19, 24, 31)' );
 		expect( theme ).toBe( 'night' );
+
+		const mapped = getAppearance( 'shortcode_checkout', true );
+		expect( mapped.rules[ '.Link' ]?.color ).toBe( 'rgb(0, 102, 204)' );
+		expect( mapped.rules[ '.Container' ]?.backgroundColor ).toBe(
+			'rgb(244, 245, 246)'
+		);
 	} );
 } );
