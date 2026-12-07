@@ -4,10 +4,14 @@
  * External dependencies
  */
 import React, { act } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import user from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
-import { getQuery, updateQueryString } from '@woocommerce/navigation';
+import {
+	getHistory,
+	getQuery,
+	updateQueryString,
+} from '@woocommerce/navigation';
 import { useUserPreferences } from '@woocommerce/data';
 import { PAYMENT_METHOD_BRANDS } from 'wcpay/constants/payment-method';
 
@@ -20,6 +24,10 @@ import {
 	useTransactionsSummary,
 } from 'wcpay/data/transactions';
 import type { Transaction } from 'wcpay/data/transactions/hooks';
+import {
+	installScopedBrowserClock,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 
 jest.mock( '@woocommerce/data', () => {
 	const actualModule = jest.requireActual( '@woocommerce/data' );
@@ -76,6 +84,24 @@ const mockUseTransactionsSummary =
 const mockUseUserPreferences = useUserPreferences as jest.MockedFunction<
 	typeof useUserPreferences
 >;
+
+function expectTransactionCell(
+	table: HTMLElement,
+	row: HTMLTableRowElement,
+	heading: RegExp,
+	value: string
+) {
+	const header = within( table ).getByRole< HTMLTableCellElement >(
+		'columnheader',
+		{
+			name: heading,
+		}
+	);
+	const cell = within( row ).getByRole( 'cell', { name: value } );
+	expect( cell ).toBe( row.cells[ header.cellIndex ] );
+	expect( cell ).toBeVisible();
+	return cell;
+}
 
 declare const global: {
 	wcpaySettings: {
@@ -207,17 +233,51 @@ const getMockTransactions: () => Transaction[] = () => [
 	},
 ];
 
+async function sortBy(
+	field: string,
+	rerender: ( ui: React.ReactElement ) => void
+) {
+	await user.click( screen.getByRole( 'button', { name: field } ) );
+	rerender( <TransactionsList /> );
+}
+
 describe( 'Transactions list', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
+	let incomingLocation: ReturnType< typeof getHistory >[ 'location' ];
+	let incomingUrl: string;
+	let incomingSettings: typeof global.wcpaySettings;
+	let incomingPaymentMethods: PropertyDescriptor | undefined;
+	let browserClock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( () => {
-		jest.clearAllMocks();
+		browserClock = installScopedBrowserClock();
+		incomingUrl =
+			window.location.pathname +
+			window.location.search +
+			window.location.hash;
+		incomingLocation = getHistory().location;
+		getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
+		incomingSettings = global.wcpaySettings;
+		incomingPaymentMethods = Object.getOwnPropertyDescriptor(
+			window,
+			'wooPaymentsPaymentMethodsConfig'
+		);
 
-		// the query string is preserved across tests, so we need to reset it
-		updateQueryString( {}, '/', {} );
+		mockUseTransactions.mockReturnValue( {
+			transactions: getMockTransactions(),
+			isLoading: false,
+			transactionsError: undefined,
+		} );
+		mockUseTransactionsSummary.mockReturnValue( {
+			transactionsSummary: {
+				count: 10,
+				currency: 'usd',
+				store_currencies: [ 'usd' ],
+				fees: 100,
+				total: 1000,
+				net: 900,
+			},
+			isLoading: false,
+		} );
 
 		mockUseUserPreferences.mockReturnValue( {
 			updateUserPreferences: jest.fn(),
@@ -226,6 +286,7 @@ describe( 'Transactions list', () => {
 		} as any );
 
 		global.wcpaySettings = {
+			...incomingSettings,
 			accountStatus: {
 				country: 'US',
 			},
@@ -256,7 +317,23 @@ describe( 'Transactions list', () => {
 		window.wcpaySettings.timeFormat = 'g:iA';
 	} );
 
-	test( 'renders correctly when filtered by payout', () => {
+	afterEach( () =>
+		browserClock.finish( () => {
+			global.wcpaySettings = incomingSettings;
+			if ( incomingPaymentMethods ) {
+				Object.defineProperty(
+					window,
+					'wooPaymentsPaymentMethodsConfig',
+					incomingPaymentMethods
+				);
+			} else {
+				delete window.wooPaymentsPaymentMethodsConfig;
+			}
+			getHistory().replace( incomingUrl, incomingLocation.state );
+		} )
+	);
+
+	test( 'renders correctly when filtered by payout', async () => {
 		mockUseTransactions.mockReturnValue( {
 			transactions: getMockTransactions().filter(
 				( txn: Transaction ) => txn.deposit_id === 'po_mock'
@@ -267,49 +344,86 @@ describe( 'Transactions list', () => {
 
 		mockUseTransactionsSummary.mockReturnValue( {
 			transactionsSummary: {
-				count: 3,
+				count: 1,
 				currency: 'usd',
 				store_currencies: [ 'usd' ],
-				fees: 30,
-				total: 300,
-				net: 270,
+				fees: 50,
+				total: 1500,
+				net: 1450,
 			},
 			isLoading: false,
 		} );
 
-		const { container, getByRole } = render(
-			<TransactionsList depositId="po_mock" />
+		render( <TransactionsList depositId="po_mock" /> );
+
+		expect(
+			screen.getByRole( 'heading', { name: 'Transactions' } )
+		).toBeVisible();
+		const payoutTable = screen.getByRole( 'table', {
+			name: 'Transactions',
+		} );
+		const table = within( payoutTable );
+		const payoutRow = table.getByRole< HTMLTableRowElement >( 'row', {
+			name: /custom-125/,
+		} );
+		const row = within( payoutRow );
+		expect( table.getAllByRole( 'row' ) ).toHaveLength( 2 );
+		expect(
+			row.getByRole( 'link', { name: 'Jan 5, 2020 / 4:22AM' } )
+		).toHaveAttribute(
+			'href',
+			'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_mock&transaction_id=txn_oa9kaKaa8&transaction_type=charge'
 		);
-		expect( container ).toMatchSnapshot();
-		getByRole( 'heading', { name: 'Transactions' } );
-		expect( mockUseTransactions.mock.calls[ 0 ][ 1 ] ).toBe( 'po_mock' );
+		expect(
+			row.getByRole( 'link', { name: 'custom-125' } )
+		).toHaveAttribute( 'href', 'https://example.com/order/125' );
+		const amount = expectTransactionCell(
+			payoutTable,
+			payoutRow,
+			/^Amount in Payout Currency/,
+			'$15.00'
+		);
+		expectTransactionCell( payoutTable, payoutRow, /^Fees/, '-$0.50' );
+		expectTransactionCell( payoutTable, payoutRow, /^Net/, '$14.50' );
+		expect(
+			table.queryByRole( 'columnheader', { name: 'Payout date' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'All transactions' } )
+		).not.toBeInTheDocument();
+		expect( screen.getByRole( 'combobox' ) ).toHaveAttribute(
+			'aria-autocomplete',
+			'list'
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Export' } )
+		).toBeEnabled();
+		expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+			/^1\s*transaction\s*\$15\.00\s*total\s*\$0\.50\s*fees\s*\$14\.50\s*net$/
+		);
+		expect( mockUseTransactions ).toHaveBeenLastCalledWith(
+			expect.any( Object ),
+			'po_mock'
+		);
+		expect( mockUseTransactionsSummary ).toHaveBeenLastCalledWith(
+			expect.any( Object ),
+			'po_mock'
+		);
+
+		// The conversion control is a focusable span without an accessible name.
+		const indicator = within( amount ).getByTestId(
+			'conversion-indicator'
+		);
+		await user.hover( indicator );
+		await act( async () => {
+			browserClock.advanceBy( 700 );
+		} );
+		expect( screen.getByRole( 'tooltip' ) ).toHaveTextContent(
+			/^Converted from MOK 30\.00$/
+		);
 	} );
 
 	describe( 'when not filtered by payout', () => {
-		let container: Element;
-		let rerender: ( ui: React.ReactElement ) => void;
-		beforeEach( () => {
-			mockUseTransactions.mockReturnValue( {
-				transactions: getMockTransactions(),
-				isLoading: false,
-				transactionsError: undefined,
-			} );
-
-			mockUseTransactionsSummary.mockReturnValue( {
-				transactionsSummary: {
-					count: 10,
-					currency: 'usd',
-					store_currencies: [ 'usd' ],
-					fees: 100,
-					total: 1000,
-					net: 900,
-				},
-				isLoading: false,
-			} );
-
-			( { container, rerender } = render( <TransactionsList /> ) );
-		} );
-
 		function expectSortingToBe( field: string, direction: string ) {
 			expect( getQuery().orderby ).toEqual( field );
 			expect( getQuery().order ).toEqual( direction );
@@ -321,114 +435,246 @@ describe( 'Transactions list', () => {
 			expect( useTransactionsCall[ 0 ].order ).toEqual( direction );
 		}
 
-		async function sortBy( field: string ) {
-			await user.click( screen.getByRole( 'button', { name: field } ) );
-			rerender( <TransactionsList /> );
-		}
-
 		test( 'renders correctly', () => {
-			expect( container ).toMatchSnapshot();
+			render( <TransactionsList /> );
+
+			expect(
+				screen.getByRole( 'button', { name: 'All transactions' } )
+			).toBeVisible();
+			expect( screen.getByRole( 'combobox' ) ).toHaveAttribute(
+				'aria-autocomplete',
+				'list'
+			);
+			expect(
+				screen.getByRole( 'button', { name: 'Export' } )
+			).toBeEnabled();
+			expect(
+				screen.queryByRole( 'button', { name: 'All currencies' } )
+			).not.toBeInTheDocument();
+			const transactionsTable = screen.getByRole( 'table', {
+				name: 'Transactions',
+			} );
+			const table = within( transactionsTable );
+			expect(
+				table
+					.getAllByRole( 'rowheader' )
+					.map( ( cell ) => cell.textContent )
+			).toStrictEqual( [
+				'Jan 2, 2020 / 5:46PM',
+				'Jan 5, 2020 / 4:22AM',
+				'Jan 2, 2020 / 7:55PM',
+			] );
+			expect(
+				table.getByRole( 'button', { name: 'Date and time' } )
+			).toHaveAccessibleDescription(
+				'Sort by Date and time in ascending order'
+			);
+			for ( const name of [
+				'Amount in Payout Currency',
+				'Fees',
+				'Net',
+			] ) {
+				expect(
+					table.getByRole( 'button', { name } )
+				).toHaveAccessibleDescription(
+					`Sort by ${ name } in descending order`
+				);
+			}
+			for ( const name of [
+				'Type',
+				'Sales channel',
+				'Order number',
+				'Payment Method',
+				'Customer',
+				'Payout date',
+			] ) {
+				expect(
+					table.getByRole( 'columnheader', { name } )
+				).toBeVisible();
+			}
+			expect(
+				table.queryByRole( 'columnheader', {
+					name: 'Subscription number',
+				} )
+			).not.toBeInTheDocument();
+
+			const refundRow = table.getByRole< HTMLTableRowElement >( 'row', {
+				name: /custom-123/,
+			} );
+			const refund = within( refundRow );
+			expect(
+				refund.getByRole( 'link', { name: 'Jan 2, 2020 / 5:46PM' } )
+			).toHaveAttribute(
+				'href',
+				'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_mock&transaction_id=txn_j23jda9JJa&transaction_type=refund'
+			);
+			expect(
+				refund.getByRole( 'link', { name: 'custom-123' } )
+			).toHaveAttribute( 'href', 'https://example.com/order/123' );
+			expect(
+				refund.getByRole( 'link', { name: 'Another customer' } )
+			).toHaveAttribute( 'href', 'https://example.com/customer/my-name' );
+			for ( const name of [
+				'Refund',
+				'Online store',
+				/Future payout/,
+			] ) {
+				expect( refund.getByRole( 'cell', { name } ) ).toBeVisible();
+			}
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Amount in Payout Currency/,
+				'$10.00'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Fees/,
+				'-$0.50'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Net/,
+				'$9.50'
+			);
+			expect( refund.getByLabelText( 'Visa' ) ).toBeVisible();
+			expect( refund.getByText( /1234/ ) ).toBeVisible();
+
+			const paid = within(
+				table.getByRole( 'row', { name: /custom-125/ } )
+			);
+			expect(
+				paid.getByRole( 'link', { name: 'Jan 7, 2020' } )
+			).toHaveAttribute(
+				'href',
+				'admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=po_mock'
+			);
+			expect( paid.getByLabelText( 'Mastercard' ) ).toBeVisible();
+			const inPerson = within(
+				table.getByRole( 'row', { name: /custom-335/ } )
+			);
+			expect(
+				inPerson.getByRole( 'cell', { name: /In-Person/ } )
+			).toBeVisible();
+			for ( const name of [ '$20.00', '-$0.75', '$19.25' ] ) {
+				expect( inPerson.getByRole( 'cell', { name } ) ).toBeVisible();
+			}
+			expect(
+				inPerson.getByRole( 'link', { name: 'Jan 2, 2020 / 7:55PM' } )
+			).toHaveAttribute(
+				'href',
+				'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=ch_rskkmpe46yu&transaction_id=txn_mmtr89gjh5&transaction_type=charge'
+			);
+			expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+				/^10\s*transactions\s*\$10\.00\s*total\s*\$1\.00\s*fees\s*\$9\.00\s*net$/
+			);
 		} );
 
 		test( 'sorts by default field date', async () => {
-			await sortBy( 'Date and time' );
+			const { rerender } = render( <TransactionsList /> );
+			await sortBy( 'Date and time', rerender );
 			expectSortingToBe( 'date', 'asc' );
 
-			await sortBy( 'Date and time' );
+			await sortBy( 'Date and time', rerender );
 			expectSortingToBe( 'date', 'desc' );
 		} );
 
 		test( 'sorts by amount', async () => {
-			await sortBy( 'Amount in Payout Currency' );
+			const { rerender } = render( <TransactionsList /> );
+			await sortBy( 'Amount in Payout Currency', rerender );
 			expectSortingToBe( 'amount', 'desc' );
 
-			await sortBy( 'Amount in Payout Currency' );
+			await sortBy( 'Amount in Payout Currency', rerender );
 			expectSortingToBe( 'amount', 'asc' );
 		} );
 
 		test( 'sorts by fees', async () => {
-			await sortBy( 'Fees' );
+			const { rerender } = render( <TransactionsList /> );
+			await sortBy( 'Fees', rerender );
 			expectSortingToBe( 'fees', 'desc' );
 
-			await sortBy( 'Fees' );
+			await sortBy( 'Fees', rerender );
 			expectSortingToBe( 'fees', 'asc' );
 		} );
 
 		test( 'sorts by net', async () => {
-			await sortBy( 'Net' );
+			const { rerender } = render( <TransactionsList /> );
+			await sortBy( 'Net', rerender );
 			expectSortingToBe( 'net', 'desc' );
 
-			await sortBy( 'Net' );
+			await sortBy( 'Net', rerender );
 			expectSortingToBe( 'net', 'asc' );
 		} );
 
-		test( 'renders table summary only when the transactions summary data is available', () => {
-			mockUseTransactionsSummary.mockReturnValue( {
-				transactionsSummary: {},
-				isLoading: true,
-			} );
-
-			( { container } = render( <TransactionsList /> ) );
-			let tableSummary = container.querySelectorAll(
-				'.woocommerce-table__summary'
-			);
-			expect( tableSummary ).toHaveLength( 0 );
-
-			mockUseTransactionsSummary.mockReturnValue( {
-				transactionsSummary: {
-					count: 10,
+		test.each( [
+			{
+				suffix: '',
+				count: 10,
+				total: 1000,
+				fees: 100,
+				net: 900,
+				text: /^10\s*transactions\s*\$10\.00\s*total\s*\$1\.00\s*fees\s*\$9\.00\s*net$/,
+			},
+			{
+				suffix: ' with a single transaction',
+				count: 1,
+				total: 1500,
+				fees: 50,
+				net: 1450,
+				text: /^1\s*transaction\s*\$15\.00\s*total\s*\$0\.50\s*fees\s*\$14\.50\s*net$/,
+			},
+		] )(
+			'renders table summary only when the transactions summary data is available$suffix',
+			( { count, total, fees, net, text } ) => {
+				if ( count === 1 ) {
+					mockUseTransactions.mockReturnValue( {
+						transactions: [ getMockTransactions()[ 1 ] ],
+						isLoading: false,
+						transactionsError: undefined,
+					} );
+				}
+				const transactionsSummary = {
+					count,
 					currency: 'usd',
 					store_currencies: [ 'usd' ],
-					fees: 100,
-					total: 1000,
-					net: 900,
-				},
-				isLoading: false,
-			} );
+					fees,
+					total,
+					net,
+				};
+				mockUseTransactionsSummary.mockReturnValue( {
+					transactionsSummary: { count },
+					isLoading: false,
+				} );
 
-			( { container } = render( <TransactionsList /> ) );
-			tableSummary = container.querySelectorAll(
-				'.woocommerce-table__summary'
-			);
+				const { rerender } = render( <TransactionsList /> );
+				expect(
+					screen.queryByRole( 'complementary' )
+				).not.toBeInTheDocument();
 
-			expect( tableSummary ).toHaveLength( 1 );
-		} );
+				mockUseTransactionsSummary.mockReturnValue( {
+					transactionsSummary,
+					isLoading: true,
+				} );
+				rerender( <TransactionsList /> );
+				expect(
+					screen.queryByRole( 'complementary' )
+				).not.toBeInTheDocument();
 
-		test( 'renders table summary only when the transactions summary data is available with a single transaction', () => {
-			mockUseTransactionsSummary.mockReturnValue( {
-				transactionsSummary: {},
-				isLoading: true,
-			} );
-
-			( { container } = render( <TransactionsList /> ) );
-			let tableSummary = container.querySelectorAll(
-				'.woocommerce-table__summary'
-			);
-			expect( tableSummary ).toHaveLength( 0 );
-
-			mockUseTransactionsSummary.mockReturnValue( {
-				transactionsSummary: {
-					count: 1,
-					currency: 'usd',
-					store_currencies: [ 'usd' ],
-					fees: 100,
-					total: 1000,
-					net: 900,
-				},
-				isLoading: false,
-			} );
-
-			( { container } = render( <TransactionsList /> ) );
-			tableSummary = container.querySelectorAll(
-				'.woocommerce-table__summary'
-			);
-
-			expect( tableSummary ).toHaveLength( 1 );
-			expect( container ).toMatchSnapshot();
-		} );
+				mockUseTransactionsSummary.mockReturnValue( {
+					transactionsSummary,
+					isLoading: false,
+				} );
+				rerender( <TransactionsList /> );
+				expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+					text
+				);
+			}
+		);
 
 		test( 'renders table with a TTP source device', () => {
-			( { container } = render( <TransactionsList /> ) );
+			const { container } = render( <TransactionsList /> );
 			const ttpLogo = container.querySelectorAll(
 				'.woocommerce-taptopay__icon'
 			);
@@ -467,19 +713,26 @@ describe( 'Transactions list', () => {
 			isLoading: false,
 		} );
 
-		const { container } = render( <TransactionsList /> );
+		render( <TransactionsList /> );
 
-		expect( container ).toMatchSnapshot();
+		const table = within(
+			screen.getByRole( 'table', { name: 'Transactions' } )
+		);
+		expect(
+			table.getByRole( 'columnheader', { name: /Subscription/ } )
+		).toBeVisible();
+		const subscribed = within(
+			table.getByRole( 'row', { name: /custom-123/ } )
+		);
+		expect(
+			subscribed.getByRole( 'link', { name: 'custom-246' } )
+		).toHaveAttribute( 'href', 'https://example.com/subscription/246' );
+		expect(
+			table.getAllByRole( 'link', { name: 'custom-246' } )
+		).toHaveLength( 1 );
 	} );
 
-	// Several settlement currencies are available -> render the currency filter.
-	test( 'renders correctly when can filter by several currencies', () => {
-		mockUseTransactions.mockReturnValue( {
-			transactions: getMockTransactions(),
-			isLoading: false,
-			transactionsError: undefined,
-		} );
-
+	test( 'renders correctly when can filter by several currencies', async () => {
 		mockUseTransactionsSummary.mockReturnValue( {
 			transactionsSummary: {
 				count: 10,
@@ -492,36 +745,58 @@ describe( 'Transactions list', () => {
 			isLoading: false,
 		} );
 
-		const { container } = render( <TransactionsList /> );
-		expect( container ).toMatchSnapshot();
+		const { rerender } = render( <TransactionsList /> );
+		expect(
+			screen.getByRole( 'table', { name: 'Transactions' } )
+		).toBeVisible();
+		expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+			/^10\s*transactions$/
+		);
+		expect( screen.getByText( /Deposit currency/ ) ).toBeVisible();
+		await user.click(
+			screen.getByRole( 'button', { name: 'All currencies' } )
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Euro' } )
+		).toBeInTheDocument();
+		await user.click(
+			screen.getByRole( 'button', { name: 'United States (US) dollar' } )
+		);
+		rerender( <TransactionsList /> );
+		expect( getQuery().store_currency_is ).toBe( 'usd' );
+		expect( mockUseTransactions ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { store_currency_is: 'usd' } ),
+			''
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'United States (US) dollar' } )
+		).toBeVisible();
+		expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+			/^10\s*transactions\s*\$10\.00\s*total\s*\$1\.00\s*fees\s*\$9\.00\s*net$/
+		);
 	} );
 
-	// The currency filter has been applied, render the filter even for a single settlement currency case.
 	test( 'renders correctly when filtered by currency', () => {
 		updateQueryString( { store_currency_is: 'usd' }, '/', {} );
 
-		mockUseTransactions.mockReturnValue( {
-			transactions: getMockTransactions().filter(
-				( txn ) => txn.currency === getQuery().store_currency_is
-			),
-			isLoading: false,
-			transactionsError: undefined,
-		} );
-
-		mockUseTransactionsSummary.mockReturnValue( {
-			transactionsSummary: {
-				count: 10,
-				currency: 'usd',
-				store_currencies: [ 'usd' ],
-				fees: 100,
-				total: 1000,
-				net: 900,
-			},
-			isLoading: false,
-		} );
-
-		const { container } = render( <TransactionsList /> );
-		expect( container ).toMatchSnapshot();
+		render( <TransactionsList /> );
+		expect(
+			screen.getByRole( 'table', { name: 'Transactions' } )
+		).toBeVisible();
+		expect(
+			screen.queryByText( /Deposit currency/ )
+		).not.toBeInTheDocument();
+		expect( mockUseTransactions ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { store_currency_is: 'usd' } ),
+			''
+		);
+		expect( mockUseTransactionsSummary ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { store_currency_is: 'usd' } ),
+			''
+		);
+		expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+			/^10\s*transactions\s*\$10\.00\s*total\s*\$1\.00\s*fees\s*\$9\.00\s*net$/
+		);
 	} );
 
 	test( 'renders columns hidden as per user preferences', () => {
@@ -544,6 +819,8 @@ describe( 'Transactions list', () => {
 		} );
 
 		mockUseUserPreferences.mockReturnValue( {
+			updateUserPreferences: jest.fn(),
+			isRequesting: false,
 			wc_payments_transactions_hidden_columns: [ 'fees' ],
 		} as any );
 
@@ -565,29 +842,25 @@ describe( 'Transactions list', () => {
 	} );
 
 	describe( 'CSV download', () => {
+		let confirmExport: jest.MockedFunction< typeof window.confirm >;
+		let restoreConfirm: () => void;
 		beforeEach( () => {
-			mockUseTransactions.mockReturnValue( {
-				transactions: getMockTransactions(),
-				isLoading: false,
-				transactionsError: undefined,
-			} );
+			confirmExport = jest.fn();
+			restoreConfirm = overrideWindowMethod( 'confirm', confirmExport );
+			mockApiFetch.mockReset();
+		} );
 
-			mockUseTransactionsSummary.mockReturnValue( {
-				transactionsSummary: {
-					count: 2,
-					currency: 'usd',
-					store_currencies: [ 'eur', 'usd' ],
-					fees: 100,
-					total: 1000,
-					net: 900,
-				},
-				isLoading: false,
-			} );
+		afterEach( () => {
+			restoreConfirm();
+			mockApiFetch.mockReset();
 		} );
 
 		// Test also makes sure that the currentUserEmail is included in the path in the API call.
 		test( 'should fetch export after confirmation when download button is selected for unfiltered exports larger than 10000.', async () => {
-			window.confirm = jest.fn( () => true );
+			confirmExport.mockReturnValue( true );
+			mockApiFetch.mockResolvedValueOnce( {
+				export_id: 'transaction-export',
+			} );
 			mockUseTransactionsSummary.mockReturnValue( {
 				transactionsSummary: {
 					count: 11000,
@@ -601,18 +874,23 @@ describe( 'Transactions list', () => {
 				await user.click( getByRole( 'button', { name: 'Export' } ) );
 			} );
 
-			expect( window.confirm ).toHaveBeenCalledTimes( 1 );
-			expect( window.confirm ).toHaveBeenCalledWith(
+			expect( confirmExport ).toHaveBeenCalledTimes( 1 );
+			expect( confirmExport ).toHaveBeenCalledWith(
 				"You are about to export 11000 transactions. If you'd like to reduce the size of your export, you can use one or more filters. Would you like to continue?"
 			);
 
-			await waitFor( () => {
-				expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
-			} );
+			expect( mockApiFetch.mock.calls ).toStrictEqual( [
+				[
+					{
+						method: 'POST',
+						path: '/wc/v3/payments/transactions/download?user_email=mock%40example.com&locale=en_US',
+					},
+				],
+			] );
 		} );
 
 		test( 'should not fetch export after cancel when download button is selected for unfiltered exports larger than 10000.', async () => {
-			window.confirm = jest.fn( () => false );
+			confirmExport.mockReturnValue( false );
 			mockUseTransactionsSummary.mockReturnValue( {
 				transactionsSummary: {
 					count: 11000,
@@ -624,19 +902,20 @@ describe( 'Transactions list', () => {
 
 			await user.click( getByRole( 'button', { name: 'Export' } ) );
 
-			expect( window.confirm ).toHaveBeenCalledTimes( 1 );
-			expect( window.confirm ).toHaveBeenCalledWith(
+			expect( confirmExport ).toHaveBeenCalledTimes( 1 );
+			expect( confirmExport ).toHaveBeenCalledWith(
 				"You are about to export 11000 transactions. If you'd like to reduce the size of your export, you can use one or more filters. Would you like to continue?"
 			);
 
-			await waitFor( () =>
-				expect( mockApiFetch ).not.toHaveBeenCalled()
-			);
+			expect( mockApiFetch ).not.toHaveBeenCalled();
 		} );
 
 		// Test also makes sure that the currentUserEmail is included in the path in the API call.
 		test( 'should fetch export with deposit_id if payouts transactions page', async () => {
-			window.confirm = jest.fn( () => true );
+			confirmExport.mockReturnValue( true );
+			mockApiFetch.mockResolvedValueOnce( {
+				export_id: 'transaction-export',
+			} );
 
 			mockUseTransactionsSummary.mockReturnValue( {
 				transactionsSummary: {
@@ -658,13 +937,15 @@ describe( 'Transactions list', () => {
 				await user.click( getByRole( 'button', { name: 'Export' } ) );
 			} );
 
-			await waitFor( () => {
-				expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
-				expect( mockApiFetch ).toHaveBeenCalledWith( {
-					method: 'POST',
-					path: '/wc/v3/payments/transactions/download?user_email=mock%40example.com&deposit_id=po_mock&locale=en_US',
-				} );
-			} );
+			expect( mockApiFetch.mock.calls ).toStrictEqual( [
+				[
+					{
+						method: 'POST',
+						path: '/wc/v3/payments/transactions/download?user_email=mock%40example.com&deposit_id=po_mock&locale=en_US',
+					},
+				],
+			] );
+			expect( confirmExport ).not.toHaveBeenCalled();
 		} );
 	} );
 
