@@ -2,262 +2,174 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { within } from '@testing-library/react';
+
 /**
  * Internal dependencies
  */
-import FraudPreventionSettingsContext from '../../context';
+import { renderRule } from 'jest-utils/fraud-protection';
 import PurchasePriceThresholdRuleCard, {
 	PurchasePriceThresholdValidation,
 } from '../purchase-price-threshold';
 
-describe( 'Purchase price threshold card', () => {
+const renderCard = ( { enabled, block, min, max } ) => {
+	const { container } = renderRule( <PurchasePriceThresholdRuleCard />, {
+		purchase_price_threshold: {
+			enabled,
+			block,
+			min_amount: min,
+			max_amount: max,
+		},
+	} );
+	return within( container );
+};
+
+describe( 'purchase price threshold card', () => {
+	const originalWcpaySettings = global.wcpaySettings;
+	const toggleName = 'Enable Purchase Price Threshold filter';
+	const warning = 'A price range must be set for this filter to take effect.';
+
 	beforeEach( () => {
 		global.wcpaySettings = {
-			storeCurrency: 'USD',
-			connect: {
-				country: 'US',
-			},
-			currencyData: {
-				US: {
-					code: 'USD',
-					symbol: '$',
-					symbolPosition: 'left',
-					thousandSeparator: ',',
-					decimalSeparator: '.',
-					precision: 2,
-				},
-			},
-			featureFlags: {
-				isFRTReviewFeatureActive: false,
-			},
+			...originalWcpaySettings,
+			featureFlags: { isFRTReviewFeatureActive: false },
 		};
 	} );
 
-	const settings = {
-		purchase_price_threshold: {
+	afterEach( () => {
+		global.wcpaySettings = originalWcpaySettings;
+	} );
+
+	test( 'shows the unchecked filter and hides its range fields when disabled', () => {
+		const card = renderCard( {
 			enabled: false,
 			block: false,
-			min_amount: null,
-			max_amount: null,
-		},
-	};
-	const setSettings = jest.fn();
-	const contextValue = {
-		protectionSettingsUI: settings,
-		setProtectionSettingsUI: setSettings,
-		setIsDirty: jest.fn(),
-	};
-
-	test( 'renders correctly', () => {
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<PurchasePriceThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders correctly when enabled', () => {
-		settings.purchase_price_threshold.enabled = true;
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<PurchasePriceThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders warning when both fields are empty', () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = true;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<PurchasePriceThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
+			min: 1,
+			max: 2,
+		} );
 		expect(
-			screen.queryByText(
-				'A price range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
+			card.getByRole( 'heading', { name: 'Purchase Price Threshold' } )
+		).toBeVisible();
+		const toggle = card.getByRole( 'checkbox', { name: toggleName } );
+		expect( toggle ).not.toBeChecked();
+		expect( toggle ).toHaveAccessibleDescription(
+			'This filter compares the purchase price of an order to the minimum and maximum purchase amounts that you specify. ' +
+				'When enabled the payment will be blocked.'
+		);
+		expect( card.queryByRole( 'textbox' ) ).not.toBeInTheDocument();
+		expect( card.queryByText( warning ) ).not.toBeInTheDocument();
+	} );
+
+	test( 'shows the checked filter and its saved limits', () => {
+		const card = renderCard( {
+			enabled: true,
+			block: false,
+			min: 1.25,
+			max: 2.5,
+		} );
+		expect(
+			card.getByRole( 'checkbox', { name: toggleName } )
+		).toBeChecked();
+		// AmountInput's explicit IDs break the generated label associations.
+		// Find each textbox within the field that displays its label.
+		const minimumLabel = card.getByText( 'Minimum purchase price', {
+			selector: 'label',
+		} );
+		const maximumLabel = card.getByText( 'Maximum purchase price', {
+			selector: 'label',
+		} );
+		expect( minimumLabel ).toBeVisible();
+		expect( maximumLabel ).toBeVisible();
+		expect( card.getAllByRole( 'textbox' ) ).toHaveLength( 2 );
+		const minimum = within( minimumLabel.parentElement ).getByRole(
+			'textbox'
+		);
+		const maximum = within( maximumLabel.parentElement ).getByRole(
+			'textbox'
+		);
+
+		expect( minimum ).toBeEnabled();
+		expect( maximum ).toBeEnabled();
+		expect( minimum ).toHaveAccessibleDescription(
+			'Leave blank for no limit $'
+		);
+		expect( maximum ).toHaveAccessibleDescription(
+			'Leave blank for no limit $'
+		);
+		expect( minimum ).toHaveValue( '1.25' );
+		expect( maximum ).toHaveValue( '2.5' );
+	} );
+
+	test( 'warns when both limits are empty', () => {
+		const card = renderCard( {
+			enabled: true,
+			block: true,
+			min: null,
+			max: null,
+		} );
+		expect( card.getByText( 'Warning notice' ) ).toBeInTheDocument();
+		expect( card.getByText( warning ) ).toBeVisible();
+	} );
+
+	test.each( [
+		[ 1, null ],
+		[ null, 2 ],
+		[ 1, 2 ],
+	] )(
+		'does not warn with a minimum of %s and a maximum of %s',
+		( min, max ) => {
+			const card = renderCard( { enabled: true, block: true, min, max } );
+			expect( card.queryByText( warning ) ).not.toBeInTheDocument();
+		}
+	);
+
+	test( 'shows an error when the minimum exceeds the maximum', () => {
+		const card = renderCard( {
+			enabled: true,
+			block: true,
+			min: 2,
+			max: 1,
+		} );
+		expect( card.getByText( 'Error notice' ) ).toBeInTheDocument();
+		expect(
+			card.getByText(
+				'Maximum purchase price must be greater than the minimum purchase price.'
 			)
-		).toBeInTheDocument();
+		).toBeVisible();
+		expect( card.queryByText( warning ) ).not.toBeInTheDocument();
 	} );
 
-	test( "doesn't render warning when only min items field is filled", () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = true;
-		settings.purchase_price_threshold.min_amount = 1;
-		settings.purchase_price_threshold.max_amount = null;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<PurchasePriceThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect(
-			screen.queryByText(
-				'A price range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).not.toBeInTheDocument();
-	} );
-
-	test( "doesn't render warning when only max items field is filled", () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = true;
-		settings.purchase_price_threshold.min_amount = null;
-		settings.purchase_price_threshold.max_amount = 1;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<PurchasePriceThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect(
-			screen.queryByText(
-				'A price range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).not.toBeInTheDocument();
-	} );
-
-	test( "doesn't render warning when both fields are filled", () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = true;
-		settings.purchase_price_threshold.min_amount = 1;
-		settings.purchase_price_threshold.max_amount = 2;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<PurchasePriceThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect(
-			screen.queryByText(
-				'A price range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).not.toBeInTheDocument();
-	} );
-
-	test( 'renders error when min items is greater than max items', () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = true;
-		settings.purchase_price_threshold.min_amount = 2;
-		settings.purchase_price_threshold.max_amount = 1;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<PurchasePriceThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect(
-			screen.queryByText(
-				'A price range must be set for this filter to take effect.'
-			)
-		).not.toBeInTheDocument();
-		expect(
-			screen.queryByText(
+	test.each( [
+		[ true, 100, null, [] ],
+		[ true, null, 100, [] ],
+		[ true, 10, 100, [] ],
+		[ false, null, null, [] ],
+		[
+			true,
+			null,
+			null,
+			[
+				'A price range must be set for the "Purchase Price threshold" filter.',
+			],
+		],
+		[
+			true,
+			100,
+			10,
+			[
 				'Maximum purchase price must be greater than the minimum purchase price.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).toBeInTheDocument();
-	} );
-
-	test( 'validation returns true when `min_amount` is set', () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = false;
-		settings.purchase_price_threshold.max_amount = null;
-		settings.purchase_price_threshold.min_amount = 100;
-		const setValidationError = jest.fn();
-		const validationResult = PurchasePriceThresholdValidation(
-			settings.purchase_price_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns true when `max_amount` is set', () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = false;
-		settings.purchase_price_threshold.max_amount = 100;
-		settings.purchase_price_threshold.min_amount = null;
-		const setValidationError = jest.fn();
-		const validationResult = PurchasePriceThresholdValidation(
-			settings.purchase_price_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns true when both are set', () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = false;
-		settings.purchase_price_threshold.max_amount = 100;
-		settings.purchase_price_threshold.min_amount = 10;
-		const setValidationError = jest.fn();
-		const validationResult = PurchasePriceThresholdValidation(
-			settings.purchase_price_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns true when setting is not enabled', () => {
-		settings.purchase_price_threshold.enabled = false;
-		settings.purchase_price_threshold.block = false;
-		settings.purchase_price_threshold.max_amount = null;
-		settings.purchase_price_threshold.min_amount = null;
-		const setValidationError = jest.fn();
-		const validationResult = PurchasePriceThresholdValidation(
-			settings.purchase_price_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns false when amounts are not set', () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = false;
-		settings.purchase_price_threshold.max_amount = null;
-		settings.purchase_price_threshold.min_amount = null;
-		const setValidationError = jest.fn();
-		const validationResult = PurchasePriceThresholdValidation(
-			settings.purchase_price_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( false );
-		expect( setValidationError.mock.calls.length ).toBe( 1 );
-		expect( setValidationError.mock.calls[ 0 ] ).toContain(
-			'A price range must be set for the "Purchase Price threshold" filter.'
-		);
-	} );
-
-	test( 'validation returns false when min amount is greater than max amount', () => {
-		settings.purchase_price_threshold.enabled = true;
-		settings.purchase_price_threshold.block = false;
-		settings.purchase_price_threshold.max_amount = 10;
-		settings.purchase_price_threshold.min_amount = 100;
-		const setValidationError = jest.fn();
-		const validationResult = PurchasePriceThresholdValidation(
-			settings.purchase_price_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( false );
-		expect( setValidationError.mock.calls.length ).toBe( 1 );
-		expect( setValidationError.mock.calls[ 0 ] ).toContain(
-			'Maximum purchase price must be greater than the minimum purchase price.'
-		);
-	} );
+			],
+		],
+	] )(
+		'validates enabled=%s with a minimum of %s and a maximum of %s',
+		( enabled, min, max, expectedErrors ) => {
+			const errors = [];
+			const isValid = PurchasePriceThresholdValidation(
+				{ enabled, block: false, min_amount: min, max_amount: max },
+				( errorMessage ) => errors.push( errorMessage )
+			);
+			expect( isValid ).toBe( expectedErrors.length === 0 );
+			expect( errors ).toStrictEqual( expectedErrors );
+		}
+	);
 } );

@@ -2,251 +2,165 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { within } from '@testing-library/react';
+
 /**
  * Internal dependencies
  */
-import FraudPreventionSettingsContext from '../../context';
+import { renderRule } from 'jest-utils/fraud-protection';
 import OrderItemsThresholdRuleCard, {
 	OrderItemsThresholdValidation,
 } from '../order-items-threshold';
 
-describe( 'Order items threshold card', () => {
+const renderCard = ( { enabled, block, min, max } ) => {
+	const { container } = renderRule( <OrderItemsThresholdRuleCard />, {
+		order_items_threshold: {
+			enabled,
+			block,
+			min_items: min,
+			max_items: max,
+		},
+	} );
+	return within( container );
+};
+
+describe( 'order items threshold card', () => {
+	const originalWcpaySettings = global.wcpaySettings;
+	const toggleName = 'Enable Order Items Threshold filter';
+	const warning = 'An item range must be set for this filter to take effect.';
+
 	beforeEach( () => {
 		global.wcpaySettings = {
-			featureFlags: {
-				isFRTReviewFeatureActive: false,
-			},
+			...originalWcpaySettings,
+			featureFlags: { isFRTReviewFeatureActive: false },
 		};
 	} );
 
-	const settings = {
-		order_items_threshold: {
+	afterEach( () => {
+		global.wcpaySettings = originalWcpaySettings;
+	} );
+
+	test( 'shows the unchecked filter and hides its range fields when disabled', () => {
+		const card = renderCard( {
 			enabled: false,
 			block: false,
-			min_items: null,
-			max_items: null,
-		},
-	};
-	const setSettings = jest.fn();
-	const contextValue = {
-		protectionSettingsUI: settings,
-		setProtectionSettingsUI: setSettings,
-		setIsDirty: jest.fn(),
-	};
-
-	test( 'renders correctly', () => {
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<OrderItemsThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders correctly when enabled', () => {
-		settings.order_items_threshold.enabled = true;
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<OrderItemsThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders warning when both fields are empty', () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = true;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<OrderItemsThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
+			min: 1,
+			max: 2,
+		} );
 		expect(
-			screen.queryByText(
-				'An item range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).toBeInTheDocument();
+			card.getByRole( 'heading', { name: 'Order Items Threshold' } )
+		).toBeVisible();
+		const toggle = card.getByRole( 'checkbox', { name: toggleName } );
+		expect( toggle ).not.toBeChecked();
+		expect( toggle ).toHaveAccessibleDescription(
+			'This filter compares the amount of items in an order to the minimum and maximum counts that you specify. ' +
+				'When enabled the payment will be blocked.'
+		);
+		expect( card.queryByRole( 'spinbutton' ) ).not.toBeInTheDocument();
+		expect( card.queryByText( warning ) ).not.toBeInTheDocument();
 	} );
 
-	test( "doesn't render warning when only min items field is filled", () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = true;
-		settings.order_items_threshold.min_items = 1;
-		settings.order_items_threshold.max_items = null;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<OrderItemsThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
+	test( 'shows the checked filter and its saved limits', () => {
+		const card = renderCard( {
+			enabled: true,
+			block: false,
+			min: 1,
+			max: 2,
+		} );
 		expect(
-			screen.queryByText(
-				'An item range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).not.toBeInTheDocument();
+			card.getByRole( 'checkbox', { name: toggleName } )
+		).toBeChecked();
+		const minimum = card.getByRole( 'spinbutton', {
+			name: 'Minimum items per order',
+		} );
+		const maximum = card.getByRole( 'spinbutton', {
+			name: 'Maximum items per order',
+		} );
+
+		expect( minimum ).toBeEnabled();
+		expect( maximum ).toBeEnabled();
+		expect( minimum ).toHaveAttribute( 'min', '1' );
+		expect( maximum ).toHaveAttribute( 'min', '1' );
+		expect( minimum ).toHaveAccessibleDescription(
+			'Leave blank for no limit'
+		);
+		expect( maximum ).toHaveAccessibleDescription(
+			'Leave blank for no limit'
+		);
+		expect( minimum ).toHaveValue( 1 );
+		expect( maximum ).toHaveValue( 2 );
 	} );
 
-	test( "doesn't render warning when only max items field is filled", () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = true;
-		settings.order_items_threshold.min_items = null;
-		settings.order_items_threshold.max_items = 1;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<OrderItemsThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
+	test( 'warns when both limits are empty', () => {
+		const card = renderCard( {
+			enabled: true,
+			block: true,
+			min: null,
+			max: null,
+		} );
+		expect( card.getByText( 'Warning notice' ) ).toBeInTheDocument();
+		expect( card.getByText( warning ) ).toBeVisible();
+	} );
+
+	test.each( [
+		[ 1, null ],
+		[ null, 2 ],
+		[ 1, 2 ],
+	] )(
+		'does not warn with a minimum of %s and a maximum of %s',
+		( min, max ) => {
+			const card = renderCard( { enabled: true, block: true, min, max } );
+			expect( card.queryByText( warning ) ).not.toBeInTheDocument();
+		}
+	);
+
+	test( 'shows an error when the minimum exceeds the maximum', () => {
+		const card = renderCard( {
+			enabled: true,
+			block: true,
+			min: 2,
+			max: 1,
+		} );
+		expect( card.getByText( 'Error notice' ) ).toBeInTheDocument();
 		expect(
-			screen.queryByText(
-				'An item range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
+			card.getByText(
+				'Maximum item count must be greater than the minimum item count.'
 			)
-		).not.toBeInTheDocument();
+		).toBeVisible();
+		expect( card.queryByText( warning ) ).not.toBeInTheDocument();
 	} );
 
-	test( "doesn't render warning when both fields are filled", () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = true;
-		settings.order_items_threshold.min_items = 1;
-		settings.order_items_threshold.max_items = 2;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<OrderItemsThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect(
-			screen.queryByText(
-				'An item range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).not.toBeInTheDocument();
-	} );
-
-	test( 'renders error when min items is greater than max items', () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = true;
-		settings.order_items_threshold.min_items = 2;
-		settings.order_items_threshold.max_items = 1;
-		render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<OrderItemsThresholdRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect(
-			screen.queryByText(
-				'An item range must be set for this filter to take effect.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).not.toBeInTheDocument();
-		expect(
-			screen.queryByText(
-				'Maximum item count must be greater than the minimum item count.',
-				{
-					ignore: '.a11y-speak-region',
-				}
-			)
-		).toBeInTheDocument();
-	} );
-
-	test( 'validation returns true when `min_items` is set', () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = false;
-		settings.order_items_threshold.max_items = null;
-		settings.order_items_threshold.min_items = 100;
-		const setValidationError = jest.fn();
-		const validationResult = OrderItemsThresholdValidation(
-			settings.order_items_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns true when `max_amount` is set', () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = false;
-		settings.order_items_threshold.max_items = 100;
-		settings.order_items_threshold.min_items = null;
-		const setValidationError = jest.fn();
-		const validationResult = OrderItemsThresholdValidation(
-			settings.order_items_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns true when both are set', () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = false;
-		settings.order_items_threshold.max_items = 100;
-		settings.order_items_threshold.min_items = 10;
-		const setValidationError = jest.fn();
-		const validationResult = OrderItemsThresholdValidation(
-			settings.order_items_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns true when setting is not enabled', () => {
-		settings.order_items_threshold.enabled = false;
-		settings.order_items_threshold.block = false;
-		settings.order_items_threshold.max_items = null;
-		settings.order_items_threshold.min_items = null;
-		const setValidationError = jest.fn();
-		const validationResult = OrderItemsThresholdValidation(
-			settings.order_items_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( true );
-		expect( setValidationError.mock.calls.length ).toBe( 0 );
-	} );
-
-	test( 'validation returns false when amounts are not set', () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = false;
-		settings.order_items_threshold.max_items = null;
-		settings.order_items_threshold.min_items = null;
-		const setValidationError = jest.fn();
-		const validationResult = OrderItemsThresholdValidation(
-			settings.order_items_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( false );
-		expect( setValidationError.mock.calls.length ).toBe( 1 );
-		expect( setValidationError.mock.calls[ 0 ] ).toContain(
-			'An item range must be set for the "Order Item Threshold" filter.'
-		);
-	} );
-
-	test( 'validation returns false when min amount is greater than max amount', () => {
-		settings.order_items_threshold.enabled = true;
-		settings.order_items_threshold.block = false;
-		settings.order_items_threshold.max_items = 10;
-		settings.order_items_threshold.min_items = 100;
-		const setValidationError = jest.fn();
-		const validationResult = OrderItemsThresholdValidation(
-			settings.order_items_threshold,
-			setValidationError
-		);
-		expect( validationResult ).toBe( false );
-		expect( setValidationError.mock.calls.length ).toBe( 1 );
-		expect( setValidationError.mock.calls[ 0 ] ).toContain(
-			'Maximum item count must be greater than the minimum item count on the "Order Item Threshold" rule.'
-		);
-	} );
+	test.each( [
+		[ true, 100, null, [] ],
+		[ true, null, 100, [] ],
+		[ true, 10, 100, [] ],
+		[ false, null, null, [] ],
+		[
+			true,
+			null,
+			null,
+			[
+				'An item range must be set for the "Order Item Threshold" filter.',
+			],
+		],
+		[
+			true,
+			100,
+			10,
+			[
+				'Maximum item count must be greater than the minimum item count on the "Order Item Threshold" rule.',
+			],
+		],
+	] )(
+		'validates enabled=%s with a minimum of %s and a maximum of %s',
+		( enabled, min, max, expectedErrors ) => {
+			const errors = [];
+			const isValid = OrderItemsThresholdValidation(
+				{ enabled, block: false, min_items: min, max_items: max },
+				( errorMessage ) => errors.push( errorMessage )
+			);
+			expect( isValid ).toBe( expectedErrors.length === 0 );
+			expect( errors ).toStrictEqual( expectedErrors );
+		}
+	);
 } );
