@@ -167,7 +167,7 @@ describe( 'DisputeAwaitingResponseDetails - Visa Compliance', () => {
 		} );
 
 		try {
-			const { rerender } = renderWithContext( details() );
+			const { container, rerender } = renderWithContext( details() );
 			expect(
 				screen.getByRole( 'heading', { name: 'Dispute details' } )
 			).toBeInTheDocument();
@@ -179,9 +179,10 @@ describe( 'DisputeAwaitingResponseDetails - Visa Compliance', () => {
 					name: 'By checking this box, you acknowledge that challenging this Visa compliance dispute incurs a $500 USD network fee, which will be refunded if you win the dispute.',
 				} )
 			).not.toBeChecked();
+			const overview = within( container );
 			const summaryRow = ( label: string ) =>
 				within(
-					screen.getByText( label ).closest( 'li' ) as HTMLLIElement
+					overview.getByText( label ).closest( 'li' ) as HTMLLIElement
 				);
 			expect(
 				summaryRow( 'Dispute Amount' ).getByText( '$50.00' )
