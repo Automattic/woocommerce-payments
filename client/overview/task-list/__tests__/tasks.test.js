@@ -13,9 +13,9 @@ import { getTasks, taskSort } from '../tasks';
 import { getDisputeResolutionTask } from '../tasks/dispute-task';
 import { getAdminUrl } from 'wcpay/utils';
 import { recordEvent } from 'tracks';
+import { overrideProperty } from 'jest-utils/browser-state';
 
-const realDateNow = Date.now;
-const mockHistoryPush = jest.fn();
+let mockHistoryPush;
 jest.mock( '@woocommerce/navigation', () => ( {
 	getHistory: () => ( {
 		push: mockHistoryPush,
@@ -24,6 +24,31 @@ jest.mock( '@woocommerce/navigation', () => ( {
 jest.mock( 'tracks', () => ( {
 	recordEvent: jest.fn(),
 } ) );
+
+let now;
+let restoreCaseState;
+beforeEach( () => {
+	const previousDefaultZone = moment.defaultZone?.name;
+	const previousHistoryPush = mockHistoryPush;
+	const restoreSettings = overrideProperty(
+		global,
+		'wcpaySettings',
+		global.wcpaySettings
+	);
+	const restoreClock = overrideProperty( Date, 'now', () => now );
+	now = Date.parse( '2023-02-01T08:00:00.000Z' );
+	mockHistoryPush = jest.fn();
+	restoreCaseState = () => {
+		restoreClock();
+		restoreSettings();
+		moment.tz.setDefault( previousDefaultZone );
+		mockHistoryPush = previousHistoryPush;
+	};
+} );
+
+afterEach( () => {
+	restoreCaseState();
+} );
 
 const mockActiveDisputes = [
 	{
@@ -117,15 +142,10 @@ const mockActiveDisputes = [
 ];
 
 describe( 'getTasks()', () => {
-	// Get current timezone
-	const currentTimezone = moment.tz.guess();
-
 	beforeEach( () => {
 		// set local timezone to EST (not daylight savings time)
 		// Note Etc/GMT+5 === UTC-5
 		moment.tz.setDefault( 'Etc/GMT+5' );
-		// mock Date.now that moment library uses to get current date for testing purposes
-		Date.now = jest.fn( () => new Date( '2023-02-01T08:00:00.000Z' ) );
 
 		global.wcpaySettings = {
 			accountStatus: {
@@ -169,10 +189,6 @@ describe( 'getTasks()', () => {
 			},
 			dateFormat: 'M j, Y',
 		};
-	} );
-	afterEach( () => {
-		Date.now = realDateNow;
-		moment.tz.setDefault( currentTimezone );
 	} );
 	it( 'should include business details when flag is set', () => {
 		const actual = getTasks( {
@@ -308,21 +324,40 @@ describe( 'getTasks()', () => {
 		);
 	} );
 
-	it( 'returns the expected keys when the account is not onboarded', () => {
-		global.wcSettings.accountStatus = {
-			error: true,
-		};
-
-		const tasks = getTasks( {
-			showUpdateDetailsTask: true,
-			wpcomReconnectUrl: 'http://example.com',
+	it( 'asks the merchant to reconnect and finish setup when account details are missing', () => {
+		global.wcpaySettings.accountStatus.detailsSubmitted = false;
+		const restoreWooSettings = overrideProperty( global, 'wcSettings', {
+			...global.wcSettings,
+			accountStatus: { status: 'complete', detailsSubmitted: true },
 		} );
 
-		expect( tasks ).toEqual(
-			expect.arrayContaining( [
-				expect.objectContaining( { key: 'reconnect-wpcom-user' } ),
-			] )
-		);
+		try {
+			const tasks = getTasks( {
+				showUpdateDetailsTask: true,
+				wpcomReconnectUrl: 'http://example.com',
+			} );
+
+			expect(
+				tasks.map( ( { key, completed, actionLabel } ) => ( {
+					key,
+					completed,
+					actionLabel,
+				} ) )
+			).toStrictEqual( [
+				{
+					key: 'complete-setup',
+					completed: false,
+					actionLabel: 'Finish setup',
+				},
+				{
+					key: 'reconnect-wpcom-user',
+					completed: false,
+					actionLabel: 'Reconnect',
+				},
+			] );
+		} finally {
+			restoreWooSettings();
+		}
 	} );
 
 	it( 'should not include the dispute resolution task without a summary', () => {
@@ -346,7 +381,7 @@ describe( 'getTasks()', () => {
 
 	it( 'should not include the dispute resolution task if dispute due_by > 7 days', () => {
 		// Set Date.now to - 7 days to reduce urgency of disputes.
-		Date.now = jest.fn( () => new Date( '2023-01-24T08:00:00.000Z' ) );
+		now = Date.parse( '2023-01-24T08:00:00.000Z' );
 		const actual = getTasks( {
 			activeDisputesSummary: {
 				count: 3,
@@ -384,7 +419,7 @@ describe( 'getTasks()', () => {
 
 	it( 'should include the dispute resolution task', () => {
 		// Set Date.now to - 5 days to reduce urgency of dispute.
-		Date.now = jest.fn( () => new Date( '2023-01-27T08:00:00.000Z' ) );
+		now = Date.parse( '2023-01-27T08:00:00.000Z' );
 		const actual = getTasks( {
 			activeDispute: mockActiveDisputes[ 0 ],
 			activeDisputesSummary: {
@@ -433,12 +468,6 @@ describe( 'getTasks()', () => {
 
 	it( 'should include the dispute resolution task with multiple disputes from a single currency', () => {
 		const actual = getTasks( {
-			accountStatus: {
-				status: 'restricted_soon',
-				currentDeadline: 1620857083,
-				pastDue: false,
-				accountLink: 'http://example.com',
-			},
 			activeDisputesSummary: {
 				count: 2,
 				amount_by_currency: { usd: 2000 },
@@ -462,7 +491,7 @@ describe( 'getTasks()', () => {
 
 	it( 'should include the dispute resolution task with multiple disputes', () => {
 		// Set Date.now to - 5 days to reduce urgency of disputes.
-		Date.now = jest.fn( () => new Date( '2023-01-27T08:00:00.000Z' ) );
+		now = Date.parse( '2023-01-27T08:00:00.000Z' );
 		const actual = getTasks( {
 			activeDisputesSummary: {
 				count: 3,
@@ -488,13 +517,9 @@ describe( 'getTasks()', () => {
 
 describe( 'getDisputeResolutionTask()', () => {
 	const nextWeekDeadline = '2023-02-03 23:59:59';
-	// Get current timezone
-	const currentTimezone = moment.tz.guess();
 
 	beforeEach( () => {
 		moment.tz.setDefault( 'Etc/GMT+5' );
-		Date.now = jest.fn( () => new Date( '2023-02-01T08:00:00.000Z' ) );
-		mockHistoryPush.mockClear();
 
 		global.wcpaySettings = {
 			zeroDecimalCurrencies: [],
@@ -530,10 +555,6 @@ describe( 'getDisputeResolutionTask()', () => {
 			},
 			dateFormat: 'M j, Y',
 		};
-	} );
-	afterEach( () => {
-		Date.now = realDateNow;
-		moment.tz.setDefault( currentTimezone );
 	} );
 
 	it( 'uses the complete summary count and amount', () => {
@@ -590,7 +611,7 @@ describe( 'getDisputeResolutionTask()', () => {
 	} );
 
 	it( 'uses the dated subtitle for a deadline tomorrow with less than 24 hours remaining', () => {
-		Date.now = jest.fn( () => new Date( '2023-02-01T23:00:00.000Z' ) );
+		now = Date.parse( '2023-02-01T23:00:00.000Z' );
 		const task = getDisputeResolutionTask( {
 			count: 1,
 			amount_by_currency: { usd: 1000 },
@@ -713,8 +734,7 @@ describe( 'getDisputeResolutionTask()', () => {
 
 describe( 'taskSort()', () => {
 	beforeEach( () => {
-		// mock Date.now that moment library uses to get current date for testing purposes
-		Date.now = jest.fn( () => new Date( '2023-02-01T12:33:37.000Z' ) );
+		now = Date.parse( '2023-02-01T12:33:37.000Z' );
 
 		global.wcpaySettings = {
 			accountStatus: {
@@ -739,9 +759,6 @@ describe( 'taskSort()', () => {
 				},
 			},
 		};
-	} );
-	afterEach( () => {
-		Date.now = realDateNow;
 	} );
 	it( 'should sort the tasks', () => {
 		const unsortedTasks = getTasks( {
@@ -846,8 +863,6 @@ describe( 'taskSort()', () => {
 	} );
 
 	it( 'early fraud warning task action opens the payment for a single warning and records the event', () => {
-		mockHistoryPush.mockClear();
-
 		const [ task ] = getTasks( {
 			activeEarlyFraudWarnings: [
 				{
@@ -893,8 +908,6 @@ describe( 'taskSort()', () => {
 	} );
 
 	it( 'each early fraud warning task action opens that payment and records the active count', () => {
-		mockHistoryPush.mockClear();
-
 		const tasks = getTasks( {
 			activeEarlyFraudWarnings: [
 				{
