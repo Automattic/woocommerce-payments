@@ -184,28 +184,29 @@ describe( 'Deposits overviews selectors', () => {
 		);
 	} );
 
-	test( 'Properly groups by currency', () => {
+	test( 'Groups balances by currency and puts the default currency first', () => {
+		const overviews = {
+			...overviewsFixture,
+			deposit: {
+				last_paid: overviewsFixture.deposit.last_paid.toReversed(),
+			},
+		};
 		const computed = getAllDepositsOverviews( {
 			deposits: {
 				overviews: {
-					data: overviewsFixture,
+					data: overviews,
 				},
 			},
 		} );
 
 		expect( computed.account ).toStrictEqual( overviewsFixture.account );
-		expect( computed.currencies.length ).toEqual( 2 );
+		expect(
+			computed.currencies.map( ( entry ) => entry.currency )
+		).toStrictEqual( [ 'usd', 'eur' ] );
 
 		const first = computed.currencies[ 0 ];
 		const second = computed.currencies[ 1 ];
 
-		// Verify that the default currency is always first.
-		// eslint-disable-next-line prettier/prettier
-		expect( first.currency ).toEqual(
-			overviewsFixture.account.default_currency
-		);
-
-		// Check the grouping
 		checkResult( first.lastPaid, 'deposit.last_paid', first );
 		checkResult( first.pending, 'balance.pending', first );
 		checkResult( first.available, 'balance.available', first );
