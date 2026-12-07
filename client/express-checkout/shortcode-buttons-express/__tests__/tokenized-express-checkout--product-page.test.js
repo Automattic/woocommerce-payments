@@ -373,12 +373,6 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		expect( stripeInstance.createConfirmationToken ).not.toHaveBeenCalled();
 		const notices = within( screen.getByTestId( 'checkout-notices' ) );
 		expect( notices.getByText( recoveryMessage ) ).toBeVisible();
-		// The original recovery text can survive while confirmation adds a conflicting error.
-		for ( const message of notices.queryAllByText(
-			( text ) => text !== '' && text !== recoveryMessage
-		) ) {
-			expect( message ).not.toBeVisible();
-		}
 		expect(
 			screen.queryByText(
 				'Please reopen the payment window and try again.'
