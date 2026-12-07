@@ -7,33 +7,33 @@ import 'whatwg-fetch';
  * Internal dependencies
  */
 import { server } from './utilities/msw-server';
+import { finalizeMswTest } from './jest-msw-lifecycle';
 
-let handleUnhandledRequest;
+const unhandledRequests = [];
+
 beforeAll( () => {
-	handleUnhandledRequest = jest.fn().mockImplementation( ( req ) => {
-		// eslint-disable-next-line no-console
-		console.error( `
-[jest-msw-setup.js]
-Error: intercepted a request without a matching request handler:
-
-• ${ req.method } ${ req.url }
-
-Please create a request handler for it.` );
+	server.listen( {
+		onUnhandledRequest: ( { method, url } ) => {
+			const request = `${ method } ${ url }`;
+			unhandledRequests.push( request );
+			throw new Error(
+				`No matching MSW request handler for ${ request }`
+			);
+		},
 	} );
-
-	// ensures that all requests made in the tests are handled.
-	// if a request is made without its handler, this will throw an error.
-	server.listen( { onUnhandledRequest: handleUnhandledRequest } );
-	server.events.on( 'request:unhandled', handleUnhandledRequest );
 } );
 
-afterEach( () => {
-	// ensures the test fails if the handler has been called.
-	expect( handleUnhandledRequest ).not.toHaveBeenCalled();
-
-	// ensures the request handlers between each test do not leak to other, irrelevant tests.
+global[ finalizeMswTest ] = () => {
+	const requests = unhandledRequests.splice( 0 );
 	server.resetHandlers();
-} );
+
+	// The application may catch a request failure before the test can see it.
+	if ( requests.length ) {
+		throw new Error(
+			`Requests without matching MSW handlers:\n${ requests.join( '\n' ) }`
+		);
+	}
+};
 
 afterAll( () => {
 	server.close();
