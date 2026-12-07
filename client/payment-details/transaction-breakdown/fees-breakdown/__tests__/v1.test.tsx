@@ -7,16 +7,7 @@ import React from 'react';
 /** Internal dependencies */
 import FeesBreakdown from '../';
 import { TimelineFeeBreakdown, TimelineItem } from 'wcpay/data/timeline/types';
-
-declare const global: {
-	wcpaySettings: {
-		zeroDecimalCurrencies: string[];
-		currencyData: Record< string, any >;
-		connect: {
-			country: string;
-		};
-	};
-};
+import { overrideProperty } from 'jest-utils/browser-state';
 
 const baseTransactionDetails = {
 	store_currency: 'USD',
@@ -40,8 +31,10 @@ const renderWithEnvelope = ( breakdown: TimelineFeeBreakdown ) => {
 };
 
 describe( 'FeesBreakdown (envelope v1)', () => {
+	let restoreSettings: () => void;
+
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
 			zeroDecimalCurrencies: [],
 			connect: { country: 'US' },
 			currencyData: {
@@ -54,10 +47,14 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 					precision: 2,
 				},
 			},
-		};
+		} );
 	} );
 
-	it( 'renders a base fee row from the envelope', () => {
+	afterEach( () => {
+		restoreSettings();
+	} );
+
+	it( 'renders the nominal fee and total from the envelope', () => {
 		renderWithEnvelope( {
 			rows: [
 				{
@@ -68,6 +65,7 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 					currency: 'USD',
 					rate: {
 						percentage: 0.029,
+						percentage_display: '2.90%',
 						fixed: 30,
 						fixed_currency: 'USD',
 					},
@@ -84,42 +82,11 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 			notes: [],
 		} );
 
-		expect( screen.getByText( 'Base fee' ) ).toBeInTheDocument();
-		expect( screen.getByText( 'Total' ) ).toBeInTheDocument();
-	} );
-
-	it( 'renders only the nominal fee for Amazon Pay non-card refunded', () => {
-		// Server absorbs Stripe passthrough and our refund silently: the
-		// envelope arrives with a single nominal base row matching our
-		// fee schedule. Merchant never sees "Stripe processing fee" or
-		// "Fee adjustment" anywhere.
-		renderWithEnvelope( {
-			rows: [
-				{
-					key: 'base',
-					kind: 'fee',
-					label: null,
-					amount: 62,
-					currency: 'USD',
-					rate: {
-						percentage: 0.029,
-						fixed: 30,
-						fixed_currency: 'USD',
-					},
-					meta: null,
-				},
-			],
-			totals: {
-				fee: { amount: 62, currency: 'USD' },
-				tax: { amount: 0, currency: 'USD' },
-				net: { amount: 938, currency: 'USD' },
-				capture_net: { amount: 938, currency: 'USD' },
-				gross: { amount: 1000, currency: 'USD' },
-			},
-			notes: [],
-		} );
-
-		expect( screen.getByText( 'Base fee' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'table', { name: 'Transaction fees breakdown' } )
+		).toHaveTextContent(
+			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.62\)\s*Total\s*\$0\.62$/
+		);
 		expect(
 			screen.queryByText( /Stripe processing fee/i )
 		).not.toBeInTheDocument();

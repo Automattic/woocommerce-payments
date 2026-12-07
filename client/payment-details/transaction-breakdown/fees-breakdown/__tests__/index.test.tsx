@@ -65,7 +65,7 @@ describe( 'FeesBreakdown', () => {
 		};
 	} );
 
-	it( 'should render null when fee_rates or transaction_details are missing', () => {
+	it( 'renders null when fee rates are missing', () => {
 		const { container } = render(
 			<FeesBreakdown
 				event={
