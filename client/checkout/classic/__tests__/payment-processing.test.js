@@ -1688,8 +1688,12 @@ describe( 'Stripe.js slow to load', () => {
 		eventHandlersFromElementsCreate.loaderror.forEach( ( handler ) =>
 			handler( { error: { message: 'Invalid configuration' } } )
 		);
+		// Remounting the same box returns early, so remount where it really
+		// happens: into the box WooCommerce puts in place of the old one.
+		replaceCardBox();
 
 		await mountStripePaymentElement( apiMock, cardElement );
+		expect( mockMountFunction ).toHaveBeenCalledWith( cardElement );
 		await processPayment( apiMock, checkoutForm, 'card' );
 		await new Promise( ( resolve ) => setImmediate( resolve ) );
 
