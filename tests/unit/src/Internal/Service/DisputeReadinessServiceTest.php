@@ -135,10 +135,10 @@ class DisputeReadinessServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_statement_descriptor_is_complete_when_it_matches_store_name() {
-		update_option( 'blogname', 'Example Store' );
+		update_option( 'blogname', 'Mica' );
 		$this->mock_account_data(
 			[
-				'statement_descriptor' => 'Example Store',
+				'statement_descriptor' => 'MICA',
 				'business_profile'     => [
 					'support_phone' => '+15555555555',
 				],
@@ -152,7 +152,7 @@ class DisputeReadinessServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'looks_recognizable', $signal['reason'] );
 	}
 
-	public function test_statement_descriptor_handles_generic_store_name_candidate() {
+	public function test_statement_descriptor_accepts_long_unmatched_name() {
 		update_option( 'blogname', 'My Store' );
 		$this->mock_account_data(
 			[

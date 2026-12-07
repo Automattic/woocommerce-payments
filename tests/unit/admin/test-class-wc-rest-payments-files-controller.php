@@ -47,6 +47,12 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 
 	public function set_up() {
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway() );
+
+		foreach ( [ self::STORE_LOGO_FILE_ID, self::OTHER_FILE_ID, 'file_mock_ID' ] as $file_id ) {
+			delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . $file_id . '_0' );
+		}
+
 		$this->mock_api_client = $this->createMock( WC_Payments_API_Client::class );
 		$this->controller      = new WC_REST_Payments_Files_Controller( $this->mock_api_client );
 
@@ -56,9 +62,6 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 
 	public function tear_down() {
 		$this->swap_api_client( $this->original_api_client );
-		WC_Payments::get_gateway()->update_option( 'platform_checkout_store_logo', '' );
-		delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . self::STORE_LOGO_FILE_ID . '_0' );
-		delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . self::OTHER_FILE_ID . '_0' );
 		wp_set_current_user( 0 );
 
 		parent::tear_down();
@@ -217,8 +220,6 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 'test_file_content', $response->get_data() );
 		$this->assertSame( 200, $response->status );
-
-		delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . 'file_mock_ID_0' );
 	}
 
 	public function test_get_file_caches_purpose_between_requests() {
@@ -250,8 +251,6 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 'test_file_content', $second_response->get_data() );
 		$this->assertSame( 200, $second_response->status );
-
-		delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . 'file_mock_ID_0' );
 	}
 
 	public function test_get_file_no_file() {
@@ -275,8 +274,16 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 		$data = $response->get_error_data();
 		$this->assertArrayHasKey( 'status', $data );
 		$this->assertSame( 404, $data['status'] );
+	}
 
-		delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . 'file_mock_ID_0' );
+	public function test_upload_file_error_keeps_its_http_status() {
+		$this->mock_api_client
+			->method( 'upload_file' )
+			->willThrowException( new API_Exception( 'This file exceeds the maximum upload size of 1 MB for this site.', 'wcpay_evidence_file_max_size', 400 ) );
+
+		$response = $this->controller->upload_file( new WP_REST_Request( 'POST' ) );
+
+		$this->assertSame( 400, $response->get_error_data()['status'] );
 	}
 
 	public function test_get_file_content_exception() {
@@ -300,8 +307,6 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 		$data = $response->get_error_data();
 		$this->assertArrayHasKey( 'status', $data );
 		$this->assertSame( 500, $data['status'] );
-
-		delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . 'file_mock_ID_0' );
 	}
 
 	public function test_get_file_no_permission() {
@@ -317,8 +322,6 @@ class WC_REST_Payments_Files_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertInstanceOf( 'WP_Error', $response );
 		$data = $response->get_error_data();
 		$this->assertSame( $data['status'], 401 );
-
-		delete_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . 'file_mock_ID_0' );
 	}
 
 	public function test_get_file_exception() {

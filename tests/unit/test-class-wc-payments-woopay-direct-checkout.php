@@ -19,6 +19,13 @@ class WC_Payments_WooPay_Direct_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $direct_checkout;
 
+	/**
+	 * Session entries before this fixture.
+	 *
+	 * @var array
+	 */
+	private $original_session_entries = [];
+
 	public function set_up() {
 		parent::set_up();
 
@@ -31,13 +38,17 @@ class WC_Payments_WooPay_Direct_Checkout_Test extends WCPAY_UnitTestCase {
 			->getMock();
 		$this->direct_checkout->method( 'is_checkout_request' )->willReturn( true );
 
-		WC()->session->set( 'store_api_draft_order', null );
-		WC()->session->set( 'order_awaiting_payment', null );
+		$session = WC()->session;
+		foreach ( [ 'store_api_draft_order', 'order_awaiting_payment' ] as $key ) {
+			$this->original_session_entries[ $key ] = $session->get( $key );
+			$session->set( $key, null );
+		}
 	}
 
 	public function tear_down() {
-		WC()->session->set( 'store_api_draft_order', null );
-		WC()->session->set( 'order_awaiting_payment', null );
+		foreach ( $this->original_session_entries as $key => $value ) {
+			WC()->session->set( $key, $value );
+		}
 
 		parent::tear_down();
 	}

@@ -14,6 +14,50 @@ use Automattic\Jetpack\Constants;
  */
 class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
+	private const ADMIN_GLOBALS = [
+		'current_screen' => true,
+		'menu'           => true,
+		'submenu'        => true,
+		'taxnow'         => true,
+		'theorder'       => true,
+		'typenow'        => true,
+	];
+
+	private const SCREEN_ID = 'woocommerce_page_wc-settings';
+
+	/**
+	 * A gateway ID WooPayments registers, so WooCommerce's exact lookup resolves it.
+	 */
+	const REGISTERED_GATEWAY_ID = 'woocommerce_payments';
+
+	/**
+	 * The Apple Pay express checkout payment method name, which no gateway is registered under.
+	 */
+	const APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID = 'woocommerce_payments_express_checkout_applePay';
+
+	/**
+	 * The Google Pay express checkout payment method name, which no gateway is registered under.
+	 */
+	const GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID = 'woocommerce_payments_express_checkout_googlePay';
+
+	/**
+	 * The HPOS order edit screen, where the order actions script is enqueued.
+	 */
+	const ORDER_EDIT_SCREEN_ID = 'woocommerce_page_wc-orders';
+
+	/**
+	 * An order paid in US dollars on an account that settles in Hong Kong dollars, which WooCommerce also shows as "$".
+	 */
+	const ORDER_CURRENCY      = 'USD';
+	const SETTLEMENT_CURRENCY = 'HKD';
+	const FEE                 = 167.73;
+
+	const ZERO_DECIMAL_SETTLEMENT_CURRENCY = 'JPY';
+	const ZERO_DECIMAL_FEE                 = 160;
+
+	const CODE_AS_SYMBOL_CURRENCY = 'CHF';
+	const MARKUP_CURRENCY         = '<a href="https://example.com">X</a>';
+
 	/**
 	 * @var WC_Payments_Account|MockObject
 	 */
@@ -67,11 +111,19 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	private $mock_database_cache;
 
 	/**
-	 * Backup object of $GLOBALS['current_screen'].
-	 *
-	 * @var object
+	 * @var array
 	 */
-	private $current_screen_backup;
+	private $previous_admin_globals;
+
+	/**
+	 * @var ReflectionProperty
+	 */
+	private $screen_registry;
+
+	/**
+	 * @var array
+	 */
+	private $previous_screen_entry;
 
 	/**
 	 * @var WC_Payments_Admin
@@ -79,16 +131,32 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	private $payments_admin;
 
 	public function set_up() {
+		$this->previous_admin_globals = array_intersect_key( $GLOBALS, self::ADMIN_GLOBALS );
 		parent::set_up();
 
-		global $menu, $submenu;
+		if ( ! class_exists( WP_Screen::class ) ) {
+			require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+		}
 
-		$menu    = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
-		$submenu = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->screen_registry = new ReflectionProperty( WP_Screen::class, '_registry' );
+		$this->screen_registry->setAccessible( true );
+		$registry                    = $this->screen_registry->getValue();
+		$this->previous_screen_entry = array_intersect_key( $registry, [ self::SCREEN_ID => true ] );
+		// WP_Screen::get() can reinitialize an inactive screen with matching ID.
+		unset( $registry[ self::SCREEN_ID ] );
+		$this->screen_registry->setValue( null, $registry );
 
-		// Mock screen.
-		$this->current_screen_backup = $GLOBALS['current_screen'] ?? null;
-		$GLOBALS['current_screen']   = $this->get_screen_mock(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$screen = WP_Screen::get( self::SCREEN_ID );
+
+		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
+		unset( $GLOBALS['theorder'] );
+		$GLOBALS['menu']           = null;
+		$GLOBALS['submenu']        = null;
+		$GLOBALS['current_screen'] = $screen;
+		$GLOBALS['typenow']        = $screen->post_type;
+		$GLOBALS['taxnow']         = $screen->taxonomy;
+		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+
 		if ( ! did_action( 'current_screen' ) ) {
 			do_action( 'current_screen', $GLOBALS['current_screen'] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 		}
@@ -146,12 +214,23 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
-		// Restore screen backup.
-		if ( $this->current_screen_backup ) {
-			$GLOBALS['current_screen'] = $this->current_screen_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		}
+		try {
+			parent::tear_down();
+		} finally {
+			if ( $this->screen_registry ) {
+				$registry = $this->screen_registry->getValue();
+				unset( $registry[ self::SCREEN_ID ] );
+				$this->screen_registry->setValue( null, $registry + $this->previous_screen_entry );
+			}
 
-		parent::tear_down();
+			foreach ( self::ADMIN_GLOBALS as $name => $unused ) {
+				if ( array_key_exists( $name, $this->previous_admin_globals ) ) {
+					$GLOBALS[ $name ] = $this->previous_admin_globals[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+		}
 	}
 
 	public function test_it_does_not_render_settings_badge(): void {
@@ -276,52 +355,50 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_reports_route_redirects_when_feature_flag_is_enabled_but_account_is_invalid() {
-		add_filter(
-			'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME,
-			function () {
-				return '1';
-			}
-		);
+		$flag_hook      = 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME;
+		$enable_reports = static function () {
+			return '1';
+		};
 
 		$this->mock_current_user_is_admin();
 
 		$this->mock_account->method( 'is_stripe_account_valid' )->willReturn( false );
 		$this->mock_account->method( 'has_working_jetpack_connection' )->willReturn( true );
 
+		add_filter( $flag_hook, $enable_reports );
 		try {
 			$this->payments_admin->add_payments_menu();
-
-			$_GET = [
-				'page' => 'wc-admin',
-				'path' => '/payments/reports',
-			];
 
 			$this->mock_account
 				->expects( $this->once() )
 				->method( 'redirect_to_onboarding_welcome_page' );
 
-			$this->assertTrue( $this->payments_admin->maybe_redirect_from_payments_admin_child_pages() );
+			$redirected = $this->run_child_page_redirect(
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/reports',
+				]
+			);
+			$this->assertTrue( $redirected );
 		} finally {
-			$_GET = [];
-			remove_all_filters( 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME );
+			remove_filter( $flag_hook, $enable_reports );
 		}
 	}
 
 	public function test_reports_menu_item_is_visible_when_feature_flag_is_enabled() {
 		global $submenu;
 
-		add_filter(
-			'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME,
-			function () {
-				return '1';
-			}
-		);
+		$flag_hook      = 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME;
+		$enable_reports = static function () {
+			return '1';
+		};
 
 		$this->mock_current_user_is_admin();
 
 		$this->mock_account->method( 'is_stripe_account_valid' )->willReturn( true );
 		$this->mock_account->method( 'has_working_jetpack_connection' )->willReturn( true );
 
+		add_filter( $flag_hook, $enable_reports );
 		try {
 			$this->payments_admin->add_payments_menu();
 
@@ -329,7 +406,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 
 			$this->assertArrayHasKey( 'wc-admin&path=/payments/reports', $item_names_by_urls );
 		} finally {
-			remove_all_filters( 'pre_option_' . WC_Payments_Features::REPORTS_AREA_FLAG_NAME );
+			remove_filter( $flag_hook, $enable_reports );
 		}
 	}
 
@@ -345,8 +422,6 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 		$this->mock_current_user_is_admin();
 		$this->payments_admin->add_payments_menu();
 
-		$_GET = $get_params;
-
 		$this->mock_account
 			->method( 'has_working_jetpack_connection' )
 			->willReturn( $has_working_jetpack_connection );
@@ -359,7 +434,28 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 			->expects( $this->exactly( $expected_times_redirect_called ) )
 			->method( 'redirect_to_onboarding_welcome_page' );
 
-		$this->payments_admin->maybe_redirect_from_payments_admin_child_pages();
+		$this->run_child_page_redirect( $get_params );
+	}
+
+	/**
+	 * Runs the merchant child-page redirect with the case query.
+	 *
+	 * @param array $query Merchant admin request query.
+	 * @return bool Whether the request redirected.
+	 */
+	private function run_child_page_redirect( array $query ): bool {
+		$previous_get = array_intersect_key( $GLOBALS, [ '_GET' => true ] );
+		$_GET         = $query;
+
+		try {
+			return $this->payments_admin->maybe_redirect_from_payments_admin_child_pages();
+		} finally {
+			if ( array_key_exists( '_GET', $previous_get ) ) {
+				$_GET = $previous_get['_GET'];
+			} else {
+				unset( $_GET );
+			}
+		}
 	}
 
 	/**
@@ -636,44 +732,413 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	 * @param bool   $should_enqueue Whether the spotlight assets should be enqueued.
 	 */
 	public function test_enqueue_wc_payment_settings_spotlight( string $request_query, string $wc_version, bool $should_enqueue ) {
-		global $wp_scripts, $wp_styles;
+		$registry_names      = [
+			'wp_scripts',
+			'wp_styles',
+			'wp_script_modules',
+			'wp_interactivity',
+		];
+		$previous_registries = array_intersect_key( $GLOBALS, array_flip( $registry_names ) );
+		$previous_request    = array_intersect_key( $GLOBALS, [ '_REQUEST' => true ] );
+		$previous_version    = array_intersect_key( Constants::$set_constants, [ 'WC_VERSION' => true ] );
+		$scripts             = null;
 
-		$wp_scripts = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp_styles  = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		parse_str( $request_query, $_REQUEST );
+		try {
+			foreach ( $registry_names as $name ) {
+				unset( $GLOBALS[ $name ] );
+			}
+			parse_str( $request_query, $_REQUEST );
+			Constants::set_constant( 'WC_VERSION', $wc_version );
+			$this->mock_pm_promotions_service->method( 'get_visible_promotions' )->willReturn( [ [ 'type' => 'spotlight' ] ] );
 
-		$GLOBALS['current_screen']->id = 'woocommerce_page_wc-settings';
-		Constants::set_constant( 'WC_VERSION', $wc_version );
-		$this->mock_pm_promotions_service->method( 'get_visible_promotions' )->willReturn( [ [ 'type' => 'spotlight' ] ] );
+			$scripts = wp_scripts();
+			wp_register_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0', true );
+			wp_register_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0' );
 
-		wp_register_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0', true );
-		wp_register_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', false, [], '1.0' );
+			$this->payments_admin->enqueue_wc_payment_settings_spotlight();
 
-		$this->payments_admin->enqueue_wc_payment_settings_spotlight();
+			$this->assertSame( $should_enqueue, wp_script_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
+			$this->assertSame( $should_enqueue, wp_style_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
+		} finally {
+			if ( $scripts ) {
+				remove_action( 'init', [ $scripts, 'init' ], 0 );
+			}
 
-		$this->assertSame( $should_enqueue, wp_script_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
-		$this->assertSame( $should_enqueue, wp_style_is( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT', 'enqueued' ) );
+			foreach ( $registry_names as $name ) {
+				if ( array_key_exists( $name, $previous_registries ) ) {
+					$GLOBALS[ $name ] = $previous_registries[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
 
-		wp_dequeue_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		wp_dequeue_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		wp_deregister_script( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		wp_deregister_style( 'WCPAY_WC_PAYMENTS_SETTINGS_SPOTLIGHT' );
-		$_REQUEST = [];
-		Constants::clear_constants();
+			if ( array_key_exists( '_REQUEST', $previous_request ) ) {
+				$_REQUEST = $previous_request['_REQUEST'];
+			} else {
+				unset( $_REQUEST );
+			}
+
+			if ( array_key_exists( 'WC_VERSION', $previous_version ) ) {
+				Constants::set_constant( 'WC_VERSION', $previous_version['WC_VERSION'] );
+			} else {
+				Constants::clear_single_constant( 'WC_VERSION' );
+			}
+		}
+	}
+
+	public function test_transaction_fee_shows_its_currency_code_when_it_differs_from_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_another_currency_follows_the_store_number_format() {
+		update_option( 'woocommerce_currency_pos', 'right_space' );
+		update_option( 'woocommerce_price_decimal_sep', ',' );
+		update_option( 'woocommerce_price_thousand_sep', '.' );
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, 1167.73, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( "-1.167,73\u{a0}$ HKD", $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_another_currency_keeps_its_own_decimals() {
+		update_option( 'woocommerce_price_num_decimals', 0 );
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_in_a_zero_decimal_currency_shows_no_decimals() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::ZERO_DECIMAL_FEE, self::ZERO_DECIMAL_SETTLEMENT_CURRENCY );
+
+		$this->assertSame( '-¥160 JPY', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_whose_symbol_is_its_code_shows_the_code_once() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::CODE_AS_SYMBOL_CURRENCY );
+
+		$this->assertSame( '-CHF167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_lowercase_saved_currency_shows_it_uppercase() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, strtolower( self::SETTLEMENT_CURRENCY ) );
+
+		$this->assertSame( '-$167.73 HKD', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_lowercase_saved_order_currency_shows_as_before() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, strtolower( self::ORDER_CURRENCY ) );
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_with_a_non_string_saved_currency_shows_in_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, null );
+		$order->update_meta_data( '_wcpay_transaction_fee_currency', [ self::SETTLEMENT_CURRENCY ] );
+		$order->save();
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_escapes_markup_in_the_saved_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::MARKUP_CURRENCY );
+
+		ob_start();
+		$this->payments_admin->display_wcpay_transaction_fee( $order->get_id() );
+		$html = ob_get_clean();
+
+		$this->assertStringNotContainsStringIgnoringCase( '<a ', $html );
+		$this->assertStringContainsString( '&lt;A HREF=', $html );
+	}
+
+	public function test_transaction_fee_in_the_order_currency_shows_as_before() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, self::ORDER_CURRENCY );
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
+	}
+
+	public function test_transaction_fee_without_a_saved_currency_shows_in_the_order_currency() {
+		$order = $this->create_order_with_transaction_fee( self::ORDER_CURRENCY, self::FEE, null );
+
+		$this->assertSame( '-$167.73', $this->render_transaction_fee( $order ) );
 	}
 
 	/**
-	 * Returns an object mocking what we need from \WP_Screen.
+	 * Creates an order holding a WooPayments transaction fee.
 	 *
-	 * @return object
+	 * @param string      $order_currency The order's currency.
+	 * @param float       $fee            The fee.
+	 * @param string|null $fee_currency   The fee's saved currency, or null when none was saved.
+	 *
+	 * @return WC_Order
 	 */
-	private function get_screen_mock(): object {
-		$screen_mock = $this->getMockBuilder( \stdClass::class )->setMethods( [ 'in_admin', 'add_option' ] )->getMock();
-		$screen_mock->method( 'in_admin' )->willReturn( true );
-		foreach ( [ 'id', 'base', 'action', 'post_type' ] as $key ) {
-			$screen_mock->{$key} = '';
+	private function create_order_with_transaction_fee( string $order_currency, float $fee, ?string $fee_currency ): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( $order_currency );
+		$order->update_meta_data( '_wcpay_transaction_fee', $fee );
+		if ( null !== $fee_currency ) {
+			$order->update_meta_data( '_wcpay_transaction_fee_currency', $fee_currency );
+		}
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Renders the order screen's transaction fee row and returns its amount as text.
+	 *
+	 * @param WC_Order $order The order.
+	 *
+	 * @return string
+	 */
+	private function render_transaction_fee( WC_Order $order ): string {
+		ob_start();
+		$this->payments_admin->display_wcpay_transaction_fee( $order->get_id() );
+		$html = ob_get_clean();
+
+		$this->assertSame( 1, preg_match( '#<td class="total">(.*?)</td>#s', $html, $matches ) );
+
+		return trim( html_entity_decode( wp_strip_all_tags( $matches[1] ), ENT_QUOTES | ENT_HTML5, 'UTF-8' ) );
+	}
+
+	/**
+	 * @dataProvider provider_link_payment_method_details
+	 */
+	public function test_order_edit_payment_via_shows_link_for_link_orders( array $payment_method_details, string $account_country, string $expected_title ): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, $payment_method_details );
+		$this->mock_gateway->method( 'get_account_country' )->willReturn( $account_country );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( $expected_title, $title );
+	}
+
+	public function provider_link_payment_method_details(): array {
+		return [
+			'Link payment method'   => [ [ 'type' => 'link' ], 'US', 'Link' ],
+			'card with Link wallet' => [
+				[
+					'type' => 'card',
+					'card' => [ 'wallet' => [ 'type' => 'link' ] ],
+				],
+				'GB',
+				'Onelink',
+			],
+		];
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_for_card_orders(): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'card' ] );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_in_payment_method_dropdown(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+		do_action( 'woocommerce_admin_order_data_after_order_details', $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_ignores_other_gateways(): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Klarna', 'woocommerce_payments_klarna' );
+
+		$this->assertSame( 'Klarna', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_without_an_order(): void {
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_shows_link_for_orders_paid_with_a_saved_link_token(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, null );
+		$order->add_payment_token( WC_Helper_Token::create_link_token( 'pm_link' ) );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Link', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_without_details_or_link_token(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, null );
+		$order->add_payment_token( WC_Helper_Token::create_token( 'pm_card' ) );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_for_subscriptions(): void {
+		$subscription = $this->createPartialMock( WC_Order::class, [ 'get_type', 'get_payment_method' ] );
+		$subscription->method( 'get_type' )->willReturn( 'shop_subscription' );
+		$subscription->method( 'get_payment_method' )->willReturn( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$GLOBALS['theorder'] = $subscription; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->mock_order_service->method( 'get_payment_method_details' )->willReturn( [ 'type' => 'link' ] );
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_order_edit_payment_via_keeps_card_title_while_saving_the_order(): void {
+		$order = $this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+		remove_all_actions( 'woocommerce_process_shop_order_meta' );
+		do_action( 'woocommerce_process_shop_order_meta', $order->get_id(), $order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$title = $this->payments_admin->show_link_in_order_edit_payment_via( 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( 'Card', $title );
+	}
+
+	public function test_init_hooks_shows_link_in_order_edit_payment_via(): void {
+		$this->set_up_order_being_edited( WC_Payment_Gateway_WCPay::GATEWAY_ID, [ 'type' => 'link' ] );
+		$this->payments_admin->init_hooks();
+
+		$title = apply_filters( 'woocommerce_gateway_title', 'Card', WC_Payment_Gateway_WCPay::GATEWAY_ID ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+
+		$this->assertSame( 'Link', $title );
+	}
+
+	/**
+	 * Sets the order shown on the order edit screen, with the given stored payment method details.
+	 *
+	 * @param string     $payment_method         The order's gateway ID.
+	 * @param array|null $payment_method_details The charge's payment method details, or null when there is no charge.
+	 *
+	 * @return WC_Order
+	 */
+	private function set_up_order_being_edited( string $payment_method, ?array $payment_method_details ): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( $payment_method );
+		$order->save();
+		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		$this->mock_order_service->method( 'get_payment_method_details' )->with( $order )->willReturn( $payment_method_details );
+
+		return $order;
+	}
+
+	/**
+	 * Data provider for test_manual_refund_gate_follows_woocommerce_gateway_resolution.
+	 *
+	 * @return array
+	 */
+	public function provider_manual_refund_gate(): array {
+		return [
+			'automatic refund on offer'              => [ self::REGISTERED_GATEWAY_ID, true, false, true, true ],
+			'automatic refund failed before'         => [ self::REGISTERED_GATEWAY_ID, true, true, false, true ],
+			'registered gateway cannot refund'       => [ self::REGISTERED_GATEWAY_ID, false, false, false, false ],
+			'Apple Pay express checkout gateway id'  => [ self::APPLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false, false ],
+			'Google Pay express checkout gateway id' => [ self::GOOGLE_PAY_EXPRESS_CHECKOUT_GATEWAY_ID, true, false, false, false ],
+		];
+	}
+
+	/**
+	 * @testdox The refund controls follow WooCommerce's automatic refund: offered only when it is, manual hidden unless a refund failed.
+	 * @dataProvider provider_manual_refund_gate
+	 *
+	 * @param string $stored_payment_method    The order's stored payment method.
+	 * @param bool   $gateway_can_refund       Whether the registered WooPayments gateway can refund the order.
+	 * @param bool   $refund_failed            Whether an earlier refund attempt on the order failed.
+	 * @param bool   $expected_manual_disabled Whether the manual refund button should be hidden.
+	 * @param bool   $expected_can_refund      Whether status changes should offer the automatic refund.
+	 */
+	public function test_manual_refund_gate_follows_woocommerce_gateway_resolution( string $stored_payment_method, bool $gateway_can_refund, bool $refund_failed, bool $expected_manual_disabled, bool $expected_can_refund ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( $stored_payment_method );
+		$order->save();
+
+		$this->mock_gateway->method( 'has_refund_failed' )->willReturn( $refund_failed );
+		// The main gateway sees the charge on every order, as in production, so the express checkout rows
+		// only pass when the gate asks WooCommerce to resolve the order's gateway instead of trusting it.
+		$this->mock_gateway->method( 'can_refund_order' )->willReturn( true );
+
+		$registered_gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
+			->disableOriginalConstructor()
+			->getMock();
+		$registered_gateway->id = self::REGISTERED_GATEWAY_ID;
+		$registered_gateway->method( 'can_refund_order' )->willReturn( $gateway_can_refund );
+
+		$gateways_controller                     = WC()->payment_gateways();
+		$registered_gateways_backup              = $gateways_controller->payment_gateways;
+		$gateways_controller->payment_gateways[] = $registered_gateway;
+
+		$theorder_backup     = $GLOBALS['theorder'] ?? null;
+		$GLOBALS['theorder'] = $order; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		// The screen mock from set_up() can't stand in: since WordPress 7.0 get_current_screen() returns null for
+		// anything that isn't a WP_Screen, and a real one keeps the test valid on every supported version.
+		// Swapping the global directly (unlike set_current_screen()) leaves $taxnow and $typenow alone.
+		$current_screen_backup     = $GLOBALS['current_screen'] ?? null;
+		$GLOBALS['current_screen'] = WP_Screen::get( self::ORDER_EDIT_SCREEN_ID ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		wp_register_script( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0', true );
+		wp_register_style( 'WCPAY_ADMIN_ORDER_ACTIONS', false, [], '1.0' );
+
+		try {
+			$this->payments_admin->enqueue_payments_scripts();
+
+			$order_config = $this->get_localized_object( 'WCPAY_ADMIN_ORDER_ACTIONS', 'wcpay_order_config' );
+			$this->assertNotNull( $order_config, 'The order actions script should have been localized.' );
+			// wp_localize_script() casts scalars to strings, so false arrives as an empty string.
+			$this->assertSame(
+				$expected_manual_disabled ? '1' : '',
+				$order_config['disableManualRefunds'],
+				'The manual refund button should be hidden only when the automatic refund is on offer.'
+			);
+			$this->assertSame(
+				$expected_can_refund ? '1' : '',
+				$order_config['canRefund'],
+				'Status changes should offer the automatic refund only when WooCommerce resolves a gateway that can refund.'
+			);
+		} finally {
+			$gateways_controller->payment_gateways = $registered_gateways_backup;
+			$GLOBALS['theorder']                   = $theorder_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$GLOBALS['current_screen']             = $current_screen_backup; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			wp_dequeue_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_dequeue_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_deregister_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+			wp_deregister_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+		}
+	}
+
+	/**
+	 * Reads back an object localized onto a script handle.
+	 *
+	 * wp_localize_script() stores `var <name> = {...};`, so the object is parsed out of that statement.
+	 *
+	 * @param string $handle      The script handle.
+	 * @param string $object_name The localized object name.
+	 *
+	 * @return array|null The localized object, or null when the handle carries no such object.
+	 */
+	private function get_localized_object( string $handle, string $object_name ): ?array {
+		$data = wp_scripts()->get_data( $handle, 'data' );
+		if ( ! is_string( $data ) ) {
+			return null;
 		}
 
-		return $screen_mock;
+		foreach ( explode( "\n", $data ) as $statement ) {
+			if ( 0 !== strpos( $statement, 'var ' . $object_name . ' = ' ) ) {
+				continue;
+			}
+
+			$start = strpos( $statement, '{' );
+			$end   = strrpos( $statement, '}' );
+			if ( false === $start || false === $end ) {
+				return null;
+			}
+
+			return json_decode( substr( $statement, $start, ( $end - $start ) + 1 ), true );
+		}
+
+		return null;
 	}
 }
