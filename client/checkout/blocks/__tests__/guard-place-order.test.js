@@ -243,11 +243,24 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		).toMatchObject( { hidden: true } );
 	} );
 
-	it( 'stops blocking for a saved card once the payment methods load', () => {
+	it( 'keeps blocking a saved card after the payment methods load until its handler mounts', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		dispatch( 'wc/store/payment' ).setSavedToken( '7' );
 
+		// SavedTokenHandler, which adds the fraud prevention token, is still
+		// behind Blocks' skeleton.
 		dispatch( 'wc/store/payment' ).setInitialized( true );
+
+		expect(
+			select( 'wc/store/validation' ).getValidationError( ERROR_ID )
+		).toMatchObject( { hidden: true } );
+	} );
+
+	it( 'stops blocking a saved card once its handler mounts', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/payment' ).setSavedToken( '7' );
+
+		loadPaymentMethods();
 
 		expect(
 			select( 'wc/store/validation' ).getValidationError( ERROR_ID )

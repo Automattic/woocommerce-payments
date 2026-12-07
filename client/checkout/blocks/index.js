@@ -80,7 +80,12 @@ Object.entries( enabledPaymentMethodsConfig )
 				api,
 				upeConfig.testingInstructions
 			),
-			savedTokenComponent: <SavedTokenHandler api={ api } />,
+			savedTokenComponent: (
+				<SavedTokenHandler
+					api={ api }
+					gatewayId={ upeConfig.gatewayId }
+				/>
+			),
 			canMakePayment: ( cartData ) => {
 				const billingCountry = cartData.billingAddress.country;
 				const needsPayment = cartData.cart.cartNeedsPayment;

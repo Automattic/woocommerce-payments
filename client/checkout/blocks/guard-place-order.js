@@ -146,16 +146,14 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 			select( WC_STORE_CART )?.getCartData?.().needsPayment ?? true;
 		const activeMethod = payment.getActivePaymentMethod();
 		const isInitialized = payment.paymentMethodsInitialized();
-		// Blocks renders no fields for a saved token, and paying with one
-		// needs none.
-		const areFieldsReady =
-			isInitialized &&
-			( placeOrderChecks.has( activeMethod ) ||
-				!! payment.getActiveSavedToken?.() );
+		// The card fields, or SavedTokenHandler for a saved card, register
+		// their checks once they mount, behind Blocks' skeleton.
+		const areChecksInPlace =
+			isInitialized && placeOrderChecks.has( activeMethod );
 		const isWaitingForFields =
 			needsPayment &&
 			gatewayIds.includes( activeMethod ) &&
-			! areFieldsReady;
+			! areChecksInPlace;
 		const isBeforeProcessing = checkout.isBeforeProcessing();
 		const isNewSubmit = isBeforeProcessing && ! wasBeforeProcessing;
 		// Blocks checks validation errors a render after the press, so a press
