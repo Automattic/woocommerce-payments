@@ -40,7 +40,7 @@ const getStripeJsProblem = ( allowNoSrc: boolean ): string | null => {
  * Whether the check is waiting for the Stripe.js tag's `src`: a script optimizer
  * may restore it after another tag has already defined `window.Stripe`.
  */
-export const isStripeJsSrcPending = (): boolean =>
+const isStripeJsSrcPending = (): boolean =>
 	window.wcpayStripeJsOriginCheckDisabled !== true &&
 	getStripeJsSrc() === null;
 

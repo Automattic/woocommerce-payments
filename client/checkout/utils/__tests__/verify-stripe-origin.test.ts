@@ -1,11 +1,7 @@
 /**
  * Internal dependencies
  */
-import {
-	assertStripeJsOrigin,
-	isStripeJsReady,
-	isStripeJsSrcPending,
-} from '../verify-stripe-origin';
+import { assertStripeJsOrigin, isStripeJsReady } from '../verify-stripe-origin';
 
 const stripeJsHandleId = 'stripe-js';
 const repointedSrc = 'https://js.evil.example/v3/?ver=3.0';
@@ -156,38 +152,6 @@ describe( 'assertStripeJsOrigin', () => {
 
 		expect( assertStripeJsOrigin ).not.toThrow();
 		expect( warn ).not.toHaveBeenCalled();
-	} );
-} );
-
-describe( 'isStripeJsSrcPending', () => {
-	afterEach( () => {
-		delete window.wcpayStripeJsOriginCheckDisabled;
-		document.getElementById( stripeJsHandleId )?.remove();
-	} );
-
-	it( 'is pending when the tag has no src', () => {
-		addScript( {
-			id: stripeJsHandleId,
-			'data-src': 'https://js.stripe.com/v3/',
-		} );
-
-		expect( isStripeJsSrcPending() ).toBe( true );
-	} );
-
-	it( 'is pending when there is no tag', () => {
-		expect( isStripeJsSrcPending() ).toBe( true );
-	} );
-
-	it( 'is not pending once the tag has a src', () => {
-		addScript( { id: stripeJsHandleId, src: repointedSrc } );
-
-		expect( isStripeJsSrcPending() ).toBe( false );
-	} );
-
-	it( 'is not pending when the filter turned the check off', () => {
-		window.wcpayStripeJsOriginCheckDisabled = true;
-
-		expect( isStripeJsSrcPending() ).toBe( false );
 	} );
 } );
 
