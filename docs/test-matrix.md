@@ -2,7 +2,7 @@
 
 Structured inventory of every test suite used in the WooPayments plugin — automated, semi-automated, and manual. Covers category, status, trigger, coverage areas, and reliability notes.
 
-**Last updated:** 2026-03-20
+**Last updated:** 2026-11-30
 
 ---
 
@@ -24,7 +24,7 @@ All test suites, CI workflows, and release processes are owned and maintained by
 | 6 | [Playwright E2E (Atomic)](#6-playwright-e2e--atomic) | E2E | WooPayments | Manual | No | No |
 | 7 | [Smoke Tests](#7-smoke-tests) | E2E / Release | WooPayments | Release workflow | No | Yes |
 | 8 | [QIT E2E (PR)](#8-qit-e2e--pr) | E2E | WooPayments (platform: QualityOps) | PR (develop/trunk) | Yes | No |
-| 9 | [QIT E2E (Scheduled)](#9-qit-e2e--scheduled) | E2E | WooPayments (platform: QualityOps) | Push (develop/trunk) | No | No |
+| 9 | [QIT E2E (Push)](#9-qit-e2e--push) | E2E | WooPayments (platform: QualityOps) | Push (develop/trunk) + every 6 h | No | No |
 | 10 | [QIT E2E (Pre-release)](#10-qit-e2e--pre-release) | E2E | WooPayments (platform: QualityOps) | Manual | No | Yes |
 | 11 | [QIT Security & Malware](#11-qit-security--malware) | Security | WooPayments (platform: QualityOps) | PR | Yes | No |
 | 12 | [Performance Tests](#12-performance-tests) | Performance | WooPayments | Manual | No | No |
@@ -33,7 +33,7 @@ All test suites, CI workflows, and release processes are owned and maintained by
 | 15 | [ESLint + CSS Lint](#15-eslint--css-lint) | Linting | WooPayments | PR, merge_group | Yes | No |
 | 16 | [TypeScript](#16-typescript) | Type Checking | WooPayments | PR, merge_group | Yes | No |
 | 17 | [PHP Compatibility](#17-php-compatibility) | Compatibility | WooPayments | PR | Yes | No |
-| 18 | [WC/WP Compatibility](#18-wcwp-compatibility) | Compatibility | WooPayments | PR | Partial | No |
+| 18 | [WC/WP Compatibility](#18-wcwp-compatibility) | Compatibility | WooPayments | PR, daily schedule | Partial | No |
 | 19 | [Changelog Check](#19-changelog-check) | Process | WooPayments | PR (develop, release/*) | Yes | No |
 | 20 | [Bundle Size](#20-bundle-size) | Performance | WooPayments | PR | Yes | No |
 | | **Release Testing** | | | | | |
@@ -263,24 +263,24 @@ Builds the plugin distribution zip, then runs E2E tests against the packaged art
 - **Reporters:** CTRF, JSON, Blob, HTML, Allure
 - **Retries:** 1 on CI only
 - **Base URL:** `QIT_SITE_URL` or `http://localhost:8080`
-- **CI matrix:** WC L-1 + latest x 3 projects (shopper, merchant, subscriptions) = 6 combinations
+- **CI matrix:** WC L-1 + latest on PHP 8.4 x 3 projects (shopper, merchant, subscriptions) = 6 combinations
 
 QIT (Quality Insights Testing) runs tests on a WordPress.com cloud environment, validating the plugin in a more production-like setup.
 
 ---
 
-### 9. QIT E2E — Scheduled
+### 9. QIT E2E — Push
 
 | Field | Value |
 |-------|-------|
 | **Category** | E2E |
 | **Specs** | Same QIT specs |
 | **CI Workflow** | `qit-e2e.yml` |
-| **Trigger** | `push` (develop/trunk), `workflow_dispatch` |
+| **Trigger** | `push` (develop/trunk), `schedule` (every 6 hours), `workflow_dispatch` |
 | **Required** | No |
 | **Status** | Active |
 
-Extended matrix including WC L-1, latest, nightly, beta, RC, plus WP nightly and PHP 8.4. ~20+ combinations.
+Extended matrix: WC L-1, latest, nightly, beta and RC on PHP 8.4, WP nightly on PHP 8.4, plus WC nightly on PHP 8.3. 15 to 21 combinations, depending on whether a beta or RC is out.
 
 ---
 
@@ -315,7 +315,7 @@ Runs two scans:
 - `qit run:security` — security vulnerability scanning
 - `qit run:malware` — malware detection
 
-Exit codes: 0 = pass, 1 = fail, 2 = warning only (warnings do NOT fail CI).
+Exit codes: 0 = pass, 1 = fail, 2 = invalid arguments or config, 3 = warning only (warnings do NOT fail CI).
 
 ---
 
@@ -326,7 +326,7 @@ Exit codes: 0 = pass, 1 = fail, 2 = warning only (warnings do NOT fail CI).
 | **Category** | Performance |
 | **Specs** | 1 spec file (`tests/e2e/specs/performance/payment-methods.spec.ts`) |
 | **Config** | `tests/e2e/playwright.performance.config.ts` |
-| **Trigger** | Manual (`npm run test:e2e-performance`) |
+| **Trigger** | Manual (`pnpm run test:e2e-performance`) |
 | **Required** | No |
 | **Status** | Active |
 
@@ -414,8 +414,8 @@ Validates PHP version compatibility using `bin/phpcs-compat.sh`.
 |-------|-------|
 | **Category** | Compatibility |
 | **CI Workflow** | `compatibility.yml` |
-| **Trigger** | `pull_request` |
-| **Required** | Partial (main matrix required, beta allowed to fail) |
+| **Trigger** | `pull_request`, daily `schedule`, `workflow_dispatch` |
+| **Required** | Partial (main matrix required, beta and WP nightly allowed to fail) |
 | **Status** | Active |
 
 **Main matrix (required):**
@@ -427,6 +427,8 @@ Validates PHP version compatibility using `bin/phpcs-compat.sh`.
 | 7.6.0 | 6.0 | 13.6.0 | 7.4 |
 
 **Beta matrix (allowed to fail):** WC beta x PHP 7.4, 8.0, 8.1.
+
+**WP nightly (allowed to fail):** WC latest x WP nightly x PHP 7.4.
 
 ---
 
@@ -514,6 +516,10 @@ Full E2E suite re-run against the release branch to catch any regressions introd
 
 QIT E2E and security tests run against the release branch. Uses `qit-e2e-prerelease.yml` workflow.
 
+Package preparation also runs **QIT release checks** in `build-zip-and-run-smoke-tests.yml`, alongside smoke tests, against the built release ZIP. The suite uses the deployment action's pinned release configuration: activation, compatibility activation, security, malware, PHP compatibility, and WooCommerce API tests. Skipping smoke tests does not skip QIT.
+
+The release lead should confirm this job passes during release preparation and after every rebuild following cherry-picks, including patch releases, before starting deployment. The deployment workflow builds the ZIP once, runs QIT against it and deploys that same ZIP.
+
 ---
 
 ### Release Review & Communication
@@ -599,7 +605,7 @@ Last 20 runs: **9 passed**, 11 failed. Three distinct failure patterns:
 
 **WP nightly blocks regression:** Two consecutive scheduled runs show all WC Blocks shopper specs failing on WP nightly — `checkout-failures`, `checkout-purchase`, and `saved-card-checkout` all fail. This suggests a breaking change in WordPress nightly affecting the blocks checkout integration. Stable WP versions are unaffected.
 
-#### QIT E2E — Scheduled (`qit-e2e.yml`)
+#### QIT E2E — Push (`qit-e2e.yml`)
 
 Baseline (March 1–9): **14 passed**, 6 failed. Two issues have since degraded the suite:
 
@@ -650,6 +656,6 @@ Multiple specs have screenshot assertions commented out due to flakiness. These 
 
 - **Compatibility matrix beta tolerance:** The WC/WP compatibility workflow allows beta matrix combinations to fail without blocking PRs. This prevents unreleased WooCommerce changes from blocking WooPayments development.
 
-- **Performance tests are manual-only:** The single performance spec (`payment-methods.spec.ts`) is not part of any automated CI workflow. It must be triggered manually via `npm run test:e2e-performance`.
+- **Performance tests are manual-only:** The single performance spec (`payment-methods.spec.ts`) is not part of any automated CI workflow. It must be triggered manually via `pnpm run test:e2e-performance`.
 
 - **Apple Pay cannot be automated:** Apple Pay requires real device biometric authentication, making it impossible to include in automated E2E suites. This remains a manual testing requirement for every release.

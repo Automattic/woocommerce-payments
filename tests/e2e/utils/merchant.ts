@@ -111,6 +111,26 @@ export const deactivateMulticurrency = async ( page: Page ) => {
 	await saveWooPaymentsSettings( page );
 };
 
+/**
+ * Disables the editor Welcome Guide (and fullscreen mode) via the preferences
+ * store. Deterministic alternative to racing a "Close" button.
+ *
+ * @param {Page} page The page object.
+ */
+export const disableEditorWelcomeGuide = async ( page: Page ) => {
+	// Wait for the preferences store's `set` action, not just `wp.data`: the
+	// store can register a few ticks later, and a silent no-op here would leave
+	// the guide up — the flakiness this helper exists to remove.
+	await page.waitForFunction(
+		() => ( window as any ).wp?.data?.dispatch?.( 'core/preferences' )?.set
+	);
+	await page.evaluate( async () => {
+		const prefs = ( window as any ).wp.data.dispatch( 'core/preferences' );
+		await prefs.set( 'core/edit-post', 'welcomeGuide', false );
+		await prefs.set( 'core/edit-post', 'fullscreenMode', false );
+	} );
+};
+
 export const addMulticurrencyWidget = async (
 	page: Page,
 	baseURL: string,
@@ -411,8 +431,9 @@ export const disablePaymentMethods = async (
 
 export const ensureOrderIsProcessed = async ( page: Page, orderId: string ) => {
 	await navigation.goToActionScheduler( page, 'pending', orderId );
+	// The hook cell is a td before WP 7.1 and a th from WP 7.1, so match it by class.
 	await page.$eval(
-		'td:has-text("wc-admin_import_orders") a:has-text("Run")',
+		'.column-hook:has-text("wc-admin_import_orders") a:has-text("Run")',
 		( el: HTMLLinkElement ) => el.click()
 	);
 };

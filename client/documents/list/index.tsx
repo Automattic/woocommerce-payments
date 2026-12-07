@@ -22,6 +22,7 @@ import './style.scss';
 import DocumentsFilters from '../filters';
 import Page from '../../components/page';
 import { getDocumentUrl } from 'wcpay/utils';
+import { encodePathSegment } from 'utils/path-segment';
 import VatFormModal from 'wcpay/vat/form-modal';
 import { formatDateTimeFromString } from 'wcpay/utils/date-time';
 import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
@@ -86,19 +87,58 @@ const getDocumentDescription = ( document: Document ) => {
 	}
 };
 
+type InterruptedDownload = {
+	documentId: Document[ 'document_id' ];
+	type: Document[ 'type' ];
+	newTab: boolean;
+} | null;
+
+// A document requested through the page URL is ignored unless its ID is a single path segment.
+const isRequestableDocumentId = ( documentId: string ): boolean => {
+	try {
+		encodePathSegment( documentId );
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+const getInitialInterruptedDownload = (): InterruptedDownload => {
+	const { document_id: documentId, document_type: documentType } =
+		getQuery() as {
+			document_id?: Document[ 'document_id' ];
+			document_type?: Document[ 'type' ];
+		};
+	if (
+		! documentId ||
+		! documentType ||
+		! isRequestableDocumentId( documentId )
+	) {
+		return null;
+	}
+	return { documentId, type: documentType, newTab: false };
+};
+
+const isBlockedByVat = ( type: Document[ 'type' ] ): boolean =>
+	type === 'vat_invoice' && ! wcpaySettings.accountStatus.hasSubmittedVatData;
+
 export const DocumentsList = (): JSX.Element => {
 	const { documents, isLoading } = useDocuments( getQuery() );
 	const { documentsSummary, isLoading: isSummaryLoading } =
 		useDocumentsSummary( getQuery() );
 
-	const [ isVatFormModalOpen, setVatFormModalOpen ] = useState( false );
+	// Seed both bits of state from the initial URL query so the effect below
+	// only needs to open the download window (a legitimate external-system
+	// side effect), rather than synchronously calling setState from inside it.
+	const [ isVatFormModalOpen, setVatFormModalOpen ] = useState< boolean >(
+		() => {
+			const initial = getInitialInterruptedDownload();
+			return initial !== null && isBlockedByVat( initial.type );
+		}
+	);
 
 	const [ interruptedDownloadDocument, setInterruptedDownloadDocument ] =
-		useState< {
-			documentId: Document[ 'document_id' ];
-			type: Document[ 'type' ];
-			newTab: boolean;
-		} | null >( null );
+		useState< InterruptedDownload >( getInitialInterruptedDownload );
 
 	const handleDocumentDownload = (
 		documentId: Document[ 'document_id' ],
@@ -107,11 +147,9 @@ export const DocumentsList = (): JSX.Element => {
 	): boolean => {
 		setInterruptedDownloadDocument( { documentId, type, newTab } );
 
-		if ( type === 'vat_invoice' ) {
-			if ( ! wcpaySettings.accountStatus.hasSubmittedVatData ) {
-				setVatFormModalOpen( true );
-				return false;
-			}
+		if ( isBlockedByVat( type ) ) {
+			setVatFormModalOpen( true );
+			return false;
 		}
 
 		return true;
@@ -152,14 +190,21 @@ export const DocumentsList = (): JSX.Element => {
 	} = getQuery();
 
 	useEffect( () => {
-		if ( requestedDocumentID && requestedDocumentType ) {
-			downloadDocument(
-				requestedDocumentID,
-				requestedDocumentType as Document[ 'type' ],
-				false
-			);
+		if (
+			! requestedDocumentID ||
+			! requestedDocumentType ||
+			! isRequestableDocumentId( requestedDocumentID )
+		) {
+			return;
 		}
-	}, [ requestedDocumentID, requestedDocumentType, downloadDocument ] );
+		const type = requestedDocumentType as Document[ 'type' ];
+		if ( isBlockedByVat( type ) ) {
+			// Modal state is already seeded from the URL by the initializer
+			// above; nothing else to do until the VAT form is completed.
+			return;
+		}
+		window.open( getDocumentUrl( requestedDocumentID ), '_self' );
+	}, [ requestedDocumentID, requestedDocumentType ] );
 
 	const columns = getColumns();
 

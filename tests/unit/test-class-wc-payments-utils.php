@@ -13,6 +13,34 @@ use WCPay\Exceptions\API_Exception;
  * WC_Payments_Utils unit tests.
  */
 class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
+
+	/**
+	 * Restored after each test. A leaked /wp-json/ REQUEST_URI makes
+	 * WC()->is_rest_api_request() return true for all later tests.
+	 *
+	 * @var string|null
+	 */
+	private $original_request_uri;
+
+	public function set_up() {
+		parent::set_up();
+
+		$this->original_request_uri = $_SERVER['REQUEST_URI'] ?? null;
+	}
+
+	public function tear_down() {
+		if ( null === $this->original_request_uri ) {
+			unset( $_SERVER['REQUEST_URI'] );
+		} else {
+			$_SERVER['REQUEST_URI'] = $this->original_request_uri;
+		}
+		unset( $_REQUEST['rest_route'] );
+		remove_all_filters( 'wcpay_enforce_stripe_js_origin' );
+		wp_deregister_script( 'stripe' );
+
+		parent::tear_down();
+	}
+
 	public function test_esc_interpolated_html_returns_raw_string() {
 		$result = WC_Payments_Utils::esc_interpolated_html(
 			'hello world',
@@ -932,21 +960,20 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $result );
 	}
 
-	public function test_get_last_refund_from_order_id_returns_correct_refund() {
-		$order = WC_Helper_Order::create_order();
+	public function test_get_last_refund_from_order_id_returns_only_the_latest_refund_for_that_order() {
+		$order = new WC_Order();
+		$order->save();
+		$order_without_refunds = new WC_Order();
+		$order_without_refunds->save();
+
 		wc_create_refund( [ 'order_id' => $order->get_id() ] );
-		$refund_2 = wc_create_refund( [ 'order_id' => $order->get_id() ] );
+		$latest_refund = wc_create_refund( [ 'order_id' => $order->get_id() ] );
 
-		$result = WC_Payments_Utils::get_last_refund_from_order_id( $order->get_id() );
+		$result                 = WC_Payments_Utils::get_last_refund_from_order_id( $order->get_id() );
+		$result_without_refunds = WC_Payments_Utils::get_last_refund_from_order_id( $order_without_refunds->get_id() );
 
-		$this->assertEquals( $refund_2->get_id(), $result->get_id() );
-	}
-
-	public function test_get_last_refund_from_order_id_returns_null_if_no_refund_exists() {
-		$order  = WC_Helper_Order::create_order();
-		$result = WC_Payments_Utils::get_last_refund_from_order_id( $order->get_id() );
-
-		$this->assertNull( $result );
+		$this->assertSame( $latest_refund->get_id(), $result->get_id() );
+		$this->assertNull( $result_without_refunds );
 	}
 
 	/**
@@ -1482,5 +1509,104 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 				]
 			)
 		);
+	}
+
+	/**
+	 * @dataProvider provider_get_dev_mode_reason
+	 */
+	public function test_get_dev_mode_reason( array $triggers, string $expected ) {
+		$this->assertSame( $expected, WC_Payments_Utils::get_dev_mode_reason( $triggers ) );
+	}
+
+	public function provider_get_dev_mode_reason(): array {
+		return [
+			'WCPAY_DEV_MODE constant'      => [
+				[ 'WCPAY_DEV_MODE' ],
+				'The WCPAY_DEV_MODE constant is set.',
+			],
+			'staging environment'          => [
+				[ 'WP_ENVIRONMENT_TYPE=staging' ],
+				'This site is set up as a staging site.',
+			],
+			'development environment'      => [
+				[ 'WP_ENVIRONMENT_TYPE=development' ],
+				'This site is set up as a development site.',
+			],
+			'WP_DEVELOPMENT_MODE constant' => [
+				[ 'WP_DEVELOPMENT_MODE=plugin' ],
+				'The WP_DEVELOPMENT_MODE constant is set.',
+			],
+			'wcpay_dev_mode filter'        => [
+				[ 'wcpay_dev_mode filter' ],
+				'A plugin or custom code turned it on using the wcpay_dev_mode filter.',
+			],
+			'first of several triggers'    => [
+				[ 'WCPAY_DEV_MODE', 'WP_ENVIRONMENT_TYPE=staging' ],
+				'The WCPAY_DEV_MODE constant is set.',
+			],
+			'mode switched on in code'     => [
+				[ 'manual' ],
+				'',
+			],
+			'no triggers'                  => [
+				[],
+				'',
+			],
+		];
+	}
+
+	public function test_register_stripe_js_adds_no_inline_flag_by_default() {
+		WC_Payments_Utils::register_stripe_js();
+
+		$this->assertFalse( wp_scripts()->get_data( 'stripe', 'before' ) );
+	}
+
+	public function test_register_stripe_js_adds_the_inline_flag_once_when_the_filter_returns_false() {
+		add_filter( 'wcpay_enforce_stripe_js_origin', '__return_false' );
+
+		WC_Payments_Utils::register_stripe_js();
+		WC_Payments_Utils::register_stripe_js();
+
+		$this->assertSame(
+			[ 'window.wcpayStripeJsOriginCheckDisabled = true;' ],
+			array_values( array_filter( wp_scripts()->get_data( 'stripe', 'before' ) ) )
+		);
+	}
+
+	public function test_register_stripe_js_adds_the_inline_flag_to_a_handle_another_plugin_registered() {
+		wp_register_script( 'stripe', 'https://js.stripe.com/clover/stripe.js', [], '1.0', true );
+		add_filter( 'wcpay_enforce_stripe_js_origin', '__return_false' );
+
+		WC_Payments_Utils::register_stripe_js();
+
+		$this->assertContains(
+			'window.wcpayStripeJsOriginCheckDisabled = true;',
+			wp_scripts()->get_data( 'stripe', 'before' )
+		);
+	}
+
+	/**
+	 * @dataProvider non_false_filter_value_provider
+	 */
+	public function test_register_stripe_js_keeps_the_check_on_unless_the_filter_returns_false( $filter_value ) {
+		add_filter(
+			'wcpay_enforce_stripe_js_origin',
+			function () use ( $filter_value ) {
+				return $filter_value;
+			}
+		);
+
+		WC_Payments_Utils::register_stripe_js();
+
+		$this->assertFalse( wp_scripts()->get_data( 'stripe', 'before' ) );
+	}
+
+	public function non_false_filter_value_provider(): array {
+		return [
+			'null'         => [ null ],
+			'empty string' => [ '' ],
+			'zero'         => [ 0 ],
+			'true'         => [ true ],
+		];
 	}
 }

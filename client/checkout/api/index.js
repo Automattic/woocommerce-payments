@@ -8,7 +8,10 @@ import {
 	getExpressCheckoutConfig,
 	buildAjaxURL,
 } from 'wcpay/utils/express-checkout';
-import { assertStripeJsOrigin } from '../utils/verify-stripe-origin';
+import {
+	assertStripeJsOrigin,
+	isStripeJsSrcPending,
+} from '../utils/verify-stripe-origin';
 
 /**
  * Handles generic connections to the server and Stripe.
@@ -28,11 +31,13 @@ export default class WCPayAPI {
 	}
 
 	createStripe( publishableKey, locale, accountId = '', betas = [] ) {
-		// Single choke point for `new Stripe()` — covers every caller, including
-		// confirmIntent's WooPay path that bypasses getStripe().
+		// Every `new Stripe()` goes through here, including callers that skip getStripe().
 		assertStripeJsOrigin();
 
-		const options = { locale };
+		const options = {
+			locale,
+			developerTools: { assistant: { enabled: false } },
+		};
 
 		if ( accountId ) {
 			options.stripeAccount = accountId;
@@ -60,19 +65,20 @@ export default class WCPayAPI {
 	}
 
 	async getStripe( forceAccountRequest = false ) {
-		// Fail fast: a present, wrong-origin tag blocks now rather than waiting on
-		// a window.Stripe that may never load. createStripe() is authoritative.
-		assertStripeJsOrigin( { failFast: true } );
+		// Fail now on a foreign `src` rather than wait for a `window.Stripe` that may
+		// never load. A missing `src` is waited for: an optimizer may restore it.
+		assertStripeJsOrigin( { allowNoSrc: true } );
 
 		const maxWaitTime = 600 * 1000; // 600 seconds
 		const waitInterval = 100;
 		let currentWaitTime = 0;
-		while ( ! window.Stripe ) {
+		while ( ! window.Stripe || isStripeJsSrcPending() ) {
 			await new Promise( ( resolve ) =>
 				setTimeout( resolve, waitInterval )
 			);
 			currentWaitTime += waitInterval;
 			if ( currentWaitTime > maxWaitTime ) {
+				assertStripeJsOrigin();
 				throw new Error( 'Stripe object not found' );
 			}
 		}
@@ -106,7 +112,12 @@ export default class WCPayAPI {
 
 		if ( ! this.stripe ) {
 			let betas = [ 'card_country_event_beta_1' ];
-			if ( isStripeLinkEnabled ) {
+			// Nothing calls `linkAutofillModal()`, so the beta does nothing. On a dated
+			// release (Dahlia, or Clover from WC Stripe), Stripe.js would send it as an
+			// extra version header we haven't tested. Read the loaded release rather than
+			// our flag: WC Stripe can register the `stripe` handle first and load its own.
+			const isStripeJsV3 = window.Stripe.version === 3;
+			if ( isStripeLinkEnabled && isStripeJsV3 ) {
 				// https://stripe.com/docs/payments/link/autofill-modal
 				betas = betas.concat( [ 'link_autofill_modal_beta_1' ] );
 			}
@@ -129,8 +140,8 @@ export default class WCPayAPI {
 	async loadStripeForExpressCheckout() {
 		// Force Stripe to be loaded with the connected account.
 		try {
-			// `await` so getStripe()'s async rejection (origin assertion or
-			// window.Stripe timeout) is caught here and returned as `{ error }`.
+			// `await` so getStripe()'s async rejection (e.g. the window.Stripe
+			// timeout) is caught here and returned as `{ error }`.
 			return await this.getStripe( true );
 		} catch ( error ) {
 			// In order to avoid showing console error publicly to users,
@@ -159,29 +170,10 @@ export default class WCPayAPI {
 		}
 
 		const isSetupIntent = partials[ 1 ] === 'si';
-		let orderId = partials[ 2 ];
+		const orderId = partials[ 2 ];
 		const clientSecret = partials[ 3 ];
 		const nonce = partials[ 4 ];
 		const confirmationToken = partials[ 5 ] || null;
-		const orderPayIndex = redirectUrl.indexOf( 'order-pay' );
-		const isOrderPage = orderPayIndex > -1;
-
-		// If we're on the Pay for Order page, get the order ID
-		// directly from the URL instead of relying on the hash.
-		// The checkout URL does not contain the string 'order-pay'.
-		// The Pay for Order page contains the string 'order-pay' and
-		// can have these formats:
-		// Plain permalinks:
-		// /?page_id=7&order-pay=189&pay_for_order=true&key=wc_order_key
-		// Non-plain permalinks:
-		// /checkout/order-pay/189/
-		// Match for consecutive digits after the string 'order-pay' to get the order ID.
-		const orderIdPartials =
-			isOrderPage &&
-			redirectUrl.substring( orderPayIndex ).match( /\d+/ );
-		if ( orderIdPartials ) {
-			orderId = orderIdPartials[ 0 ];
-		}
 
 		const confirmPaymentOrSetup = async () => {
 			const { locale, publishableKey } = this.options;

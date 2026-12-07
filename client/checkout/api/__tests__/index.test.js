@@ -3,6 +3,7 @@
  */
 import WCPayAPI from '..';
 import request from 'wcpay/checkout/utils/request';
+import { getConfig } from 'wcpay/utils/checkout';
 
 jest.mock( 'wcpay/checkout/utils/request', () =>
 	jest.fn( () => Promise.resolve( {} ).finally( () => {} ) )
@@ -15,33 +16,156 @@ jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
 } ) );
 
-const addStripeScript = ( src, id = 'stripe-js' ) => {
+const addStripeJsTag = ( src ) => {
 	const script = document.createElement( 'script' );
-	if ( id ) {
-		script.id = id;
-	}
+	script.id = 'stripe-js';
 	script.src = src;
 	document.head.appendChild( script );
 };
 
-const clearScripts = () =>
-	document.head
-		.querySelectorAll( 'script' )
-		.forEach( ( script ) => script.remove() );
-
 describe( 'WCPayAPI', () => {
+	describe( 'Stripe.js origin check', () => {
+		const REPOINTED_SRC = 'https://js.evil.example/v3/?ver=3.0';
+		const PUBLISHABLE_KEY = 'pk_test_123';
+		let StripeMock;
+
+		beforeEach( () => {
+			StripeMock = jest.fn();
+			window.Stripe = StripeMock;
+			jest.spyOn( console, 'warn' ).mockImplementation( () => {} );
+		} );
+
+		afterEach( () => {
+			jest.restoreAllMocks();
+			window.Stripe = undefined;
+			delete window.wcpayStripeJsOriginCheckDisabled;
+			document.head
+				.querySelectorAll( 'script' )
+				.forEach( ( script ) => script.remove() );
+		} );
+
+		test( 'getStripe rejects and never constructs Stripe when the handle is repointed', async () => {
+			addStripeJsTag( REPOINTED_SRC );
+			const api = new WCPayAPI( {}, request );
+
+			await expect( api.getStripe() ).rejects.toThrow(
+				'Stripe.js provenance check failed.'
+			);
+			expect( StripeMock ).not.toHaveBeenCalled();
+		} );
+
+		test( 'getStripe rejects without waiting when Stripe never loads', async () => {
+			window.Stripe = undefined;
+			addStripeJsTag( REPOINTED_SRC );
+			const api = new WCPayAPI( {}, request );
+
+			await expect( api.getStripe() ).rejects.toThrow(
+				'Stripe.js provenance check failed.'
+			);
+		} );
+
+		test( 'createStripe throws for callers that skip getStripe', () => {
+			addStripeJsTag( REPOINTED_SRC );
+			const api = new WCPayAPI( {}, request );
+
+			expect( () => api.createStripe( PUBLISHABLE_KEY, 'en' ) ).toThrow(
+				'Stripe.js provenance check failed.'
+			);
+			expect( StripeMock ).not.toHaveBeenCalled();
+		} );
+
+		test( 'loadStripeForExpressCheckout resolves with the error', async () => {
+			addStripeJsTag( REPOINTED_SRC );
+			const api = new WCPayAPI( {}, request );
+
+			const result = await api.loadStripeForExpressCheckout();
+
+			expect( result.error.message ).toBe(
+				'Stripe.js provenance check failed.'
+			);
+		} );
+
+		test( 'constructs Stripe when the tag is genuine', async () => {
+			addStripeJsTag( 'https://js.stripe.com/v3/?ver=3.0' );
+			const api = new WCPayAPI(
+				{ publishableKey: PUBLISHABLE_KEY },
+				request
+			);
+
+			await api.getStripe();
+
+			expect( StripeMock ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		test( 'createStripe throws when there is no Stripe.js tag', () => {
+			const api = new WCPayAPI( {}, request );
+
+			expect( () => api.createStripe( PUBLISHABLE_KEY, 'en' ) ).toThrow(
+				'Stripe.js provenance check failed.'
+			);
+			expect( StripeMock ).not.toHaveBeenCalled();
+		} );
+
+		describe( 'when another tag defined window.Stripe before the Stripe.js tag has a src', () => {
+			beforeEach( () => {
+				jest.useFakeTimers();
+				const script = document.createElement( 'script' );
+				script.id = 'stripe-js';
+				script.setAttribute( 'data-src', 'https://js.stripe.com/v3/' );
+				document.head.appendChild( script );
+			} );
+
+			afterEach( () => {
+				jest.useRealTimers();
+			} );
+
+			test( 'getStripe waits for an optimizer to restore the src, then constructs Stripe', async () => {
+				const api = new WCPayAPI(
+					{ publishableKey: PUBLISHABLE_KEY },
+					request
+				);
+
+				const stripePromise = api.getStripe();
+				await jest.advanceTimersByTimeAsync( 5000 );
+				expect( StripeMock ).not.toHaveBeenCalled();
+
+				document
+					.getElementById( 'stripe-js' )
+					.setAttribute( 'src', 'https://js.stripe.com/v3/' );
+				await jest.advanceTimersByTimeAsync( 100 );
+				await stripePromise;
+
+				expect( StripeMock ).toHaveBeenCalledTimes( 1 );
+			} );
+
+			// The longer timeout covers stepping through 6,000 polls of the 600-second wait.
+			test( 'getStripe rejects and never constructs Stripe when the src is never restored', async () => {
+				const api = new WCPayAPI(
+					{ publishableKey: PUBLISHABLE_KEY },
+					request
+				);
+
+				const failure = api.getStripe().catch( ( error ) => error );
+				await jest.advanceTimersByTimeAsync( 601 * 1000 );
+
+				expect( ( await failure ).message ).toBe(
+					'Stripe.js provenance check failed.'
+				);
+
+				expect( StripeMock ).not.toHaveBeenCalled();
+			}, 30000 );
+		} );
+	} );
+
 	describe( 'getStripe', () => {
 		beforeEach( () => {
-			// Normal, non-compromised page: the legitimate Stripe.js handle tag
-			// is present, so the origin assertion passes silently.
-			addStripeScript( 'https://js.stripe.com/v3/?ver=3.0' );
+			addStripeJsTag( 'https://js.stripe.com/v3/' );
 		} );
 
 		afterEach( () => {
 			jest.useRealTimers();
-			jest.restoreAllMocks();
 			window.Stripe = undefined;
-			clearScripts();
+			document.getElementById( 'stripe-js' )?.remove();
 		} );
 
 		test( 'waits for Stripe to be available in the global scope', async () => {
@@ -77,101 +201,104 @@ describe( 'WCPayAPI', () => {
 		} );
 	} );
 
-	describe( 'Stripe.js origin assertion', () => {
-		let warn;
+	describe( '__getStripe betas', () => {
+		const PUBLISHABLE_KEY = 'pk_test_123';
 
 		beforeEach( () => {
-			window.Stripe = function Stripe() {};
-			warn = jest.spyOn( console, 'warn' ).mockImplementation( () => {} );
+			addStripeJsTag( 'https://js.stripe.com/v3/' );
+			window.Stripe = jest.fn();
+			window.Stripe.version = 3;
 		} );
 
 		afterEach( () => {
-			jest.restoreAllMocks();
 			window.Stripe = undefined;
-			clearScripts();
+			document.getElementById( 'stripe-js' )?.remove();
 		} );
 
-		test( 'blocks the payment and warns when the origin is wrong', async () => {
-			addStripeScript( 'https://js.evil.example/v3/?ver=3.0' );
-			const api = new WCPayAPI( {}, request );
+		test( 'adds the Link autofill beta on v3', () => {
+			const api = new WCPayAPI(
+				{
+					publishableKey: PUBLISHABLE_KEY,
+					isStripeLinkEnabled: true,
+				},
+				request
+			);
 
-			await expect( api.getStripe() ).rejects.toThrow(
-				/provenance check failed/
-			);
-			expect( warn ).toHaveBeenCalledWith(
-				expect.stringContaining( 'js.evil.example' )
-			);
+			api.__getStripe();
+
+			expect( window.Stripe ).toHaveBeenCalledWith( 'pk_test_123', {
+				locale: undefined,
+				developerTools: { assistant: { enabled: false } },
+				betas: [
+					'card_country_event_beta_1',
+					'link_autofill_modal_beta_1',
+				],
+			} );
 		} );
 
-		test( 'fails fast on a wrong origin even if window.Stripe never loads', async () => {
-			window.Stripe = undefined;
-			addStripeScript( 'https://js.evil.example/v3/?ver=3.0' );
-			const api = new WCPayAPI( {}, request );
+		test.each( [ 'dahlia', 'clover' ] )(
+			'leaves out the Link autofill beta on %s',
+			( release ) => {
+				window.Stripe.version = release;
+				const api = new WCPayAPI(
+					{
+						publishableKey: PUBLISHABLE_KEY,
+						isStripeLinkEnabled: true,
+					},
+					request
+				);
 
-			await expect( api.getStripe() ).rejects.toThrow(
-				/provenance check failed/
-			);
-		} );
+				api.__getStripe();
 
-		test( 'blocks with a clear message when no Stripe.js tag is present', async () => {
-			const api = new WCPayAPI( {}, request );
-
-			await expect( api.getStripe() ).rejects.toThrow(
-				/provenance check failed/
-			);
-			expect( warn ).toHaveBeenCalledWith(
-				expect.stringContaining( 'no Stripe.js script tag' )
-			);
-		} );
-
-		test( 'resolves without warning when the origin is legitimate', async () => {
-			addStripeScript( 'https://js.stripe.com/v3/?ver=3.0' );
-			const api = new WCPayAPI( {}, request );
-
-			const stripeInstance = await api.getStripe();
-
-			expect( stripeInstance ).toBeInstanceOf( window.Stripe );
-			expect( warn ).not.toHaveBeenCalled();
-		} );
+				expect( window.Stripe ).toHaveBeenCalledWith( 'pk_test_123', {
+					locale: undefined,
+					developerTools: { assistant: { enabled: false } },
+					betas: [ 'card_country_event_beta_1' ],
+				} );
+			}
+		);
 	} );
 
-	describe( 'createStripe origin assertion', () => {
-		let warn;
+	describe( 'confirmIntent', () => {
+		const payForOrderUrls = [
+			'/checkout/order-pay/456/#wcpay-confirm-pi:123:secret:nonce',
+			'/?page_id=7&order-pay=456&pay_for_order=true&key=key#wcpay-confirm-pi:123:secret:nonce',
+		];
 
 		beforeEach( () => {
-			window.Stripe = function Stripe() {};
-			warn = jest.spyOn( console, 'warn' ).mockImplementation( () => {} );
+			getConfig.mockImplementation( ( key ) => {
+				if ( key === 'ajaxUrl' ) {
+					return '/ajax';
+				}
+				return null;
+			} );
 		} );
 
-		afterEach( () => {
-			jest.restoreAllMocks();
-			window.Stripe = undefined;
-			clearScripts();
-		} );
+		test.each( payForOrderUrls )(
+			'uses the order ID paired with the nonce for %s',
+			async ( redirectUrl ) => {
+				const apiRequest = jest
+					.fn()
+					.mockResolvedValue( { return_url: '/success' } );
+				const handleNextAction = jest.fn().mockResolvedValue( {
+					paymentIntent: { id: 'pi_test' },
+				} );
+				const api = new WCPayAPI( {}, apiRequest );
+				api.getStripe = jest
+					.fn()
+					.mockResolvedValue( { handleNextAction } );
 
-		// createStripe() is the single point where `new Stripe()` is built, and
-		// confirmIntent's WooPay branch calls it directly (bypassing getStripe),
-		// so the origin must be asserted here too.
-		test( 'blocks a direct createStripe() call on a wrong origin', () => {
-			addStripeScript( 'https://js.evil.example/v3/?ver=3.0' );
-			const api = new WCPayAPI( {}, request );
+				await api.confirmIntent( redirectUrl );
 
-			expect( () => api.createStripe( 'pk_test_123', 'en' ) ).toThrow(
-				/provenance check failed/
-			);
-			expect( warn ).toHaveBeenCalledWith(
-				expect.stringContaining( 'js.evil.example' )
-			);
-		} );
-
-		test( 'builds the Stripe instance when the origin is legitimate', () => {
-			addStripeScript( 'https://js.stripe.com/v3/?ver=3.0' );
-			const api = new WCPayAPI( {}, request );
-
-			const stripeInstance = api.createStripe( 'pk_test_123', 'en' );
-
-			expect( stripeInstance ).toBeInstanceOf( window.Stripe );
-			expect( warn ).not.toHaveBeenCalled();
-		} );
+				expect( apiRequest ).toHaveBeenCalledWith( '/ajax', {
+					action: 'update_order_status',
+					order_id: '123',
+					_ajax_nonce: 'nonce',
+					intent_id: 'pi_test',
+					should_save_payment_method: 'false',
+					is_changing_payment: 'false',
+				} );
+			}
+		);
 	} );
 } );

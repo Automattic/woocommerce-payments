@@ -1,4 +1,6 @@
-FROM wordpress:php8.1
+# Keep PHP and Xdebug in step with transact-local-dev's local/Dockerfile, so the
+# plugin and the server it talks to run the same PHP locally.
+FROM wordpress:php8.4
 ARG XDEBUG_MODE=coverage,debug
 ARG XDEBUG_REMOTE_PORT
 ARG XDEBUG_REMOTE_HOST=host.docker.internal
@@ -7,7 +9,7 @@ ARG XDEBUG_SHOW_ERROR_TRACE=0
 ARG XDEBUG_SHOW_EXCEPTION_TRACE=0
 # pecl.php.net is deprecated upstream (PIE is the successor) and unreachable
 # since early June 2026, so build Xdebug from a pinned GitHub release tarball
-# instead of `pecl install xdebug`. Xdebug 3.4.x is the last line supporting PHP 8.1.
+# instead of `pecl install xdebug`.
 RUN curl -fsSL https://github.com/xdebug/xdebug/archive/refs/tags/3.4.7.tar.gz -o /tmp/xdebug.tar.gz \
     && tar -xzf /tmp/xdebug.tar.gz -C /tmp \
     && cd /tmp/xdebug-3.4.7 \
@@ -28,3 +30,8 @@ RUN apt-get update \
 RUN curl -O https://raw.githubusercontent.com/wp-cli/builds/gh-pages/phar/wp-cli.phar \
 	&& chmod +x wp-cli.phar \
 	&& mv wp-cli.phar /usr/local/bin/wp
+
+# Compose supplies the public HTTP port when the container starts.
+ENV WORDPRESS_PORT=8082
+RUN echo 'Listen ${WORDPRESS_PORT} http' >> /etc/apache2/ports.conf \
+	&& sed -i 's|^<VirtualHost \*:80>$|<VirtualHost *:80 *:${WORDPRESS_PORT}>|' /etc/apache2/sites-available/000-default.conf

@@ -45,13 +45,14 @@ class Get_Account_Capital_Link_Test extends WCPAY_UnitTestCase {
 		$valid_return_url  = home_url() . '/return-url';
 		$valid_refresh_url = home_url() . '/refresh-url';
 
-		$request->set_type( 'some_type' );
+		$request->set_type( 'capital_financing_offer' );
 		$request->set_return_url( $valid_return_url );
 		$request->set_refresh_url( $valid_refresh_url );
 		$this->assertInstanceOf( Get_Account_Capital_Link::class, $request );
 		$params = $request->get_params();
 
 		$this->assertIsArray( $params );
+		$this->assertSame( 'capital_financing_offer', $params['type'] );
 		$this->assertSame( $valid_return_url, $params['return_url'] );
 		$this->assertSame( $valid_refresh_url, $params['refresh_url'] );
 		$this->assertSame( 'accounts/capital_links', $request->get_api() );

@@ -76,7 +76,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 		}
 
 		// Checks if at least one express checkout method is enabled.
-		if ( ! $this->gateway->is_payment_request_enabled() && ! $this->express_checkout_helper->can_use_amazon_pay() ) {
+		if ( ! $this->gateway->is_payment_request_enabled() && ! $this->express_checkout_helper->is_amazon_pay_enabled_by_merchant() ) {
 			return;
 		}
 
@@ -86,10 +86,10 @@ class WC_Payments_Express_Checkout_Button_Handler {
 		}
 
 		add_action( 'template_redirect', [ $this, 'set_session' ] );
-		add_action( 'wcpay_payment_fields_js_config', [ $this, 'payment_fields_js_config' ] );
+		add_filter( 'wcpay_payment_fields_js_config', [ $this, 'payment_fields_js_config' ] );
 		add_action( 'template_redirect', [ $this, 'handle_express_checkout_redirect' ] );
-		add_filter( 'woocommerce_login_redirect', [ $this, 'get_login_redirect_url' ], 10, 3 );
-		add_filter( 'woocommerce_registration_redirect', [ $this, 'get_login_redirect_url' ], 10, 3 );
+		add_filter( 'woocommerce_login_redirect', [ $this, 'get_login_redirect_url' ], 10, 1 );
+		add_filter( 'woocommerce_registration_redirect', [ $this, 'get_login_redirect_url' ], 10, 1 );
 		add_filter( 'woocommerce_cart_needs_shipping_address', [ $this, 'filter_cart_needs_shipping_address' ], 11, 1 );
 		add_action( 'wp_enqueue_scripts', [ $this, 'scripts' ] );
 		add_filter( 'woocommerce_gateway_title', [ $this, 'filter_gateway_title' ], 10, 2 );
@@ -116,7 +116,9 @@ class WC_Payments_Express_Checkout_Button_Handler {
 				empty( $context )
 				|| $this->express_checkout_helper->is_express_checkout_method_enabled_at( $context, 'payment_request' )
 			);
-		$config['isAmazonPayEnabled']      = $this->express_checkout_helper->can_use_amazon_pay()
+		// Registers the block button even when the page loads in a currency Amazon Pay doesn't
+		// support; its `canMakePayment()` follows the live cart's currency from there.
+		$config['isAmazonPayEnabled'] = $this->express_checkout_helper->is_amazon_pay_enabled_by_merchant()
 			&& (
 				empty( $context )
 				|| $this->express_checkout_helper->is_express_checkout_method_enabled_at( $context, 'amazon_pay' )
@@ -208,13 +210,9 @@ class WC_Payments_Express_Checkout_Button_Handler {
 			$is_signup_from_checkout_allowed = 'yes' === get_option( 'woocommerce_enable_signup_from_checkout_for_subscriptions', 'no' );
 		}
 
-		// If automatically generate username/password are disabled, the Express Checkout API
-		// can't include any of those fields, so account creation is not possible.
-		return (
-			$is_signup_from_checkout_allowed &&
-			'yes' === get_option( 'woocommerce_registration_generate_username', 'yes' ) &&
-			'yes' === get_option( 'woocommerce_registration_generate_password', 'yes' )
-		);
+		// The username/password generation settings don't matter here: the Store API
+		// generates both when it creates the account, and wallets never send them.
+		return $is_signup_from_checkout_allowed;
 	}
 
 	/**
@@ -223,6 +221,8 @@ class WC_Payments_Express_Checkout_Button_Handler {
 	 * @return array Parameters for Express Checkout.
 	 */
 	public function get_express_checkout_params() {
+		$button_context = $this->express_checkout_helper->get_button_context();
+
 		return array_merge(
 			/**
 			 * Filters the express checkout JS params, allowing some specific configuration to be tweaked by 3pd.
@@ -240,7 +240,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 						'platform_tracker'             => wp_create_nonce( 'platform_tracks_nonce' ),
 						// needed to communicate via the Store API.
 						'tokenized_cart_nonce'         => wp_create_nonce( WC_Payments_Express_Checkout_Button_Helper::TOKENIZED_CART_NONCE_ACTION ),
-						'tokenized_cart_session_nonce' => wp_create_nonce( 'woopayments_tokenized_cart_session_nonce' ),
+						'tokenized_cart_session_nonce' => wp_create_nonce( WC_Payments_Payment_Request_Session::TOKENIZED_CART_SESSION_NONCE_ACTION ),
 						'store_api_nonce'              => wp_create_nonce( 'wc_store_api' ),
 					],
 					'checkout'                    => [
@@ -255,10 +255,12 @@ class WC_Payments_Express_Checkout_Button_Handler {
 						'display_prices_with_tax'    => 'incl' === get_option( 'woocommerce_tax_display_cart' ),
 					],
 					'has_subscription'            => $this->express_checkout_helper->has_subscription_product(),
+					// Product page (no cart yet) and pay-for-order (order API has no cart extension).
+					'setup_future_usage'          => $this->express_checkout_helper->get_setup_future_usage( $button_context ),
 					'is_manual_capture'           => 'yes' === $this->gateway->get_option( 'manual_capture' ),
 					'button'                      => $this->get_button_settings(),
 					'login_confirmation'          => $this->get_login_confirmation_settings(),
-					'button_context'              => $this->express_checkout_helper->get_button_context(),
+					'button_context'              => $button_context,
 					'has_block'                   => has_block( 'woocommerce/cart' ) || has_block( 'woocommerce/checkout' ),
 					'product'                     => $this->express_checkout_helper->get_product_data(),
 					'store_name'                  => get_bloginfo( 'name' ),
@@ -285,7 +287,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 	 */
 	public function scripts() {
 		// Don't load scripts if page is not supported.
-		if ( ! $this->express_checkout_helper->should_show_express_checkout_button() ) {
+		if ( ! $this->express_checkout_helper->should_load_express_checkout_scripts() ) {
 			return;
 		}
 
@@ -316,7 +318,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 
 		Fraud_Prevention_Service::maybe_append_fraud_prevention_token();
 
-		$gateways = WC()->payment_gateways->get_available_payment_gateways();
+		$gateways = WC()->payment_gateways()->get_available_payment_gateways();
 		if ( isset( $gateways['woocommerce_payments'] ) ) {
 			WC_Payments::get_wc_payments_checkout()->register_scripts();
 		}

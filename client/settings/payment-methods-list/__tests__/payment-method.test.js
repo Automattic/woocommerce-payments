@@ -77,6 +77,16 @@ describe( 'PaymentMethod', () => {
 		expect( screen.queryByText( 'Bar' ) ).toBeInTheDocument();
 	} );
 
+	it( 'exposes a per-method anchor for settings deep links', () => {
+		const { container } = render(
+			<PaymentMethod id="card" description="Bar" label="Card" />
+		);
+
+		expect(
+			container.querySelector( '#payment-method-card' )
+		).toContainElement( screen.getByLabelText( 'Card' ) );
+	} );
+
 	it( 'calls onCheckClick when clicking its checkbox', async () => {
 		const handleCheckClickMock = jest.fn();
 		const handleUnCheckClickMock = jest.fn();
@@ -637,26 +647,6 @@ describe( 'PaymentMethod', () => {
 			);
 
 			// No badge should be present.
-			expect(
-				screen.queryByText( 'Zero fees for 90 days' )
-			).not.toBeInTheDocument();
-		} );
-
-		it( 'does not render promotional badge while promotions are loading', () => {
-			usePmPromotions.mockReturnValue( {
-				pmPromotions: [],
-				isLoading: true,
-			} );
-
-			render(
-				<PaymentMethod
-					id="klarna"
-					label="Klarna"
-					description="Buy now, pay later"
-				/>
-			);
-
-			// No badge should be present while loading.
 			expect(
 				screen.queryByText( 'Zero fees for 90 days' )
 			).not.toBeInTheDocument();

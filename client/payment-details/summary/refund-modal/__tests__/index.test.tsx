@@ -30,6 +30,12 @@ const getOpenInquiryDispute = (): any => ( {
 	reason: 'fraudulent',
 } );
 
+const getWonDispute = (): any => ( {
+	id: 'dp_won_1',
+	status: 'won',
+	reason: 'fraudulent',
+} );
+
 const mockUsePaymentIntentWithChargeFallback =
 	usePaymentIntentWithChargeFallback as jest.MockedFunction<
 		typeof usePaymentIntentWithChargeFallback
@@ -94,8 +100,8 @@ describe( 'RefundModal', () => {
 		} );
 	} );
 
-	test( 'it renders correctly', () => {
-		const { container: modal } = render(
+	test( 'it renders the refund confirmation with the amount and reasons', () => {
+		render(
 			<RefundModal
 				charge={ getMockCharge() as Charge }
 				formattedAmount={ 'USD 15' }
@@ -103,7 +109,28 @@ describe( 'RefundModal', () => {
 			/>
 		);
 
-		expect( modal ).toMatchSnapshot();
+		const modal = screen.getByRole( 'dialog', {
+			name: 'Refund transaction',
+		} );
+		expect( modal ).toHaveTextContent(
+			'This will issue a full refund of USD 15 to the customer.'
+		);
+		expect(
+			screen
+				.getAllByRole( 'radio' )
+				.map( ( radio ) => radio.getAttribute( 'value' ) )
+		).toEqual( [
+			'duplicate',
+			'fraudulent',
+			'requested_by_customer',
+			'other',
+		] );
+		expect(
+			screen.getByRole( 'button', { name: 'Cancel' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Refund transaction' } )
+		).toBeEnabled();
 	} );
 
 	test( 'offers a link to the order when orderUrl is provided', () => {
@@ -194,6 +221,56 @@ describe( 'RefundModal', () => {
 				dispute_id: dispute.id,
 				dispute_status: dispute.status,
 				dispute_reason: dispute.reason,
+				on_page: 'transaction_details',
+			}
+		);
+	} );
+
+	test( 'uses the initiating dispute over the singular charge.dispute', () => {
+		// The charge's singular dispute is already won, but the merchant clicked
+		// "Issue refund" on a separate open inquiry pane.
+		const inquiry = getOpenInquiryDispute();
+		const charge = { ...getMockCharge(), dispute: getWonDispute() };
+
+		render(
+			<RefundModal
+				charge={ charge as Charge }
+				dispute={ inquiry }
+				formattedAmount={ 'USD 15' }
+				onModalClose={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByText( /Issuing a refund will close the inquiry/i )
+		).toBeInTheDocument();
+	} );
+
+	test( 'records the initiating dispute, not the singular charge.dispute', async () => {
+		const inquiry = getOpenInquiryDispute();
+		const charge = { ...getMockCharge(), dispute: getWonDispute() };
+
+		render(
+			<RefundModal
+				charge={ charge as Charge }
+				dispute={ inquiry }
+				formattedAmount={ 'USD 15' }
+				onModalClose={ jest.fn() }
+			/>
+		);
+
+		await act( async () => {
+			await userEvent.click(
+				screen.getByRole( 'button', { name: /Refund transaction/i } )
+			);
+		} );
+
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'wcpay_dispute_inquiry_refund_click',
+			{
+				dispute_id: 'dp_inquiry_1',
+				dispute_status: 'warning_needs_response',
+				dispute_reason: 'fraudulent',
 				on_page: 'transaction_details',
 			}
 		);

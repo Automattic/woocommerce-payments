@@ -22,15 +22,20 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	const TOKEN                          = 'pm_mock_token';
 
 	/**
-	 * WC token to be used in tests.
-	 * @var WC_Payment_Token_CC
+	 * Use an in-memory card when payment information already has the token.
 	 */
-	private $card_token;
+	private function create_card_token(): WC_Payment_Token_CC {
+		$token = new WC_Payment_Token_CC();
+		$token->set_token( self::TOKEN );
+		return $token;
+	}
 
-	public function set_up() {
-		parent::set_up();
-
-		$this->card_token = WC_Helper_Token::create_token( self::TOKEN );
+	/**
+	 * Log in as a shopper whose first saved card becomes their default.
+	 */
+	private function create_saved_card_token(): WC_Payment_Token_CC {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+		return WC_Helper_Token::create_token( self::TOKEN );
 	}
 
 	public function test_requires_payment_method_or_token() {
@@ -76,7 +81,8 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_payment_method_returns_token_if_present() {
-		$payment_information = new Payment_Information( self::PAYMENT_METHOD, null, Payment_Type::SINGLE(), $this->card_token );
+		$card_token          = $this->create_card_token();
+		$payment_information = new Payment_Information( self::PAYMENT_METHOD, null, Payment_Type::SINGLE(), $card_token );
 		$this->assertEquals( self::TOKEN, $payment_information->get_payment_method() );
 	}
 
@@ -91,31 +97,29 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_payment_token_returns_token() {
-		$payment_information = new Payment_Information( self::PAYMENT_METHOD, null, Payment_Type::SINGLE(), $this->card_token );
-		$this->assertEquals( $this->card_token, $payment_information->get_payment_token() );
-	}
-
-	public function is_using_saved_payment_method_returns_true_if_token() {
-		$payment_information = new Payment_Information( self::PAYMENT_METHOD, null, Payment_Type::SINGLE(), $this->card_token );
-		$this->assertTrue( $payment_information->is_using_saved_payment_method() );
+		$card_token          = $this->create_card_token();
+		$payment_information = new Payment_Information( self::PAYMENT_METHOD, null, Payment_Type::SINGLE(), $card_token );
+		$this->assertEquals( $card_token, $payment_information->get_payment_token() );
 	}
 
 	public function test_set_token_updates_token() {
+		$card_token          = $this->create_card_token();
 		$payment_information = new Payment_Information( self::PAYMENT_METHOD );
 		$this->assertFalse( $payment_information->is_using_saved_payment_method() );
 
-		$payment_information->set_token( $this->card_token );
-		$this->assertEquals( $this->card_token, $payment_information->get_payment_token() );
+		$payment_information->set_token( $card_token );
+		$this->assertEquals( $card_token, $payment_information->get_payment_token() );
 		$this->assertTrue( $payment_information->is_using_saved_payment_method() );
 	}
 
 	public function test_get_customer_id() {
+		$card_token           = $this->create_card_token();
 		$expected_customer_id = 'old_customer_id';
 		$payment_information  = new Payment_Information(
 			self::PAYMENT_METHOD,
 			null,
 			Payment_Type::SINGLE(),
-			$this->card_token,
+			$card_token,
 			null,
 			null,
 			null,
@@ -156,6 +160,8 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_token_from_request_returns_null_when_new() {
+		$this->create_saved_card_token();
+
 		$token = Payment_Information::get_token_from_request(
 			[
 				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
@@ -166,62 +172,114 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_token_from_request_returns_null_when_invalid() {
+		$card_token = $this->create_saved_card_token();
+
 		$token = Payment_Information::get_token_from_request(
 			[
 				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
-				self::CARD_TOKEN_REQUEST_KEY => $this->card_token->get_id() + 1,
+				self::CARD_TOKEN_REQUEST_KEY => $card_token->get_id() + 1,
 			]
 		);
 		$this->assertNull( $token );
 	}
 
 	public function test_get_token_from_request_returns_null_when_wrong_gateway() {
-		$this->card_token->set_gateway_id( 'wrong_gateway' );
-		$this->card_token->save();
+		$card_token = $this->create_saved_card_token();
+
+		$card_token->set_gateway_id( 'wrong_gateway' );
+		$card_token->save();
 		$token = Payment_Information::get_token_from_request(
 			[
 				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
-				self::CARD_TOKEN_REQUEST_KEY => $this->card_token->get_id(),
+				self::CARD_TOKEN_REQUEST_KEY => $card_token->get_id(),
 			]
 		);
 		$this->assertNull( $token );
 	}
 
 	public function test_get_token_from_request_returns_null_when_wrong_customer() {
-		$this->card_token->set_user_id( get_current_user_id() + 1 );
-		$this->card_token->save();
+		$card_token = $this->create_saved_card_token();
+
+		$card_token->set_user_id( get_current_user_id() + 1 );
+		$card_token->save();
 		$token = Payment_Information::get_token_from_request(
 			[
 				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
-				self::CARD_TOKEN_REQUEST_KEY => $this->card_token->get_id(),
+				self::CARD_TOKEN_REQUEST_KEY => $card_token->get_id(),
+			]
+		);
+		$this->assertNull( $token );
+	}
+
+	public function test_get_token_from_request_returns_null_for_ownerless_token_when_logged_out() {
+		wp_set_current_user( 0 );
+		$ownerless_token = WC_Helper_Token::create_token( 'pm_ownerless', 0 );
+
+		$token = Payment_Information::get_token_from_request(
+			[
+				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::CARD_TOKEN_REQUEST_KEY => $ownerless_token->get_id(),
+			]
+		);
+		$this->assertNull( $token );
+	}
+
+	public function test_get_token_from_request_returns_null_for_ownerless_token_when_logged_in() {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+		$ownerless_token = WC_Helper_Token::create_token( 'pm_ownerless', 0 );
+
+		$token = Payment_Information::get_token_from_request(
+			[
+				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::CARD_TOKEN_REQUEST_KEY => $ownerless_token->get_id(),
+			]
+		);
+		$this->assertNull( $token );
+	}
+
+	public function test_get_token_from_request_returns_null_for_owned_token_when_logged_out() {
+		$card_token = $this->create_saved_card_token();
+
+		wp_set_current_user( 0 );
+
+		$token = Payment_Information::get_token_from_request(
+			[
+				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::CARD_TOKEN_REQUEST_KEY => $card_token->get_id(),
 			]
 		);
 		$this->assertNull( $token );
 	}
 
 	public function test_get_token_from_request_returns_null_when_missing_payment_method() {
+		$card_token = $this->create_saved_card_token();
+
 		$token = Payment_Information::get_token_from_request(
-			[ self::CARD_TOKEN_REQUEST_KEY => $this->card_token->get_id() + 1 ]
+			[ self::CARD_TOKEN_REQUEST_KEY => $card_token->get_id() ]
 		);
 		$this->assertNull( $token );
 	}
 
 	public function test_get_token_from_request_returns_token() {
+		$card_token = $this->create_saved_card_token();
+
 		$token = Payment_Information::get_token_from_request(
 			[
 				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
-				self::CARD_TOKEN_REQUEST_KEY => $this->card_token->get_id(),
+				self::CARD_TOKEN_REQUEST_KEY => $card_token->get_id(),
 			]
 		);
-		$this->assertEquals( $this->card_token, $token );
+		$this->assertEquals( $card_token, $token );
 	}
 
 	public function test_from_payment_request_with_token() {
+		$card_token = $this->create_saved_card_token();
+
 		$payment_information = Payment_Information::from_payment_request(
 			[
 				'payment_method'                 => WC_Payment_Gateway_WCPay::GATEWAY_ID,
 				self::PAYMENT_METHOD_REQUEST_KEY => self::PAYMENT_METHOD,
-				self::CARD_TOKEN_REQUEST_KEY     => $this->card_token->get_id(),
+				self::CARD_TOKEN_REQUEST_KEY     => $card_token->get_id(),
 			],
 			null,
 			Payment_Type::SINGLE(),
@@ -229,9 +287,39 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 		);
 		$this->assertEquals( self::TOKEN, $payment_information->get_payment_method() );
 		$this->assertTrue( $payment_information->is_using_saved_payment_method() );
-		$this->assertEquals( $this->card_token, $payment_information->get_payment_token() );
+		$this->assertEquals( $card_token, $payment_information->get_payment_token() );
 		$this->assertTrue( $payment_information->is_merchant_initiated() );
 		$this->assertNull( $payment_information->get_error() );
+	}
+
+	public function test_from_payment_request_rejects_ownerless_token_when_logged_out() {
+		wp_set_current_user( 0 );
+		$ownerless_token = WC_Helper_Token::create_token( 'pm_ownerless', 0 );
+
+		$this->expectException( \WCPay\Exceptions\Invalid_Payment_Method_Exception::class );
+
+		Payment_Information::from_payment_request(
+			[
+				'payment_method'             => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::CARD_TOKEN_REQUEST_KEY => $ownerless_token->get_id(),
+			]
+		);
+	}
+
+	public function test_from_payment_request_ignores_ownerless_token_and_uses_new_payment_method_when_logged_out() {
+		wp_set_current_user( 0 );
+		$ownerless_token = WC_Helper_Token::create_token( 'pm_ownerless', 0 );
+
+		$payment_information = Payment_Information::from_payment_request(
+			[
+				'payment_method'                 => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::PAYMENT_METHOD_REQUEST_KEY => self::PAYMENT_METHOD,
+				self::CARD_TOKEN_REQUEST_KEY     => $ownerless_token->get_id(),
+			]
+		);
+		$this->assertFalse( $payment_information->is_using_saved_payment_method() );
+		$this->assertNull( $payment_information->get_payment_token() );
+		$this->assertEquals( 'pm_mock', $payment_information->get_payment_method() );
 	}
 
 	public function test_from_payment_request_without_token() {
@@ -244,7 +332,22 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $payment_information->get_error() );
 	}
 
+	public function test_from_payment_request_with_is_woopay_and_no_order() {
+		// The add-payment-method path builds the payment information without an order.
+		$payment_information = Payment_Information::from_payment_request(
+			[
+				self::PAYMENT_METHOD_REQUEST_KEY => self::PAYMENT_METHOD,
+				'is_woopay'                      => '1',
+			]
+		);
+
+		$this->assertNull( $payment_information->get_order() );
+		$this->assertEquals( self::PAYMENT_METHOD, $payment_information->get_payment_method() );
+	}
+
 	public function test_from_payment_request_with_error() {
+		$this->create_saved_card_token();
+
 		$payment_information = Payment_Information::from_payment_request(
 			[
 				'payment_method'                     => WC_Payment_Gateway_WCPay::GATEWAY_ID,
@@ -263,7 +366,50 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'invalid_card', $error->get_error_code() );
 	}
 
+	public function test_from_payment_request_cleans_error_details() {
+		$payment_information = Payment_Information::from_payment_request(
+			[
+				'payment_method'                     => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::PAYMENT_METHOD_REQUEST_KEY     => Payment_Information::PAYMENT_METHOD_ERROR,
+				'wcpay-payment-method-error-message' => "Invalid\nCard",
+				'wcpay-payment-method-error-code'    => "invalid\ncard",
+			]
+		);
+
+		$error = $payment_information->get_error();
+		$this->assertSame( 'Invalid Card', $error->get_error_message() );
+		$this->assertSame( 'invalid card', $error->get_error_code() );
+	}
+
+	public function test_from_payment_request_with_array_error_message_uses_default() {
+		$payment_information = Payment_Information::from_payment_request(
+			[
+				'payment_method'                     => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::PAYMENT_METHOD_REQUEST_KEY     => Payment_Information::PAYMENT_METHOD_ERROR,
+				'wcpay-payment-method-error-message' => [ 'Invalid Card' ],
+				'wcpay-payment-method-error-code'    => 'invalid_card',
+			]
+		);
+
+		$this->assertSame( "We're not able to process this payment. Please try again later.", $payment_information->get_error()->get_error_message() );
+	}
+
+	public function test_from_payment_request_with_array_error_code_uses_default() {
+		$payment_information = Payment_Information::from_payment_request(
+			[
+				'payment_method'                     => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+				self::PAYMENT_METHOD_REQUEST_KEY     => Payment_Information::PAYMENT_METHOD_ERROR,
+				'wcpay-payment-method-error-message' => 'Invalid Card',
+				'wcpay-payment-method-error-code'    => [ 'invalid_card' ],
+			]
+		);
+
+		$this->assertSame( 'unknown-error', $payment_information->get_error()->get_error_code() );
+	}
+
 	public function test_from_payment_request_with_error_no_details() {
+		$this->create_saved_card_token();
+
 		$payment_information = Payment_Information::from_payment_request(
 			[
 				'payment_method'                 => WC_Payment_Gateway_WCPay::GATEWAY_ID,
@@ -307,8 +453,8 @@ class Payment_Information_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_fingerprint_from_request_returns_empty_string_if_invalid() {
-		$result = Payment_Information::get_fingerprint_from_request( [ 'wcpay-fingerprint' => [] ] );
-		$this->assertEquals( '', $result );
+		$result = Payment_Information::get_fingerprint_from_request( [ 'wcpay-fingerprint' => [ '123abc' ] ] );
+		$this->assertSame( '', $result );
 	}
 
 	public function test_get_fingerprint_from_request_returns_empty_string_if_empty() {

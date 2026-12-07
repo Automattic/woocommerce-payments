@@ -19,7 +19,8 @@ class Core_Request_Generic_Test extends WCPAY_UnitTestCase {
 
 	public function test_constructor_will_throw_exception_if_method_is_not_defined() {
 		$this->expectException( Invalid_Request_Parameter_Exception::class );
-		new Generic( '', 'foo' );
+		$this->expectExceptionMessage( 'Invalid generic request method' );
+		new Generic( WC_Payments_API_Client::DEPOSITS_API, 'foo' );
 	}
 
 	public function test_static_create_function_will_throw_exception_if_its_called_directly() {
@@ -28,15 +29,13 @@ class Core_Request_Generic_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_class_creation_using_constructor_will_create_instance_of_class() {
-		$api     = 'API';
 		$params  = [
-			$key = 'foo' => $value = 'bar',
+			'foo' => 'bar',
 		];
-		$request = new Generic( $api, 'POST', $params );
-		$this->assertSame( $api, $request->get_api() );
+		$request = new Generic( WC_Payments_API_Client::DEPOSITS_API, 'POST', $params );
+		$this->assertSame( 'deposits', $request->get_api() );
 		$this->assertSame( 'POST', $request->get_method() );
-		$this->assertArrayHasKey( $key, $params );
-		$this->assertSame( $value, $request->get_param( $key ) );
+		$this->assertSame( 'bar', $request->get_param( 'foo' ) );
 		$this->assertFalse( $request->should_use_user_token() );
 	}
 
@@ -83,6 +82,14 @@ class Core_Request_Generic_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $value, $response->offsetGet( $key ) );
 		$this->expectException( Server_Response_Exception::class );
 		$response->offsetSet( 'key', 'value' );
+	}
+
+	public function test_format_response_returns_response_that_cannot_unset_keys() {
+		$data     = [
+			$key = 'foo' => 'bar',
+		];
+		$request  = new Generic( 'API', 'POST' );
+		$response = $request->format_response( $data );
 		$this->expectException( Server_Response_Exception::class );
 		$response->offsetUnset( $key );
 	}

@@ -149,7 +149,7 @@ class WC_Payments_WooPay_Button_Handler {
 		$config['addToCartNonce']           = wp_create_nonce( 'wcpay-add-to-cart' );
 		$config['shouldShowWooPayButton']   = $this->should_show_woopay_button();
 		$config['woopaySessionEmail']       = WooPay_Session::get_user_email( $user );
-		$config['woopayIsCountryAvailable'] = $this->woopay_utilities->is_country_available( $this->gateway );
+		$config['woopayIsCountryAvailable'] = $this->woopay_utilities->is_country_available();
 		$config['woopayAppearance']         = $this->gateway->is_woopay_global_theme_support_enabled()
 			? WC_Payments_Styles_Cache::get_woopay_appearance()
 			: null;
@@ -244,7 +244,7 @@ class WC_Payments_WooPay_Button_Handler {
 	 */
 	public function should_show_woopay_button() {
 		// WCPay is not available.
-		$gateways = WC()->payment_gateways->get_available_payment_gateways();
+		$gateways = WC()->payment_gateways()->get_available_payment_gateways();
 		if ( ! isset( $gateways['woocommerce_payments'] ) ) {
 			return false;
 		}
@@ -260,7 +260,7 @@ class WC_Payments_WooPay_Button_Handler {
 		}
 
 		// Check if WooPay is available in the user country.
-		if ( ! $this->woopay_utilities->is_country_available( $this->gateway ) ) {
+		if ( ! $this->woopay_utilities->is_country_available() ) {
 			return false;
 		}
 
@@ -285,9 +285,25 @@ class WC_Payments_WooPay_Button_Handler {
 			return false;
 		}
 
+		// Product page, but the product can't be added to the cart (not purchasable or out of stock).
+		if ( $this->express_checkout_helper->is_product() && ! $this->express_checkout_helper->is_product_purchasable() ) {
+			Logger::log( 'Product is not purchasable ( WooPay Express button disabled )' );
+			return false;
+		}
+
+		// The cart checks below need a cart, and there is nothing to pay for without one.
+		if ( ( $this->express_checkout_helper->is_checkout() || $this->express_checkout_helper->is_cart() ) && ! $this->express_checkout_helper->has_cart() ) {
+			return false;
+		}
+
 		// Cart has unsupported product type.
 		if ( ( $this->express_checkout_helper->is_checkout() || $this->express_checkout_helper->is_cart() ) && ! $this->has_allowed_items_in_cart() ) {
 			Logger::log( 'Items in the cart have unsupported product type ( WooPay Express button disabled )' );
+			return false;
+		}
+
+		// Pay for Order page, but the Store API would reject the order as WooPay sends it.
+		if ( $this->express_checkout_helper->is_pay_for_order_page() && ! $this->express_checkout_helper->is_pay_for_order_supported_by_woopay() ) {
 			return false;
 		}
 

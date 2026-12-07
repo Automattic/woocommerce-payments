@@ -2,9 +2,12 @@
  * Internal dependencies
  */
 import {
-	verifyStripeJsOrigin,
 	assertStripeJsOrigin,
+	isStripeJsSrcPending,
 } from '../verify-stripe-origin';
+
+const stripeJsHandleId = 'stripe-js';
+const repointedSrc = 'https://js.evil.example/v3/?ver=3.0';
 
 const addScript = ( attrs: Record< string, string > ): void => {
 	const script = document.createElement( 'script' );
@@ -14,165 +17,11 @@ const addScript = ( attrs: Record< string, string > ): void => {
 	document.head.appendChild( script );
 };
 
-describe( 'verifyStripeJsOrigin', () => {
-	afterEach( () => {
-		// Remove scripts and any non-script element planted with the handle id.
-		document.head
-			.querySelectorAll( 'script, #stripe-js' )
-			.forEach( ( el ) => el.remove() );
-	} );
-
-	it( 'accepts the canonical WordPress handle tag', () => {
-		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.stripe.com/v3/?ver=3.0',
-		} );
-
-		expect( verifyStripeJsOrigin() ).toEqual( {
-			ok: true,
-			detectedSrc: 'https://js.stripe.com/v3/?ver=3.0',
-			detectedOrigin: 'https://js.stripe.com',
-		} );
-	} );
-
-	it.each( [
-		'https://js.stripe.com/v3/',
-		'https://js.stripe.com/v3/stripe.js',
-		'https://js.stripe.com/basil/stripe.js',
-	] )( 'accepts a legitimate js.stripe.com path: %s', ( src ) => {
-		addScript( { src } );
-
-		expect( verifyStripeJsOrigin().ok ).toBe( true );
-	} );
-
-	it( 'rejects a look-alike skimmer origin on the repointed handle', () => {
-		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.evil.example/v3/?ver=3.0',
-		} );
-
-		const result = verifyStripeJsOrigin();
-
-		expect( result.ok ).toBe( false );
-		expect( result.detectedOrigin ).toBe( 'https://js.evil.example' );
-	} );
-
-	it( 'rejects a subdomain-suffix look-alike (js.stripe.com.evil.example)', () => {
-		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.stripe.com.evil.example/v3/',
-		} );
-
-		expect( verifyStripeJsOrigin().ok ).toBe( false );
-	} );
-
-	it( 'treats a missing tag as a mismatch', () => {
-		expect( verifyStripeJsOrigin() ).toEqual( {
-			ok: false,
-			detectedSrc: null,
-			detectedOrigin: null,
-		} );
-	} );
-
-	it( 'fails closed when the tag has no src', () => {
-		addScript( { id: 'stripe-js' } ); // id present, no src
-
-		expect( verifyStripeJsOrigin() ).toEqual( {
-			ok: false,
-			detectedSrc: null,
-			detectedOrigin: null,
-		} );
-	} );
-
-	it( 'fails closed when the src cannot be parsed as a URL', () => {
-		const fakeDoc = {
-			querySelector: () => ( { src: 'https://' } ),
-		} as unknown as Document;
-
-		expect( verifyStripeJsOrigin( fakeDoc ) ).toEqual( {
-			ok: false,
-			detectedSrc: 'https://',
-			detectedOrigin: null,
-		} );
-	} );
-
-	it( 'reads the repointed #stripe-js handle even when a legit tag also exists', () => {
-		// The handle tag is enqueued early; the bundled loader appends a real
-		// tag later. The attacker-controlled handle must still be the one read.
-		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.evil.example/v3/?ver=3.0',
-		} );
-		addScript( { src: 'https://js.stripe.com/v3/' } );
-
-		expect( verifyStripeJsOrigin().detectedOrigin ).toBe(
-			'https://js.evil.example'
-		);
-	} );
-
-	it( 'prefers the #stripe-js handle even when a legit tag appears earlier in the DOM', () => {
-		// Reverse DOM order: a legitimate tag is inserted before the repointed
-		// handle. querySelector on a selector list returns the first match in
-		// document order, so the handle must be looked up explicitly to win.
-		addScript( { src: 'https://js.stripe.com/v3/' } );
-		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.evil.example/v3/?ver=3.0',
-		} );
-
-		const result = verifyStripeJsOrigin();
-
-		expect( result.ok ).toBe( false );
-		expect( result.detectedOrigin ).toBe( 'https://js.evil.example' );
-	} );
-
-	it( 'ignores a non-script element sharing the stripe-js id', () => {
-		// A planted <div id="stripe-js"> (inserted first) must not divert the
-		// lookup: the tag-qualified `script#stripe-js` selector skips it and
-		// still reads the real repointed handle.
-		const div = document.createElement( 'div' );
-		div.id = 'stripe-js';
-		document.head.appendChild( div );
-		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.evil.example/v3/?ver=3.0',
-		} );
-
-		const result = verifyStripeJsOrigin();
-
-		expect( result.ok ).toBe( false );
-		expect( result.detectedOrigin ).toBe( 'https://js.evil.example' );
-	} );
-
-	it( 'fails closed when only a non-script #stripe-js exists and no Stripe.js tag is present', () => {
-		// No real handle and nothing for the fallback to find: report "no tag"
-		// rather than trusting the planted element.
-		const div = document.createElement( 'div' );
-		div.id = 'stripe-js';
-		document.head.appendChild( div );
-
-		expect( verifyStripeJsOrigin() ).toEqual( {
-			ok: false,
-			detectedSrc: null,
-			detectedOrigin: null,
-		} );
-	} );
-
-	it( 'falls back to a genuine js.stripe.com tag when only a non-script #stripe-js exists', () => {
-		// With no real handle, the presence-check fallback accepts a genuine
-		// js.stripe.com tag loaded by another path. This intentionally does NOT
-		// fail closed: a non-script element sharing the id is not a tampered
-		// handle, and an attacker who can also reassign window.Stripe bypasses any
-		// tag check (the acknowledged limitation). We assert tag origin, not the
-		// Stripe object's identity.
-		const div = document.createElement( 'div' );
-		div.id = 'stripe-js';
-		document.head.appendChild( div );
-		addScript( { src: 'https://js.stripe.com/v3/' } );
-
-		expect( verifyStripeJsOrigin().ok ).toBe( true );
-	} );
-} );
+const addNonScriptWithHandleId = (): void => {
+	const div = document.createElement( 'div' );
+	div.id = stripeJsHandleId;
+	document.head.appendChild( div );
+};
 
 describe( 'assertStripeJsOrigin', () => {
 	let warn: jest.SpyInstance;
@@ -185,58 +34,158 @@ describe( 'assertStripeJsOrigin', () => {
 
 	afterEach( () => {
 		jest.restoreAllMocks();
+		delete window.wcpayStripeJsOriginCheckDisabled;
 		document.head
-			.querySelectorAll( 'script' )
-			.forEach( ( script ) => script.remove() );
+			.querySelectorAll( `script, #${ stripeJsHandleId }` )
+			.forEach( ( el ) => el.remove() );
 	} );
 
-	it( 'resolves silently when Stripe.js comes from the legitimate origin', () => {
-		addScript( { id: 'stripe-js', src: 'https://js.stripe.com/v3/' } );
+	it.each( [
+		'https://js.stripe.com/v3/?ver=3.0',
+		'https://js.stripe.com/dahlia/stripe.js',
+	] )( 'passes without a warning for %s', ( src ) => {
+		addScript( { id: stripeJsHandleId, src } );
 
-		expect( () => assertStripeJsOrigin() ).not.toThrow();
+		expect( assertStripeJsOrigin ).not.toThrow();
 		expect( warn ).not.toHaveBeenCalled();
 	} );
 
-	it( 'throws and warns when the origin is wrong', () => {
+	it( 'throws for a repointed handle and keeps the source out of the message', () => {
+		addScript( { id: stripeJsHandleId, src: repointedSrc } );
+
+		expect( assertStripeJsOrigin ).toThrow(
+			new Error( 'Stripe.js provenance check failed.' )
+		);
+		expect( warn ).toHaveBeenCalledWith(
+			expect.stringContaining( 'https://js.evil.example/v3/?ver=3.0' )
+		);
+	} );
+
+	it( 'throws for a host that only starts with js.stripe.com', () => {
 		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.evil.example/v3/?ver=3.0',
+			id: stripeJsHandleId,
+			src: 'https://js.stripe.com.evil.example/v3/',
 		} );
 
-		expect( () => assertStripeJsOrigin() ).toThrow(
-			/provenance check failed/
-		);
-		// The attacker URL must not leak into the thrown message (console-only).
-		expect( () => assertStripeJsOrigin() ).not.toThrow( /evil/ );
-		expect( warn ).toHaveBeenCalledWith(
-			expect.stringContaining( 'js.evil.example' )
+		expect( assertStripeJsOrigin ).toThrow(
+			new Error( 'Stripe.js provenance check failed.' )
 		);
 	} );
 
-	it( 'throws with a clear message when no Stripe.js tag is present', () => {
-		expect( () => assertStripeJsOrigin() ).toThrow(
-			/provenance check failed/
-		);
-		expect( warn ).toHaveBeenCalledWith(
-			expect.stringContaining( 'no Stripe.js script tag' )
+	it( 'throws for a repointed handle when a genuine tag is also on the page', () => {
+		addScript( { src: 'https://js.stripe.com/v3/' } );
+		addScript( { id: stripeJsHandleId, src: repointedSrc } );
+
+		expect( assertStripeJsOrigin ).toThrow(
+			new Error( 'Stripe.js provenance check failed.' )
 		);
 	} );
 
-	it( 'in fail-fast mode, ignores a missing tag (still loading)', () => {
-		expect( () =>
-			assertStripeJsOrigin( { failFast: true } )
-		).not.toThrow();
+	it( 'reads the script tag when another element shares the handle id', () => {
+		addNonScriptWithHandleId();
+		addScript( { id: stripeJsHandleId, src: repointedSrc } );
+
+		expect( assertStripeJsOrigin ).toThrow(
+			new Error( 'Stripe.js provenance check failed.' )
+		);
+	} );
+
+	// A tag without `src` can sit next to a clone printed in a second tag.
+	describe.each( [
+		[ 'there is no tag', null ],
+		[
+			'an optimizer moved the src to a data attribute',
+			{ id: stripeJsHandleId, 'data-src': 'https://js.stripe.com/v3/' },
+		],
+		[
+			'the src attribute is empty',
+			{
+				id: stripeJsHandleId,
+				src: '',
+				'data-src': 'https://js.stripe.com/v3/',
+			},
+		],
+	] )( 'when %s', ( caseName, attrs ) => {
+		beforeEach( () => {
+			if ( attrs ) {
+				addScript( attrs );
+			}
+		} );
+
+		it( 'throws and says the tag has no src', () => {
+			expect( assertStripeJsOrigin ).toThrow(
+				new Error( 'Stripe.js provenance check failed.' )
+			);
+			expect( warn ).toHaveBeenCalledWith(
+				expect.stringContaining( 'is missing or has no src' )
+			);
+		} );
+
+		it( 'passes when the caller allows no src', () => {
+			expect( () =>
+				assertStripeJsOrigin( { allowNoSrc: true } )
+			).not.toThrow();
+			expect( warn ).not.toHaveBeenCalled();
+		} );
+	} );
+
+	it( 'throws for a repointed handle when the caller allows no src', () => {
+		addScript( { id: stripeJsHandleId, src: repointedSrc } );
+
+		expect( () => assertStripeJsOrigin( { allowNoSrc: true } ) ).toThrow(
+			new Error( 'Stripe.js provenance check failed.' )
+		);
+	} );
+
+	// A blank value is not empty: a non-breaking space loads a script from the page's origin.
+	it.each( [ ' ', '\u00a0', '\u000b', '\u2003' ] )(
+		'throws when the src attribute is blank but not empty (%j), even when the caller allows no src',
+		( src ) => {
+			addScript( { id: stripeJsHandleId, src } );
+
+			expect( () =>
+				assertStripeJsOrigin( { allowNoSrc: true } )
+			).toThrow( new Error( 'Stripe.js provenance check failed.' ) );
+		}
+	);
+
+	it( 'passes for a repointed handle when the filter turned the check off', () => {
+		window.wcpayStripeJsOriginCheckDisabled = true;
+		addScript( { id: stripeJsHandleId, src: repointedSrc } );
+
+		expect( assertStripeJsOrigin ).not.toThrow();
 		expect( warn ).not.toHaveBeenCalled();
 	} );
+} );
 
-	it( 'in fail-fast mode, still throws on a present, wrong-origin tag', () => {
+describe( 'isStripeJsSrcPending', () => {
+	afterEach( () => {
+		delete window.wcpayStripeJsOriginCheckDisabled;
+		document.getElementById( stripeJsHandleId )?.remove();
+	} );
+
+	it( 'is pending when the tag has no src', () => {
 		addScript( {
-			id: 'stripe-js',
-			src: 'https://js.evil.example/v3/?ver=3.0',
+			id: stripeJsHandleId,
+			'data-src': 'https://js.stripe.com/v3/',
 		} );
 
-		expect( () => assertStripeJsOrigin( { failFast: true } ) ).toThrow(
-			/provenance check failed/
-		);
+		expect( isStripeJsSrcPending() ).toBe( true );
+	} );
+
+	it( 'is pending when there is no tag', () => {
+		expect( isStripeJsSrcPending() ).toBe( true );
+	} );
+
+	it( 'is not pending once the tag has a src', () => {
+		addScript( { id: stripeJsHandleId, src: repointedSrc } );
+
+		expect( isStripeJsSrcPending() ).toBe( false );
+	} );
+
+	it( 'is not pending when the filter turned the check off', () => {
+		window.wcpayStripeJsOriginCheckDisabled = true;
+
+		expect( isStripeJsSrcPending() ).toBe( false );
 	} );
 } );

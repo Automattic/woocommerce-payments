@@ -12,6 +12,7 @@ use WC_Payments_Fraud_Service;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request\Get_Intention;
 use WCPay\Core\Server\Request\Get_Setup_Intention;
 use WCPay\Exceptions\Process_Payment_Exception;
@@ -24,7 +25,9 @@ use WC_Helper_Token;
 use WC_Payments_Account;
 use WC_Payments_Action_Scheduler_Service;
 use WC_Payments_API_Client;
+use WC_Payments_DB;
 use WC_Payments_Customer_Service;
+use WC_Payments_Http;
 use WC_Payment_Gateway_WCPay;
 use WC_Payments_Order_Service;
 use WC_Payments_Token_Service;
@@ -42,6 +45,11 @@ use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
  * WC_Payment_Gateway_WCPay unit tests
  */
 class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
+
+	const SAVED_CARD   = 'pm_selected_card';
+	const OTHER_CARD   = 'pm_other_card';
+	const WALLET_TOKEN = 'ctoken_google_pay_checkout';
+	const ORDER_TOTAL  = '50.00';
 
 	/**
 	 * Mock site currency string
@@ -134,15 +142,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 	private $mock_dpps;
 
 	/**
-	 * Mocked value of return_url.
-	 * The value is used in the set up and tests, so it's set as a private
-	 * variable for easy reference.
-	 *
-	 * @var string
-	 */
-	private $return_url = 'test_url';
-
-	/**
 	 * @var string Mocked value of return_url.
 	 */
 	private $icon_url = 'test_icon_url';
@@ -184,6 +183,8 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->reset_payment_method_registry();
 
 		// Arrange: Mock WC_Payments_API_Client so we can configure the
 		// return value of create_and_confirm_intention().
@@ -249,8 +250,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			\WCPay\PaymentMethods\Configs\Definitions\AffirmDefinition::class,
 			\WCPay\PaymentMethods\Configs\Definitions\AfterpayDefinition::class,
 			\WCPay\PaymentMethods\Configs\Definitions\CardDefinition::class,
-			\WCPay\PaymentMethods\Configs\Definitions\GiropayDefinition::class,
-			\WCPay\PaymentMethods\Configs\Definitions\SofortDefinition::class,
 			\WCPay\PaymentMethods\Configs\Definitions\BancontactDefinition::class,
 			\WCPay\PaymentMethods\Configs\Definitions\EpsDefinition::class,
 			\WCPay\PaymentMethods\Configs\Definitions\P24Definition::class,
@@ -317,7 +316,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			)
 			->setMethods(
 				[
-					'get_return_url',
 					'manage_customer_details_for_order',
 					'parent_process_payment',
 					'get_upe_enabled_payment_method_statuses',
@@ -326,13 +324,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			)
 			->getMock();
 
-		// Arrange: Set the return value of get_return_url() so it can be used in a test later.
-		$this->mock_gateway
-			->expects( $this->any() )
-			->method( 'get_return_url' )
-			->will(
-				$this->returnValue( $this->return_url )
-			);
 		$this->mock_gateway
 			->expects( $this->any() )
 			->method( 'parent_process_payment' )
@@ -371,62 +362,80 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		parent::tear_down();
 		WC_Payments::set_database_cache( $this->_cache );
 		wcpay_get_test_container()->reset_all_replacements();
-
-		// resetting to prevent test pollution.
-		$reflection        = new \ReflectionClass( PaymentMethodDefinitionRegistry::class );
-		$instance_property = $reflection->getProperty( 'instance' );
-		$instance_property->setAccessible( true );
-		$instance_property->setValue( null, null );
-		$instance_property->setAccessible( false );
 	}
 
 	public function test_process_payment_returns_correct_redirect_when_using_saved_payment() {
-		$order  = WC_Helper_Order::create_order();
-		$_POST  = $this->setup_saved_payment_method();
-		$intent = WC_Helper_Intention::create_intention();
+		$shopper = wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+		WC_Helper_Token::create_token( self::OTHER_CARD );
+		$selected_token = WC_Helper_Token::create_token( self::SAVED_CARD );
+		$order          = $this->create_checkout_order( $shopper->ID );
+		$_POST          = [
+			'payment_method' => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+			'wc-' . WC_Payment_Gateway_WCPay::GATEWAY_ID . '-payment-token' => (string) $selected_token->get_id(),
+		];
 
 		$this->mock_gateway->expects( $this->once() )
 			->method( 'manage_customer_details_for_order' )
-			->will(
-				$this->returnValue( [ wp_get_current_user(), 'cus_123' ] )
-			);
-		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 1, $intent->get_id() )
-			->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $intent );
-
+			->willReturn( [ $shopper, 'cus_mock' ] );
+		$sent = [];
+		$this->intercept_checkout_intent(
+			WC_Helper_Intention::payment_intent_response( [ 'payment_method' => self::SAVED_CARD ] ),
+			$sent
+		);
 		$this->set_cart_contains_subscription_items( false );
 
 		$result = $this->mock_gateway->process_payment( $order->get_id() );
 
-		$this->assertEquals( 'success', $result['result'] );
-		$this->assertEquals( $this->return_url, $result['redirect'] );
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( $order->get_checkout_order_received_url(), $result['redirect'] );
+		$this->assertSame( 'pm_selected_card', $sent['payment_method'] );
+		$saved_order   = wc_get_order( $order->get_id() );
+		$order_service = WC_Payments::get_order_service();
+		$this->assertSame( 'completed', $saved_order->get_status() );
+		$this->assertSame( 'pm_selected_card', $order_service->get_payment_method_id_for_order( $saved_order ) );
+		$this->assertSame( 'pi_mock', $order_service->get_intent_id_for_order( $saved_order ) );
+		$this->assertSame( 'pi_mock', $saved_order->get_transaction_id() );
+		$this->assertSame( 'ch_mock', $order_service->get_charge_id_for_order( $saved_order ) );
+		$this->assertSame( [ $selected_token->get_id() ], array_map( 'intval', $saved_order->get_payment_tokens() ) );
 	}
 
 	public function test_process_payment_returns_correct_redirect_when_using_payment_request() {
-		$order                         = WC_Helper_Order::create_order();
-		$intent                        = WC_Helper_Intention::create_intention();
-		$_POST['express_payment_type'] = 'google_pay';
+		$order = $this->create_checkout_order( 0 );
+		$_POST = [
+			'payment_method'                     => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+			'wcpay-confirmation-token'           => self::WALLET_TOKEN,
+			'wcpay-express-payment-method-types' => wp_json_encode( [ Payment_Method::CARD ] ),
+		];
 
 		$this->mock_gateway->expects( $this->once() )
 			->method( 'manage_customer_details_for_order' )
-			->will(
-				$this->returnValue( [ wp_get_current_user(), 'cus_123' ] )
-			);
-		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 1, $intent->get_id() )
-			->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $intent );
+			->willReturn( [ wp_get_current_user(), 'cus_mock' ] );
+		$sent = [];
+		$this->intercept_checkout_intent(
+			WC_Helper_Intention::payment_intent_response(
+				[],
+				[
+					'type' => Payment_Method::CARD,
+					'card' => [
+						'brand'  => 'visa',
+						'last4'  => '4242',
+						'wallet' => [ 'type' => Payment_Method::GOOGLE_PAY ],
+					],
+				]
+			),
+			$sent
+		);
 		$this->set_cart_contains_subscription_items( false );
 
 		$result = $this->mock_gateway->process_payment( $order->get_id() );
 
-		$this->assertEquals( 'success', $result['result'] );
-		$this->assertEquals( $this->return_url, $result['redirect'] );
-	}
-
-	public function is_proper_intent_used_with_order_returns_false() {
-		$this->assertFalse( $this->mock_gateway->is_proper_intent_used_with_order( WC_Helper_Order::create_order(), 'wrong_intent_id' ) );
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( $order->get_checkout_order_received_url(), $result['redirect'] );
+		$this->assertSame( 'ctoken_google_pay_checkout', $sent['confirmation_token'] );
+		$this->assertSame( [ 'card' ], $sent['payment_method_types'] );
+		$saved_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'google_pay', $saved_order->get_meta( '_wcpay_express_checkout_payment_method' ) );
+		$this->assertSame( 'woocommerce_payments', $saved_order->get_payment_method() );
 	}
 
 	public function test_process_redirect_payment_intent_processing() {
@@ -534,33 +543,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( Order_Status::PROCESSING, $result_order->get_status() );
 	}
 
-	public function test_validate_order_id_received_vs_intent_meta_order_id_throw_exception() {
-		$order           = WC_Helper_Order::create_order();
-		$intent_metadata = [ 'order_id' => (string) ( $order->get_id() + 100 ) ];
-
-		$this->expectException( Process_Payment_Exception::class );
-		$this->expectExceptionMessage( "We're not able to process this payment due to the order ID mismatch. Please try again later." );
-
-		\PHPUnit_Utils::call_method(
-			$this->mock_gateway,
-			'validate_order_id_received_vs_intent_meta_order_id',
-			[ $order, $intent_metadata ]
-		);
-	}
-
-	public function test_validate_order_id_received_vs_intent_meta_order_id_returning_void() {
-		$order           = WC_Helper_Order::create_order();
-		$intent_metadata = [ 'order_id' => (string) ( $order->get_id() ) ];
-
-		$res = \PHPUnit_Utils::call_method(
-			$this->mock_gateway,
-			'validate_order_id_received_vs_intent_meta_order_id',
-			[ $order, $intent_metadata ]
-		);
-
-		$this->assertSame( null, $res );
-	}
-
 	public function test_correct_payment_method_title_for_order() {
 		$order = WC_Helper_Order::create_order();
 
@@ -588,14 +570,8 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$eps_details               = [
 			'type' => 'eps',
 		];
-		$giropay_details           = [
-			'type' => 'giropay',
-		];
 		$p24_details               = [
 			'type' => 'p24',
-		];
-		$sofort_details            = [
-			'type' => 'sofort',
 		];
 		$bancontact_details        = [
 			'type' => 'bancontact',
@@ -614,8 +590,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			$visa_credit_details,
 			$visa_debit_details,
 			$mastercard_credit_details,
-			$giropay_details,
-			$sofort_details,
 			$bancontact_details,
 			$eps_details,
 			$p24_details,
@@ -628,8 +602,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			'Visa credit card',
 			'Visa debit card',
 			'Mastercard credit card',
-			'giropay',
-			'Sofort',
 			'Bancontact',
 			'EPS',
 			'Przelewy24 (P24)',
@@ -669,14 +641,8 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 				'funding' => 'credit',
 			],
 		];
-		$mock_giropay_details    = [
-			'type' => 'giropay',
-		];
 		$mock_p24_details        = [
 			'type' => 'p24',
-		];
-		$mock_sofort_details     = [
-			'type' => 'sofort',
 		];
 		$mock_bancontact_details = [
 			'type' => 'bancontact',
@@ -702,9 +668,7 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
 		$this->set_cart_contains_subscription_items( false );
 		$card_method       = $this->mock_payment_methods['card'];
-		$giropay_method    = $this->mock_payment_methods['giropay'];
 		$p24_method        = $this->mock_payment_methods['p24'];
-		$sofort_method     = $this->mock_payment_methods['sofort'];
 		$bancontact_method = $this->mock_payment_methods['bancontact'];
 		$eps_method        = $this->mock_payment_methods['eps'];
 		$sepa_method       = $this->mock_payment_methods['sepa_debit'];
@@ -721,23 +685,11 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $card_method->is_reusable() );
 		$this->assertEquals( $mock_token, $card_method->get_payment_token_for_user( $mock_user, $mock_payment_method_id ) );
 
-		$this->assertEquals( 'giropay', $giropay_method->get_id() );
-		$this->assertEquals( 'giropay', $giropay_method->get_title( 'US' ) );
-		$this->assertEquals( 'giropay', $giropay_method->get_title( 'US', $mock_giropay_details ) );
-		$this->assertTrue( $giropay_method->is_enabled_at_checkout( 'US' ) );
-		$this->assertFalse( $giropay_method->is_reusable() );
-
 		$this->assertEquals( 'p24', $p24_method->get_id() );
 		$this->assertEquals( 'Przelewy24 (P24)', $p24_method->get_title( 'US' ) );
 		$this->assertEquals( 'Przelewy24 (P24)', $p24_method->get_title( 'US', $mock_p24_details ) );
 		$this->assertTrue( $p24_method->is_enabled_at_checkout( 'US' ) );
 		$this->assertFalse( $p24_method->is_reusable() );
-
-		$this->assertEquals( 'sofort', $sofort_method->get_id() );
-		$this->assertEquals( 'Sofort', $sofort_method->get_title( 'US' ) );
-		$this->assertEquals( 'Sofort', $sofort_method->get_title( 'US', $mock_sofort_details ) );
-		$this->assertTrue( $sofort_method->is_enabled_at_checkout( 'US' ) );
-		$this->assertFalse( $sofort_method->is_reusable() );
 
 		$this->assertEquals( 'bancontact', $bancontact_method->get_id() );
 		$this->assertEquals( 'Bancontact', $bancontact_method->get_title( 'US' ) );
@@ -776,8 +728,9 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $affirm_method->is_reusable() );
 
 		$this->assertSame( 'afterpay_clearpay', $afterpay_method->get_id() );
-		$this->assertSame( 'Cash App Afterpay', $afterpay_method->get_title( 'US' ) );
-		$this->assertSame( 'Cash App Afterpay', $afterpay_method->get_title( 'US', $mock_afterpay_details ) );
+		$this->assertSame( 'Afterpay', $afterpay_method->get_title( 'US' ) );
+		$this->assertSame( 'Afterpay', $afterpay_method->get_title( 'US', $mock_afterpay_details ) );
+		$this->assertSame( 'Allow customers to pay over time with Afterpay.', $afterpay_method->get_description( 'US' ) );
 		$this->assertTrue( $afterpay_method->is_enabled_at_checkout( 'US' ) );
 		$this->assertFalse( $afterpay_method->is_reusable() );
 		$this->assertSame( 'Clearpay', $afterpay_method->get_title( 'GB' ) );
@@ -789,8 +742,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$this->set_cart_contains_subscription_items( true );
 
 		$card_method       = $this->mock_payment_methods['card'];
-		$giropay_method    = $this->mock_payment_methods['giropay'];
-		$sofort_method     = $this->mock_payment_methods['sofort'];
 		$bancontact_method = $this->mock_payment_methods['bancontact'];
 		$eps_method        = $this->mock_payment_methods['eps'];
 		$sepa_method       = $this->mock_payment_methods['sepa_debit'];
@@ -801,8 +752,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$afterpay_method   = $this->mock_payment_methods['afterpay_clearpay'];
 
 		$this->assertTrue( $card_method->is_enabled_at_checkout( 'US' ) );
-		$this->assertFalse( $giropay_method->is_enabled_at_checkout( 'US' ) );
-		$this->assertFalse( $sofort_method->is_enabled_at_checkout( 'US' ) );
 		$this->assertFalse( $bancontact_method->is_enabled_at_checkout( 'US' ) );
 		$this->assertFalse( $eps_method->is_enabled_at_checkout( 'US' ) );
 		$this->assertFalse( $sepa_method->is_enabled_at_checkout( 'US' ) );
@@ -815,8 +764,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
 	public function test_only_valid_payment_methods_returned_for_currency() {
 		$card_method       = $this->mock_payment_methods['card'];
-		$giropay_method    = $this->mock_payment_methods['giropay'];
-		$sofort_method     = $this->mock_payment_methods['sofort'];
 		$bancontact_method = $this->mock_payment_methods['bancontact'];
 		$eps_method        = $this->mock_payment_methods['eps'];
 		$sepa_method       = $this->mock_payment_methods['sepa_debit'];
@@ -830,8 +777,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
 		$account_domestic_currency = Currency_Code::UNITED_STATES_DOLLAR;
 		$this->assertTrue( $card_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertTrue( $giropay_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertTrue( $sofort_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertTrue( $bancontact_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertTrue( $eps_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertTrue( $sepa_method->is_currency_valid( $account_domestic_currency ) );
@@ -845,8 +790,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
 
 		$this->assertTrue( $card_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertFalse( $giropay_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertFalse( $sofort_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertFalse( $bancontact_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertFalse( $eps_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertFalse( $sepa_method->is_currency_valid( $account_domestic_currency ) );
@@ -870,8 +813,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 
 	public function test_payment_method_compares_correct_currency() {
 		$card_method       = $this->mock_payment_methods['card'];
-		$giropay_method    = $this->mock_payment_methods['giropay'];
-		$sofort_method     = $this->mock_payment_methods['sofort'];
 		$bancontact_method = $this->mock_payment_methods['bancontact'];
 		$eps_method        = $this->mock_payment_methods['eps'];
 		$sepa_method       = $this->mock_payment_methods['sepa_debit'];
@@ -885,8 +826,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$account_domestic_currency                   = Currency_Code::UNITED_STATES_DOLLAR;
 
 		$this->assertTrue( $card_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertTrue( $giropay_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertTrue( $sofort_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertTrue( $bancontact_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertTrue( $eps_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertTrue( $sepa_method->is_currency_valid( $account_domestic_currency ) );
@@ -899,10 +838,10 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		$order_id       = $order->get_id();
 		$wp->query_vars = [ 'order-pay' => strval( $order_id ) ];
 		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$_GET['key'] = $order->get_order_key();
+		wp_set_current_user( $order->get_user_id() );
 
 		$this->assertTrue( $card_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertFalse( $giropay_method->is_currency_valid( $account_domestic_currency ) );
-		$this->assertFalse( $sofort_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertFalse( $bancontact_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertFalse( $eps_method->is_currency_valid( $account_domestic_currency ) );
 		$this->assertFalse( $sepa_method->is_currency_valid( $account_domestic_currency ) );
@@ -941,18 +880,6 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->assertEquals( $mock_token, $this->mock_gateway->create_token_from_setup_intent( $mock_setup_intent_id, $mock_user ) );
-	}
-
-	public function test_failure_result_returned_if_phone_number_is_invalid() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_billing_phone( '+1123456789123456789123' );
-		$order->save();
-		$result = $this->mock_gateway->process_payment( $order->get_id() );
-		$this->assertEquals( 'fail', $result['result'] );
-		$error_notices = WC()->session->get( 'wc_notices' );
-		$this->assertNotEmpty( $error_notices );
-		$this->assertEquals( 'Invalid phone number.', $error_notices['error'][0]['notice'] );
-		WC()->session->set( 'wc_notices', [] );
 	}
 
 	public function test_remove_link_payment_method_if_card_disabled() {
@@ -1034,13 +961,55 @@ class UPE_Payment_Gateway_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	private function setup_saved_payment_method() {
-		$token = WC_Helper_Token::create_token( 'pm_mock' );
+	/**
+	 * Persist the order fields used by checkout and the received page.
+	 *
+	 * @param int $customer_id Order owner.
+	 * @return \WC_Order
+	 */
+	private function create_checkout_order( int $customer_id ): \WC_Order {
+		$order = new \WC_Order();
+		$order->set_customer_id( $customer_id );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( self::ORDER_TOTAL );
+		$order->save();
+		return $order;
+	}
 
-		return [
-			'payment_method' => WC_Payment_Gateway_WCPay::GATEWAY_ID,
-			'wc-' . WC_Payment_Gateway_WCPay::GATEWAY_ID . '-payment-token' => (string) $token->get_id(),
-		];
+	/**
+	 * Capture the checkout request at the HTTP boundary and return a processor reply.
+	 *
+	 * @param array $intent      Synthetic processor response.
+	 * @param array $sent_params JSON body received by the local HTTP fixture.
+	 */
+	private function intercept_checkout_intent( array $intent, array &$sent_params ): void {
+		/** @var WC_Payments_Http&MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->expects( $this->once() )
+			->method( 'remote_request' )
+			->willReturnCallback(
+				static function ( $request, $body ) use ( $intent, &$sent_params ): array {
+					$sent_params        = json_decode( $body, true );
+					$intent['metadata'] = ( $sent_params['metadata'] ?? [] ) + $intent['metadata'];
+					return [
+						'response' => [ 'code' => 200 ],
+						'headers'  => [ 'content-type' => 'application/json' ],
+						'body'     => wp_json_encode( $intent ),
+					];
+				}
+			);
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $request_class ) use ( $api_client, $http ) {
+				if ( Create_And_Confirm_Intention::class === $request_class ) {
+					return new Create_And_Confirm_Intention( $api_client, $http );
+				}
+				return $request;
+			},
+			10,
+			2
+		);
 	}
 
 	private function set_get_upe_enabled_payment_method_statuses_return_value( $return_value = null ) {

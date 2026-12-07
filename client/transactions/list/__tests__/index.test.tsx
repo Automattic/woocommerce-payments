@@ -14,7 +14,6 @@ import { PAYMENT_METHOD_BRANDS } from 'wcpay/constants/payment-method';
 /**
  * Internal dependencies
  */
-import { getUserTimeZone } from 'jest-utils/timezone';
 import { TransactionsList } from '..';
 import {
 	useTransactions,
@@ -663,11 +662,102 @@ describe( 'Transactions list', () => {
 				expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
 				expect( mockApiFetch ).toHaveBeenCalledWith( {
 					method: 'POST',
-					path: `/wc/v3/payments/transactions/download?user_email=mock%40example.com&deposit_id=po_mock&user_timezone=${ encodeURIComponent(
-						getUserTimeZone()
-					) }&locale=en_US`,
+					path: '/wc/v3/payments/transactions/download?user_email=mock%40example.com&deposit_id=po_mock&locale=en_US',
 				} );
 			} );
 		} );
+	} );
+
+	describe( 'early fraud warning pill', () => {
+		beforeEach( () => {
+			mockUseTransactionsSummary.mockReturnValue( {
+				transactionsSummary: {
+					count: 1,
+					currency: 'usd',
+					store_currencies: [ 'usd' ],
+					fees: 30,
+					total: 300,
+					net: 270,
+				},
+				isLoading: false,
+			} );
+		} );
+
+		function renderWithEarlyFraudWarning(
+			earlyFraudWarning: Transaction[ 'early_fraud_warning' ],
+			type: Transaction[ 'type' ] = 'charge'
+		) {
+			mockUseTransactions.mockReturnValue( {
+				transactions: [
+					{
+						...getMockTransactions()[ 1 ],
+						type,
+						early_fraud_warning: earlyFraudWarning,
+					},
+				],
+				transactionsError: undefined,
+				isLoading: false,
+			} );
+			return render( <TransactionsList /> );
+		}
+
+		test( 'renders the pill for a charge with an actionable warning', () => {
+			renderWithEarlyFraudWarning( {
+				actionable: true,
+				fraud_type: 'made_with_stolen_card',
+			} );
+
+			expect( screen.getByText( 'Fraud warning' ) ).toBeInTheDocument();
+		} );
+
+		test( 'renders no pill when the warning is no longer actionable', () => {
+			renderWithEarlyFraudWarning( {
+				actionable: false,
+				fraud_type: 'made_with_stolen_card',
+			} );
+
+			expect(
+				screen.queryByText( 'Fraud warning' )
+			).not.toBeInTheDocument();
+		} );
+
+		test( 'renders the pill on payment rows, which carry the charge too', () => {
+			renderWithEarlyFraudWarning(
+				{ actionable: true, fraud_type: 'made_with_stolen_card' },
+				'payment'
+			);
+
+			expect( screen.getByText( 'Fraud warning' ) ).toBeInTheDocument();
+		} );
+
+		test( 'renders no pill on the refund row sharing the charge', () => {
+			renderWithEarlyFraudWarning(
+				{ actionable: true, fraud_type: 'made_with_stolen_card' },
+				'refund'
+			);
+
+			expect(
+				screen.queryByText( 'Fraud warning' )
+			).not.toBeInTheDocument();
+		} );
+	} );
+
+	test( 'labels the released remainder of a partial capture', () => {
+		mockUseTransactions.mockReturnValue( {
+			transactions: [
+				{
+					...getMockTransactions()[ 0 ],
+					type: 'partial_capture_reversal',
+				},
+			],
+			transactionsError: undefined,
+			isLoading: false,
+		} );
+
+		render( <TransactionsList /> );
+
+		expect(
+			screen.getByText( 'Uncaptured amount released' )
+		).toBeInTheDocument();
 	} );
 } );

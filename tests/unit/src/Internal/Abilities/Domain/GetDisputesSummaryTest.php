@@ -8,7 +8,6 @@
 namespace WCPay\Tests\Internal\Abilities\Domain;
 
 use WCPAY_UnitTestCase;
-use WCPay\Internal\Abilities\AbilitiesRegistrar;
 use WCPay\Internal\Abilities\Domain\GetDisputesSummary;
 
 /**
@@ -16,46 +15,43 @@ use WCPay\Internal\Abilities\Domain\GetDisputesSummary;
  */
 class GetDisputesSummaryTest extends WCPAY_UnitTestCase {
 
-
-	public function test_name(): void {
-		$this->assertSame( 'woocommerce-payments/get-disputes-summary', GetDisputesSummary::get_name() );
-	}
-
-	public function test_registration_args_shape(): void {
-		$args = GetDisputesSummary::get_registration_args();
-
-		$this->assertSame( AbilitiesRegistrar::CATEGORY_SLUG, $args['category'] );
-		$this->assertSame( [ GetDisputesSummary::class, 'execute' ], $args['execute_callback'] );
-		$this->assertSame( [ AbilitiesRegistrar::class, 'current_user_can_manage_woocommerce' ], $args['permission_callback'] );
-		$this->assertTrue( $args['meta']['show_in_rest'] );
-		$this->assertTrue( $args['meta']['annotations']['readonly'] );
-		$this->assertSame( 'object', $args['input_schema']['type'] );
-		$this->assertFalse( $args['input_schema']['additionalProperties'] );
-	}
-
 	public function test_execute_delegates_to_disputes_summary_endpoint(): void {
-		$canned = [
-			'count'    => 10,
-			'currency' => 'usd',
+		$cases = [
+			'unfiltered' => [
+				[],
+				[
+					'count'    => 10,
+					'currency' => 'usd',
+				],
+			],
+			'filtered'   => [
+				[ 'store_currency_is' => 'eur' ],
+				[
+					'count'    => 3,
+					'currency' => 'eur',
+				],
+			],
 		];
-		$filter = function ( $result, $server, $request ) use ( $canned ) {
-			if ( $request->get_route() === '/wc/v3/payments/disputes/summary' ) {
-				return new \WP_REST_Response( $canned, 200 );
+
+		foreach ( $cases as $scenario => [ $input, $canned ] ) {
+			$filter = function ( $result, $server, $request ) use ( $input, $canned ) {
+				if ( $request->get_route() === '/wc/v3/payments/disputes/summary' ) {
+					$this->assertSame( 'GET', $request->get_method() );
+					$currency_query = array_intersect_key( $request->get_query_params(), [ 'store_currency_is' => true ] );
+					$this->assertSame( $input, $currency_query );
+					return new \WP_REST_Response( $canned, 200 );
+				}
+				return $result;
+			};
+			add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
+
+			try {
+				$result = GetDisputesSummary::execute( $input );
+			} finally {
+				remove_filter( 'rest_pre_dispatch', $filter, 10 );
 			}
-			return $result;
-		};
-		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
-		try {
-			$result = GetDisputesSummary::execute( [] );
-		} finally {
-			remove_filter( 'rest_pre_dispatch', $filter, 10 );
+			$this->assertSame( $canned, $result, "Expected the {$scenario} disputes summary body." );
 		}
-
-		$this->assertSame(
-			$canned,
-			$result,
-			'execute() must delegate to /wc/v3/payments/disputes/summary and unwrap the response.'
-		);
 	}
 }

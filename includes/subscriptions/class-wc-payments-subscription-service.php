@@ -294,6 +294,36 @@ class WC_Payments_Subscription_Service {
 	}
 
 	/**
+	 * Determines whether any subscription related to an order is billed through Stripe Billing.
+	 *
+	 * Answers "is this payment actually billed by Stripe Billing?" rather than
+	 * "does this store have the Stripe Billing feature switched on?". The two diverge for any
+	 * subscription that predates the feature being enabled, was migrated off Stripe Billing, or
+	 * was never created there — all of which keep renewing on-site while the store-level flag
+	 * stays on. Only the former justifies the additional Stripe Billing fee.
+	 *
+	 * Returns true when *any* related subscription is Stripe-billed, matching
+	 * `is_wcpay_subscription_renewal_order()` in the subscriptions gateway trait.
+	 *
+	 * @param WC_Order $order Order to inspect. Any order type (parent, renewal, switch, resubscribe).
+	 *
+	 * @return bool
+	 */
+	public static function is_wcpay_subscription_order( WC_Order $order ): bool {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			return false;
+		}
+
+		foreach ( wcs_get_subscriptions_for_order( $order, [ 'order_type' => 'any' ] ) as $subscription ) {
+			if ( self::is_wcpay_subscription( $subscription ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Formats item data.
 	 *
 	 * @param string $currency          The item's currency.
@@ -647,13 +677,20 @@ class WC_Payments_Subscription_Service {
 			$order_id = WC_Payments_Invoice_Service::get_order_id_by_invoice_id( $wcpay_invoice_id );
 			$order    = $order_id ? wc_get_order( $order_id ) : false;
 
-			if ( $order && $order->needs_payment() ) {
+			if ( ! $order ) {
+				return;
+			}
+
+			// Store the successful token on the order, even if it isn't completed here. Paying for a failed renewal copies
+			// the order's token to the subscription, so the failing token would otherwise replace the successful one.
+			$order->add_payment_token( $token );
+
+			// The invoice.paid webhook puts mismatched orders on hold.
+			if ( $order->needs_payment() && WC_Payments_Invoice_Service::does_invoice_payment_match_order_total( $order, $response['amount_paid'] ?? null, $response['currency'] ?? '' ) ) {
 				// We're about to record a successful payment, temporarily remove the "is request to change payment method" flag as it prevents us from activating the subscrption via WC_Subscription::payment_complete().
 				$is_change_payment_request = WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment;
 				WC_Subscriptions_Change_Payment_Gateway::$is_request_to_change_payment = false;
 
-				// We need to store the successful token on the order otherwise WC_Subscriptions_Change_Payment_Gateway::change_failing_payment_method() will override the successful token with the failing one.
-				$order->add_payment_token( $token );
 				$order->payment_complete();
 
 				// Reinstate the "is request to change payment method" flag.
@@ -705,7 +742,7 @@ class WC_Payments_Subscription_Service {
 			return $actions;
 		}
 
-		if ( wcs_is_subscription( $theorder ) && self::is_wcpay_subscription( $theorder ) ) {
+		if ( wcs_is_subscription( $theorder ) && $theorder instanceof WC_Subscription && self::is_wcpay_subscription( $theorder ) ) {
 			unset(
 				$actions['wcs_create_pending_parent'],
 				$actions['wcs_create_pending_renewal'],
@@ -721,7 +758,7 @@ class WC_Payments_Subscription_Service {
 	 * @param WC_Order|WC_Subscription $order The order object.
 	 */
 	public function show_wcpay_subscription_id( WC_Order $order ) {
-		if ( ! function_exists( 'wcs_is_subscription' ) || ! wcs_is_subscription( $order ) || ! self::is_wcpay_subscription( $order ) ) {
+		if ( ! function_exists( 'wcs_is_subscription' ) || ! wcs_is_subscription( $order ) || ! $order instanceof WC_Subscription || ! self::is_wcpay_subscription( $order ) ) {
 			return;
 		}
 
@@ -841,10 +878,13 @@ class WC_Payments_Subscription_Service {
 		$data = [];
 
 		foreach ( $subscription->get_items() as $item ) {
-			$data[] = [
+			// A line with no units has no unit price. It stays in the data so invoice repairs set its WCPay price to 0;
+			// skipping it would leave Stripe billing the old amount.
+			$unit_amount = $item->get_quantity() ? $item->get_subtotal() / $item->get_quantity() : 0;
+			$data[]      = [
 				'metadata'   => $this->get_item_metadata( $item ),
 				'quantity'   => $item->get_quantity(),
-				'price_data' => static::format_item_price_data( $subscription->get_currency(), $this->product_service->get_or_create_wcpay_product_id( $item->get_product() ), $item->get_subtotal() / $item->get_quantity(), $subscription->get_billing_period(), $subscription->get_billing_interval() ),
+				'price_data' => static::format_item_price_data( $subscription->get_currency(), $this->product_service->get_or_create_wcpay_product_id( $item->get_product() ), $unit_amount, $subscription->get_billing_period(), $subscription->get_billing_interval() ),
 			];
 		}
 

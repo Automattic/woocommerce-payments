@@ -6,6 +6,7 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Order_Status;
 use WCPay\Exceptions\API_Exception;
 
 /**
@@ -33,22 +34,12 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 	 * Tests for WC_Payments_Subscription_Change_Payment_Method_Handler::update_subscription_change_payment_button().
 	 */
 	public function test_update_subscription_change_payment_button() {
-		$mock_subscription = new WC_Subscription();
+		$this->assertSame( [], $this->change_payment_method_handler->update_subscription_change_payment_button( [], new WC_Subscription() ) );
 
-		// Test the false case - no change to input.
-		$this->assertSame( [], $this->change_payment_method_handler->update_subscription_change_payment_button( [], $mock_subscription ) );
-
-		// Set up a subscription with a failed last payment to test the positive/true case.
-		$mock_subscription->status     = 'on-hold';
-		$mock_subscription->last_order = WC_Helper_Order::create_order();
-		$mock_subscription->last_order->set_status( 'failed' );
-
-		// The update_subscription_change_payment_button function attempts to call WC_Subscription->get_checkout_payment_url(). To avoid errors mock that function's return.
-		$mock_subscription->checkout_payment_url = 'example.com';
-		$mock_subscription->update_meta_data( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY, 'sub_test123' );
-		$mock_subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, 'inv_test123' );
-		$mock_subscription->save();
+		$failed_order = WC_Helper_Order::create_order();
+		$failed_order->set_status( Order_Status::FAILED );
+		$failed_order->save();
+		$subscription = $this->create_payment_recovery_subscription( $failed_order );
 
 		$default_actions = [
 			'suspend'               => [
@@ -61,38 +52,25 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 			],
 		];
 
-		$result = $this->change_payment_method_handler->update_subscription_change_payment_button( $default_actions, $mock_subscription );
+		$result = $this->change_payment_method_handler->update_subscription_change_payment_button( $default_actions, $subscription );
 
-		$this->assertTrue( is_array( $result ) );
-		$this->assertContainsOnly( 'array', $result );
-		$this->assertCount( 2, $result );
-
-		$this->assertArrayHasKey( 'change_payment_method', $result );
-
-		// Confirm the change payment method element format.
+		$this->assertSame( [ 'suspend', 'change_payment_method' ], array_keys( $result ) );
+		$this->assertSame( $default_actions['suspend'], $result['suspend'] );
 		$this->assertCount( 2, $result['change_payment_method'] );
-		$this->assertArrayHasKey( 'url', $result['change_payment_method'] );
-		$this->assertArrayHasKey( 'name', $result['change_payment_method'] );
-
-		// Confirm the function changed the button name and URL.
 		$this->assertSame( 'Update payment method', $result['change_payment_method']['name'] );
-		$this->assertMatchesRegularExpression( '/change_payment_method=/', $result['change_payment_method']['url'] );
-		$this->assertMatchesRegularExpression( '/_wpnonce=/', $result['change_payment_method']['url'] );
+		$this->assert_subscription_payment_url( $result['change_payment_method']['url'], $subscription->get_id() );
 	}
 
 	/**
 	 * Tests for WC_Payments_Subscription_Change_Payment_Method_Handler::update_order_pay_button().
 	 */
 	public function test_update_order_pay_button() {
-		$mock_subscription = new WC_Subscription();
-		$mock_order        = WC_Helper_Order::create_order();
-		$test_actions      = [
+		$mock_order   = WC_Helper_Order::create_order();
+		$test_actions = [
 			'cancel' => [
 				'url' => 'example.com',
 			],
 		];
-
-		$mock_subscription->set_parent( $mock_order );
 
 		// Without a 'pay' key element, the array input should remain unchanged.
 		$this->assertSame( [], $this->change_payment_method_handler->update_order_pay_button( [], $mock_order ) );
@@ -103,33 +81,75 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 		$this->assertSame( $test_actions, $this->change_payment_method_handler->update_order_pay_button( $test_actions, $mock_order ) );
 
 		// Set up the positive/true case.
-		$mock_order->set_status( 'failed' );
+		$mock_order->set_status( Order_Status::FAILED );
 		$mock_order->update_meta_data( WC_Payments_Invoice_Service::ORDER_INVOICE_ID_KEY, 'in_test123' );
 		$mock_order->save();
+		$subscription = $this->create_payment_recovery_subscription( $mock_order );
 
-		$mock_subscription->status = 'on-hold';
-
-		$mock_subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$mock_subscription->update_meta_data( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY, 'sub_test123' );
-		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, 'in_test123' );
-		$mock_subscription->save();
-
-		$this->mock_wcs_get_subscriptions_for_order( [ $mock_subscription ] );
-		$mock_subscription->set_last_order( $mock_order );
+		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
+			static function ( $related_order, $args = [] ) use ( $mock_order, $subscription ) {
+				$id        = $related_order instanceof WC_Order ? $related_order->get_id() : $related_order;
+				$relations = (array) ( $args['order_type'] ?? [] );
+				return ( is_int( $id ) || is_string( $id ) )
+					&& (string) $mock_order->get_id() === ltrim( (string) $id, '0' )
+					&& ( in_array( 'any', $relations, true ) || in_array( 'renewal', $relations, true ) )
+					? [ $subscription ]
+					: [];
+			}
+		);
 
 		$result = $this->change_payment_method_handler->update_order_pay_button( $test_actions, $mock_order );
 
-		// Confirm the order actions format.
-		$this->assertContainsOnly( 'array', $result );
-		$this->assertSame( count( $test_actions ), count( $result ) );
+		$this->assertSame( [ 'cancel', 'pay' ], array_keys( $result ) );
+		$this->assertSame( $test_actions['cancel'], $result['cancel'] );
+		$this->assertSame( [ 'url' ], array_keys( $result['pay'] ) );
+		$this->assert_subscription_payment_url( $result['pay']['url'], $subscription->get_id() );
+	}
 
-		$this->assertArrayHasKey( 'cancel', $test_actions );
-		$this->assertArrayHasKey( 'pay', $test_actions );
+	/**
+	 * Creates a subscription waiting for the customer to update their payment method.
+	 *
+	 * @param WC_Order $failed_order The last renewal order.
+	 */
+	private function create_payment_recovery_subscription( WC_Order $failed_order ): WC_Subscription {
+		$subscription = new WC_Subscription();
+		$subscription->set_customer_id( $failed_order->get_customer_id() );
+		$subscription->status = Order_Status::ON_HOLD;
+		$subscription->set_last_order( $failed_order );
+		$subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$subscription->update_meta_data( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY, 'sub_test123' );
+		$subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, 'in_test123' );
+		$subscription->save();
+		$subscription->checkout_payment_url = 'https://example.org/checkout/?order-pay=' . $subscription->get_id() . '&pay_for_order=true&key=wc_order_subscription_fixture';
 
-		// Confirm the pay url has been updated to include the change payment method flag.
-		$this->assertMatchesRegularExpression( '/order-pay=/', $result['pay']['url'] );
-		$this->assertMatchesRegularExpression( '/pay_for_order=/', $result['pay']['url'] );
-		$this->assertMatchesRegularExpression( '/change_payment_method=/', $result['pay']['url'] );
+		return $subscription;
+	}
+
+	/**
+	 * Checks the checkout destination and stable parameters for subscription recovery.
+	 *
+	 * @param string $url Generated customer-facing link.
+	 * @param int    $subscription_id ID of the subscription the customer must update.
+	 */
+	private function assert_subscription_payment_url( string $url, int $subscription_id ): void {
+		$parts = wp_parse_url( $url );
+		$query = [];
+		wp_parse_str( $parts['query'] ?? '', $query );
+		$this->assertSame( 'https', $parts['scheme'] ?? null );
+		$this->assertSame( 'example.org', $parts['host'] ?? null );
+		$this->assertSame( '/checkout/', $parts['path'] ?? null );
+		$this->assertNotEmpty( $query['_wpnonce'] ?? '' );
+		unset( $query['_wpnonce'] );
+		ksort( $query );
+		$this->assertSame(
+			[
+				'change_payment_method' => (string) $subscription_id,
+				'key'                   => 'wc_order_subscription_fixture',
+				'order-pay'             => (string) $subscription_id,
+				'pay_for_order'         => 'true',
+			],
+			$query
+		);
 	}
 
 	/**
@@ -188,19 +208,6 @@ class WC_Payments_Subscription_Change_Payment_Method_Test extends WCPAY_UnitTest
 		$mock_order->set_status( 'failed' );
 		$mock_order->save();
 		$this->assertSame( 'Update payment details', $this->change_payment_method_handler->change_payment_method_page_title( $default_title, $mock_subscription ) );
-	}
-
-	/**
-	 * Mocks the wcs_get_subscriptions_for_order function return.
-	 *
-	 * @param WC_Subscription[] $subscriptions The subscriptions to return to wcs_get_subscriptions_for_order calls.
-	 */
-	private function mock_wcs_get_subscriptions_for_order( $subscriptions ) {
-		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
-			function ( $_unused_order ) use ( $subscriptions ) {
-				return $subscriptions;
-			}
-		);
 	}
 
 	/**

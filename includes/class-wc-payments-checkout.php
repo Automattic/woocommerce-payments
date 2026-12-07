@@ -100,6 +100,12 @@ class WC_Payments_Checkout {
 
 		add_action( 'wp_enqueue_scripts', [ $this, 'register_scripts' ] );
 		add_action( 'wp_enqueue_scripts', [ $this, 'register_scripts_for_zero_order_total' ], 11 );
+		// Hooked to wp_footer (like the Stripe gateway) rather than wp_enqueue_scripts on purpose:
+		// on a normal pay-for-order page payment_fields() enqueues during the body render, so by
+		// wp_footer the script is already enqueued and this loader no-ops — letting payment_fields()
+		// own the full setup (CSS, wcpayCustomerData, action hooks). It only acts when the form was
+		// not rendered (the guest verification interstitial). Priority stays below wp_print_footer_scripts (20).
+		add_action( 'wp_footer', [ $this, 'maybe_load_pay_for_order_scripts' ] );
 		add_action( 'woocommerce_after_checkout_form', [ $this, 'maybe_load_checkout_scripts' ] );
 		add_filter( 'woocommerce_update_order_review_fragments', [ $this, 'add_payment_methods_config_to_update_order_review_fragments' ] );
 	}
@@ -111,19 +117,7 @@ class WC_Payments_Checkout {
 		if ( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) ) {
 			return;
 		}
-		// Register Stripe's JavaScript using the same ID as the Stripe Gateway plugin. This prevents this JS being
-		// loaded twice in the event a site has both plugins enabled. We still run the risk of different plugins
-		// loading different versions however. If Stripe release a v4 of their JavaScript, we could consider
-		// changing the ID to stripe_v4. This would allow older plugins to keep using v3 while we used any new
-		// feature in v4. Stripe have allowed loading of 2 different versions of stripe.js in the past (
-		// https://stripe.com/docs/stripe-js/elements/migrating).
-		wp_register_script(
-			'stripe',
-			'https://js.stripe.com/v3/',
-			[],
-			'3.0',
-			true
-		);
+		WC_Payments_Utils::register_stripe_js();
 
 		$script_dependencies = [ 'stripe', 'wc-checkout', 'wp-i18n' ];
 
@@ -166,6 +160,59 @@ class WC_Payments_Checkout {
 	}
 
 	/**
+	 * Ensures the checkout scripts load on the Pay for Order endpoint even when the
+	 * pay-for-order form is not rendered.
+	 *
+	 * For guest orders past WooCommerce's email-verification grace period, core renders
+	 * the "Verify email" form instead of the pay-for-order form. In that case neither
+	 * `payment_fields()` nor the `woocommerce_after_checkout_form` fallback runs, so
+	 * `wcpay-upe-checkout` is not enqueued. When a 3DS payment then returns to the
+	 * order-pay URL with a `#wcpay-confirm-...` fragment, there is no script to process
+	 * the authentication continuation and the shopper is stuck on the verification form.
+	 *
+	 * Loading the scripts here — keyed on the checkout pay page rather than on the
+	 * form being rendered — lets
+	 * the existing on-load continuation logic complete the payment. It runs on wp_footer so that, on a
+	 * normal pay-for-order page, payment_fields() has already enqueued the script during the
+	 * render and the not-already-enqueued guard below makes this a no-op — payment_fields()
+	 * keeps ownership of the full asset setup (CSS, wcpayCustomerData, action hooks). See
+	 * WOOPMNT-6405.
+	 */
+	public function maybe_load_pay_for_order_scripts() {
+		if ( 'yes' !== $this->gateway->enabled ) {
+			return;
+		}
+
+		if ( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) ) {
+			return;
+		}
+
+		if ( ! $this->is_valid_pay_for_order_endpoint() ) {
+			return;
+		}
+
+		$this->load_checkout_scripts();
+	}
+
+	/**
+	 * Checks whether the current request is a Pay for Order checkout page the current user is
+	 * allowed to pay, independent of whether the pay-for-order form is rendered.
+	 *
+	 * See WOOPMNT-6405.
+	 *
+	 * @return bool
+	 */
+	private function is_valid_pay_for_order_endpoint(): bool {
+		if ( ! is_checkout_pay_page() ) {
+			return false;
+		}
+
+		$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
+
+		return $order instanceof \WC_Order && $order->needs_payment();
+	}
+
+	/**
 	 * Generates the configuration values, needed for payment fields.
 	 *
 	 * Isolated as a separate method in order to be available both
@@ -190,6 +237,7 @@ class WC_Payments_Checkout {
 			'initWooPayNonce'                   => wp_create_nonce( 'wcpay_init_woopay_nonce' ),
 			'genericErrorMessage'               => __( 'There was a problem processing the payment. Please check your email inbox and refresh the page to try again.', 'woocommerce-payments' ),
 			'fraudServices'                     => $this->fraud_service->get_fraud_services_config(),
+			'stripeJsUrl'                       => WC_Payments_Utils::get_stripe_js_url(),
 			'features'                          => $this->gateway->supports,
 			'forceNetworkSavedCards'            => WC_Payments::is_network_saved_cards_enabled() || $gateway->should_use_stripe_platform_on_checkout_page(),
 			'locale'                            => WC_Payments_Utils::convert_to_stripe_locale( get_locale() ),
@@ -215,6 +263,7 @@ class WC_Payments_Checkout {
 			'wcpayVersionNumber'                => WCPAY_VERSION_NUMBER,
 			'woopaySignatureNonce'              => wp_create_nonce( 'woopay_signature_nonce' ),
 			'woopaySessionNonce'                => wp_create_nonce( 'woopay_session_nonce' ),
+			'woopaySaveUserNonce'               => wp_create_nonce( WooPay_Session::SAVE_USER_NONCE_ACTION ),
 			'woopayMerchantId'                  => Jetpack_Options::get_option( 'id' ),
 			'icon'                              => $this->gateway->get_icon_url(),
 			'woopayMinimumSessionData'          => WooPay_Session::get_woopay_minimum_session_data(),
@@ -254,12 +303,13 @@ class WC_Payments_Checkout {
 				return $payment_fields; // nosemgrep: audit.php.wp.security.xss.query-arg -- server generated url is passed in.
 			}
 
-			$order_id = absint( get_query_var( 'order-pay' ) );
-			$order    = wc_get_order( $order_id );
+			$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
 
-			if ( is_a( $order, 'WC_Order' ) && current_user_can( 'pay_for_order', $order->get_id() ) ) {
+			// The pay form needs the order's total. WooCommerce checks the visitor before rendering it,
+			// so a check that can't run here still sends the total.
+			if ( $order instanceof \WC_Order && WC_Payments_Utils::may_see_order_billing_details( $order, WC_Payments_Utils::get_email_from_verify_form(), true ) ) {
 				$payment_fields['isOrderPay'] = true;
-				$payment_fields['orderId']    = $order_id;
+				$payment_fields['orderId']    = $order->get_id();
 				$order_currency               = $order->get_currency();
 				$payment_fields['currency']   = $order_currency;
 				$payment_fields['cartTotal']  = WC_Payments_Utils::prepare_amount( $order->get_total(), $order_currency );
@@ -289,8 +339,11 @@ class WC_Payments_Checkout {
 	 * @return array
 	 */
 	public function get_enabled_payment_method_config() {
-		$settings                = [];
-		$enabled_payment_methods = $this->gateway->get_payment_method_ids_enabled_at_checkout();
+		$settings = [];
+		// Amount limits are left out so a method that the billing country or a coupon later brings within its limits is
+		// already registered on block checkout and has its Stripe element on shortcode checkout. The available gateways
+		// list still decides whether each method is shown.
+		$enabled_payment_methods = $this->gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits();
 
 		// When "express checkout in payment methods" setting is enabled, add express checkout
 		// methods to the list. They're not in upe_enabled_payment_method_ids by default since
@@ -317,7 +370,7 @@ class WC_Payments_Checkout {
 		}
 
 		foreach ( $enabled_payment_methods as $payment_method_id ) {
-			// Link by Stripe should be validated with available fees.
+			// Link should be validated with available fees.
 			if ( Payment_Method::LINK === $payment_method_id ) {
 				if ( ! in_array( Payment_Method::LINK, array_keys( $this->account->get_fees() ), true ) ) {
 					continue;

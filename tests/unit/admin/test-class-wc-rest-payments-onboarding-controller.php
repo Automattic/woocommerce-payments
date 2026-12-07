@@ -7,6 +7,8 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
+use WCPay\Database_Cache;
+use WCPay\Exceptions\API_Exception;
 
 /**
  * WC_REST_Payments_Onboarding_Controller unit tests.
@@ -30,6 +32,17 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 	private $mock_onboarding_service;
 
 	public function set_up() {
+		$test_drive_key = WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT;
+		$this->capture_option_cache(
+			WC_Payments::get_gateway()->get_option_key(),
+			'_transient_' . $test_drive_key,
+			'_transient_timeout_' . $test_drive_key,
+			Database_Cache::ACCOUNT_KEY,
+			Database_Cache::ONBOARDING_FIELDS_DATA_KEY,
+			Database_Cache::BUSINESS_TYPES_KEY,
+			Database_Cache::RECOMMENDED_PAYMENT_METHODS,
+			'_wcpay_onboarding_stripe_connected'
+		);
 		parent::set_up();
 
 		// Set the user so that we can pass the authentication.
@@ -153,10 +166,65 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'Something went wrong', $response->get_error_message() );
 	}
 
+	public function test_init_test_drive_account_forwards_error_details_on_api_exception() {
+		$this->mock_onboarding_service
+			->expects( $this->once() )
+			->method( 'init_test_drive_account' )
+			->willThrowException(
+				new API_Exception(
+					"Error: The statement descriptor matches a common term or website URL, and can't be used.",
+					'account_country_invalid',
+					409,
+					'invalid_request_error'
+				)
+			);
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_body_params( [ 'country' => 'US' ] );
+
+		$response = $this->controller->init_test_drive_account( $request );
+		$this->assertInstanceOf( WP_Error::class, $response );
+		$this->assertSame( 'bad_request', $response->get_error_code() );
+
+		$error_data = $response->get_error_data();
+		$this->assertSame( 409, $error_data['status'] );
+		$this->assertSame( 'account_country_invalid', $error_data['error_code'] );
+		$this->assertSame( 'invalid_request_error', $error_data['error_type'] );
+	}
+
+	public function test_init_test_drive_account_falls_back_to_400_when_api_exception_has_no_http_code() {
+		$this->mock_onboarding_service
+			->expects( $this->once() )
+			->method( 'init_test_drive_account' )
+			->willThrowException(
+				new API_Exception(
+					'Something went wrong',
+					'wcpay_account_creation_failed',
+					0,
+					'api_error'
+				)
+			);
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_body_params( [ 'country' => 'US' ] );
+
+		$response = $this->controller->init_test_drive_account( $request );
+		$this->assertInstanceOf( WP_Error::class, $response );
+
+		$error_data = $response->get_error_data();
+		$this->assertSame( 400, $error_data['status'] );
+	}
+
 	public function test_finalize_embedded_kyc() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$gateway = WC_Payments::get_gateway();
+		$this->preserve_gateway_settings( $gateway );
+		$gateway->disable();
+		$gateway->update_option( 'test_mode', 'no' );
+
 		$response_data = [
 			'success'           => true,
-			'account_id'        => 'acct_1PvxJQQujq4nxoo6',
+			'account_id'        => 'acct_test_embedded_onboarding',
 			'details_submitted' => true,
 			'mode'              => 'test',
 			'promotion_id'      => null,
@@ -176,6 +244,8 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 			]
 		);
 
+		// Exercise a fresh connection without carrying wallet settings over from a prior test drive.
+		delete_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT );
 		$response = $this->controller->finalize_embedded_kyc( $request );
 		$this->assertSame( 200, $response->status );
 		$this->assertSame(
@@ -192,5 +262,10 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 			),
 			$response->get_data()
 		);
+
+		$stored_settings = get_option( $gateway->get_option_key() );
+		$this->assertSame( 'yes', $stored_settings['enabled'] ?? null );
+		$this->assertSame( 'yes', $stored_settings['test_mode'] ?? null );
+		$this->assertTrue( $gateway->is_enabled() );
 	}
 }

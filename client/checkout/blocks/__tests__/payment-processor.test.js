@@ -10,6 +10,7 @@ import { useEffect } from 'react';
 import PaymentProcessor from '../payment-processor';
 import { PaymentElement } from '@stripe/react-stripe-js';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
+import { validateElements } from 'wcpay/checkout/utils/validate-elements';
 
 jest.mock( 'wcpay/checkout/utils/validate-elements', () => ( {
 	validateElements: jest.fn().mockResolvedValue(),
@@ -38,7 +39,13 @@ describe( 'PaymentProcessor', () => {
 	let mockCreatePaymentMethod;
 	beforeEach( () => {
 		global.wcpay_upe_config = { paymentMethodsConfig: {} };
-		PaymentElement.mockImplementation( () => null );
+		PaymentElement.mockImplementation( ( { onReady } ) => {
+			useEffect( () => {
+				onReady();
+			}, [ onReady ] );
+
+			return null;
+		} );
 		mockCreatePaymentMethod = jest
 			.fn()
 			.mockResolvedValue( { paymentMethod: {} } );
@@ -159,6 +166,85 @@ describe( 'PaymentProcessor', () => {
 		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
 	} );
 
+	const renderProcessorForSetup = () => {
+		let onPaymentSetupCallback;
+
+		act( () => {
+			render(
+				<PaymentProcessor
+					activePaymentMethod="woocommerce_payments"
+					api={ mockApi }
+					paymentMethodId="card"
+					emitResponse={ {} }
+					eventRegistration={ {
+						// Return a no-op unsubscribe: the component runs it on
+						// re-render, and returning the callback would run setup early.
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
+					} }
+					fingerprint=""
+					shouldSavePayment={ false }
+					upeMethods={ {
+						card: { gatewayId: 'woocommerce_payments' },
+					} }
+				/>
+			);
+		} );
+
+		return () => onPaymentSetupCallback();
+	};
+
+	it( 'should return an error without a message when the card fields fail validation', async () => {
+		validateElements.mockRejectedValueOnce(
+			Object.assign( new Error( 'Your card number is incomplete.' ), {
+				type: 'validation_error',
+			} )
+		);
+		const runPaymentSetup = renderProcessorForSetup();
+
+		const result = await runPaymentSetup();
+
+		expect( result ).toEqual( { type: 'error' } );
+		expect( result ).not.toHaveProperty( 'message' );
+		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+	} );
+
+	it( 'should scroll the payment fields into view, only if needed, when the card fields fail validation', async () => {
+		const scrollIntoView = jest.fn();
+		Element.prototype.scrollIntoView = scrollIntoView;
+		validateElements.mockRejectedValueOnce(
+			Object.assign( new Error( 'Your card number is incomplete.' ), {
+				type: 'validation_error',
+			} )
+		);
+		const runPaymentSetup = renderProcessorForSetup();
+
+		await runPaymentSetup();
+		delete Element.prototype.scrollIntoView;
+
+		expect( scrollIntoView ).toHaveBeenCalledWith( {
+			behavior: 'smooth',
+			block: 'nearest',
+		} );
+	} );
+
+	it( 'should keep the message for other errors from validating the payment fields', async () => {
+		validateElements.mockRejectedValueOnce(
+			Object.assign( new Error( 'Something went wrong.' ), {
+				type: 'invalid_request_error',
+			} )
+		);
+		const runPaymentSetup = renderProcessorForSetup();
+
+		expect( await runPaymentSetup() ).toEqual( {
+			type: 'error',
+			message: 'Something went wrong.',
+		} );
+		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+	} );
+
 	it( 'should return success with the error data when createPaymentMethod fails', async () => {
 		let onPaymentSetupCallback;
 		mockCreatePaymentMethod = jest.fn().mockResolvedValue( {
@@ -265,6 +351,71 @@ describe( 'PaymentProcessor', () => {
 		);
 	} );
 
+	describe( 'when the Payment Element is not ready yet', () => {
+		let triggerReady;
+		let onPaymentSetupCallback;
+
+		beforeEach( () => {
+			PaymentElement.mockImplementation( ( { onReady } ) => {
+				triggerReady = onReady;
+				return null;
+			} );
+			mockCreatePaymentMethod = jest.fn().mockResolvedValue( {
+				paymentMethod: { id: 'paymentMethodId' },
+			} );
+
+			render(
+				<PaymentProcessor
+					activePaymentMethod="woocommerce_payments"
+					api={ mockApi }
+					paymentMethodId="alipay"
+					emitResponse={ {} }
+					eventRegistration={ {
+						onPaymentSetup: ( callback ) =>
+							( onPaymentSetupCallback = callback ),
+					} }
+					fingerprint=""
+					shouldSavePayment={ false }
+					upeMethods={ {
+						alipay: { gatewayId: 'woocommerce_payments' },
+					} }
+				/>
+			);
+		} );
+
+		afterEach( () => {
+			jest.useRealTimers();
+		} );
+
+		it( 'waits for it before creating the payment method', async () => {
+			const result = onPaymentSetupCallback();
+			await act( async () => {} );
+
+			expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+
+			act( () => triggerReady() );
+
+			expect( await result ).toEqual(
+				expect.objectContaining( { type: 'success' } )
+			);
+			expect( mockCreatePaymentMethod ).toHaveBeenCalled();
+		} );
+
+		it( 'returns an error if it does not get ready in time', async () => {
+			jest.useFakeTimers();
+
+			const result = onPaymentSetupCallback();
+			jest.advanceTimersByTime( 10000 );
+
+			expect( await result ).toEqual( {
+				type: 'error',
+				message:
+					'The payment details are still loading. Please try again in a moment.',
+			} );
+			expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+		} );
+	} );
+
 	it( 'should return success when there are no failures', async () => {
 		let onPaymentSetupCallback;
 		mockCreatePaymentMethod = jest.fn().mockResolvedValue( {
@@ -306,5 +457,84 @@ describe( 'PaymentProcessor', () => {
 			},
 		} );
 		expect( mockCreatePaymentMethod ).toHaveBeenCalled();
+	} );
+
+	describe( 'Link email', () => {
+		const { useCustomerData, getStripeElementOptions } =
+			jest.requireMock( '../utils' );
+
+		const buildProcessor = ( paymentMethodId = 'card' ) => (
+			<PaymentProcessor
+				activePaymentMethod="woocommerce_payments"
+				api={ mockApi }
+				paymentMethodId={ paymentMethodId }
+				emitResponse={ {} }
+				eventRegistration={ { onPaymentSetup: () => undefined } }
+				fingerprint=""
+				shouldSavePayment={ false }
+				upeMethods={ {
+					[ paymentMethodId ]: { gatewayId: 'woocommerce_payments' },
+				} }
+			/>
+		);
+
+		const getLastLinkEmail = () =>
+			getStripeElementOptions.mock.calls.at( -1 )[ 2 ];
+
+		beforeEach( () => {
+			jest.useFakeTimers();
+			getStripeElementOptions.mockClear();
+		} );
+
+		afterEach( () => {
+			jest.useRealTimers();
+			useCustomerData.mockReturnValue( {} );
+		} );
+
+		it( 'should pass the email on the first render', () => {
+			useCustomerData.mockReturnValue( {
+				email: 'shopper@example.com',
+			} );
+
+			render( buildProcessor() );
+
+			expect( getStripeElementOptions ).toHaveBeenCalledWith(
+				false,
+				{},
+				'shopper@example.com'
+			);
+		} );
+
+		it( 'should pass a new email only once the shopper stops typing', () => {
+			useCustomerData.mockReturnValue( {} );
+			const { rerender } = render( buildProcessor() );
+
+			useCustomerData.mockReturnValue( {
+				email: 'shopper@example.com',
+			} );
+			rerender( buildProcessor() );
+
+			expect( getLastLinkEmail() ).toBeUndefined();
+
+			act( () => {
+				jest.advanceTimersByTime( 1000 );
+			} );
+
+			expect( getLastLinkEmail() ).toBe( 'shopper@example.com' );
+		} );
+
+		it( 'should not pass the email for non-card payment methods', () => {
+			useCustomerData.mockReturnValue( {
+				email: 'shopper@example.com',
+			} );
+
+			render( buildProcessor( 'bancontact' ) );
+
+			act( () => {
+				jest.advanceTimersByTime( 1000 );
+			} );
+
+			expect( getLastLinkEmail() ).toBeUndefined();
+		} );
 	} );
 } );

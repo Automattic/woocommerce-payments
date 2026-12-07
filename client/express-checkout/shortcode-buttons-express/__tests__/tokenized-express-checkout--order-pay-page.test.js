@@ -19,26 +19,17 @@ jest.mock( 'lodash', () => ( {
 	debounce: jest.fn( ( callback ) => callback ),
 } ) );
 
-// A non-compromised page has the legit Stripe.js tag, so the assertion passes.
-const addStripeScript = () => {
-	const script = document.createElement( 'script' );
-	script.id = 'stripe-js';
-	script.src = 'https://js.stripe.com/v3/?ver=3.0';
-	document.head.appendChild( script );
-};
-
-const clearScripts = () =>
-	document.head
-		.querySelectorAll( 'script' )
-		.forEach( ( script ) => script.remove() );
-
 describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () => {
 	let stripeElementMock, stripeInstance;
 	const requestListener = jest.fn().mockReturnValue( null );
 
 	beforeEach( () => {
+		// The Stripe.js origin check needs a genuine tag before Stripe is created.
+		const stripeJsTag = document.createElement( 'script' );
+		stripeJsTag.id = 'stripe-js';
+		stripeJsTag.src = 'https://js.stripe.com/v3/';
+		document.head.appendChild( stripeJsTag );
 		requestListener.mockClear();
-		addStripeScript();
 		server.events.on( 'request:start', requestListener );
 		server.use(
 			rest.get( '/wc/store/v1/order/:id', ( req, res, ctx ) => {
@@ -48,7 +39,7 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 						status: 'pending',
 						items: [
 							{
-								key: 'wc_order_fAk3nUmB3R',
+								key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
 								id: 1,
 								quantity: 2,
 								name: 'Cap',
@@ -87,7 +78,7 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 								},
 							},
 							{
-								key: 'wc_order_fAk3nUmB3R',
+								key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
 								id: 2,
 								quantity: 1,
 								name: 'T-Shirt',
@@ -214,7 +205,7 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 
 		global.wcpayConfig = {
 			order_id: 999,
-			key: 'wc_order_fAk3nUmB3R',
+			key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
 			billing_email: 'cheese@toast.com',
 		};
 		global.wcpayExpressCheckoutParams = {};
@@ -274,7 +265,7 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 
 	afterEach( () => {
 		delete global.Stripe;
-		clearScripts();
+		document.getElementById( 'stripe-js' )?.remove();
 		server.events.removeListener( 'request:start', requestListener );
 		server.resetHandlers();
 	} );

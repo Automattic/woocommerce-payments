@@ -28,6 +28,7 @@ import {
 	focusPlaceOrderButton,
 	placeOrder,
 	selectPaymentMethod,
+	waitForUiRefresh,
 } from '../../../utils/shopper';
 import { config } from '../../../config/default';
 import { goToCheckout } from '../../../utils/shopper-navigation';
@@ -43,6 +44,9 @@ const checkoutWithBancontact = async (
 		page,
 		config.addresses[ 'upe-customer' ].billing.be
 	);
+	// Changing the country triggers WC's checkout AJAX refresh, and the
+	// payment methods list can get re-rendered while we're selecting one.
+	await waitForUiRefresh( page );
 	await expectFraudPreventionToken( page, ctpEnabled );
 	await selectPaymentMethod( page, 'Bancontact' );
 
@@ -73,9 +77,8 @@ test.describe(
 			shopperPage = ( await getShopper( browser ) ).shopperPage;
 
 			// Prepare merchant side of tests.
-			wasMultiCurrencyEnabled = await activateMulticurrency(
-				merchantPage
-			);
+			wasMultiCurrencyEnabled =
+				await activateMulticurrency( merchantPage );
 			await addCurrency( merchantPage, 'EUR' );
 			await enablePaymentMethods( merchantPage, [ 'bancontact' ] );
 			// Prepare shopper side of tests.

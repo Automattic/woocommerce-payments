@@ -1,0 +1,145 @@
+name: Plugin Check
+
+on:
+  pull_request:
+  merge_group:
+  # Weekly run against the latest Plugin Check, so we hear about new rules before bumping the pin.
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plugin-check:
+    name: Plugin Check
+    runs-on: ubuntu-latest
+    # Required check: don't let a stuck run block PRs.
+    timeout-minutes: 30
+    steps:
+      - name: "Checkout repository"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: "Set up repository"
+        uses: ./.github/actions/setup-repo
+
+      # Scan what we ship, not the repo.
+      - name: "Build the plugin"
+        id: build_plugin
+        uses: ./.github/actions/build
+
+      # The folder name becomes the plugin slug.
+      - name: "Unzip the plugin"
+        run: unzip -q "${{ steps.build_plugin.outputs.release-filename }}" -d "$RUNNER_TEMP/plugin-check"
+
+      # PRs and the merge queue use a pinned Plugin Check, so a new release can't fail them.
+      # Pin by release zip URL: `wp-env run` drops a --version flag.
+      # WP-CLI 3 runs commands in the admin context by default, where WooCommerce's
+      # first-activation redirect exits the next command with status 0 before it runs.
+      # --context=cli keeps every `wp` call out of admin_init, as WP-CLI 2 did.
+      # WP-CLI 3 also stopped lifting PHP's 128M memory_limit, which Plugin Check
+      # exceeds on this plugin; WordPress raises the limit to WP_MEMORY_LIMIT.
+      - name: "Start WordPress"
+        working-directory: ${{ runner.temp }}/plugin-check
+        env:
+          PLUGIN_CHECK: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group') && 'https://downloads.wordpress.org/plugin/plugin-check.2.2.0.zip' || 'plugin-check' }}
+        run: |
+          echo '{ "core": null, "config": { "WP_MEMORY_LIMIT": "1G" }, "mappings": { "wp-content/plugins/woocommerce-payments": "./woocommerce-payments" } }' > .wp-env.json
+          npm install -g --no-fund @wordpress/env@11.16.0
+          for attempt in 1 2 3; do wp-env start && break; [ "$attempt" = 3 ] && exit 1; sleep 10; done
+          wp-env run cli wp plugin install woocommerce --activate --context=cli
+          wp-env run cli wp plugin install "$PLUGIN_CHECK" --activate --context=cli
+          wp-env run cli wp plugin activate woocommerce-payments --context=cli
+
+      - name: "Run Plugin Check"
+        working-directory: ${{ runner.temp }}/plugin-check
+        env:
+          # Excluded by path so the rules stay on elsewhere.
+          EXCLUDE_FILES: |
+            # Flagged as an updater; it only adds language packs.
+            src/Internal/PluginManagement/TranslationsLoader.php
+            # Loaded by Composer, so it can't exit without ABSPATH.
+            src/wcpay-get-container.php
+          # Codes that already fire. Each one also hides new hits, so add with care.
+          IGNORE_CODES: |
+            # Escaped where printed; escaping here would double it.
+            WordPress.Security.EscapeOutput.ExceptionNotEscaped
+            # Table names come from code, values use prepare().
+            PluginCheck.Security.DirectDB.UnescapedDBParameter
+            # Custom tables and HPOS lookups.
+            WordPress.DB.DirectDatabaseQuery.DirectQuery
+            WordPress.DB.DirectDatabaseQuery.NoCaching
+            # Public names (renaming breaks callers) and template locals.
+            WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound
+            WordPress.NamingConventions.PrefixAllGlobals.DynamicHooknameFound
+            WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedClassFound
+            WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedInterfaceFound
+            WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedTraitFound
+            WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedFunctionFound
+            WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedConstantFound
+            WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound
+            # Handlers clean the data further down.
+            WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+            WordPress.Security.ValidatedSanitizedInput.InputNotValidated
+            # WooPayments is Woo's own plugin.
+            trademarked_term
+            # The readme title is the listing name.
+            mismatched_plugin_name
+            # The zip ships vendor/ without composer.json.
+            missing_composer_json_file
+            # Full history is in changelog.txt.
+            readme_parser_warnings_trimmed_section_changelog
+        run: |
+          to_list() { grep -v '^\s*#' <<< "$1" | grep . | paste -sd, -; }
+          wp-env run cli wp plugin check woocommerce-payments \
+            --format=strict-json --fields=file,line,type,code,message \
+            --exclude-files="$(to_list "$EXCLUDE_FILES")" \
+            --ignore-codes="$(to_list "$IGNORE_CODES")" \
+            --require=./wp-content/plugins/plugin-check/cli.php --context=cli > results.txt
+          cat results.txt
+          # The CLI exits 0 even when it finds problems, so fail on any result
+          # (warnings included) ourselves.
+          results=$(sed -n '/^\[/,$p' results.txt)
+          [ -z "$results" ] && exit 0
+          jq -r '.[] | "::\(if .type == "ERROR" then "error" else "warning" end) file=\(.file),line=\(.line)::\(.code): \(.message)"' <<< "$results"
+          [ "$(jq length <<< "$results")" = 0 ]
+
+      # Only the upstream repo carries the webhook secret; skip on forks.
+      - name: "Slack notification"
+        if: ${{ failure() && github.event_name == 'schedule' && github.repository == 'Automattic/woocommerce-payments' }}
+        uses: slackapi/slack-github-action@dcb1066f776dd043e64d0e8ba94ca15cc7e1875d # v4.0.0
+        with:
+          webhook: ${{ secrets.CODE_FREEZE_SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "blocks": [
+                {
+                  "type": "header",
+                  "text": {
+                    "type": "plain_text",
+                    "text": ":warning: Weekly Plugin Check run failed on develop",
+                    "emoji": true
+                  }
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "The weekly Plugin Check run failed. Check the run for the cause."
+                  }
+                },
+                {
+                  "type": "section",
+                  "text": {
+                    "type": "mrkdwn",
+                    "text": "<https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}|View the run>"
+                  }
+                }
+              ]
+            }

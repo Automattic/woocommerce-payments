@@ -1,5 +1,8 @@
 name: "Create a GH pre-release"
 
+permissions:
+  contents: read
+
 # This action will run when it is triggered manually
 on:
   workflow_dispatch:
@@ -17,12 +20,14 @@ jobs:
   create-release:
     name: "Create the pre-release"
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       RELEASE_VERSION: ${{ inputs.releaseVersion }}
 
     steps:
       - name: "Checkout repository"
-        uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: "Set up repository"
         uses: ./.github/actions/setup-repo

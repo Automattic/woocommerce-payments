@@ -10,7 +10,6 @@ namespace WCPay\Internal\DependencyManagement\ServiceProvider;
 use WC_Payments_Account;
 use WCPay\Core\Mode;
 use WCPay\Internal\DependencyManagement\AbstractServiceProvider;
-use WCPay\Internal\Experiment\ReviewPromptExperiment;
 use WCPay\Internal\Logger;
 use WCPay\Internal\LoggerContext;
 use WCPay\Internal\Proxy\HooksProxy;
@@ -19,6 +18,7 @@ use WCPay\Internal\Service\DisputeReadinessService;
 use WCPay\Internal\Service\Level3Service;
 use WCPay\Internal\Service\OrderService;
 use WCPay\Internal\Service\SessionService;
+use WCPay\Internal\Service\SettingsRedirectService;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
 /**
@@ -36,8 +36,8 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		OrderService::class,
 		Level3Service::class,
 		DisputeReadinessService::class,
+		SettingsRedirectService::class,
 		TranslationsLoader::class,
-		ReviewPromptExperiment::class,
 	];
 
 	/**
@@ -66,14 +66,15 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		$container->addShared( DisputeReadinessService::class )
 			->addArgument( WC_Payments_Account::class );
 
+		$container->addShared( SettingsRedirectService::class )
+			->addArgument( LegacyProxy::class )
+			->addArgument( HooksProxy::class );
+
 		$container->addShared( SessionService::class )
 			->addArgument( LegacyProxy::class );
 
 		$container->addShared( TranslationsLoader::class )
 			->addArgument( Logger::class )
 			->addArgument( HooksProxy::class );
-
-		$container->addShared( ReviewPromptExperiment::class )
-			->addArgument( LegacyProxy::class );
 	}
 }

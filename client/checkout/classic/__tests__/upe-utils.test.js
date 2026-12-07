@@ -38,7 +38,7 @@ describe( 'Classic checkout UPE utils', () => {
 	describe( 'isBillingInformationMissing', () => {
 		beforeAll( () => {
 			window.wc_address_i18n_params = {
-				locale: {
+				locale: JSON.stringify( {
 					US: {},
 					HK: {
 						postcode: { required: false },
@@ -47,7 +47,7 @@ describe( 'Classic checkout UPE utils', () => {
 						address_1: { required: true },
 						postcode: { required: true },
 					},
-				},
+				} ).replace( /"/g, '&quot;' ),
 			};
 		} );
 
@@ -147,7 +147,7 @@ describe( 'Classic checkout UPE utils', () => {
 				{ id: 'billing_city', value: 'Anytown' },
 				{ id: 'billing_postcode', value: '' },
 			] );
-			expect( isBillingInformationMissing() ).toBe( true );
+			expect( isBillingInformationMissing() ).toBe( false );
 		} );
 	} );
 
@@ -512,6 +512,87 @@ describe( 'Classic checkout UPE utils', () => {
 			const upeSettings = getUpeSettings();
 
 			expect( upeSettings.defaultValues ).toBeUndefined();
+		} );
+
+		describe( 'Link email', () => {
+			let emailForm;
+
+			const mockLinkEnabled = ( isEnabled ) => {
+				getUPEConfig.mockImplementation( ( argument ) => {
+					if ( argument === 'paymentMethodsConfig' ) {
+						return isEnabled
+							? { card: { isReusable: true }, link: {} }
+							: { card: { isReusable: true } };
+					}
+				} );
+			};
+
+			beforeEach( () => {
+				document
+					.querySelectorAll( 'form' )
+					.forEach( ( form ) => form.remove() );
+				emailForm = buildForm( [
+					{ id: 'billing_email', value: 'shopper@example.com' },
+				] );
+			} );
+
+			afterEach( () => {
+				emailForm.remove();
+			} );
+
+			it( 'should use the checkout email when Link is enabled', () => {
+				mockLinkEnabled( true );
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toEqual( {
+					billingDetails: { email: 'shopper@example.com' },
+				} );
+			} );
+
+			it( 'should keep wcpayCustomerData defaults and prefer the checkout email', () => {
+				mockLinkEnabled( true );
+				window.wcpayCustomerData = {
+					name: 'Test Person',
+					email: 'old@example.com',
+					billing_country: 'US',
+				};
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toEqual( {
+					billingDetails: {
+						name: 'Test Person',
+						email: 'shopper@example.com',
+						address: { country: 'US' },
+					},
+				} );
+			} );
+
+			it( 'should not use the checkout email when Link is disabled', () => {
+				mockLinkEnabled( false );
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toBeUndefined();
+			} );
+
+			it( 'should not use the checkout email for non-card payment methods', () => {
+				mockLinkEnabled( true );
+
+				const upeSettings = getUpeSettings( 'bancontact' );
+
+				expect( upeSettings.defaultValues ).toBeUndefined();
+			} );
+
+			it( 'should not use an invalid checkout email', () => {
+				mockLinkEnabled( true );
+				document.getElementById( 'billing_email' ).value = 'shopper@';
+
+				const upeSettings = getUpeSettings( 'card' );
+
+				expect( upeSettings.defaultValues ).toBeUndefined();
+			} );
 		} );
 
 		function createCheckboxElementWhich( isChecked ) {

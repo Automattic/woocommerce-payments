@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { Locator, Page, expect } from 'playwright/test';
+import { Page, expect } from 'playwright/test';
 /**
  * Internal dependencies
  */
@@ -173,89 +173,11 @@ export const placeOrder = async ( page: Page ) => {
 	}
 };
 
-const orderConfirmationTimeout = 30_000;
-
-const isLocatorVisible = async ( locator: Locator ) => {
-	try {
-		return await locator.isVisible();
-	} catch ( _error ) {
-		return false;
-	}
-};
-
 export const waitForOrderConfirmationWCB = async ( page: Page ) => {
-	const orderReceivedHeading = page
-		.getByRole( 'heading', { name: 'Order received' } )
-		.first();
-	const orderConfirmationHeading = page
-		.getByRole( 'heading', { name: 'Order confirmation' } )
-		.first();
-	const thankYouNotice = page
-		.locator( '.woocommerce-notice.woocommerce-notice--success' )
-		.first();
-
-	await new Promise< void >( ( resolve, reject ) => {
-		let settled = false;
-		const timer = setTimeout( () => {
-			if ( settled ) {
-				return;
-			}
-			settled = true;
-			reject(
-				new Error(
-					'Timed out waiting for the Blocks checkout confirmation view.'
-				)
-			);
-		}, orderConfirmationTimeout );
-
-		const handleSuccess = () => {
-			if ( settled ) {
-				return;
-			}
-			settled = true;
-			clearTimeout( timer );
-			resolve();
-		};
-
-		page.waitForURL( /\/order-received\//, {
-			timeout: orderConfirmationTimeout,
-		} )
-			.then( handleSuccess )
-			.catch( () => undefined );
-		orderReceivedHeading
-			.waitFor( {
-				state: 'visible',
-				timeout: orderConfirmationTimeout,
-			} )
-			.then( handleSuccess )
-			.catch( () => undefined );
-		orderConfirmationHeading
-			.waitFor( {
-				state: 'visible',
-				timeout: orderConfirmationTimeout,
-			} )
-			.then( handleSuccess )
-			.catch( () => undefined );
-		thankYouNotice
-			.waitFor( {
-				state: 'visible',
-				timeout: orderConfirmationTimeout,
-			} )
-			.then( handleSuccess )
-			.catch( () => undefined );
-	} );
-
-	if ( await isLocatorVisible( orderReceivedHeading ) ) {
-		await expect( orderReceivedHeading ).toBeVisible();
-		return;
-	}
-
-	if ( await isLocatorVisible( orderConfirmationHeading ) ) {
-		await expect( orderConfirmationHeading ).toBeVisible();
-		return;
-	}
-
-	await expect( thankYouNotice ).toBeVisible();
+	await page.waitForURL( /\/order-received\// );
+	await expect(
+		page.getByRole( 'heading', { name: 'Order received' } )
+	).toBeVisible();
 };
 
 export const placeOrderWCB = async (
@@ -267,7 +189,12 @@ export const placeOrderWCB = async (
 	} );
 
 	await placeOrderButton.focus();
-	await waitForUiRefresh( page );
+	await expect( placeOrderButton ).toBeEnabled();
+	// Payment methods without fields (e.g. Alipay) give the test nothing to
+	// wait on, so it can click before Stripe's Payment Element is ready.
+	await expect(
+		page.locator( '.wcpay-payment-element-skeleton:not(.is-hidden)' )
+	).toHaveCount( 0 );
 
 	await placeOrderButton.click();
 
@@ -365,6 +292,12 @@ export const fillCardDetailsWCB = async (
 	const newPaymentMethodRadioButton = page.locator(
 		'#radio-control-wc-payment-method-options-woocommerce_payments'
 	);
+	// With a saved card the payment options render late and the new card is not selected.
+	await expect(
+		newPaymentMethodRadioButton
+			.or( page.locator( '.__PrivateStripeElement' ) )
+			.first()
+	).toBeVisible();
 	if ( await newPaymentMethodRadioButton.isVisible() ) {
 		await newPaymentMethodRadioButton.click();
 	}
@@ -527,53 +460,32 @@ export const selectPaymentMethod = async (
 	page: Page,
 	paymentMethod = 'Card'
 ) => {
-	// Wait for the page to be stable before attempting to select payment method
-	// Use a more reliable approach than networkidle which can timeout
 	await page.waitForLoadState( 'domcontentloaded' );
-
-	// Ensure UI is not blocked
 	await isUIUnblocked( page );
 
-	// Wait for payment methods to be fully loaded and stable
 	await page.waitForSelector( '.wc_payment_methods', { timeout: 10000 } );
 
-	// Try to find and click the payment method with retry logic
-	const maxRetries = 3;
-	for ( let attempt = 1; attempt <= maxRetries; attempt++ ) {
-		try {
-			// Use a more robust locator that handles mixed content in labels
-			// Look for the label containing the payment method text
-			const paymentMethodElement = page
-				.locator( `label:has-text("${ paymentMethod }")` )
-				.first();
+	const option = page
+		.locator( '.wc_payment_methods > li' )
+		.filter( {
+			has: page.locator( `label:has-text("${ paymentMethod }")` ),
+		} )
+		.first();
 
-			// Wait for the element to be visible and stable
-			await expect( paymentMethodElement ).toBeVisible( {
-				timeout: 5000,
-			} );
+	// A checkout refresh replaces the payment box. A click on a row the refresh
+	// is about to remove never registers, so the choice falls back to the first
+	// gateway and the order goes through on Card. Re-click until it sticks.
+	await expect( async () => {
+		await isUIUnblocked( page, 3000 );
 
-			// Ensure the element is in viewport
-			await paymentMethodElement.scrollIntoViewIfNeeded();
+		const label = option.locator( 'label' ).first();
+		await label.scrollIntoViewIfNeeded();
+		await label.click( { timeout: 5000 } );
 
-			// Wait a bit more for any animations to complete
-			await page.waitForTimeout( 200 );
-
-			// Click the payment method
-			await paymentMethodElement.click();
-
-			// Wait a moment to ensure the click was processed
-			await page.waitForTimeout( 100 );
-
-			// If we get here, the click was successful
-			break;
-		} catch ( error ) {
-			if ( attempt === maxRetries ) {
-				throw error;
-			}
-			// Wait a bit before retrying
-			await page.waitForTimeout( 1000 );
-		}
-	}
+		await expect(
+			option.locator( 'input[name="payment_method"]' )
+		).toBeChecked( { timeout: 2000 } );
+	} ).toPass( { timeout: 20000, intervals: [ 1000 ] } );
 };
 
 /**
@@ -978,9 +890,8 @@ export const removeCoupon = async ( page: Page ) => {
 
 	if ( await couponRemovalLink.isVisible() ) {
 		await couponRemovalLink.click();
-		await expect(
-			page.getByText( 'Coupon has been removed.' )
-		).toBeVisible();
+		// Core's removal notice copy differs across WC versions.
+		await expect( couponRemovalLink ).toHaveCount( 0 );
 	}
 };
 

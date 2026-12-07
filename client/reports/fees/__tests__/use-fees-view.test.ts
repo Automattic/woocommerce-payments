@@ -1,6 +1,6 @@
 /** @format */
 
-import { renderHook, act } from '@testing-library/react-hooks';
+import { renderHook, act } from '@testing-library/react';
 import { recordEvent } from 'tracks';
 import type { Filter, View, ViewTable } from '@wordpress/dataviews/wp';
 
@@ -66,7 +66,7 @@ const buildFilter = (
 		field,
 		operator,
 		value,
-	} as Filter );
+	} ) as Filter;
 
 const buildPaymentMethodFilter = ( value = 'card' ): Filter =>
 	buildFilter( 'payment_method', value );

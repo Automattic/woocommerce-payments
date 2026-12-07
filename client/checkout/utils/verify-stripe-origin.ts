@@ -3,106 +3,78 @@
  */
 import { __ } from '@wordpress/i18n';
 
-/**
- * Stripe's canonical origin. Stripe.js is only ever served from here
- * (https://docs.stripe.com/js/including); any other origin is unsupported.
- */
-// eslint-disable-next-line @typescript-eslint/naming-convention -- Module-level constant.
-export const STRIPE_JS_ORIGIN = 'https://js.stripe.com';
+const stripeJsOrigin = 'https://js.stripe.com';
 
-export interface StripeOriginResult {
-	/** True when the loaded Stripe.js tag was served from STRIPE_JS_ORIGIN. */
-	ok: boolean;
-	/** The src of the inspected tag, or null when no tag was found. */
-	detectedSrc: string | null;
-	/** The origin of the inspected tag, or null when absent/unparseable. */
-	detectedOrigin: string | null;
-}
-
-/**
- * Inspect the loaded Stripe.js <script> tag and check it came from Stripe's
- * origin.
- *
- * WooPayments enqueues Stripe.js as a WordPress handle whose URL any site code
- * can repoint (e.g. via `script_loader_src`); on a compromised store that lets
- * a skimmer clone render the card iframe from its own origin. We read the tag
- * before `new Stripe()` so the caller can block first.
- *
- * The `#stripe-js` handle is matched first and explicitly — tag-qualified as
- * `script#stripe-js`, so a non-script element sharing the id can't divert the
- * lookup — so a repointed handle always wins over a legitimate js.stripe.com tag
- * elsewhere in the DOM. Only without a handle tag do we fall back to any
- * js.stripe.com tag — the origin is asserted, not the path.
- *
- * @param doc Document to inspect. Injectable for tests.
- */
-export const verifyStripeJsOrigin = (
-	doc: Document = document
-): StripeOriginResult => {
+// Returns the Stripe.js tag's resolved `src`, or null when there is no tag or no `src`.
+const getStripeJsSrc = (): string | null => {
+	// `script#`: another element may share the id.
 	const tag =
-		doc.querySelector< HTMLScriptElement >( 'script#stripe-js' ) ??
-		// Fallback presence check: the `src^=` filter already pins the origin, so
-		// a match here is always ok — it just confirms Stripe.js is present when
-		// no `#stripe-js` handle exists (a total absence still fails closed below).
-		doc.querySelector< HTMLScriptElement >(
-			'script[src^="https://js.stripe.com/"]'
-		);
+		document.querySelector< HTMLScriptElement >( 'script#stripe-js' );
 
-	if ( ! tag || ! tag.src ) {
-		return { ok: false, detectedSrc: null, detectedOrigin: null };
+	// Read the attribute: `.src` resolves an empty value to the page's base URL.
+	return tag?.getAttribute( 'src' ) ? tag.src : null;
+};
+
+// Returns why the Stripe.js tag can't be trusted, else null.
+const getStripeJsProblem = ( allowNoSrc: boolean ): string | null => {
+	const src = getStripeJsSrc();
+
+	if ( src === null ) {
+		return allowNoSrc
+			? null
+			: 'the Stripe.js tag (script#stripe-js) is missing or has no src';
 	}
 
 	try {
-		const origin = new URL( tag.src ).origin;
-		return {
-			ok: origin === STRIPE_JS_ORIGIN,
-			detectedSrc: tag.src,
-			detectedOrigin: origin,
-		};
+		if ( new URL( src ).origin === stripeJsOrigin ) {
+			return null;
+		}
 	} catch {
-		// Unparseable src: treat as a mismatch.
-		return { ok: false, detectedSrc: tag.src, detectedOrigin: null };
+		// An unparsable URL is foreign.
 	}
+
+	return `Stripe.js was loaded from an unexpected origin (${ src })`;
 };
 
 /**
- * Assert the loaded Stripe.js came from Stripe's origin; throw (and warn) if not.
+ * Whether the check is waiting for the Stripe.js tag's `src`: a script optimizer
+ * may restore it after another tag has already defined `window.Stripe`.
+ */
+export const isStripeJsSrcPending = (): boolean =>
+	window.wcpayStripeJsOriginCheckDisabled !== true &&
+	getStripeJsSrc() === null;
+
+/**
+ * Throws when the page's Stripe.js tag is missing or points away from Stripe.
  *
- * Defense-in-depth against a compromised site repointing the `stripe` handle at
- * a skimmer clone. It checks the loaded tag's origin, not the `window.Stripe`
- * identity, so it catches the Stripe.js-substitution vector but not an attacker
- * who proxies the real Stripe object; bypassable with full control of the page.
+ * Stripe.js is a WordPress script handle, so any code on the site can repoint it
+ * (e.g. through `script_loader_src`) at a clone that renders the card fields.
+ * This reads the tag, not `window.Stripe`, so it stops a swapped script and
+ * nothing else: code that controls the page can still bypass it. The
+ * `wcpay_enforce_stripe_js_origin` filter turns it off.
  *
- * The thrown message stays generic — checkout error handling may show it to
- * shoppers — while full diagnostics (the detected src) go to the console warning.
- *
- * @param  options          Options.
- * @param  options.failFast Before `window.Stripe` resolves: ignore a missing tag
- *                          ("still loading"); only a present wrong-origin tag throws.
- * @throws {Error} When the loaded Stripe.js origin is not Stripe's.
+ * @param {Object}  options
+ * @param {boolean} options.allowNoSrc Pass a missing tag or one without `src`, for
+ *                                     callers that run before a script optimizer
+ *                                     may have restored it.
+ * @throws {Error} When the Stripe.js tag can't be trusted.
  */
 export const assertStripeJsOrigin = ( {
-	failFast = false,
-}: { failFast?: boolean } = {} ): void => {
-	const result = verifyStripeJsOrigin();
-	if ( result.ok ) {
+	allowNoSrc = false,
+}: { allowNoSrc?: boolean } = {} ): void => {
+	if ( window.wcpayStripeJsOriginCheckDisabled === true ) {
 		return;
 	}
 
-	// A missing tag before window.Stripe resolves is normal load timing, not a
-	// mismatch; only a present, wrong-origin tag fails fast.
-	if ( failFast && result.detectedSrc === null ) {
+	const problem = getStripeJsProblem( allowNoSrc );
+	if ( ! problem ) {
 		return;
 	}
 
-	const reason =
-		result.detectedSrc === null
-			? 'no Stripe.js script tag was found'
-			: `Stripe.js was loaded from an unexpected origin (${ result.detectedSrc })`;
-
+	// The details go to the console only: shoppers may see the thrown message.
 	// eslint-disable-next-line no-console
 	console.warn(
-		`WooPayments: blocking checkout — ${ reason }. Expected Stripe.js from ${ STRIPE_JS_ORIGIN }.`
+		`WooPayments: blocking checkout because ${ problem }. Expected ${ stripeJsOrigin }.`
 	);
 
 	throw new Error(

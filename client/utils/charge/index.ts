@@ -3,54 +3,183 @@
 /**
  * External dependencies
  */
-import { sumBy, get } from 'lodash';
+import { sumBy } from 'lodash';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
 import { Dispute } from 'types/disputes';
-import { Charge, ChargeAmounts } from 'types/charges';
+import {
+	Charge,
+	ChargeAmounts,
+	ChargeDispute,
+	ChargeRefund,
+} from 'types/charges';
 import { PaymentIntent } from '../../types/payment-intents';
+
+// Prefer the array when the server sends it — it's authoritative and already
+// includes the singular dispute. Fall back to `charge.dispute` for payloads
+// without the array: responses from before the companion server change
+// deploys, and any where the server omits it (e.g. its List Disputes call
+// failed), so a single dispute still renders.
+export const getChargeDisputes = ( charge: Charge ): ChargeDispute[] => {
+	if ( charge.disputes?.length ) {
+		return charge.disputes;
+	}
+	return charge.dispute ? [ charge.dispute ] : [];
+};
+
+export interface DisputeOrder {
+	orderById: Record< string, number >;
+	total: number;
+}
+
+// Numbering the disputes by their creation time (not array order) is what lets
+// the summary panes and the timeline agree on "Dispute N of M": both derive the
+// ordinal from this single mapping keyed by dispute id, so the oldest dispute is
+// always "Dispute 1" wherever it appears. `created` can be missing on some
+// payloads; when it is, the sort leaves those entries in their original
+// relative position, so the result is still deterministic.
+export const getDisputeOrdinals = ( charge: Charge ): DisputeOrder => {
+	const disputes = [ ...getChargeDisputes( charge ) ].sort(
+		( a, b ) => ( a.created ?? 0 ) - ( b.created ?? 0 )
+	);
+
+	const orderById: Record< string, number > = {};
+	disputes.forEach( ( dispute, index ) => {
+		orderById[ dispute.id ] = index + 1;
+	} );
+
+	return { orderById, total: disputes.length };
+};
 
 const failedOutcomeTypes = [ 'issuer_declined', 'invalid' ];
 const blockedOutcomeTypes = [ 'blocked' ];
+const unsuccessfulRefundStatuses = [ 'failed', 'canceled' ];
+
+const isUnsuccessfulRefund = ( refund: { status?: string | null } ): boolean =>
+	unsuccessfulRefundStatuses.includes( refund.status ?? '' );
+
+// Capturing less than was authorized makes Stripe release the remainder as a
+// refund on the charge: it counts towards `amount_refunded` and shows up in
+// `refunds`, but nobody refunded anything. Its balance transaction is the only
+// field that tells it apart from a refund the merchant issued.
+const isPartialCaptureReversal = ( refund: ChargeRefund ): boolean =>
+	refund.balance_transaction?.reporting_category ===
+	'partial_capture_reversal';
+
+const getMerchantRefunds = ( charge: Charge ): ChargeRefund[] =>
+	( charge.refunds?.data ?? [] ).filter(
+		( refund ) => ! isPartialCaptureReversal( refund )
+	);
+
+/**
+ * The part of the authorization that was released rather than captured, in
+ * the charge currency. Derived from the charge amounts rather than from
+ * `refunds`, which may be missing or truncated to its first page.
+ */
+export const getUncapturedAmount = (
+	charge: Charge = < Charge >{}
+): number => {
+	if ( ! charge.captured || typeof charge.amount_captured !== 'number' ) {
+		return 0;
+	}
+	return Math.max( 0, charge.amount - charge.amount_captured );
+};
+
+/**
+ * `amount_refunded` without the released remainder of a partial capture, in
+ * the charge currency.
+ */
+export const getChargeRefundedAmount = (
+	charge: Charge = < Charge >{}
+): number =>
+	Math.max(
+		0,
+		( charge.amount_refunded ?? 0 ) - getUncapturedAmount( charge )
+	);
+
+/**
+ * What is left to refund, in the charge currency: the captured amount less
+ * what the merchant already refunded.
+ */
+export const getRefundableAmount = ( charge: Charge = < Charge >{} ): number =>
+	Math.max(
+		0,
+		charge.amount -
+			getUncapturedAmount( charge ) -
+			getChargeRefundedAmount( charge )
+	);
+
+/**
+ * Settlement-currency amount released by partial-capture reversals, as a
+ * positive number. Only reversals listed in `refunds` count, so it is 0 when
+ * the list doesn't carry them.
+ */
+const getPartialCaptureReversalBalanceAmount = ( charge: Charge ): number =>
+	-sumBy(
+		( charge.refunds?.data ?? [] ).filter( isPartialCaptureReversal ),
+		'balance_transaction.amount'
+	);
+
+/**
+ * IDs of the balance transactions that released the uncaptured remainder of
+ * the charge, for telling them apart from refunds in the timeline.
+ */
+export const getPartialCaptureReversalTransactionIds = (
+	charge: Charge = < Charge >{}
+): string[] =>
+	( charge.refunds?.data ?? [] )
+		.filter( isPartialCaptureReversal )
+		.map( ( refund ) => refund.balance_transaction?.id )
+		.filter( ( id ): id is string => !! id );
 
 export const getDisputeStatus = (
-	dispute: null | Pick< Dispute, 'status' > = <Dispute>{}
+	dispute: null | Pick< Dispute, 'status' > = < Dispute >{}
 ): string => dispute?.status || '';
 
-export const getChargeOutcomeType = ( charge: Charge = <Charge>{} ): string =>
-	charge.outcome ? charge.outcome.type : '';
+export const getChargeOutcomeType = (
+	charge: Charge = < Charge >{}
+): string => ( charge.outcome ? charge.outcome.type : '' );
 
-export const isChargeSuccessful = ( charge: Charge = <Charge>{} ): boolean =>
+export const isChargeSuccessful = ( charge: Charge = < Charge >{} ): boolean =>
 	charge.status === 'succeeded' && charge.paid === true;
 
-export const isChargeFailed = ( charge: Charge = <Charge>{} ): boolean =>
+export const isChargeFailed = ( charge: Charge = < Charge >{} ): boolean =>
 	charge.status === 'failed' &&
 	failedOutcomeTypes.includes( getChargeOutcomeType( charge ) );
 
-export const isChargeBlocked = ( charge: Charge = <Charge>{} ): boolean =>
+export const isChargeBlocked = ( charge: Charge = < Charge >{} ): boolean =>
 	charge.status === 'failed' &&
 	blockedOutcomeTypes.includes( getChargeOutcomeType( charge ) );
 
-export const isChargeCaptured = ( charge: Charge = <Charge>{} ): boolean =>
+export const isChargeCaptured = ( charge: Charge = < Charge >{} ): boolean =>
 	charge.captured === true;
 
-export const isChargeDisputed = ( charge: Charge = <Charge>{} ): boolean =>
+export const isChargeDisputed = ( charge: Charge = < Charge >{} ): boolean =>
 	charge.disputed === true;
 
-export const isChargeRefunded = ( charge: Charge = <Charge>{} ): boolean =>
-	charge.amount_refunded > 0;
+export const isChargeRefunded = ( charge: Charge = < Charge >{} ): boolean =>
+	getChargeRefundedAmount( charge ) > 0;
 
-export const isChargeRefundFailed = ( charge: Charge = <Charge>{} ): boolean =>
-	charge.refunded === false && get( charge, 'refunds.data', [] ).length > 0;
+export const isChargeRefundFailed = (
+	charge: Charge = < Charge >{}
+): boolean => {
+	const refunds = getMerchantRefunds( charge );
+	return (
+		charge.refunded === false &&
+		refunds.length > 0 &&
+		refunds.every( isUnsuccessfulRefund )
+	);
+};
 
-export const isChargeFullyRefunded = ( charge: Charge = <Charge>{} ): boolean =>
-	charge.refunded === true;
+export const isChargeFullyRefunded = (
+	charge: Charge = < Charge >{}
+): boolean => charge.refunded === true;
 
 export const isChargePartiallyRefunded = (
-	charge: Charge = <Charge>{}
+	charge: Charge = < Charge >{}
 ): boolean => isChargeRefunded( charge ) && ! isChargeFullyRefunded( charge );
 
 const getFraudMetaBoxType = (
@@ -96,7 +225,7 @@ const getPaymentIntentDerivedStatus = (
 	paymentIntent?.status === 'requires_capture' ? 'authorized' : undefined;
 
 export const getChargeStatus = (
-	charge: Charge = <Charge>{},
+	charge: Charge = < Charge >{},
 	paymentIntent?: PaymentIntent
 ): string => {
 	if ( isOnHoldByFraudTools( charge, paymentIntent ) ) {
@@ -116,14 +245,14 @@ export const getChargeStatus = (
 	if ( isChargeDisputed( charge ) ) {
 		return 'disputed_' + getDisputeStatus( charge.dispute );
 	}
+	if ( isChargeRefundFailed( charge ) ) {
+		return 'refund_failed';
+	}
 	if ( isChargePartiallyRefunded( charge ) ) {
 		return 'refunded_partial';
 	}
 	if ( isChargeFullyRefunded( charge ) ) {
 		return 'refunded_full';
-	}
-	if ( isChargeRefundFailed( charge ) ) {
-		return 'refund_failed';
 	}
 	const paymentIntentStatus = getPaymentIntentDerivedStatus( paymentIntent );
 	if ( paymentIntentStatus ) {
@@ -163,39 +292,61 @@ export const canUseFeeBreakdownData = ( charge: Charge ): boolean => {
  * @return {ChargeAmounts} An object, containing the `currency`, `amount`, `net`, `fee`, and `refunded` amounts in Stripe format (*100).
  */
 export const getChargeAmounts = ( charge: Charge ): ChargeAmounts => {
-	// FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
-	// `balance.fee` below must represent the *full* Stripe deduction in
-	// store currency (pre-tax fee + tax), because the downstream
-	// `net = amount - fee - refunded` needs to absorb BOTH components to
-	// match `totals.net.amount` — and that formula has to stay in charge
-	// of later-arriving customer-refunds and dispute adjustments, which
-	// the envelope doesn't cover. Using only `totals.fee.amount` here
-	// (pre-tax) would drop the tax from the net calculation.
+	// FEE_BREAKDOWN_FORK_PATCH: remove the legacy branch when the envelope
+	// is the only path. The two branches answer the same question from
+	// different sources — the envelope reports the charge's current state,
+	// the legacy path reconstructs it from balance transactions — and they
+	// derive opposite fields: the envelope is handed `net` and works out
+	// `refunded`, the legacy path accumulates `refunded` and works out
+	// `net`. A change to either needs checking against the other.
+	//
+	// Both paths report a partially captured charge at the captured amount:
+	// the released remainder is taken off `amount` rather than reported as
+	// `refunded`, as nothing was refunded.
+	const releasedBalanceAmount =
+		getPartialCaptureReversalBalanceAmount( charge );
 	const breakdown = charge.fee_breakdown_v1;
 	if (
 		canUseFeeBreakdownData( charge ) &&
 		breakdown?.totals?.net &&
 		breakdown.totals.gross
 	) {
-		// Envelope is authoritative for the charge's *current* state:
-		// the server has already folded customer-refunds, dispute fees,
-		// and dispute balance adjustments into `totals.fee` / `totals.net`.
-		// No client-side subtraction needed. `refunded` is derived for
-		// backward compatibility with consumers that still read it.
-		// Prefer the server-pre-summed fee_plus_tax; fall back to fee+tax
-		// for older servers.
+		// Envelope is authoritative for the charge's *current* state: the
+		// server has already folded customer-refunds, dispute fees, and
+		// dispute balance adjustments into `totals.fee` / `totals.net`, so
+		// there is no client-side subtraction here. `refunded` is derived
+		// for backward compatibility with consumers that still read it.
+		//
+		// `totalFee` has to be the full Stripe deduction — fee plus tax,
+		// not `totals.fee.amount` alone — because it is both what we report
+		// as the fee and what gets subtracted to derive `refunded`. Dropping
+		// the tax would understate the first and overstate the second.
+		// Prefer the server-pre-summed `fee_plus_tax`; fall back to
+		// fee + tax for older servers.
 		const totalFee =
 			breakdown.totals.fee_plus_tax?.amount ??
 			breakdown.totals.fee.amount + ( breakdown.totals.tax?.amount ?? 0 );
+		const withdrawn =
+			breakdown.totals.gross.amount -
+			breakdown.totals.net.amount -
+			totalFee;
+		// While `gross` is the charge's balance transaction, it still holds
+		// the released remainder that `net` already excludes, so move it out
+		// of the withdrawn amount. A `gross` reported at the captured amount
+		// no longer matches that transaction and needs no correction.
+		const released =
+			breakdown.totals.gross.amount === charge.balance_transaction?.amount
+				? releasedBalanceAmount
+				: 0;
 		return {
 			currency: breakdown.totals.fee.currency.toLowerCase(),
-			amount: breakdown.totals.gross.amount,
+			amount: breakdown.totals.gross.amount - released,
 			fee: totalFee,
 			net: breakdown.totals.net.amount,
+			// A breakdown whose withdrawals don't cover the reversal still
+			// has nothing refunded.
 			refunded:
-				breakdown.totals.gross.amount -
-				breakdown.totals.net.amount -
-				totalFee,
+				released > 0 ? Math.max( 0, withdrawn - released ) : withdrawn,
 		};
 	}
 
@@ -205,32 +356,38 @@ export const getChargeAmounts = ( charge: Charge ): ChargeAmounts => {
 	const balance = charge.balance_transaction
 		? {
 				currency: charge.balance_transaction.currency,
-				amount: charge.balance_transaction.amount,
+				amount:
+					charge.balance_transaction.amount - releasedBalanceAmount,
 				fee: charge.balance_transaction.fee,
 				refunded: 0,
 				net: 0,
-		  }
+			}
 		: {
 				currency: charge.currency,
-				amount: charge.amount,
+				amount: charge.amount - getUncapturedAmount( charge ),
 				fee: charge.application_fee_amount,
 				refunded: 0,
 				net: 0,
-		  };
+			};
 
 	if ( isChargeRefunded( charge ) ) {
 		balance.refunded -= sumBy(
-			charge.refunds?.data,
+			getMerchantRefunds( charge ).filter(
+				( refund ) => ! isUnsuccessfulRefund( refund )
+			),
 			'balance_transaction.amount'
 		);
 	}
 
-	if ( isChargeDisputed( charge ) && typeof charge.dispute !== 'undefined' ) {
-		balance.fee += sumBy( charge.dispute?.balance_transactions, 'fee' );
-		balance.refunded -= sumBy(
-			charge.dispute?.balance_transactions,
-			'amount'
+	if ( isChargeDisputed( charge ) ) {
+		// A charge can carry more than one dispute; fold every dispute's
+		// balance transactions into the fee/refund totals so a second dispute
+		// isn't silently dropped from `Total fees` on this fallback path.
+		const disputeBalanceTransactions = getChargeDisputes( charge ).flatMap(
+			( dispute ) => dispute.balance_transactions ?? []
 		);
+		balance.fee += sumBy( disputeBalanceTransactions, 'fee' );
+		balance.refunded -= sumBy( disputeBalanceTransactions, 'amount' );
 	}
 
 	balance.net = balance.amount - balance.fee - balance.refunded;

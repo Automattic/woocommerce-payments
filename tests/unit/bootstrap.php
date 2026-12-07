@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments
  */
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use WCPay\Container;
 use WCPay\Internal\DependencyManagement\ExtendedContainer;
 
@@ -84,7 +85,9 @@ function _manually_load_plugin() {
 	require_once $_plugin_dir . 'includes/exceptions/class-rest-request-exception.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-payments-admin.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-payments-admin-settings.php';
-	require_once $_plugin_dir . 'includes/admin/class-wc-payments-admin-banner.php';
+	require_once $_plugin_dir . 'includes/admin/attach-rate/class-wc-payments-abstract-admin-notice.php';
+	require_once $_plugin_dir . 'includes/admin/attach-rate/class-wc-payments-one-and-done-notice.php';
+	require_once $_plugin_dir . 'includes/admin/attach-rate/class-wc-payments-admin-notices.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-payments-rest-controller.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-rest-payments-accounts-controller.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-rest-payments-orders-controller.php';
@@ -96,6 +99,7 @@ function _manually_load_plugin() {
 	require_once $_plugin_dir . 'includes/admin/class-wc-rest-payments-settings-controller.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-rest-payments-settings-option-controller.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-rest-payments-survey-controller.php';
+	require_once $_plugin_dir . 'includes/admin/class-wc-rest-woopay-session-controller.php';
 	require_once $_plugin_dir . 'includes/admin/tracks/class-tracker.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-rest-payments-reader-controller.php';
 	require_once $_plugin_dir . 'includes/admin/class-wc-rest-payments-files-controller.php';
@@ -124,12 +128,37 @@ function _manually_load_plugin() {
 
 tests_add_filter( 'muplugins_loaded', '_manually_load_plugin' );
 
+/**
+ * Add WooCommerce roles and capabilities after WordPress installs the test database.
+ */
+function wcpay_install_woocommerce_roles() {
+	WC_Install::create_roles();
+
+	// Reload the role objects after adding capabilities. See WordPress Trac #28374.
+	$GLOBALS['wp_roles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+	wp_roles();
+}
+
+tests_add_filter( 'setup_theme', 'wcpay_install_woocommerce_roles' );
+
 // Need those polyfills to run tests in CI.
 require_once __DIR__ . '/../../vendor/yoast/phpunit-polyfills/phpunitpolyfills-autoload.php';
+
+// WP 7.2+ deletes its own test uploads dir after plugins load (Trac #63532), so keep the classic one.
+if ( ! defined( 'UPLOADS' ) ) {
+	define( 'UPLOADS', 'wp-content/uploads' );
+}
 
 // Start up the WP testing environment.
 require $_tests_dir . '/includes/bootstrap.php';
 require __DIR__ . '/../WCPAY_UnitTestCase.php';
+
+// WooCommerce 7.6 omits HPOS tables on install. Inside a test transaction WordPress would create
+// temporary tables, which MySQL cannot join twice when loading an order's billing and shipping addresses.
+$data_synchronizer = wc_get_container()->get( DataSynchronizer::class );
+if ( ! $data_synchronizer->check_orders_table_exists() ) {
+	$data_synchronizer->create_database_tables();
+}
 
 // We use outdated PHPUnit version, which emits deprecation errors in PHP 7.4 (deprecated reflection APIs).
 if ( defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70400 ) {

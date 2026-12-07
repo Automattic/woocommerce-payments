@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Admin
  */
 
+use WCPay\Exceptions\API_Exception;
+
 defined( 'ABSPATH' ) || exit;
 
 /**
@@ -59,9 +61,24 @@ class WC_REST_Payments_Files_Controller extends WC_Payments_REST_Controller {
 			[
 				'methods'             => WP_REST_Server::READABLE,
 				'callback'            => [ $this, 'get_file' ],
-				'permission_callback' => [],
+				'permission_callback' => [ $this, 'check_get_file_permission' ],
 			]
 		);
+	}
+
+	/**
+	 * Anyone may request the saved WooPay store logo; any other file needs manage_woocommerce before
+	 * the file is looked up. get_file() still checks the logo's purpose.
+	 *
+	 * @param WP_REST_Request $request Full data about the request.
+	 *
+	 * @return bool
+	 */
+	public function check_get_file_permission( WP_REST_Request $request ): bool {
+		// Same value get_file() reads: a query `file_id` overrides the path's, and may be an array.
+		$file_id = $request->get_param( 'file_id' );
+
+		return ( is_string( $file_id ) && ( new WC_Payments_File_Service() )->is_saved_store_logo( $file_id ) ) || $this->check_permission();
 	}
 
 	/**
@@ -70,7 +87,14 @@ class WC_REST_Payments_Files_Controller extends WC_Payments_REST_Controller {
 	 * @param WP_REST_Request $request Full data about the request.
 	 */
 	public function upload_file( $request ) {
-		return $this->forward_request( 'upload_file', [ $request ] );
+		try {
+			return rest_ensure_response( $this->api_client->upload_file( $request ) );
+		} catch ( API_Exception $e ) {
+			// forward_request() would drop the status and send every error as a 500. A failed
+			// network request has no HTTP status (0), so it stays a 500.
+			$status = 0 !== $e->get_http_code() ? $e->get_http_code() : 500;
+			return rest_ensure_response( new WP_Error( $e->get_error_code(), $e->getMessage(), [ 'status' => $status ] ) );
+		}
 	}
 
 	/**
@@ -85,7 +109,8 @@ class WC_REST_Payments_Files_Controller extends WC_Payments_REST_Controller {
 		$as_account = (bool) $request->get_param( 'as_account' );
 
 		$file_service = new WC_Payments_File_Service();
-		$purpose      = get_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . $file_id . '_' . ( $as_account ? '1' : '0' ) );
+		$cache_key    = WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . $file_id . '_' . ( $as_account ? '1' : '0' );
+		$purpose      = get_transient( $cache_key );
 
 		if ( ! $purpose ) {
 			$file = $this->forward_request( 'get_file', [ $file_id, $as_account ] );
@@ -94,7 +119,7 @@ class WC_REST_Payments_Files_Controller extends WC_Payments_REST_Controller {
 				return $this->file_error_response( $file );
 			}
 			$purpose = $file->get_data()['purpose'];
-			set_transient( WC_Payments_File_Service::CACHE_KEY_PREFIX_PURPOSE . $file_id, $purpose, WC_Payments_File_Service::CACHE_PERIOD );
+			set_transient( $cache_key, $purpose, WC_Payments_File_Service::CACHE_PERIOD );
 		}
 
 		if ( ! $file_service->is_file_public( $purpose ) && ! $this->check_permission() ) {

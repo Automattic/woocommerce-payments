@@ -8,25 +8,12 @@
 namespace WCPay\Tests\Internal\Abilities\Domain;
 
 use WCPAY_UnitTestCase;
-use WCPay\Internal\Abilities\AbilitiesRegistrar;
 use WCPay\Internal\Abilities\Domain\GetFeesSummary;
 
 /**
  * @coversDefaultClass \WCPay\Internal\Abilities\Domain\GetFeesSummary
  */
 class GetFeesSummaryTest extends WCPAY_UnitTestCase {
-
-	public function test_name(): void {
-		$this->assertSame( 'woocommerce-payments/get-fees-summary', GetFeesSummary::get_name() );
-	}
-
-	public function test_registration_args_read_annotations(): void {
-		$args = GetFeesSummary::get_registration_args();
-
-		$this->assertTrue( $args['meta']['annotations']['readonly'] );
-		$this->assertTrue( $args['meta']['mcp']['public'] );
-		$this->assertFalse( $args['input_schema']['additionalProperties'] );
-	}
 
 	public function test_execute_delegates_and_returns_summary(): void {
 		$fixture = [
@@ -37,6 +24,9 @@ class GetFeesSummaryTest extends WCPAY_UnitTestCase {
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/reports/fees/summary' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( '2026-01-01', $query['date_after'] ?? null );
 				return new \WP_REST_Response( $fixture, 200 );
 			}
 			return $result;

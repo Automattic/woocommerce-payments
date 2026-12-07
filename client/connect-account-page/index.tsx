@@ -8,34 +8,30 @@ import apiFetch from '@wordpress/api-fetch';
 import { addQueryArgs } from '@wordpress/url';
 import { Loader } from '@woocommerce/onboarding';
 import { __ } from '@wordpress/i18n';
-import {
-	Button,
-	Card,
-	CardBody,
-	Panel,
-	PanelBody,
-} from '@wordpress/components';
+import { Button, Panel, PanelBody } from '@wordpress/components';
 
 /**
  * Internal dependencies
  */
+import { Card, CardBody } from 'wcpay/components/card';
 import { recordEvent } from 'tracks';
 import Page from 'components/page';
 import BannerNotice from 'components/banner-notice';
-import Incentive from './incentive';
 import InfoNotice from './info-notice-modal';
 import OnboardingLocationCheckModal from './modal';
 import LogoImg from 'assets/images/woopayments.svg?asset';
 import SetupImg from 'assets/images/illustrations/setup.svg?asset';
 import strings from './strings';
+import { isTestDriveSetupDone } from './test-drive-setup';
 import './style.scss';
 import InlineNotice from 'components/inline-notice';
 import { WooPaymentsMethodsLogos } from 'components/payment-method-logos';
 import WooLogo from 'assets/images/woo-logo.svg?asset';
 import { sanitizeHTML } from 'wcpay/utils/sanitize';
-import { isInTestModeOnboarding } from 'wcpay/utils';
+import { isInDevMode, isInTestModeOnboarding, redirectTo } from 'wcpay/utils';
 import ResetAccountModal from 'wcpay/overview/modal/reset-account';
 import SandboxModeSwitchToLiveNotice from 'wcpay/components/sandbox-mode-switch-to-live-notice';
+import DevModeMessage from 'wcpay/components/dev-mode-message';
 import { decodeEntities } from '@wordpress/html-entities';
 import { createRoot } from 'react-dom/client';
 
@@ -43,9 +39,14 @@ interface AccountData {
 	status: string;
 }
 
+// Development mode forces test mode onboarding and can't be switched off here, so it gets its own message.
 const SandboxModeNotice = () => (
 	<BannerNotice icon status="warning" isDismissible={ false }>
-		{ strings.sandboxModeNotice }
+		{ isInDevMode() ? (
+			<DevModeMessage isOnboarding />
+		) : (
+			strings.sandboxModeNotice
+		) }
 	</BannerNotice>
 );
 
@@ -79,7 +80,6 @@ const TestDriveLoader: React.FunctionComponent< {
 
 const ConnectAccountPage: React.FC = () => {
 	const firstName = wcSettings.admin?.currentUserData?.first_name;
-	const incentive = wcpaySettings.connectIncentive;
 	const [ modalVisible, setModalVisible ] = useState( false );
 
 	const [ errorMessage, setErrorMessage ] = useState< string >(
@@ -98,11 +98,7 @@ const ConnectAccountPage: React.FC = () => {
 	loaderProgressRef.current = testDriveLoaderProgress;
 
 	// Use a timer to track the elapsed time for the test drive mode setup.
-	let testDriveSetupStartTime: number;
-	// The test drive setup will be forced finished after 40 seconds
-	// (10 seconds for the initial calls plus 30 for checking the account status in a loop).
-	const testDriveSetupMaxDuration = 40;
-
+	const testDriveSetupStartTimeRef = useRef< number >( 0 );
 	// Helper function to calculate the elapsed time in seconds.
 	const elapsed = ( time: number ) =>
 		Math.round( ( Date.now() - time ) / 1000 );
@@ -161,9 +157,6 @@ const ConnectAccountPage: React.FC = () => {
 	const trackConnectAccountClicked = ( sandboxMode: boolean ) => {
 		recordEvent( 'wcpay_connect_account_clicked', {
 			wpcom_connection: isJetpackConnected ? 'Yes' : 'No',
-			...( incentive && {
-				incentive_id: incentive.id,
-			} ),
 			sandbox_mode: sandboxMode,
 			path: 'payments_connect_v2',
 			from: determineTrackingFrom(),
@@ -183,50 +176,52 @@ const ConnectAccountPage: React.FC = () => {
 		apiFetch( {
 			path: `/wc/v3/payments/accounts`,
 			method: 'GET',
-		} ).then( ( account ) => {
-			// Simulate the update of the loader progress bar by 4% per check.
-			// Limit to a maximum of 10 checks (6% progress per each request starting from 40% = max 10 checks).
-			updateLoaderProgress( 100, 6 );
+		} )
+			// A failed poll counts as no status yet, so the loop keeps going until the timeout.
+			.catch( () => undefined )
+			.then( ( account ) => {
+				// Simulate the update of the loader progress bar, holding below 100% until the account is ready.
+				updateLoaderProgress( 95, 3 );
 
-			// If the account status is not a pending one, the progress percentage is above 95,
-			// or we've exceeded the timeout, consider our work done and redirect the merchant.
-			// Otherwise, schedule another check after a 2.5 seconds wait.
-			if (
-				( account &&
-					( account as AccountData ).status &&
-					! ( account as AccountData ).status.includes(
-						'pending'
-					) ) ||
-				loaderProgressRef.current > 95 ||
-				elapsed( testDriveSetupStartTime ) > testDriveSetupMaxDuration
-			) {
-				setTestDriveLoaderProgress( 100 );
-				const queryArgs = {
-					test_drive: 'true',
-					'wcpay-sandbox-success': 'true',
-					source: determineTrackingSource(),
-					from: 'WCPAY_CONNECT',
-					redirect_to_settings_page:
-						urlParams.get( 'redirect_to_settings_page' ) || '',
-				};
+				// If the account status is not a pending one, or we've exceeded the timeout,
+				// consider our work done and redirect the merchant.
+				// Otherwise, schedule another check after a 2.5 seconds wait.
+				if (
+					isTestDriveSetupDone(
+						( account as AccountData | undefined )?.status,
+						elapsed( testDriveSetupStartTimeRef.current )
+					)
+				) {
+					setTestDriveLoaderProgress( 100 );
+					const queryArgs = {
+						test_drive: 'true',
+						'wcpay-sandbox-success': 'true',
+						source: determineTrackingSource(),
+						from: 'WCPAY_CONNECT',
+						redirect_to_settings_page:
+							urlParams.get( 'redirect_to_settings_page' ) || '',
+					};
 
-				// Redirect to the Connect URL and let it figure it out where to point the merchant.
-				window.location.href = addQueryArgs( connectUrl, {
-					...queryArgs,
-					...extraQueryArgs,
-				} );
-			} else {
-				// Schedule another check after 2.5 seconds.
-				// 2.5 seconds plus 0.5 seconds for the fetch request is 3 seconds.
-				// With a maximum of 10 checks, we will wait for 30 seconds before ending the process normally.
-				setTimeout( () => checkAccountStatus( extraQueryArgs ), 2500 );
-			}
-		} );
+					// Redirect to the Connect URL and let it figure it out where to point the merchant.
+					redirectTo(
+						addQueryArgs( connectUrl, {
+							...queryArgs,
+							...extraQueryArgs,
+						} )
+					);
+				} else {
+					// Schedule another check after 2.5 seconds.
+					setTimeout(
+						() => checkAccountStatus( extraQueryArgs ),
+						2500
+					);
+				}
+			} );
 	};
 
 	const handleSetupTestDriveMode = async () => {
 		// Record the start time of the test drive setup.
-		testDriveSetupStartTime = Date.now();
+		testDriveSetupStartTimeRef.current = Date.now();
 		// Initialize the progress bar.
 		setTestDriveLoaderProgress( 5 );
 		setTestDriveModeSubmitted( true );
@@ -265,11 +260,10 @@ const ConnectAccountPage: React.FC = () => {
 					) {
 						// If we didn't get a redirect_to URL,
 						// refresh the page with an error flag to show the error message.
-						window.location.href = addQueryArgs(
-							window.location.href,
-							{
+						redirectTo(
+							addQueryArgs( window.location.href, {
 								test_drive_error: 'true',
-							}
+							} )
 						);
 						return;
 					}
@@ -295,35 +289,38 @@ const ConnectAccountPage: React.FC = () => {
 					} else {
 						// Redirect to the response URL, but attach our test drive flags.
 						// This URL is generally a Connect page URL.
-						window.location.href = addQueryArgs(
-							response.data.redirect_to,
-							{
+						redirectTo(
+							addQueryArgs( response.data.redirect_to, {
 								test_drive: 'true',
 								test_drive_error: 'true',
-							}
+							} )
 						);
 					}
 				} )
 				.catch( () => {
 					// If the fetch request fails, refresh the page with an error flag to show the error message.
-					window.location.href = addQueryArgs( window.location.href, {
-						test_drive_error: 'true',
-					} );
+					redirectTo(
+						addQueryArgs( window.location.href, {
+							test_drive_error: 'true',
+						} )
+					);
 				} );
 		} else {
 			// Redirect to the connect URL to set up the Jetpack connection.
-			window.location.href = addQueryArgs( customizedConnectUrl, {
-				auto_start_test_drive_onboarding: 'true', // This is a flag to start the onboarding automatically.
-			} );
+			redirectTo(
+				addQueryArgs( customizedConnectUrl, {
+					auto_start_test_drive_onboarding: 'true', // This is a flag to start the onboarding automatically.
+				} )
+			);
 		}
 	};
 
 	const autoStartTestDriveOnboarding = () => {
-		// If Jetpack is connected and the parameter is present in the URL,
-		// we should start onboarding Test Drive account automatically.
+		// Auto-start only when the server issued a validated token for this
+		// page load to resume test-drive setup.
 		if (
 			wcpaySettings.isJetpackConnected &&
-			urlParams.get( 'auto_start_test_drive_onboarding' )
+			wcpaySettings.autoStartTestDriveOnboarding
 		) {
 			handleSetupTestDriveMode();
 		}
@@ -332,14 +329,14 @@ const ConnectAccountPage: React.FC = () => {
 	useEffect( () => {
 		recordEvent( 'page_view', {
 			path: 'payments_connect_v2',
-			...( incentive && {
-				incentive_id: incentive.id,
-			} ),
 			from: determineTrackingFrom(),
 			source: determineTrackingSource(),
 		} );
 
-		// Maybe auto-start the test drive onboarding.
+		// handleSetupTestDriveMode calls setState during mount, which trips
+		// this rule; the flag-gated auto-start is a legitimate mount side
+		// effect with no cleaner React 18.3 primitive.
+		// eslint-disable-next-line react-hooks/set-state-in-effect
 		autoStartTestDriveOnboarding();
 
 		// We only want to run this once.
@@ -353,10 +350,12 @@ const ConnectAccountPage: React.FC = () => {
 		};
 		// Redirect the merchant if merchant decided to continue
 		const handleModalConfirmed = () => {
-			window.location.href = addQueryArgs( connectUrl, {
-				source: determineTrackingSource(),
-				from: 'WCPAY_CONNECT',
-			} );
+			redirectTo(
+				addQueryArgs( connectUrl, {
+					source: determineTrackingSource(),
+					from: 'WCPAY_CONNECT',
+				} )
+			);
 		};
 
 		// Populate translated list of supported countries we want to render in the modal window.
@@ -385,39 +384,27 @@ const ConnectAccountPage: React.FC = () => {
 
 		trackConnectAccountClicked( false );
 
-		// If there is an incentive available, request promo activation before redirecting.
-		// Display an error message if the request fails.
-		if ( incentive ) {
-			try {
-				const activatePromoRequest = await apiFetch< {
-					success: boolean;
-				} >( {
-					path: `/wc-analytics/admin/notes/experimental-activate-promo/${ incentive.id }`,
-					method: 'POST',
-				} );
-				if ( ! activatePromoRequest?.success ) throw new Error();
-			} catch ( _ ) {
-				setErrorMessage( strings.incentive.error );
-			}
-		}
-
 		// Inform the merchant if country specified in business address is not yet supported, but allow to proceed.
 		if ( ! isCountrySupported ) {
 			return handleLocationCheck();
 		}
 
-		window.location.href = addQueryArgs( connectUrl, {
-			source: determineTrackingSource(),
-			from: 'WCPAY_CONNECT',
-		} );
+		redirectTo(
+			addQueryArgs( connectUrl, {
+				source: determineTrackingSource(),
+				from: 'WCPAY_CONNECT',
+			} )
+		);
 	};
 
 	const handleReset = () => {
-		window.location.href = addQueryArgs( wcpaySettings.connectUrl, {
-			'wcpay-reset-account': 'true',
-			from: 'WCPAY_CONNECT',
-			source: determineTrackingSource(),
-		} );
+		redirectTo(
+			addQueryArgs( wcpaySettings.connectUrl, {
+				'wcpay-reset-account': 'true',
+				from: 'WCPAY_CONNECT',
+				source: determineTrackingSource(),
+			} )
+		);
 	};
 
 	let isAccountSetupSessionError = false;
@@ -510,6 +497,7 @@ const ConnectAccountPage: React.FC = () => {
 								<SandboxModeSwitchToLiveNotice
 									from="WCPAY_CONNECT"
 									source="wcpay-connect-page"
+									isOnboarding
 								/>
 							)
 						)
@@ -601,12 +589,6 @@ const ConnectAccountPage: React.FC = () => {
 							}
 						</div>
 					</Card>
-					{
-						// Only show the incentive if an account is NOT connected.
-						! isAccountConnected && incentive && (
-							<Incentive { ...incentive } />
-						)
-					}
 					{
 						// Only show the sandbox mode panel if an account is NOT connected.
 						! isAccountConnected && (

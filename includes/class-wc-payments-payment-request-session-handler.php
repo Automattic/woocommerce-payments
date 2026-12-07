@@ -21,9 +21,9 @@ final class WC_Payments_Payment_Request_Session_Handler extends WC_Session_Handl
 	protected $token;
 
 	/**
-	 * The session id to reference in the sessions table.
+	 * The session id to reference in the sessions table. Null until the token session loads.
 	 *
-	 * @var string
+	 * @var string|null
 	 */
 	public $session_id;
 
@@ -65,11 +65,58 @@ final class WC_Payments_Payment_Request_Session_Handler extends WC_Session_Handl
 			throw new Exception( __( 'Invalid token: cookie and session customer mismatch', 'woocommerce-payments' ) );
 		}
 
-		// saving the session and sending new cookies only when we're not dealing with an ephemeral cart.
-		if ( wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'] ?? '' ) ) !== '1' ) {
+		if ( $this->is_ephemeral_cart() ) {
+			add_filter( 'woocommerce_set_cookie_enabled', [ $this, 'disable_cart_cookies' ], 10, 2 );
+		} else {
 			add_action( 'shutdown', [ $this, 'save_data' ], 20 );
 			add_action( 'woocommerce_set_cart_cookies', [ $this, 'set_customer_session_cookie' ] );
 		}
+	}
+
+	/**
+	 * Sets the session cookie, unless the cart is ephemeral.
+	 *
+	 * Skipping the hook in `init()` isn't enough: other code, like Multi-Currency's currency switch, calls this
+	 * directly. A cookie would give the shopper a session they never started, which takes their later page views
+	 * off the page cache.
+	 *
+	 * @param bool $set Whether the cookie should be set.
+	 */
+	public function set_customer_session_cookie( $set ) {
+		if ( $this->is_ephemeral_cart() ) {
+			return;
+		}
+
+		parent::set_customer_session_cookie( $set );
+	}
+
+	/**
+	 * Stops the cart cookies on requests that only read product prices and payment methods.
+	 *
+	 * Adding the product to the throwaway cart would send `woocommerce_items_in_cart`, and page caches skip shoppers
+	 * who have it, even though the cart is emptied before the response. If the shopper has a real cart, its hash
+	 * cookie would be swapped for the throwaway cart's.
+	 *
+	 * @param bool   $enabled Whether WooCommerce should set the cookie.
+	 * @param string $name    Cookie name.
+	 *
+	 * @return bool
+	 */
+	public function disable_cart_cookies( $enabled, $name ) {
+		if ( in_array( $name, [ 'woocommerce_items_in_cart', 'woocommerce_cart_hash' ], true ) ) {
+			return false;
+		}
+
+		return $enabled;
+	}
+
+	/**
+	 * Whether the cart only lives for this request, to read product prices and payment methods.
+	 *
+	 * @return bool
+	 */
+	private function is_ephemeral_cart(): bool {
+		return wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'] ?? '' ) ) === '1';
 	}
 
 	/**
@@ -78,20 +125,24 @@ final class WC_Payments_Payment_Request_Session_Handler extends WC_Session_Handl
 	 * Otherwise, this clears everything: https://github.com/woocommerce/woocommerce/blob/de4a8ffdd474ca1879d4aa16487d6c52472a861b/plugins/woocommerce/src/StoreApi/Routes/V1/Checkout.php#L556-L558
 	 */
 	public function init_session_cookie() {
-		// If an account has been created after the session has been initialized, update the session.
-		// This method is called directly by WC blocks when an account is created right before placing an order.
-		$previous_session_data = null;
+		// The Store API calls this again when it creates an account right before placing the order.
+		// The parent would then move the guest cookie's (empty) session to the new user and save it
+		// over the token session, losing the cart's chosen shipping methods. Keep the data in memory instead.
+		if ( null !== $this->session_id && is_user_logged_in() && strval( get_current_user_id() ) !== $this->_customer_id ) {
+			$this->_customer_id = strval( get_current_user_id() );
+			$this->set( 'token_customer_id', $this->_customer_id );
+
+			return;
+		}
+
 		parent::init_session_cookie();
 
+		// Without a session cookie, the parent leaves a `t_` ID from our `generate_customer_id()` (or no ID at all), even for logged-in users.
 		if ( is_user_logged_in() && strval( get_current_user_id() ) !== $this->_customer_id ) {
-			$previous_session_data = $this->_data;
-			$this->_customer_id    = strval( get_current_user_id() );
+			$this->_customer_id = strval( get_current_user_id() );
 		}
 
 		$this->init_session_from_token();
-		if ( ! empty( $previous_session_data ) ) {
-			$this->_data = $previous_session_data;
-		}
 	}
 
 	/**
@@ -119,11 +170,12 @@ final class WC_Payments_Payment_Request_Session_Handler extends WC_Session_Handl
 
 	/**
 	 * Delete the session from the cache and database.
+	 * Before the token session loads, the parent can still act on the cookie's session (e.g. when it's invalid).
 	 *
-	 * @param int $_unused_customer_id Customer ID.
+	 * @param string $customer_id Customer ID.
 	 */
-	public function delete_session( $_unused_customer_id ) {
-		parent::delete_session( $this->session_id );
+	public function delete_session( $customer_id ) {
+		parent::delete_session( $this->session_id ?? $customer_id );
 	}
 
 	/**
@@ -133,7 +185,7 @@ final class WC_Payments_Payment_Request_Session_Handler extends WC_Session_Handl
 	 * @param int    $timestamp Timestamp to expire the cookie.
 	 */
 	public function update_session_timestamp( $customer_id, $timestamp ) {
-		parent::update_session_timestamp( $this->session_id, $timestamp );
+		parent::update_session_timestamp( $this->session_id ?? $customer_id, $timestamp );
 	}
 
 	/**
@@ -162,13 +214,21 @@ final class WC_Payments_Payment_Request_Session_Handler extends WC_Session_Handl
 	/**
 	 * Save data - copy of parent method with a few modifications.
 	 *
-	 * @param int $_unused_old_session_key session ID before user logs in.
+	 * @param string $old_session_key session ID before user logs in.
 	 */
-	public function save_data( $_unused_old_session_key = 0 ) {
+	public function save_data( $old_session_key = '' ) {
+		// Before the token session loads, the parent can only be saving the cookie's session,
+		// e.g. moving a guest's regular cart to the user who just logged in. Keep it under the cookie's customer ID.
+		if ( null === $this->session_id ) {
+			parent::save_data( $old_session_key );
+			return;
+		}
+
 		// Dirty if something changed - prevents saving nothing new.
 		if ( $this->_dirty ) {
 			global $wpdb;
 
+			// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter -- $this->_table is set by WC_Session_Handler to $wpdb->prefix . 'woocommerce_sessions', never user input.
 			$wpdb->query(
 				$wpdb->prepare(
 					// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
