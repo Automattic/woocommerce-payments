@@ -14,6 +14,7 @@ import { getDeferredIntentCreationUPEFields } from '../payment-elements';
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import { getCachedAppearance } from 'wcpay/utils/appearance-cache';
 import { getAppearance } from 'wcpay/checkout/upe-styles';
+import { registerMountedPaymentFields } from '../guard-place-order';
 
 jest.mock( '@wordpress/a11y', () => ( {
 	speak: jest.fn(),
@@ -62,6 +63,10 @@ jest.mock( '@stripe/react-stripe-js', () => ( {
 
 jest.mock( '../payment-processor', () => () => <div>processor</div> );
 
+jest.mock( '../guard-place-order', () => ( {
+	registerMountedPaymentFields: jest.fn(),
+} ) );
+
 jest.mock(
 	'@woocommerce/blocks-checkout',
 	() => ( {
@@ -89,6 +94,12 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 
 	let onPaymentSetup;
 	let unsubscribePaymentSetup;
+	let unregisterFields;
+
+	const waitMs = ( ms ) =>
+		act( () => {
+			jest.advanceTimersByTime( ms );
+		} );
 
 	const renderFields = ( activePaymentMethod = GATEWAY_ID ) => {
 		const element = getDeferredIntentCreationUPEFields(
@@ -106,8 +117,10 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		const view = render( withProps( activePaymentMethod ) );
 		return {
 			...view,
-			rerenderFields: () =>
-				view.rerender( withProps( activePaymentMethod ) ),
+			stripeArrives: () => {
+				useStripeForUPE.mockReturnValue( STRIPE );
+				view.rerender( withProps( activePaymentMethod ) );
+			},
 		};
 	};
 
@@ -131,6 +144,8 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		unsubscribePaymentSetup = jest.fn();
 		onPaymentSetup = jest.fn( () => unsubscribePaymentSetup );
 		useStripeForUPE.mockReturnValue( null );
+		unregisterFields = jest.fn();
+		registerMountedPaymentFields.mockReturnValue( unregisterFields );
 	} );
 
 	afterEach( () => {
@@ -138,52 +153,36 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		jest.clearAllMocks();
 	} );
 
-	it( 'shows the unavailable notice after 5 s without Stripe', () => {
+	it( 'shows the unavailable notice, with no Dismiss button, after 5 s without Stripe', () => {
 		renderFields();
 
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
+		waitMs( 5000 );
 
 		expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
 			UNAVAILABLE_COPY
 		);
-		expect( screen.queryByText( 'processor' ) ).not.toBeInTheDocument();
-	} );
-
-	it( 'gives the unavailable notice no Dismiss button, since it removes itself', () => {
-		renderFields();
-
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
-
+		// It removes itself once Stripe arrives.
 		expect(
 			screen.queryByRole( 'button', { name: 'Dismiss' } )
 		).not.toBeInTheDocument();
+		expect( screen.queryByText( 'processor' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'drops the notice when Stripe arrives late', () => {
-		const { rerenderFields } = renderFields();
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
+		const { stripeArrives } = renderFields();
+		waitMs( 5000 );
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect( screen.queryByRole( 'alert' ) ).not.toBeInTheDocument();
 		expect( screen.getByText( 'processor' ) ).toBeInTheDocument();
 	} );
 
 	it( 'tells screen reader users when the payment form loads after the notice', () => {
-		const { rerenderFields } = renderFields();
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
+		const { stripeArrives } = renderFields();
+		waitMs( 5000 );
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect( speak ).toHaveBeenCalledWith(
 			'The payment form has loaded.',
@@ -191,38 +190,42 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		);
 	} );
 
-	it( 'clears the Place Order error left by the slow load once Stripe arrives', () => {
-		const { rerenderFields } = renderFields();
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
-		pressPlaceOrder();
+	it.each( [
+		[ 'an early press', 1000 ],
+		[ 'a press after the slow load', 5000 ],
+	] )(
+		'clears the Place Order error from %s once Stripe arrives',
+		( _, pressedAfterMs ) => {
+			const { stripeArrives } = renderFields();
+			waitMs( pressedAfterMs );
+			pressPlaceOrder();
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+			stripeArrives();
 
-		expect(
-			select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
-		).toEqual( [] );
+			expect(
+				select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
+			).toEqual( [] );
+		}
+	);
+
+	it( 'tells the Place Order guard its checks are in place while Stripe is missing', () => {
+		renderFields();
+
+		expect( registerMountedPaymentFields ).toHaveBeenCalledWith(
+			GATEWAY_ID
+		);
 	} );
 
-	it( 'clears the Place Order error from an early press when Stripe arrives within 5 s', () => {
-		const { rerenderFields } = renderFields();
-		act( () => {
-			jest.advanceTimersByTime( 1000 );
-		} );
-		pressPlaceOrder();
+	it( 'tells the Place Order guard when the fields unmount', () => {
+		const { unmount } = renderFields();
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		unmount();
 
-		expect(
-			select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
-		).toEqual( [] );
+		expect( unregisterFields ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( "leaves another observer's error from a later press alone when Stripe arrives", () => {
-		const { rerenderFields } = renderFields();
+		const { stripeArrives } = renderFields();
 		pressPlaceOrder();
 		// On the next press, Blocks clears its payment error, and an observer
 		// that runs before ours refuses, so ours never runs.
@@ -238,8 +241,7 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 			}
 		);
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect(
 			select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
@@ -254,7 +256,7 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 	} );
 
 	it( 'leaves a payment error it did not cause alone when Stripe arrives', () => {
-		const { rerenderFields } = renderFields();
+		const { stripeArrives } = renderFields();
 		dispatch( 'core/notices' ).createErrorNotice(
 			'Your card was declined.',
 			{
@@ -263,8 +265,7 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 			}
 		);
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect(
 			select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
@@ -272,17 +273,14 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 	} );
 
 	it( "leaves another payment method's Place Order error alone when Stripe arrives", () => {
-		const { rerenderFields } = renderFields( OTHER_GATEWAY_ID );
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
+		const { stripeArrives } = renderFields( OTHER_GATEWAY_ID );
+		waitMs( 5000 );
 		dispatch( 'core/notices' ).createErrorNotice( 'Bank error', {
 			id: 'wc-payment-error',
 			context: 'wc/checkout/payments',
 		} );
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect(
 			select( 'core/notices' ).getNotices( 'wc/checkout/payments' )
@@ -290,13 +288,10 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 	} );
 
 	it( 'announces nothing when Stripe arrives before the notice', () => {
-		const { rerenderFields } = renderFields();
-		act( () => {
-			jest.advanceTimersByTime( 1000 );
-		} );
+		const { stripeArrives } = renderFields();
+		waitMs( 1000 );
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect( speak ).not.toHaveBeenCalled();
 	} );
@@ -304,13 +299,10 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 	it( 'mounts the fields after a late load even with no cached appearance', () => {
 		getCachedAppearance.mockReturnValueOnce( null );
 		getAppearance.mockReturnValue( { theme: 'stripe' } );
-		const { rerenderFields } = renderFields();
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
+		const { stripeArrives } = renderFields();
+		waitMs( 5000 );
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect( screen.getByText( 'processor' ) ).toBeInTheDocument();
 	} );
@@ -327,9 +319,7 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 
 	it( 'blocks Place Order with the unavailable copy once Stripe is slow', () => {
 		renderFields( GATEWAY_ID );
-		act( () => {
-			jest.advanceTimersByTime( 5000 );
-		} );
+		waitMs( 5000 );
 
 		expect( latestPaymentSetupCallback()() ).toEqual( {
 			type: 'error',
@@ -344,11 +334,10 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 	} );
 
 	it( 'stops guarding Place Order once Stripe is there', () => {
-		const { rerenderFields } = renderFields();
+		const { stripeArrives } = renderFields();
 		const registrationsBeforeStripe = onPaymentSetup.mock.calls.length;
 
-		useStripeForUPE.mockReturnValue( STRIPE );
-		rerenderFields();
+		stripeArrives();
 
 		expect( unsubscribePaymentSetup ).toHaveBeenCalledTimes( 1 );
 		expect( onPaymentSetup ).toHaveBeenCalledTimes(

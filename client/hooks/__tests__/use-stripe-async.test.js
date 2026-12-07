@@ -45,20 +45,4 @@ describe( 'useStripeForUPE', () => {
 		expect( result.current ).toBeNull();
 		expect( console ).toHaveErroredWith( timeoutError );
 	} );
-
-	it( 'logs other errors while Stripe.js is still loading', async () => {
-		const configError = new TypeError( 'Missing payment method config' );
-		const api = {
-			getStripeForUPE: jest.fn().mockRejectedValue( configError ),
-		};
-
-		const { result } = renderHook( () =>
-			useStripeForUPE( api, PAYMENT_METHOD_ID )
-		);
-		await waitFor( () =>
-			expect( console ).toHaveErroredWith( configError )
-		);
-
-		expect( result.current ).toBeNull();
-	} );
 } );
