@@ -1,7 +1,12 @@
 /**
  * External dependencies
  */
-import { render, screen } from '@testing-library/react';
+import {
+	getDefaultNormalizer,
+	render,
+	screen,
+	within,
+} from '@testing-library/react';
 import React from 'react';
 
 /** Internal dependencies */
@@ -82,11 +87,41 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 			notes: [],
 		} );
 
-		expect(
-			screen.getByRole( 'table', { name: 'Transaction fees breakdown' } )
-		).toHaveTextContent(
+		const fees = screen.getByRole( 'table', {
+			name: 'Transaction fees breakdown',
+		} );
+		expect( fees ).toHaveTextContent(
 			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.62\)\s*Total\s*\$0\.62$/
 		);
+
+		const normalize = getDefaultNormalizer();
+		for ( const rowText of [
+			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.62\)$/,
+			/^Total\s*\$0\.62$/,
+		] ) {
+			const hasRowText = ( element: Element ) =>
+				rowText.test( normalize( element.textContent ?? '' ) );
+			const row = within( fees ).getByText(
+				( directText, element ) =>
+					!! element &&
+					hasRowText( element ) &&
+					! Array.from( element.children ).some( hasRowText )
+			);
+			const textNodes = document.createTreeWalker(
+				row,
+				NodeFilter.SHOW_TEXT
+			);
+			for (
+				let text = textNodes.nextNode();
+				text;
+				text = textNodes.nextNode()
+			) {
+				if ( text.textContent?.trim() ) {
+					expect( text.parentElement ).toBeVisible();
+				}
+			}
+		}
+
 		expect(
 			screen.queryByText( /Stripe processing fee/i )
 		).not.toBeInTheDocument();
