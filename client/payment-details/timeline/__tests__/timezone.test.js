@@ -2,85 +2,103 @@
 /**
  * External dependencies
  */
-import { render, screen } from '@testing-library/react';
+import { createRequire } from 'node:module';
+import { render, screen, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
  */
 import PaymentDetailsTimeline from '../';
-import { useTimeline } from 'wcpay/data/timeline';
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+} from 'jest-utils/browser-state';
 
 jest.mock( 'wcpay/data/timeline', () => ( {
 	useTimeline: jest.fn(),
 } ) );
 
-jest.mock( '@woocommerce/components', () => {
-	const { createElement } = jest.requireActual( '@wordpress/element' );
-
-	return {
-		Link: ( { href, children } ) =>
-			createElement(
-				'a',
-				{
-					href,
-				},
-				children
-			),
-		Timeline: ( { items, timezone } ) =>
-			createElement(
-				'div',
-				{
-					'data-testid': 'timeline',
-					'data-timezone': timezone,
-				},
-				items.length
-			),
-	};
-} );
+const timelineStore = jest.requireMock( 'wcpay/data/timeline' );
+// Set the WordPress date instance used by WooCommerce's Timeline.
+const { getSettings, setSettings } = jest.requireActual(
+	createRequire( require.resolve( '@woocommerce/components' ) ).resolve(
+		'@wordpress/date'
+	)
+);
+const authorizationTime = Date.parse( '2026-01-15T23:30:00Z' );
 
 describe( 'PaymentDetailsTimeline timezone', () => {
-	beforeEach( () => {
-		global.wcpaySettings = {
-			zeroDecimalCurrencies: [],
-			connect: {
-				country: 'US',
-			},
-			currencyData: {
-				US: {
-					code: 'USD',
-					symbol: '$',
-					symbolPosition: 'left',
-					thousandSeparator: ',',
-					decimalSeparator: '.',
-					precision: 2,
-				},
-			},
-			dateFormat: 'M j, Y',
-		};
-	} );
-
-	afterEach( () => {
-		delete global.wcpaySettings;
-	} );
-
 	test( 'renders timeline dates in the site timezone', () => {
-		useTimeline.mockReturnValue( {
-			timeline: [
-				{
-					amount: 7900,
-					currency: 'USD',
-					datetime: 1585589596,
-					type: 'authorized',
+		const incomingDateSettings = getSettings();
+		const restoreTimeline = overrideProperty(
+			timelineStore,
+			'useTimeline',
+			() => ( {
+				timeline: [
+					{
+						amount: 7900,
+						currency: 'USD',
+						datetime: authorizationTime / 1000,
+						type: 'authorized',
+					},
+				],
+				timelineError: null,
+				isLoading: false,
+			} )
+		);
+		const restorePaymentSettings = overrideProperty(
+			window,
+			'wcpaySettings',
+			{
+				zeroDecimalCurrencies: [],
+				connect: {
+					country: 'US',
 				},
-			],
-			timelineError: null,
-			isLoading: false,
+				currencyData: {
+					US: {
+						code: 'USD',
+						symbol: '$',
+						symbolPosition: 'left',
+						thousandSeparator: ',',
+						decimalSeparator: '.',
+						precision: 2,
+					},
+				},
+				dateFormat: 'M j, Y',
+			}
+		);
+		const clock = installScopedBrowserClock( {
+			now: authorizationTime,
+			dateOnly: true,
 		} );
+		try {
+			// January 15 in the New York browser is already January 16 in Athens.
+			setSettings( {
+				...incomingDateSettings,
+				timezone: {
+					string: 'Europe/Athens',
+					offset: '2',
+					offsetFormatted: '+02:00',
+					abbr: 'EET',
+				},
+			} );
+			render( <PaymentDetailsTimeline paymentIntentId="pi_test" /> );
 
-		render( <PaymentDetailsTimeline paymentIntentId="pi_test" /> );
-
-		expect(
-			screen.getByTestId( 'timeline' ).getAttribute( 'data-timezone' )
-		).toBe( 'site' );
+			const siteDay = screen.getByText( 'January 16, 2026' );
+			expect( siteDay ).toBeVisible();
+			expect(
+				within( siteDay.closest( 'li' ) ).getByText(
+					'A payment of $79.00 was successfully authorized.'
+				)
+			).toBeVisible();
+			expect(
+				screen.queryByText( 'January 15, 2026' )
+			).not.toBeInTheDocument();
+		} finally {
+			restoreTimeline();
+			clock.restore();
+			restorePaymentSettings();
+			setSettings( incomingDateSettings );
+		}
 	} );
 } );
