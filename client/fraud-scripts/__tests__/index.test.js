@@ -6,30 +6,52 @@ import enqueueFraudScripts from '..';
 const V3_URL = 'https://js.stripe.com/v3/';
 const DAHLIA_URL = 'https://js.stripe.com/dahlia/stripe.js';
 const FRAUD_SERVICES = { stripe: {} };
+const CONFIG_KEYS = [ 'wcpaySettings', 'wcpay_upe_config' ];
 
 const addScriptTag = ( src ) => {
 	const script = document.createElement( 'script' );
 	script.src = src;
 	document.head.appendChild( script );
+	return script;
 };
 
+const getStripeJsScripts = () =>
+	Array.from( document.scripts ).filter( ( script ) =>
+		script.src.startsWith( 'https://js.stripe.com/' )
+	);
+
 const getStripeJsSources = () =>
-	Array.from(
-		document.querySelectorAll( 'script[src^="https://js.stripe.com/"]' )
-	).map( ( script ) => script.src );
+	getStripeJsScripts().map( ( script ) => script.src );
 
 describe( 'Stripe fraud script', () => {
-	let originalWcpaySettings;
+	let originalConfig;
+	let originalScripts;
 
 	beforeEach( () => {
-		originalWcpaySettings = global.wcpaySettings;
+		originalScripts = new Set( document.scripts );
+		originalConfig = CONFIG_KEYS.map( ( key ) =>
+			Object.getOwnPropertyDescriptor( global, key )
+		);
+		CONFIG_KEYS.forEach( ( key ) => {
+			delete global[ key ];
+		} );
 	} );
 
 	afterEach( () => {
-		global.wcpaySettings = originalWcpaySettings;
-		delete global.wcpay_upe_config;
-		document.head.innerHTML = '';
-		document.body.innerHTML = '';
+		CONFIG_KEYS.forEach( ( key, index ) => {
+			const descriptor = originalConfig[ index ];
+			if ( descriptor ) {
+				Object.defineProperty( global, key, descriptor );
+			} else {
+				delete global[ key ];
+			}
+		} );
+
+		for ( const script of Array.from( document.scripts ) ) {
+			if ( ! originalScripts.has( script ) ) {
+				script.remove();
+			}
+		}
 	} );
 
 	it( 'adds the admin Stripe.js URL when the page has none', () => {
@@ -43,6 +65,7 @@ describe( 'Stripe fraud script', () => {
 	} );
 
 	it( 'adds the checkout Stripe.js URL when the page has none', () => {
+		global.wcpaySettings = { stripeJsUrl: V3_URL };
 		global.wcpay_upe_config = { stripeJsUrl: DAHLIA_URL };
 
 		enqueueFraudScripts( FRAUD_SERVICES );
@@ -69,11 +92,14 @@ describe( 'Stripe fraud script', () => {
 		'does not add another tag when a %s tag is on the page',
 		( _, existingSrc, configuredSrc ) => {
 			global.wcpaySettings = { stripeJsUrl: configuredSrc };
-			addScriptTag( existingSrc );
+			const existingScript = addScriptTag( existingSrc );
 
 			enqueueFraudScripts( FRAUD_SERVICES );
 
-			expect( getStripeJsSources() ).toHaveLength( 1 );
+			const scripts = getStripeJsScripts();
+			expect( scripts ).toHaveLength( 1 );
+			expect( scripts[ 0 ] ).toBe( existingScript );
+			expect( existingScript.src ).toBe( existingSrc );
 		}
 	);
 } );
