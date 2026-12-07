@@ -20,7 +20,9 @@ const withPage = async ( direction, run ) => {
 	try {
 		document.body.appendChild( frame );
 		const page = frame.contentWindow;
-		page.document.dir = direction;
+		if ( direction ) {
+			page.document.dir = direction;
+		}
 		await run( page );
 	} finally {
 		frame.remove();
@@ -109,7 +111,7 @@ describe( 'WebpackRTLPlugin', () => {
 		}
 	}, 30000 );
 
-	const loadLazyChunk = async ( page ) => {
+	const loadLazyChunks = async ( page, bootstrap = ( start ) => start() ) => {
 		const getRequests = () =>
 			Array.from(
 				page.document.querySelectorAll(
@@ -120,14 +122,17 @@ describe( 'WebpackRTLPlugin', () => {
 		const newRequests = () =>
 			getRequests().filter( ( element ) => ! existing.has( element ) );
 		const pageOrigin = new URL( page.document.baseURI ).origin;
-		let imported;
+		const imports = [];
 		try {
-			page.Function(
+			const start = page.Function(
 				'captureImport',
 				assets.get( PUBLIC_PATH + 'main.js' )
-			)( ( promise ) => {
-				imported = promise;
-			} );
+			);
+			bootstrap( () =>
+				start( ( promise ) => {
+					imports.push( promise );
+				} )
+			);
 
 			// jsdom does not fetch these resources. Serve the emitted files at the
 			// URLs the runtime requested and deliver the corresponding load events.
@@ -144,13 +149,15 @@ describe( 'WebpackRTLPlugin', () => {
 					new page.Event( content === undefined ? 'error' : 'load' )
 				);
 			}
-			return ( await imported ).default;
+			return ( await Promise.all( imports ) ).map(
+				( module ) => module.default
+			);
 		} catch ( error ) {
 			// Let the real loader release pending requests even if delivery throws.
 			for ( const element of newRequests() ) {
 				element.dispatchEvent( new page.Event( 'error' ) );
 			}
-			await Promise.allSettled( [ imported ] );
+			await Promise.allSettled( imports );
 			throw error;
 		}
 	};
@@ -162,9 +169,10 @@ describe( 'WebpackRTLPlugin', () => {
 
 	it( 'loads the RTL stylesheet with its cache buster on RTL pages', () =>
 		withPage( 'rtl', async ( page ) => {
-			await expect( loadLazyChunk( page ) ).resolves.toBe(
-				'lazy chunk loaded'
-			);
+			await expect( loadLazyChunks( page ) ).resolves.toStrictEqual( [
+				'lazy chunk loaded',
+			] );
+			expect( ltrStylesheet ).toMatch( /\.css\?ver=[0-9a-f]+$/i );
 			expect(
 				getStylesheetLinks( page ).map( ( link ) => link.href )
 			).toStrictEqual( [
@@ -174,28 +182,40 @@ describe( 'WebpackRTLPlugin', () => {
 
 	it( 'finds the RTL stylesheet already on the page', () =>
 		withPage( 'rtl', async ( page ) => {
-			await expect( loadLazyChunk( page ) ).resolves.toBe(
-				'lazy chunk loaded'
-			);
-			const [ stylesheet ] = getStylesheetLinks( page );
+			let stylesheet;
+			await expect(
+				loadLazyChunks( page, ( start ) => {
+					start();
+					[ stylesheet ] = getStylesheetLinks( page );
+					start();
+					expect( getStylesheetLinks( page ) ).toHaveLength( 1 );
+				} )
+			).resolves.toStrictEqual( [
+				'lazy chunk loaded',
+				'lazy chunk loaded',
+			] );
 
-			await expect( loadLazyChunk( page ) ).resolves.toBe(
-				'lazy chunk loaded'
-			);
+			await expect( loadLazyChunks( page ) ).resolves.toStrictEqual( [
+				'lazy chunk loaded',
+			] );
 			const links = getStylesheetLinks( page );
 			expect( links ).toHaveLength( 1 );
 			expect( links[ 0 ] ).toBe( stylesheet );
 		} ) );
 
-	it( 'loads the plain stylesheet on LTR pages', () =>
-		withPage( 'ltr', async ( page ) => {
-			await expect( loadLazyChunk( page ) ).resolves.toBe(
-				'lazy chunk loaded'
-			);
+	it( 'loads the plain stylesheet on LTR pages', async () => {
+		expect( ltrStylesheet ).toMatch( /\.css\?ver=[0-9a-f]+$/i );
+		const expectPlainStylesheet = async ( page ) => {
+			await expect( loadLazyChunks( page ) ).resolves.toStrictEqual( [
+				'lazy chunk loaded',
+			] );
 			expect(
 				getStylesheetLinks( page ).map( ( link ) => link.href )
 			).toStrictEqual( [
 				new URL( ltrStylesheet, page.document.baseURI ).href,
 			] );
-		} ) );
+		};
+		await withPage( undefined, expectPlainStylesheet );
+		await withPage( 'ltr', expectPlainStylesheet );
+	} );
 } );
