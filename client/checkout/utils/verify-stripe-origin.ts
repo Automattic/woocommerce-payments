@@ -37,21 +37,16 @@ const getStripeJsProblem = ( allowNoSrc: boolean ): string | null => {
 };
 
 /**
- * Whether the check is waiting for the Stripe.js tag's `src`: a script optimizer
- * may restore it after another tag has already defined `window.Stripe`.
- */
-const isStripeJsSrcPending = (): boolean =>
-	window.wcpayStripeJsOriginCheckDisabled !== true &&
-	getStripeJsSrc() === null;
-
-/**
  * Whether Stripe.js is ready for `getStripe()`: `window.Stripe` alone can come
- * from another tag while the Stripe.js tag still lacks its `src`.
+ * from another tag while the Stripe.js tag still lacks its `src`, which a
+ * script optimizer may restore later. Without the origin check, the tag
+ * doesn't matter.
  */
 export const isStripeJsReady = (): boolean =>
 	// eslint-disable-next-line @typescript-eslint/naming-convention
 	!! ( window as Window & { Stripe?: unknown } ).Stripe &&
-	! isStripeJsSrcPending();
+	( window.wcpayStripeJsOriginCheckDisabled === true ||
+		getStripeJsSrc() !== null );
 
 /**
  * Throws when the page's Stripe.js tag is missing or points away from Stripe.
