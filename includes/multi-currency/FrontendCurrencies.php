@@ -232,12 +232,12 @@ class FrontendCurrencies {
 		$price_params = array_filter(
 			array_keys( $_GET ), // phpcs:ignore WordPress.Security.NonceVerification -- Only the keys are read, to remove them from the URL.
 			static function ( $key ) {
-				return in_array( $key, [ 'min_price', 'max_price' ], true ) || 1 === preg_match( '/^wcp-\d+-(min|max)_price$/', (string) $key );
+				return 1 === preg_match( '/^(wcp-\d+-)?(min|max)_price$/', (string) $key );
 			}
 		);
 
 		if ( ! empty( $price_params ) ) {
-			$url = remove_query_arg( array_values( $price_params ) );
+			$url = remove_query_arg( $price_params );
 
 			wp_safe_redirect( $url );
 			exit;

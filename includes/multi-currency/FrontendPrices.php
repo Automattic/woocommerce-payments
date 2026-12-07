@@ -295,13 +295,20 @@ class FrontendPrices {
 	 * while WooCommerce compares them with store-currency prices. Converting them here, once, covers every
 	 * WooCommerce reader of these query vars: Product Collection and Products (Beta) on any version, and
 	 * the inherited Product Collection on a block theme's shop. `$_GET` keeps the shopper's amounts.
+	 * The other entry points reuse it for their own copies of the bounds; other entries pass through.
 	 *
 	 * @param array $query_vars The query vars WordPress parsed from the request.
 	 *
 	 * @return array The query vars, with the price bounds that are present in the store currency.
 	 */
 	public function convert_price_filter_query_vars( $query_vars ) {
-		return $this->convert_price_filter_bounds( $query_vars );
+		foreach ( [ 'min_price', 'max_price' ] as $key ) {
+			if ( isset( $query_vars[ $key ] ) ) {
+				$query_vars[ $key ] = $this->convert_price_filter_bound( $query_vars[ $key ], 'max_price' === $key );
+			}
+		}
+
+		return $query_vars;
 	}
 
 	/**
@@ -325,7 +332,7 @@ class FrontendPrices {
 			return $query;
 		}
 
-		return $this->convert_price_filter_bounds( $query );
+		return $this->convert_price_filter_query_vars( $query );
 	}
 
 	/**
@@ -359,7 +366,7 @@ class FrontendPrices {
 		}
 
 		$unslashed = wp_unslash( $original );
-		$converted = $this->convert_price_filter_bounds( $unslashed );
+		$converted = $this->convert_price_filter_query_vars( $unslashed );
 		if ( $converted === $unslashed ) {
 			return $clauses;
 		}
@@ -407,24 +414,6 @@ class FrontendPrices {
 	protected function collection_reads_local_filter_params(): bool {
 		// -dev so 11.4 pre-releases, which already read these params, count too.
 		return defined( 'WC_VERSION' ) && version_compare( WC_VERSION, '11.4.0-dev', '>=' );
-	}
-
-	/**
-	 * Converts the `min_price` and `max_price` entries that are present from the selected currency to the
-	 * store currency, leaving every other entry as it is.
-	 *
-	 * @param array $values Query vars or request params.
-	 *
-	 * @return array The values, with the price bounds converted.
-	 */
-	private function convert_price_filter_bounds( array $values ): array {
-		foreach ( [ 'min_price', 'max_price' ] as $key ) {
-			if ( isset( $values[ $key ] ) ) {
-				$values[ $key ] = $this->convert_price_filter_bound( $values[ $key ], 'max_price' === $key );
-			}
-		}
-
-		return $values;
 	}
 
 	/**
@@ -488,36 +477,46 @@ class FrontendPrices {
 			return $pre;
 		}
 
-		if ( ! is_array( $pre ) ) {
-			if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) || ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) ) {
-				return $pre;
-			}
-
-			$this->converting_price_range = true;
-			try {
-				$container = wc_get_container();
-				$pre       = $container->get( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class )
-					->with( $container->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
-					->get_filtered_price( $query_vars );
-			} catch ( \Throwable $e ) {
-				// These classes are internal to WooCommerce and may change. Leave the range to WooCommerce, unconverted.
-				return $pre;
-			} finally {
-				$this->converting_price_range = false;
-			}
-
-			if ( ! is_array( $pre ) ) {
-				return $pre;
-			}
+		$range = is_array( $pre ) ? $pre : $this->get_store_price_range( $query_vars );
+		if ( ! is_array( $range ) ) {
+			return $pre;
 		}
 
 		foreach ( [ 'min_price', 'max_price' ] as $key ) {
-			if ( isset( $pre[ $key ] ) && is_numeric( $pre[ $key ] ) ) {
-				$pre[ $key ] = $this->multi_currency->get_price( $pre[ $key ], 'product' );
+			if ( isset( $range[ $key ] ) && is_numeric( $range[ $key ] ) ) {
+				$range[ $key ] = $this->multi_currency->get_price( $range[ $key ], 'product' );
 			}
 		}
 
-		return $pre;
+		return $range;
+	}
+
+	/**
+	 * Asks WooCommerce for the store-currency price range of a query, through its Product Filters data,
+	 * which also fills WooCommerce's cache.
+	 *
+	 * @param array $query_vars The query the range is computed for.
+	 *
+	 * @return array|null The range, or null when WooCommerce could not provide it.
+	 */
+	private function get_store_price_range( $query_vars ) {
+		// WooCommerce 9.9+. These classes are internal to WooCommerce and may change or go away.
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) || ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) ) {
+			return null;
+		}
+
+		$this->converting_price_range = true;
+		try {
+			$container = wc_get_container();
+			return $container->get( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class )
+				->with( $container->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
+				->get_filtered_price( $query_vars );
+		} catch ( \Throwable $e ) {
+			// A changed internal API: leave the range to WooCommerce, unconverted.
+			return null;
+		} finally {
+			$this->converting_price_range = false;
+		}
 	}
 
 	/**

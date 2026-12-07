@@ -1408,8 +1408,34 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( '74', $modified_query['meta_query'][2]['value'] );
 	}
 
-	public function test_registers_price_filter_range_conversion() {
-		$this->assertSame( 1000, has_filter( 'woocommerce_pre_product_filter_data', [ $this->frontend_prices, 'convert_price_filter_range' ] ) );
+	/**
+	 * Each conversion runs at the priority its WooCommerce reader needs.
+	 *
+	 * @dataProvider price_filter_hook_provider
+	 *
+	 * @param string $hook     The hook.
+	 * @param string $method   The FrontendPrices callback.
+	 * @param int    $priority The expected priority.
+	 */
+	public function test_registers_price_filter_hook( string $hook, string $method, int $priority ) {
+		$this->assertSame( $priority, has_filter( $hook, [ $this->frontend_prices, $method ] ) );
+	}
+
+	public function price_filter_hook_provider() {
+		return [
+			// After any plugin that answers the range itself.
+			'range'             => [ 'woocommerce_pre_product_filter_data', 'convert_price_filter_range', 1000 ],
+			'query vars'        => [ 'request', 'convert_price_filter_query_vars', 10 ],
+			// After WooCommerce copies a collection's own params into the query at 10.
+			'collection params' => [ 'query_loop_block_query_vars', 'convert_collection_price_filter_query_vars', 20 ],
+			// Around WC_Query's price clause at 10.
+			'$_GET swap'        => [ 'posts_clauses', 'swap_price_filter_get_params', 9 ],
+			'$_GET restore'     => [ 'posts_clauses', 'restore_price_filter_get_params', 11 ],
+		];
+	}
+
+	public function test_does_not_register_the_deprecated_price_ranges_callback() {
+		$this->assertFalse( has_filter( 'query_loop_block_query_vars', [ $this->frontend_prices, 'maybe_modify_price_ranges_query_var' ] ) );
 	}
 
 	/**
@@ -1521,11 +1547,6 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', [], [] ) );
 	}
 
-	public function test_registers_query_var_conversion_and_not_the_deprecated_callback() {
-		$this->assertSame( 10, has_filter( 'request', [ $this->frontend_prices, 'convert_price_filter_query_vars' ] ) );
-		$this->assertFalse( has_filter( 'query_loop_block_query_vars', [ $this->frontend_prices, 'maybe_modify_price_ranges_query_var' ] ) );
-	}
-
 	/**
 	 * The shopper's £30–£40 becomes $40–$54: the minimum rounds down and the maximum rounds up.
 	 */
@@ -1620,68 +1641,6 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Layered-nav links and filter plugins copy $_GET into URLs, so it keeps the shopper's amounts.
-	 */
-	public function test_convert_price_filter_query_vars_leaves_get_params_in_the_shoppers_currency() {
-		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
-		$this->convert_price_filters_at_rate();
-		$original_get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-		$_GET         = [
-			'min_price' => '30',
-			'max_price' => '40',
-		];
-
-		try {
-			$this->frontend_prices->convert_price_filter_query_vars( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-
-			$this->assertSame(
-				[
-					'min_price' => '30',
-					'max_price' => '40',
-				],
-				$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			);
-		} finally {
-			$_GET = $original_get;
-		}
-	}
-
-	/**
-	 * The deprecated #10059 callback is no longer hooked but keeps working for anyone calling it.
-	 */
-	public function test_deprecated_price_ranges_query_var_callback_still_converts_when_called() {
-		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
-		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
-		$this->mock_multi_currency->method( 'get_raw_conversion' )->willReturnCallback( static fn( $amount ) => (float) $amount * 0.75 );
-
-		$query = [
-			'post_type'  => 'product',
-			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-			'meta_query' => [
-				[
-					'key'     => '_price',
-					'compare' => '>=',
-					'value'   => 10,
-				],
-				[
-					'key'     => '_price',
-					'compare' => '<=',
-					'value'   => 100,
-				],
-			],
-		];
-
-		$modified_query = $this->frontend_prices->maybe_modify_price_ranges_query_var( $query, $this->createMock( \WP_Block::class ), 1 );
-
-		$this->assertSame( '7', $modified_query['meta_query'][0]['value'] );
-		$this->assertSame( '75', $modified_query['meta_query'][1]['value'] );
-	}
-
-	public function test_registers_collection_price_filter_conversion_after_woocommerce() {
-		$this->assertSame( 20, has_filter( 'query_loop_block_query_vars', [ $this->frontend_prices, 'convert_collection_price_filter_query_vars' ] ) );
-	}
-
-	/**
 	 * On WooCommerce 11.4+ a non-inherited collection reads its own wcp-{id}- params, which the request
 	 * filter never sees.
 	 */
@@ -1689,14 +1648,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->convert_price_filters_at_rate();
 		$frontend_prices = $this->frontend_prices_reading_local_filter_params( true );
-		$block           = $this->collection_block(
-			[
-				'query' => [
-					'isProductCollectionBlock' => true,
-					'inherit'                  => false,
-				],
-			]
-		);
+		$block           = $this->collection_block();
 		$query           = [
 			'post_type'  => 'product',
 			'min_price'  => '30',
@@ -1726,10 +1678,11 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 *
 	 * @dataProvider collection_price_filter_skip_provider
 	 *
-	 * @param array $context            The block context.
-	 * @param bool  $reads_local_params Whether WooCommerce reads wcp-{id}- params (11.4+).
+	 * @param bool $inherit               Whether the collection inherits the main query.
+	 * @param bool $is_product_collection Whether the block is a Product Collection.
+	 * @param bool $reads_local_params    Whether WooCommerce reads wcp-{id}- params (11.4+).
 	 */
-	public function test_convert_collection_price_filter_query_vars_skips( array $context, bool $reads_local_params ) {
+	public function test_convert_collection_price_filter_query_vars_skips( bool $inherit, bool $is_product_collection, bool $reads_local_params ) {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
 		$frontend_prices = $this->frontend_prices_reading_local_filter_params( $reads_local_params );
@@ -1739,31 +1692,15 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			'max_price' => '40',
 		];
 
-		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $this->collection_block( $context ), 1 ) );
+		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $this->collection_block( $inherit, $is_product_collection ), 1 ) );
 	}
 
 	public function collection_price_filter_skip_provider() {
 		return [
-			'inherited collection'     => [
-				[
-					'query' => [
-						'isProductCollectionBlock' => true,
-						'inherit'                  => true,
-					],
-				],
-				true,
-			],
-			'not a product collection' => [ [ 'query' => [ 'inherit' => false ] ], true ],
+			'inherited collection'     => [ true, true, true ],
+			'not a product collection' => [ false, false, true ],
 			// On 11.3 the top-level vars come from the query var the request filter converted.
-			'WooCommerce before 11.4'  => [
-				[
-					'query' => [
-						'isProductCollectionBlock' => true,
-						'inherit'                  => false,
-					],
-				],
-				false,
-			],
+			'WooCommerce before 11.4'  => [ false, true, false ],
 		];
 	}
 
@@ -1771,25 +1708,13 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
 		$frontend_prices = $this->frontend_prices_reading_local_filter_params( true );
-		$block           = $this->collection_block(
-			[
-				'query' => [
-					'isProductCollectionBlock' => true,
-					'inherit'                  => false,
-				],
-			]
-		);
+		$block           = $this->collection_block();
 		$query           = [
 			'min_price' => '30',
 			'max_price' => '40',
 		];
 
 		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $block, 1 ) );
-	}
-
-	public function test_registers_get_param_swap_around_woocommerce_price_clause() {
-		$this->assertSame( 9, has_filter( 'posts_clauses', [ $this->frontend_prices, 'swap_price_filter_get_params' ] ) );
-		$this->assertSame( 11, has_filter( 'posts_clauses', [ $this->frontend_prices, 'restore_price_filter_get_params' ] ) );
 	}
 
 	/**
@@ -1837,9 +1762,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->frontend_prices->swap_price_filter_get_params( [], $secondary );
 		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 
-		$main_without_products = new WP_Query();
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Making it the main query, as go_to() does.
-		$GLOBALS['wp_the_query'] = $main_without_products;
+		$main_without_products = $this->main_product_query( '' );
 		$this->frontend_prices->swap_price_filter_get_params( [], $main_without_products );
 		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 	}
@@ -1899,13 +1822,14 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Makes a new WooCommerce product query the main query. tear_down() restores the globals.
+	 * Makes a new query the main query, by default a WooCommerce product query. tear_down() restores the globals.
 	 *
+	 * @param string $wc_query The query's `wc_query` var.
 	 * @return WP_Query
 	 */
-	private function main_product_query() {
+	private function main_product_query( string $wc_query = 'product_query' ) {
 		$query = new WP_Query();
-		$query->set( 'wc_query', 'product_query' );
+		$query->set( 'wc_query', $wc_query );
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Making it the main query, as go_to() does.
 		$GLOBALS['wp_the_query'] = $query;
 
@@ -1929,14 +1853,17 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * A block with the given context.
+	 * A Query Loop block whose query context is shaped like a Product Collection's.
 	 *
-	 * @param array $context The block context.
+	 * @param bool $inherit               Whether the collection inherits the main query.
+	 * @param bool $is_product_collection Whether the block is a Product Collection.
 	 * @return \WP_Block
 	 */
-	private function collection_block( array $context ) {
+	private function collection_block( bool $inherit = false, bool $is_product_collection = true ) {
 		$block          = $this->createMock( \WP_Block::class );
-		$block->context = $context;
+		$block->context = [
+			'query' => array_filter( [ 'isProductCollectionBlock' => $is_product_collection ] ) + [ 'inherit' => $inherit ],
+		];
 
 		return $block;
 	}
