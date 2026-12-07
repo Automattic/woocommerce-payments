@@ -1531,6 +1531,31 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'max_price' => '54' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'max_price' => '40' ] ) );
 	}
 
+	/**
+	 * Shown prices are rounded up to the rounding step: at 0.75 with a 1.00 step, a $38.80 product shows as £30.00.
+	 * A £30 minimum must still include it, so the minimum widens by one step before converting.
+	 */
+	public function test_convert_price_filter_query_vars_widens_the_minimum_by_the_rounding_step() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING, '1.00' );
+		$this->convert_price_filters_at_rate();
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => '30',
+				'max_price' => '40',
+			]
+		);
+
+		$this->assertSame(
+			[
+				'min_price' => '38',
+				'max_price' => '54',
+			],
+			$vars
+		);
+		$this->assertSame( [ 'min_price' => '0' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'min_price' => '0.5' ] ) );
+	}
+
 	public function test_convert_price_filter_query_vars_leaves_non_numeric_and_empty_values() {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
@@ -1890,10 +1915,13 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * Sets a USD store and the shopper's selected currency on the mocked MultiCurrency.
 	 *
 	 * @param string $selected_code The selected currency code.
+	 * @param string $rounding      The selected currency's rounding step; '0' rounds to its decimals.
 	 */
-	private function use_price_filter_currencies( string $selected_code ) {
+	private function use_price_filter_currencies( string $selected_code, string $rounding = '0' ) {
+		$selected = new WCPay\MultiCurrency\Currency( $this->localization_service, $selected_code, 0.75 );
+		$selected->set_rounding( $rounding );
 		$this->mock_multi_currency->method( 'get_default_currency' )->willReturn( new WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
-		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( new WCPay\MultiCurrency\Currency( $this->localization_service, $selected_code, 0.75 ) );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $selected );
 	}
 
 	/**

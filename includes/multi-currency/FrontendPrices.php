@@ -430,8 +430,10 @@ class FrontendPrices {
 	/**
 	 * Converts one price filter bound from the selected currency to the store currency.
 	 *
-	 * Rounds to whole store-currency units, down for the minimum and up for the maximum, so the filter
-	 * never excludes a product inside the shopper's range; it may include one just outside it.
+	 * Rounds to whole store-currency units, down for the minimum and up for the maximum. Shown prices are
+	 * rounded up to the selected currency's rounding step, so a product shown at the minimum can cost up to
+	 * one step less; the minimum widens by that step before converting. The filter then never excludes a
+	 * product shown inside the shopper's range, and may include a few shown just outside it.
 	 *
 	 * @param mixed $value  The bound, in the selected currency.
 	 * @param bool  $is_max Whether the bound is the maximum.
@@ -445,14 +447,17 @@ class FrontendPrices {
 		}
 
 		$store_currency    = $this->multi_currency->get_default_currency()->get_code();
-		$selected_currency = $this->multi_currency->get_selected_currency()->get_code();
+		$selected          = $this->multi_currency->get_selected_currency();
+		$selected_currency = $selected->get_code();
 
 		if ( $store_currency === $selected_currency ) {
 			return $value;
 		}
 
+		$amount = $is_max ? (float) $value : max( 0.0, (float) $value - (float) $selected->get_rounding() );
+
 		try {
-			$converted = $this->multi_currency->get_raw_conversion( (float) $value, $store_currency, $selected_currency );
+			$converted = $this->multi_currency->get_raw_conversion( $amount, $store_currency, $selected_currency );
 		} catch ( \Exception $e ) {
 			return $value;
 		}
