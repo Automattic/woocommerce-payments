@@ -357,13 +357,13 @@ describe( 'Authorizations actions', () => {
 			expect(
 				generator.next( {
 					id: 'pi_cancel_response',
-					status: 'succeeded',
+					status: 'canceled',
 				} ).value
 			).toStrictEqual( {
 				type: 'SET_AUTHORIZATION',
 				data: {
 					payment_intent_id: 'pi_cancel_response',
-					captured: true,
+					captured: false,
 				},
 			} );
 
