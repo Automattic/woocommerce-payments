@@ -1,9 +1,8 @@
-/* eslint-disable testing-library/no-wait-for-multiple-assertions */
 /**
  * External dependencies
  */
 import React from 'react';
-import { act, render, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -11,10 +10,7 @@ import { act, render, waitFor } from '@testing-library/react';
 import { WooPayConnectIframe } from '../woopay-connect-iframe';
 import { getConfig } from 'wcpay/utils/checkout';
 import { getTracksIdentity } from 'tracks';
-import {
-	INJECTED_STATE,
-	setConnectIframeInjectedState,
-} from 'wcpay/checkout/woopay/connect/connect-utils';
+import { getConnectIframeInjectedState } from '../connect-utils';
 
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
@@ -24,77 +20,82 @@ jest.mock( 'tracks', () => ( {
 	getTracksIdentity: jest.fn(),
 } ) );
 
-jest.mock( 'wcpay/checkout/woopay/connect/connect-utils', () => ( {
-	setConnectIframeInjectedState: jest.fn(),
-	INJECTED_STATE: { INJECTED: 'INJECTED' },
-} ) );
-
 describe( 'WooPayConnectIframe', () => {
-	const mockTestMode = '1';
-	const mockWoopayHost = 'https://woopay.test';
-	const mockTracksUserId = '123';
+	let originalConnect;
 
 	beforeEach( () => {
-		getConfig.mockImplementation( ( key ) => {
-			if ( key === 'testMode' ) return mockTestMode;
-			if ( key === 'woopayHost' ) return mockWoopayHost;
-		} );
+		originalConnect = Object.getOwnPropertyDescriptor(
+			window,
+			'WooPayConnect'
+		);
+		window.WooPayConnect = {};
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					testMode: '1',
+					woopayHost: 'https://woopay.test',
+					woopayMerchantId: '23',
+				} )[ key ]
+		);
+		getTracksIdentity.mockResolvedValue( '123' );
+	} );
 
-		getTracksIdentity.mockResolvedValue( mockTracksUserId );
-
-		jest.clearAllMocks();
+	afterEach( () => {
+		if ( originalConnect ) {
+			Object.defineProperty( window, 'WooPayConnect', originalConnect );
+		} else {
+			delete window.WooPayConnect;
+		}
+		getConfig.mockReset();
+		getTracksIdentity.mockReset();
 	} );
 
 	it( 'fetches configuration and sets iframe URL on mount', async () => {
-		const { container } = render( <WooPayConnectIframe /> );
+		render( <WooPayConnectIframe /> );
 
-		await waitFor( () => {
-			const iframe = container.querySelector( 'iframe' );
-			expect( iframe ).not.toBeNull();
-			expect( iframe.src ).toContain( mockWoopayHost );
-			expect( iframe.src ).toContain( `testMode=${ mockTestMode }` );
-			expect( iframe.src ).toContain(
-				`tracksUserIdentity=${ mockTracksUserId }`
-			);
-		} );
+		const iframe = await screen.findByTitle(
+			'WooPay Connect Direct Checkout'
+		);
+		const url = new URL( iframe.src );
+		expect( url.origin ).toBe( 'https://woopay.test' );
+		expect( url.pathname ).toBe( '/connect/' );
+		expect( url.searchParams.get( 'testMode' ) ).toBe( '1' );
+		expect( url.searchParams.get( 'blogId' ) ).toBe( '23' );
+		expect( url.searchParams.get( 'tracksUserIdentity' ) ).toBe( '123' );
 	} );
 
 	it( 'sets up "postMessage" with success action on iframe load', async () => {
-		window.dispatchEvent = jest.fn();
-
-		let loadEventCallback;
-		const mockAddEventListener = jest.fn( ( event, callback ) => {
-			if ( event === 'load' ) {
-				loadEventCallback = callback;
-			}
-		} );
-
-		jest.spyOn(
-			HTMLIFrameElement.prototype,
-			'addEventListener'
-		).mockImplementation( mockAddEventListener );
-
 		render( <WooPayConnectIframe /> );
 
-		// Wait for the iframe to render after async iframeUrl is set.
-		await waitFor( () => {
-			expect( mockAddEventListener ).toHaveBeenCalledWith(
-				'load',
-				expect.any( Function )
+		const iframe = await screen.findByTitle(
+			'WooPay Connect Direct Checkout'
+		);
+		const postMessage = jest.spyOn( iframe.contentWindow, 'postMessage' );
+		const receive = jest.fn();
+		window.addEventListener( 'message', receive );
+
+		try {
+			fireEvent.load( iframe );
+
+			expect( getConnectIframeInjectedState() ).toBe( 2 );
+			expect( receive ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					origin: 'https://woopay.test',
+					data: {
+						action: 'get_iframe_post_message_success',
+						value: expect.any( Function ),
+					},
+				} )
 			);
-		} );
-
-		// Simulate iframe load.
-		act( () => {
-			loadEventCallback();
-		} );
-
-		expect( setConnectIframeInjectedState ).toHaveBeenCalledWith(
-			INJECTED_STATE.INJECTED
-		);
-		const messageEvent = window.dispatchEvent.mock.calls[ 0 ][ 0 ];
-		expect( messageEvent.data.action ).toBe(
-			'get_iframe_post_message_success'
-		);
+			const [ [ { data } ] ] = receive.mock.calls;
+			data.value( { action: 'getIsUserLoggedIn' } );
+			expect( postMessage ).toHaveBeenCalledWith(
+				{ action: 'getIsUserLoggedIn' },
+				'https://woopay.test'
+			);
+		} finally {
+			window.removeEventListener( 'message', receive );
+			postMessage.mockRestore();
+		}
 	} );
 } );
