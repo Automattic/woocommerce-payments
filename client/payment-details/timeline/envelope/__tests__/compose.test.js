@@ -150,13 +150,12 @@ describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 			} );
 		expect( discountLists ).toHaveLength( 1 );
 		const adjustments = within( discountLists[ 0 ] ).getAllByRole(
-			'listitem',
-			{ hidden: true }
+			'listitem'
 		);
 		expect(
 			adjustments
+				.filter( ( adjustment ) => toBeVisible( adjustment ).pass )
 				.map( ( adjustment ) => getVisibleText( adjustment ) )
-				.filter( Boolean )
 		).toStrictEqual( [ 'Variable fee: -0.15%', 'Fixed fee: -$0.02' ] );
 	} );
 } );
