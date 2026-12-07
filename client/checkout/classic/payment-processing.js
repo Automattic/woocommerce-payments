@@ -1,9 +1,4 @@
 /**
- * External dependencies
- */
-import { __ } from '@wordpress/i18n';
-
-/**
  * Internal dependencies
  */
 import { getUPEConfig } from 'wcpay/utils/checkout';
@@ -41,8 +36,9 @@ import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
 import {
 	clearStripeJsSlowNotice,
-	renderLoadErrorNotice,
+	getBlockedMethodMessage,
 	restoreStripeJsSlowNotices as restoreNotices,
+	showStripeLoadError,
 	startStripeJsSlowNotice as startNotice,
 } from './stripe-js-notice';
 
@@ -427,13 +423,9 @@ export async function mountStripePaymentElement(
 	clearStripeJsSlowNotice( domElement, components );
 	upeElement.mount( domElement );
 	components.mountedIn = domElement;
-	upeElement.on( 'loaderror', ( e ) => {
-		// setting the flag to true to prevent the form from being submitted.
-		gatewayUPEComponents[ paymentMethodType ].hasLoadError = true;
-		renderLoadErrorNotice( domElement, ( notice ) => {
-			notice.innerHTML = e.error.message;
-		} );
-	} );
+	upeElement.on( 'loaderror', ( e ) =>
+		showStripeLoadError( domElement, components, e.error.message )
+	);
 }
 
 /**
@@ -582,20 +574,12 @@ export const processPayment = (
 		try {
 			await blockUI( $form );
 
-			const { elements, hasLoadError, loadErrorMessage } =
-				gatewayUPEComponents[ paymentMethodType ];
-
-			// hasLoadError is Stripe's loaderror; loadErrorMessage is the
-			// notice shown while Stripe.js hasn't loaded.
-			if ( hasLoadError || loadErrorMessage ) {
-				throw new Error(
-					loadErrorMessage ??
-						__(
-							'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
-							'woocommerce-payments'
-						)
-				);
+			const components = gatewayUPEComponents[ paymentMethodType ];
+			const blockedMessage = getBlockedMethodMessage( components );
+			if ( blockedMessage ) {
+				throw new Error( blockedMessage );
 			}
+			const { elements } = components;
 
 			await validateElements( elements );
 			const paymentMethodObject = await createStripePaymentMethod(

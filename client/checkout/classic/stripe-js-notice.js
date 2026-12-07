@@ -19,10 +19,10 @@ import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
  * hasn't loaded.
  *
  * Functions that need a method's state take its entry in the payment
- * processing module's components registry (or a lookup for it), and only
- * touch `mountedIn`, which they read, and `loadErrorMessage`, which they
- * set and clear. `processPayment()` reads `loadErrorMessage` too: while it
- * is set, the method is blocked and a submit is refused with that copy.
+ * processing module's components registry (or a lookup for it). They read
+ * `mountedIn` and own the blocked state: `hasLoadError` for Stripe's load
+ * error, `loadErrorMessage` while Stripe.js hasn't loaded.
+ * `getBlockedMethodMessage()` is how `processPayment()` reads it.
  */
 
 const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
@@ -108,7 +108,7 @@ function setSavePaymentMethodVisible( domElement, isVisible, notice ) {
  * @param {Function}    [prepare]  Fills the box before it reaches the page.
  * @return {HTMLElement} The error box.
  */
-export function renderLoadErrorNotice( domElement, prepare ) {
+function renderLoadErrorNotice( domElement, prepare ) {
 	domElement.style.padding = '0';
 	const messageWrapper = document.createElement( 'div' );
 	messageWrapper.classList.add( 'woocommerce-error' );
@@ -117,6 +117,38 @@ export function renderLoadErrorNotice( domElement, prepare ) {
 	domElement.appendChild( messageWrapper );
 	setSavePaymentMethodVisible( domElement, false, messageWrapper );
 	return messageWrapper;
+}
+
+/**
+ * Shows Stripe's own load error in the method's box and blocks the method.
+ *
+ * @param {HTMLElement} domElement The payment method's UPE element.
+ * @param {Object}      components The method's components entry.
+ * @param {string}      message    Stripe's error message.
+ */
+export function showStripeLoadError( domElement, components, message ) {
+	components.hasLoadError = true;
+	renderLoadErrorNotice( domElement, ( notice ) => {
+		notice.innerHTML = message;
+	} );
+}
+
+/**
+ * Why a submit of the method must be refused, if it must.
+ *
+ * @param {Object} components The method's components entry.
+ * @return {string|null} The refusal's copy, or null when the method works.
+ */
+export function getBlockedMethodMessage( components ) {
+	if ( components.loadErrorMessage ) {
+		return components.loadErrorMessage;
+	}
+	return components.hasLoadError
+		? __(
+				'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
+				'woocommerce-payments'
+			)
+		: null;
 }
 
 const getStripeJsNoticeId = ( domElement ) =>
