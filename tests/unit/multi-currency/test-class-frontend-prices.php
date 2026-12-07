@@ -1258,6 +1258,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * Test that maybe_modify_price_ranges_query_var() does nothing if post_type != 'product'.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_not_product() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$query = [
 			'post_type'  => 'page',
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
@@ -1281,6 +1282,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * Test that maybe_modify_price_ranges_query_var() does nothing if meta_query is missing or not an array.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_no_meta_query() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$query = [ 'post_type' => 'product' ]; // no meta_query at all.
 		$block = $this->createMock( \WP_Block::class );
 		$page  = 1;
@@ -1299,6 +1301,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * the store currency equals the selected currency.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_same_currency() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$this->mock_multi_currency
 			->method( 'get_default_currency' )
 			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
@@ -1330,6 +1333,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * when store and selected currencies differ, applying floor or ceil where needed.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_converts_price_filters() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$this->mock_multi_currency
 			->method( 'get_default_currency' )
 			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
@@ -1465,6 +1469,137 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
 
 		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', [], [] ) );
+	}
+
+	public function test_registers_query_var_conversion_and_not_the_deprecated_callback() {
+		$this->assertSame( 10, has_filter( 'request', [ $this->frontend_prices, 'convert_price_filter_query_vars' ] ) );
+		$this->assertFalse( has_filter( 'query_loop_block_query_vars', [ $this->frontend_prices, 'maybe_modify_price_ranges_query_var' ] ) );
+	}
+
+	/**
+	 * The shopper's £30–£40 becomes $40–$54: the minimum rounds down and the maximum rounds up.
+	 */
+	public function test_convert_price_filter_query_vars_converts_selected_to_store_currency() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'post_type' => 'product',
+				'min_price' => '30',
+				'max_price' => '40',
+			]
+		);
+
+		$this->assertSame(
+			[
+				'post_type' => 'product',
+				'min_price' => '40',
+				'max_price' => '54',
+			],
+			$vars
+		);
+	}
+
+	/**
+	 * WooCommerce treats a present key as a filter, so a missing bound must stay missing.
+	 */
+	public function test_convert_price_filter_query_vars_converts_single_bound_without_adding_the_other() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$this->assertSame( [ 'max_price' => '54' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'max_price' => '40' ] ) );
+	}
+
+	public function test_convert_price_filter_query_vars_leaves_non_numeric_and_empty_values() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+
+		$input = [
+			'min_price' => 'abc',
+			'max_price' => '',
+		];
+		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
+		$this->assertSame( [ 'min_price' => '-5' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'min_price' => '-5' ] ) );
+	}
+
+	/**
+	 * A selected currency the merchant has since disabled still gets the page, filtered unconverted.
+	 */
+	public function test_convert_price_filter_query_vars_keeps_values_when_conversion_throws() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->method( 'get_raw_conversion' )->willThrowException( new \WCPay\MultiCurrency\Exceptions\InvalidCurrencyException( 'Invalid currency', 500 ) );
+
+		$this->assertSame( [ 'min_price' => '30' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'min_price' => '30' ] ) );
+	}
+
+	public function test_convert_price_filter_query_vars_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+
+		$input = [
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
+	}
+
+	/**
+	 * Layered-nav links and filter plugins copy $_GET into URLs, so it keeps the shopper's amounts.
+	 */
+	public function test_convert_price_filter_query_vars_leaves_get_params_in_the_shoppers_currency() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$original_get = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$_GET         = [
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+
+		try {
+			$this->frontend_prices->convert_price_filter_query_vars( $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+			$this->assertSame(
+				[
+					'min_price' => '30',
+					'max_price' => '40',
+				],
+				$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			);
+		} finally {
+			$_GET = $original_get;
+		}
+	}
+
+	/**
+	 * The deprecated #10059 callback is no longer hooked but keeps working for anyone calling it.
+	 */
+	public function test_deprecated_price_ranges_query_var_callback_still_converts_when_called() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->method( 'get_raw_conversion' )->willReturnCallback( static fn( $amount ) => (float) $amount * 0.75 );
+
+		$query = [
+			'post_type'  => 'product',
+			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
+			'meta_query' => [
+				[
+					'key'     => '_price',
+					'compare' => '>=',
+					'value'   => 10,
+				],
+				[
+					'key'     => '_price',
+					'compare' => '<=',
+					'value'   => 100,
+				],
+			],
+		];
+
+		$modified_query = $this->frontend_prices->maybe_modify_price_ranges_query_var( $query, $this->createMock( \WP_Block::class ), 1 );
+
+		$this->assertSame( '7', $modified_query['meta_query'][0]['value'] );
+		$this->assertSame( '75', $modified_query['meta_query'][1]['value'] );
 	}
 
 	/**

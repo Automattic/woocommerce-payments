@@ -136,7 +136,7 @@ class FrontendPrices {
 
 		// Price Filter Hooks.
 		add_filter( 'rest_post_dispatch', [ $this, 'maybe_modify_price_ranges_rest_response' ], 10, 3 );
-		add_filter( 'query_loop_block_query_vars', [ $this, 'maybe_modify_price_ranges_query_var' ], 10, 3 );
+		add_filter( 'request', [ $this, 'convert_price_filter_query_vars' ] );
 		// 1000 so a plugin that answers the range itself, such as a search service, has answered first.
 		add_filter( 'woocommerce_pre_product_filter_data', [ $this, 'convert_price_filter_range' ], 1000, 4 );
 	}
@@ -146,6 +146,9 @@ class FrontendPrices {
 	 *
 	 * This method converts the '_price' parameters based on the selected currency.
 	 *
+	 * @deprecated 11.4.0 No longer hooked: the price filter query vars are converted once, where they enter
+	 *             WordPress, by convert_price_filter_query_vars(). Hooking this as well would convert them twice.
+	 *
 	 * @param array     $query The current query variables.
 	 * @param \WP_Block $_unused_block The current block instance.
 	 * @param int       $_unused_page  The current page number.
@@ -153,6 +156,8 @@ class FrontendPrices {
 	 * @return array The modified query variables.
 	 */
 	public function maybe_modify_price_ranges_query_var( $query, $_unused_block, $_unused_page ) {
+		wc_deprecated_function( __METHOD__, '11.4.0', 'FrontendPrices::convert_price_filter_query_vars' );
+
 		if ( 'product' !== $query['post_type'] ) {
 			return $query;
 		}
@@ -268,6 +273,61 @@ class FrontendPrices {
 		$response->set_data( $data );
 
 		return $response;
+	}
+
+	/**
+	 * Converts the `min_price` and `max_price` query vars from the selected currency to the store currency.
+	 *
+	 * Hooked to `request`. Price filter URLs hold the amounts the shopper typed, in the selected currency,
+	 * while WooCommerce compares them with store-currency prices. Converting them here, once, covers every
+	 * WooCommerce reader of these query vars: Product Collection and Products (Beta) on any version, and
+	 * the inherited Product Collection on a block theme's shop. `$_GET` keeps the shopper's amounts.
+	 *
+	 * @param array $query_vars The query vars WordPress parsed from the request.
+	 *
+	 * @return array The query vars, with the price bounds that are present in the store currency.
+	 */
+	public function convert_price_filter_query_vars( $query_vars ) {
+		foreach ( [ 'min_price', 'max_price' ] as $key ) {
+			if ( isset( $query_vars[ $key ] ) ) {
+				$query_vars[ $key ] = $this->convert_price_filter_bound( $query_vars[ $key ], 'max_price' === $key );
+			}
+		}
+
+		return $query_vars;
+	}
+
+	/**
+	 * Converts one price filter bound from the selected currency to the store currency.
+	 *
+	 * Rounds to whole store-currency units, down for the minimum and up for the maximum, so the filter
+	 * never excludes a product inside the shopper's range; it may include one just outside it.
+	 *
+	 * @param mixed $value  The bound, in the selected currency.
+	 * @param bool  $is_max Whether the bound is the maximum.
+	 *
+	 * @return mixed The bound in the store currency as a string, or `$value` unchanged when it is not a
+	 *               non-negative number, the currencies match, or the conversion fails.
+	 */
+	private function convert_price_filter_bound( $value, bool $is_max ) {
+		if ( ! is_numeric( $value ) || (float) $value < 0 ) {
+			return $value;
+		}
+
+		$store_currency    = $this->multi_currency->get_default_currency()->get_code();
+		$selected_currency = $this->multi_currency->get_selected_currency()->get_code();
+
+		if ( $store_currency === $selected_currency ) {
+			return $value;
+		}
+
+		try {
+			$converted = $this->multi_currency->get_raw_conversion( (float) $value, $store_currency, $selected_currency );
+		} catch ( \Exception $e ) {
+			return $value;
+		}
+
+		return (string) ( $is_max ? ceil( $converted ) : floor( $converted ) );
 	}
 
 	/**
