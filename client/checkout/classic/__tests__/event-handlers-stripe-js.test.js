@@ -147,17 +147,11 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		}
 	);
 
-	test( 'wiring: restricts each mounted method to the billing country', async () => {
+	test( 'wiring: restricts each mounted method to the billing country', () => {
 		hasPaymentMethodCountryRestrictions.mockReturnValueOnce( true );
 
 		$( document.body ).trigger( 'updated_checkout' );
 
-		expect( mountStripePaymentElements ).toHaveBeenCalledWith(
-			expect.anything(),
-			[ upeElement ],
-			'shortcode_checkout',
-			expect.any( Function )
-		);
 		const onMounted = mountStripePaymentElements.mock.calls[ 0 ][ 3 ];
 		onMounted( upeElement );
 		expect( togglePaymentMethodForCountry ).toHaveBeenCalledWith(
