@@ -4,7 +4,13 @@
  * External dependencies
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 
 /**
@@ -12,6 +18,7 @@ import apiFetch from '@wordpress/api-fetch';
  */
 import IssuerEvidenceList from '../evidence-list';
 import { useFiles } from 'wcpay/data/files';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 const mockCreateNotice = jest.fn();
 
@@ -30,6 +37,8 @@ const mockUseFiles = useFiles as jest.MockedFunction< typeof useFiles >;
 
 describe( 'IssuerEvidenceList file download', () => {
 	const fileName = 'evidence.pdf';
+	const clickDownload = jest.fn();
+	let restoreAnchorClick: () => void;
 
 	const renderWithFileId = ( fileId: string ) => {
 		mockUseFiles.mockReturnValue( {
@@ -56,29 +65,42 @@ describe( 'IssuerEvidenceList file download', () => {
 	};
 
 	beforeEach( () => {
-		jest.clearAllMocks();
-		mockApiFetch.mockResolvedValue( { file_content: '' } );
+		mockApiFetch.mockResolvedValue( { file_content: 'ZXZpZGVuY2U=' } );
 		// jsdom cannot navigate to the generated download link.
-		jest.spyOn( HTMLAnchorElement.prototype, 'click' ).mockImplementation(
-			() => undefined
+		restoreAnchorClick = overrideProperty(
+			HTMLAnchorElement.prototype,
+			'click',
+			clickDownload
 		);
 	} );
 
 	afterEach( () => {
-		jest.restoreAllMocks();
+		try {
+			cleanup();
+		} finally {
+			restoreAnchorClick();
+		}
 	} );
 
-	it( 'encodes the file ID in the download path', async () => {
+	it( 'downloads the requested evidence under its supplied filename', async () => {
 		const invalidFileId = 'file_1/../../x?y';
 
 		renderWithFileId( invalidFileId );
 
 		await waitFor( () => {
-			expect( mockApiFetch ).toHaveBeenCalledWith( {
-				path: '/wc/v3/payments/file/file_1%2F..%2F..%2Fx%3Fy/content',
-				method: 'GET',
-			} );
+			expect( clickDownload ).toHaveBeenCalledTimes( 1 );
 		} );
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( mockApiFetch ).toHaveBeenCalledWith( {
+			path: '/wc/v3/payments/file/file_1%2F..%2F..%2Fx%3Fy/content',
+			method: 'GET',
+		} );
+		const anchor = clickDownload.mock.contexts[ 0 ] as HTMLAnchorElement;
+		expect( anchor.download ).toBe( 'evidence.pdf' );
+		expect( anchor.href ).toMatch( /^data:[^,]+;base64,ZXZpZGVuY2U=$/ );
+		expect(
+			screen.getByRole( 'button', { name: 'evidence.pdf' } )
+		).toBeEnabled();
 	} );
 
 	it( 'does not download a file with an invalid ID', async () => {
@@ -91,5 +113,9 @@ describe( 'IssuerEvidenceList file download', () => {
 			);
 		} );
 		expect( mockApiFetch ).not.toHaveBeenCalled();
+		expect( clickDownload ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', { name: 'evidence.pdf' } )
+		).toBeEnabled();
 	} );
 } );
