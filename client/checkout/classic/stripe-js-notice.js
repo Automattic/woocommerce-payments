@@ -20,7 +20,9 @@ import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
  *
  * Functions that need a method's state take its entry in the payment
  * processing module's components registry (or a lookup for it), and only
- * touch `mountedIn`, which they read, and `loadErrorMessage`, which they own.
+ * touch `mountedIn`, which they read, and `loadErrorMessage`, which they
+ * set and clear. `processPayment()` reads `loadErrorMessage` too: while it
+ * is set, the method is blocked and a submit is refused with that copy.
  */
 
 const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
