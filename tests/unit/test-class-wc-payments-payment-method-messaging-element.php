@@ -141,11 +141,10 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 		$this->assertStringEndsWith( '/dist/bnpl-site-messaging.js', wp_scripts()->registered['WCPAY_BNPL_SITE_MESSAGING']->src );
 		$this->assertTrue( wp_style_is( 'wcpay-bnpl-site-messaging', 'enqueued' ) );
 		$this->assertStringEndsWith( '/dist/bnpl-site-messaging.css', wp_styles()->registered['wcpay-bnpl-site-messaging']->src );
-		$this->assertContains( 'affirm', $script_data['paymentMethods'], 'Affirm should be included' );
-		$this->assertContains( 'klarna', $script_data['paymentMethods'], 'Klarna should be included' );
-		$this->assertNotContains( 'afterpay_clearpay', $script_data['paymentMethods'], 'Afterpay should not be included' );
-		$this->assertNotContains( 'card', $script_data['paymentMethods'], 'Card should not be included' );
-		$this->assertNotContains( 'ideal', $script_data['paymentMethods'], 'iDEAL should not be included' );
+		$payment_methods = $script_data['paymentMethods'];
+		$this->assertSame( [ 0, 1 ], array_keys( $payment_methods ) );
+		sort( $payment_methods, SORT_STRING );
+		$this->assertSame( [ 'affirm', 'klarna' ], $payment_methods );
 	}
 
 	/**
@@ -186,21 +185,21 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 		$this->assertFalse( wp_scripts()->get_data( 'WCPAY_BNPL_SITE_MESSAGING', 'data' ) );
 	}
 
-	/**
-	 * Test that init handles null WC()->customer gracefully.
-	 */
-	public function test_init_handles_null_customer() {
+	public function test_init_uses_store_country_without_a_customer() {
 		$this->setup_gateway_mocks();
 
+		update_option( 'woocommerce_default_country', 'CA:ON' );
 		$original_customer = WC()->customer;
 		WC()->customer     = null;
 
-		$result = $this->messaging_element->init();
+		try {
+			$result = $this->messaging_element->init();
+		} finally {
+			WC()->customer = $original_customer;
+		}
 
-		WC()->customer = $original_customer;
-
-		// Should complete without fatal error and return the container div.
 		$this->assertSame( '<div id="payment-method-message"></div>', $result );
+		$this->assertSame( 'CA', $this->get_script_data()['country'] );
 	}
 
 	/**
@@ -212,9 +211,11 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 		$original_cart = WC()->cart;
 		WC()->cart     = null;
 
-		$result = $this->messaging_element->init();
-
-		WC()->cart = $original_cart;
+		try {
+			$result = $this->messaging_element->init();
+		} finally {
+			WC()->cart = $original_cart;
+		}
 
 		// Should complete without fatal error and return the container div.
 		$this->assertSame( '<div id="payment-method-message"></div>', $result );

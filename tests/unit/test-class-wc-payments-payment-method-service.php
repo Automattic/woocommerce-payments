@@ -6,6 +6,7 @@
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Payment_Method;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Logger;
 
@@ -95,30 +96,31 @@ class WC_Payments_Payment_Method_Service_Test extends WCPAY_UnitTestCase {
 	 * Test get_card_info handles API exception gracefully.
 	 */
 	public function test_get_card_info_handles_api_exception() {
-		$order = $this->createMock( WC_Order::class );
-		$order->method( 'get_payment_method' )->willReturn( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$order->method( 'get_id' )->willReturn( 123 );
-
-		$this->mock_order_service
-			->method( 'get_payment_method_details' )
-			->willReturn( null );
-
-		$order->method( 'get_meta' )
-			->with( '_payment_method_id' )
-			->willReturn( 'pm_test_123' );
+		$order = new WC_Order();
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->update_meta_data( '_payment_method_id', 'pm_test_123' );
 
 		$this->mock_api_client
+			->expects( $this->once() )
 			->method( 'get_payment_method' )
+			->with( 'pm_test_123' )
 			->willThrowException( new API_Exception( 'API Error', 'api_error', 500 ) );
 
 		$original_card_info = [
 			'brand' => 'visa',
-			'last4' => '1234',
+			'last4' => '0012',
 		];
 
 		$result = $this->payment_method_service->get_card_info( $original_card_info, $order );
+		ksort( $result );
 
-		$this->assertEquals( $original_card_info, $result );
+		$this->assertSame(
+			[
+				'brand' => 'visa',
+				'last4' => '0012',
+			],
+			$result
+		);
 	}
 
 	/**
@@ -245,38 +247,62 @@ class WC_Payments_Payment_Method_Service_Test extends WCPAY_UnitTestCase {
 	 * Test get_card_info caches payment method details when retrieved from API.
 	 */
 	public function test_get_card_info_caches_payment_method_details() {
-		$order = $this->createMock( WC_Order::class );
-		$order->method( 'get_payment_method' )->willReturn( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$order->method( 'get_id' )->willReturn( 123 );
-
-		$this->mock_order_service
-			->method( 'get_payment_method_details' )
-			->willReturn( null );
-
-		$order->method( 'get_meta' )
-			->with( '_payment_method_id' )
-			->willReturn( 'pm_test_123' );
-
-		$payment_method_details = [
-			'type' => 'card',
-			'card' => [
-				'brand' => 'visa',
-				'last4' => '4242',
-			],
-		];
+		$order = new WC_Order();
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->update_meta_data( '_payment_method_id', 'pm_test_123' );
+		$order_id = $order->save();
+		$service  = new WC_Payments_Payment_Method_Service( $this->mock_api_client, WC_Payments::get_order_service() );
 
 		$this->mock_api_client
+			->expects( $this->once() )
 			->method( 'get_payment_method' )
 			->with( 'pm_test_123' )
-			->willReturn( $payment_method_details );
+			->willReturn(
+				[
+					'type' => Payment_Method::CARD,
+					'card' => [
+						'brand' => 'visa',
+						'last4' => '0042',
+					],
+				]
+			);
 
-		$this->mock_order_service
-			->expects( $this->once() )
-			->method( 'store_payment_method_details' )
-			->with( $order, $payment_method_details );
+		$result = $service->get_card_info( [], $order );
+		ksort( $result );
+		$this->assertSame(
+			[
+				'brand' => 'visa',
+				'last4' => '0042',
+			],
+			$result
+		);
 
-		$original_card_info = [];
+		// Read the backing store so an in-process metadata cache cannot satisfy the persistence assertion.
+		$stored_json = $this->get_stored_meta( $order_id, '_wcpay_payment_method_details' );
+		$this->assertNotNull( $stored_json );
+		$stored = json_decode( $stored_json, true, 512, JSON_THROW_ON_ERROR );
+		ksort( $stored );
+		ksort( $stored['card'] );
+		$this->assertSame(
+			[
+				'card' => [
+					'brand' => 'visa',
+					'last4' => '0042',
+				],
+				'type' => 'card',
+			],
+			$stored
+		);
 
-		$this->payment_method_service->get_card_info( $original_card_info, $order );
+		$reloaded_order = new WC_Order( $order_id );
+		$cached_result  = $service->get_card_info( [], $reloaded_order );
+		ksort( $cached_result );
+		$this->assertSame(
+			[
+				'brand' => 'visa',
+				'last4' => '0042',
+			],
+			$cached_result
+		);
 	}
 }
