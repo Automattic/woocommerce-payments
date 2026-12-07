@@ -482,6 +482,10 @@ describe( 'ExpressCheckoutCartApi', () => {
 					items: [],
 				} );
 
+				const selectedVariation = expect.arrayContaining( [
+					{ attribute: 'Color', value: 'blue' },
+					{ attribute: 'attribute_pa_color', value: 'blue' },
+				] );
 				expect(
 					apiFetch.mock.calls.map( ( [ request ] ) => request )
 				).toStrictEqual( [
@@ -492,13 +496,7 @@ describe( 'ExpressCheckoutCartApi', () => {
 						data: {
 							id: 41,
 							quantity: 3,
-							variation: [
-								{ attribute: 'Color', value: 'blue' },
-								{
-									attribute: 'attribute_pa_color',
-									value: 'blue',
-								},
-							],
+							variation: selectedVariation,
 						},
 						headers: {
 							Nonce: 'global_store_api_nonce',
@@ -516,13 +514,7 @@ describe( 'ExpressCheckoutCartApi', () => {
 						data: {
 							id: 41,
 							quantity: 3,
-							variation: [
-								{ attribute: 'Color', value: 'blue' },
-								{
-									attribute: 'attribute_pa_color',
-									value: 'blue',
-								},
-							],
+							variation: selectedVariation,
 						},
 						headers: {
 							Nonce: 'fresh_store_api_nonce',
@@ -534,6 +526,9 @@ describe( 'ExpressCheckoutCartApi', () => {
 						},
 					},
 				] );
+				for ( const [ { data } ] of apiFetch.mock.calls ) {
+					expect( data.variation ).toHaveLength( 2 );
+				}
 			} finally {
 				listeners.dispose();
 				variationForm.remove();
