@@ -204,6 +204,17 @@ function renderRefundConfirmationModal(
 		dispatch( 'core/notices' ).createErrorNotice(
 			__( 'Order cannot be refunded', 'woocommerce-payments' )
 		);
+		// Saving the order as Refunded would make WooCommerce record a full refund that never
+		// reaches the charge, so put the status back. Orders without a charge keep Refunded
+		// selected, since marking them refunded moves no money.
+		if ( getConfig( 'chargeId' ) ) {
+			const orderStatusElement: HTMLSelectElement | null =
+				document.querySelector( '#order_status' );
+			if ( orderStatusElement !== null ) {
+				orderStatusElement.value = orderStatus;
+				orderStatusElement.dispatchEvent( new Event( 'change' ) );
+			}
+		}
 		return;
 	}
 	if ( refundAmount <= 0 ) {

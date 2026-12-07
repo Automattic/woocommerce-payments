@@ -5,10 +5,31 @@
  * @package WooCommerce/Tests
  */
 
+use Symfony\Component\Process\Process;
+
 /**
  * Class PHPUnit_Utils.
  */
 class PHPUnit_Utils {
+
+	/**
+	 * Exercise an extension-presence variant in a PHP process that loads only the classes it uses.
+	 * Starting a WordPress test process would install tables and clear uploads in the parent's fixture.
+	 *
+	 * @param string $code Standalone PHP source.
+	 * @param string ...$arguments Paths to the source files to load.
+	 * @return string Output from the child.
+	 * @throws \Symfony\Component\Process\Exception\ExceptionInterface If PHP did not complete the probe successfully.
+	 */
+	public static function run_in_fresh_process( string $code, string ...$arguments ): string {
+		$environment = array_fill_keys( array_keys( getenv() + $_ENV ), false );
+		// PHP 7.4 can load JSON through php.ini. Keep configured extensions available to the child.
+		$environment['XDEBUG_MODE'] = 'off';
+		$process                    = new Process( [ PHP_BINARY, '-d', 'display_errors=stderr', '-r', $code, '--', ...$arguments ], null, $environment );
+		$process->mustRun();
+
+		return $process->getOutput();
+	}
 
 	/**
 	 * Utility function to call a protected/private class method.

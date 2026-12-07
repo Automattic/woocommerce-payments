@@ -20,13 +20,52 @@ class AbilityRegistrationTest extends WCPAY_UnitTestCase {
 
 	public function test_table_covers_every_registered_ability(): void {
 		$reflection = new \ReflectionClass( AbilitiesRegistrar::class );
-		$registered = $reflection->getReflectionConstant( 'ABILITY_CLASSES' )->getValue();
+		$registered = array_merge(
+			$reflection->getReflectionConstant( 'READ_ABILITY_CLASSES' )->getValue(),
+			$reflection->getReflectionConstant( 'WRITE_ABILITY_CLASSES' )->getValue()
+		);
 
 		$tested = array_column( $this->provider_abilities(), 0 );
 
 		sort( $registered );
 		sort( $tested );
 		$this->assertSame( $registered, $tested );
+	}
+
+	public function test_append_classes_preserves_existing_entries_and_adds_every_ability(): void {
+		add_filter( 'woocommerce_payments_write_abilities_enabled', '__return_true' );
+
+		$caller   = [ '\\Some\\Other\\Class', '\\Another\\Extension\\Class' ];
+		$appended = AbilitiesRegistrar::append_classes( $caller );
+
+		$this->assertSame( [ '\\Some\\Other\\Class', '\\Another\\Extension\\Class' ], array_slice( $appended, 0, 2 ) );
+		$this->assert_registered_abilities( array_slice( $appended, 2 ) );
+		$this->assert_registered_abilities( AbilitiesRegistrar::append_classes( [] ) );
+	}
+
+	public function test_write_enabled_registrar_appends_all_abilities_through_the_filter(): void {
+		if ( ! class_exists( '\\Automattic\\WooCommerce\\Internal\\Abilities\\AbilitiesLoader' ) ) {
+			$this->markTestSkipped( 'WooCommerce 10.9 AbilitiesLoader required.' );
+		}
+
+		$caller = [ '\\Some\\Other\\Class', '\\Another\\Extension\\Class' ];
+		add_filter( 'woocommerce_payments_write_abilities_enabled', '__return_true' );
+		AbilitiesRegistrar::init();
+
+		/** WooCommerce consumes the class list returned by this filter. */
+		$registered = apply_filters( 'woocommerce_ability_definition_classes', $caller ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+
+		$this->assertSame( [ '\\Some\\Other\\Class', '\\Another\\Extension\\Class' ], array_slice( $registered, 0, 2 ) );
+		$this->assert_registered_abilities( array_slice( $registered, 2 ) );
+	}
+
+	private function assert_registered_abilities( array $registered ): void {
+		$expected = array_column( $this->provider_abilities(), 0 );
+
+		sort( $expected );
+		sort( $registered );
+
+		$this->assertSame( $expected, $registered );
 	}
 
 	/**

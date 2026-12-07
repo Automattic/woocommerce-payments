@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Verify terminal reader, order, intent and receipt behavior.

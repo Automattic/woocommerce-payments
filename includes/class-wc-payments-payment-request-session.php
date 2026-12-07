@@ -87,9 +87,7 @@ class WC_Payments_Payment_Request_Session {
 	}
 
 	/**
-	 * Ensuring that the return URL for the "order received" page contains a query string parameter
-	 * that can later be identified to ensure we don't clear the cart.
-	 * This function is only executed when we're using the custom session handler on Store API requests.
+	 * Mark the order-received URL so a purchase from the isolated product cart leaves the shopper's regular cart intact.
 	 *
 	 * @param string $return_url The URL for the "Order received" page.
 	 *
