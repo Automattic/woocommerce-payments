@@ -1,4 +1,9 @@
 /**
+ * External dependencies
+ */
+import { dispatch } from '@wordpress/data';
+
+/**
  * Internal dependencies
  */
 import {
@@ -26,6 +31,18 @@ jest.mock( '@wordpress/hooks', () => ( {
 	applyFilters: jest.fn( ( _, value ) => value ),
 } ) );
 
+const mockUpdateAvailablePaymentMethods = jest.fn();
+jest.mock( '@wordpress/data', () => ( {
+	dispatch: jest.fn( ( storeName ) =>
+		storeName === 'wc/store/payment'
+			? {
+					__internalUpdateAvailablePaymentMethods:
+						mockUpdateAvailablePaymentMethods,
+				}
+			: {}
+	),
+} ) );
+
 describe( 'checkPaymentMethodIsAvailable', () => {
 	let mockApi;
 	let mockEceButton;
@@ -45,6 +62,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 
 	beforeEach( () => {
 		_resetForTesting();
+		mockUpdateAvailablePaymentMethods.mockClear();
 		eventHandlers = {};
 
 		mockEceButton = {
@@ -387,6 +405,289 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect( mockStripe.elements ).toHaveBeenLastCalledWith(
 				expect.objectContaining( { paymentMethodTypes: [ 'card' ] } )
 			);
+		} );
+	} );
+
+	describe( 'when Stripe.js is slow or missing', () => {
+		const SLOW_LOAD_MS = 5000;
+
+		afterEach( () => {
+			jest.useRealTimers();
+		} );
+
+		it( 'resolves false after 5 s when Stripe.js never loads', async () => {
+			jest.useFakeTimers();
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( () => {} )
+			);
+
+			const result = checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( '1000', 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+			let isSettled = false;
+			result.then( () => {
+				isSettled = true;
+			} );
+
+			// Still waiting just before the deadline, so it doesn't give up early.
+			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
+			expect( isSettled ).toBe( false );
+			await jest.advanceTimersByTimeAsync( 1 );
+
+			await expect( result ).resolves.toBe( false );
+		} );
+
+		it( 'shares one 5 s wait across the express methods checked in turn', async () => {
+			jest.useFakeTimers();
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( () => undefined )
+			);
+			const cart = createCart( '1000', 'USD' );
+			let isDone = false;
+
+			const results = ( async () => [
+				await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+				await checkPaymentMethodIsAvailable(
+					'googlePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+				await checkPaymentMethodIsAvailable(
+					'amazonPay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+			] )();
+			results.then( () => {
+				isDone = true;
+			} );
+			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+			expect( isDone ).toBe( true );
+			await expect( results ).resolves.toEqual( [ false, false, false ] );
+		} );
+
+		it( 'uses Stripe on a later call once it arrives late', async () => {
+			jest.useFakeTimers();
+			let resolveStripe;
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( ( resolve ) => {
+					resolveStripe = resolve;
+				} )
+			);
+			const cart = createCart( '1000', 'USD' );
+
+			const firstCall = checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
+			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+			await firstCall;
+			resolveStripe( mockStripe );
+			const secondResult = await checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
+
+			await expect( firstCall ).resolves.toBe( false );
+			expect( secondResult ).toBe( true );
+			expect(
+				mockApi.loadStripeForExpressCheckout
+			).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'asks block checkout to check the express methods again once Stripe.js arrives late', async () => {
+			jest.useFakeTimers();
+			let resolveStripe;
+			mockApi.loadStripeForExpressCheckout.mockReturnValue(
+				new Promise( ( resolve ) => {
+					resolveStripe = resolve;
+				} )
+			);
+			const cart = createCart( '1000', 'USD' );
+
+			await Promise.all( [
+				checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				),
+				jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+			] );
+			await checkPaymentMethodIsAvailable(
+				'googlePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
+			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
+			resolveStripe( mockStripe );
+			await jest.advanceTimersByTimeAsync( 0 );
+
+			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
+				1
+			);
+		} );
+
+		it( 'does not ask for another check when Stripe.js loads in time', async () => {
+			await checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( '1000', 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+
+			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
+		} );
+
+		describe( 'when Stripe.js settles after the wait', () => {
+			const STRIPE_LOAD_ERROR = new Error( 'Stripe object not found' );
+			let resolveStripe;
+			let rejectStripe;
+
+			// Runs one express check past the wait while Stripe.js is still loading.
+			const timeOutWhileStripeLoads = async () => {
+				mockApi.loadStripeForExpressCheckout.mockReturnValueOnce(
+					new Promise( ( resolve, reject ) => {
+						resolveStripe = resolve;
+						rejectStripe = reject;
+					} )
+				);
+				jest.useFakeTimers();
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						createCart( '1000', 'USD' ),
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+			};
+
+			// Lets the late settlement run, then waits one real tick so that a
+			// rejection nobody handled reaches Jest, which fails this test, while
+			// the test is still running.
+			const flushLateSettlement = async () => {
+				await jest.advanceTimersByTimeAsync( 0 );
+				jest.useRealTimers();
+				await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+			};
+
+			it( 'does not ask for another check when the late load fails', async () => {
+				await timeOutWhileStripeLoads();
+
+				resolveStripe( { error: STRIPE_LOAD_ERROR } );
+				await flushLateSettlement();
+
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).not.toHaveBeenCalled();
+			} );
+
+			it( 'clears the failed late load so a later check loads Stripe.js again', async () => {
+				const cart = createCart( '1000', 'USD' );
+				await timeOutWhileStripeLoads();
+				resolveStripe( { error: STRIPE_LOAD_ERROR } );
+				await flushLateSettlement();
+
+				const resultFromFailedLoad =
+					await checkPaymentMethodIsAvailable(
+						'applePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					);
+				const resultFromNewLoad = await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				);
+
+				expect( resultFromFailedLoad ).toBe( false );
+				expect( resultFromNewLoad ).toBe( true );
+				expect(
+					mockApi.loadStripeForExpressCheckout
+				).toHaveBeenCalledTimes( 2 );
+			} );
+
+			it( 'does not ask for another check when the late load rejects', async () => {
+				await timeOutWhileStripeLoads();
+
+				rejectStripe( STRIPE_LOAD_ERROR );
+				await flushLateSettlement();
+
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).not.toHaveBeenCalled();
+			} );
+
+			it( 'clears the rejected late load so a later check loads Stripe.js again', async () => {
+				const cart = createCart( '1000', 'USD' );
+				await timeOutWhileStripeLoads();
+				rejectStripe( STRIPE_LOAD_ERROR );
+				await flushLateSettlement();
+
+				const resultFromRejectedLoad =
+					await checkPaymentMethodIsAvailable(
+						'applePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					);
+				const resultFromNewLoad = await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				);
+
+				expect( resultFromRejectedLoad ).toBe( false );
+				expect( resultFromNewLoad ).toBe( true );
+				expect(
+					mockApi.loadStripeForExpressCheckout
+				).toHaveBeenCalledTimes( 2 );
+			} );
+
+			it( 'does not throw when block checkout has no payment store', async () => {
+				await timeOutWhileStripeLoads();
+				dispatch.mockReturnValueOnce( undefined );
+
+				resolveStripe( mockStripe );
+				await flushLateSettlement();
+
+				expect( dispatch ).toHaveBeenLastCalledWith(
+					'wc/store/payment'
+				);
+			} );
+
+			it( 'does not throw when the payment store has no re-check action', async () => {
+				await timeOutWhileStripeLoads();
+				dispatch.mockReturnValueOnce( {} );
+
+				resolveStripe( mockStripe );
+				await flushLateSettlement();
+
+				expect( dispatch ).toHaveBeenLastCalledWith(
+					'wc/store/payment'
+				);
+			} );
 		} );
 	} );
 } );
