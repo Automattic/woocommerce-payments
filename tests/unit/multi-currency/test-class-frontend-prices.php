@@ -47,10 +47,27 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	private $reported_currency_filter;
 
 	/**
+	 * $_GET as it was before the test.
+	 *
+	 * @var array
+	 */
+	private $original_get;
+
+	/**
+	 * The main query as it was before the test.
+	 *
+	 * @var WP_Query|null
+	 */
+	private $original_main_query;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_get        = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->original_main_query = $GLOBALS['wp_the_query'] ?? null;
 
 		$this->mock_compatibility   = $this->createMock( WCPay\MultiCurrency\Compatibility::class );
 		$this->mock_multi_currency  = $this->createMock( WCPay\MultiCurrency\MultiCurrency::class );
@@ -67,6 +84,9 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			remove_filter( 'woocommerce_currency', $this->reported_currency_filter, 5 );
 		}
 		WC()->session->cleanup_sessions();
+		$_GET = $this->original_get;
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the main query a test replaced.
+		$GLOBALS['wp_the_query'] = $this->original_main_query;
 
 		parent::tear_down();
 	}
@@ -1710,6 +1730,131 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		];
 
 		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $block, 1 ) );
+	}
+
+	public function test_registers_get_param_swap_around_woocommerce_price_clause() {
+		$this->assertSame( 9, has_filter( 'posts_clauses', [ $this->frontend_prices, 'swap_price_filter_get_params' ] ) );
+		$this->assertSame( 11, has_filter( 'posts_clauses', [ $this->frontend_prices, 'restore_price_filter_get_params' ] ) );
+	}
+
+	/**
+	 * The shop page's price clause reads $_GET, so it sees store amounts only while WooCommerce builds it.
+	 */
+	public function test_swap_converts_get_params_for_the_main_product_query_and_restore_puts_them_back() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query();
+		$_GET  = [
+			'min_price'    => '30',
+			'max_price'    => '40',
+			'filter_color' => 'blue',
+		];
+
+		$this->assertSame( [ 'where' => 'x' ], $this->frontend_prices->swap_price_filter_get_params( [ 'where' => 'x' ], $query ) );
+		$this->assertSame(
+			[
+				'min_price'    => '40',
+				'max_price'    => '54',
+				'filter_color' => 'blue',
+			],
+			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		);
+
+		$this->assertSame( [ 'where' => 'x' ], $this->frontend_prices->restore_price_filter_get_params( [ 'where' => 'x' ], $query ) );
+		$this->assertSame(
+			[
+				'min_price'    => '30',
+				'max_price'    => '40',
+				'filter_color' => 'blue',
+			],
+			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		);
+	}
+
+	public function test_swap_leaves_get_params_for_other_queries() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$this->main_product_query();
+		$_GET = [ 'min_price' => '30' ];
+
+		$secondary = new WP_Query();
+		$secondary->set( 'wc_query', 'product_query' );
+		$this->frontend_prices->swap_price_filter_get_params( [], $secondary );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$main_without_products = new WP_Query();
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Making it the main query, as go_to() does.
+		$GLOBALS['wp_the_query'] = $main_without_products;
+		$this->frontend_prices->swap_price_filter_get_params( [], $main_without_products );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * A second main product query in the same request converts from the shopper's amounts again.
+	 */
+	public function test_swap_and_restore_twice_in_one_request_converts_from_the_original_values() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency
+			->expects( $this->exactly( 2 ) )
+			->method( 'get_raw_conversion' )
+			->with( 30.0 )
+			->willReturnCallback( static fn( $amount ) => (float) $amount / 0.75 );
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '40' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * A restore without a swap before it, or without price params, leaves $_GET alone.
+	 */
+	public function test_restore_without_a_swap_leaves_get_params() {
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	public function test_swap_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$query = $this->main_product_query();
+		$_GET  = [
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+
+		$this->assertSame(
+			[
+				'min_price' => '30',
+				'max_price' => '40',
+			],
+			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		);
+	}
+
+	/**
+	 * Makes a new WooCommerce product query the main query. tear_down() restores the globals.
+	 *
+	 * @return WP_Query
+	 */
+	private function main_product_query() {
+		$query = new WP_Query();
+		$query->set( 'wc_query', 'product_query' );
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Making it the main query, as go_to() does.
+		$GLOBALS['wp_the_query'] = $query;
+
+		return $query;
 	}
 
 	/**

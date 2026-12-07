@@ -78,6 +78,14 @@ class FrontendPrices {
 	private $converting_price_range = false;
 
 	/**
+	 * The raw `$_GET` price params while swap_price_filter_get_params() has replaced them with store
+	 * amounts, or null when no swap is active.
+	 *
+	 * @var array|null
+	 */
+	private $original_price_filter_get_params = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param MultiCurrency $multi_currency The MultiCurrency instance.
@@ -139,6 +147,9 @@ class FrontendPrices {
 		add_filter( 'request', [ $this, 'convert_price_filter_query_vars' ] );
 		// 20 so WooCommerce has copied the collection's own price params into the query at 10.
 		add_filter( 'query_loop_block_query_vars', [ $this, 'convert_collection_price_filter_query_vars' ], 20, 3 );
+		// WC_Query adds the shop page's price clause from $_GET at 10; 9 and 11 bracket it.
+		add_filter( 'posts_clauses', [ $this, 'swap_price_filter_get_params' ], 9, 2 );
+		add_filter( 'posts_clauses', [ $this, 'restore_price_filter_get_params' ], 11, 2 );
 		// 1000 so a plugin that answers the range itself, such as a search service, has answered first.
 		add_filter( 'woocommerce_pre_product_filter_data', [ $this, 'convert_price_filter_range' ], 1000, 4 );
 	}
@@ -315,6 +326,76 @@ class FrontendPrices {
 		}
 
 		return $this->convert_price_filter_bounds( $query );
+	}
+
+	/**
+	 * Puts store-currency price params in `$_GET` while WooCommerce builds the shop page's price clause.
+	 *
+	 * Hooked to `posts_clauses` at 9. WC_Query reads `min_price` and `max_price` straight from `$_GET` for the
+	 * main product query, on the classic shop and product archives. The swap lasts only until
+	 * restore_price_filter_get_params() at 11, because layered-nav links and the price filter widget copy
+	 * `$_GET` into URLs, which must keep the shopper's amounts.
+	 *
+	 * @param array     $clauses  The query clauses, returned unchanged.
+	 * @param \WP_Query $wp_query The query being built.
+	 *
+	 * @return array
+	 */
+	public function swap_price_filter_get_params( $clauses, $wp_query ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filter values, as WooCommerce reads them.
+		if ( null !== $this->original_price_filter_get_params || ! $wp_query->is_main_query() || 'product_query' !== $wp_query->get( 'wc_query' ) ) {
+			return $clauses;
+		}
+
+		$original = array_intersect_key(
+			$_GET,
+			[
+				'min_price' => true,
+				'max_price' => true,
+			]
+		);
+		if ( empty( $original ) ) {
+			return $clauses;
+		}
+
+		$unslashed = wp_unslash( $original );
+		$converted = $this->convert_price_filter_bounds( $unslashed );
+		if ( $converted === $unslashed ) {
+			return $clauses;
+		}
+
+		$this->original_price_filter_get_params = $original;
+		foreach ( $converted as $key => $value ) {
+			if ( $value !== $unslashed[ $key ] ) {
+				$_GET[ $key ] = $value;
+			}
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		return $clauses;
+	}
+
+	/**
+	 * Puts back the shopper's `$_GET` price params once WooCommerce has built its price clause.
+	 *
+	 * Hooked to `posts_clauses` at 11.
+	 *
+	 * @param array     $clauses       The query clauses, returned unchanged.
+	 * @param \WP_Query $_unused_query The query being built.
+	 *
+	 * @return array
+	 */
+	public function restore_price_filter_get_params( $clauses, $_unused_query ) {
+		if ( null === $this->original_price_filter_get_params ) {
+			return $clauses;
+		}
+
+		foreach ( $this->original_price_filter_get_params as $key => $value ) {
+			$_GET[ $key ] = $value;
+		}
+		$this->original_price_filter_get_params = null;
+
+		return $clauses;
 	}
 
 	/**
