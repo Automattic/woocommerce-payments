@@ -1,16 +1,20 @@
 /**
  * External dependencies
  */
-import { screen, within } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	screen,
+	waitFor,
+	within,
+} from '@testing-library/react';
+import { createElement } from 'react';
 import { rest } from 'msw';
 
 /**
  * Internal dependencies
  */
-import {
-	overrideProperty,
-	trackIsolatedReactDocument,
-} from 'jest-utils/browser-state';
+import { overrideProperty, shareReactRuntime } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import { server } from 'jest-utils/msw-server';
 
@@ -22,7 +26,7 @@ const CAD = 'cad';
 const BALANCE = 12345;
 const euroFee = 185;
 const euroNet = 12160;
-const addWindowListener = window.addEventListener;
+const renderer: typeof import( 'react-dom/client' ) = shareReactRuntime();
 const completedPayout = {
 	id: 'po_instant_123',
 	currency: EUR,
@@ -68,10 +72,6 @@ const balancesResponse = ( payoutAmount: number ) => ( {
 } );
 
 function createBalances( container: HTMLElement ) {
-	const React = jest.requireActual< typeof import( 'react' ) >( 'react' );
-	const { act, cleanup, fireEvent, render, waitFor } = jest.requireActual<
-		typeof import( '@testing-library/react/pure' )
-	>( '@testing-library/react/pure' );
 	const { register, select, subscribe } =
 		jest.requireActual< typeof import( '@wordpress/data' ) >(
 			'@wordpress/data'
@@ -89,12 +89,14 @@ function createBalances( container: HTMLElement ) {
 	const { default: AccountBalances } = jest.requireActual<
 		typeof import( 'wcpay/components/account-balances' )
 	>( 'wcpay/components/account-balances' );
-	const balances = React.createElement( AccountBalances );
-	let view;
+	const root = renderer.createRoot( container );
+	const renderBalances = () =>
+		act( () => root.render( createElement( AccountBalances ) ) );
+	const unmount = () => act( () => root.unmount() );
 	try {
-		view = render( balances, { container } );
+		renderBalances();
 	} catch ( error ) {
-		cleanup();
+		unmount();
 		throw error;
 	}
 
@@ -102,14 +104,14 @@ function createBalances( container: HTMLElement ) {
 		act,
 		fireEvent,
 		waitFor,
-		unmount: view.unmount,
+		unmount,
 		changeCurrency: ( url: URL ) => {
 			getHistory().replace( {
 				pathname: url.pathname,
 				search: url.search,
 				hash: url.hash,
 			} );
-			view.rerender( React.createElement( AccountBalances ) );
+			renderBalances();
 		},
 		deposits: select( store ),
 		notices: select( noticesStore ),
@@ -160,8 +162,6 @@ test( 'confirms the selected currency and records the instant payout', async () 
 		document.head.querySelectorAll( 'style[data-emotion]' )
 	);
 	const historyListeners: EventListenerOrEventListenerObject[] = [];
-	let restoreDocument:
-		ReturnType< typeof trackIsolatedReactDocument > | undefined;
 	const container = document.body.appendChild(
 		document.createElement( 'div' )
 	);
@@ -237,6 +237,7 @@ test( 'confirms the selected currency and records the instant payout', async () 
 		);
 		// WooCommerce caches its browser history and keeps its popstate listener.
 		// This mount has its own module instance, so tear down that listener too.
+		const addWindowListener = window.addEventListener;
 		const restoreAddListener = overrideProperty(
 			window,
 			'addEventListener',
@@ -248,7 +249,6 @@ test( 'confirms the selected currency and records the instant payout', async () 
 			}
 		);
 		try {
-			restoreDocument = trackIsolatedReactDocument( document );
 			app = mountBalances( container );
 		} finally {
 			restoreAddListener();
@@ -393,7 +393,6 @@ test( 'confirms the selected currency and records the instant payout', async () 
 				app?.unmount();
 			} finally {
 				container.remove();
-				restoreDocument?.();
 				if ( bodyClass === null ) {
 					document.body.removeAttribute( 'class' );
 				} else {

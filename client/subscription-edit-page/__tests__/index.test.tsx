@@ -2,7 +2,7 @@
 /**
  * External dependencies
  */
-import { within } from '@testing-library/react';
+import { act, within } from '@testing-library/react';
 import type { Root } from 'react-dom/client';
 
 /**
@@ -10,11 +10,9 @@ import type { Root } from 'react-dom/client';
  */
 import { fetchUserTokens } from '..';
 import type { Token } from '../types';
-import {
-	overrideProperty,
-	trackIsolatedReactDocument,
-} from 'jest-utils/browser-state';
+import { overrideProperty, shareReactRuntime } from 'jest-utils/browser-state';
 
+const reactDom: typeof import( 'react-dom/client' ) = shareReactRuntime();
 const GATEWAY = 'woocommerce_payments_amazon_pay';
 const cardGateway = 'woocommerce_payments';
 const ajaxUrl = 'http://test.com/wp-admin/admin-ajax.php';
@@ -169,16 +167,13 @@ describe( 'Payment method selector on the subscription editor', () => {
 		// Track the real roots only to unmount them before removing the form.
 		const roots: Root[] = [];
 		const restoreJQuery = overrideProperty( globalThis, 'jQuery', jquery );
-		const restoreDocument = trackIsolatedReactDocument( document );
-		let act!: typeof import( '@testing-library/react' ).act;
 		const closeEditor = () => {
 			unmount = undefined;
 			try {
-				act?.( () =>
+				act( () =>
 					roots.splice( 0 ).forEach( ( root ) => root.unmount() )
 				);
 			} finally {
-				restoreDocument();
 				restoreJQuery();
 			}
 		};
@@ -193,20 +188,15 @@ describe( 'Payment method selector on the subscription editor', () => {
 				element.removeAttribute( 'id' );
 			}
 			jest.isolateModules( () => {
-				( { act } = jest.requireActual(
-					'@testing-library/react/pure'
-				) );
-				const reactDom =
-					jest.requireActual< typeof import( 'react-dom/client' ) >(
-						'react-dom/client'
-					);
 				const createRoot = reactDom.createRoot;
 				const restoreCreateRoot = overrideProperty(
 					reactDom,
 					'createRoot',
 					( ...args: Parameters< typeof createRoot > ) => {
 						const root = createRoot( ...args );
-						roots.push( root );
+						if ( args[ 0 ] === slot || args[ 0 ] === amazonSlot ) {
+							roots.push( root );
+						}
 						return root;
 					}
 				);
