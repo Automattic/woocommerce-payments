@@ -300,15 +300,13 @@ export function restoreStripeJsSlowNotices( getComponents ) {
  * @param {Object}      components The method's components entry.
  */
 export function clearStripeJsSlowNotice( domElement, components ) {
-	const wasBlocked = !! components?.loadErrorMessage;
+	const wasBlocked = !! components.loadErrorMessage;
 	const notice = domElement.querySelector( `.${ STRIPE_JS_NOTICE_CLASS }` );
 	if ( ! wasBlocked && ! notice ) {
 		return;
 	}
 
-	if ( wasBlocked ) {
-		delete components.loadErrorMessage;
-	}
+	delete components.loadErrorMessage;
 
 	// Only follow up a notice screen readers heard.
 	if ( wasBlocked && isBlockageAnnounced ) {
