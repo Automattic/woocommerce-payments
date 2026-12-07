@@ -1579,7 +1579,7 @@ describe( 'Stripe.js slow to load', () => {
 		cancel();
 		jest.advanceTimersByTime( SLOW_LOAD_MS );
 
-		expect( cardElement.querySelector( '.woocommerce-error' ) ).toBeNull();
+		expect( getNotice( cardElement ) ).toBeNull();
 	} );
 
 	test( 'clears the notice when the element mounts late', async () => {
@@ -2058,7 +2058,7 @@ describe( 'Stripe.js slow to load', () => {
 
 		restoreStripeJsSlowNotices();
 
-		expect( cardElement.querySelector( '.woocommerce-error' ) ).toBeNull();
+		expect( getNotice( cardElement ) ).toBeNull();
 	} );
 
 	describe( 'mounting every method', () => {
@@ -2081,7 +2081,8 @@ describe( 'Stripe.js slow to load', () => {
 			expect( mockMountFunction ).toHaveBeenCalledWith( idealElement );
 			expect( onMounted ).toHaveBeenCalledWith( cardElement );
 			expect( onMounted ).toHaveBeenCalledWith( idealElement );
-			expect( document.querySelector( '.woocommerce-error' ) ).toBeNull();
+			expect( getNotice( cardElement ) ).toBeNull();
+			expect( getNotice( idealElement ) ).toBeNull();
 		} );
 
 		// onMounted applies the method's country restriction, which a box
@@ -2146,9 +2147,7 @@ describe( 'Stripe.js slow to load', () => {
 			).rejects.toThrow( "reading 'card'" );
 			jest.advanceTimersByTime( SLOW_LOAD_MS );
 
-			expect(
-				cardElement.querySelector( '.woocommerce-error' )
-			).toBeNull();
+			expect( getNotice( cardElement ) ).toBeNull();
 		} );
 
 		test.each( [
@@ -2172,9 +2171,7 @@ describe( 'Stripe.js slow to load', () => {
 				delete window.Stripe;
 				jest.advanceTimersByTime( SLOW_LOAD_MS );
 
-				expect(
-					cardElement.querySelector( '.woocommerce-error' )
-				).toBeNull();
+				expect( getNotice( cardElement ) ).toBeNull();
 			}
 		);
 
