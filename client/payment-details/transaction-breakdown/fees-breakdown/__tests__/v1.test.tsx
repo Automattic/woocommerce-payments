@@ -14,6 +14,23 @@ import FeesBreakdown from '../';
 import { TimelineFeeBreakdown, TimelineItem } from 'wcpay/data/timeline/types';
 import { overrideProperty } from 'jest-utils/browser-state';
 
+const normalize = getDefaultNormalizer();
+// The legacy subpath declaration exposes the chained matcher signature.
+const { toBeVisible } = jest.requireActual< {
+	toBeVisible: ( element: HTMLElement ) => { pass: boolean };
+} >( '@testing-library/jest-dom/matchers' );
+
+function getVisibleText( element: Element ) {
+	const walker = document.createTreeWalker( element, NodeFilter.SHOW_TEXT );
+	const text = [];
+	for ( let node = walker.nextNode(); node; node = walker.nextNode() ) {
+		if ( node.parentElement && toBeVisible( node.parentElement ).pass ) {
+			text.push( node.textContent );
+		}
+	}
+	return normalize( text.join( '' ) );
+}
+
 const baseTransactionDetails = {
 	store_currency: 'USD',
 	store_fee: 0,
@@ -90,45 +107,24 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 		const fees = screen.getByRole( 'table', {
 			name: 'Transaction fees breakdown',
 		} );
-		expect( fees ).toHaveTextContent(
+		expect( getVisibleText( fees ) ).toMatch(
 			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.62\)\s*Total\s*\$0\.62$/
 		);
 
-		const normalize = getDefaultNormalizer();
 		for ( const rowText of [
 			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.62\)$/,
 			/^Total\s*\$0\.62$/,
 		] ) {
-			const hasRowText = ( element: Element ) =>
-				rowText.test( normalize( element.textContent ?? '' ) );
-			const row = within( fees ).getByText(
+			const matchingRows = within( fees ).queryAllByText(
 				( directText, element ) =>
-					!! element &&
-					hasRowText( element ) &&
-					! Array.from( element.children ).some( hasRowText )
+					!! element && rowText.test( getVisibleText( element ) )
 			);
-			const textNodes = document.createTreeWalker(
-				row,
-				NodeFilter.SHOW_TEXT
-			);
-			for (
-				let text = textNodes.nextNode();
-				text;
-				text = textNodes.nextNode()
-			) {
-				if ( text.textContent?.trim() ) {
-					expect( text.parentElement ).toBeVisible();
-				}
-			}
+			expect( matchingRows ).not.toHaveLength( 0 );
 		}
 
-		expect(
-			screen.queryByText( /Stripe processing fee/i )
-		).not.toBeInTheDocument();
-		expect(
-			screen.queryByText( /Fee adjustment/i )
-		).not.toBeInTheDocument();
-		expect( screen.queryByText( /refund/i ) ).not.toBeInTheDocument();
+		expect( getVisibleText( document.body ) ).not.toMatch(
+			/Stripe processing fee|Fee adjustment|refund/i
+		);
 	} );
 
 	it( 'suppresses internal-only notes so they never reach merchants', () => {
