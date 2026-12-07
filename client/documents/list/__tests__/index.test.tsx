@@ -4,9 +4,13 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import user from '@testing-library/user-event';
-import { getQuery, updateQueryString } from '@woocommerce/navigation';
+import {
+	getHistory,
+	getQuery,
+	updateQueryString,
+} from '@woocommerce/navigation';
 import { useUserPreferences } from '@woocommerce/data';
 
 /**
@@ -16,6 +20,7 @@ import { DocumentsList } from '../';
 import { useDocuments, useDocumentsSummary } from 'wcpay/data/documents';
 import type { Document } from 'wcpay/data/documents/hooks';
 import VatForm from 'wcpay/vat/form';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 jest.mock( 'wcpay/data/documents', () => ( {
 	useDocuments: jest.fn(),
@@ -71,37 +76,58 @@ const getMockDocuments: () => Document[] = () => [
 	},
 ];
 
-describe( 'Documents list', () => {
-	let container: Element;
-	let rerender: ( ui: React.ReactElement ) => void;
-	beforeEach( () => {
-		global.wcpaySettings = {
-			accountStatus: { hasSubmittedVatData: true },
-			dateFormat: 'M j, Y',
-		};
+let incomingLocation: ReturnType< typeof getHistory >[ 'location' ];
+let incomingUrl: string;
+let incomingSettings: typeof global.wcpaySettings;
 
-		mockUseDocuments.mockReturnValue( {
-			documents: getMockDocuments(),
-			isLoading: false,
-			documentsError: undefined,
-		} );
+beforeEach( () => {
+	incomingUrl =
+		window.location.pathname +
+		window.location.search +
+		window.location.hash;
+	incomingLocation = getHistory().location;
+	getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
+	incomingSettings = global.wcpaySettings;
+	global.wcpaySettings = {
+		...incomingSettings,
+		accountStatus: { hasSubmittedVatData: true },
+		dateFormat: 'M j, Y',
+	};
 
-		mockUseDocumentsSummary.mockReturnValue( {
-			documentsSummary: {
-				count: 10,
-			},
-			isLoading: false,
-		} );
-
-		mockUseUserPreferences.mockReturnValue( {
-			updateUserPreferences: jest.fn(),
-			wc_payments_documents_hidden_columns: '',
-			isRequesting: false,
-		} as any );
-
-		( { container, rerender } = render( <DocumentsList /> ) );
+	mockUseDocuments.mockReturnValue( {
+		documents: getMockDocuments(),
+		isLoading: false,
+		documentsError: undefined,
 	} );
 
+	mockUseDocumentsSummary.mockReturnValue( {
+		documentsSummary: {
+			count: 10,
+		},
+		isLoading: false,
+	} );
+
+	mockUseUserPreferences.mockReturnValue( {
+		updateUserPreferences: jest.fn(),
+		wc_payments_documents_hidden_columns: '',
+		isRequesting: false,
+	} as any );
+} );
+
+afterEach( () => {
+	global.wcpaySettings = incomingSettings;
+	getHistory().replace( incomingUrl, incomingLocation.state );
+} );
+
+async function sortBy(
+	field: string,
+	rerender: ( ui: React.ReactElement ) => void
+) {
+	await user.click( screen.getByRole( 'button', { name: field } ) );
+	rerender( <DocumentsList /> );
+}
+
+describe( 'Documents list', () => {
 	function expectSortingToBe( field: string, direction: string ) {
 		expect( getQuery().orderby ).toEqual( field );
 		expect( getQuery().order ).toEqual( direction );
@@ -113,86 +139,139 @@ describe( 'Documents list', () => {
 		expect( useDocumentsCall[ 0 ].order ).toEqual( direction );
 	}
 
-	async function sortBy( field: string ) {
-		await user.click( screen.getByRole( 'button', { name: field } ) );
-		rerender( <DocumentsList /> );
-	}
-
 	test( 'renders correctly', () => {
-		expect( container ).toMatchSnapshot();
+		render( <DocumentsList /> );
+
+		expect(
+			screen.getByRole( 'heading', { name: 'Documents' } )
+		).toBeVisible();
+		const table = within(
+			screen.getByRole( 'table', { name: 'Documents' } )
+		);
+		expect(
+			table.getByRole( 'button', { name: 'Date and time' } )
+		).toHaveAccessibleDescription(
+			'Sort by Date and time in ascending order'
+		);
+		const type = table.getByRole< HTMLTableCellElement >( 'columnheader', {
+			name: 'Type',
+		} );
+		const description = table.getByRole< HTMLTableCellElement >(
+			'columnheader',
+			{ name: 'Description' }
+		);
+		const download = table.getByRole< HTMLTableCellElement >(
+			'columnheader',
+			{ name: 'Download' }
+		);
+		expect( type ).toBeVisible();
+		expect( description ).toBeVisible();
+		expect( download ).toBeVisible();
+		const rows = table
+			.getAllByRole< HTMLTableRowElement >( 'row' )
+			.slice( 1 );
+		expect(
+			rows.map(
+				( row ) => within( row ).getByRole( 'rowheader' ).textContent
+			)
+		).toStrictEqual( [ 'Jan 2, 2020', 'Jan 4, 2020' ] );
+		for ( const row of rows ) {
+			const invoiceType = within( row ).getByRole( 'cell', {
+				name: 'Tax Invoice',
+			} );
+			const invoiceDescription = within( row ).getByRole( 'cell', {
+				name: 'Tax invoice without proper period dates',
+			} );
+			expect( invoiceType ).toBe( row.cells[ type.cellIndex ] );
+			expect( invoiceType ).toBeVisible();
+			expect( invoiceDescription ).toBe(
+				row.cells[ description.cellIndex ]
+			);
+			expect( invoiceDescription ).toBeVisible();
+			expect(
+				within( row.cells[ download.cellIndex ] ).getByRole( 'button', {
+					name: 'Download',
+				} )
+			).toBeEnabled();
+		}
+		expect(
+			screen.getByRole( 'button', { name: 'All documents' } )
+		).toBeVisible();
+		expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+			/^10\s*documents$/
+		);
 	} );
 
 	test( 'sorts by default field date', async () => {
-		await sortBy( 'Date and time' );
+		const { rerender } = render( <DocumentsList /> );
+		await sortBy( 'Date and time', rerender );
 		expectSortingToBe( 'date', 'asc' );
 
-		await sortBy( 'Date and time' );
+		await sortBy( 'Date and time', rerender );
 		expectSortingToBe( 'date', 'desc' );
 	} );
 
-	test( 'renders table summary only when the documents summary data is available', () => {
-		mockUseDocumentsSummary.mockReturnValue( {
-			documentsSummary: {},
-			isLoading: true,
-		} );
+	test.each( [
+		{ suffix: '', count: 10, text: /^10\s*documents$/ },
+		{ suffix: ' with a single document', count: 1, text: /^1\s*document$/ },
+	] )(
+		'renders table summary only when the documents summary data is available$suffix',
+		( { count, text } ) => {
+			if ( count === 1 ) {
+				mockUseDocuments.mockReturnValue( {
+					documents: [ getMockDocuments()[ 0 ] ],
+					isLoading: false,
+					documentsError: undefined,
+				} );
+			}
+			mockUseDocumentsSummary.mockReturnValue( {
+				documentsSummary: {},
+				isLoading: false,
+			} );
 
-		( { container } = render( <DocumentsList /> ) );
-		let tableSummary = container.querySelectorAll(
-			'.woocommerce-table__summary'
-		);
-		expect( tableSummary ).toHaveLength( 0 );
+			const { rerender } = render( <DocumentsList /> );
+			expect(
+				screen.queryByRole( 'complementary' )
+			).not.toBeInTheDocument();
 
-		mockUseDocumentsSummary.mockReturnValue( {
-			documentsSummary: {
-				count: 10,
-			},
-			isLoading: false,
-		} );
+			mockUseDocumentsSummary.mockReturnValue( {
+				documentsSummary: { count },
+				isLoading: true,
+			} );
+			rerender( <DocumentsList /> );
+			expect(
+				screen.queryByRole( 'complementary' )
+			).not.toBeInTheDocument();
 
-		( { container } = render( <DocumentsList /> ) );
-		tableSummary = container.querySelectorAll(
-			'.woocommerce-table__summary'
-		);
+			mockUseDocumentsSummary.mockReturnValue( {
+				documentsSummary: { count },
+				isLoading: false,
+			} );
+			rerender( <DocumentsList /> );
 
-		expect( tableSummary ).toHaveLength( 1 );
-	} );
-
-	test( 'renders table summary only when the documents summary data is available with a single document', () => {
-		mockUseDocumentsSummary.mockReturnValue( {
-			documentsSummary: {},
-			isLoading: true,
-		} );
-
-		( { container } = render( <DocumentsList /> ) );
-		let tableSummary = container.querySelectorAll(
-			'.woocommerce-table__summary'
-		);
-		expect( tableSummary ).toHaveLength( 0 );
-
-		mockUseDocumentsSummary.mockReturnValue( {
-			documentsSummary: {
-				count: 1,
-			},
-			isLoading: false,
-		} );
-
-		( { container } = render( <DocumentsList /> ) );
-		tableSummary = container.querySelectorAll(
-			'.woocommerce-table__summary'
-		);
-
-		expect( tableSummary ).toHaveLength( 1 );
-		expect( container ).toMatchSnapshot();
-	} );
+			expect( screen.getByRole( 'complementary' ) ).toHaveTextContent(
+				text
+			);
+		}
+	);
 } );
 
 describe( 'Document download button', () => {
+	let openDownload: jest.MockedFunction< typeof window.open >;
+	let restoreOpen: () => void;
+	beforeEach( () => {
+		openDownload = jest.fn( () => null );
+		restoreOpen = overrideWindowMethod( 'open', openDownload );
+	} );
+	afterEach( () => {
+		restoreOpen();
+		jest.mocked( VatForm ).mockReset();
+	} );
+
 	let downloadButton: HTMLElement;
 
 	describe( 'for VAT invoices', () => {
 		beforeEach( () => {
-			window.open = jest.fn();
-
 			mockUseDocuments.mockReturnValue( {
 				documents: [
 					{
@@ -205,6 +284,11 @@ describe( 'Document download button', () => {
 				],
 				isLoading: false,
 				documentsError: undefined,
+			} );
+
+			mockUseDocumentsSummary.mockReturnValue( {
+				documentsSummary: { count: 1 },
+				isLoading: false,
 			} );
 
 			jest.mocked( VatForm ).mockImplementation( ( { onCompleted } ) => (
@@ -225,6 +309,7 @@ describe( 'Document download button', () => {
 		describe( 'if VAT data has been submitted', () => {
 			beforeEach( () => {
 				global.wcpaySettings = {
+					...incomingSettings,
 					accountStatus: { hasSubmittedVatData: true },
 					dateFormat: 'M j, Y',
 				};
@@ -239,7 +324,8 @@ describe( 'Document download button', () => {
 			it( 'should download the document ', async () => {
 				await user.click( downloadButton );
 
-				expect( window.open ).toHaveBeenCalledWith(
+				expect( openDownload ).toHaveBeenCalledTimes( 1 );
+				expect( openDownload ).toHaveBeenCalledWith(
 					'https://site.com/wp-json/wc/v3/payments/documents/vat_invoice_123456?_wpnonce=random_wp_rest_nonce',
 					'_blank'
 				);
@@ -249,6 +335,7 @@ describe( 'Document download button', () => {
 		describe( "if VAT data hasn't been submitted", () => {
 			beforeEach( () => {
 				global.wcpaySettings = {
+					...incomingSettings,
 					accountStatus: { hasSubmittedVatData: false },
 					dateFormat: 'M j, Y',
 				};
@@ -263,7 +350,7 @@ describe( 'Document download button', () => {
 			it( 'should not download the document', async () => {
 				await user.click( downloadButton );
 
-				expect( window.open ).not.toHaveBeenCalled();
+				expect( openDownload ).not.toHaveBeenCalled();
 			} );
 
 			it( 'should open the tax details modal', async () => {
@@ -287,7 +374,13 @@ describe( 'Document download button', () => {
 				beforeEach( async () => {
 					await user.click( downloadButton );
 
-					await user.click( screen.getByText( 'Complete' ) );
+					await user.click(
+						within(
+							screen.getByRole( 'dialog', {
+								name: 'Set your tax details',
+							} )
+						).getByRole( 'button', { name: 'Complete' } )
+					);
 				} );
 
 				it( 'should close the modal', () => {
@@ -305,7 +398,8 @@ describe( 'Document download button', () => {
 				} );
 
 				it( 'should automatically download the document', () => {
-					expect( window.open ).toHaveBeenCalledWith(
+					expect( openDownload ).toHaveBeenCalledTimes( 1 );
+					expect( openDownload ).toHaveBeenCalledWith(
 						'https://site.com/wp-json/wc/v3/payments/documents/vat_invoice_123456?_wpnonce=random_wp_rest_nonce',
 						'_blank'
 					);
@@ -316,13 +410,28 @@ describe( 'Document download button', () => {
 } );
 
 describe( 'Direct document download', () => {
+	let openDownload: jest.MockedFunction< typeof window.open >;
+	let restoreOpen: () => void;
 	beforeEach( () => {
-		window.open = jest.fn();
-
+		openDownload = jest.fn( () => null );
+		restoreOpen = overrideWindowMethod( 'open', openDownload );
+		mockUseDocuments.mockReturnValue( {
+			documents: [],
+			isLoading: false,
+			documentsError: undefined,
+		} );
+		mockUseDocumentsSummary.mockReturnValue( {
+			documentsSummary: { count: 0 },
+			isLoading: false,
+		} );
 		global.wcpaySettings = {
+			...incomingSettings,
 			accountStatus: { hasSubmittedVatData: true },
 			dateFormat: 'M j, Y',
 		};
+	} );
+	afterEach( () => {
+		restoreOpen();
 	} );
 
 	it( 'should not download the document if document type is missing', () => {
@@ -330,7 +439,7 @@ describe( 'Direct document download', () => {
 
 		render( <DocumentsList /> );
 
-		expect( window.open ).not.toHaveBeenCalled();
+		expect( openDownload ).not.toHaveBeenCalled();
 	} );
 
 	it( 'should not download the document if document ID is missing', () => {
@@ -338,7 +447,7 @@ describe( 'Direct document download', () => {
 
 		render( <DocumentsList /> );
 
-		expect( window.open ).not.toHaveBeenCalled();
+		expect( openDownload ).not.toHaveBeenCalled();
 	} );
 
 	it( 'should not download the document if document ID is invalid', () => {
@@ -351,7 +460,7 @@ describe( 'Direct document download', () => {
 
 		render( <DocumentsList /> );
 
-		expect( window.open ).not.toHaveBeenCalled();
+		expect( openDownload ).not.toHaveBeenCalled();
 	} );
 
 	it( 'should encode the document ID from the query', () => {
@@ -364,7 +473,8 @@ describe( 'Direct document download', () => {
 
 		render( <DocumentsList /> );
 
-		expect( window.open ).toHaveBeenCalledWith(
+		expect( openDownload ).toHaveBeenCalledTimes( 1 );
+		expect( openDownload ).toHaveBeenCalledWith(
 			'https://site.com/wp-json/wc/v3/payments/documents/..%2F..%2Fwp%2Fv2%2Fusers%2Fme?_wpnonce=random_wp_rest_nonce',
 			'_self'
 		);
@@ -379,7 +489,8 @@ describe( 'Direct document download', () => {
 
 		render( <DocumentsList /> );
 
-		expect( window.open ).toHaveBeenCalledWith(
+		expect( openDownload ).toHaveBeenCalledTimes( 1 );
+		expect( openDownload ).toHaveBeenCalledWith(
 			'https://site.com/wp-json/wc/v3/payments/documents/vat_invoice_123456?_wpnonce=random_wp_rest_nonce',
 			'_self'
 		);
