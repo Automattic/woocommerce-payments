@@ -1,134 +1,76 @@
-/**
- * Internal dependencies
- */
-import * as upeStyles from '..';
-
 describe( 'WooPay appearance theming', () => {
-	const mockElement = document.createElement( 'input' );
-	const cssPropertiesCamel = {
-		fontFamily:
-			'"Source Sans Pro", HelveticaNeue-Light, "Helvetica Neue Light"',
-		color: 'rgb(109, 109, 109)',
-		backgroundColor: 'rgba(0, 0, 0, 0)',
-		unsuportedProperty: 'some value',
-		outlineColor: 'rgb(150, 88, 138)',
-		outlineWidth: '1px',
-		fontSize: '12px',
-		padding: '10px',
-	};
-	const cssPropertiesDashed = {
-		'font-family':
-			'"Source Sans Pro", HelveticaNeue-Light, "Helvetica Neue Light"',
-		color: 'rgb(109, 109, 109)',
-		'background-color': 'rgba(0, 0, 0, 0)',
-		'unsuported-property': 'some value',
-		'outline-color': 'rgb(150, 88, 138)',
-		'outline-width': '1px',
-		'font-size': '12px',
-		padding: '10px',
-	};
-	const mockCSStyleDeclaration = {
-		...cssPropertiesCamel,
-		length: 8,
-		0: 'color',
-		1: 'backgroundColor',
-		2: 'fontFamily',
-		3: 'unsuportedProperty',
-		4: 'outlineColor',
-		5: 'outlineWidth',
-		6: 'fontSize',
-		7: 'padding',
-		getPropertyValue: ( propertyName ) =>
-			cssPropertiesDashed[ propertyName ],
-	};
+	let page;
+	let getAppearance;
+
+	beforeEach( () => {
+		jest.isolateModules( () => {
+			( { getAppearance } = jest.requireActual( '..' ) );
+		} );
+
+		page = document.createElement( 'div' );
+		page.className = 'woocommerce-checkout';
+		page.innerHTML = `
+			<header class="site-header">
+				<nav><a href="/shop" style="color: white">Shop</a></nav>
+			</header>
+			<form class="checkout">
+				<div id="customer_details" style="background-color: rgb(19, 24, 31)">
+					<h2>Billing details</h2>
+					<a href="/terms" style="color: rgb(0, 102, 204)">Terms</a>
+					<div class="woocommerce-billing-fields__field-wrapper">
+						<p class="form-row">
+							<label for="billing_first_name" style="color: rgb(82, 105, 121)">Name</label>
+							<input type="text" id="billing_first_name" style="font-size: 15px" />
+						</p>
+					</div>
+				</div>
+				<div id="payment" style="background-color: white">
+					<button id="place_order" type="submit">Place order</button>
+				</div>
+				<table class="woocommerce-checkout-review-order-table" style="background-color: rgb(244, 245, 246)"></table>
+			</form>
+			<footer class="site-footer"><a href="/help">Help</a></footer>
+			<div class="wc-block-checkout__contact-fields">
+				<div class="wc-block-components-text-input">
+					<label for="email" style="color: red">Email address</label>
+					<input type="email" id="email" style="font-size: 19px" />
+				</div>
+			</div>`;
+		document.body.appendChild( page );
+	} );
+
+	afterEach( () => {
+		page.remove();
+	} );
 
 	test( 'getAppearance for woopay_shortcode_checkout includes WooPay rules with correct link priority', () => {
-		const contentLink = document.createElement( 'a' );
-		const navLink = document.createElement( 'a' );
-		const accentColor = 'rgb(0, 102, 204)';
-		const navColor = 'rgb(255, 255, 255)';
+		const appearance = getAppearance( 'woopay_shortcode_checkout', true );
 
-		const accentStyleDeclaration = {
-			...cssPropertiesCamel,
-			color: accentColor,
-			getPropertyValue: ( prop ) => {
-				if ( prop === 'color' ) return accentColor;
-				return cssPropertiesDashed[ prop ];
-			},
-		};
-		const navStyleDeclaration = {
-			...cssPropertiesCamel,
-			color: navColor,
-			getPropertyValue: ( prop ) => {
-				if ( prop === 'color' ) return navColor;
-				return cssPropertiesDashed[ prop ];
-			},
-		};
-
-		const scope = {
-			querySelector: jest.fn( ( selector ) => {
-				// Content-area link — should win for .Link color.
-				if ( selector === 'form.checkout a' ) return contentLink;
-				// Bare fallback — should NOT win.
-				if ( selector === 'a' ) return navLink;
-				// Everything else uses default mock element.
-				return mockElement;
-			} ),
-			createElement: jest.fn( ( htmlTag ) =>
-				document.createElement( htmlTag )
-			),
-			defaultView: {
-				getComputedStyle: jest.fn( ( el ) => {
-					if ( el === contentLink ) return accentStyleDeclaration;
-					if ( el === navLink ) return navStyleDeclaration;
-					return mockCSStyleDeclaration;
-				} ),
-			},
-		};
-
-		const appearance = upeStyles.getAppearance(
-			'woopay_shortcode_checkout',
-			true,
-			scope
-		);
-
-		// WooPay-specific rules should all be present.
-		// Use array syntax to prevent Jest interpreting dots as nested paths.
-		expect( appearance.rules ).toHaveProperty( [ '.Link' ] );
 		expect( appearance.rules ).toHaveProperty( [ '.Header' ] );
 		expect( appearance.rules ).toHaveProperty( [ '.Footer' ] );
 		expect( appearance.rules ).toHaveProperty( [ '.Footer-link' ] );
 		expect( appearance.rules ).toHaveProperty( [ '.Button' ] );
 		expect( appearance.rules ).toHaveProperty( [ '.Heading' ] );
-		expect( appearance.rules ).toHaveProperty( [ '.Container' ] );
-
-		// Link color should come from content-area selector, not bare 'a'.
-		expect( appearance.rules[ '.Link' ].color ).toBe( accentColor );
-
-		// Verify the content-area link selector was actually queried.
-		expect( scope.querySelector ).toHaveBeenCalledWith( 'form.checkout a' );
+		expect( appearance.rules[ '.Link' ].color ).toBe( 'rgb(0, 102, 204)' );
+		expect( appearance.rules[ '.Container' ]?.backgroundColor ).toBe(
+			'rgb(244, 245, 246)'
+		);
 	} );
 
 	test( 'getAppearance routes woopay_shortcode_checkout to wooPayClassicCheckout selectors', () => {
-		const scope = {
-			querySelector: jest.fn( () => mockElement ),
-			createElement: jest.fn( ( htmlTag ) =>
-				document.createElement( htmlTag )
-			),
-			defaultView: {
-				getComputedStyle: jest.fn( () => mockCSStyleDeclaration ),
-			},
-		};
-
-		upeStyles.getAppearance( 'woopay_shortcode_checkout', false, scope );
-
-		expect( scope.querySelector ).toHaveBeenCalledWith(
-			upeStyles.appearanceSelectors.wooPayClassicCheckout
-				.upeThemeInputSelector
+		const { variables, theme, rules } = getAppearance(
+			'woopay_shortcode_checkout'
 		);
-		expect( scope.querySelector ).toHaveBeenCalledWith(
-			upeStyles.appearanceSelectors.wooPayClassicCheckout
-				.upeThemeLabelSelector
+
+		expect( rules[ '.Input' ].fontSize ).toBe( '15px' );
+		expect( rules[ '.Label' ].color ).toBe( 'rgb(82, 105, 121)' );
+		expect( variables.colorBackground ).toBe( 'rgb(19, 24, 31)' );
+		expect( theme ).toBe( 'night' );
+
+		const mapped = getAppearance( 'shortcode_checkout', true );
+		expect( mapped.rules[ '.Link' ]?.color ).toBe( 'rgb(0, 102, 204)' );
+		expect( mapped.rules[ '.Container' ]?.backgroundColor ).toBe(
+			'rgb(244, 245, 246)'
 		);
 	} );
 } );

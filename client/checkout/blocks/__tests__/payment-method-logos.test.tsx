@@ -2,7 +2,8 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -17,99 +18,114 @@ const mockPaymentMethods = [
 	{ name: 'Discover', component: 'discover.png' },
 ];
 
+function renderLogos( maxElements: number ) {
+	render(
+		<>
+			<input id="payment-method" type="radio" tabIndex={ -1 } />
+			<label htmlFor="payment-method" style={ { paddingRight: '8px' } }>
+				<PaymentMethodsLogos
+					maxElements={ maxElements }
+					paymentMethods={ mockPaymentMethods }
+				/>
+			</label>
+		</>
+	);
+}
+
 describe( 'PaymentMethodsLogos', () => {
-	it( 'renders without crashing', () => {
-		render(
-			<PaymentMethodsLogos
-				maxElements={ 5 }
-				paymentMethods={ mockPaymentMethods }
-			/>
-		);
-		const logoContainer = screen.getByTestId( 'payment-methods-logos' );
-		expect( logoContainer ).toBeTruthy();
+	beforeEach( () => {
+		jest.replaceProperty( window, 'innerWidth', 1024 );
 	} );
 
-	it( 'displays correct number of logos based on maxElements', () => {
-		render(
-			<PaymentMethodsLogos
-				maxElements={ 3 }
-				paymentMethods={ mockPaymentMethods }
-			/>
-		);
-		const logos = screen.queryAllByRole( 'img' );
-		expect( logos ).toHaveLength( 3 );
+	afterEach( () => {
+		jest.restoreAllMocks();
 	} );
 
-	it( 'shows popover indicator when there are more payment methods than maxElements', () => {
-		render(
-			<PaymentMethodsLogos
-				maxElements={ 3 }
-				paymentMethods={ mockPaymentMethods }
-			/>
-		);
-		const popoverIndicator = screen.queryByText(
-			`+ ${ mockPaymentMethods.length - 3 }`
-		);
-		expect( popoverIndicator ).toBeTruthy();
+	it( 'displays the first three logos when there is overflow', () => {
+		renderLogos( 3 );
+
+		expect(
+			screen
+				.getAllByRole( 'img' )
+				.map( ( logo ) => logo.getAttribute( 'alt' ) )
+		).toStrictEqual( [ 'Visa', 'MasterCard', 'PayPal' ] );
 	} );
 
-	it( 'opens popover on button click', async () => {
-		render(
-			<PaymentMethodsLogos
-				maxElements={ 3 }
-				paymentMethods={ mockPaymentMethods }
-			/>
-		);
-		const button = screen.getByTestId( 'payment-methods-logos' );
+	it( 'shows the number of hidden brands in the closed overflow control', () => {
+		renderLogos( 3 );
 
-		fireEvent.click( button );
-
-		const popover = await screen.findByTestId( 'payment-methods-popover' );
-		expect( popover ).toBeTruthy();
+		expect(
+			screen.getByRole( 'button', {
+				name: 'Visa MasterCard PayPal + 2',
+				expanded: false,
+			} )
+		).toBeVisible();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 
-	it( 'handles keyboard navigation', async () => {
-		render(
-			<PaymentMethodsLogos
-				maxElements={ 3 }
-				paymentMethods={ mockPaymentMethods }
-			/>
+	describe( 'overflow interaction', () => {
+		beforeEach( () => {
+			jest.useFakeTimers();
+		} );
+
+		afterEach( () => {
+			jest.useRealTimers();
+		} );
+
+		it.each( [ 'click', 'keyboard' ] )(
+			'opens the visible overflow dialog with %s',
+			( interaction ) => {
+				renderLogos( 3 );
+				const button = screen.getByRole( 'button', {
+					name: 'Visa MasterCard PayPal + 2',
+				} );
+
+				if ( interaction === 'click' ) {
+					userEvent.click( button );
+				} else {
+					userEvent.tab();
+					expect( button ).toHaveFocus();
+					userEvent.keyboard( '{Enter}' );
+				}
+				act( () => jest.advanceTimersToNextFrame() );
+
+				const dialog = screen.getByRole( 'dialog', {
+					name: 'Supported Credit Card Brands',
+				} );
+				expect( dialog ).toBeVisible();
+				expect( button ).toHaveAttribute( 'aria-expanded', 'true' );
+				expect(
+					within( dialog )
+						.getAllByRole( 'img' )
+						.map( ( logo ) => logo.getAttribute( 'alt' ) )
+				).toStrictEqual( [ 'Amex', 'Discover' ] );
+			}
 		);
-		const button = screen.getByTestId( 'payment-methods-logos' );
-
-		fireEvent.keyDown( button, { key: 'Enter' } );
-
-		const popover = await screen.findByTestId( 'payment-methods-popover' );
-		expect( popover ).toBeTruthy();
 	} );
 
-	it( 'does not show popover indicator when there are fewer payment methods than maxElements', () => {
-		render(
-			<PaymentMethodsLogos
-				maxElements={ 10 }
-				paymentMethods={ mockPaymentMethods }
-			/>
-		);
-		const popoverIndicator = screen.queryByText( /^\+\s*\d+$/ );
-		expect( popoverIndicator ).toBeNull();
+	it( 'shows all five brands when there is enough room', () => {
+		renderLogos( 10 );
 
-		const logos = screen.getAllByRole( 'img' );
-		expect( logos ).toHaveLength( mockPaymentMethods.length );
+		expect( screen.queryByRole( 'button' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( /^\+\s*\d+$/ ) ).not.toBeInTheDocument();
+		expect(
+			screen
+				.getAllByRole( 'img' )
+				.map( ( logo ) => logo.getAttribute( 'alt' ) )
+		).toStrictEqual( [
+			'Visa',
+			'MasterCard',
+			'PayPal',
+			'Amex',
+			'Discover',
+		] );
 	} );
 
-	it( 'does not show popover when there are fewer payment methods than maxElements', async () => {
-		render(
-			<PaymentMethodsLogos
-				maxElements={ 10 }
-				paymentMethods={ mockPaymentMethods }
-			/>
-		);
+	it( 'keeps the popover closed when a logo is clicked and all brands fit', () => {
+		renderLogos( 10 );
 
-		const button = screen.getByTestId( 'payment-methods-logos' );
+		userEvent.click( screen.getByRole( 'img', { name: 'Visa' } ) );
 
-		fireEvent.click( button );
-
-		const popover = screen.queryByTestId( 'payment-methods-popover' );
-		expect( popover ).toBeNull();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 } );
