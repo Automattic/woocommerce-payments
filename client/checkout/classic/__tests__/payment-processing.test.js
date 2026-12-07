@@ -37,7 +37,9 @@ import {
 	markStripeJsWaitError,
 } from 'wcpay/checkout/utils/stripe-js-load';
 import $ from 'jquery';
+import { speak } from '@wordpress/a11y';
 
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( '../../upe-styles' );
 jest.mock( 'wcpay/utils/appearance-cache' );
 
@@ -1494,7 +1496,6 @@ describe( 'Stripe.js slow to load', () => {
 		delete window.Stripe;
 		delete window.wcpayStripeJsOriginCheckDisabled;
 		document.querySelector( 'script#stripe-js' )?.remove();
-		document.querySelector( '[role="status"]' )?.remove();
 		cardElement.remove();
 		idealElement.remove();
 		listItem?.remove();
@@ -1693,20 +1694,19 @@ describe( 'Stripe.js slow to load', () => {
 	test( 'tells screen readers when the fields load after the notice', async () => {
 		startStripeJsSlowNotice( [ cardElement ] );
 		jest.advanceTimersByTime( SLOW_LOAD_MS );
-		// The status region must exist before its text changes, or screen
-		// readers don't announce it.
-		const status = document.querySelector( '[role="status"]' );
-		expect( status ).toBeEmptyDOMElement();
 
 		await mountStripePaymentElement( apiMock, cardElement );
 
-		expect( status ).not.toBeEmptyDOMElement();
+		expect( speak ).toHaveBeenCalledWith(
+			'The payment form has loaded.',
+			'polite'
+		);
 	} );
 
 	test( 'says nothing when the fields load without a notice', async () => {
 		await mountStripePaymentElement( apiMock, cardElement );
 
-		expect( document.querySelector( '[role="status"]' ) ).toBeNull();
+		expect( speak ).not.toHaveBeenCalled();
 	} );
 
 	test( 'announces the notice to screen readers', () => {

@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
+import { speak } from '@wordpress/a11y';
 
 /**
  * Internal dependencies
@@ -423,35 +424,6 @@ function getMethodRadio( domElement ) {
 }
 
 const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
-const STRIPE_JS_STATUS_ID = 'wcpay-stripe-js-status';
-
-/**
- * Returns the visually hidden status region that tells screen readers when
- * the payment form loads after the notice. It is added with the first
- * notice, since screen readers only announce changes to a region that
- * already exists.
- *
- * @return {HTMLElement} The status region.
- */
-function getStripeJsStatusRegion() {
-	let region = document.getElementById( STRIPE_JS_STATUS_ID );
-	if ( ! region ) {
-		region = document.createElement( 'div' );
-		region.id = STRIPE_JS_STATUS_ID;
-		region.setAttribute( 'role', 'status' );
-		Object.assign( region.style, {
-			position: 'absolute',
-			width: '1px',
-			height: '1px',
-			margin: '-1px',
-			overflow: 'hidden',
-			clip: 'rect(0 0 0 0)',
-			whiteSpace: 'nowrap',
-		} );
-		document.body.appendChild( region );
-	}
-	return region;
-}
 
 const getStripeJsNoticeId = ( domElement ) =>
 	`${ STRIPE_JS_NOTICE_CLASS }-${ domElement.dataset.paymentMethodType }`;
@@ -538,7 +510,6 @@ export function startStripeJsSlowNotice( domElements ) {
 			const isFirstNotice = ! components.loadErrorMessage;
 			components.loadErrorMessage = getStripeJsUnavailableMessage();
 			renderStripeJsSlowNotice( domElement, isFirstNotice );
-			getStripeJsStatusRegion();
 		}
 	}, stripeJsSlowLoadMs );
 
@@ -600,9 +571,9 @@ function clearStripeJsSlowNotice( domElement ) {
 	if ( wasBlocked ) {
 		delete components.loadErrorMessage;
 		// The notice was announced, so say the method works again.
-		getStripeJsStatusRegion().textContent = __(
-			'The payment form has loaded.',
-			'woocommerce-payments'
+		speak(
+			__( 'The payment form has loaded.', 'woocommerce-payments' ),
+			'polite'
 		);
 	}
 
