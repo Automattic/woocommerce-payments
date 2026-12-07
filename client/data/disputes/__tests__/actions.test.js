@@ -66,17 +66,40 @@ describe( 'acceptDispute action', () => {
 		expect( generator.next().done ).toStrictEqual( true );
 	} );
 
-	test( 'should show notice on error', () => {
+	test( 'reports a rejected close request and releases the dispute', () => {
 		const generator = acceptDispute( mockDispute );
 
-		generator.next();
-		expect( generator.throw( { code: 'error' } ).value ).toEqual(
+		expect( generator.next().value ).toStrictEqual(
+			controls.dispatch(
+				'wc/payments/disputes',
+				'startResolution',
+				'getDispute',
+				[ 'dp_mock1' ]
+			)
+		);
+		expect( generator.next() ).toStrictEqual( {
+			done: false,
+			value: apiFetch( {
+				path: '/wc/v3/payments/disputes/dp_mock1/close',
+				method: 'post',
+			} ),
+		} );
+		expect( generator.throw( { code: 'error' } ).value ).toStrictEqual(
 			controls.dispatch(
 				'core/notices',
 				'createErrorNotice',
-				expect.any( String )
+				'There has been an error accepting the dispute. Please try again later.'
 			)
 		);
+		expect( generator.next().value ).toStrictEqual(
+			controls.dispatch(
+				'wc/payments/disputes',
+				'finishResolution',
+				'getDispute',
+				[ 'dp_mock1' ]
+			)
+		);
+		expect( generator.next().done ).toBe( true );
 	} );
 
 	const traversalId = '../x?y';
