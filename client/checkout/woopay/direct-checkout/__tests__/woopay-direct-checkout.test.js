@@ -24,7 +24,11 @@ const MERCHANT_SESSION = {
 	blog_id: 29,
 	data: { session: 'cart-session', iv: 'cart-iv', hash: 'cart-hash' },
 };
-const ENCRYPTED_SHOPPER = 'encrypted-shopper-identity';
+const ENCRYPTED_SHOPPER = {
+	data: 'Y29ubmVjdC1zaG9wcGVy',
+	iv: 'Y29ubmVjdC1pbg==',
+	hash: 'Y29ubmVjdC1oYXNo',
+};
 const MERCHANT_CHECKOUT_URL = 'https://merchant.test/checkout';
 const WOOPAY_CHECKOUT_URL =
 	'https://woopay.test/woopay?platform_checkout_key=1234567890';
@@ -438,7 +442,7 @@ describe( 'WooPayDirectCheckout', () => {
 				redirect_url: WOOPAY_CHECKOUT_URL,
 			} );
 			const login = WooPayDirectCheckout.isUserLoggedIn();
-			await jest.advanceTimersByTimeAsync( 0 );
+			await jest.runOnlyPendingTimersAsync();
 
 			expect( sendToWooPay ).toHaveBeenCalledWith(
 				{ action: 'getIsUserLoggedIn' },
@@ -459,7 +463,11 @@ describe( 'WooPayDirectCheckout', () => {
 				'https://merchant.test/?wc-ajax=wcpay_get_woopay_session',
 				{
 					_ajax_nonce: 'merchant-nonce',
-					encrypted_data: 'encrypted-shopper-identity',
+					encrypted_data: {
+						data: 'Y29ubmVjdC1zaG9wcGVy',
+						iv: 'Y29ubmVjdC1pbg==',
+						hash: 'Y29ubmVjdC1oYXNo',
+					},
 				}
 			);
 			expect( sendToWooPay ).toHaveBeenCalledWith(
