@@ -31,7 +31,7 @@ class LinkDefinitionTest extends WCPAY_UnitTestCase {
 
 	public function provider_link_funding(): array {
 		return [
-			'bank account'              => [
+			'bank'                      => [
 				[
 					'type' => 'link',
 					'link' => [
@@ -39,9 +39,9 @@ class LinkDefinitionTest extends WCPAY_UnitTestCase {
 						'funding_source_group' => 'lfsg_003',
 					],
 				],
-				'bank_account',
-				'Link (bank account)',
-				'Bank account',
+				'bank',
+				'Link (bank)',
+				'Bank',
 			],
 			'card'                      => [
 				[
@@ -65,9 +65,9 @@ class LinkDefinitionTest extends WCPAY_UnitTestCase {
 						],
 					],
 				],
-				'bank_account',
-				'Link (bank account)',
-				'Bank account',
+				'bank',
+				'Link (bank)',
+				'Bank',
 			],
 			'Klarna group'              => [
 				[
@@ -99,6 +99,6 @@ class LinkDefinitionTest extends WCPAY_UnitTestCase {
 
 		$title = LinkDefinition::get_title_with_funding_source( Country_Code::UNITED_KINGDOM, $payment_method_details );
 
-		$this->assertSame( 'Onelink (bank account)', $title );
+		$this->assertSame( 'Onelink (bank)', $title );
 	}
 }

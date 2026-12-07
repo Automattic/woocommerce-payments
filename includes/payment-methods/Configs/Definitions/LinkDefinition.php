@@ -18,8 +18,8 @@ use WCPay\PaymentMethods\Configs\Utils\PaymentMethodUtils;
  */
 class LinkDefinition implements PaymentMethodDefinitionInterface {
 
-	const FUNDING_SOURCE_BANK_ACCOUNT = 'bank_account';
-	const FUNDING_SOURCE_CARD         = 'card';
+	const FUNDING_SOURCE_BANK = 'bank';
+	const FUNDING_SOURCE_CARD = 'card';
 
 	/**
 	 * Get the internal ID for the payment method
@@ -87,10 +87,11 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	/**
 	 * Returns what funded a Link payment, from the charge's `funding_source_group`.
 	 * Stripe documents fixed codes per Link group; any other group (Klarna, stablecoins, new ones) returns null.
+	 * `lfsg_003` covers both Instant Bank Payments and Link balance, hence "bank" rather than "bank account".
 	 *
 	 * @param array|null $payment_method_details The payment method details from the Stripe charge.
 	 *
-	 * @return string|null `bank_account`, `card`, or null when unknown.
+	 * @return string|null `bank`, `card`, or null when unknown.
 	 */
 	public static function get_funding_source( ?array $payment_method_details ): ?string {
 		$funding_source_group = $payment_method_details['link']['funding_source_group']
@@ -101,7 +102,7 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 			case 'lfsg_000':
 				return self::FUNDING_SOURCE_CARD;
 			case 'lfsg_003':
-				return self::FUNDING_SOURCE_BANK_ACCOUNT;
+				return self::FUNDING_SOURCE_BANK;
 			default:
 				return null;
 		}
@@ -116,8 +117,8 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	 */
 	public static function get_funding_source_label( ?array $payment_method_details ): ?string {
 		switch ( self::get_funding_source( $payment_method_details ) ) {
-			case self::FUNDING_SOURCE_BANK_ACCOUNT:
-				return __( 'Bank account', 'woocommerce-payments' );
+			case self::FUNDING_SOURCE_BANK:
+				return __( 'Bank', 'woocommerce-payments' );
 			case self::FUNDING_SOURCE_CARD:
 				return __( 'Card', 'woocommerce-payments' );
 			default:
@@ -126,7 +127,7 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	}
 
 	/**
-	 * Get the Link title with what funded the payment, e.g. "Link (bank account)".
+	 * Get the Link title with what funded the payment, e.g. "Link (bank)".
 	 * Falls back to the plain title when the funding source is unknown.
 	 *
 	 * @param string|null $account_country        The merchant's account country.
@@ -138,9 +139,9 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 		$title = self::get_title( $account_country );
 
 		switch ( self::get_funding_source( $payment_method_details ) ) {
-			case self::FUNDING_SOURCE_BANK_ACCOUNT:
+			case self::FUNDING_SOURCE_BANK:
 				/* translators: %s: Link brand name (Link or Onelink) */
-				return sprintf( __( '%s (bank account)', 'woocommerce-payments' ), $title );
+				return sprintf( __( '%s (bank)', 'woocommerce-payments' ), $title );
 			case self::FUNDING_SOURCE_CARD:
 				/* translators: %s: Link brand name (Link or Onelink) */
 				return sprintf( __( '%s (card)', 'woocommerce-payments' ), $title );

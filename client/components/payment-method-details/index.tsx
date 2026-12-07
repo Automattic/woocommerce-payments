@@ -36,7 +36,7 @@ const getLinkFundingSourceLabel = ( payment: Payment ): string => {
 		case 'lfsg_000':
 			return __( 'Card', 'woocommerce-payments' );
 		case 'lfsg_003':
-			return __( 'Bank account', 'woocommerce-payments' );
+			return __( 'Bank', 'woocommerce-payments' );
 		default:
 			return '';
 	}

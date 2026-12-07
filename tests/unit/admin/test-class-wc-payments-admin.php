@@ -922,7 +922,7 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 					'link' => [ 'funding_source_group' => 'lfsg_003' ],
 				],
 				'US',
-				'Link (bank account)',
+				'Link (bank)',
 			],
 			'card-funded Link'      => [
 				[

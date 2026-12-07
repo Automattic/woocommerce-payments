@@ -129,7 +129,7 @@ describe( 'PaymentMethodDetails', () => {
 	} );
 
 	test.each( [
-		[ 'lfsg_003', 'Bank account' ],
+		[ 'lfsg_003', 'Bank' ],
 		[ 'lfsg_000', 'Card' ],
 	] )(
 		'renders the Link funding source for group %s',

@@ -253,7 +253,7 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		}
 
 		$this->assertStringContainsString( 'alt="Link"', $result );
-		$this->assertStringContainsString( 'Bank account', $result );
+		$this->assertStringContainsString( 'Bank', $result );
 	}
 
 	public function test_order_totals_show_link_funding_source() {
@@ -262,7 +262,7 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 
 		$totals = $order->get_order_item_totals();
 
-		$this->assertSame( 'Link (bank account)', $totals['payment_method']['value'] );
+		$this->assertSame( 'Link (bank)', $totals['payment_method']['value'] );
 	}
 
 	/**
