@@ -5714,14 +5714,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * A retry with no charge yet, such as a card waiting on 3DS, isn't the payment the stored details describe.
 	 */
 	public function test_attach_intent_without_charge_from_a_new_attempt_removes_earlier_payment_method_details() {
-		$link_intent = WC_Helper_Intention::create_intention(
-			[
-				'id'     => self::LINK_ATTEMPT_INTENT_ID,
-				'status' => Intent_Status::REQUIRES_CAPTURE,
-				'charge' => [ 'payment_method_details' => self::LINK_PAYMENT_METHOD_DETAILS ],
-			]
-		);
-		$this->order_service->attach_intent_info_to_order( $this->order, $link_intent );
+		$this->attach_link_attempt();
+		$this->assertNotNull( $this->order_service->get_payment_method_details( wc_get_order( $this->order->get_id() ) ) );
 		$card_retry_intent = WC_Helper_Intention::create_intention(
 			[
 				'id'     => self::CARD_RETRY_INTENT_ID,
@@ -5735,15 +5729,40 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', wc_get_order( $this->order->get_id() )->get_meta( '_wcpay_payment_method_details' ) );
 	}
 
-	public function test_attach_same_intent_without_charge_keeps_its_payment_method_details() {
-		$link_intent = WC_Helper_Intention::create_intention(
+	public function test_attach_intent_without_charge_removes_payment_method_details_when_no_intent_is_stored() {
+		$this->order_service->store_payment_method_details( $this->order, self::LINK_PAYMENT_METHOD_DETAILS );
+		$card_retry_intent = WC_Helper_Intention::create_intention(
 			[
-				'id'     => self::LINK_ATTEMPT_INTENT_ID,
-				'status' => Intent_Status::REQUIRES_CAPTURE,
-				'charge' => [ 'payment_method_details' => self::LINK_PAYMENT_METHOD_DETAILS ],
+				'id'     => self::CARD_RETRY_INTENT_ID,
+				'status' => Intent_Status::REQUIRES_ACTION,
+			],
+			false
+		);
+
+		$this->order_service->attach_intent_info_to_order( $this->order, $card_retry_intent );
+
+		$this->assertSame( '', wc_get_order( $this->order->get_id() )->get_meta( '_wcpay_payment_method_details' ) );
+	}
+
+	public function test_attach_new_intent_with_charge_replaces_earlier_payment_method_details() {
+		$this->attach_link_attempt();
+		$card_retry_intent = WC_Helper_Intention::create_intention(
+			[
+				'id'     => self::CARD_RETRY_INTENT_ID,
+				'charge' => [ 'payment_method_details' => [ 'type' => 'card' ] ],
 			]
 		);
-		$this->order_service->attach_intent_info_to_order( $this->order, $link_intent );
+
+		$this->order_service->attach_intent_info_to_order( $this->order, $card_retry_intent );
+
+		$this->assertSame(
+			[ 'type' => 'card' ],
+			$this->order_service->get_payment_method_details( wc_get_order( $this->order->get_id() ) )
+		);
+	}
+
+	public function test_attach_same_intent_without_charge_keeps_its_payment_method_details() {
+		$this->attach_link_attempt();
 		$link_intent_without_charge = WC_Helper_Intention::create_intention(
 			[
 				'id'     => self::LINK_ATTEMPT_INTENT_ID,
@@ -5761,6 +5780,20 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			],
 			$this->order_service->get_payment_method_details( wc_get_order( $this->order->get_id() ) )
 		);
+	}
+
+	/**
+	 * Attaches an authorized Link payment to the order, as the attempt before a retry.
+	 */
+	private function attach_link_attempt(): void {
+		$link_intent = WC_Helper_Intention::create_intention(
+			[
+				'id'     => self::LINK_ATTEMPT_INTENT_ID,
+				'status' => Intent_Status::REQUIRES_CAPTURE,
+				'charge' => [ 'payment_method_details' => self::LINK_PAYMENT_METHOD_DETAILS ],
+			]
+		);
+		$this->order_service->attach_intent_info_to_order( $this->order, $link_intent );
 	}
 
 	/**
