@@ -241,7 +241,16 @@ export const onConfirmHandler = async (
 			redirectUrl = redirectDetail?.value || '';
 		}
 
-		const confirmationRequest = api.confirmIntent( redirectUrl );
+		const usedIsolatedCart = Boolean(
+			cartApi.cartRequestHeaders?.[
+				'X-WooPayments-Tokenized-Cart-Session'
+			]
+		);
+		const confirmationRequest = api.confirmIntent(
+			redirectUrl,
+			false,
+			usedIsolatedCart
+		);
 
 		// `true` means there is no intent to confirm.
 		if ( confirmationRequest === true ) {
