@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import $ from 'jquery';
 import { recordUserEvent } from 'tracks';
 import apiFetch from '@wordpress/api-fetch';
@@ -10,7 +10,11 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import { classicPageListeners } from '../../__fixtures__/classic-page';
+import {
+	classicElementBlockUi,
+	classicPageListeners,
+	classicWalletMount,
+} from '../../__fixtures__/classic-page';
 import { replaceProperties } from '../../__fixtures__/properties';
 import {
 	cartWithItemsMock,
@@ -97,7 +101,8 @@ const shippedTrialCart = ( { total, expressSelected, tax = '0' } ) => ( {
 
 describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', () => {
 	let stripeElementMock, stripeInstance;
-	let listeners,
+	let walletCallbacks,
+		listeners,
 		stripeJsTag,
 		restoreGlobals,
 		restoreJQuery,
@@ -112,6 +117,17 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		} finally {
 			stopCollecting();
 		}
+	};
+
+	const showReadyWallet = async () => {
+		await waitFor( () =>
+			expect( stripeElementMock.getRegisteredEvent( 'ready' ) ).toEqual(
+				expect.any( Function )
+			)
+		);
+		stripeElementMock.getRegisteredEvent( 'ready' )( {
+			availablePaymentMethods: { googlePay: true },
+		} );
 	};
 
 	beforeEach( () => {
@@ -135,18 +151,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			blockUI: () => null,
 			unblockUI: () => null,
 		} );
-		// The element-level half of jquery-blockui, which `button-ui` uses to
-		// overlay the button. Spies, so tests can assert on the overlay.
-		restoreElementBlockUi = replaceProperties( $.fn, {
-			block: jest.fn( function () {
-				this.data( 'blockUI.isBlocked', 1 );
-				return this;
-			} ),
-			unblock: jest.fn( function () {
-				this.data( 'blockUI.isBlocked', 0 );
-				return this;
-			} ),
-		} );
+		restoreElementBlockUi = classicElementBlockUi( $ );
 
 		restoreGlobals = replaceProperties( global, {
 			$,
@@ -181,34 +186,42 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			},
 		} );
 
-		// just mocking some server-side-provided DOM elements.
 		render(
 			<div>
 				<div className="woocommerce-notices-wrapper" />
-				<div id="wcpay-express-checkout-wrapper">
-					<div
-						id="wcpay-express-checkout-element"
-						data-testid="wcpay-express-checkout-element"
-					/>
-				</div>
+				<form
+					className="checkout woocommerce-checkout"
+					aria-label="Checkout"
+				>
+					<div className="wcpay-express-checkout-wrapper">
+						<div
+							id="wcpay-express-checkout-element"
+							data-testid="wcpay-express-checkout-element"
+							style={ { display: 'none' } }
+						/>
+						<p
+							id="wcpay-express-checkout-button-separator"
+							style={ { display: 'none' } }
+						>
+							— OR —
+						</p>
+					</div>
+				</form>
 			</div>
 		);
 
-		const stripeElementRegisteredEventCallbacks = {};
+		walletCallbacks = new Map();
 		stripeElementMock = {
 			submit: jest.fn(),
-			mount: jest.fn(),
-			unmount: jest.fn(),
-			destroy: jest.fn(),
+			...classicWalletMount(),
 			getRegisteredEvent: ( eventName ) =>
-				stripeElementRegisteredEventCallbacks[ eventName ],
-			on: jest.fn( ( event, callback ) => {
-				stripeElementRegisteredEventCallbacks[ event ] = callback;
-			} ),
+				walletCallbacks.get( eventName ),
+			on: ( event, callback ) => walletCallbacks.set( event, callback ),
 		};
 	} );
 
 	afterEach( () => {
+		walletCallbacks.clear();
 		listeners.dispose();
 		stripeJsTag?.remove();
 		apiFetch.mockReset();
@@ -221,15 +234,17 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		global.wcpayExpressCheckoutParams.stripe.publishableKey = '';
 
 		await initialize();
-		$( document.body ).trigger( 'updated_checkout' );
-		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+		await act( async () => {
+			$( document.body ).trigger( 'updated_checkout' );
+		} );
 
 		expect( apiFetch ).not.toHaveBeenCalled();
 		expect( global.Stripe ).not.toHaveBeenCalled();
 		expect( recordUserEvent ).not.toHaveBeenCalled();
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
-		).not.toHaveClass( 'is-ready' );
+		).not.toBeVisible();
+		expect( screen.getByText( '— OR —' ) ).not.toBeVisible();
 	} );
 
 	it( 'should track the initialization', async () => {
@@ -279,8 +294,11 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect.objectContaining( { source: 'checkout' } )
 		);
 		expect(
-			screen.getByTestId( 'wcpay-express-checkout-element' )
+			within(
+				screen.getByTestId( 'wcpay-express-checkout-element' )
+			).getByTitle( 'Express payment' )
 		).toBeVisible();
+		expect( screen.getByText( '— OR —' ) ).toBeVisible();
 	} );
 
 	it( 'should ensure that new cart totals are fetched on the `updated_checkout` event', async () => {
@@ -288,7 +306,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 		$( document.body ).trigger( 'updated_checkout' );
 
-		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+		await showReadyWallet();
 		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
@@ -342,19 +360,23 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		// with the new API response, trigger `updated_checkout` again.
 		$( document.body ).trigger( 'updated_checkout' );
 
-		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
-
-		// since this time the totals should be `0`, there should be no button.
-		expect(
-			screen.getByTestId( 'wcpay-express-checkout-element' )
-		).not.toBeVisible();
+		// The coupon removes the total, so wait for the storefront to hide its slot.
+		await waitFor( () =>
+			expect(
+				screen.getByTestId( 'wcpay-express-checkout-element' )
+			).not.toBeVisible()
+		);
+		await waitFor( () =>
+			expect( screen.getByText( '— OR —' ) ).not.toBeVisible()
+		);
+		expect( apiFetch ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'should reject the click event while a cart refresh is in flight', async () => {
 		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
-		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+		await showReadyWallet();
 
 		// Hold the second cart response pending, to sit inside the re-init window.
 		let releaseCart;
@@ -420,7 +442,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
-		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+		await showReadyWallet();
 
 		// Refresh A is slow and carries the coupon cart, whose total is 0. If A
 		// ever published, the button would hide - which is what makes this
@@ -568,7 +590,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
-		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+		await showReadyWallet();
 		$.fn.unblock.mockClear();
 
 		// A failed refresh leaves the button with nothing to describe the purchase with.
@@ -603,7 +625,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
-		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+		await showReadyWallet();
 		$.fn.block.mockClear();
 		$.fn.unblock.mockClear();
 
@@ -685,7 +707,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			await initialize();
 
 			$( document.body ).trigger( 'updated_checkout' );
-			await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+			await showReadyWallet();
 		} );
 
 		const refresh = async () => {
@@ -725,15 +747,40 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		} );
 
 		it( 'should keep the page overlay while the payment is being confirmed', async () => {
-			stripeInstance.elements.mock.results[ 0 ].value.submit = jest.fn(
-				() => new Promise( () => {} )
-			);
+			const submission = Promise.withResolvers();
+			const elements = stripeInstance.elements.mock.results[ 0 ].value;
+			elements.submit = jest.fn( () => submission.promise );
 			openWallet();
-			stripeElementMock.getRegisteredEvent( 'confirm' )( {} );
+			const restoreAnimation = replaceProperties( $.fx, { off: true } );
+			const confirm = stripeElementMock.getRegisteredEvent( 'confirm' );
+			let confirmation;
+			try {
+				confirmation = confirm( {
+					expressPaymentType: 'google_pay',
+					billingDetails: { email: 'shopper@example.com' },
+					paymentFailed: jest.fn(),
+				} );
+				await refresh();
 
-			await refresh();
+				expect( elements.submit ).toHaveBeenCalledTimes( 1 );
+				expect( global.jQuery.unblockUI ).not.toHaveBeenCalled();
+			} finally {
+				try {
+					submission.resolve( {
+						error: {
+							message: 'Wallet details could not be submitted.',
+						},
+					} );
+					await confirmation;
+				} finally {
+					restoreAnimation();
+				}
+			}
 
-			expect( global.jQuery.unblockUI ).not.toHaveBeenCalled();
+			expect(
+				screen.getByText( 'Wallet details could not be submitted.' )
+			).toBeInTheDocument();
+			expect( global.jQuery.unblockUI ).toHaveBeenCalledTimes( 1 );
 		} );
 
 		it( 'should reject address and rate changes from a sheet still open on the old button', async () => {
