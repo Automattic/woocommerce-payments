@@ -1,60 +1,35 @@
 /**
- * Unit tests for useViewport hook
- */
-
-/**
  * External dependencies
  */
-import { renderHook, act } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 
 /**
  * Internal dependencies
  */
 import { useViewport } from '../use-viewport';
 
-// Mock the viewport utilities
-jest.mock( '../../utils/viewport', () => ( {
-	getViewportSize: jest.fn(),
-	isVerySmallMobile: jest.fn(),
-	isMobile: jest.fn(),
-	isTablet: jest.fn(),
-	isDesktop: jest.fn(),
-} ) );
-
-import {
-	getViewportSize,
-	isVerySmallMobile,
-	isMobile,
-	isTablet,
-	isDesktop,
-} from '../../utils/viewport';
-
-const mockGetViewportSize = getViewportSize as jest.MockedFunction<
-	typeof getViewportSize
->;
-const mockIsVerySmallMobile = isVerySmallMobile as jest.MockedFunction<
-	typeof isVerySmallMobile
->;
-const mockIsMobile = isMobile as jest.MockedFunction< typeof isMobile >;
-const mockIsTablet = isTablet as jest.MockedFunction< typeof isTablet >;
-const mockIsDesktop = isDesktop as jest.MockedFunction< typeof isDesktop >;
-
 describe( 'useViewport', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
+	let width: jest.ReplaceProperty< typeof window.innerWidth >;
+	let height: jest.ReplaceProperty< typeof window.innerHeight >;
 
-		// Default mock values
-		mockGetViewportSize.mockReturnValue( { width: 1024, height: 768 } );
-		mockIsVerySmallMobile.mockReturnValue( false );
-		mockIsMobile.mockReturnValue( false );
-		mockIsTablet.mockReturnValue( false );
-		mockIsDesktop.mockReturnValue( true );
+	beforeEach( () => {
+		width = jest.replaceProperty( window, 'innerWidth', 1024 );
+		height = jest.replaceProperty( window, 'innerHeight', 768 );
+		jest.useFakeTimers();
 	} );
 
-	it( 'should return viewport information', () => {
-		const { result } = renderHook( () => useViewport() );
+	afterEach( () => {
+		cleanup();
+		jest.clearAllTimers();
+		jest.useRealTimers();
+		width.restore();
+		height.restore();
+	} );
 
-		expect( result.current ).toEqual( {
+	it( 'reports the size and desktop classification at first render', () => {
+		const { result } = renderHook( useViewport );
+
+		expect( result.current ).toStrictEqual( {
 			viewportSize: { width: 1024, height: 768 },
 			isVerySmallMobile: false,
 			isMobile: false,
@@ -63,30 +38,18 @@ describe( 'useViewport', () => {
 		} );
 	} );
 
-	it( 'should update when window is resized', () => {
-		const { result } = renderHook( () => useViewport() );
+	it( 'updates the dimensions and switches from desktop to tablet on resize', () => {
+		const { result } = renderHook( useViewport );
+		expect( result.current.isDesktop ).toBe( true );
 
-		// Initial state
-		expect( result.current.viewportSize ).toEqual( {
-			width: 1024,
-			height: 768,
-		} );
-
-		// Simulate window resize
 		act( () => {
-			mockGetViewportSize.mockReturnValue( { width: 800, height: 600 } );
-			mockIsVerySmallMobile.mockReturnValue( false );
-			mockIsMobile.mockReturnValue( false );
-			mockIsTablet.mockReturnValue( true );
-			mockIsDesktop.mockReturnValue( false );
-
-			// Trigger resize event
+			width.replaceValue( 720 );
+			height.replaceValue( 600 );
 			window.dispatchEvent( new Event( 'resize' ) );
 		} );
 
-		// Wait for the debounce to complete
-		expect( result.current ).toEqual( {
-			viewportSize: { width: 800, height: 600 },
+		expect( result.current ).toStrictEqual( {
+			viewportSize: { width: 720, height: 600 },
 			isVerySmallMobile: false,
 			isMobile: false,
 			isTablet: true,
@@ -94,16 +57,12 @@ describe( 'useViewport', () => {
 		} );
 	} );
 
-	it( 'should handle very small mobile screens', () => {
-		mockGetViewportSize.mockReturnValue( { width: 300, height: 600 } );
-		mockIsVerySmallMobile.mockReturnValue( true );
-		mockIsMobile.mockReturnValue( true );
-		mockIsTablet.mockReturnValue( false );
-		mockIsDesktop.mockReturnValue( false );
+	it( 'identifies very small mobile screens', () => {
+		width.replaceValue( 300 );
+		height.replaceValue( 600 );
+		const { result } = renderHook( useViewport );
 
-		const { result } = renderHook( () => useViewport() );
-
-		expect( result.current ).toEqual( {
+		expect( result.current ).toStrictEqual( {
 			viewportSize: { width: 300, height: 600 },
 			isVerySmallMobile: true,
 			isMobile: true,
@@ -112,38 +71,30 @@ describe( 'useViewport', () => {
 		} );
 	} );
 
-	it( 'should call viewport functions on each render', () => {
-		renderHook( () => useViewport() );
+	it( 'removes the registered resize listener on unmount', () => {
+		const addListener = jest.spyOn( window, 'addEventListener' );
+		const removeListener = jest.spyOn( window, 'removeEventListener' );
+		const getResizeListener = () =>
+			addListener.mock.calls.find(
+				( [ event ] ) => event === 'resize'
+			)?.[ 1 ];
 
-		expect( mockGetViewportSize ).toHaveBeenCalled();
-		expect( mockIsVerySmallMobile ).toHaveBeenCalled();
-		expect( mockIsMobile ).toHaveBeenCalled();
-		expect( mockIsTablet ).toHaveBeenCalled();
-		expect( mockIsDesktop ).toHaveBeenCalled();
-	} );
-
-	it( 'should add and remove resize event listener', () => {
-		const addEventListenerSpy = jest.spyOn( window, 'addEventListener' );
-		const removeEventListenerSpy = jest.spyOn(
-			window,
-			'removeEventListener'
-		);
-
-		const { unmount } = renderHook( () => useViewport() );
-
-		expect( addEventListenerSpy ).toHaveBeenCalledWith(
-			'resize',
-			expect.any( Function )
-		);
-
-		unmount();
-
-		expect( removeEventListenerSpy ).toHaveBeenCalledWith(
-			'resize',
-			expect.any( Function )
-		);
-
-		addEventListenerSpy.mockRestore();
-		removeEventListenerSpy.mockRestore();
+		try {
+			const { unmount } = renderHook( useViewport );
+			const resizeListener = getResizeListener();
+			expect( resizeListener ).toEqual( expect.any( Function ) );
+			unmount();
+			expect( removeListener ).toHaveBeenCalledWith(
+				'resize',
+				resizeListener
+			);
+		} finally {
+			const resizeListener = getResizeListener();
+			addListener.mockRestore();
+			removeListener.mockRestore();
+			if ( resizeListener ) {
+				window.removeEventListener( 'resize', resizeListener );
+			}
+		}
 	} );
 } );
