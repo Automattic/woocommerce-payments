@@ -6,6 +6,12 @@ import $ from 'jquery';
 import { recordUserEvent } from 'tracks';
 import apiFetch from '@wordpress/api-fetch';
 import { speak } from '@wordpress/a11y';
+
+/**
+ * Internal dependencies
+ */
+import { classicPageListeners } from '../../__fixtures__/classic-page';
+import { replaceProperties } from '../../__fixtures__/properties';
 import {
 	cartWithItemsMock,
 	cartWithItemsAndCouponMock,
@@ -26,60 +32,153 @@ jest.mock( '@wordpress/api-fetch', () => ( {
 	default: jest.fn(),
 } ) );
 
+const shippedTrialCart = ( total, expressSelected ) => ( {
+	items: [
+		{
+			name: 'Coffee subscription',
+			quantity: 1,
+			totals: { line_subtotal: '0', currency_minor_unit: 2 },
+			extensions: {
+				subscriptions: {
+					trial_length: 1,
+					billing_period: 'month',
+				},
+			},
+		},
+	],
+	totals: {
+		currency_code: 'USD',
+		currency_minor_unit: 2,
+		total_price: '0',
+	},
+	// WooCommerce Subscriptions puts deferred shipping on the subscription package.
+	shipping_rates: [],
+	extensions: {
+		subscriptions: [
+			{
+				billing_period: 'month',
+				next_payment_date: 'May 9, 2027',
+				totals: {
+					total_price: total,
+					total_items: '2000',
+					currency_minor_unit: 2,
+					currency_prefix: '$',
+				},
+				shipping_rates: [
+					{
+						package_id: 'sub_month_0',
+						shipping_rates: [
+							{
+								rate_id: 'flat_rate:1',
+								name: 'Standard shipping',
+								price: '600',
+								taxes: '0',
+								currency_minor_unit: 2,
+								meta_data: [],
+								selected: ! expressSelected,
+							},
+							{
+								rate_id: 'flat_rate:2',
+								name: 'Express shipping',
+								price: '1250',
+								taxes: '0',
+								currency_minor_unit: 2,
+								meta_data: [],
+								selected: expressSelected,
+							},
+						],
+					},
+				],
+			},
+		],
+	},
+} );
+
 describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', () => {
 	let stripeElementMock, stripeInstance;
+	let listeners,
+		stripeJsTag,
+		restoreGlobals,
+		restoreJQuery,
+		restoreElementBlockUi;
+
+	const initialize = async () => {
+		const stopCollecting = listeners.start();
+		try {
+			await jest.isolateModulesAsync( async () => {
+				await import( '..' );
+			} );
+		} finally {
+			stopCollecting();
+		}
+	};
+
 	beforeEach( () => {
 		// The Stripe.js origin check needs a genuine tag before Stripe is created.
-		const stripeJsTag = document.createElement( 'script' );
-		stripeJsTag.id = 'stripe-js';
-		stripeJsTag.src = 'https://js.stripe.com/v3/';
-		document.head.appendChild( stripeJsTag );
-		apiFetch.mockClear();
+		stripeJsTag = null;
+		if ( ! document.getElementById( 'stripe-js' ) ) {
+			stripeJsTag = document.createElement( 'script' );
+			stripeJsTag.id = 'stripe-js';
+			stripeJsTag.src = 'https://js.stripe.com/v3/';
+			document.head.appendChild( stripeJsTag );
+		}
+		listeners = classicPageListeners( $ );
+		apiFetch.mockReset();
 		apiFetch.mockImplementation( async () =>
 			Promise.resolve( {
 				json: () => Promise.resolve( cartWithItemsMock ),
 				headers: new Map(),
 			} )
 		);
-		// ensuring jQuery is available globally.
-		global.$ = global.jQuery = $;
-		// ensuring that `callback` is immediately invoked on document.ready.
-		$.fn.ready = ( callback ) => callback( $ );
-		global.jQuery.blockUI = () => null;
-		global.jQuery.unblockUI = () => null;
+		restoreJQuery = replaceProperties( $, {
+			blockUI: () => null,
+			unblockUI: () => null,
+		} );
 		// The element-level half of jquery-blockui, which `button-ui` uses to
 		// overlay the button. Spies, so tests can assert on the overlay.
-		$.fn.block = jest.fn( function () {
-			this.data( 'blockUI.isBlocked', 1 );
-			return this;
-		} );
-		$.fn.unblock = jest.fn( function () {
-			this.data( 'blockUI.isBlocked', 0 );
-			return this;
+		restoreElementBlockUi = replaceProperties( $.fn, {
+			block: jest.fn( function () {
+				this.data( 'blockUI.isBlocked', 1 );
+				return this;
+			} ),
+			unblock: jest.fn( function () {
+				this.data( 'blockUI.isBlocked', 0 );
+				return this;
+			} ),
 		} );
 
-		global.wcpayExpressCheckoutParams = {};
-		global.wcpayExpressCheckoutParams.nonce = {
-			store_api_nonce: 'store_api_nonce',
-		};
-		global.wcpayExpressCheckoutParams.stripe = {
-			accountId: 'acc_id',
-			locale: 'it',
-			publishableKey: 'stripe_public_key',
-		};
-		global.wcpayExpressCheckoutParams.checkout = {
-			country_code: 'US',
-			currency_code: 'usd',
-			currency_decimals: 2,
-			needs_payer_phone: false,
-			needs_shipping: true,
-			allowed_shipping_countries: [ 'US' ],
-		};
-		global.wcpayExpressCheckoutParams.store_name = 'My fancy store';
-		global.wcpayExpressCheckoutParams.button_context = 'checkout';
-		global.wcpayExpressCheckoutParams.enabled_methods = [
-			'payment_request',
-		];
+		restoreGlobals = replaceProperties( global, {
+			$,
+			jQuery: $,
+			Stripe: jest.fn( () => {
+				stripeInstance = {
+					elements: jest.fn( () => ( {
+						create: jest.fn( () => stripeElementMock ),
+					} ) ),
+				};
+
+				return stripeInstance;
+			} ),
+			wcpayExpressCheckoutParams: {
+				nonce: { store_api_nonce: 'store_api_nonce' },
+				stripe: {
+					accountId: 'acc_id',
+					locale: 'it',
+					publishableKey: 'stripe_public_key',
+				},
+				checkout: {
+					country_code: 'US',
+					currency_code: 'usd',
+					currency_decimals: 2,
+					needs_payer_phone: false,
+					needs_shipping: true,
+					allowed_shipping_countries: [ 'US' ],
+				},
+				store_name: 'My fancy store',
+				button_context: 'checkout',
+				enabled_methods: [ 'payment_request' ],
+			},
+		} );
 
 		// just mocking some server-side-provided DOM elements.
 		render(
@@ -100,36 +199,27 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			mount: jest.fn(),
 			unmount: jest.fn(),
 			destroy: jest.fn(),
-			__getRegisteredEvent: ( eventName ) =>
+			getRegisteredEvent: ( eventName ) =>
 				stripeElementRegisteredEventCallbacks[ eventName ],
 			on: jest.fn( ( event, callback ) => {
 				stripeElementRegisteredEventCallbacks[ event ] = callback;
 			} ),
 		};
-		global.Stripe = jest.fn( () => {
-			stripeInstance = {
-				elements: jest.fn( () => ( {
-					create: jest.fn( () => stripeElementMock ),
-				} ) ),
-			};
-
-			return stripeInstance;
-		} );
 	} );
 
-	afterEach( async () => {
-		delete global.Stripe;
-		document.getElementById( 'stripe-js' )?.remove();
-		// removing all the registered event handlers so they don't leak between tests.
-		global.$( document.body ).off();
+	afterEach( () => {
+		listeners.dispose();
+		stripeJsTag?.remove();
+		apiFetch.mockReset();
+		restoreElementBlockUi();
+		restoreJQuery();
+		restoreGlobals();
 	} );
 
 	it( 'should not initialize Stripe if there is no publishable key', async () => {
 		global.wcpayExpressCheckoutParams.stripe.publishableKey = '';
 
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 		$( document.body ).trigger( 'updated_checkout' );
 		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 
@@ -142,9 +232,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should track the initialization', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		expect( global.Stripe ).not.toHaveBeenCalled();
 
@@ -169,7 +257,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		} );
 
 		// triggering the `ready` event on the ECE button, to test its callback.
-		stripeElementMock.__getRegisteredEvent( 'ready' )( {
+		stripeElementMock.getRegisteredEvent( 'ready' )( {
 			availablePaymentMethods: {
 				link: false,
 				applePay: true,
@@ -195,9 +283,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should ensure that new cart totals are fetched on the `updated_checkout` event', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 
@@ -209,7 +295,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 		// triggering the `click` event on the ECE button, to test its callback.
 		const clickEventResolveMock = jest.fn();
-		stripeElementMock.__getRegisteredEvent( 'click' )( {
+		stripeElementMock.getRegisteredEvent( 'click' )( {
 			resolve: clickEventResolveMock,
 			expressPaymentType: 'google_pay',
 		} );
@@ -239,7 +325,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			} )
 		);
 
-		stripeElementMock.__getRegisteredEvent( 'click' )( {
+		stripeElementMock.getRegisteredEvent( 'click' )( {
 			resolve: clickEventResolveMock,
 			expressPaymentType: 'google_pay',
 		} );
@@ -264,9 +350,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should reject the click event while a cart refresh is in flight', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
@@ -293,7 +377,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 		const clickEventResolveMock = jest.fn();
 		const clickEventRejectMock = jest.fn();
-		stripeElementMock.__getRegisteredEvent( 'click' )( {
+		stripeElementMock.getRegisteredEvent( 'click' )( {
 			resolve: clickEventResolveMock,
 			reject: clickEventRejectMock,
 			expressPaymentType: 'google_pay',
@@ -316,7 +400,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		// against the fresh cart data.
 		const postRefreshResolveMock = jest.fn();
 		const postRefreshRejectMock = jest.fn();
-		stripeElementMock.__getRegisteredEvent( 'click' )( {
+		stripeElementMock.getRegisteredEvent( 'click' )( {
 			resolve: postRefreshResolveMock,
 			reject: postRefreshRejectMock,
 			expressPaymentType: 'google_pay',
@@ -332,9 +416,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should not let a superseded refresh publish its cart data or remount Elements', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
@@ -395,7 +477,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		);
 
 		const clickEventResolveMock = jest.fn();
-		stripeElementMock.__getRegisteredEvent( 'click' )( {
+		stripeElementMock.getRegisteredEvent( 'click' )( {
 			resolve: clickEventResolveMock,
 			reject: jest.fn(),
 			expressPaymentType: 'google_pay',
@@ -435,9 +517,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 					headers: new Map(),
 				} )
 			);
-			await jest.isolateModulesAsync( async () => {
-				await import( '..' );
-			} );
+			await initialize();
 			$( document.body ).trigger( 'updated_checkout' );
 			await act( async () => {
 				await Promise.resolve();
@@ -484,9 +564,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should hide the button, lift the overlay, and reject clicks when the cart data could not be fetched', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
@@ -510,7 +588,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		const clickEventResolveMock = jest.fn();
 		const clickEventRejectMock = jest.fn();
 		expect( () =>
-			stripeElementMock.__getRegisteredEvent( 'click' )( {
+			stripeElementMock.getRegisteredEvent( 'click' )( {
 				resolve: clickEventResolveMock,
 				reject: clickEventRejectMock,
 				expressPaymentType: 'google_pay',
@@ -521,9 +599,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should overlay the button while a cart refresh is in flight and lift it once the refresh settles', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
@@ -565,9 +641,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should keep the overlay up until the newest refresh settles, even if a superseded one finishes first', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
@@ -607,9 +681,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	describe( 'replacing the button during a refresh', () => {
 		beforeEach( async () => {
 			global.jQuery.unblockUI = jest.fn();
-			await jest.isolateModulesAsync( async () => {
-				await import( '..' );
-			} );
+			await initialize();
 
 			$( document.body ).trigger( 'updated_checkout' );
 			await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
@@ -623,7 +695,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		};
 
 		const openWallet = () =>
-			stripeElementMock.__getRegisteredEvent( 'click' )( {
+			stripeElementMock.getRegisteredEvent( 'click' )( {
 				resolve: jest.fn(),
 				reject: jest.fn(),
 				expressPaymentType: 'google_pay',
@@ -642,7 +714,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 		it( 'should not touch the page overlay when no wallet is open', async () => {
 			openWallet();
-			stripeElementMock.__getRegisteredEvent( 'cancel' )();
+			stripeElementMock.getRegisteredEvent( 'cancel' )();
 			global.jQuery.unblockUI.mockClear();
 
 			await refresh();
@@ -656,7 +728,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				() => new Promise( () => {} )
 			);
 			openWallet();
-			stripeElementMock.__getRegisteredEvent( 'confirm' )( {} );
+			stripeElementMock.getRegisteredEvent( 'confirm' )( {} );
 
 			await refresh();
 
@@ -665,11 +737,11 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 		it( 'should reject address and rate changes from a sheet still open on the old button', async () => {
 			openWallet();
-			const onStaleAddressChange = stripeElementMock.__getRegisteredEvent(
+			const onStaleAddressChange = stripeElementMock.getRegisteredEvent(
 				'shippingaddresschange'
 			);
 			const onStaleRateChange =
-				stripeElementMock.__getRegisteredEvent( 'shippingratechange' );
+				stripeElementMock.getRegisteredEvent( 'shippingratechange' );
 			await refresh();
 			const newElements = stripeInstance.elements.mock.results[ 1 ].value;
 			newElements.update = jest.fn();
@@ -705,7 +777,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		it( 'should not place an order from a sheet still open on the old button', async () => {
 			openWallet();
 			const onStaleConfirm =
-				stripeElementMock.__getRegisteredEvent( 'confirm' );
+				stripeElementMock.getRegisteredEvent( 'confirm' );
 			await refresh();
 			const newElements = stripeInstance.elements.mock.results[ 1 ].value;
 			newElements.submit = jest.fn( () => Promise.resolve( {} ) );
@@ -725,14 +797,38 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		} );
 
 		it( 'should handle address, rate and payment events from the current button', async () => {
+			global.wcpayExpressCheckoutParams.flags = {
+				isEceUsingConfirmationTokens: true,
+			};
 			const currentElements =
 				stripeInstance.elements.mock.results[ 0 ].value;
 			currentElements.update = jest.fn();
-			currentElements.submit = jest.fn( () =>
-				Promise.resolve( { error: { message: 'Submit failed' } } )
-			);
+			currentElements.submit = jest.fn().mockResolvedValue( {} );
+			stripeInstance.createConfirmationToken = jest
+				.fn()
+				.mockResolvedValue( {
+					confirmationToken: { id: 'ctoken_wallet_choice' },
+				} );
+
 			openWallet();
 			apiFetch.mockClear();
+			apiFetch
+				.mockResolvedValueOnce( {
+					headers: new Map(),
+					json: () => shippedTrialCart( '2600', false ),
+				} )
+				.mockResolvedValueOnce( {
+					headers: new Map( [ [ 'Nonce', 'selected_rate_nonce' ] ] ),
+					json: () => shippedTrialCart( '3250', true ),
+				} )
+				.mockResolvedValueOnce( {
+					headers: new Map(),
+					json: () => ( {
+						payment_result: { payment_status: 'failure' },
+						message: 'Your card was declined.',
+					} ),
+				} );
+
 			const addressEvent = {
 				name: 'Jane Doe',
 				address: { country: 'US', postal_code: '94110' },
@@ -740,43 +836,148 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				reject: jest.fn(),
 			};
 			const rateEvent = {
-				shippingRate: { id: 'flat_rate:1' },
+				shippingRate: { id: 'flat_rate:2' },
 				resolve: jest.fn(),
 				reject: jest.fn(),
 			};
-			const confirmEvent = { paymentFailed: jest.fn() };
+			const confirmEvent = {
+				expressPaymentType: 'google_pay',
+				billingDetails: { email: 'jane@example.com' },
+				shippingAddress: {
+					name: addressEvent.name,
+					address: {
+						...addressEvent.address,
+						line1: '17 Main St',
+						city: 'San Francisco',
+						state: 'CA',
+					},
+				},
+				paymentFailed: jest.fn(),
+			};
 
-			await stripeElementMock.__getRegisteredEvent(
+			await stripeElementMock.getRegisteredEvent(
 				'shippingaddresschange'
 			)( addressEvent );
-			await stripeElementMock.__getRegisteredEvent(
-				'shippingratechange'
-			)( rateEvent );
-			await stripeElementMock.__getRegisteredEvent( 'confirm' )(
-				confirmEvent
+			await stripeElementMock.getRegisteredEvent( 'shippingratechange' )(
+				rateEvent
 			);
+			const restoreAnimation = replaceProperties( $.fx, { off: true } );
+			try {
+				await stripeElementMock.getRegisteredEvent( 'confirm' )(
+					confirmEvent
+				);
+			} finally {
+				restoreAnimation();
+			}
 
-			expect( addressEvent.resolve ).toHaveBeenCalledTimes( 1 );
+			expect( addressEvent.resolve.mock.calls ).toStrictEqual( [
+				[
+					{
+						shippingRates: [
+							{
+								id: 'flat_rate:1',
+								displayName: 'Standard shipping',
+								amount: 600,
+								deliveryEstimate: '',
+							},
+							{
+								id: 'flat_rate:2',
+								displayName: 'Express shipping',
+								amount: 1250,
+								deliveryEstimate: '',
+							},
+						],
+						lineItems: [
+							{
+								name: 'Coffee subscription (recurring) - Recurring total: $26.00 / month on May 9, 2027',
+								amount: 2000,
+							},
+							{ name: 'Shipping', amount: 600 },
+						],
+					},
+				],
+			] );
 			expect( addressEvent.reject ).not.toHaveBeenCalled();
-			expect( rateEvent.resolve ).toHaveBeenCalledTimes( 1 );
+			expect( rateEvent.resolve.mock.calls ).toStrictEqual( [
+				[
+					{
+						lineItems: [
+							{
+								name: 'Coffee subscription (recurring) - Recurring total: $32.50 / month on May 9, 2027',
+								amount: 2000,
+							},
+							{ name: 'Shipping', amount: 1250 },
+						],
+					},
+				],
+			] );
 			expect( rateEvent.reject ).not.toHaveBeenCalled();
-			expect( apiFetch ).toHaveBeenCalledWith(
+			expect( currentElements.update.mock.calls ).toStrictEqual( [
+				[ { amount: 2600, setupFutureUsage: null } ],
+				[ { amount: 3250, setupFutureUsage: null } ],
+			] );
+			expect( apiFetch ).toHaveBeenCalledTimes( 3 );
+			expect( apiFetch ).toHaveBeenNthCalledWith(
+				1,
 				expect.objectContaining( {
-					path: expect.stringContaining(
-						'/wc/store/v1/cart/update-customer'
-					),
+					method: 'POST',
+					path: '/wc/store/v1/cart/update-customer?currency=USD',
+					data: {
+						shipping_address: {
+							first_name: 'Jane',
+							last_name: 'Doe',
+							company: '',
+							address_1: '',
+							address_2: '',
+							city: '',
+							state: '',
+							postcode: '94110',
+							country: 'US',
+						},
+					},
 				} )
 			);
-			expect( apiFetch ).toHaveBeenCalledWith(
+			expect( apiFetch ).toHaveBeenNthCalledWith(
+				2,
 				expect.objectContaining( {
-					path: expect.stringContaining(
-						'/wc/store/v1/cart/select-shipping-rate'
-					),
+					method: 'POST',
+					path: '/wc/store/v1/cart/select-shipping-rate?currency=USD',
+					data: { package_id: 'sub_month_0', rate_id: 'flat_rate:2' },
 				} )
 			);
-			expect( currentElements.update ).toHaveBeenCalledTimes( 2 );
+			expect( apiFetch ).toHaveBeenNthCalledWith(
+				3,
+				expect.objectContaining( {
+					method: 'POST',
+					path: '/wc/store/v1/checkout?currency=USD',
+					headers: expect.objectContaining( {
+						Nonce: 'selected_rate_nonce',
+						'X-WooPayments-Payment-Currency': 'usd',
+					} ),
+					data: expect.objectContaining( {
+						shipping_address: expect.objectContaining( {
+							address_1: '17 Main St',
+							postcode: '94110',
+							country: 'US',
+						} ),
+						payment_data: expect.arrayContaining( [
+							{
+								key: 'wcpay-confirmation-token',
+								value: 'ctoken_wallet_choice',
+							},
+							{
+								key: 'express_payment_type',
+								value: 'google_pay',
+							},
+						] ),
+					} ),
+				} )
+			);
 			expect( currentElements.submit ).toHaveBeenCalledTimes( 1 );
 			expect( confirmEvent.paymentFailed ).not.toHaveBeenCalled();
+			expect(
+				screen.getByText( 'Your card was declined.' )
+			).toBeVisible();
 			expect(
 				screen.queryByText(
 					'Please reopen the payment window and try again.'
@@ -798,9 +999,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should leave the button available while WooCommerce refreshes its order review', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
@@ -812,7 +1011,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 		const clickEventResolveMock = jest.fn();
 		const clickEventRejectMock = jest.fn();
-		stripeElementMock.__getRegisteredEvent( 'click' )( {
+		stripeElementMock.getRegisteredEvent( 'click' )( {
 			resolve: clickEventResolveMock,
 			reject: clickEventRejectMock,
 			expressPaymentType: 'google_pay',
@@ -837,9 +1036,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			} )
 		);
 
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		$( document.body ).trigger( 'updated_checkout' );
 
