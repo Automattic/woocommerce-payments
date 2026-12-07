@@ -1,44 +1,38 @@
 /**
  * External dependencies
  */
-import moment from 'moment-timezone';
 import type { DateSettings } from '@wordpress/date/build-types';
 
-/**
- * Internal dependencies
- */
-import {
-	formatDateTimeFromString,
-	formatDateTimeFromTimestamp,
-} from 'wcpay/utils/date-time';
-
-const { __experimentalGetSettings: getDateSettings, setSettings } =
-	jest.requireActual< typeof import( '@wordpress/date/build-types' ) >(
-		'@wordpress/date'
-	);
-
 describe( 'Date/Time Formatting', () => {
-	const dateLocale = 'wcpay-date-time-test';
-	let originalDateSettings: DateSettings;
+	let dateFormatter: typeof import( 'wcpay/utils/date-time' );
 	let originalWcpaySettings: PropertyDescriptor | undefined;
-	let originalLocale: string;
+
+	beforeAll( () => {
+		// Configure the same WordPress date and Moment instances the formatter uses.
+		jest.isolateModules( () => {
+			jest.requireActual( 'moment-timezone' );
+			const { __experimentalGetSettings: getDateSettings, setSettings } =
+				jest.requireActual<
+					typeof import( '@wordpress/date/build-types' )
+				>( '@wordpress/date' );
+			const settings = getDateSettings() as DateSettings;
+			setSettings( {
+				...settings,
+				timezone: {
+					string: 'Africa/Johannesburg',
+					offset: '2',
+					abbr: 'SAST',
+				},
+			} );
+			dateFormatter = jest.requireActual( 'wcpay/utils/date-time' );
+		} );
+	} );
 
 	beforeEach( () => {
-		originalDateSettings = getDateSettings() as DateSettings;
-		originalLocale = moment.locale();
 		originalWcpaySettings = Object.getOwnPropertyDescriptor(
 			window,
 			'wcpaySettings'
 		);
-		setSettings( {
-			...originalDateSettings,
-			l10n: { ...originalDateSettings.l10n, locale: dateLocale },
-			timezone: {
-				string: 'Africa/Johannesburg',
-				offset: '2',
-				abbr: 'SAST',
-			},
-		} );
 		Object.defineProperty( window, 'wcpaySettings', {
 			configurable: true,
 			value: { dateFormat: 'Y-m-d', timeFormat: 'H:i' },
@@ -46,29 +40,26 @@ describe( 'Date/Time Formatting', () => {
 	} );
 
 	afterEach( () => {
-		try {
-			setSettings( originalDateSettings );
-		} finally {
-			moment.updateLocale( dateLocale, null );
-			moment.locale( originalLocale );
-			if ( originalWcpaySettings ) {
-				Object.defineProperty(
-					window,
-					'wcpaySettings',
-					originalWcpaySettings
-				);
-			} else {
-				Reflect.deleteProperty( window, 'wcpaySettings' );
-			}
+		if ( originalWcpaySettings ) {
+			Object.defineProperty(
+				window,
+				'wcpaySettings',
+				originalWcpaySettings
+			);
+		} else {
+			Reflect.deleteProperty( window, 'wcpaySettings' );
 		}
 	} );
 
 	describe( 'formatDateTimeFromString', () => {
 		it( 'should format using default WordPress settings', () => {
 			const dateTime = '2024-10-23 15:28:26';
-			const formatted = formatDateTimeFromString( dateTime, {
-				includeTime: true,
-			} );
+			const formatted = dateFormatter.formatDateTimeFromString(
+				dateTime,
+				{
+					includeTime: true,
+				}
+			);
 
 			expect( formatted ).toBe( '2024-10-23 / 17:28' );
 		} );
@@ -76,14 +67,18 @@ describe( 'Date/Time Formatting', () => {
 		it( 'should use custom format if provided', () => {
 			const dateTime = '2024-10-23 15:28:26';
 			const options = { customFormat: 'd-m-Y H:i:s' };
-			const formatted = formatDateTimeFromString( dateTime, options );
+			const formatted = dateFormatter.formatDateTimeFromString(
+				dateTime,
+				options
+			);
 
 			expect( formatted ).toBe( '23-10-2024 17:28:26' );
 		} );
 
 		it( 'should exclude time if includeTime is set to false', () => {
 			const dateTime = '2024-10-23 15:28:26';
-			const formatted = formatDateTimeFromString( dateTime );
+			const formatted =
+				dateFormatter.formatDateTimeFromString( dateTime );
 
 			expect( formatted ).toBe( '2024-10-23' );
 		} );
@@ -91,16 +86,22 @@ describe( 'Date/Time Formatting', () => {
 		it( 'should use custom separator when provided', () => {
 			const dateTime = '2024-10-23 15:28:26';
 			const options = { separator: ' - ', includeTime: true };
-			const formatted = formatDateTimeFromString( dateTime, options );
+			const formatted = dateFormatter.formatDateTimeFromString(
+				dateTime,
+				options
+			);
 
 			expect( formatted ).toBe( '2024-10-23 - 17:28' );
 		} );
 
 		it( 'uses the site default when a UTC string crosses the local day boundary', () => {
 			const dateTime = '2024-10-23 23:28:26';
-			const formatted = formatDateTimeFromString( dateTime, {
-				includeTime: true,
-			} );
+			const formatted = dateFormatter.formatDateTimeFromString(
+				dateTime,
+				{
+					includeTime: true,
+				}
+			);
 
 			expect( formatted ).toBe( '2024-10-24 / 01:28' );
 		} );
@@ -109,17 +110,23 @@ describe( 'Date/Time Formatting', () => {
 			const dateTime = '2024-10-23 15:28:26';
 
 			// Test with UTC timezone
-			const formattedUTC = formatDateTimeFromString( dateTime, {
-				includeTime: true,
-				timezone: 'UTC',
-			} );
+			const formattedUTC = dateFormatter.formatDateTimeFromString(
+				dateTime,
+				{
+					includeTime: true,
+					timezone: 'UTC',
+				}
+			);
 			expect( formattedUTC ).toBe( '2024-10-23 / 15:28' );
 
 			// Test with New York timezone
-			const formattedNY = formatDateTimeFromString( dateTime, {
-				includeTime: true,
-				timezone: 'America/New_York',
-			} );
+			const formattedNY = dateFormatter.formatDateTimeFromString(
+				dateTime,
+				{
+					includeTime: true,
+					timezone: 'America/New_York',
+				}
+			);
 			expect( formattedNY ).toBe( '2024-10-23 / 11:28' );
 		} );
 	} );
@@ -127,9 +134,12 @@ describe( 'Date/Time Formatting', () => {
 	describe( 'formatDateTimeFromTimestamp', () => {
 		it( 'should format using default WordPress settings', () => {
 			const timestamp = 1729766906; // 2024-10-24 10:48:26 UTC
-			const formatted = formatDateTimeFromTimestamp( timestamp, {
-				includeTime: true,
-			} );
+			const formatted = dateFormatter.formatDateTimeFromTimestamp(
+				timestamp,
+				{
+					includeTime: true,
+				}
+			);
 
 			expect( formatted ).toBe( '2024-10-24 / 12:48' );
 		} );
@@ -137,14 +147,18 @@ describe( 'Date/Time Formatting', () => {
 		it( 'should use custom format if provided', () => {
 			const timestamp = 1729766906; // 2024-10-24 10:48:26 UTC
 			const options = { customFormat: 'd-m-Y H:i:s' };
-			const formatted = formatDateTimeFromTimestamp( timestamp, options );
+			const formatted = dateFormatter.formatDateTimeFromTimestamp(
+				timestamp,
+				options
+			);
 
 			expect( formatted ).toBe( '24-10-2024 12:48:26' );
 		} );
 
 		it( 'should exclude time if includeTime is set to false', () => {
 			const timestamp = 1729766906; // 2024-10-24 10:48:26 UTC
-			const formatted = formatDateTimeFromTimestamp( timestamp );
+			const formatted =
+				dateFormatter.formatDateTimeFromTimestamp( timestamp );
 
 			expect( formatted ).toBe( '2024-10-24' );
 		} );
@@ -155,16 +169,22 @@ describe( 'Date/Time Formatting', () => {
 				separator: ' - ',
 				includeTime: true,
 			};
-			const formatted = formatDateTimeFromTimestamp( timestamp, options );
+			const formatted = dateFormatter.formatDateTimeFromTimestamp(
+				timestamp,
+				options
+			);
 
 			expect( formatted ).toBe( '2024-10-24 - 12:48' );
 		} );
 
 		it( 'uses the site default when a Unix timestamp crosses the local day boundary', () => {
 			const timestamp = 1729813706; // October 24 at 23:48:26 UTC.
-			const formatted = formatDateTimeFromTimestamp( timestamp, {
-				includeTime: true,
-			} );
+			const formatted = dateFormatter.formatDateTimeFromTimestamp(
+				timestamp,
+				{
+					includeTime: true,
+				}
+			);
 
 			expect( formatted ).toBe( '2024-10-25 / 01:48' );
 		} );
@@ -173,17 +193,23 @@ describe( 'Date/Time Formatting', () => {
 			const timestamp = 1729766906; // 2024-10-24 10:48:26 UTC
 
 			// Test with UTC timezone
-			const formattedUTC = formatDateTimeFromTimestamp( timestamp, {
-				includeTime: true,
-				timezone: 'UTC',
-			} );
+			const formattedUTC = dateFormatter.formatDateTimeFromTimestamp(
+				timestamp,
+				{
+					includeTime: true,
+					timezone: 'UTC',
+				}
+			);
 			expect( formattedUTC ).toBe( '2024-10-24 / 10:48' );
 
 			// Test with New York timezone
-			const formattedNY = formatDateTimeFromTimestamp( timestamp, {
-				includeTime: true,
-				timezone: 'America/New_York',
-			} );
+			const formattedNY = dateFormatter.formatDateTimeFromTimestamp(
+				timestamp,
+				{
+					includeTime: true,
+					timezone: 'America/New_York',
+				}
+			);
 			expect( formattedNY ).toBe( '2024-10-24 / 06:48' );
 		} );
 	} );

@@ -3,7 +3,6 @@
  */
 import type { DateSettings } from '@wordpress/date/build-types';
 import React from 'react';
-import moment from 'moment-timezone';
 import { getDefaultNormalizer, render, within } from '@testing-library/react';
 
 /**
@@ -14,16 +13,10 @@ import {
 	formatMethodFeesDescription,
 	formatMethodFeesTooltip,
 	getCurrentBaseFee,
-	getDiscountBadgeText,
-	getDiscountTooltipText,
 } from '../account-fees';
 import { overrideProperty } from 'jest-utils/browser-state';
 import { BaseFee, DiscountFee, FeeStructure } from 'wcpay/types/fees';
 
-const { __experimentalGetSettings: getDateSettings, setSettings } =
-	jest.requireActual< typeof import( '@wordpress/date/build-types' ) >(
-		'@wordpress/date'
-	);
 const { toBeVisible } = jest.requireActual< {
 	toBeVisible: ( element: HTMLElement ) => { pass: boolean };
 } >( '@testing-library/jest-dom/matchers' );
@@ -84,10 +77,33 @@ const mockAccountFees = (
 };
 
 describe( 'Account fees utility functions', () => {
-	const dateLocale = 'wcpay-account-fees-test';
 	let restoreSettings: () => void;
-	let originalDateSettings: DateSettings;
-	let originalLocale: string;
+	let promotionFees: Pick<
+		typeof import( '../account-fees' ),
+		'getDiscountBadgeText' | 'getDiscountTooltipText'
+	>;
+
+	beforeAll( () => {
+		// The promotion copy uses WordPress date settings, which also change
+		// Moment locale data. The rendered fee utilities use the regular renderer.
+		jest.isolateModules( () => {
+			jest.requireActual( 'moment-timezone' );
+			const { __experimentalGetSettings: getDateSettings, setSettings } =
+				jest.requireActual<
+					typeof import( '@wordpress/date/build-types' )
+				>( '@wordpress/date' );
+			const settings = getDateSettings() as DateSettings;
+			setSettings( {
+				...settings,
+				timezone: {
+					string: 'America/New_York',
+					offset: '-5',
+					abbr: 'EST',
+				},
+			} );
+			promotionFees = jest.requireActual( '../account-fees' );
+		} );
+	} );
 
 	beforeEach( () => {
 		restoreSettings = overrideProperty( window, 'wcpaySettings', {
@@ -115,40 +131,10 @@ describe( 'Account fees utility functions', () => {
 				},
 			},
 		} );
-		originalDateSettings = getDateSettings() as DateSettings;
-		originalLocale = moment.locale();
-		setSettings( {
-			...originalDateSettings,
-			l10n: {
-				...originalDateSettings.l10n,
-				locale: dateLocale,
-				monthsShort: [
-					'Jan',
-					'Feb',
-					'Mar',
-					'Apr',
-					'May',
-					'Jun',
-					'Jul',
-					'Aug',
-					'Sep',
-					'Oct',
-					'Nov',
-					'Dec',
-				],
-			},
-			timezone: { string: 'America/New_York', offset: '-5', abbr: 'EST' },
-		} );
 	} );
 
 	afterEach( () => {
-		try {
-			setSettings( originalDateSettings );
-		} finally {
-			moment.updateLocale( dateLocale, null );
-			moment.locale( originalLocale );
-			restoreSettings();
-		}
+		restoreSettings();
 	} );
 
 	describe( 'getCurrentBaseFee()', () => {
@@ -550,7 +536,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountBadgeText( discountFee );
+			const result = promotionFees.getDiscountBadgeText( discountFee );
 
 			expect( result ).toBe( '50% off fees through Feb 26, 2026' );
 		} );
@@ -567,7 +553,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountBadgeText( discountFee );
+			const result = promotionFees.getDiscountBadgeText( discountFee );
 
 			expect( result ).toBe( '25% off fees' );
 		} );
@@ -584,7 +570,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountBadgeText( discountFee );
+			const result = promotionFees.getDiscountBadgeText( discountFee );
 
 			expect( result ).toBe( '' );
 		} );
@@ -600,7 +586,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountBadgeText( discountFee );
+			const result = promotionFees.getDiscountBadgeText( discountFee );
 
 			expect( result ).toBe( '' );
 		} );
@@ -619,7 +605,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountTooltipText( discountFee );
+			const result = promotionFees.getDiscountTooltipText( discountFee );
 
 			expect( result ).toBe(
 				'You are saving 50% on processing fees for the first $1,234.56 of total payment volume or through Feb 26, 2026.'
@@ -638,7 +624,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountTooltipText( discountFee );
+			const result = promotionFees.getDiscountTooltipText( discountFee );
 
 			expect( result ).toBe(
 				'You are saving 30% on processing fees for the first $502.50 of total payment volume.'
@@ -657,7 +643,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountTooltipText( discountFee );
+			const result = promotionFees.getDiscountTooltipText( discountFee );
 
 			expect( result ).toBe(
 				'You are saving 20% on processing fees through Feb 26, 2026.'
@@ -676,7 +662,7 @@ describe( 'Account fees utility functions', () => {
 				fixed_rate: 0,
 			};
 
-			const result = getDiscountTooltipText( discountFee );
+			const result = promotionFees.getDiscountTooltipText( discountFee );
 
 			expect( result ).toBe( 'You are saving 15% on processing fees.' );
 		} );
@@ -694,7 +680,9 @@ describe( 'Account fees utility functions', () => {
 			};
 
 			expect(
-				getDiscountTooltipText( discountFeeWithVolumeCurrency )
+				promotionFees.getDiscountTooltipText(
+					discountFeeWithVolumeCurrency
+				)
 			).toBe(
 				'You are saving 10% on processing fees for the first €100.00 of total payment volume.'
 			);
@@ -711,7 +699,9 @@ describe( 'Account fees utility functions', () => {
 			};
 
 			expect(
-				getDiscountTooltipText( discountFeeWithoutVolumeCurrency )
+				promotionFees.getDiscountTooltipText(
+					discountFeeWithoutVolumeCurrency
+				)
 			).toBe(
 				'You are saving 10% on processing fees for the first $100.00 of total payment volume.'
 			);

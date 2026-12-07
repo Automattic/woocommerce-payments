@@ -1,38 +1,20 @@
 /** @format */
 
-/**
- * External dependencies
- */
-// WordPress core's wp.date ships timezone data; this import loads it for the
-// copy Jest uses.
-import moment from 'moment-timezone';
-
-/**
- * Internal dependencies
- */
-import { formatDateValue } from '..';
-
-const { __experimentalGetSettings: getDateSettings, setSettings } =
-	jest.requireActual( '@wordpress/date' );
-
-const setSiteTimezone = ( timezone ) =>
-	setSettings( { ...getDateSettings(), timezone } );
-
 describe( 'formatDateValue', () => {
-	let originalDateSettings;
-	let originalLocale;
+	let formatDateValue;
+	let setSiteTimezone;
 
-	beforeEach( () => {
-		originalDateSettings = getDateSettings();
-		originalLocale = moment.locale();
-	} );
-
-	afterEach( () => {
-		try {
-			setSettings( originalDateSettings );
-		} finally {
-			moment.locale( originalLocale );
-		}
+	beforeAll( () => {
+		// WordPress date settings also change Moment's locale data.
+		jest.isolateModules( () => {
+			jest.requireActual( 'moment-timezone' );
+			const { __experimentalGetSettings: getDateSettings, setSettings } =
+				jest.requireActual( '@wordpress/date' );
+			const defaults = getDateSettings();
+			setSiteTimezone = ( timezone ) =>
+				setSettings( { ...defaults, timezone } );
+			( { formatDateValue } = jest.requireActual( '..' ) );
+		} );
 	} );
 
 	// Jest runs the browser in America/New_York (tests/js/jest-global-setup.js),
