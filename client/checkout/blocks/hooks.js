@@ -208,7 +208,9 @@ export const useStripeJsLoadGuard = (
 		} );
 		// Only once the refusal above is in place can the Place Order guard
 		// let go.
-		const unregisterCheck = registerPlaceOrderCheck( gatewayId );
+		const unregisterCheck = registerPlaceOrderCheck( gatewayId, {
+			waitsForStripeJs: true,
+		} );
 		return () => {
 			unregisterCheck();
 			removeRefusal();

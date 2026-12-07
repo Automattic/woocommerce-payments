@@ -385,6 +385,24 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 	} );
 
+	it( 'announces nothing when only the Stripe.js wait check takes over a held press', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'idle' );
+
+		dispatch( 'wc/store/payment' ).setInitialized( true );
+		unmountFields.push(
+			registerPlaceOrderCheck( 'woocommerce_payments', {
+				waitsForStripeJs: true,
+			} )
+		);
+
+		expect( speak ).not.toHaveBeenCalled();
+		expect( select( 'core/notices' ).getNotices( NOTICE_CONTEXT ) ).toEqual(
+			[]
+		);
+	} );
+
 	it( 'announces nothing when the fields mount without a held press', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 

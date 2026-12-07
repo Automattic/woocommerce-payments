@@ -29,34 +29,57 @@ const VALIDATION_ERROR_ID = 'wcpay-payment-methods-loading';
 const PAYMENT_METHODS_STUCK_MS = stripeJsSlowLoadMs * 2;
 
 // How many Place Order checks each WooPayments method has in place right now,
-// by gateway ID, and the guards to tell when that changes.
+// by gateway ID, how many of those only refuse the press until Stripe.js
+// loads, and the guards to tell when that changes.
 const placeOrderChecks = new Map();
+const stripeJsWaitChecks = new Map();
 const checksListeners = new Set();
 
 const notifyChecksListeners = () =>
 	checksListeners.forEach( ( listener ) => listener() );
+
+const addCheck = ( checks, gatewayId ) =>
+	checks.set( gatewayId, ( checks.get( gatewayId ) ?? 0 ) + 1 );
+
+const removeCheck = ( checks, gatewayId ) => {
+	const count = checks.get( gatewayId ) - 1;
+	if ( count > 0 ) {
+		checks.set( gatewayId, count );
+	} else {
+		checks.delete( gatewayId );
+	}
+};
+
+// Whether the method has a check that lets a payment through, not only one
+// refusing it while Stripe.js loads.
+const hasReadyCheck = ( gatewayId ) =>
+	( placeOrderChecks.get( gatewayId ) ?? 0 ) >
+	( stripeJsWaitChecks.get( gatewayId ) ?? 0 );
 
 /**
  * Tells the Place Order guard that a WooPayments method has a Place Order
  * check in place, so the guard can let go for that method. Call it right
  * after registering the check's onPaymentSetup observer.
  *
- * @param {string} gatewayId The gateway ID of the method the check is for.
+ * @param {string}  gatewayId                  The gateway ID of the method the check is for.
+ * @param {Object}  [options]
+ * @param {boolean} [options.waitsForStripeJs] Whether the check only refuses the press until Stripe.js loads.
  * @return {Function} Call it when the check is removed.
  */
-export const registerPlaceOrderCheck = ( gatewayId ) => {
-	placeOrderChecks.set(
-		gatewayId,
-		( placeOrderChecks.get( gatewayId ) ?? 0 ) + 1
-	);
+export const registerPlaceOrderCheck = (
+	gatewayId,
+	{ waitsForStripeJs = false } = {}
+) => {
+	addCheck( placeOrderChecks, gatewayId );
+	if ( waitsForStripeJs ) {
+		addCheck( stripeJsWaitChecks, gatewayId );
+	}
 	notifyChecksListeners();
 
 	return () => {
-		const count = placeOrderChecks.get( gatewayId ) - 1;
-		if ( count > 0 ) {
-			placeOrderChecks.set( gatewayId, count );
-		} else {
-			placeOrderChecks.delete( gatewayId );
+		removeCheck( placeOrderChecks, gatewayId );
+		if ( waitsForStripeJs ) {
+			removeCheck( stripeJsWaitChecks, gatewayId );
 		}
 		notifyChecksListeners();
 	};
@@ -189,9 +212,13 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 			} else {
 				// The notice goes away silently, so a screen reader user told
 				// to wait would never hear that they can go on. Not when the
-				// shopper moved on to another method or a free cart.
+				// shopper moved on to another method or a free cart, nor while
+				// the only check refuses the press until Stripe.js loads.
 				const isFormReady =
-					needsPayment && areChecksInPlace && !! getHeldPressNotice();
+					needsPayment &&
+					areChecksInPlace &&
+					hasReadyCheck( activeMethod ) &&
+					!! getHeldPressNotice();
 				release();
 				if ( isFormReady ) {
 					speak( getPaymentFormLoadedMessage(), 'polite' );
