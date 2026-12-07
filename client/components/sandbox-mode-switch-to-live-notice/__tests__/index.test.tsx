@@ -2,18 +2,15 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import user from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import SandboxModeSwitchToLiveNotice from '..';
-import { recordEvent } from 'wcpay/tracks';
 
-jest.mock( 'wcpay/tracks', () => ( {
-	recordEvent: jest.fn(),
-} ) );
+jest.unmock( 'wcpay/tracks' );
 
 declare const global: {
 	wcpaySettings: {
@@ -21,10 +18,14 @@ declare const global: {
 		devMode: boolean;
 		testMode: boolean;
 		devModeReason: string;
+		connect: { country: string };
 		accountStatus: {
 			isLive: boolean;
 			testDrive: boolean;
 		};
+	};
+	wcTracks: {
+		recordEvent: ( event: string, properties: unknown ) => void;
 	};
 };
 
@@ -47,6 +48,7 @@ const setAccount = ( {
 		devMode,
 		testMode,
 		devModeReason,
+		connect: { country: 'US' },
 		accountStatus: { isLive, testDrive },
 	};
 };
@@ -60,27 +62,38 @@ const renderNotice = () =>
 	);
 
 describe( 'SandboxModeSwitchToLiveNotice in development mode', () => {
+	let originalSettings: typeof global.wcpaySettings;
+	let recordEvent: jest.SpyInstance;
+
 	beforeEach( () => {
-		jest.clearAllMocks();
+		originalSettings = global.wcpaySettings;
+		recordEvent = jest.spyOn( global.wcTracks, 'recordEvent' );
+	} );
+
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
+		recordEvent.mockRestore();
 	} );
 
 	it.each`
-		label                       | isLive     | testDrive  | accountType
-		${ 'test [drive] account' } | ${ false } | ${ true }  | ${ 'test' }
-		${ 'sandbox account' }      | ${ false } | ${ false } | ${ 'sandbox' }
-		${ 'live account' }         | ${ true }  | ${ false } | ${ 'live' }
+		label                       | isLive     | testDrive  | testMode   | accountType
+		${ 'test [drive] account' } | ${ false } | ${ true }  | ${ false } | ${ 'test' }
+		${ 'sandbox account' }      | ${ false } | ${ false } | ${ true }  | ${ 'sandbox' }
+		${ 'live account' }         | ${ true }  | ${ false } | ${ true }  | ${ 'live' }
 	`(
 		'shows the development mode message and tracks Learn more for a $label',
 		async ( {
 			isLive,
 			testDrive,
+			testMode,
 			accountType,
 		}: {
 			isLive: boolean;
 			testDrive: boolean;
+			testMode: boolean;
 			accountType: string;
 		} ) => {
-			setAccount( { isLive, testDrive, devMode: true } );
+			setAccount( { isLive, testDrive, devMode: true, testMode } );
 
 			const { container } = renderNotice();
 
@@ -100,9 +113,16 @@ describe( 'SandboxModeSwitchToLiveNotice in development mode', () => {
 			);
 
 			await user.click( learnMoreLink );
-			expect( recordEvent ).toHaveBeenCalledWith(
-				'wcpay_overview_sandbox_mode_learn_more_clicked',
-				{ account_type: accountType, is_dev_mode: true }
+			await waitFor( () =>
+				expect( recordEvent ).toHaveBeenCalledWith(
+					'wcpay_overview_sandbox_mode_learn_more_clicked',
+					{
+						account_type: accountType,
+						is_dev_mode: true,
+						is_test_mode: testMode,
+						woo_country_code: 'US',
+					}
+				)
 			);
 		}
 	);
