@@ -20,31 +20,41 @@ jest.mock( 'wcpay/data/settings', () => ( {
 	useWooPayEnabledSettings: jest.fn(),
 	usePaymentRequestEnabledSettings: jest.fn(),
 	useAmazonPayEnabledSettings: jest.fn(),
-	useGetAvailablePaymentMethodIds: jest.fn().mockReturnValue( [] ),
+	useGetAvailablePaymentMethodIds: jest.fn(),
 } ) );
 
 const renderWithSettingsProvider = (
 	ui,
 	featureFlags = { woopay: true, amazonPay: true }
 ) =>
-	render(
-		<WCPaySettingsContext.Provider value={ { featureFlags } }>
-			{ ui }
-		</WCPaySettingsContext.Provider>
-	);
+	render( ui, {
+		wrapper: ( { children } ) => (
+			<WCPaySettingsContext.Provider value={ { featureFlags } }>
+				{ children }
+			</WCPaySettingsContext.Provider>
+		),
+	} );
 
 describe( 'ExpressCheckoutSettingsNotices', () => {
 	beforeEach( () => {
 		useWooPayEnabledSettings.mockReturnValue( [ false ] );
 		usePaymentRequestEnabledSettings.mockReturnValue( [ false ] );
 		useAmazonPayEnabledSettings.mockReturnValue( [ false ] );
+		useGetAvailablePaymentMethodIds.mockReturnValue( [] );
 	} );
 
-	it( 'renders nothing when no other methods are enabled', () => {
-		const { container } = renderWithSettingsProvider(
+	it( 'omits notices for an unavailable or disabled Amazon Pay button', () => {
+		useAmazonPayEnabledSettings.mockReturnValue( [ true ] );
+
+		const { container, rerender } = renderWithSettingsProvider(
 			<ExpressCheckoutSettingsNotices currentMethod="woopay" />
 		);
 
+		expect( container ).toBeEmptyDOMElement();
+
+		useAmazonPayEnabledSettings.mockReturnValue( [ false ] );
+		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'amazon_pay' ] );
+		rerender( <ExpressCheckoutSettingsNotices currentMethod="woopay" /> );
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
