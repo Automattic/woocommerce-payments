@@ -14,9 +14,9 @@ import MissingOrderNotice from '..';
 import { Charge } from 'wcpay/types/charges';
 
 describe( 'MissingOrderNotice', () => {
-	test( 'offers to refund a loaded orderless charge', () => {
+	test( 'offers a refund until the orderless charge is refunded', () => {
 		const onRefund = jest.fn();
-		render(
+		const { rerender } = render(
 			<MissingOrderNotice
 				charge={ { refunded: false } as Charge }
 				isLoading={ false }
@@ -26,16 +26,36 @@ describe( 'MissingOrderNotice', () => {
 
 		userEvent.click( screen.getByRole( 'button', { name: 'Refund' } ) );
 		expect( onRefund ).toHaveBeenCalledTimes( 1 );
+
+		rerender(
+			<MissingOrderNotice
+				charge={ { refunded: true } as Charge }
+				isLoading={ false }
+				onButtonClick={ onRefund }
+			/>
+		);
+
+		expect(
+			screen.getByText(
+				'This transaction is not connected to order. It has been refunded and is not a subject for disputes.'
+			)
+		).toBeVisible();
+		expect(
+			screen.queryByRole( 'button', { name: 'Refund' } )
+		).not.toBeInTheDocument();
 	} );
 
-	test( 'does not offer a refund while the charge is loading', () => {
-		render(
+	test( 'signals loading while the refund action is unavailable', () => {
+		const { container } = render(
 			<MissingOrderNotice
 				charge={ { refunded: false } as Charge }
 				isLoading={ true }
 				onButtonClick={ jest.fn() }
 			/>
 		);
+		expect(
+			container.querySelector( '[aria-busy="true"]' )
+		).toBeInTheDocument();
 		expect(
 			screen.queryByRole( 'button', { name: 'Refund' } )
 		).not.toBeInTheDocument();

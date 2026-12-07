@@ -134,6 +134,7 @@ beforeEach( () => {
 		...window.wcpaySettings,
 		zeroDecimalCurrencies: [],
 		connect: { country: 'US' },
+		dateFormat: 'M j, Y',
 	} );
 } );
 
@@ -170,6 +171,7 @@ describe( 'DisputeAwaitingResponseDetails - Visa Compliance', () => {
 			expect(
 				screen.getByRole( 'heading', { name: 'Dispute details' } )
 			).toBeInTheDocument();
+			expect( screen.getByText( 'Error notice' ) ).toBeInTheDocument();
 			expect( screen.getByText( 'Accepting the dispute' ) ).toBeVisible();
 			expect( screen.getByText( 'Challenge the dispute' ) ).toBeVisible();
 			expect(
@@ -177,7 +179,19 @@ describe( 'DisputeAwaitingResponseDetails - Visa Compliance', () => {
 					name: 'By checking this box, you acknowledge that challenging this Visa compliance dispute incurs a $500 USD network fee, which will be refunded if you win the dispute.',
 				} )
 			).not.toBeChecked();
-			expect( screen.getByText( '$50.00' ) ).toBeVisible();
+			const summaryRow = ( label: string ) =>
+				within(
+					screen.getByText( label ).closest( 'li' ) as HTMLLIElement
+				);
+			expect(
+				summaryRow( 'Dispute Amount' ).getByText( '$50.00' )
+			).toBeVisible();
+			expect(
+				summaryRow( 'Disputed On' ).getByText( 'Aug 30, 2023' )
+			).toBeVisible();
+			expect(
+				summaryRow( 'Reason' ).getByText( 'Non-compliant' )
+			).toBeVisible();
 			expect(
 				screen.getByText( 'September 9, 2023 7:59 PM' )
 			).toBeVisible();

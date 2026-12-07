@@ -2,7 +2,7 @@
 /**
  * External dependencies
  */
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import React from 'react';
 import type { DateSettings } from '@wordpress/date/build-types';
 
@@ -103,7 +103,7 @@ describe( 'DisputeNotice - Visa Compliance', () => {
 	} );
 
 	test( 'renders Visa compliance notice without bank name', () => {
-		render(
+		const { container } = render(
 			<DisputeNotice
 				dispute={ visaDispute }
 				isUrgent={ true }
@@ -113,9 +113,13 @@ describe( 'DisputeNotice - Visa Compliance', () => {
 		);
 
 		expect(
-			screen.getByText(
-				/^Your customer’s bank claims this payment violates Visa’s rules\..*Challenging adds an additional \$500 USD/,
-				{ ignore: '.a11y-speak-region' }
+			within( container ).getByText(
+				'Your customer’s bank claims this payment violates Visa’s rules. If you accept the dispute, you will forfeit the funds and pay the dispute fee. Challenging adds an additional $500 USD dispute fee that is only returned to you if you win.'
+			)
+		).toBeVisible();
+		expect(
+			within( container ).getByText(
+				'You can challenge the dispute by 11:59 PM on September 9, 2023, or accept it.'
 			)
 		).toBeVisible();
 	} );
