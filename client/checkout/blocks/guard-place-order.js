@@ -9,6 +9,7 @@ import { speak } from '@wordpress/a11y';
  */
 import {
 	getPaymentDetailsLoadingMessage,
+	getPaymentFormLoadedMessage,
 	getPaymentMethodsStuckMessage,
 	getStripeJsUnavailableMessage,
 	getTimeLeftSincePageLoad,
@@ -82,14 +83,13 @@ const release = () => {
 // Blocks shows nothing for a validation error with no field, so say why
 // Place Order did nothing. A held press counts as a failed checkout, so Blocks
 // scrolls to the top of the checkout, where this context's notices render.
-const explainHeldPress = ( message ) => {
-	const isSameNoticeShown = select( 'core/notices' )
+const getHeldPressNotice = () =>
+	select( 'core/notices' )
 		.getNotices( WC_CHECKOUT_NOTICE_CONTEXT )
-		.some(
-			( notice ) =>
-				notice.id === VALIDATION_ERROR_ID && notice.content === message
-		);
-	if ( isSameNoticeShown ) {
+		.find( ( notice ) => notice.id === VALIDATION_ERROR_ID );
+
+const explainHeldPress = ( message ) => {
+	if ( getHeldPressNotice()?.content === message ) {
 		// The same notice again neither re-renders nor is re-announced.
 		speak( message, 'assertive' );
 		return;
@@ -187,7 +187,15 @@ export const guardPlaceOrderUntilPaymentMethodsLoad = ( gatewayIds ) => {
 			if ( shouldBlock ) {
 				hold();
 			} else {
+				// The notice goes away silently, so a screen reader user told
+				// to wait would never hear that they can go on. Not when the
+				// shopper moved on to another method or a free cart.
+				const isFormReady =
+					needsPayment && areChecksInPlace && !! getHeldPressNotice();
 				release();
+				if ( isFormReady ) {
+					speak( getPaymentFormLoadedMessage(), 'polite' );
+				}
 			}
 		}
 		if ( shouldBlock && isNewSubmit ) {

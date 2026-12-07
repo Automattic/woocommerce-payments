@@ -30,6 +30,9 @@ export const getPaymentMethodsStuckMessage = (): string =>
 		'woocommerce-payments'
 	);
 
+export const getPaymentFormLoadedMessage = (): string =>
+	__( 'The payment form has loaded.', 'woocommerce-payments' );
+
 /**
  * The message for a Place Order press refused while Stripe.js is missing.
  */

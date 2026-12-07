@@ -3,7 +3,6 @@
  */
 import { useEffect, useRef, useState } from '@wordpress/element';
 import { usePrevious } from '@wordpress/compose';
-import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { dispatch, select } from '@wordpress/data';
 
@@ -13,6 +12,7 @@ import { dispatch, select } from '@wordpress/data';
 import confirmCardPayment from './confirm-card-payment.js';
 import { registerPlaceOrderCheck } from './guard-place-order';
 import {
+	getPaymentFormLoadedMessage,
 	getStripeJsWaitMessage,
 	getTimeLeftSincePageLoad,
 	stripeJsSlowLoadMs,
@@ -159,10 +159,7 @@ export const useStripeJsLoadGuard = (
 	// screen reader user isn't told the fields came back after a late load.
 	useEffect( () => {
 		if ( wasStripeJsSlow && ! isStripeJsSlow ) {
-			speak(
-				__( 'The payment form has loaded.', 'woocommerce-payments' ),
-				'polite'
-			);
+			speak( getPaymentFormLoadedMessage(), 'polite' );
 		}
 	}, [ wasStripeJsSlow, isStripeJsSlow ] );
 

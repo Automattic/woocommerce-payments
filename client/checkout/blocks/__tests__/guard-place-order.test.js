@@ -388,6 +388,47 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 	} );
 
+	it( 'tells screen reader users the form loaded once a held press can go through', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'idle' );
+
+		loadPaymentMethods();
+
+		expect( speak ).toHaveBeenCalledWith(
+			'The payment form has loaded.',
+			'polite'
+		);
+	} );
+
+	it( 'announces nothing when the fields mount without a held press', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+
+		loadPaymentMethods();
+
+		expect( speak ).not.toHaveBeenCalled();
+	} );
+
+	it( 'announces nothing when the shopper switches to another method after a held press', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'idle' );
+
+		dispatch( 'wc/store/payment' ).setActive( 'cheque' );
+
+		expect( speak ).not.toHaveBeenCalled();
+	} );
+
+	it( 'announces nothing when the cart stops needing payment after a held press', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
+		dispatch( 'wc/store/checkout' ).setStatus( 'idle' );
+
+		dispatch( 'wc/store/cart' ).setNeedsPayment( false );
+
+		expect( speak ).not.toHaveBeenCalled();
+	} );
+
 	it( 'shows no notice when Place Order is pressed after the fields mount', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		loadPaymentMethods();
