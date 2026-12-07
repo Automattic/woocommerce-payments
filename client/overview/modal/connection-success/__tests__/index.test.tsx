@@ -73,7 +73,7 @@ describe( 'Connection Success Modal', () => {
 						option: request.params.option,
 						body: await request.json(),
 					} );
-					return response( context.json( {} ) );
+					return response( context.json( { success: true } ) );
 				}
 			)
 		);
