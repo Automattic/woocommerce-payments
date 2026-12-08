@@ -1943,6 +1943,20 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Unmocked, against the WooCommerce the suite runs on: the version check must agree with the method that
+	 * reads a collection's own params, which arrived in the same WooCommerce change.
+	 */
+	public function test_collection_reads_local_filter_params_matches_the_running_woocommerce() {
+		$reads_local_params = new ReflectionMethod( WCPay\MultiCurrency\FrontendPrices::class, 'collection_reads_local_filter_params' );
+		$reads_local_params->setAccessible( true );
+
+		$this->assertSame(
+			method_exists( \Automattic\WooCommerce\Internal\ProductFilters\Params::class, 'get_filter_params' ),
+			$reads_local_params->invoke( $this->frontend_prices )
+		);
+	}
+
+	/**
 	 * Converted, the widget's $70–$500 becomes £52.50–£375, which the slider's step grid rounds outwards.
 	 *
 	 * @dataProvider price_filter_widget_step_provider

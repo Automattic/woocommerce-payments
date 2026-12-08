@@ -458,6 +458,11 @@ class FrontendPrices {
 	 * Whether a non-inherited Product Collection reads its own `wcp-{id}-` filter params, through
 	 * WooCommerce's internal Params::get_filter_params() (WooCommerce 11.4+).
 	 *
+	 * Checks the version rather than the internal method, so a later rename in WooCommerce cannot turn the
+	 * conversion off. 11.4.0-dev nightlies from before woocommerce/woocommerce#69888 (October 19–22, 2026)
+	 * pass this check without reading these params, so they convert a collection's price filter twice; only
+	 * those development builds are affected.
+	 *
 	 * @return bool
 	 */
 	protected function collection_reads_local_filter_params(): bool {
