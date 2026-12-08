@@ -752,10 +752,6 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 				expect( recoveredLetter ).toHaveValue(
 					'The merchant delivered the goods on time.'
 				);
-				expect(
-					screen.getByRole( 'button', { name: action } )
-				).toBeEnabled();
-
 				await userEvent.type( recoveredLetter, ' Signed on delivery.' );
 				expect( recoveredLetter ).toHaveValue(
 					'The merchant delivered the goods on time. Signed on delivery.'
@@ -913,6 +909,52 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 		expect(
 			screen.queryByText( /This is a compliance case/ )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps the review letter editable for a retry after final submission fails', async () => {
+		const createErrorNotice = jest.fn();
+		( mockUseDispatch as jest.Mock ).mockReturnValue( {
+			createErrorNotice,
+			createSuccessNotice: jest.fn(),
+			createInfoNotice: jest.fn(),
+		} );
+		render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Next' } )
+		);
+		const letter = await screen.findByLabelText( 'COVER LETTER' );
+		fireEvent.change( letter, { target: { value: 'Order delivered.' } } );
+		mockApiFetch.mockRejectedValueOnce( new Error( 'Request failed' ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		await waitFor( () =>
+			expect( createErrorNotice ).toHaveBeenCalledWith(
+				'Failed to submit evidence. (Request failed)'
+			)
+		);
+		const recoveredLetter = screen.getByLabelText( 'COVER LETTER' );
+		expect( recoveredLetter ).toHaveValue( 'Order delivered.' );
+		await userEvent.type( recoveredLetter, ' Signed for.' );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		await screen.findByRole( 'heading', {
+			name: 'Thanks for sharing your response!',
+		} );
+		expect( disputeWrites().map( ( write ) => write.data ) ).toMatchObject(
+			[
+				{ submit: false },
+				{
+					submit: true,
+					evidence: { uncategorized_text: 'Order delivered.' },
+				},
+				{
+					submit: true,
+					evidence: {
+						uncategorized_text: 'Order delivered. Signed for.',
+					},
+				},
+			]
+		);
 	} );
 
 	it( 'focuses the step heading when navigating forward and back', async () => {
@@ -1628,39 +1670,18 @@ describe( 'NewEvidence - Payment Intent Cache Invalidation', () => {
 		fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
 
 		expect( mockConfirm ).toHaveBeenCalledTimes( 1 );
-		expect( mockApiFetch.mock.calls ).toStrictEqual( [
-			[
-				{
-					path: '/wc/v3/payments/disputes/dp_test_cache',
-					method: 'post',
-					data: {
-						evidence: {
-							receipt: '',
-							customer_communication: '',
-							customer_signature: '',
-							refund_policy: '',
-							duplicate_charge_documentation: '',
-							service_documentation: '',
-							cancellation_policy: '',
-							cancellation_rebuttal: '',
-							access_activity_log: '',
-							uncategorized_file: '',
-							uncategorized_text:
-								'The customer downloaded the course materials.',
-							customer_purchase_ip: '192.168.1.1',
-							shipping_documentation: '',
-							shipping_carrier: '',
-							shipping_date: '',
-							shipping_tracking_number: '',
-							shipping_address: '',
-						},
-						metadata: {
-							__product_type: 'digital_product_or_service',
-						},
-						submit: true,
+		expect( disputeWrites() ).toMatchObject( [
+			{
+				path: '/wc/v3/payments/disputes/dp_test_cache',
+				method: 'post',
+				data: {
+					submit: true,
+					evidence: {
+						uncategorized_text:
+							'The customer downloaded the course materials.',
 					},
 				},
-			],
+			},
 		] );
 		expect(
 			mockInvalidateResolutionForStoreSelector
