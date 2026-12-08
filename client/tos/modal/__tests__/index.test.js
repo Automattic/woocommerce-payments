@@ -75,12 +75,14 @@ describe( 'ToS modal', () => {
 			'To continue using WooPayments, please review and agree to our Terms of Service'
 		);
 		expectTermsLink( controls );
-		expect(
-			controls.getByRole( 'button', { name: 'Accept' } )
-		).toBeEnabled();
-		expect(
-			controls.getByRole( 'button', { name: 'Decline' } )
-		).toBeEnabled();
+		const acceptButton = controls.getByRole( 'button', { name: 'Accept' } );
+		expect( acceptButton ).toBeEnabled();
+		expect( acceptButton ).toHaveClass( 'is-primary' );
+		const declineButton = controls.getByRole( 'button', {
+			name: 'Decline',
+		} );
+		expect( declineButton ).toBeEnabled();
+		expect( declineButton ).toHaveClass( 'is-secondary' );
 		expect(
 			controls.queryByRole( 'button', { name: 'Close' } )
 		).not.toBeInTheDocument();
@@ -124,12 +126,14 @@ describe( 'ToS modal', () => {
 				'Your previous transaction and payout data will still be available.'
 		);
 		expectTermsLink( controls );
-		expect(
-			controls.getByRole( 'button', { name: 'Back' } )
-		).toBeEnabled();
-		expect(
-			controls.getByRole( 'button', { name: 'Disable' } )
-		).toBeEnabled();
+		const backButton = controls.getByRole( 'button', { name: 'Back' } );
+		expect( backButton ).toBeEnabled();
+		expect( backButton ).toHaveClass( 'is-tertiary' );
+		const disableButton = controls.getByRole( 'button', {
+			name: 'Disable',
+		} );
+		expect( disableButton ).toBeEnabled();
+		expect( disableButton ).toHaveClass( 'is-primary' );
 		expect(
 			controls.queryByRole( 'button', { name: 'Close' } )
 		).not.toBeInTheDocument();
