@@ -579,6 +579,291 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
 		} );
 
+		// Stripe.js loads, but Stripe's frames can't (a `frame-src 'self'` CSP,
+		// or the frame pages failing), so the hidden element never reports.
+		describe( "when the hidden element's frames never load", () => {
+			const AVAILABLE_METHODS = {
+				applePay: true,
+				googlePay: false,
+				amazonPay: true,
+			};
+			let lateReady;
+
+			beforeEach( () => {
+				jest.useFakeTimers();
+				mockEceButton.mount.mockImplementation( () => {
+					lateReady = () =>
+						eventHandlers.ready( {
+							availablePaymentMethods: AVAILABLE_METHODS,
+						} );
+				} );
+			} );
+
+			it( 'resolves false after 5 s', async () => {
+				const result = checkPaymentMethodIsAvailable(
+					'applePay',
+					createCart( '1000', 'USD' ),
+					mockApi,
+					ENABLED_METHODS
+				);
+				let isSettled = false;
+				result.then( () => {
+					isSettled = true;
+				} );
+
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
+				expect( isSettled ).toBe( false );
+				await jest.advanceTimersByTimeAsync( 1 );
+
+				await expect( result ).resolves.toBe( false );
+			} );
+
+			it( 'shares one 5 s wait across the express methods checked in turn', async () => {
+				const cart = createCart( '1000', 'USD' );
+				let isDone = false;
+
+				const results = ( async () => [
+					await checkPaymentMethodIsAvailable(
+						'applePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					await checkPaymentMethodIsAvailable(
+						'googlePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					await checkPaymentMethodIsAvailable(
+						'amazonPay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					),
+				] )();
+				results.then( () => {
+					isDone = true;
+				} );
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+				expect( isDone ).toBe( true );
+				await expect( results ).resolves.toEqual( [
+					false,
+					false,
+					false,
+				] );
+			} );
+
+			it( 'asks block checkout to check again once the element becomes ready', async () => {
+				const cart = createCart( '1000', 'USD' );
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).not.toHaveBeenCalled();
+
+				lateReady();
+				await jest.advanceTimersByTimeAsync( 0 );
+				const resultAfterReady = await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				);
+
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).toHaveBeenCalledTimes( 1 );
+				expect( resultAfterReady ).toBe( true );
+				expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+			} );
+
+			it( 'asks for one re-check when the express methods all ran out of time on the same element', async () => {
+				const cart = createCart( '1000', 'USD' );
+				await Promise.all( [
+					( async () => {
+						await checkPaymentMethodIsAvailable(
+							'applePay',
+							cart,
+							mockApi,
+							ENABLED_METHODS
+						);
+						await checkPaymentMethodIsAvailable(
+							'googlePay',
+							cart,
+							mockApi,
+							ENABLED_METHODS
+						);
+						await checkPaymentMethodIsAvailable(
+							'amazonPay',
+							cart,
+							mockApi,
+							ENABLED_METHODS
+						);
+					} )(),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+
+				lateReady();
+				await jest.advanceTimersByTimeAsync( 0 );
+
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).toHaveBeenCalledTimes( 1 );
+			} );
+
+			// A store whose frames load: the first cart's element reported in
+			// time, and the shopper changes the cart after its wait would
+			// have ended.
+			it( 'gives a changed cart its own wait', async () => {
+				const readyAfter = ( ms ) => () => {
+					setTimeout(
+						() =>
+							eventHandlers.ready( {
+								availablePaymentMethods: AVAILABLE_METHODS,
+							} ),
+						ms
+					);
+				};
+				mockEceButton.mount
+					.mockImplementationOnce( readyAfter( 0 ) )
+					.mockImplementationOnce( readyAfter( 1000 ) );
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						createCart( '1000', 'USD' ),
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( 0 ),
+				] );
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+				const changedCartResult = checkPaymentMethodIsAvailable(
+					'applePay',
+					createCart( '2000', 'USD' ),
+					mockApi,
+					ENABLED_METHODS
+				);
+				await jest.advanceTimersByTimeAsync( 1000 );
+
+				await expect( changedCartResult ).resolves.toBe( true );
+			} );
+
+			it( 'removes the timed-out element once the cart changes, and checks again on going back to that cart', async () => {
+				const originalCart = createCart( '1000', 'USD' );
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						originalCart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+				const timedOutContainer =
+					mockEceButton.mount.mock.calls[ 0 ][ 0 ];
+				expect( mockEceButton.unmount ).not.toHaveBeenCalled();
+				expect( timedOutContainer.isConnected ).toBe( true );
+
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						createCart( '2000', 'USD' ),
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+				expect( mockEceButton.unmount ).toHaveBeenCalledTimes( 1 );
+				expect( timedOutContainer.isConnected ).toBe( false );
+				expect(
+					mockEceButton.mount.mock.calls[ 1 ][ 0 ].isConnected
+				).toBe( true );
+
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						originalCart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+			} );
+
+			// Blocks starts a new run on a cart change even while the previous
+			// run is still waiting, so the two carts time out one after another.
+			it( 'removes the first timed-out element when an overlapping check for another cart times out', async () => {
+				const CART_CHANGE_DELAY_MS = 2000;
+				const originalCart = createCart( '1000', 'USD' );
+				const originalCartCheck = checkPaymentMethodIsAvailable(
+					'applePay',
+					originalCart,
+					mockApi,
+					ENABLED_METHODS
+				);
+				await jest.advanceTimersByTimeAsync( CART_CHANGE_DELAY_MS );
+				const changedCartCheck = checkPaymentMethodIsAvailable(
+					'applePay',
+					createCart( '2000', 'USD' ),
+					mockApi,
+					ENABLED_METHODS
+				);
+				await jest.advanceTimersByTimeAsync(
+					SLOW_LOAD_MS + CART_CHANGE_DELAY_MS
+				);
+				await Promise.all( [ originalCartCheck, changedCartCheck ] );
+
+				const originalContainer =
+					mockEceButton.mount.mock.calls[ 0 ][ 0 ];
+				expect( mockEceButton.unmount ).toHaveBeenCalledTimes( 1 );
+				expect( originalContainer.isConnected ).toBe( false );
+				expect(
+					mockEceButton.mount.mock.calls[ 1 ][ 0 ].isConnected
+				).toBe( true );
+
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						originalCart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+			} );
+
+			it( 'does not ask for another check when the element fails to load late', async () => {
+				await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'applePay',
+						createCart( '1000', 'USD' ),
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+				] );
+
+				eventHandlers.loaderror();
+				await jest.advanceTimersByTimeAsync( 0 );
+
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).not.toHaveBeenCalled();
+			} );
+		} );
+
 		describe( 'when Stripe.js settles after the wait', () => {
 			const STRIPE_LOAD_ERROR = new Error( 'Stripe object not found' );
 			let resolveStripe;
