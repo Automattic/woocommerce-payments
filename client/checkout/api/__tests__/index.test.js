@@ -177,7 +177,7 @@ describe( 'WCPayAPI', () => {
 					STRIPE_PENDING
 				);
 
-				await jest.advanceTimersByTimeAsync( 1000 );
+				await jest.advanceTimersByTimeAsync( STRIPE_POLL_INTERVAL );
 				await expect(
 					stripeResultThisTurn( stripe )
 				).rejects.toHaveProperty(
