@@ -526,6 +526,11 @@ class FrontendPrices {
 	 * without the currency in its key, so it is computed here, ahead of that cache, and only the copy
 	 * returned to the block is converted; the cache keeps the store-currency range.
 	 *
+	 * Computing it runs this filter again, so callbacks below priority 1000 that declined (returned null) run
+	 * a second time; one that answered is not asked again. Hooking earlier would let a later callback replace
+	 * the converted range, and WooCommerce's `woocommerce_product_filter_data` runs before its cache is written
+	 * and is skipped when the cache answers, so neither avoids the second run.
+	 *
 	 * @param array|null $pre         The range another callback answered, or null.
 	 * @param string     $filter_type The filter type: price, stock, rating or attribute.
 	 * @param array      $query_vars  The query the range is computed for.
