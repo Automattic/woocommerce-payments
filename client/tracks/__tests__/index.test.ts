@@ -3,7 +3,10 @@
  */
 import { recordUserEvent } from '..';
 import { getConfig } from 'wcpay/utils/checkout';
-import { installScopedBrowserClock } from 'jest-utils/browser-state';
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+} from 'jest-utils/browser-state';
 
 // The tracks module is mocked globally in `tests/js/jest-test-file-setup.js`.
 jest.unmock( '..' );
@@ -85,11 +88,6 @@ describe( 'recordUserEvent', () => {
 	let clock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( () => {
-		const queue = Object.getOwnPropertyDescriptor(
-			window,
-			'wcpayShopperEventsQueue'
-		);
-		const fetch = Object.getOwnPropertyDescriptor( window, 'fetch' );
 		const beacon = Object.getOwnPropertyDescriptor(
 			navigator,
 			'sendBeacon'
@@ -105,21 +103,23 @@ describe( 'recordUserEvent', () => {
 		);
 
 		clock = installScopedBrowserClock();
-		Object.defineProperty( window, 'wcpayShopperEventsQueue', {
-			value: { events: [] },
-			configurable: true,
-			writable: true,
-		} );
+		const restoreQueue = overrideProperty(
+			window,
+			'wcpayShopperEventsQueue',
+			{
+				events: [],
+			}
+		);
 		fetchMock = jest.fn( () => Promise.resolve() );
-		global.fetch = fetchMock;
+		const restoreFetch = overrideProperty( window, 'fetch', fetchMock );
 		mockConfig( true );
 
 		restoreState = () => {
 			try {
 				cleanupPageHide();
 				cleanupVisibilityChange();
-				restoreProperty( window, 'wcpayShopperEventsQueue', queue );
-				restoreProperty( window, 'fetch', fetch );
+				restoreQueue();
+				restoreFetch();
 				restoreProperty( navigator, 'sendBeacon', beacon );
 				restoreProperty( document, 'visibilityState', visibility );
 			} finally {

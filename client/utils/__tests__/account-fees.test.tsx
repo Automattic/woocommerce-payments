@@ -1,7 +1,6 @@
 /**
  * External dependencies
  */
-import type { DateSettings } from '@wordpress/date/build-types';
 import React from 'react';
 import { getDefaultNormalizer, render, within } from '@testing-library/react';
 
@@ -14,6 +13,7 @@ import {
 	formatMethodFeesTooltip,
 	getCurrentBaseFee,
 } from '../account-fees';
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
 import { overrideProperty } from 'jest-utils/browser-state';
 import { BaseFee, DiscountFee, FeeStructure } from 'wcpay/types/fees';
 
@@ -87,19 +87,11 @@ describe( 'Account fees utility functions', () => {
 		// The promotion copy uses WordPress date settings, which also change
 		// Moment locale data. The rendered fee utilities use the regular renderer.
 		jest.isolateModules( () => {
-			jest.requireActual( 'moment-timezone' );
-			const { __experimentalGetSettings: getDateSettings, setSettings } =
-				jest.requireActual<
-					typeof import( '@wordpress/date/build-types' )
-				>( '@wordpress/date' );
-			const settings = getDateSettings() as DateSettings;
-			setSettings( {
-				...settings,
-				timezone: {
-					string: 'America/New_York',
-					offset: '-5',
-					abbr: 'EST',
-				},
+			const setSiteTimezone = createSiteTimezoneSetter();
+			setSiteTimezone( {
+				string: 'America/New_York',
+				offset: '-5',
+				abbr: 'EST',
 			} );
 			promotionFees = jest.requireActual( '../account-fees' );
 		} );

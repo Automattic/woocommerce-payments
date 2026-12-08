@@ -1,5 +1,7 @@
 /** @format */
 
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
+
 describe( 'formatDateValue', () => {
 	let formatDateValue;
 	let setSiteTimezone;
@@ -7,12 +9,7 @@ describe( 'formatDateValue', () => {
 	beforeAll( () => {
 		// WordPress date settings also change Moment's locale data.
 		jest.isolateModules( () => {
-			jest.requireActual( 'moment-timezone' );
-			const { __experimentalGetSettings: getDateSettings, setSettings } =
-				jest.requireActual( '@wordpress/date' );
-			const defaults = getDateSettings();
-			setSiteTimezone = ( timezone ) =>
-				setSettings( { ...defaults, timezone } );
+			setSiteTimezone = createSiteTimezoneSetter();
 			( { formatDateValue } = jest.requireActual( '..' ) );
 		} );
 	} );

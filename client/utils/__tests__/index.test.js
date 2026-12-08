@@ -8,6 +8,7 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
+import { overrideProperty } from 'jest-utils/browser-state';
 import {
 	getDocumentUrl,
 	getFileUrl,
@@ -53,13 +54,8 @@ describe( 'Utilities', () => {
 	} );
 
 	test( 'file url prefers the nonce api-fetch renews', () => {
-		const originalNonce = Object.getOwnPropertyDescriptor(
-			apiFetch,
-			'nonceMiddleware'
-		);
-		Object.defineProperty( apiFetch, 'nonceMiddleware', {
-			configurable: true,
-			value: { nonce: 'renewed_nonce' },
+		const restoreNonce = overrideProperty( apiFetch, 'nonceMiddleware', {
+			nonce: 'renewed_nonce',
 		} );
 
 		try {
@@ -67,15 +63,7 @@ describe( 'Utilities', () => {
 				'https://site.com/wp-json/wc/v3/payments/file/file_1?_wpnonce=renewed_nonce'
 			);
 		} finally {
-			if ( originalNonce ) {
-				Object.defineProperty(
-					apiFetch,
-					'nonceMiddleware',
-					originalNonce
-				);
-			} else {
-				delete apiFetch.nonceMiddleware;
-			}
+			restoreNonce();
 		}
 	} );
 

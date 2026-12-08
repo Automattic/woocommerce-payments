@@ -1,55 +1,34 @@
 /**
- * External dependencies
+ * Internal dependencies
  */
-import type { DateSettings } from '@wordpress/date/build-types';
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 describe( 'Date/Time Formatting', () => {
 	let dateFormatter: typeof import( 'wcpay/utils/date-time' );
-	let originalWcpaySettings: PropertyDescriptor | undefined;
+	let restoreSettings: () => void;
 
 	beforeAll( () => {
 		// Configure the same WordPress date and Moment instances the formatter uses.
 		jest.isolateModules( () => {
-			jest.requireActual( 'moment-timezone' );
-			const { __experimentalGetSettings: getDateSettings, setSettings } =
-				jest.requireActual<
-					typeof import( '@wordpress/date/build-types' )
-				>( '@wordpress/date' );
-			const settings = getDateSettings() as DateSettings;
-			setSettings( {
-				...settings,
-				timezone: {
-					string: 'Africa/Johannesburg',
-					offset: '2',
-					abbr: 'SAST',
-				},
+			const setSiteTimezone = createSiteTimezoneSetter();
+			setSiteTimezone( {
+				string: 'Africa/Johannesburg',
+				offset: '2',
+				abbr: 'SAST',
 			} );
 			dateFormatter = jest.requireActual( 'wcpay/utils/date-time' );
 		} );
 	} );
 
 	beforeEach( () => {
-		originalWcpaySettings = Object.getOwnPropertyDescriptor(
-			window,
-			'wcpaySettings'
-		);
-		Object.defineProperty( window, 'wcpaySettings', {
-			configurable: true,
-			value: { dateFormat: 'Y-m-d', timeFormat: 'H:i' },
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
+			dateFormat: 'Y-m-d',
+			timeFormat: 'H:i',
 		} );
 	} );
 
-	afterEach( () => {
-		if ( originalWcpaySettings ) {
-			Object.defineProperty(
-				window,
-				'wcpaySettings',
-				originalWcpaySettings
-			);
-		} else {
-			Reflect.deleteProperty( window, 'wcpaySettings' );
-		}
-	} );
+	afterEach( () => restoreSettings() );
 
 	describe( 'formatDateTimeFromString', () => {
 		it( 'should format using default WordPress settings', () => {
