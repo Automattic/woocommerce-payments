@@ -1548,7 +1548,8 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * The shopper's £30–£40 becomes $40–$54: the minimum rounds down and the maximum rounds up.
+	 * The shopper's £30–£40 becomes $39–$54: each bound widens by a penny, then the minimum rounds down and the
+	 * maximum rounds up.
 	 */
 	public function test_convert_price_filter_query_vars_converts_selected_to_store_currency() {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
@@ -1565,7 +1566,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame(
 			[
 				'post_type' => 'product',
-				'min_price' => '40',
+				'min_price' => '39',
 				'max_price' => '54',
 			],
 			$vars
@@ -1583,28 +1584,46 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Shown prices are rounded up to the rounding step: at 0.75 with a 1.00 step, a $38.80 product shows as £30.00.
-	 * A £30 minimum must still include it, so the minimum widens by one step before converting.
+	 * Shown prices can sit away from their raw conversion, so each bound widens by that much before converting, and
+	 * a product shown inside the shopper's range is never left out.
+	 *
+	 * @dataProvider price_filter_bound_widening_provider
+	 *
+	 * @param string $currency The selected currency.
+	 * @param string $rounding Its rounding step.
+	 * @param float  $rate     Its rate.
+	 * @param float  $charm    Its charm pricing.
+	 * @param string $min      The shopper's minimum.
+	 * @param string $max      The shopper's maximum.
+	 * @param string $store_min The minimum in the store currency.
+	 * @param string $store_max The maximum in the store currency.
 	 */
-	public function test_convert_price_filter_query_vars_widens_the_minimum_by_the_rounding_step() {
-		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING, '1.00' );
-		$this->convert_price_filters_at_rate();
+	public function test_convert_price_filter_query_vars_widens_each_bound_by_how_far_shown_prices_can_move( string $currency, string $rounding, float $rate, float $charm, string $min, string $max, string $store_min, string $store_max ) {
+		$this->use_price_filter_currencies( $currency, $rounding, $rate, $charm );
+		$this->convert_price_filters_at_rate( $rate );
 
 		$vars = $this->frontend_prices->convert_price_filter_query_vars(
 			[
-				'min_price' => '30',
-				'max_price' => '40',
+				'min_price' => $min,
+				'max_price' => $max,
 			]
 		);
 
-		$this->assertSame(
-			[
-				'min_price' => '38',
-				'max_price' => '54',
-			],
-			$vars
-		);
-		$this->assertSame( [ 'min_price' => '0' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'min_price' => '0.5' ] ) );
+		$this->assertSame( [ $store_min, $store_max ], [ $vars['min_price'], $vars['max_price'] ] );
+	}
+
+	public function price_filter_bound_widening_provider() {
+		return [
+			// Rounded up to the step: a $38.80 product shows as £30.00, so £30 widens to £29.
+			'rounding step'                 => [ Currency_Code::POUND_STERLING, '1.00', 0.75, 0.0, '30', '40', '38', '54' ],
+			'minimum never below zero'      => [ Currency_Code::POUND_STERLING, '1.00', 0.75, 0.0, '0.5', '40', '0', '54' ],
+			// Rounded to the nearest cent: a $99.99 product shows as 50,00 €.
+			'no rounding step'              => [ Currency_Code::EURO, '0', 0.5, 0.0, '50', '50', '99', '101' ],
+			// Charm lowers shown prices after rounding: a $19.30 product shows as ¥2,850.
+			'negative charm widens the max' => [ Currency_Code::JAPANESE_YEN, '100', 150.0, -50.0, '2850', '2850', '18', '20' ],
+			// Charm raises shown prices, so a product shown at £31 can cost £0.50 less before rounding.
+			'positive charm widens the min' => [ Currency_Code::POUND_STERLING, '1.00', 0.75, 0.5, '31', '40', '39', '54' ],
+		];
 	}
 
 	public function test_convert_price_filter_query_vars_leaves_non_numeric_and_empty_values() {
@@ -1662,7 +1681,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame(
 			[
 				'post_type'  => 'product',
-				'min_price'  => '40',
+				'min_price'  => '39',
 				'max_price'  => '54',
 				'priceRange' => [
 					'min' => 5,
@@ -1733,7 +1752,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'where' => 'x' ], $this->frontend_prices->swap_price_filter_get_params( [ 'where' => 'x' ], $query ) );
 		$this->assertSame(
 			[
-				'min_price'    => '40',
+				'min_price'    => '39',
 				'max_price'    => '54',
 				'filter_color' => 'blue',
 			],
@@ -1775,7 +1794,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->mock_multi_currency
 			->expects( $this->exactly( 2 ) )
 			->method( 'get_raw_conversion' )
-			->with( 30.0 )
+			->with( 29.99 )
 			->willReturnCallback( static fn( $amount ) => (float) $amount / 0.75 );
 		$query = $this->main_product_query();
 		$_GET  = [ 'min_price' => '30' ];
@@ -1783,7 +1802,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->frontend_prices->swap_price_filter_get_params( [], $query );
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
 		$this->frontend_prices->swap_price_filter_get_params( [], $query );
-		$this->assertSame( [ 'min_price' => '40' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
 
 		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
@@ -1873,20 +1892,25 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 *
 	 * @param string $selected_code The selected currency code.
 	 * @param string $rounding      The selected currency's rounding step; '0' rounds to its decimals.
+	 * @param float  $rate          The selected currency's rate.
+	 * @param float  $charm         The selected currency's charm pricing.
 	 */
-	private function use_price_filter_currencies( string $selected_code, string $rounding = '0' ) {
-		$selected = new WCPay\MultiCurrency\Currency( $this->localization_service, $selected_code, 0.75 );
+	private function use_price_filter_currencies( string $selected_code, string $rounding = '0', float $rate = 0.75, float $charm = 0.0 ) {
+		$selected = new WCPay\MultiCurrency\Currency( $this->localization_service, $selected_code, $rate );
 		$selected->set_rounding( $rounding );
+		$selected->set_charm( $charm );
 		$this->mock_multi_currency->method( 'get_default_currency' )->willReturn( new WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
 		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $selected );
 	}
 
 	/**
-	 * Converts at 1 USD = 0.75 of the selected currency, without rounding, in both directions.
+	 * Converts at 1 USD = $rate of the selected currency, without rounding, in both directions.
+	 *
+	 * @param float $rate The selected currency's rate.
 	 */
-	private function convert_price_filters_at_rate() {
-		$this->mock_multi_currency->method( 'get_price' )->willReturnCallback( static fn( $value ) => (float) $value * 0.75 );
-		$this->mock_multi_currency->method( 'get_raw_conversion' )->willReturnCallback( static fn( $amount ) => (float) $amount / 0.75 );
+	private function convert_price_filters_at_rate( float $rate = 0.75 ) {
+		$this->mock_multi_currency->method( 'get_price' )->willReturnCallback( static fn( $value ) => (float) $value * $rate );
+		$this->mock_multi_currency->method( 'get_raw_conversion' )->willReturnCallback( static fn( $amount ) => (float) $amount / $rate );
 	}
 
 	/**

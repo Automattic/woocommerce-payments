@@ -419,10 +419,16 @@ class FrontendPrices {
 	/**
 	 * Converts one price filter bound from the selected currency to the store currency.
 	 *
-	 * Rounds to whole store-currency units, down for the minimum and up for the maximum. Shown prices are
-	 * rounded up to the selected currency's rounding step, so a product shown at the minimum can cost up to
-	 * one step less; the minimum widens by that step before converting. The filter then never excludes a
-	 * product shown inside the shopper's range, and may include a few shown just outside it.
+	 * Rounds to whole store-currency units, down for the minimum and up for the maximum, after widening each
+	 * bound by how far a shown price can sit from its raw conversion (see MultiCurrency::get_adjusted_price()):
+	 *
+	 * - With a rounding step, shown prices are rounded up to it, so a product shown at the minimum can cost up
+	 *   to one step less. Without one, they are rounded to the nearest minor unit, either way.
+	 * - Charm pricing is added after rounding. A negative charm lowers shown prices, so a product shown at the
+	 *   maximum can cost up to |charm| more; a positive one raises them, which widens the minimum instead.
+	 *
+	 * The filter then never excludes a product shown inside the shopper's range, and may include a few shown
+	 * just outside it.
 	 *
 	 * @param mixed $value  The bound, in the selected currency.
 	 * @param bool  $is_max Whether the bound is the maximum.
@@ -443,7 +449,12 @@ class FrontendPrices {
 			return $value;
 		}
 
-		$amount = $is_max ? (float) $value : max( 0.0, (float) $value - (float) $selected->get_rounding() );
+		$rounding   = (float) $selected->get_rounding();
+		$charm      = $selected->get_charm();
+		$minor_unit = $selected->get_is_zero_decimal() ? 1.0 : 0.01;
+		$amount     = $is_max
+			? (float) $value + ( $rounding > 0 ? 0.0 : $minor_unit ) + max( 0.0, -$charm )
+			: max( 0.0, (float) $value - ( $rounding > 0 ? $rounding : $minor_unit ) - max( 0.0, $charm ) );
 
 		try {
 			$converted = $this->multi_currency->get_raw_conversion( $amount, $store_currency, $selected_currency );
