@@ -83,7 +83,7 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 					key: 'base',
 					kind: 'fee',
 					label: null,
-					amount: 62,
+					amount: 59,
 					currency: 'USD',
 					rate: {
 						percentage: 0.029,
@@ -93,12 +93,21 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 					},
 					meta: null,
 				},
+				{
+					key: 'additional.international',
+					kind: 'fee',
+					label: null,
+					amount: 10,
+					currency: 'USD',
+					rate: { percentage: 0.01 },
+					meta: null,
+				},
 			],
 			totals: {
-				fee: { amount: 62, currency: 'USD' },
+				fee: { amount: 69, currency: 'USD' },
 				tax: { amount: 0, currency: 'USD' },
-				net: { amount: 938, currency: 'USD' },
-				capture_net: { amount: 938, currency: 'USD' },
+				net: { amount: 931, currency: 'USD' },
+				capture_net: { amount: 931, currency: 'USD' },
 				gross: { amount: 1000, currency: 'USD' },
 			},
 			notes: [],
@@ -108,12 +117,13 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 			name: 'Transaction fees breakdown',
 		} );
 		expect( getVisibleText( fees ) ).toMatch(
-			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.62\)\s*Total\s*\$0\.62$/
+			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.59\)\s*International card fee\s*1% \(-\$0\.10\)\s*Total\s*\$0\.69$/
 		);
 
 		for ( const rowText of [
-			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.62\)$/,
-			/^Total\s*\$0\.62$/,
+			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.59\)$/,
+			/^International card fee\s*1% \(-\$0\.10\)$/,
+			/^Total\s*\$0\.69$/,
 		] ) {
 			const matchingRows = within( fees ).queryAllByText(
 				( directText, element ) =>

@@ -171,7 +171,11 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 	test( 'renders reader charges', () => {
 		renderReaderReport( [ activeReader, inactiveReader ] );
 
-		expectReaderRows( expectNamedReaderTable() );
+		const table = expectNamedReaderTable();
+		expectReaderRows( table );
+		expect( table.closest( '.woocommerce-payments-page' ) ).toHaveStyle( {
+			maxWidth: '1032px',
+		} );
 		const exportButton = screen.getByRole( 'button', { name: 'Export' } );
 		expect( exportButton ).toBeVisible();
 		expect( exportButton ).toBeEnabled();
