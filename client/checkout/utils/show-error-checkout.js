@@ -23,14 +23,13 @@ const showErrorCheckout = (
 	const noticesSelector =
 		'.woocommerce-NoticeGroup-checkout, .woocommerce-error, .woocommerce-message';
 
-	// Skip wrappers that are, or sit inside, old notices: they are removed
-	// below, so a notice prepended to one would never reach the page.
+	// Skip wrappers that are, or sit inside, a notice. Old notices are removed
+	// below, and WooCommerce removes its update_order_review notice group on
+	// the next order review refresh, so a notice prepended to either is lost.
+	const skippedSelector = noticesSelector + ', .woocommerce-NoticeGroup';
 	let $container = jQuery(
 		'.woocommerce-notices-wrapper, form.checkout'
-	).filter(
-		( index, element ) =>
-			! jQuery( element ).closest( noticesSelector ).length
-	);
+	).filter( ( index, element ) => ! element.closest( skippedSelector ) );
 
 	if ( isFirst ) {
 		$container = $container.first();

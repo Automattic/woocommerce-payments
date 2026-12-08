@@ -134,6 +134,27 @@ describe( 'showErrorCheckout', () => {
 		expect( notices[ 0 ].closest( 'form.checkout' ) ).not.toBeNull();
 	} );
 
+	test( 'keeps the notice out of the update_order_review notice group', () => {
+		document.body.innerHTML =
+			'<div class="woocommerce-notices-wrapper"></div>' +
+			'<form class="checkout">' +
+			'<div class="woocommerce-notices-wrapper woocommerce-NoticeGroup woocommerce-NoticeGroup-updateOrderReview">' +
+			'<ul class="woocommerce-error" role="alert"><li>Sorry, we do not ship to this postcode.</li></ul>' +
+			'</div>' +
+			'</form>';
+
+		showErrorCheckout( 'Your card number is incomplete.', false, false );
+		// WooCommerce removes this group on the next successful order review refresh.
+		$( '.woocommerce-NoticeGroup-updateOrderReview' ).remove();
+
+		const notices = document.querySelectorAll( '.woocommerce-error' );
+		expect( notices ).toHaveLength( 1 );
+		expect( notices[ 0 ].textContent ).toBe(
+			'Your card number is incomplete.'
+		);
+		expect( notices[ 0 ].closest( 'form.checkout' ) ).not.toBeNull();
+	} );
+
 	test( 'leaves the page untouched when every container sits inside a notice', () => {
 		document.body.innerHTML =
 			'<div class="woocommerce-error">' +
