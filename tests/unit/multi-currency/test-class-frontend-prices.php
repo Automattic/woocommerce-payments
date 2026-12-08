@@ -1491,19 +1491,26 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			'post__in'    => [ $cheap->get_id(), $dear->get_id() ],
 		];
 
+		// WooCommerce skips reading its cache under WP_DEBUG, as in tests, but still writes it: capture the write.
+		$cached_ranges   = [];
+		$capture_written = static function ( $transient, $value ) use ( &$cached_ranges ) {
+			if ( isset( $value['value']['min_price'] ) ) {
+				$cached_ranges[] = $value['value'];
+			}
+		};
+		add_action( 'set_transient', $capture_written, 10, 2 );
+
 		/** This filter is documented in WooCommerce's FilterData::get_filtered_price(). */
 		$result = apply_filters( 'woocommerce_pre_product_filter_data', null, 'price', $query_vars, [] );
+		remove_action( 'set_transient', $capture_written, 10 );
 
 		$this->assertEquals( 7.5, $result['min_price'] );
 		$this->assertEquals( 375.0, $result['max_price'] );
 
 		// The cache is shared by every currency, so it must keep the store-currency range.
-		remove_filter( 'woocommerce_pre_product_filter_data', [ $this->frontend_prices, 'convert_price_filter_range' ], 1000 );
-		$cached = wc_get_container()->get( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class )
-			->with( wc_get_container()->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
-			->get_filtered_price( $query_vars );
-		$this->assertEquals( 10, $cached['min_price'] );
-		$this->assertEquals( 500, $cached['max_price'] );
+		$this->assertCount( 1, $cached_ranges );
+		$this->assertEquals( 10, $cached_ranges[0]['min_price'] );
+		$this->assertEquals( 500, $cached_ranges[0]['max_price'] );
 	}
 
 	/**
