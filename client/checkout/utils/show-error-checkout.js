@@ -20,7 +20,17 @@ const showErrorCheckout = (
 			errorMessage +
 			'</ul>';
 	}
-	let $container = jQuery( '.woocommerce-notices-wrapper, form.checkout' );
+	const noticesSelector =
+		'.woocommerce-NoticeGroup-checkout, .woocommerce-error, .woocommerce-message';
+
+	// Skip wrappers inside old notices: they are removed below, so a notice
+	// prepended to one would never reach the page.
+	let $container = jQuery(
+		'.woocommerce-notices-wrapper, form.checkout'
+	).filter(
+		( index, element ) =>
+			! jQuery( element ).parents( noticesSelector ).length
+	);
 
 	if ( isFirst ) {
 		$container = $container.first();
@@ -33,9 +43,7 @@ const showErrorCheckout = (
 	}
 
 	// Adapted from WooCommerce core @ ea9aa8c, assets/js/frontend/checkout.js#L514-L529
-	jQuery(
-		'.woocommerce-NoticeGroup-checkout, .woocommerce-error, .woocommerce-message'
-	).remove();
+	jQuery( noticesSelector ).remove();
 	$container.prepend(
 		'<div class="woocommerce-NoticeGroup woocommerce-NoticeGroup-checkout">' +
 			DOMPurify.sanitize( messageWrapper ) +

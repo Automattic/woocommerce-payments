@@ -32,6 +32,29 @@ describe( 'showErrorCheckout', () => {
 		);
 	} );
 
+	test( 'shows the notice when an earlier checkout notice has its own notices wrapper', () => {
+		document.body.innerHTML =
+			'<div class="woocommerce-notices-wrapper"></div>' +
+			'<form class="checkout">' +
+			'<div class="woocommerce-NoticeGroup woocommerce-NoticeGroup-checkout">' +
+			'<div class="woocommerce-notices-wrapper">' +
+			'<ul class="woocommerce-error"><li>Billing First name is a required field.</li></ul>' +
+			'</div>' +
+			'</div>' +
+			'</form>';
+
+		showErrorCheckout( 'Your card number is incomplete.', false, false );
+
+		const notices = document.querySelectorAll( '.woocommerce-error' );
+		expect( notices ).toHaveLength( 1 );
+		expect( notices[ 0 ].textContent ).toBe(
+			'Your card number is incomplete.'
+		);
+		expect( notices[ 0 ].closest( 'form.checkout' ).firstChild ).toBe(
+			notices[ 0 ].closest( '.woocommerce-NoticeGroup-checkout' )
+		);
+	} );
+
 	test( 'removes executable content from error messages', () => {
 		showErrorCheckout(
 			'<img src="x" onerror="window.attack()"><a href="javascript:window.attack()">Help</a><script>window.attack()</script>',
