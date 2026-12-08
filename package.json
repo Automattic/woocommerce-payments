@@ -107,6 +107,7 @@
 		"@woocommerce/number": "2.6.0",
 		"@woocommerce/onboarding": "4.0.0",
 		"@wordpress/dataviews": "14.3.0",
+		"@wordpress/ui": "0.17.0",
 		"canvas-confetti": "1.9.4",
 		"decimal.js-light": "2.5.1",
 		"intl-tel-input": "17.0.15",
