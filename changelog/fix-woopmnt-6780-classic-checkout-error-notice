@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show classic checkout payment errors on the first Place order click when an earlier notice included its own notices wrapper.
