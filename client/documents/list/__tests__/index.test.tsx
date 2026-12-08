@@ -143,6 +143,11 @@ describe( 'Documents list', () => {
 		render( <DocumentsList /> );
 
 		expect(
+			screen.getByRole( 'button', {
+				name: 'Choose which values to display',
+			} )
+		).toBeVisible();
+		expect(
 			screen.getByRole( 'heading', { name: 'Documents' } )
 		).toBeVisible();
 		const table = within(
@@ -306,30 +311,24 @@ describe( 'Document download button', () => {
 			) );
 		} );
 
-		describe( 'if VAT data has been submitted', () => {
-			beforeEach( () => {
-				global.wcpaySettings = {
-					...incomingSettings,
-					accountStatus: { hasSubmittedVatData: true },
-					dateFormat: 'M j, Y',
-				};
-
-				render( <DocumentsList /> );
-
-				downloadButton = screen.getByRole( 'button', {
-					name: 'Download',
-				} );
+		it( 'downloads the selected VAT invoice when VAT data has been submitted', async () => {
+			mockUseDocuments.mockReturnValue( {
+				documents: getMockDocuments(),
+				isLoading: false,
+				documentsError: undefined,
 			} );
+			render( <DocumentsList /> );
 
-			it( 'should download the document ', async () => {
-				await user.click( downloadButton );
+			const row = screen.getByRole( 'row', { name: /Jan 4, 2020/ } );
+			await user.click(
+				within( row ).getByRole( 'button', { name: 'Download' } )
+			);
 
-				expect( openDownload ).toHaveBeenCalledTimes( 1 );
-				expect( openDownload ).toHaveBeenCalledWith(
-					'https://site.com/wp-json/wc/v3/payments/documents/vat_invoice_123456?_wpnonce=random_wp_rest_nonce',
-					'_blank'
-				);
-			} );
+			expect( openDownload ).toHaveBeenCalledTimes( 1 );
+			expect( openDownload ).toHaveBeenCalledWith(
+				'https://site.com/wp-json/wc/v3/payments/documents/vat_invoice_654321?_wpnonce=random_wp_rest_nonce',
+				'_blank'
+			);
 		} );
 
 		describe( "if VAT data hasn't been submitted", () => {

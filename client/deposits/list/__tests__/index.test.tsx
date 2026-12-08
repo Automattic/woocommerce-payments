@@ -285,6 +285,11 @@ describe( 'Deposits list', () => {
 		render( <DepositsList /> );
 
 		expect(
+			screen.getByRole( 'button', {
+				name: 'Choose which values to display',
+			} )
+		).toBeVisible();
+		expect(
 			screen.getByRole( 'heading', { name: 'Payout history' } )
 		).toBeVisible();
 		expect(
