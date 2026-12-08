@@ -1447,6 +1447,21 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				'google_pay',
 				'visa',
 			],
+			'Amazon Pay gateway, authorized, stored'     => [
+				null,
+				[ Payment_Method::AMAZON_PAY ],
+				[
+					'id'         => 'pm_mock',
+					'type'       => Payment_Method::AMAZON_PAY,
+					'amazon_pay' => [],
+				],
+				1,
+				'woocommerce_payments_amazon_pay',
+				'Amazon Pay (WooPayments)',
+				AmazonPayDefinition::class,
+				Intent_Status::SUCCEEDED,
+				'amazon_pay',
+			],
 			'Card form, no lookup'                       => [
 				null,
 				[ Payment_Method::CARD, Payment_Method::LINK ],
