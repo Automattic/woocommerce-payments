@@ -80,7 +80,10 @@
 		// the toggle button's chevron.
 		padding: $gap-smallest $gap-smaller $gap-smallest $gap-small;
 		margin: 0;
-		min-height: 24px;
+		// Rows are 32px including padding on any host page, and tall enough
+		// for the 24px check icon, so a selected row doesn't grow.
+		box-sizing: border-box;
+		min-height: 32px;
 
 		> svg {
 			justify-self: end;
