@@ -98,14 +98,13 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 			?? $payment_method_details['card']['wallet']['link']['funding_source_group']
 			?? null;
 
-		switch ( $funding_source_group ) {
-			case 'lfsg_000':
-				return self::FUNDING_SOURCE_CARD;
-			case 'lfsg_003':
-				return self::FUNDING_SOURCE_BANK;
-			default:
-				return null;
+		if ( 'lfsg_000' === $funding_source_group ) {
+			return self::FUNDING_SOURCE_CARD;
 		}
+		if ( 'lfsg_003' === $funding_source_group ) {
+			return self::FUNDING_SOURCE_BANK;
+		}
+		return null;
 	}
 
 	/**
@@ -130,14 +129,12 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	 * Get the Link title with what funded the payment, e.g. "Link (bank)".
 	 * Falls back to the plain title when the funding source is unknown.
 	 *
-	 * @param string|null $account_country        The merchant's account country.
-	 * @param array|null  $payment_method_details The payment method details from the Stripe charge.
+	 * @param string     $title                  The Link title to display.
+	 * @param array|null $payment_method_details The payment method details from the Stripe charge.
 	 *
 	 * @return string
 	 */
-	public static function get_title_with_funding_source( ?string $account_country, ?array $payment_method_details ): string {
-		$title = self::get_title( $account_country );
-
+	public static function format_title_with_funding_source( string $title, ?array $payment_method_details ): string {
 		switch ( self::get_funding_source( $payment_method_details ) ) {
 			case self::FUNDING_SOURCE_BANK:
 				/* translators: %s: Link brand name (Link or Onelink) */

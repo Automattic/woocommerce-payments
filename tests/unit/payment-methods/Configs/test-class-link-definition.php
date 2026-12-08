@@ -21,7 +21,7 @@ class LinkDefinitionTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_get_funding_source( ?array $payment_method_details, ?string $expected_funding_source, string $expected_title, ?string $expected_label ): void {
 		$funding_source = LinkDefinition::get_funding_source( $payment_method_details );
-		$title          = LinkDefinition::get_title_with_funding_source( Country_Code::UNITED_STATES, $payment_method_details );
+		$title          = LinkDefinition::format_title_with_funding_source( LinkDefinition::get_title( Country_Code::UNITED_STATES ), $payment_method_details );
 		$label          = LinkDefinition::get_funding_source_label( $payment_method_details );
 
 		$this->assertSame( $expected_funding_source, $funding_source );
@@ -87,6 +87,15 @@ class LinkDefinitionTest extends WCPAY_UnitTestCase {
 				'Link',
 				null,
 			],
+			'malformed group'           => [
+				[
+					'type' => 'link',
+					'link' => [ 'funding_source_group' => true ],
+				],
+				null,
+				'Link',
+				null,
+			],
 			'no payment method details' => [ null, null, 'Link', null ],
 		];
 	}
@@ -97,7 +106,7 @@ class LinkDefinitionTest extends WCPAY_UnitTestCase {
 			'link' => [ 'funding_source_group' => 'lfsg_003' ],
 		];
 
-		$title = LinkDefinition::get_title_with_funding_source( Country_Code::UNITED_KINGDOM, $payment_method_details );
+		$title = LinkDefinition::format_title_with_funding_source( LinkDefinition::get_title( Country_Code::UNITED_KINGDOM ), $payment_method_details );
 
 		$this->assertSame( 'Onelink (bank)', $title );
 	}
