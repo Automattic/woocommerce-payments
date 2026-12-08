@@ -6019,23 +6019,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 *
 	 * @param WC_Order    $subscription      Subscription whose payment method changed.
 	 * @param string|null $payment_method_id Payment method confirmed by the SetupIntent.
-	 * @throws Exception When the confirmed payment method was not saved locally or synced for an invoice retry.
+	 * @throws Exception When the confirmed payment method was not saved on the subscription.
 	 */
 	private function notify_subscription_payment_method_change( $subscription, ?string $payment_method_id ): void {
-		$token      = $this->get_payment_token( $subscription );
-		$save_error = __( 'Unable to save payment method for subscription. Please try again or use a different payment method.', 'woocommerce-payments' );
+		$token = $this->get_payment_token( $subscription );
 		if ( ! $token || ! $payment_method_id || $token->get_token() !== $payment_method_id ) {
-			throw new Exception( $save_error );
-		}
-
-		if ( $subscription instanceof WC_Subscription
-			&& WC_Payments_Invoice_Service::get_pending_invoice_id( $subscription )
-			&& WC_Payments_Subscription_Service::is_wcpay_subscription( $subscription ) ) {
-			// The invoice retry uses the remote default. Attaching the token locally can succeed even if syncing that default failed.
-			$remote_subscription = WC_Payments_Subscriptions::get_subscription_service()->get_wcpay_subscription( $subscription );
-			if ( ( $remote_subscription['default_payment_method'] ?? null ) !== $payment_method_id ) {
-				throw new Exception( $save_error );
-			}
+			throw new Exception( __( 'Unable to save payment method for subscription. Please try again or use a different payment method.', 'woocommerce-payments' ) );
 		}
 
 		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php. */
