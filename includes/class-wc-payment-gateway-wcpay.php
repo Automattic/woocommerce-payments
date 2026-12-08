@@ -2519,7 +2519,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				// webhook-completed wallet order already carries the wallet's title. WOOPMNT-6783.
 				// An authorized intent has paid even without a charge in the response, so its wallet is confirmed.
 				$authorized = $intent->is_authorized();
-				if ( $this->is_express_checkout_payment() ) {
+				if ( ! $authorized && Payment_Method::AMAZON_PAY === $this->payment_method->get_id() ) {
+					// Amazon Pay picked from the payment methods list redirects before its charge; its own gateway
+					// already names the method, so it needs no lookup.
+					$payment_method_details = [ 'type' => Payment_Method::AMAZON_PAY ];
+					$payment_method_type    = Payment_Method::AMAZON_PAY;
+					$wallet_unconfirmed     = true;
+				} elseif ( $this->is_express_checkout_payment() ) {
 					$confirmed_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
 					if ( $confirmed_details ) {
 						$payment_method_details = $confirmed_details;

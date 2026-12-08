@@ -1410,6 +1410,15 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				'Google Pay (WooPayments)',
 				GooglePayDefinition::class,
 			],
+			'Amazon Pay from the payment method list'    => [
+				null,
+				[ Payment_Method::AMAZON_PAY ],
+				null,
+				0,
+				'woocommerce_payments_amazon_pay',
+				'Amazon Pay (WooPayments)',
+				AmazonPayDefinition::class,
+			],
 			'Lookup fails, generic title kept'           => [
 				Payment_Method::GOOGLE_PAY,
 				[ Payment_Method::CARD ],
