@@ -394,9 +394,12 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	public function test_does_not_restore_cart_data_outside_order_received_page() {
-		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, self::RENAMED_ORDER_RECEIVED_ENDPOINT );
-		$_SERVER['REQUEST_URI'] = '/cart/?woopayments-custom-session=1';
+	/**
+	 * @dataProvider provider_non_order_received_urls
+	 */
+	public function test_does_not_restore_cart_data_outside_order_received_page( string $endpoint, string $request_uri ) {
+		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, $endpoint );
+		$_SERVER['REQUEST_URI'] = $request_uri;
 
 		$session = new WC_Payments_Payment_Request_Session();
 		$session->init();
@@ -409,6 +412,20 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 		// cart is cleared.
 		$this->assertCount( 0, WC()->cart->cart_contents );
+	}
+
+	public function provider_non_order_received_urls(): array {
+		return [
+			'another page' => [ self::RENAMED_ORDER_RECEIVED_ENDPOINT, '/cart/?woopayments-custom-session=1' ],
+		];
+	}
+
+	public function test_ignores_non_string_endpoint_option() {
+		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, [ self::RENAMED_ORDER_RECEIVED_ENDPOINT ] );
+		$_SERVER['REQUEST_URI'] = '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
+
+		// falls back to the default endpoint, without an "Array to string conversion" warning.
+		$this->assertTrue( WC_Payments_Payment_Request_Session::is_custom_session_order_received_page() );
 	}
 
 	public function test_does_not_restore_cart_data_when_missing_query_parameter() {

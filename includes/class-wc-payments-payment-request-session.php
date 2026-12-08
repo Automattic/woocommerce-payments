@@ -115,9 +115,14 @@ class WC_Payments_Payment_Request_Session {
 			return false;
 		}
 
+		$configured_endpoint = get_option( 'woocommerce_checkout_order_received_endpoint', 'order-received' );
+		$endpoints           = [ 'order-received' ];
+		if ( is_string( $configured_endpoint ) && '' !== $configured_endpoint ) {
+			$endpoints[] = $configured_endpoint;
+		}
+
 		$request_uri = rawurldecode( $request_uri );
-		$endpoints   = [ 'order-received', (string) get_option( 'woocommerce_checkout_order_received_endpoint', 'order-received' ) ];
-		foreach ( array_filter( $endpoints ) as $endpoint ) {
+		foreach ( $endpoints as $endpoint ) {
 			if ( false !== strpos( $request_uri, rawurldecode( $endpoint ) ) ) {
 				return true;
 			}
