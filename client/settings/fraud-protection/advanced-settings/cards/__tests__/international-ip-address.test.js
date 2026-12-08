@@ -98,6 +98,12 @@ describe( 'International IP address card', () => {
 				/This filter screens for IP addresses .*outside of your supported countries/
 			);
 			expect(
+				card.getByRole( 'link', { name: /^IP addresses\b/ } )
+			).toHaveAttribute(
+				'href',
+				'https://simple.wikipedia.org/wiki/IP_address'
+			);
+			expect(
 				card.getByRole( 'link', { name: 'supported countries' } )
 			).toHaveAttribute(
 				'href',
