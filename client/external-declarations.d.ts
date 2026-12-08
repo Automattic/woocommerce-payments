@@ -28,3 +28,16 @@ declare module 'dompurify' {
 	export default DOMPurify;
 	/* eslint-enable @typescript-eslint/naming-convention */
 }
+
+declare module '@wordpress/editor' {
+	export const store: string;
+}
+
+declare module '@wordpress/private-apis' {
+	export function __dangerousOptInToUnstableAPIsOnlyForCoreModules(
+		consent: string,
+		moduleName: string
+	): {
+		unlock: < T >( object: unknown ) => T;
+	};
+}

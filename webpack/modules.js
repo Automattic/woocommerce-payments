@@ -139,6 +139,8 @@ module.exports = ( mode ) => ( {
 	cache: mode === 'production' ? false : { type: 'filesystem' },
 	entry: {
 		'settings-screen-fields': './client/settings-screen/entity-fields.ts',
+		'settings-screen-route': './client/settings-screen/subpages/route.ts',
+		'settings-screen-stage': './client/settings-screen/subpages/stage.tsx',
 	},
 	experiments: { outputModule: true },
 	output: {
