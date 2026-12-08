@@ -86,12 +86,14 @@ describe( 'Onboarding: location check dialog', () => {
 		expect( dialog ).toHaveTextContent(
 			'about setting up business entities in foreign countries.'
 		);
-		expect(
-			controls.getByRole( 'button', { name: 'Continue' } )
-		).toBeEnabled();
-		expect(
-			controls.getByRole( 'button', { name: 'Cancel' } )
-		).toBeEnabled();
+		const continueButton = controls.getByRole( 'button', {
+			name: 'Continue',
+		} );
+		const cancelButton = controls.getByRole( 'button', { name: 'Cancel' } );
+		expect( continueButton ).toBeEnabled();
+		expect( continueButton ).toHaveClass( 'is-secondary' );
+		expect( cancelButton ).toBeEnabled();
+		expect( cancelButton ).toHaveClass( 'is-primary' );
 		expect(
 			controls.getByRole( 'button', { name: 'Close' } )
 		).toBeEnabled();

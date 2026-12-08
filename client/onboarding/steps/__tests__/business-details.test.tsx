@@ -398,16 +398,30 @@ describe( 'BusinessDetails', () => {
 
 	it( 'clears a company structure that arrives while the field is hidden', () => {
 		// Japan's company type never shows the structure field.
-		const { result } = renderHook( useOnboardingContext, {
-			wrapper: ( { children } ) => (
-				<OnboardingContextProvider
-					initialData={ { country: 'JP', business_type: 'company' } }
-				>
-					<BusinessDetails />
-					{ children }
-				</OnboardingContextProvider>
-			),
-		} );
+		const committedStructures: ( string | undefined )[] = [];
+		const { result } = renderHook(
+			() => {
+				const context = useOnboardingContext();
+				const structure = context.data[ 'company.structure' ];
+				React.useLayoutEffect( () => {
+					committedStructures.push( structure );
+				}, [ structure ] );
+				return context;
+			},
+			{
+				wrapper: ( { children } ) => (
+					<OnboardingContextProvider
+						initialData={ {
+							country: 'JP',
+							business_type: 'company',
+						} }
+					>
+						<BusinessDetails />
+						{ children }
+					</OnboardingContextProvider>
+				),
+			}
+		);
 
 		expect(
 			screen.queryByTestId( 'business-structure-select' )
@@ -419,6 +433,7 @@ describe( 'BusinessDetails', () => {
 			} );
 		} );
 
+		expect( committedStructures ).toContain( 'sole_proprietorship' );
 		expect( result.current.data[ 'company.structure' ] ).toBeUndefined();
 	} );
 
