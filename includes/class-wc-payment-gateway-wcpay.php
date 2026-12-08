@@ -2031,7 +2031,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$zero_amount_token      = $payment_information->is_using_saved_payment_method() ? $payment_information->get_payment_token() : null;
 			$zero_amount_pm_details = $zero_amount_token instanceof \WC_Payment_Token_WCPay_Link
 				? false
-				: $this->get_payment_method_details_for_zero_amount_order( $payment_information->get_payment_method() );
+				: $this->get_confirmed_payment_method_details( $payment_information->get_payment_method() );
 			if ( $zero_amount_pm_details ) {
 				$this->set_payment_method_title_for_order( $order, $zero_amount_pm_details['type'], $zero_amount_pm_details );
 				$this->store_card_details_meta_for_order( $order, $zero_amount_pm_details['type'], $zero_amount_pm_details );
@@ -2509,6 +2509,17 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$payment_method_type = $payment_method_details['type'] ?? null;
 			if ( ! $payment_method_type && $intent ) {
 				$payment_method_type = $intent->get_payment_method_type();
+				// Without a charge, as while 3DS is pending, the intent cannot say which wallet paid: its type is the
+				// first option Stripe lists, alphabetically, so a Google Pay payment reads as Amazon Pay when both
+				// are allowed, or as a plain card. Read the method the shopper confirmed, so a waiting, failed or
+				// webhook-completed wallet order already carries the wallet's final title. WOOPMNT-6783.
+				if ( $this->is_express_checkout_payment() ) {
+					$confirmed_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
+					if ( $confirmed_details ) {
+						$payment_method_details = $confirmed_details;
+						$payment_method_type    = $confirmed_details['type'];
+					}
+				}
 			}
 
 			// Detect Link via the card wallet type (new payments) or saved token type (saved PM payments).
@@ -2524,7 +2535,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// card instead of a generic "Card" — this is the common free-trial path. The Link token check
 			// is preserved for saved-Link payments. WOOPMNT-2882.
 			$token                  = $payment_information->is_using_saved_payment_method() ? $payment_information->get_payment_token() : null;
-			$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $intent ? $intent->get_payment_method_id() : null );
+			$payment_method_details = $this->get_confirmed_payment_method_details( $intent ? $intent->get_payment_method_id() : null );
 			$payment_method_type    = $token
 				? $this->get_payment_method_type_for_setup_intent( $intent, $token )
 				: ( $payment_method_details ? $payment_method_details['type'] : null );
@@ -2709,7 +2720,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$payment_method_id = $intent->get_payment_method_id();
 				// SetupIntents carry no charge, so source the card details from the confirmed payment method
 				// to brand the order title (and card meta) instead of falling back to a generic "Card". WOOPMNT-2882.
-				$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $payment_method_id );
+				$payment_method_details = $this->get_confirmed_payment_method_details( $payment_method_id );
 				$payment_method_type    = $payment_method_details ? $payment_method_details['type'] : $intent->get_payment_method_type();
 				$error                  = $intent->get_last_setup_error();
 			}
@@ -4754,7 +4765,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					// re-applies the SAME branded title rather than overwriting it back to a generic "Card" with
 					// the still-false default — mirroring how the $amount > 0 branch feeds the charge details
 					// into $payment_method_details. WOOPMNT-2882.
-					$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $intent->get_payment_method_id() );
+					$payment_method_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
 					if ( $payment_method_details ) {
 						$this->set_payment_method_title_for_order( $order, $payment_method_details['type'], $payment_method_details );
 						$this->store_card_details_meta_for_order( $order, $payment_method_details['type'], $payment_method_details );
@@ -5560,28 +5571,40 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Fetches the card-identifying details for a $0 order confirmation from the confirmed payment method.
-	 * These orders carry no charge to read the card from — whether they confirm a SetupIntent (new card)
-	 * or take the no-intent branch (already-saved card) — so without this the order/subscription/email
-	 * would fall back to a generic "Card". Returns false on any failure so callers keep the generic title.
-	 * See WOOPMNT-2882.
+	 * Whether the payment came from a wallet: an Express Checkout Element button, which posts its type, or
+	 * Apple Pay, Google Pay or Amazon Pay listed among the payment methods, processed by its own gateway.
+	 * Only these need the confirmed payment method to title an order before it has a charge.
+	 *
+	 * @return bool
+	 */
+	private function is_express_checkout_payment(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only decides whether to read the payment method from Stripe.
+		return ! empty( $_POST['express_payment_type'] ) || $this->payment_method->is_express_checkout();
+	}
+
+	/**
+	 * Fetches the card-identifying details of the confirmed payment method, for an order with no charge to
+	 * read them from: a $0 order confirming a SetupIntent (new card) or taking the no-intent branch
+	 * (already-saved card), see WOOPMNT-2882, or a payment still awaiting authentication, see WOOPMNT-6783.
+	 * Without this the order/subscription/email would fall back to a generic "Card", or to the wrong method.
+	 * Returns false on any failure so callers keep their fallback title.
 	 *
 	 * @param string|null $payment_method_id The confirmed payment method ID.
 	 * @return array|false The payment method details (e.g. [ 'type' => 'card', 'card' => [...] ]), or false.
 	 */
-	private function get_payment_method_details_for_zero_amount_order( $payment_method_id ) {
+	private function get_confirmed_payment_method_details( $payment_method_id ) {
 		if ( empty( $payment_method_id ) ) {
 			return false;
 		}
 
 		// Catch \Exception (not just API_Exception): branding is a display enhancement, so a lookup failure
-		// of any kind must degrade to the generic title rather than break the $0 checkout that calls this
+		// of any kind must degrade to the fallback title rather than break the checkout that calls this
 		// before payment_complete(). See WOOPMNT-2882.
 		try {
 			$payment_method_details = $this->payments_api_client->get_payment_method( $payment_method_id );
 			return ( is_array( $payment_method_details ) && isset( $payment_method_details['type'] ) ) ? $payment_method_details : false;
 		} catch ( \Exception $e ) {
-			Logger::error( 'Could not fetch payment method to brand the $0 order title: ' . $e->getMessage() );
+			Logger::error( 'Could not fetch payment method to brand the order title: ' . $e->getMessage() );
 			return false;
 		}
 	}
