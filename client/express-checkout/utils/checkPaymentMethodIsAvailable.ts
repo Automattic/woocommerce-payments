@@ -322,13 +322,3 @@ export async function checkPaymentMethodIsAvailable(
 
 	return Boolean( availablePaymentMethods[ paymentMethod ] );
 }
-
-/**
- * Resets module-level caches. Only for testing.
- */
-// eslint-disable-next-line @typescript-eslint/naming-convention
-export function _resetForTesting(): void {
-	cachedStripePromise = null;
-	memoizedCheck = null;
-	recheckPendingFor = null;
-}
