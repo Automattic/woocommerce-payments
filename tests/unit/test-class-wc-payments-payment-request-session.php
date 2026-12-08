@@ -441,7 +441,12 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	public function test_should_init_for_request( array $server, bool $expected ) {
 		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, self::RENAMED_ORDER_RECEIVED_ENDPOINT );
 		foreach ( $server as $name => $value ) {
-			$_SERVER[ $name ] = $value;
+			// null means the key is absent, as REQUEST_URI is in CLI and cron.
+			if ( null === $value ) {
+				unset( $_SERVER[ $name ] );
+			} else {
+				$_SERVER[ $name ] = $value;
+			}
 		}
 
 		$this->assertSame( $expected, WC_Payments_Payment_Request_Session::should_init_for_request() );
@@ -459,7 +464,7 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 				true,
 			],
 			'unrelated page'                       => [ [ 'REQUEST_URI' => '/shop/' ], false ],
-			'no request URI (CLI, cron)'           => [ [ 'REQUEST_URI' => '' ], false ],
+			'no request URI (CLI, cron)'           => [ [ 'REQUEST_URI' => null ], false ],
 		];
 	}
 
