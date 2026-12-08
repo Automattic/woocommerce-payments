@@ -86,6 +86,14 @@ class FrontendPrices {
 	private $original_price_filter_get_params = null;
 
 	/**
+	 * The query swap_price_filter_get_params() swapped `$_GET` for, so only its own restore puts it back, or
+	 * null when no swap is active.
+	 *
+	 * @var \WP_Query|null
+	 */
+	private $price_filter_get_params_query = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param MultiCurrency $multi_currency The MultiCurrency instance.
@@ -402,6 +410,7 @@ class FrontendPrices {
 		}
 
 		$this->original_price_filter_get_params = $original;
+		$this->price_filter_get_params_query    = $wp_query;
 		foreach ( $converted as $key => $value ) {
 			if ( $value !== $unslashed[ $key ] ) {
 				$_GET[ $key ] = $value;
@@ -415,15 +424,16 @@ class FrontendPrices {
 	/**
 	 * Puts back the shopper's `$_GET` price params once WooCommerce has built its price clause.
 	 *
-	 * Hooked to `posts_clauses` at 11.
+	 * Hooked to `posts_clauses` at 11. Only the query that was swapped restores, so a query started from a
+	 * `posts_clauses` callback at 10, before WooCommerce's, cannot put the shopper's amounts back early.
 	 *
-	 * @param array     $clauses       The query clauses, returned unchanged.
-	 * @param \WP_Query $_unused_query The query being built.
+	 * @param array     $clauses  The query clauses, returned unchanged.
+	 * @param \WP_Query $wp_query The query being built.
 	 *
 	 * @return array
 	 */
-	public function restore_price_filter_get_params( $clauses, $_unused_query ) {
-		if ( null === $this->original_price_filter_get_params ) {
+	public function restore_price_filter_get_params( $clauses, $wp_query ) {
+		if ( $wp_query !== $this->price_filter_get_params_query ) {
 			return $clauses;
 		}
 
@@ -431,6 +441,7 @@ class FrontendPrices {
 			$_GET[ $key ] = $value;
 		}
 		$this->original_price_filter_get_params = null;
+		$this->price_filter_get_params_query    = null;
 
 		return $clauses;
 	}

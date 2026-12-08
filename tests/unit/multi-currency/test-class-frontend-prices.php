@@ -1889,6 +1889,42 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A query started from a `posts_clauses` callback at 10, before WooCommerce's, reaches our restore at 11 first.
+	 * WooCommerce must still read the swapped amounts for the main query afterwards.
+	 */
+	public function test_restore_for_another_query_keeps_the_main_query_swap() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->frontend_prices->restore_price_filter_get_params( [], new WP_Query() );
+		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * A second swap before the restore must not convert the already converted amounts, or the restore would put
+	 * store amounts back into $_GET.
+	 */
+	public function test_swap_twice_without_a_restore_converts_once() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
 	 * Makes a new query the main query, by default a WooCommerce product query. tear_down() restores the globals.
 	 *
 	 * @param string $wc_query The query's `wc_query` var.
