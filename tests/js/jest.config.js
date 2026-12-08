@@ -2,6 +2,9 @@ const { createRequire } = require( 'node:module' );
 
 const wooCommerceComponents = require.resolve( '@woocommerce/components' );
 const resolveAdminExternal = createRequire( wooCommerceComponents ).resolve;
+const resolveWordPressExternal = createRequire(
+	require.resolve( '@wordpress/components' )
+).resolve;
 
 module.exports = {
 	rootDir: '../../',
@@ -17,12 +20,15 @@ module.exports = {
 		'^react$': '<rootDir>/node_modules/react',
 		'^react-dom$': '<rootDir>/node_modules/react-dom',
 		// WordPress and WooCommerce admin provide one shared script per handle.
-		// Resolve the packages for those handles from WooCommerce Components.
-		// Rich Text loads the live-region implementation for its own package graph.
+		// Resolve WooCommerce admin dependencies from WooCommerce Components.
 		'^@woocommerce/components$': wooCommerceComponents,
 		'^@woocommerce/data$': resolveAdminExternal( '@woocommerce/data' ),
 		'^@wordpress/keyboard-shortcuts$': resolveAdminExternal(
 			'@wordpress/keyboard-shortcuts'
+		),
+		// Use the project's WordPress Components Rich Text and live-region implementation.
+		'^@wordpress/rich-text$': resolveWordPressExternal(
+			'@wordpress/rich-text'
 		),
 		'^moment$': '<rootDir>/node_modules/moment',
 		'^moment-timezone$': '<rootDir>/node_modules/moment-timezone',
@@ -47,6 +53,7 @@ module.exports = {
 		'<rootDir>/tests/js/jest-msw-setup.js',
 	],
 	preset: '@wordpress/jest-preset-default',
+	testEnvironment: '<rootDir>/tests/js/jest-environment-jsdom.js',
 	testMatch: [
 		'**/__tests__/**/*.(js|ts|tsx)',
 		'**/?(*.)(spec|test).(js|ts|tsx)',
