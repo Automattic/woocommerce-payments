@@ -1503,7 +1503,10 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 						'amount'                 => 1500,
 						'created'                => $created,
 						'payment_method'         => 'pm_foo',
-						'payment_method_details' => [ 'type' => Payment_Method::CARD ],
+						'payment_method_details' => [
+							'type' => Payment_Method::LINK,
+							'link' => [ 'funding_source_group' => 'lfsg_003' ],
+						],
 					],
 				],
 			],
@@ -1516,9 +1519,21 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_wcpay_gateway->expects( $this->never() )->method( 'get_option' );
 
 		$this->use_persisted_webhook_orders();
-		$note_query     = [ 'order_id' => $order->get_id() ];
-		$existing_notes = wp_list_pluck( wc_get_order_notes( $note_query ), 'id', 'id' );
-		$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), $intent_id );
+		$note_query                   = [ 'order_id' => $order->get_id() ];
+		$existing_notes               = wp_list_pluck( wc_get_order_notes( $note_query ), 'id', 'id' );
+		$payment_method_at_completion = null;
+		$capture_title                = static function ( $order_id ) use ( &$payment_method_at_completion ) {
+			$rows                         = wc_get_order( $order_id )->get_order_item_totals();
+			$payment_method_at_completion = $rows['payment_method']['value'];
+		};
+		add_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		try {
+			$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), $intent_id );
+		} finally {
+			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		}
+
+		$this->assertSame( 'Link (bank)', $payment_method_at_completion );
 
 		$paid_order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'processing', $paid_order->get_status() );
