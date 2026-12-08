@@ -66,7 +66,10 @@ const formatDetails = ( payment: Payment ): ReactNode => {
 		case 'sepa_debit':
 		case 'card_present':
 		case 'interac_present':
-			if ( ! paymentMethod.last4 ) {
+			if (
+				paymentMethod.wallet?.type === 'link' &&
+				! paymentMethod.last4
+			) {
 				return null;
 			}
 			return (
