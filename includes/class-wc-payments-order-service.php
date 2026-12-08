@@ -4658,6 +4658,7 @@ class WC_Payments_Order_Service {
 	 * Removes the payment method details when the order moves to another intent, since they describe an earlier attempt.
 	 *
 	 * A charge of the new intent stores its own details afterwards, but a decline or an intent with no charge yet doesn't.
+	 * Call it before storing the new intent ID: it compares against the stored one.
 	 *
 	 * @param  WC_Order $order     The order.
 	 * @param  string   $intent_id The intent the order moves to.

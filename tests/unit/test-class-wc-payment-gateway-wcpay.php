@@ -6527,6 +6527,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'pi_declined_retry', $order->get_meta( '_intent_id' ) );
 	}
 
+	public function test_declined_retry_on_the_same_intent_keeps_payment_method_details() {
+		$order              = $this->create_order_with_link_attempt();
+		$mock_wcpay_gateway = $this->get_partial_mock_for_gateway( [ 'prepare_payment_information', 'process_payment_for_order' ] );
+		$mock_wcpay_gateway
+			->method( 'process_payment_for_order' )
+			->willThrowException( $this->create_decline_with_intent( self::EARLIER_ATTEMPT_INTENT_ID ) );
+
+		$mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( [ 'type' => 'link' ], $this->order_service->get_payment_method_details( wc_get_order( $order->get_id() ) ) );
+	}
+
 	public function test_declined_subscription_payment_method_change_keeps_payment_method_details() {
 		$order                         = $this->create_order_with_link_attempt();
 		$_GET['change_payment_method'] = $order->get_id();
