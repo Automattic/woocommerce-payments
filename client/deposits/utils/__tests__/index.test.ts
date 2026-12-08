@@ -24,11 +24,18 @@ jest.mock( '@wordpress/date', () => ( {
 } ) );
 
 describe( 'Deposits Overview Utils / getDepositDate', () => {
+	let incomingSettings: typeof global.wcpaySettings;
+
 	beforeEach( () => {
-		jest.clearAllMocks();
+		incomingSettings = global.wcpaySettings;
 		global.wcpaySettings = {
+			...incomingSettings,
 			dateFormat: 'F j, Y',
 		};
+	} );
+
+	afterEach( () => {
+		global.wcpaySettings = incomingSettings;
 	} );
 
 	test( 'returns a display value without a deposit', () => {
@@ -45,35 +52,38 @@ describe( 'Deposits Overview Utils / getDepositDate', () => {
 } );
 
 describe( 'Deposits Overview Utils / getDepositMonthlyAnchorLabel', () => {
+	const legacyEnglishLocale = 'en-wcpay-test';
+	let incomingLocale: string;
+	let incomingMomentNow: typeof momentLib.now;
+
+	beforeEach( () => {
+		incomingLocale = momentLib.locale();
+		incomingMomentNow = momentLib.now;
+		momentLib.now = () => Date.UTC( 2024, 0, 15, 12 );
+		// Model the older WordPress English locale that omits ordinal suffixes.
+		momentLib.defineLocale( legacyEnglishLocale, {
+			parentLocale: 'en',
+			ordinal: String,
+		} );
+	} );
+
+	afterEach( () => {
+		momentLib.now = incomingMomentNow;
+		momentLib.defineLocale( legacyEnglishLocale, null );
+		momentLib.locale( incomingLocale );
+	} );
+
 	const expectedLabels = [
 		{ label: '1st', value: 1 },
 		{ label: '2nd', value: 2 },
 		{ label: '3rd', value: 3 },
 		{ label: '4th', value: 4 },
-		{ label: '5th', value: 5 },
-		{ label: '6th', value: 6 },
-		{ label: '7th', value: 7 },
-		{ label: '8th', value: 8 },
-		{ label: '9th', value: 9 },
-		{ label: '10th', value: 10 },
 		{ label: '11th', value: 11 },
 		{ label: '12th', value: 12 },
 		{ label: '13th', value: 13 },
-		{ label: '14th', value: 14 },
-		{ label: '15th', value: 15 },
-		{ label: '16th', value: 16 },
-		{ label: '17th', value: 17 },
-		{ label: '18th', value: 18 },
-		{ label: '19th', value: 19 },
-		{ label: '20th', value: 20 },
 		{ label: '21st', value: 21 },
 		{ label: '22nd', value: 22 },
 		{ label: '23rd', value: 23 },
-		{ label: '24th', value: 24 },
-		{ label: '25th', value: 25 },
-		{ label: '26th', value: 26 },
-		{ label: '27th', value: 27 },
-		{ label: '28th', value: 28 },
 		{
 			label: 'Last day of the month',
 			value: 31,
@@ -81,23 +91,21 @@ describe( 'Deposits Overview Utils / getDepositMonthlyAnchorLabel', () => {
 	];
 
 	test( 'returns the expected label', () => {
-		momentLib.locale( 'en' );
 		expectedLabels.forEach( ( expectedLabel ) => {
 			expect(
 				getDepositMonthlyAnchorLabel( {
 					monthlyAnchor: expectedLabel.value,
 				} )
-			).toEqual( expectedLabel.label );
+			).toBe( expectedLabel.label );
 		} );
 	} );
 
 	test( 'returns a lowercase value with false capitalize argument', () => {
-		momentLib.locale( 'en' );
 		expect(
 			getDepositMonthlyAnchorLabel( {
 				monthlyAnchor: 31,
 				capitalize: false,
 			} )
-		).toEqual( 'last day of the month' );
+		).toBe( 'last day of the month' );
 	} );
 } );

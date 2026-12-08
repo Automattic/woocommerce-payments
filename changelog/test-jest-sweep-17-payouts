@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Check payout navigation, balances and document rows in Jest.
