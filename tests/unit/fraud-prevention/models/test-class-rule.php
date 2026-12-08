@@ -41,14 +41,19 @@ class Fraud_Prevention_Models_Rule_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_it_creates_a_rule_instance_from_array() {
-		$rule  = Rule::from_array( $this->mock_rule );
-		$check = Check::from_array( $this->mock_check );
+		$rule = Rule::from_array( $this->mock_rule );
 
-		$this->assert_rule( $rule, 'rule_mock', Rule::FRAUD_OUTCOME_ALLOW, $check );
+		$this->assertSame( 'rule_mock', $rule->key );
+		$this->assertSame( 'allow', $rule->outcome );
+		$this->assertInstanceOf( Check::class, $rule->check );
+		$this->assertSame( 'key_mock', $rule->check->key );
+		$this->assertSame( 'equals', $rule->check->operator );
+		$this->assertSame( 1000, $rule->check->value );
 	}
 
-	public function test_it_fails_to_create_a_rule_instance_from_array_missing_key() {
+	public function test_it_fails_to_create_a_rule_instance_from_array_missing_check() {
 		$this->expectException( Fraud_Ruleset_Exception::class );
+		$this->expectExceptionMessage( 'Rule definition not valid.' );
 
 		Rule::from_array(
 			[
@@ -139,12 +144,5 @@ class Fraud_Prevention_Models_Rule_Test extends WCPAY_UnitTestCase {
 
 		$check = Check::from_array( $this->mock_check );
 		new Rule( 'rule_mock', 'invalid-outcome', $check );
-	}
-
-	private function assert_rule( $rule, $key, $outcome, $check ) {
-		$this->assertInstanceOf( Rule::class, $rule );
-		$this->assertInstanceOf( Check::class, $check );
-		$this->assertEquals( $rule->key, $key );
-		$this->assertEquals( $rule->outcome, $outcome );
 	}
 }

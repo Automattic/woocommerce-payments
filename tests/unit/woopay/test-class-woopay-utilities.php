@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Country_Code;
 use WCPay\WooPay\WooPay_Utilities;
 use WCPay\WooPay\WooPay_Session;
 
@@ -12,6 +13,9 @@ use WCPay\WooPay\WooPay_Session;
  * WooPay_Utilities unit tests.
  */
 class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
+	private const US_SHOPPER_IP = '192.0.2.10';
+	private const BR_SHOPPER_IP = '192.0.2.20';
+
 	public function set_up() {
 		parent::set_up();
 		$this->gateway_mock = $this->createMock( WC_Payment_Gateway_WCPay::class );
@@ -25,6 +29,8 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		// Restore the cache service in the main class.
 		WC_Payments::set_database_cache( $this->_cache );
+
+		WC()->session->__unset( WooPay_Session::WOOPAY_SESSION_KEY );
 
 		parent::tear_down();
 	}
@@ -65,39 +71,75 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Data provider for test_is_country_available.
 	 *
-	 * @see test-data/ip_geolocation.json
-	 *
 	 * @return array
 	 */
 	public function is_country_available_data_provider() {
 		return [
-			[ '206.71.50.230', true ], // US.
-			[ '187.34.8.193', false ], // BR.
+			'US shopper' => [ self::US_SHOPPER_IP, true ],
+			'BR shopper' => [ self::BR_SHOPPER_IP, false ],
 		];
 	}
 
 	/**
-	 * WooPay is available if feature flags are enabled.
+	 * WooPay uses the default live country allowlist when none is stored.
 	 *
 	 * @dataProvider is_country_available_data_provider
 	 * @return void
 	 */
 	public function test_is_country_available( $ip_address, $expected ) {
-		$_SERVER['REMOTE_ADDR'] = $ip_address;
-
-		WC_Payments::mode()->live();
-
-		$woopay_utilities = new WooPay_Utilities();
-		$actual           = $woopay_utilities->is_country_available();
-		$this->assertSame( $expected, $actual );
+		delete_option( WooPay_Utilities::AVAILABLE_COUNTRIES_OPTION_NAME );
+		$this->with_shopper_ip(
+			$ip_address,
+			function () use ( $expected ) {
+				WC_Payments::mode()->live();
+				$woopay_utilities = new WooPay_Utilities();
+				$this->assertSame( $expected, $woopay_utilities->is_country_available() );
+			}
+		);
 	}
 
 	public function test_is_country_available_in_test_mode_return_true() {
-		WC_Payments::mode()->test();
+		update_option( WooPay_Utilities::AVAILABLE_COUNTRIES_OPTION_NAME, wp_json_encode( [ Country_Code::UNITED_STATES ] ) );
+		$this->with_shopper_ip(
+			self::BR_SHOPPER_IP,
+			function () {
+				$woopay_utilities = new WooPay_Utilities();
 
-		$woopay_utilities = new WooPay_Utilities();
-		$actual           = $woopay_utilities->is_country_available();
-		$this->assertSame( true, $actual );
+				WC_Payments::mode()->live();
+				$this->assertFalse( $woopay_utilities->is_country_available() );
+
+				WC_Payments::mode()->test();
+				$this->assertTrue( $woopay_utilities->is_country_available() );
+			}
+		);
+	}
+
+	/**
+	 * Runs assertions with the country determined by a synthetic shopper address.
+	 *
+	 * @param string   $ip_address Shopper address for this request.
+	 * @param callable $assert_available Assertions to run against this request.
+	 */
+	private function with_shopper_ip( string $ip_address, callable $assert_available ): void {
+		$original_server = $_SERVER;
+		$countries       = [
+			self::US_SHOPPER_IP => Country_Code::UNITED_STATES,
+			self::BR_SHOPPER_IP => Country_Code::BRAZIL,
+		];
+		$geolocate       = static function ( $geolocation, $address ) use ( $countries ) {
+			$geolocation['country'] = $countries[ $address ] ?? $geolocation['country'];
+			return $geolocation;
+		};
+		add_filter( 'woocommerce_get_geolocation', $geolocate, 10, 2 );
+
+		try {
+			unset( $_SERVER['HTTP_X_REAL_IP'], $_SERVER['HTTP_X_FORWARDED_FOR'] );
+			$_SERVER['REMOTE_ADDR'] = $ip_address;
+			$assert_available();
+		} finally {
+			$_SERVER = $original_server;
+			remove_filter( 'woocommerce_get_geolocation', $geolocate );
+		}
 	}
 
 	/**
@@ -109,10 +151,13 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 		wp_set_current_user( 0 );
 
+		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
+
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -124,10 +169,13 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		add_filter( 'woocommerce_is_checkout', '__return_true' );
 		wp_set_current_user( 1 );
 
+		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
+
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -140,10 +188,11 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 0 );
 		WC_Subscriptions_Cart::set_cart_contains_subscription( true );
 
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertFalse( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -156,10 +205,11 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 1 );
 		WC_Subscriptions_Cart::set_cart_contains_subscription( true );
 
+		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -172,10 +222,11 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 0 );
 		update_option( 'woocommerce_enable_guest_checkout', 'no' );
 
+		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
+
 		$woopay_utilities = new WooPay_Utilities();
 
 		$this->assertFalse( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-		$this->clean_up_should_enable_woopay_tests();
 	}
 
 	/**
@@ -186,94 +237,13 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 	public function test_should_save_platform_customer_in_classic_checkout() {
 		$woopay_utilities = new WooPay_Utilities();
 
-		$_POST['save_user_in_woopay'] = 'true';
-		$this->assertTrue( $woopay_utilities->should_save_platform_customer() );
-		unset( $_POST['save_user_in_woopay'] );
-	}
-
-	/**
-	 * WooPay should be enabled for guest checkout when user is logged in.
-	 *
-	 * @return void
-	 */
-	public function test_should_enable_woopay_on_guest_checkout_logged_in() {
-		wp_set_current_user( 1 );
-
-		$woopay_utilities = new WooPay_Utilities();
-
-		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-	}
-
-	/**
-	 * WooPay should be enabled for guest checkout when user is not logged in and guest checkout is enabled.
-	 *
-	 * @return void
-	 */
-	public function test_should_enable_woopay_on_guest_checkout_logged_out_guest_enabled() {
-		wp_set_current_user( 0 );
-		add_filter(
-			'pre_option_woocommerce_enable_guest_checkout',
-			function () {
-				return 'yes';
-			}
-		);
-
-		$woopay_utilities = new WooPay_Utilities();
-
-		$this->assertTrue( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-
-		remove_all_filters( 'pre_option_woocommerce_enable_guest_checkout' );
-	}
-
-	/**
-	 * WooPay should be disabled for guest checkout when user is not logged in and guest checkout is disabled.
-	 *
-	 * @return void
-	 */
-	public function test_should_enable_woopay_on_guest_checkout_logged_out_guest_disabled() {
-		wp_set_current_user( 0 );
-		add_filter(
-			'pre_option_woocommerce_enable_guest_checkout',
-			function () {
-				return 'no';
-			}
-		);
-
-		$woopay_utilities = new WooPay_Utilities();
-
-		$this->assertFalse( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-
-		remove_all_filters( 'pre_option_woocommerce_enable_guest_checkout' );
-	}
-
-	/**
-	 * WooPay should be disabled for guest checkout when user is not logged in and cart contains subscription.
-	 *
-	 * @return void
-	 */
-	public function test_should_enable_woopay_on_guest_checkout_logged_out_has_subscription_with_enable_guest_checkout_enabled() {
-		wp_set_current_user( 0 );
-		add_filter(
-			'pre_option_woocommerce_enable_guest_checkout',
-			function () {
-				return 'yes';
-			}
-		);
-
-		WC_Subscriptions_Cart::set_cart_contains_subscription( true );
-
-		$woopay_utilities = new WooPay_Utilities();
-
-		$this->assertFalse( $woopay_utilities->should_enable_woopay_on_guest_checkout() );
-
-		remove_all_filters( 'pre_option_woocommerce_enable_guest_checkout' );
-	}
-
-	private function clean_up_should_enable_woopay_tests() {
-		remove_filter( 'woocommerce_is_checkout', '__return_true' );
-		wp_set_current_user( 0 );
-		WC_Subscriptions_Cart::set_cart_contains_subscription( false );
-		update_option( 'woocommerce_enable_guest_checkout', 'yes' );
+		$original_post = $_POST;
+		try {
+			$_POST['save_user_in_woopay'] = 'true';
+			$this->assertTrue( $woopay_utilities->should_save_platform_customer() );
+		} finally {
+			$_POST = $original_post;
+		}
 	}
 
 	/**
@@ -536,6 +506,60 @@ class WooPay_Utilities_Test extends WCPAY_UnitTestCase {
 		$this->assertNull(
 			WooPay_Utilities::decrypt_signed_data( $this->seal_for_store( [ 'timestamp' => time() ], 'not.the.blog.token' ), [ WooPay_Utilities::ATTESTATION_KEY_PURPOSE ] )
 		);
+	}
+
+	public function test_save_user_choice_made_in_the_current_session_is_used() {
+		wp_set_current_user( self::factory()->user->create() );
+		WC()->session->set( WooPay_Session::WOOPAY_SESSION_KEY, $this->save_user_choice_made_in( (string) WC()->session->get_customer_id() ) );
+
+		$woopay_utilities = new WooPay_Utilities();
+
+		$this->assertTrue( $woopay_utilities->should_save_platform_customer() );
+		$this->assertSame( '+14155550123', $woopay_utilities->get_woopay_phone() );
+		$this->assertSame( 'https://example.org/checkout/', $woopay_utilities->get_woopay_source_url() );
+		$this->assertTrue( $woopay_utilities->get_woopay_is_blocks() );
+		$this->assertSame( '1280x720', $woopay_utilities->get_woopay_viewport() );
+	}
+
+	/**
+	 * @dataProvider save_user_choice_of_another_session_provider
+	 */
+	public function test_save_user_choice_made_in_another_session_is_ignored( array $choice ) {
+		wp_set_current_user( self::factory()->user->create() );
+		WC()->session->set( WooPay_Session::WOOPAY_SESSION_KEY, $choice );
+
+		$woopay_utilities = new WooPay_Utilities();
+
+		$this->assertFalse( $woopay_utilities->should_save_platform_customer() );
+		$this->assertSame( '', $woopay_utilities->get_woopay_phone() );
+		$this->assertSame( '', $woopay_utilities->get_woopay_source_url() );
+		$this->assertFalse( $woopay_utilities->get_woopay_is_blocks() );
+		$this->assertSame( '', $woopay_utilities->get_woopay_viewport() );
+	}
+
+	public function save_user_choice_of_another_session_provider() {
+		return [
+			'made in another session' => [ $this->save_user_choice_made_in( 't_another_shoppers_session' ) ],
+			'session not recorded'    => [ array_diff_key( $this->save_user_choice_made_in( '' ), [ 'session_customer_id' => true ] ) ],
+		];
+	}
+
+	/**
+	 * What ajax_set_woopay_phone_number() saves when a shopper ticks "save my information".
+	 *
+	 * @param string $session_customer_id The ID of the session the choice was made in.
+	 *
+	 * @return array
+	 */
+	private function save_user_choice_made_in( string $session_customer_id ): array {
+		return [
+			'session_customer_id'     => $session_customer_id,
+			'save_user_in_woopay'     => true,
+			'woopay_source_url'       => 'https://example.org/checkout/',
+			'woopay_is_blocks'        => true,
+			'woopay_viewport'         => '1280x720',
+			'woopay_user_phone_field' => [ 'full' => '+14155550123' ],
+		];
 	}
 
 	/**

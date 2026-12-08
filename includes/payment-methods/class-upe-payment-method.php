@@ -207,7 +207,8 @@ class UPE_Payment_Method {
 	 * Returns boolean dependent on whether payment method can be used at checkout.
 	 *
 	 * Payment method can be used at checkout if:
-	 *  - If there are payment amount limits, order total is within limits.
+	 *  - If there are payment amount limits, order total is within the limits for the customer's billing country,
+	 *    falling back to the merchant's account country when the customer's country has no limits of its own.
 	 *  - If it is a subscription order, payment method is either reusable, or subscription is manual.
 	 *
 	 * @param string $account_country Country of merchants account.
@@ -221,7 +222,7 @@ class UPE_Payment_Method {
 
 		// Also check if we're on the order-pay page for a renewal order.
 		if ( ! $is_subscription_context && is_wc_endpoint_url( 'order-pay' ) && function_exists( 'wcs_order_contains_renewal' ) ) {
-			$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
+			$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
 			if ( $order && wcs_order_contains_renewal( $order ) ) {
 				$is_subscription_context = true;
 			}
@@ -236,8 +237,7 @@ class UPE_Payment_Method {
 		if ( [] !== $this->limits_per_currency && ! $skip_limits_per_currency_check ) {
 			$order = null;
 			if ( is_wc_endpoint_url( 'order-pay' ) ) {
-				$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
-				$order = is_a( $order, 'WC_Order' ) ? $order : null;
+				$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
 			}
 
 			$currency = get_woocommerce_currency();
@@ -257,8 +257,12 @@ class UPE_Payment_Method {
 				$amount = WC_Payments_Utils::prepare_amount( $total, $currency );
 
 				if ( $amount > 0 ) {
-					$range = null;
-					if ( isset( $this->limits_per_currency[ $currency ][ $account_country ] ) ) {
+					$range            = null;
+					$customer_country = $this->get_customer_country( $order );
+					// Limits are set per customer country (e.g. cross-border Klarna), so the customer's row wins over the merchant's.
+					if ( '' !== $customer_country && isset( $this->limits_per_currency[ $currency ][ $customer_country ] ) ) {
+						$range = $this->limits_per_currency[ $currency ][ $customer_country ];
+					} elseif ( isset( $this->limits_per_currency[ $currency ][ $account_country ] ) ) {
 						$range = $this->limits_per_currency[ $currency ][ $account_country ];
 					} elseif ( isset( $this->limits_per_currency[ $currency ]['default'] ) ) {
 						$range = $this->limits_per_currency[ $currency ]['default'];
@@ -277,6 +281,27 @@ class UPE_Payment_Method {
 
 		return $order_is_within_currency_limits
 			&& ( ( ! $is_subscription_context ) || $is_available_for_subscription );
+	}
+
+	/**
+	 * Returns the customer's billing country, from the order on the pay-for-order page, or from the session customer otherwise.
+	 *
+	 * @param \WC_Order|null $order The order being paid, if any.
+	 *
+	 * @return string Upper-case country code, or an empty string when unknown.
+	 */
+	private function get_customer_country( $order ): string {
+		if ( $order ) {
+			return strtoupper( (string) $order->get_billing_country() );
+		}
+
+		/** @var \WC_Customer|null $customer */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
+		$customer = WC()->customer;
+		if ( null === $customer ) {
+			return '';
+		}
+
+		return strtoupper( (string) $customer->get_billing_country() );
 	}
 
 	/**
@@ -489,17 +514,21 @@ class UPE_Payment_Method {
 	 * @return string|null
 	 */
 	private function get_currency( $order_id = null ) {
-		if ( is_wc_endpoint_url( 'order-pay' ) || null !== $order_id ) {
-			global $wp;
-			if ( null === $order_id ) {
-				$order_id = absint( $wp->query_vars['order-pay'] );
-			}
+		if ( null !== $order_id ) {
 			$order = wc_get_order( $order_id );
 			if ( false === $order ) {
 				return null;
 			}
 			return $order->get_currency();
 		}
+
+		if ( is_wc_endpoint_url( 'order-pay' ) ) {
+			$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
+			if ( $order ) {
+				return $order->get_currency();
+			}
+		}
+
 		return get_woocommerce_currency();
 	}
 }

@@ -8,10 +8,13 @@
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Create_Setup_Intention;
+use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
+use WCPay\Exceptions\API_Exception;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
 use WCPay\Session_Rate_Limiter;
@@ -105,8 +108,18 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	 */
 	private $token;
 
+	/**
+	 * WooCommerce notices before the subscription payment request.
+	 *
+	 * @var array|null
+	 */
+	private $original_notices;
+
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_notices = WC()->session->get( 'wc_notices' );
+		WC()->session->set( 'wc_notices', null );
 
 		wp_set_current_user( self::USER_ID );
 		$this->payment_intent = WC_Helper_Intention::create_intention();
@@ -170,7 +183,6 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			->setMethods(
 				[
 					'get_return_url',
-					'mark_payment_complete_for_order',
 					'get_level3_data_from_order', // To avoid needing to mock the order items.
 					'get_metadata_from_order',
 				]
@@ -195,13 +207,14 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			'payment_method'       => WC_Payment_Gateway_WCPay::GATEWAY_ID,
 		];
 
-		// Intent metadata is generated elsewhere, use empty arrays here.
+		// Give both checkout cases metadata that must reach the payment request.
 		$this->mock_wcpay_gateway->expects( $this->any() )
 			->method( 'get_metadata_from_order' )
-			->willReturn( [] );
+			->willReturn( [ 'subscription_checkout' => 'renewable_card' ] );
 	}
 
 	public function tear_down() {
+		WC()->session->set( 'wc_notices', $this->original_notices );
 		$_GET     = [];
 		$_POST    = [];
 		$_REQUEST = [];
@@ -209,89 +222,96 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	}
 
 	public function test_new_card_subscription() {
-		$order         = WC_Helper_Order::create_order( self::USER_ID );
-		$subscriptions = [ new WC_Subscription() ];
-		$subscriptions[0]->set_parent( $order );
-
+		$order        = WC_Helper_Order::create_order( self::USER_ID );
+		$subscription = new WC_Subscription();
+		$subscription->set_parent( $order );
 		$this->mock_wcs_order_contains_subscription( true );
-		$this->mock_wcs_get_subscriptions_for_order( $subscriptions );
-
-		$this->mock_customer_service
-			->expects( $this->once() )
-			->method( 'get_customer_id_by_user_id' )
-			->with( self::USER_ID )
-			->willReturn( self::CUSTOMER_ID );
-
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
-
-		$request->expects( $this->once() )
-			->method( 'set_customer' )
-			->with( self::CUSTOMER_ID );
-
-		$request->expects( $this->once() )
-			->method( 'set_payment_method' )
-			->with( self::PAYMENT_METHOD_ID );
-
-		$request->expects( $this->once() )
-			->method( 'set_cvc_confirmation' )
-			->with( null );
-
-		$request->expects( $this->once() )
-			->method( 'set_amount' )
-			->with( 5000 )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'set_currency_code' )
-			->with( 'usd' )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'setup_future_usage' );
-
-		$request->expects( $this->once() )
-			->method( 'set_capture_method' )
-			->with( false );
-
-		$request->expects( $this->once() )
-			->method( 'set_off_session' )
-			->with( false );
-
-		$request->expects( $this->once() )
-			->method( 'set_capture_method' )
-			->with( false )
-			->willReturn( $request );
-
-		$request->expects( $this->once() )
-			->method( 'set_metadata' )
-			->with( [] );
-
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $this->payment_intent );
-
-		$this->mock_token_service
-			->expects( $this->once() )
+		$this->mock_wcs_get_subscriptions_for_order( [ $subscription ] );
+		$this->mock_token_service->expects( $this->once() )
 			->method( 'add_payment_method_to_user' )
-			->with( $this->payment_intent->get_payment_method_id(), $order->get_user() )
+			->with( 'pm_mock', $order->get_user() )
 			->willReturn( $this->token );
 
-		$result       = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
-		$result_order = wc_get_order( $order->get_id() );
-
-		$this->assertEquals( Order_Status::PROCESSING, $result_order->get_status() );
-		$this->assertEquals( 'success', $result['result'] );
-
-		// Expect add token to order to be called, so it can be reused in renewals.
-		// This is an integration test, different scenarios for add_token_to_order method
-		// are tested in WC_Payment_Gateway_WCPay_Subscriptions_Test.
-		$orders = array_merge( [ $order ], $subscriptions );
-		foreach ( $orders as $order ) {
-			$payment_tokens = $order->get_payment_tokens();
-			if ( [] !== $payment_tokens ) {
-				$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
+		$intent = [
+			'id'             => self::PAYMENT_INTENT_ID,
+			'amount'         => 5000,
+			'currency'       => 'usd',
+			'status'         => Intent_Status::SUCCEEDED,
+			'customer'       => self::CUSTOMER_ID,
+			'payment_method' => self::PAYMENT_METHOD_ID,
+			'client_secret'  => 'cs_mock',
+			'created'        => 1653073538,
+			'metadata'       => [ 'order_key' => $order->get_order_key() ],
+			'charges'        => [
+				'total_count' => 1,
+				'data'        => [
+					[
+						'id'                     => self::CHARGE_ID,
+						'created'                => 1653073538,
+						'amount'                 => 5000,
+						'amount_captured'        => 5000,
+						'application_fee_amount' => 0,
+						'currency'               => 'usd',
+						'status'                 => Intent_Status::SUCCEEDED,
+						'captured'               => true,
+						'paid'                   => true,
+						'payment_intent'         => self::PAYMENT_INTENT_ID,
+						'payment_method_details' => [
+							'type' => Payment_Method::CARD,
+							'card' => [
+								'brand' => 'visa',
+								'last4' => '4242',
+							],
+						],
+					],
+				],
+			],
+		];
+		$sent   = [];
+		/** @var WC_Payments_Http&\PHPUnit\Framework\MockObject\MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->expects( $this->once() )->method( 'remote_request' )->willReturnCallback(
+			static function ( $request, $body ) use ( $intent, &$sent ) {
+				$sent[] = [ $request['method'], wp_parse_url( $request['url'], PHP_URL_PATH ), json_decode( $body, true ) ];
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => wp_json_encode( $intent ),
+				];
 			}
-		}
+		);
+		$api_client = new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() );
+		add_filter(
+			'wcpay_create_request',
+			static function ( $request, $class_name ) use ( $api_client, $http ) {
+				return Create_And_Confirm_Intention::class === $class_name ? new Create_And_Confirm_Intention( $api_client, $http ) : $request;
+			},
+			10,
+			2
+		);
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertCount( 1, $sent );
+		[ $method, $path, $payment ] = $sent[0];
+		$this->assertSame( 'POST', $method );
+		$this->assertStringEndsWith( '/wcpay/intentions', $path );
+		$this->assertSame( 5000, $payment['amount'] );
+		$this->assertSame( 'usd', $payment['currency'] );
+		$this->assertSame( 'cus_mock', $payment['customer'] );
+		$this->assertSame( 'pm_mock', $payment['payment_method'] );
+		$this->assertSame( 'automatic', $payment['capture_method'] );
+		$this->assertSame( 'off_session', $payment['setup_future_usage'] ?? null );
+		$this->assertArrayNotHasKey( 'off_session', $payment );
+		$this->assertContains( $payment['cvc_confirmation'] ?? null, [ null, '' ] );
+		$this->assertSame( 'renewable_card', $payment['metadata']['subscription_checkout'] ?? null );
+
+		$stored_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( 'processing', $stored_order->get_status() );
+		$this->assertSame( 'pi_mock', $stored_order->get_transaction_id() );
+		$this->assertSame( 'ch_mock', $stored_order->get_meta( '_charge_id', true ) );
+		$this->assertSame( [ $this->token->get_id() ], $stored_order->get_payment_tokens() );
+		$this->assertSame( [ $this->token->get_id() ], $subscription->get_payment_tokens() );
 	}
 
 	public function test_new_card_zero_dollar_subscription() {
@@ -322,8 +342,46 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 			->with( self::PAYMENT_METHOD_ID, $order->get_user() )
 			->willReturn( $this->token );
 
-		$result       = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
-		$result_order = wc_get_order( $order->get_id() );
+		$order_id               = $order->get_id();
+		$token_id               = $this->token->get_id();
+		$statuses_at_attachment = [];
+		$capture_attachment     = static function ( $attached_order_id, $attached_token_id ) use ( $order_id, $token_id, &$statuses_at_attachment ) {
+			if ( $order_id === $attached_order_id && $token_id === $attached_token_id ) {
+				$statuses_at_attachment[] = wc_get_order( $attached_order_id )->get_status();
+			}
+		};
+
+		$tokens_at_processing = [];
+		$capture_tokens       = static function ( $transition_order_id, $processing_order ) use ( $order_id, $subscriptions, &$tokens_at_processing ) {
+			if ( $order_id === $transition_order_id ) {
+				$tokens_at_processing[] = [
+					'order'        => $processing_order->get_payment_tokens(),
+					'subscription' => $subscriptions[0]->get_payment_tokens(),
+				];
+			}
+		};
+
+		add_action( 'woocommerce_payment_token_added_to_order', $capture_attachment, 0, 2 );
+		add_action( 'woocommerce_order_status_pending_to_processing', $capture_tokens, 10, 2 );
+		try {
+			$result = $this->mock_wcpay_gateway->process_payment( $order_id );
+		} finally {
+			remove_action( 'woocommerce_payment_token_added_to_order', $capture_attachment, 0 );
+			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_tokens );
+		}
+
+		$result_order = wc_get_order( $order_id );
+		$this->assertSame( [ 'pending' ], $statuses_at_attachment, 'The order must still be pending when the payment token is added.' );
+		$this->assertSame(
+			[
+				[
+					'order'        => [ $this->token->get_id() ],
+					'subscription' => [ $this->token->get_id() ],
+				],
+			],
+			$tokens_at_processing,
+			'The payment token must be available to the order and subscription when the order reaches processing.'
+		);
 
 		$this->assertEquals( Order_Status::PROCESSING, $result_order->get_status() );
 		$this->assertEquals( 'success', $result['result'] );
@@ -334,15 +392,13 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$orders = array_merge( [ $order ], $subscriptions );
 		foreach ( $orders as $order ) {
 			$payment_tokens = $order->get_payment_tokens();
-			if ( [] !== $payment_tokens ) {
-				$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
-			}
+			$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
 		}
 	}
 
 	public function test_zero_dollar_subscription_with_confirmation_token() {
 		$confirmation_token = 'ctoken_mock';
-		$order              = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$order              = $this->create_zero_total_order();
 		$subscriptions      = [ new WC_Subscription() ];
 		$subscriptions[0]->set_parent( $order );
 
@@ -358,11 +414,11 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		// The frontend will confirm the intent with the confirmation token.
 		$unconfirmed_setup_intent = WC_Helper_Intention::create_setup_intention(
 			[
-				'id'             => self::SETUP_INTENT_ID,
-				'status'         => Intent_Status::REQUIRES_PAYMENT_METHOD,
-				'client_secret'  => 'test_client_secret',
-				'next_action'    => [],
-				'payment_method' => null, // No payment method yet - will be attached during frontend confirmation.
+				'id'                => self::SETUP_INTENT_ID,
+				'status'            => Intent_Status::REQUIRES_PAYMENT_METHOD,
+				'client_secret'     => 'test_client_secret',
+				'next_action'       => [],
+				'payment_method_id' => null, // Frontend confirmation will attach the payment method.
 			]
 		);
 
@@ -391,48 +447,20 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$result       = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
 		$result_order = wc_get_order( $order->get_id() );
 
-		// The result should be success with a redirect containing the confirmation token.
-		$this->assertEquals( 'success', $result['result'] );
-		$this->assertStringContainsString( '#wcpay-confirm-si:', $result['redirect'] );
-		$this->assertStringContainsString( $confirmation_token, $result['redirect'] );
-
-		// The order status is NOT 'processing' yet - it will be set after frontend confirmation
-		// via the update_order_status AJAX handler. At this point it should not be 'failed'.
-		$this->assertNotEquals( Order_Status::FAILED, $result_order->get_status() );
-	}
-
-	public function test_new_card_is_added_before_status_update() {
-		$order         = WC_Helper_Order::create_order( self::USER_ID, 0 );
-		$subscriptions = [ new WC_Subscription() ];
-		$subscriptions[0]->set_parent( $order );
-
-		$this->mock_wcs_order_contains_subscription( true );
-		$this->mock_wcs_get_subscriptions_for_order( $subscriptions );
-
-		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
-
-		$request->expects( $this->once() )
-			->method( 'format_response' )
-			->willReturn( $this->setup_intent );
-
-		$this->mock_token_service
-			->expects( $this->once() )
-			->method( 'add_payment_method_to_user' )
-			->with( self::PAYMENT_METHOD_ID, $order->get_user() )
-			->willReturn( $this->token );
-
-		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
-
-		// Expect add token to order to be called, so it can be reused in renewals.
-		// This is an integration test, different scenarios for add_token_to_order method
-		// are tested in WC_Payment_Gateway_WCPay_Subscriptions_Test.
-		$orders = array_merge( [ $order ], $subscriptions );
-		foreach ( $orders as $order ) {
-			$payment_tokens = $order->get_payment_tokens();
-			if ( [] !== $payment_tokens ) {
-				$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
-			}
-		}
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertSame( 'ctoken_mock', $result['payment_method'] );
+		$redirect_parts = explode( ':', $result['redirect'] );
+		$this->assertCount( 5, $redirect_parts );
+		[ $action, $order_id, $client_secret, $nonce, $token ] = $redirect_parts;
+		$this->assertSame( '#wcpay-confirm-si', $action );
+		$this->assertSame( (string) $order->get_id(), $order_id );
+		$this->assertSame( 'test_client_secret', $client_secret );
+		$this->assertNotSame( '', $nonce );
+		$this->assertSame( 'ctoken_mock', $token );
+		$this->assertSame( 'pending', $result_order->get_status() );
+		$this->assertNull( $result_order->get_date_paid() );
+		$this->assertSame( [], $result_order->get_payment_tokens() );
+		$this->assertSame( '', WC_Payments::get_order_service()->get_payment_method_id_for_order( $result_order ) );
 	}
 
 	public function test_saved_card_subscription() {
@@ -490,7 +518,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 
 		$request->expects( $this->once() )
 			->method( 'set_metadata' )
-			->with( [] );
+			->with( [ 'subscription_checkout' => 'renewable_card' ] );
 
 		$request->expects( $this->once() )
 			->method( 'format_response' )
@@ -512,9 +540,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$orders = array_merge( [ $order ], $subscriptions );
 		foreach ( $orders as $order ) {
 			$payment_tokens = $order->get_payment_tokens();
-			if ( [] !== $payment_tokens ) {
-				$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
-			}
+			$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
 		}
 	}
 
@@ -553,14 +579,12 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$orders = array_merge( [ $order ], $subscriptions );
 		foreach ( $orders as $order ) {
 			$payment_tokens = $order->get_payment_tokens();
-			if ( [] !== $payment_tokens ) {
-				$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
-			}
+			$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
 		}
 	}
 
 	public function test_card_is_saved_when_updating_subscription_payment_method() {
-		$order = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$order = $this->create_zero_total_order();
 
 		$_GET = [ 'change_payment_method' => 10 ];
 
@@ -609,8 +633,40 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
 	}
 
+	public function test_card_change_counts_declines_in_the_session_only() {
+		$order = $this->create_zero_total_order();
+
+		$_GET = [ 'change_payment_method' => 10 ];
+
+		$this->mock_wcs_order_contains_subscription( false );
+		WC_Subscriptions::set_wcs_is_subscription(
+			function ( $_unused_order ) {
+				return true;
+			}
+		);
+		$this->mock_wcs_get_subscriptions_for_order( [] );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willThrowException( new API_Exception( 'Your card was declined.', 'card_declined', 402 ) );
+
+		$this->mock_rate_limiter
+			->expects( $this->once() )
+			->method( 'is_limited_or_reserve' )
+			->with( null );
+		$this->mock_rate_limiter
+			->expects( $this->once() )
+			->method( 'bump' )
+			->with( null );
+
+		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( [ 'Your card was declined.' ], array_column( wc_get_notices( 'error' ), 'notice' ) );
+	}
+
 	public function test_card_is_saved_when_updating_subscription_using_saved_payment_method() {
-		$order = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$order = $this->create_zero_total_order();
 
 		$_POST = [
 			'payment_method'        => WC_Payment_Gateway_WCPay::GATEWAY_ID,
@@ -636,7 +692,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$result       = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
 		$result_order = wc_get_order( $order->get_id() );
 
-		$this->assertEquals( 'processing', $result_order->get_status() );
+		// A card change saves the card but must not complete the order, so it stays pending.
+		$this->assertEquals( 'pending', $result_order->get_status() );
 		$this->assertEquals( 'success', $result['result'] );
 		// Expect add token to order to be called, so it can be reused in renewals.
 		// This is an integration test, different scenarios for add_token_to_order method
@@ -700,6 +757,18 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 
 		$this->assertEquals( 'success', $result['result'] );
 		$this->assertEquals( 6, wc_get_product( $product->get_id() )->get_stock_quantity() );
+	}
+
+	/**
+	 * Save a pending order for setup and card-change paths that do not complete payment.
+	 */
+	private function create_zero_total_order(): WC_Order {
+		$order = new WC_Order();
+		$order->set_customer_id( self::USER_ID );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '0' );
+		$order->save();
+		return $order;
 	}
 
 	private function create_stock_managed_product( int $stock_quantity ): WC_Product_Simple {

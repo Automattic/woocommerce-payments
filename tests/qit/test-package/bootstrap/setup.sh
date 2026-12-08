@@ -6,18 +6,48 @@
 set -euo pipefail
 IFS=$'\n\t'
 
+# wordpress.org downloads flake on CI; retry them before failing the bootstrap.
+retry() {
+    local attempt=1
+    local exit_code
+    while true; do
+        "$@" && return 0
+        exit_code=$?
+        if (( attempt >= 3 )); then
+            return "$exit_code"
+        fi
+        echo "Warning: attempt ${attempt}/3 failed (exit ${exit_code}); retrying in 10s: $*" >&2
+        sleep 10
+        attempt=$(( attempt + 1 ))
+    done
+}
+
 echo "Setting up WooPayments for E2E testing..."
 
 # Ensure environment is marked as development so dev-only CLI commands are available.
 wp config set WP_ENVIRONMENT_TYPE development --quiet 2>/dev/null || true
 
+# Log PHP errors to wp-content/debug.log, not the page: qit-e2e-run.yml prints fatals from that log.
+wp config set WP_DEBUG true --raw --type=constant --quiet || echo "Warning: unable to set WP_DEBUG."
+wp config set WP_DEBUG_DISPLAY false --raw --type=constant --quiet || echo "Warning: unable to set WP_DEBUG_DISPLAY."
+wp config set WP_DEBUG_LOG true --raw --type=constant --quiet || echo "Warning: unable to set WP_DEBUG_LOG."
+
+# Match the legacy E2E site title; the home page test and the dispute cover letter read it.
+wp option update blogname "WooPayments E2E site" --quiet || echo "Warning: unable to set the site title."
+
 # Enable WooPayments dev mode via constant (required for payment processing in test environment).
 wp config set WCPAY_DEV_MODE true --raw --type=constant --quiet 2>/dev/null || true
+
+# WooCommerce only turns HPOS on for a new shop when all its install-time checks pass, so some QIT
+# environments start with orders stored as posts. The subscriptions tests open HPOS-only admin pages.
+echo "Enabling HPOS..."
+wp wc hpos enable --ignore-plugin-compatibility || echo "Warning: unable to enable HPOS."
+wp wc hpos status || true
 
 # Install WordPress importer and import sample products.
 echo "Installing WordPress importer for sample data..."
 if ! wp plugin is-installed wordpress-importer >/dev/null 2>&1; then
-    wp plugin install wordpress-importer --activate
+    retry wp plugin install wordpress-importer --activate
 else
     wp plugin activate wordpress-importer
 fi
@@ -160,9 +190,20 @@ echo "Setting up WooPayments configuration..."
 
 # Ensure Storefront theme is active for consistent storefront markup.
 if ! wp theme is-installed storefront > /dev/null 2>&1; then
-    wp theme install storefront --force
+    retry wp theme install storefront --force
 fi
 wp theme activate storefront
+
+# The site-editor checkout and currency switcher tests switch to a block theme.
+if ! wp theme is-installed twentytwentyfour > /dev/null 2>&1; then
+    retry wp theme install twentytwentyfour
+fi
+
+# WooCommerce only applies Storefront's 3x4 product grid on `after_switch_theme`, which never fires
+# when Storefront is already active, leaving the 4x4 default. Product page numbers in the config
+# assume 12 products per page.
+wp option update woocommerce_catalog_columns 3
+wp option update woocommerce_catalog_rows 4
 
 # Enable WooPayments settings.
 echo "Enabling WooPayments settings..."
@@ -192,7 +233,6 @@ wp eval-file ./bootstrap/qit-jetpack-status.php
 wp option set wcpay_dev_mode 1 --quiet 2>/dev/null || true
 wp option set wcpaydev_proxy 0 --quiet 2>/dev/null || true
 wp option set wcpay_should_redirect_to_onboarding 0 --quiet 2>/dev/null || true
-wp option set wcpay_fraud_protection_welcome_tour_dismissed 1 --quiet 2>/dev/null || true
 
 # Disable rate limiters for E2E testing (matches legacy E2E setup).
 echo "Disabling rate limiters for E2E testing..."
@@ -204,6 +244,10 @@ wp option set wcpaydev_force_card_testing_protection_on 0 --quiet 2>/dev/null ||
 
 # Include test orders in analytics data (WC 10.7+ excludes _wcpay_mode=test orders by default).
 wp eval 'wp_mkdir_p( WPMU_PLUGIN_DIR ); file_put_contents( WPMU_PLUGIN_DIR . "/qit-include-test-orders-in-analytics.php", "<?php\nadd_filter( \"woocommerce_analytics_is_test_order\", \"__return_false\" );\n" );' 2>/dev/null || true
+
+# The card-testing and disconnected helpers in utils/devtools.ts need the Dev Tools hooks.
+echo "Installing the Dev Tools equivalents mu-plugin..."
+wp eval 'wp_mkdir_p( WPMU_PLUGIN_DIR ); if ( ! copy( "./bootstrap/qit-dev-tools-equivalents.php", WPMU_PLUGIN_DIR . "/qit-dev-tools-equivalents.php" ) ) { WP_CLI::error( "Unable to install the Dev Tools equivalents mu-plugin." ); }'
 
 # Disable WooCommerce tour dialogs that interfere with tests.
 wp option set woocommerce_orders_report_date_tour_shown yes --quiet 2>/dev/null || true

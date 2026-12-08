@@ -5,7 +5,12 @@
 import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
 import { debounce } from 'lodash';
-import { addAction, removeAction, applyFilters } from '@wordpress/hooks';
+import {
+	addAction,
+	removeAction,
+	applyFilters,
+	doAction,
+} from '@wordpress/hooks';
 
 /**
  * Internal dependencies
@@ -152,6 +157,7 @@ const getOnClickOptions = () => {
 };
 
 let elements;
+let destroyMountedElement = null;
 
 jQuery( ( $ ) => {
 	// Don't load if blocks checkout is being loaded.
@@ -249,6 +255,7 @@ jQuery( ( $ ) => {
 			const { isSuperseded = () => false } = creationOptions;
 			let addToCartErrorMessage = '';
 			let addToCartPromise = Promise.resolve();
+			let isWalletOpen = false;
 			const stripe = await api.getStripe();
 
 			if ( isSuperseded() ) {
@@ -275,8 +282,10 @@ jQuery( ( $ ) => {
 				enabledMethods.includes( 'amazon_pay' ) && 'amazon_pay',
 			].filter( Boolean );
 
+			destroyMountedElement?.();
+
 			// https://docs.stripe.com/js/elements_object/create_without_intent
-			elements = stripe.elements( {
+			const buttonElements = stripe.elements( {
 				mode: 'payment',
 				amount: creationOptions.total,
 				currency: rememberElementCurrency( creationOptions.currency ),
@@ -292,6 +301,17 @@ jQuery( ( $ ) => {
 				appearance: getExpressCheckoutButtonAppearance(),
 				locale: getExpressCheckoutData( 'stripe' )?.locale ?? 'en',
 			} );
+			elements = buttonElements;
+			// Apple Pay keeps its sheet open after the button is replaced.
+			// Stripe checks that sheet against the old Elements, so its events can't use the new one.
+			const isReplaced = () => elements !== buttonElements;
+			const abortReplacedPayment = () =>
+				wcpayECE.abortPayment(
+					__(
+						'Please reopen the payment window and try again.',
+						'woocommerce-payments'
+					)
+				);
 
 			const eceButton = elements.create(
 				'expressCheckout',
@@ -405,6 +425,7 @@ jQuery( ( $ ) => {
 						: options.shippingRates;
 
 				onClickHandler( event );
+				isWalletOpen = true;
 				event.resolve( {
 					// `options.displayItems`, `options.shippingAddressRequired`, `options.requestPhone`, `options.shippingRates`,
 					// are all coming from prior of the initialization.
@@ -435,6 +456,11 @@ jQuery( ( $ ) => {
 					return event.resolve();
 				}
 
+				if ( isReplaced() ) {
+					abortReplacedPayment();
+					return event.reject();
+				}
+
 				return shippingAddressChangeHandler(
 					event,
 					elements,
@@ -442,19 +468,32 @@ jQuery( ( $ ) => {
 				);
 			} );
 
-			eceButton.on( 'shippingratechange', async ( event ) =>
-				shippingRateChangeHandler(
+			eceButton.on( 'shippingratechange', async ( event ) => {
+				if ( isReplaced() ) {
+					abortReplacedPayment();
+					return event.reject();
+				}
+
+				return shippingRateChangeHandler(
 					event,
 					elements,
 					cachedCartData,
 					wcpayECE.abortPayment
-				)
-			);
+				);
+			} );
 
 			eceButton.on( 'confirm', async ( event ) => {
+				isWalletOpen = false;
+
 				if ( addToCartErrorMessage ) {
 					// the message should have already been displayed earlier, but this will also remove any additional overlays.
 					wcpayECE.abortPayment( addToCartErrorMessage );
+					return;
+				}
+
+				if ( isReplaced() ) {
+					abortReplacedPayment();
+					event.paymentFailed();
 					return;
 				}
 
@@ -469,7 +508,9 @@ jQuery( ( $ ) => {
 				);
 			} );
 
-			eceButton.on( 'cancel', () => {
+			const handleWalletCancel = () => {
+				isWalletOpen = false;
+
 				if (
 					getExpressCheckoutData( 'button_context' ) === 'product'
 				) {
@@ -483,7 +524,26 @@ jQuery( ( $ ) => {
 				}
 
 				onCancelHandler();
-			} );
+			};
+
+			eceButton.on( 'cancel', handleWalletCancel );
+
+			// Mounting another Element over this one would close its open wallet
+			// sheet but leave Stripe's page overlay behind. Destroying it removes
+			// the overlay, but Stripe sends no `cancel`, so cancel ourselves.
+			destroyMountedElement = () => {
+				destroyMountedElement = null;
+
+				try {
+					eceButton.destroy();
+				} catch ( e ) {
+					// Stripe destroys the Element itself after `loaderror`.
+				}
+
+				if ( isWalletOpen ) {
+					handleWalletCancel();
+				}
+			};
 
 			eceButton.on( 'ready', ( onReadyParams ) => {
 				onReadyHandler( onReadyParams );
@@ -752,6 +812,16 @@ jQuery( ( $ ) => {
 					}
 				}
 			);
+
+			// A variation or quantity change during init blocked the button and
+			// dispatched to no handler, so replay it now that one is registered.
+			if (
+				isProductContext &&
+				! isForcedRefresh &&
+				expressCheckoutButtonUi.isBlocked()
+			) {
+				doAction( 'wcpay.express-checkout.update-button-data' );
+			}
 		},
 	};
 

@@ -8,8 +8,7 @@
 	"extends": [
 		"plugin:jsx-a11y/recommended",
 		"prettier",
-		"plugin:@woocommerce/eslint-plugin/recommended",
-		"prettier/react"
+		"plugin:@woocommerce/eslint-plugin/recommended"
 	],
 	"plugins": [ "jsx-a11y", "jest", "jsdoc-alignment", "wpcalypso" ],
 	"env": {
@@ -53,6 +52,23 @@
 			}
 		],
 		"no-console": "warn",
+		"no-restricted-imports": [
+			"error",
+			{
+				"paths": [
+					{
+						"name": "react",
+						"importNames": [ "use", "useActionState", "useOptimistic" ],
+						"message": "WordPress still uses React 18; React 19-only APIs are not supported."
+					},
+					{
+						"name": "react-dom",
+						"importNames": [ "useFormStatus", "requestFormReset", "preload", "preinit" ],
+						"message": "WordPress still uses React 18; React 19-only APIs are not supported."
+					}
+				]
+			}
+		],
 		"react/no-danger": "off",
 		"react/react-in-jsx-scope": "off",
 		"wpcalypso/import-no-redux-combine-reducers": "off",
@@ -158,9 +174,7 @@
 			"extends": [
 				"plugin:jsx-a11y/recommended",
 				"plugin:@typescript-eslint/recommended",
-				"prettier",
-				"prettier/react",
-				"prettier/@typescript-eslint"
+				"prettier"
 			],
 			"rules": {
 				"camelcase": "off",

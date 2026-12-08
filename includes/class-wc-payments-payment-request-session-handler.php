@@ -65,11 +65,58 @@ final class WC_Payments_Payment_Request_Session_Handler extends WC_Session_Handl
 			throw new Exception( __( 'Invalid token: cookie and session customer mismatch', 'woocommerce-payments' ) );
 		}
 
-		// saving the session and sending new cookies only when we're not dealing with an ephemeral cart.
-		if ( wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'] ?? '' ) ) !== '1' ) {
+		if ( $this->is_ephemeral_cart() ) {
+			add_filter( 'woocommerce_set_cookie_enabled', [ $this, 'disable_cart_cookies' ], 10, 2 );
+		} else {
 			add_action( 'shutdown', [ $this, 'save_data' ], 20 );
 			add_action( 'woocommerce_set_cart_cookies', [ $this, 'set_customer_session_cookie' ] );
 		}
+	}
+
+	/**
+	 * Sets the session cookie, unless the cart is ephemeral.
+	 *
+	 * Skipping the hook in `init()` isn't enough: other code, like Multi-Currency's currency switch, calls this
+	 * directly. A cookie would give the shopper a session they never started, which takes their later page views
+	 * off the page cache.
+	 *
+	 * @param bool $set Whether the cookie should be set.
+	 */
+	public function set_customer_session_cookie( $set ) {
+		if ( $this->is_ephemeral_cart() ) {
+			return;
+		}
+
+		parent::set_customer_session_cookie( $set );
+	}
+
+	/**
+	 * Stops the cart cookies on requests that only read product prices and payment methods.
+	 *
+	 * Adding the product to the throwaway cart would send `woocommerce_items_in_cart`, and page caches skip shoppers
+	 * who have it, even though the cart is emptied before the response. If the shopper has a real cart, its hash
+	 * cookie would be swapped for the throwaway cart's.
+	 *
+	 * @param bool   $enabled Whether WooCommerce should set the cookie.
+	 * @param string $name    Cookie name.
+	 *
+	 * @return bool
+	 */
+	public function disable_cart_cookies( $enabled, $name ) {
+		if ( in_array( $name, [ 'woocommerce_items_in_cart', 'woocommerce_cart_hash' ], true ) ) {
+			return false;
+		}
+
+		return $enabled;
+	}
+
+	/**
+	 * Whether the cart only lives for this request, to read product prices and payment methods.
+	 *
+	 * @return bool
+	 */
+	private function is_ephemeral_cart(): bool {
+		return wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'] ?? '' ) ) === '1';
 	}
 
 	/**

@@ -1,5 +1,8 @@
 name: Code coverage
 
+permissions:
+  contents: read
+
 on:
   pull_request
 
@@ -17,7 +20,7 @@ jobs:
       matrix:
         woocommerce: [ 'latest' ]
         wordpress:   [ 'latest' ]
-        php:         [ '7.4', '8.1' ]
+        php:         [ '7.4', '8.4' ]
         directory:   [ 'includes', 'src' ]
     env:
       WP_VERSION:   ${{ matrix.wordpress }}

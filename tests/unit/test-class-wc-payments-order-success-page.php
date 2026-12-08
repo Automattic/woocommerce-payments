@@ -8,6 +8,8 @@
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\Core\Server\Request\Get_Intention;
 use WCPay\Constants\Payment_Method;
+use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Status;
 
 /**
  * WC_Payments_Order_Success_Page unit tests.
@@ -44,6 +46,7 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		unset( $wp->query_vars['order-received'] );
 		if ( WC()->session ) {
 			WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY, null );
+			WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, null );
 		}
 		parent::tear_down();
 	}
@@ -67,9 +70,10 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_paid_woopayments_order( $intent_id = 'pi_abc123' ) {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments' );
 		$order->update_meta_data( '_intent_id', $intent_id );
+		$order->set_total( '50' );
 		$order->set_date_paid( time() );
 		$order->save();
 
@@ -83,6 +87,7 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	 */
 	private function set_session_paid_intent_id( $intent_id ) {
 		WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY, $intent_id );
+		WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
 	}
 
 	public function test_skips_email_verification_for_the_session_that_paid() {
@@ -112,6 +117,16 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_keeps_email_verification_when_the_paid_intent_was_stored_in_another_session() {
+		$order = $this->create_paid_woopayments_order( 'pi_abc123' );
+		$this->set_session_paid_intent_id( 'pi_abc123' );
+		WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, 't_another_session' );
+
+		$this->assertTrue(
+			$this->payments_order_success_page->maybe_skip_email_verification_after_payment( true, $order, 'order-received' )
+		);
+	}
+
 	public function test_keeps_email_verification_outside_the_order_received_context() {
 		$order = $this->create_paid_woopayments_order( 'pi_abc123' );
 		$this->set_session_paid_intent_id( 'pi_abc123' );
@@ -122,9 +137,8 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_show_card_payment_method_name_without_card_brand() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments' );
-		$order->save();
 
 		$payment_method = $this->getMockBuilder( '\WCPay\Payment_Methods\UPE_Payment_Method' )
 			->disableOriginalConstructor()
@@ -137,11 +151,10 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_show_card_payment_method_name_with_brand_and_last4() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->add_meta_data( '_card_brand', 'visa' );
 		$order->add_meta_data( 'last4', '4242' );
 		$order->set_payment_method( 'woocommerce_payments' );
-		$order->save();
 
 		$payment_method = $this->getMockBuilder( '\WCPay\Payment_Methods\UPE_Payment_Method' )
 			->disableOriginalConstructor()
@@ -157,10 +170,9 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_show_card_payment_method_name_with_brand_only() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->add_meta_data( '_card_brand', 'mastercard' );
 		$order->set_payment_method( 'woocommerce_payments' );
-		$order->save();
 
 		$payment_method = $this->getMockBuilder( '\WCPay\Payment_Methods\UPE_Payment_Method' )
 			->disableOriginalConstructor()
@@ -175,28 +187,41 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		$this->assertStringNotContainsString( '•••', $result );
 	}
 
-	public function test_show_woopay_payment_method_name_empty_order() {
-		$method_name = 'Credit card';
-		$result      = $this->payments_order_success_page->show_woocommerce_payments_payment_method_name( $method_name, null );
-
-		$this->assertSame( $method_name, $result );
-	}
-
-	public function test_show_woopay_payment_method_name_without_woopay_meta() {
-		$order = WC_Helper_Order::create_order();
+	public function test_card_payment_title_changes_only_on_the_order_received_page() {
+		$order = new WC_Order();
+		$order->set_payment_method( 'woocommerce_payments' );
+		$order->set_payment_method_title( 'Card at checkout' );
+		$order->update_meta_data( '_card_brand', 'visa' );
+		$order->update_meta_data( 'last4', '4242' );
 		$order->save();
 
-		$method_name = 'Credit card';
-		$result      = $this->payments_order_success_page->show_woocommerce_payments_payment_method_name( $method_name, $order );
+		$on_receipt_page = false;
+		$is_receipt_page = static function () use ( &$on_receipt_page ) {
+			return $on_receipt_page;
+		};
+		add_filter( 'woocommerce_is_order_received_page', $is_receipt_page, PHP_INT_MAX );
+		$this->payments_order_success_page->register_payment_method_override();
 
-		$this->assertSame( $method_name, $result );
+		try {
+			$this->assertSame( 'Card at checkout', $order->get_payment_method_title() );
+
+			$on_receipt_page = true;
+			$title           = $order->get_payment_method_title();
+
+			$this->assertStringContainsString( 'wc-payment-card-logo', $title );
+			$this->assertStringContainsString( 'assets/images/cards/visa.svg', $title );
+			$this->assertStringContainsString( '••• 4242', $title );
+		} finally {
+			$this->payments_order_success_page->unregister_payment_method_override();
+			remove_filter( 'woocommerce_is_order_received_page', $is_receipt_page, PHP_INT_MAX );
+		}
 	}
 
 	public function test_show_woocommerce_payments_payment_method_name_shows_link_for_one_off_link_payment() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments' );
-		WC_Payments::get_order_service()->store_payment_method_details( $order, [ 'type' => 'link' ] );
 		$order->save();
+		WC_Payments::get_order_service()->store_payment_method_details( $order, [ 'type' => Payment_Method::LINK ] );
 
 		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
 		try {
@@ -205,7 +230,7 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
 		}
 
-		$this->assertStringContainsString( 'alt="Stripe Link"', $result );
+		$this->assertStringContainsString( 'alt="Link"', $result );
 	}
 
 	public function test_show_lpm_payment_method_name() {
@@ -273,11 +298,81 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $result );
 	}
 
+	/**
+	 * Builds an order marked as paid through WooPay and opens its order received page with a valid key.
+	 *
+	 * @param string $status           The order status.
+	 * @param string $intention_status WooPayments' intent status for the order; empty for none.
+	 * @return WC_Order
+	 */
+	private function open_order_received_for_woopay_order( $status, $intention_status = Intent_Status::SUCCEEDED ) {
+		$order = new WC_Order();
+		$order->set_status( $status );
+		$order->set_payment_method( 'bacs' );
+		$order->set_total( '50' );
+		$order->add_meta_data( 'is_woopay', '1', true );
+		if ( $intention_status ) {
+			$order->update_meta_data( WC_Payments_Order_Service::INTENTION_STATUS_META_KEY, $intention_status );
+		}
+		$order->save();
+
+		global $wp;
+		$wp->query_vars['order-received'] = $order->get_id();
+		$_GET['key']                      = $order->get_order_key();
+
+		return $order;
+	}
+
+	public function test_woopay_order_skips_login_check_after_payment() {
+		$this->open_order_received_for_woopay_order( 'processing' );
+
+		$this->assertFalse( $this->payments_order_success_page->determine_woopay_order_received_verify_known_shoppers( true ) );
+	}
+
+	public function test_woopay_order_skips_login_check_when_authorized_only() {
+		// Manual capture leaves a paid WooPay order on hold.
+		$this->open_order_received_for_woopay_order( 'on-hold', Intent_Status::REQUIRES_CAPTURE );
+
+		$this->assertFalse( $this->payments_order_success_page->determine_woopay_order_received_verify_known_shoppers( true ) );
+	}
+
+	/**
+	 * An order that still needs payment keeps the login check, whichever unpaid status it holds.
+	 * All three statuses reach the guard through the same needs_payment() clause.
+	 *
+	 * @dataProvider provider_unpaid_order_statuses
+	 */
+	public function test_woopay_order_keeps_login_check_while_unpaid( string $status ) {
+		$this->open_order_received_for_woopay_order( $status );
+
+		$this->assertTrue( $this->payments_order_success_page->determine_woopay_order_received_verify_known_shoppers( true ) );
+	}
+
+	public function provider_unpaid_order_statuses(): array {
+		return [
+			'pending'        => [ 'pending' ],
+			'failed'         => [ 'failed' ],
+			'checkout-draft' => [ 'checkout-draft' ],
+		];
+	}
+
+	public function test_woopay_order_keeps_login_check_when_paid_by_another_gateway() {
+		$this->open_order_received_for_woopay_order( Order_Status::PROCESSING, '' );
+
+		$this->assertTrue( $this->payments_order_success_page->determine_woopay_order_received_verify_known_shoppers( true ) );
+	}
+
+	public function test_woopay_order_keeps_login_check_when_cancelled_after_a_declined_payment() {
+		$this->open_order_received_for_woopay_order( Order_Status::CANCELLED, Intent_Status::REQUIRES_PAYMENT_METHOD );
+
+		$this->assertTrue( $this->payments_order_success_page->determine_woopay_order_received_verify_known_shoppers( true ) );
+	}
+
 	public function test_replace_order_received_text_for_failed_orders_with_failed_status() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_status( 'failed' );
 		$order->set_payment_method( 'woocommerce_payments' );
-		$order->set_total( 50 ); // Ensure order needs payment.
+		$order->set_total( '50' ); // Ensure order needs payment.
 		$order->save();
 
 		// Set up global wp query vars and valid order key.
@@ -293,9 +388,9 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_replace_order_received_text_for_failed_orders_with_redirect_payment_failed_intent() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments_wechat_pay' );
-		$order->set_total( 50 ); // Ensure order needs payment.
+		$order->set_total( '50' ); // Ensure order needs payment.
 		$order->add_meta_data( '_intent_id', 'pi_123' );
 		$order->save();
 
@@ -326,8 +421,10 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_replace_order_received_text_for_non_failed_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_status( 'processing' );
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PROCESSING );
+		$order->set_payment_method( 'bacs' );
+		$order->set_total( '50' );
 		$order->save();
 
 		// Set up global wp query vars and valid order key.
@@ -353,10 +450,10 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_replace_order_received_text_for_failed_orders_with_invalid_order_key() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_status( 'failed' );
 		$order->set_payment_method( 'woocommerce_payments' );
-		$order->set_total( 50 );
+		$order->set_total( '50' );
 		$order->save();
 
 		// Set up global wp query vars with invalid order key.
@@ -371,10 +468,10 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_replace_order_received_text_for_failed_orders_with_missing_order_key() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_status( 'failed' );
 		$order->set_payment_method( 'woocommerce_payments' );
-		$order->set_total( 50 );
+		$order->set_total( '50' );
 		$order->save();
 
 		// Set up global wp query vars without order key.
@@ -390,9 +487,8 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 
 	public function test_show_express_checkout_payment_method_name_uses_account_country() {
 		$this->set_account_country( 'GB' );
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->add_meta_data( 'last4', '4242' );
-		$order->save();
 
 		$icon_url = 'https://example.com/onelink.svg';
 
@@ -413,7 +509,7 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 
 	public function test_show_card_payment_method_name_without_card_brand_uses_account_country() {
 		$this->set_account_country( 'GB' );
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 
 		$payment_method = $this->createMock( \WCPay\Payment_Methods\UPE_Payment_Method::class );
 		$payment_method->method( 'get_title' )->willReturnMap( [ [ 'GB', false, 'Onelink' ] ] );
@@ -424,10 +520,9 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_show_express_checkout_payment_method_name_amazon_pay_with_last4() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->add_meta_data( 'last4', '4242' );
 		$order->set_payment_method( 'woocommerce_payments_amazon_pay' );
-		$order->save();
 
 		$payment_method = $this->createMock( \WCPay\Payment_Methods\UPE_Payment_Method::class );
 		$payment_method->method( 'get_title' )->willReturn( 'Amazon Pay' );
@@ -448,9 +543,8 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_show_express_checkout_payment_method_name_amazon_pay_without_last4() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments_amazon_pay' );
-		$order->save();
 
 		$payment_method = $this->createMock( \WCPay\Payment_Methods\UPE_Payment_Method::class );
 		$payment_method->method( 'get_title' )->willReturn( 'Amazon Pay' );

@@ -91,44 +91,63 @@ class WC_REST_Payments_Reports_Transactions_Controller_Test extends WCPAY_UnitTe
 		$request = new WP_REST_Request( 'POST' );
 		$request->set_param( 'order_id', 123 );
 
-		$mock_request = $this->mock_wcpay_request( List_Transactions::class );
-		$mock_request->expects( $this->any() )
-			->method( 'set_filters' )
-			->withConsecutive(
-				[ $this->anything() ],
-				[
-					[
-						'order_id_is'       => 123,
-						'customer_email_is' => null,
-						'source_is'         => null,
-					],
-				]
-			);
-
-		$this->controller->get_transactions( $request );
+		$this->assertSame( [ 'order_id_is' => 123 ], $this->get_outgoing_transaction_filters( $request ) );
 	}
 
 	public function test_get_transactions_filter_all() {
 		$request = new WP_REST_Request( 'POST' );
 		$request->set_param( 'order_id', 345 );
-		$request->set_param( 'customer_email', 'test@woocommerce.com' );
+		$request->set_param( 'customer_email', 'test@example.org' );
 		$request->set_param( 'payment_method_type', 'visa' );
 
-		$mock_request = $this->mock_wcpay_request( List_Transactions::class );
-		$mock_request->expects( $this->any() )
-			->method( 'set_filters' )
-			->withConsecutive(
-				[ $this->anything() ],
-				[
-					[
-						'order_id_is'       => 345,
-						'customer_email_is' => 'test@woocommerce.com',
-						'source_is'         => 'visa',
-					],
-				]
+		$this->assertSame(
+			[
+				'customer_email_is' => 'test@example.org',
+				'order_id_is'       => 345,
+				'source_is'         => 'visa',
+			],
+			$this->get_outgoing_transaction_filters( $request )
+		);
+	}
+
+	/**
+	 * Gets the active filters sent by the reporting controller's real transaction request.
+	 *
+	 * @param WP_REST_Request $request Report filters submitted by the merchant.
+	 * @return array
+	 */
+	private function get_outgoing_transaction_filters( WP_REST_Request $request ): array {
+		$params        = [];
+		$http          = new WC_Payments_Http( new Automattic\Jetpack\Connection\Manager( 'woocommerce-payments' ) );
+		$transactions  = new List_Transactions( $this->mock_api_client, $http );
+		$create_filter = static function ( $existing, $class_name ) use ( $transactions ) {
+			return List_Transactions::class === $class_name ? $transactions : $existing;
+		};
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'send_request' )
+			->willReturnCallback(
+				static function ( List_Transactions $outgoing ) use ( &$params ) {
+					$params = $outgoing->get_params();
+					return [ 'data' => [] ];
+				}
 			);
 
-		$this->controller->get_transactions( $request );
+		add_filter( 'wcpay_create_request', $create_filter, 10, 2 );
+		try {
+			$this->controller->get_transactions( $request );
+		} finally {
+			remove_filter( 'wcpay_create_request', $create_filter, 10 );
+		}
+
+		$filters = array_diff_key( $params, array_flip( [ 'page', 'pagesize', 'sort', 'direction', 'limit' ] ) );
+		foreach ( [ 'type_is_in', 'search' ] as $list_filter ) {
+			if ( [] === ( $filters[ $list_filter ] ?? null ) ) {
+				unset( $filters[ $list_filter ] );
+			}
+		}
+		ksort( $filters );
+		return $filters;
 	}
 
 	public function test_get_transaction_success() {

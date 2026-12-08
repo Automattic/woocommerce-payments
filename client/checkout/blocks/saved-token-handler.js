@@ -2,12 +2,14 @@
  * Internal dependencies
  */
 import { useEffect } from 'react';
-import { usePaymentCompleteHandler } from './hooks';
+import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
 import { useSelect } from '@wordpress/data';
+import { registerPlaceOrderCheck } from './guard-place-order';
 
 export const SavedTokenHandler = ( {
 	api,
-	eventRegistration: { onPaymentSetup, onCheckoutSuccess },
+	gatewayId,
+	eventRegistration: { onPaymentSetup, onCheckoutSuccess, onCheckoutFail },
 	emitResponse,
 } ) => {
 	const paymentMethodData = useSelect( ( select ) => {
@@ -16,7 +18,7 @@ export const SavedTokenHandler = ( {
 	} );
 
 	useEffect( () => {
-		return onPaymentSetup( () => {
+		const removeObserver = onPaymentSetup( () => {
 			const fraudPreventionToken = window.wcpayFraudPreventionToken;
 
 			return {
@@ -30,7 +32,14 @@ export const SavedTokenHandler = ( {
 				},
 			};
 		} );
-	}, [ onPaymentSetup, paymentMethodData ] );
+		// Without the observer above, the order would go out with no fraud
+		// prevention token, so the Place Order guard holds until it's there.
+		const unregisterCheck = registerPlaceOrderCheck( gatewayId );
+		return () => {
+			unregisterCheck();
+			removeObserver();
+		};
+	}, [ onPaymentSetup, paymentMethodData, gatewayId ] );
 
 	// Once the server has completed payment processing, confirm the intent of necessary.
 	usePaymentCompleteHandler(
@@ -39,6 +48,8 @@ export const SavedTokenHandler = ( {
 		emitResponse,
 		false // No need to save a payment that has already been saved.
 	);
+
+	usePaymentFailHandler( onCheckoutFail, emitResponse );
 
 	return <></>;
 };

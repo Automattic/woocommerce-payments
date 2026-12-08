@@ -9,11 +9,13 @@ use Automattic\Jetpack\Identity_Crisis as Jetpack_Identity_Crisis;
 use Automattic\Jetpack\Constants;
 use Automattic\WooCommerce\Admin\Features\Features;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request;
 use WCPay\Database_Cache;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Method_Definitions;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Methods_Config;
 use WCPay\Logger;
+use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 use WCPay\WooPay\WooPay_Utilities;
 
 defined( 'ABSPATH' ) || exit;
@@ -81,13 +83,6 @@ class WC_Payments_Admin {
 	private $order_service;
 
 	/**
-	 * WC_Payments_Incentives_Service instance to get information for incentives.
-	 *
-	 * @var WC_Payments_Incentives_Service
-	 */
-	private $incentives_service;
-
-	/**
 	 * WC_Payments_PM_Promotions_Service instance to get information for payment method promotions.
 	 *
 	 * @var WC_Payments_PM_Promotions_Service
@@ -134,7 +129,6 @@ class WC_Payments_Admin {
 	 * @param WC_Payments_Account               $account               Account instance.
 	 * @param WC_Payments_Onboarding_Service    $onboarding_service    Onboarding service instance.
 	 * @param WC_Payments_Order_Service         $order_service         Order service instance.
-	 * @param WC_Payments_Incentives_Service    $incentives_service    Incentives service instance.
 	 * @param WC_Payments_PM_Promotions_Service $pm_promotions_service PM Promotions service instance.
 	 * @param WC_Payments_Fraud_Service         $fraud_service         Fraud service instance.
 	 * @param Database_Cache                    $database_cache        Database Cache instance.
@@ -145,7 +139,6 @@ class WC_Payments_Admin {
 		WC_Payments_Account $account,
 		WC_Payments_Onboarding_Service $onboarding_service,
 		WC_Payments_Order_Service $order_service,
-		WC_Payments_Incentives_Service $incentives_service,
 		WC_Payments_PM_Promotions_Service $pm_promotions_service,
 		WC_Payments_Fraud_Service $fraud_service,
 		Database_Cache $database_cache
@@ -155,7 +148,6 @@ class WC_Payments_Admin {
 		$this->account               = $account;
 		$this->onboarding_service    = $onboarding_service;
 		$this->order_service         = $order_service;
-		$this->incentives_service    = $incentives_service;
 		$this->pm_promotions_service = $pm_promotions_service;
 		$this->fraud_service         = $fraud_service;
 		$this->database_cache        = $database_cache;
@@ -171,6 +163,7 @@ class WC_Payments_Admin {
 		add_action( 'admin_notices', [ $this, 'display_isk_decimal_notice' ] );
 
 		add_action( 'woocommerce_admin_order_data_after_payment_info', [ $this, 'render_order_edit_payment_details_container' ] );
+		add_filter( 'woocommerce_gateway_title', [ $this, 'show_link_in_order_edit_payment_via' ], 10, 2 );
 
 		// Add menu items.
 		add_action( 'admin_menu', [ $this, 'add_payments_menu' ], 0 );
@@ -277,6 +270,62 @@ class WC_Payments_Admin {
 		?>
 		<div id="wcpay-order-payment-details-container"></div>
 		<?php
+	}
+
+	/**
+	 * Shows Link instead of the card gateway's title in the order edit screen's "Payment via" line.
+	 * WooCommerce builds that line from the gateway title, and Link payments go through the card gateway.
+	 *
+	 * @param string $title      The gateway title.
+	 * @param string $gateway_id The gateway ID.
+	 *
+	 * @return string
+	 */
+	public function show_link_in_order_edit_payment_via( $title, $gateway_id ) {
+		if ( WC_Payment_Gateway_WCPay::GATEWAY_ID !== $gateway_id ) {
+			return $title;
+		}
+
+		// the payment method dropdown, rendered after the order details, keeps the gateway's own title.
+		if ( did_action( 'woocommerce_admin_order_data_after_order_details' ) ) {
+			return $title;
+		}
+
+		global $theorder;
+		if ( ! $theorder instanceof WC_Order ) {
+			return $title;
+		}
+
+		// Subscriptions writes this title into notes when a subscription is saved.
+		if ( 'shop_order' !== $theorder->get_type() ) {
+			return $title;
+		}
+
+		// saves can call get_title() for other objects while $theorder is still the old order.
+		if ( did_action( 'woocommerce_process_shop_order_meta' ) ) {
+			return $title;
+		}
+
+		if ( WC_Payment_Gateway_WCPay::GATEWAY_ID !== $theorder->get_payment_method() ) {
+			return $title;
+		}
+
+		$payment_method_details = $this->order_service->get_payment_method_details( $theorder );
+		if ( null === $payment_method_details ) {
+			// $0 orders paid with a saved Link token have no charge details.
+			$token_ids = $theorder->get_payment_tokens();
+			$is_link   = ! empty( $token_ids ) && WC_Payment_Tokens::get( end( $token_ids ) ) instanceof WC_Payment_Token_WCPay_Link;
+		} else {
+			$payment_method_type = $payment_method_details['type'] ?? null;
+			$is_link             = Payment_Method::LINK === $payment_method_type
+				|| WC_Payment_Gateway_WCPay::is_link_card_wallet( $payment_method_type, $payment_method_details );
+		}
+
+		if ( ! $is_link ) {
+			return $title;
+		}
+
+		return LinkDefinition::get_title( $this->wcpay_gateway->get_account_country() );
 	}
 
 	/**
@@ -678,7 +727,8 @@ class WC_Payments_Admin {
 			'all'
 		);
 
-		WC_Payments::register_script_with_dependencies( 'WCPAY_ADMIN_SETTINGS', 'dist/settings' );
+		// wp-api-request defines wpApiSettings, whose REST nonce the store logo previews need.
+		WC_Payments::register_script_with_dependencies( 'WCPAY_ADMIN_SETTINGS', 'dist/settings', [ 'wp-api-request' ] );
 		wp_add_inline_script(
 			'WCPAY_ADMIN_SETTINGS',
 			new Woo_Payments_Payment_Method_Definitions(),
@@ -837,6 +887,18 @@ class WC_Payments_Admin {
 			if ( $order && strpos( $order->get_payment_method(), WC_Payment_Gateway_WCPay::GATEWAY_ID ) !== false ) {
 				$refund_amount = $order->get_remaining_refund_amount();
 
+				// WooCommerce offers its automatic refund button only when its own exact lookup of the order's
+				// stored payment method finds a registered gateway, so that lookup also decides whether the
+				// manual button may be hidden. Some orders are stored with a payment method no gateway is
+				// registered under, such as `woocommerce_payments_express_checkout_applePay`: WooCommerce then
+				// renders no automatic button, and hiding the manual one too leaves no refund control at all.
+				// No refund is attempted, so none can fail to bring the manual button back. The same lookup
+				// decides `canRefund`, so changing the status to Refunded doesn't offer an automatic refund that
+				// WooCommerce would reject with "The payment gateway for this order does not exist". WOOPMNT-6399.
+				$order_gateway              = wc_get_payment_gateway_by_order( $order );
+				$automatic_refund_available = $order_gateway instanceof WC_Payment_Gateway_WCPay
+					&& $order_gateway->can_refund_order( $order );
+
 				// Check if the order's test mode meta matches the site's current test mode state.
 				// E.g. order and site are both in test mode, or both in live mode.
 				$order_mode = $order->get_meta( WC_Payments_Order_Service::WCPAY_MODE_META_KEY );
@@ -857,12 +919,12 @@ class WC_Payments_Admin {
 					'WCPAY_ADMIN_ORDER_ACTIONS',
 					'wcpay_order_config',
 					[
-						'disableManualRefunds'  => ! $this->wcpay_gateway->has_refund_failed( $order ),
+						'disableManualRefunds'  => $automatic_refund_available && ! $this->wcpay_gateway->has_refund_failed( $order ),
 						'manualRefundsTip'      => __( 'Refunding manually requires reimbursing your customer offline via cash, check, etc. The refund amounts entered here will only be used to balance your analytics.', 'woocommerce-payments' ),
 						'refundAmount'          => $refund_amount,
 						'formattedRefundAmount' => wp_strip_all_tags( wc_price( $refund_amount, [ 'currency' => $order->get_currency() ] ) ),
 						'refundedAmount'        => $order->get_total_refunded(),
-						'canRefund'             => $this->wcpay_gateway->can_refund_order( $order ),
+						'canRefund'             => $automatic_refund_available,
 						'chargeId'              => $this->order_service->get_charge_id_for_order( $order ),
 						'hasOpenAuthorization'  => $this->order_service->has_open_authorization( $order ),
 						'testMode'              => \WCPay\Constants\Order_Mode::TEST === $order->get_meta( WC_Payments_Order_Service::WCPAY_MODE_META_KEY ),
@@ -977,12 +1039,7 @@ class WC_Payments_Admin {
 			Logger::log( sprintf( 'WooPayments JS settings: Could not determine if the gateway should be in dev mode! Message: %s', $e->getMessage() ), 'warning' );
 		}
 
-		$connect_url       = WC_Payments_Account::get_connect_url();
-		$connect_incentive = $this->incentives_service->get_connect_incentive();
-		// If we have an incentive ID, attach it to the connect URL.
-		if ( ! empty( $connect_incentive['id'] ) ) {
-			$connect_url = add_query_arg( [ 'promo' => sanitize_text_field( $connect_incentive['id'] ) ], $connect_url );
-		}
+		$connect_url = WC_Payments_Account::get_connect_url();
 
 		// Get the site logo URL, if available.
 		$site_logo_id  = get_theme_mod( 'custom_logo' );
@@ -997,7 +1054,6 @@ class WC_Payments_Admin {
 				'availableCountries' => WC_Payments_Utils::supported_countries(),
 				'availableStates'    => WC()->countries->get_states(),
 			],
-			'connectIncentive'                   => $connect_incentive,
 			'devMode'                            => $dev_mode,
 			'devModeReason'                      => $dev_mode_reason,
 			'testModeOnboarding'                 => $test_mode_onboarding,
@@ -1012,7 +1068,9 @@ class WC_Payments_Admin {
 			// Used in the settings page by the AccountFees component.
 			'zeroDecimalCurrencies'              => WC_Payments_Utils::zero_decimal_currencies(),
 			'fraudServices'                      => $this->fraud_service->get_fraud_services_config(),
+			'stripeJsUrl'                        => WC_Payments_Utils::get_stripe_js_url(),
 			'isJetpackConnected'                 => $this->account->has_working_jetpack_connection(),
+			'autoStartTestDriveOnboarding'       => $this->account->consume_test_drive_auto_start_token(),
 			'isJetpackIdcActive'                 => Jetpack_Identity_Crisis::has_identity_crisis(),
 			'isAccountConnected'                 => $this->account->has_account_data(),
 			'isAccountValid'                     => $account_is_valid,
@@ -1037,9 +1095,6 @@ class WC_Payments_Admin {
 			'currencyData'                       => $currency_data,
 			'restUrl'                            => get_rest_url( null, '' ), // rest url to concatenate when merchant use Plain permalinks.
 			'siteLogoUrl'                        => $site_logo_url,
-			'fraudProtection'                    => [
-				'isWelcomeTourDismissed' => WC_Payments_Features::is_fraud_protection_welcome_tour_dismissed(),
-			],
 			'accountDefaultCurrency'             => $this->account->get_account_default_currency(),
 			'storeCurrency'                      => get_option( 'woocommerce_currency' ),
 			'isWooPayStoreCountryAvailable'      => WooPay_Utilities::is_store_country_available(),
@@ -1328,6 +1383,26 @@ class WC_Payments_Admin {
 			return;
 		}
 
+		// Orders saved before the fee's currency was stored fall back to the order's currency.
+		$order_currency = $order->get_currency();
+		$fee_currency   = $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
+		// The meta is writable through the REST API, so it may not hold an uppercase code.
+		$fee_currency = is_string( $fee_currency ) ? strtoupper( $fee_currency ) : '';
+		if ( '' === $fee_currency || $order_currency === $fee_currency ) {
+			$formatted_fee = wc_price( $transaction_fee, [ 'currency' => $order_currency ] );
+		} else {
+			// The store's decimals setting is for its own currency, so take the fee currency's.
+			$price_args = [
+				'currency' => $fee_currency,
+				'decimals' => WC_Payments_Utils::get_currency_format_for_wc_price( $fee_currency )['decimals'] ?? wc_get_price_decimals(),
+			];
+			// A symbol alone can't tell some currencies apart (WooCommerce gives HKD "$"), so name the currency unless the symbol is the code (CHF).
+			$formatted_fee = wc_price( $transaction_fee, $price_args );
+			if ( false === strpos( WC_Payments_Utils::decode_html_entities( wp_strip_all_tags( $formatted_fee ) ), $fee_currency ) ) {
+				$formatted_fee .= ' ' . esc_html( $fee_currency );
+			}
+		}
+
 		?>
 		<tr>
 			<td class="label wcpay-transaction-fee">
@@ -1345,7 +1420,7 @@ class WC_Payments_Admin {
 			</td>
 			<td width="1%"></td>
 			<td class="total">
-				-<?php echo wp_kses( wc_price( $transaction_fee, [ 'currency' => $order->get_currency() ] ), 'post' ); ?>
+				-<?php echo wp_kses( $formatted_fee, 'post' ); ?>
 			</td>
 		</tr>
 		<?php

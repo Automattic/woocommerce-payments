@@ -57,13 +57,6 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 	 */
 	private $mock_subscription_product;
 
-	/**
-	 * Mock callback for woocommerce_get_product_from_item filter.
-	 *
-	 * @var callable
-	 */
-	private $mock_get_product_from_item_callback;
-
 	public function set_up() {
 		parent::set_up();
 
@@ -74,8 +67,6 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		$this->subscription_service  = new WC_Payments_Subscription_Service( $this->mock_api_client, $this->mock_customer_service, $this->mock_product_service, $this->mock_invoice_service );
 
 		$this->mock_subscription_product = new WC_Subscriptions_Product();
-		WC_Subscriptions_Product::set_period( 'month' );
-		WC_Subscriptions_Product::set_interval( 1 );
 		$this->mock_subscription_product->set_props(
 			[
 				'regular_price' => 10,
@@ -84,11 +75,12 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		);
 		$this->mock_subscription_product->save();
 
-		$this->mock_get_product_from_item_callback = function () {
-			return $this->mock_subscription_product;
-		};
-
-		add_filter( 'woocommerce_get_product_from_item', $this->mock_get_product_from_item_callback );
+		add_filter(
+			'woocommerce_get_product_from_item',
+			function () {
+				return $this->mock_subscription_product;
+			}
+		);
 	}
 
 	/**
@@ -98,6 +90,7 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		// Arrange.
 		$order        = WC_Helper_Order::create_order( 1, 50, $this->mock_subscription_product );
 		$subscription = new WC_Subscription();
+		$subscription->set_content( 'Manual renewal subscription' );
 		$subscription->set_requires_manual_renewal( true );
 		$subscription->set_parent( $order );
 		$subscription->set_props(
@@ -114,7 +107,7 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		$mock_line_item                  = array_values( $order->get_items() )[0];
 		$mock_shipping_item              = array_values( $order->get_items( 'shipping' ) )[0];
 		$mock_wcpay_product_id           = uniqid( 'wcpay_prod_' );
-		$mock_wcpay_subscription_id      = uniqid( 'wcpay_subscription_' );
+		$mock_wcpay_subscription_id      = 'wcpay_subscription_manual_renewal';
 		$mock_wcpay_subscription_item_id = uniqid( 'wcpay_subscription_item_' );
 		$mock_subscription_data          = [
 			'customer' => uniqid( 'cus_' ),
@@ -156,7 +149,9 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		];
 
 		$this->mock_customer_service
+			->expects( $this->once() )
 			->method( 'get_customer_id_for_order' )
+			->with( $subscription )
 			->willReturn( $mock_subscription_data['customer'] );
 
 		$this->mock_product_service
@@ -210,8 +205,7 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		// Act - Call the actual subscription service method.
 		$this->subscription_service->create_subscription_for_manual_renewal( $order->get_id() );
 
-		// Assert - Verify that create_subscription was called (indicating WCPay subscription was created).
-		// The mock expectation for create_subscription will verify this.
+		$this->assertSame( 'wcpay_subscription_manual_renewal', get_post_meta( $subscription->get_id(), '_wcpay_subscription_id', true ) );
 	}
 
 	/**
@@ -261,8 +255,8 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 		// Even with payment tokens, automatic subscriptions use different logic.
 		$subscription->payment_tokens = [ 'pm_test123' ];
 		$subscription->payment_method = 'woocommerce_payments';
-		$subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, uniqid( 'sub_' ) );
-		$subscription->update_meta_data( self::ORDER_INVOICE_ID_KEY, uniqid( 'order_' ) );
+		// No WCPay subscription yet, so only the automatic renewal setting should stop the creation.
+		$subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, '' );
 		$subscription->save();
 
 		// Mock subscription creation API call should NOT be called.
@@ -281,11 +275,5 @@ class WC_Payments_Subscription_Service_Creation_Logic_Test extends WCPAY_UnitTes
 
 		// Assert - Verify that create_subscription was NOT called since subscription is automatic.
 		// The mock expectation for never() will verify this.
-	}
-
-	public function tear_down() {
-		parent::tear_down();
-		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order( null );
-		remove_filter( 'woocommerce_get_product_from_item', $this->mock_get_product_from_item_callback );
 	}
 }

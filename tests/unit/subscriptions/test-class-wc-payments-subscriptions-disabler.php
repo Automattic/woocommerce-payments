@@ -10,6 +10,27 @@
  */
 class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 
+	private const ADMIN_GLOBALS = [ 'current_screen', 'taxnow', 'typenow', 'wp_meta_boxes' ];
+
+	/**
+	 * Admin globals that were defined before the case.
+	 *
+	 * @var array<string, mixed>
+	 */
+	private $admin_globals = [];
+
+	/**
+	 * WordPress can reuse and modify registered screens after switching away from them.
+	 *
+	 * @var array|null
+	 */
+	private $screen_registry;
+
+	/**
+	 * @var ReflectionProperty|null
+	 */
+	private $screen_registry_property;
+
 	/**
 	 * Test double that allows intercepting redirects.
 	 *
@@ -21,13 +42,41 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Creates the test double for the disabler.
 	 */
 	public function set_up() {
-		parent::set_up();
-
-		require_once WCPAY_ABSPATH . 'includes/subscriptions/class-wc-payments-subscriptions-disabler.php';
-
 		if ( ! class_exists( 'WP_Screen' ) ) {
 			require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
 		}
+
+		foreach ( self::ADMIN_GLOBALS as $name ) {
+			if ( ! array_key_exists( $name, $GLOBALS ) ) {
+				continue;
+			}
+
+			$this->admin_globals[ $name ] = $GLOBALS[ $name ];
+			if ( 'current_screen' === $name && $GLOBALS[ $name ] instanceof WP_Screen ) {
+				$GLOBALS[ $name ] = clone $GLOBALS[ $name ];
+			}
+		}
+
+		// Reuse the active clone only for registry entries that originally held that same object.
+		$original_screen = $this->admin_globals['current_screen'] ?? null;
+		$case_screen     = $GLOBALS['current_screen'] ?? null;
+
+		$this->screen_registry_property = new ReflectionProperty( WP_Screen::class, '_registry' );
+		$this->screen_registry_property->setAccessible( true );
+		$this->screen_registry = $this->screen_registry_property->getValue();
+		$this->screen_registry_property->setValue(
+			null,
+			array_map(
+				static function ( WP_Screen $screen ) use ( $original_screen, $case_screen ): WP_Screen {
+					return $case_screen instanceof WP_Screen && $screen === $original_screen ? $case_screen : clone $screen;
+				},
+				$this->screen_registry
+			)
+		);
+
+		parent::set_up();
+
+		require_once WCPAY_ABSPATH . 'includes/subscriptions/class-wc-payments-subscriptions-disabler.php';
 
 		$this->disabler = new class() extends WC_Payments_Subscriptions_Disabler {
 			/**
@@ -79,12 +128,25 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Reset redirect capture after each test.
+	 * Restore the original admin screen and meta boxes after WordPress resets its globals.
 	 */
 	public function tear_down() {
-		$this->disabler->redirected_to = null;
-		$this->disabler->set_should_match_endpoint( false );
-		parent::tear_down();
+		try {
+			parent::tear_down();
+		} finally {
+			if ( null !== $this->screen_registry ) {
+				$this->screen_registry_property->setValue( null, $this->screen_registry );
+				$this->screen_registry = null;
+			}
+			foreach ( self::ADMIN_GLOBALS as $name ) {
+				if ( array_key_exists( $name, $this->admin_globals ) ) {
+					$GLOBALS[ $name ] = $this->admin_globals[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+			$this->admin_globals = [];
+		}
 	}
 
 	/**
@@ -182,10 +244,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Ensure related subscriptions section is removed from order detail view.
 	 */
 	public function test_remove_related_subscriptions_section() {
-		if ( ! class_exists( 'WC_Subscriptions_Order' ) ) {
-			$this->markTestSkipped( 'Subscriptions core not available.' );
-		}
-
 		add_action(
 			'woocommerce_order_details_after_order_table',
 			[ 'WC_Subscriptions_Order', 'add_subscriptions_to_view_order_templates' ],
@@ -235,8 +293,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			),
 			$this->disabler->redirected_to
 		);
-
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -290,18 +346,12 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			$this->disabler->redirected_to,
 			'Should block editing individual subscriptions (HPOS)'
 		);
-
-		set_current_screen( 'front' );
 	}
 
 	/**
 	 * Verify that direct post.php?post=X&action=edit URLs are blocked for subscriptions.
 	 */
 	public function test_block_subscription_edit_via_post_id() {
-		if ( ! class_exists( 'WC_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Subscription class not available.' );
-		}
-
 		require_once ABSPATH . 'wp-admin/includes/screen.php';
 		require_once ABSPATH . 'wp-admin/includes/template.php';
 
@@ -339,17 +389,12 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		// Clean up.
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $subscription_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
 	 * Verify that editing a subscription product is blocked.
 	 */
 	public function test_block_subscription_product_edit() {
-		if ( ! class_exists( 'WC_Product_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Product_Subscription class not available.' );
-		}
-
 		require_once ABSPATH . 'wp-admin/includes/screen.php';
 		require_once ABSPATH . 'wp-admin/includes/template.php';
 
@@ -391,7 +436,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		// Clean up.
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $product_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -422,7 +466,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		// Clean up.
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $product_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -600,9 +643,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			$hook_priority,
 			'Disabler should hook into init to remove subscription display sections'
 		);
-
-		// Clean up.
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -611,10 +651,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * This simulates what happens during a Stripe webhook when invoice.paid is received.
 	 */
 	public function test_renewal_order_creation_works_with_disabler_active() {
-		if ( ! class_exists( 'WC_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Subscription class not available.' );
-		}
-
 		// Initialize the disabler (simulating production state).
 		$this->disabler->init_hooks();
 
@@ -625,23 +661,21 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 
 		$mock_subscription->method( 'get_id' )->willReturn( 123 );
 
-		// Track if wcs_create_renewal_order was called successfully.
-		$renewal_order_created = false;
-
 		// Mock the wcs_create_renewal_order function.
 		WC_Subscriptions::wcs_create_renewal_order(
-			function ( $_unused_subscription ) use ( &$renewal_order_created ) {
-				$renewal_order_created = true;
+			function ( $_unused_subscription ) {
 				return WC_Helper_Order::create_order();
 			}
 		);
 
-		// Simulate renewal order creation (what happens in webhook handler).
+		// Simulate renewal order creation (what happens in webhook handler), including the
+		// filters subscriptions core passes each new renewal order through before returning it.
 		$renewal_order = wcs_create_renewal_order( $mock_subscription );
+		$renewal_order = apply_filters( 'wcs_new_order_created', $renewal_order, $mock_subscription, 'renewal_order' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$renewal_order = apply_filters( 'wcs_renewal_order_created', $renewal_order, $mock_subscription ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 
 		// Verify renewal order was created successfully.
-		$this->assertTrue( $renewal_order_created, 'Renewal order should be created even with disabler active' );
-		$this->assertInstanceOf( 'WC_Order', $renewal_order, 'Should return a valid WC_Order object' );
+		$this->assertInstanceOf( 'WC_Order', $renewal_order, 'Renewal order should be created even with disabler active' );
 	}
 
 	/**
@@ -669,18 +703,12 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $this->disabler->redirected_to, 'Should not redirect during AJAX requests' );
 
 		remove_filter( 'wp_doing_ajax', '__return_true' );
-
-		set_current_screen( 'front' );
 	}
 
 	/**
 	 * Verify that the redirect URL includes the notice query parameter.
 	 */
 	public function test_redirect_includes_notice_parameter() {
-		if ( ! class_exists( 'WC_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Subscription class not available.' );
-		}
-
 		require_once ABSPATH . 'wp-admin/includes/screen.php';
 		require_once ABSPATH . 'wp-admin/includes/template.php';
 
@@ -707,7 +735,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 
 		unset( $_GET['post'], $_GET['action'] );
 		wp_delete_post( $subscription_id, true );
-		set_current_screen( 'front' );
 	}
 
 	/**
@@ -764,10 +791,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that subscription products cannot be purchased.
 	 */
 	public function test_make_subscription_products_unpurchasable() {
-		if ( ! class_exists( 'WC_Product_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Product_Subscription class not available.' );
-		}
-
 		$this->disabler->init_hooks();
 
 		// Create subscription product.
@@ -803,13 +826,17 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that variable subscription products cannot be purchased.
 	 */
 	public function test_make_variable_subscription_products_unpurchasable() {
-		if ( ! class_exists( 'WC_Product_Variable_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Product_Variable_Subscription class not available.' );
-		}
+		add_filter(
+			'woocommerce_data_stores',
+			function ( $stores ) {
+				$stores['product-variable-subscription'] = 'WC_Product_Variable_Data_Store_CPT';
+				return $stores;
+			}
+		);
 
 		$this->disabler->init_hooks();
 
-		// Create variable subscription product.
+		// Create variable subscription product with a priced variation.
 		$variable_subscription = new WC_Product_Variable_Subscription();
 		$variable_subscription->set_props(
 			[
@@ -817,6 +844,17 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			]
 		);
 		$variable_subscription->save();
+
+		$variation = new WC_Product_Variation();
+		$variation->set_props(
+			[
+				'parent_id'     => $variable_subscription->get_id(),
+				'regular_price' => 10,
+			]
+		);
+		$variation->save();
+		WC_Product_Variable::sync( $variable_subscription->get_id() );
+		$variable_subscription = wc_get_product( $variable_subscription->get_id() );
 
 		// Verify variable subscription is not purchasable.
 		$this->assertFalse(
@@ -832,10 +870,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that subscription products are filtered from admin product search.
 	 */
 	public function test_filter_admin_product_search() {
-		if ( ! class_exists( 'WC_Product_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Product_Subscription class not available.' );
-		}
-
 		$this->disabler->init_hooks();
 
 		// Create subscription product.
@@ -884,10 +918,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that adding subscription products to admin orders is blocked with validation error.
 	 */
 	public function test_validate_admin_order_item_blocks_subscriptions() {
-		if ( ! class_exists( 'WC_Product_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Product_Subscription class not available.' );
-		}
-
 		$this->disabler->init_hooks();
 
 		// Create subscription product.
@@ -968,10 +998,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that order-pay endpoint redirects when given a subscription ID.
 	 */
 	public function test_order_pay_redirects_for_subscription_id() {
-		if ( ! class_exists( 'WC_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Subscription class not available.' );
-		}
-
 		global $wp;
 
 		// Create a subscription post.
@@ -1032,10 +1058,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * /my-account/subscription-payment-method/765 to /checkout/order-pay/765/?change_payment_method=765
 	 */
 	public function test_order_pay_redirects_for_change_payment_method_with_subscription_id() {
-		if ( ! class_exists( 'WC_Subscription' ) ) {
-			$this->markTestSkipped( 'WC_Subscription class not available.' );
-		}
-
 		global $wp;
 
 		// Create a subscription post.
@@ -1164,46 +1186,41 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	 * Verify that the Related Orders meta box is removed from order edit screens.
 	 */
 	public function test_remove_related_orders_meta_box_removes_subscription_meta_box() {
-		global $wp_meta_boxes;
+		$result = PHPUnit_Utils::run_in_fresh_process(
+			<<<'PHP'
+			define( 'ABSPATH', $argv[1] );
+			define( 'WPINC', 'wp-includes' );
 
-		// Mock the wcs_get_page_screen_id function.
-		if ( ! function_exists( 'wcs_get_page_screen_id' ) ) {
-			function wcs_get_page_screen_id( $_unused_type ) {
-				return 'wc-orders--shop_order';
+			require ABSPATH . 'wp-includes/compat.php';
+			require ABSPATH . 'wp-includes/plugin.php';
+			require ABSPATH . 'wp-includes/formatting.php';
+			require ABSPATH . 'wp-includes/post.php';
+			require ABSPATH . 'wp-includes/class-wp-walker.php';
+			require ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+			require ABSPATH . 'wp-admin/includes/screen.php';
+			require ABSPATH . 'wp-admin/includes/template.php';
+			require $argv[2];
+
+			function wcs_get_page_screen_id( $type ) {
+				return 'wc-orders--' . $type;
 			}
-		}
 
-		$screen_id = 'wc-orders--shop_order';
+			$screen_id = 'wc-orders--shop_order';
+			add_meta_box( 'subscription_renewal_orders', 'Related Orders', '__return_true', $screen_id, 'normal', 'low' );
+			$was_added = isset( $wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'] );
 
-		// Simulate WCS adding the Related Orders meta box.
-		add_meta_box(
-			'subscription_renewal_orders',
-			'Related Orders',
-			'__return_true',
-			$screen_id,
-			'normal',
-			'low'
+			( new WC_Payments_Subscriptions_Disabler() )->remove_related_orders_meta_box( 'shop_order', null );
+
+			echo json_encode( [
+				$was_added,
+				$wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'],
+			], JSON_THROW_ON_ERROR );
+			PHP,
+			ABSPATH,
+			( new ReflectionClass( WC_Payments_Subscriptions_Disabler::class ) )->getFileName()
 		);
 
-		// Verify the meta box was added.
-		$this->assertArrayHasKey(
-			'subscription_renewal_orders',
-			$wp_meta_boxes[ $screen_id ]['normal']['low'],
-			'Related Orders meta box should be added by WCS'
-		);
-
-		// Call our remove method.
-		$this->disabler->remove_related_orders_meta_box( 'shop_order', null );
-
-		// Verify the meta box was removed (marked as false by remove_meta_box).
-		// WordPress's remove_meta_box() sets the meta box to false rather than unsetting it.
-		$this->assertFalse(
-			$wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'],
-			'Related Orders meta box should be removed (set to false) by disabler'
-		);
-
-		// Clean up global.
-		unset( $wp_meta_boxes[ $screen_id ] );
+		$this->assertSame( [ true, false ], json_decode( $result, true, 512, JSON_THROW_ON_ERROR ) );
 	}
 
 	/**
@@ -1212,7 +1229,6 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	public function test_remove_related_orders_meta_box_does_nothing_without_wcs() {
 		global $wp_meta_boxes;
 
-		// Temporarily rename the function to simulate it not existing.
 		if ( function_exists( 'wcs_get_page_screen_id' ) ) {
 			$this->markTestSkipped( 'Cannot test missing function when it exists in test environment' );
 		}
@@ -1229,24 +1245,18 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 			'low'
 		);
 
-		// Verify the meta box was added.
-		$this->assertArrayHasKey(
-			'subscription_renewal_orders',
-			$wp_meta_boxes[ $screen_id ]['normal']['low'],
-			'Related Orders meta box should be added'
-		);
+		$expected = [
+			'id'       => 'subscription_renewal_orders',
+			'title'    => 'Related Orders',
+			'callback' => '__return_true',
+			'args'     => null,
+		];
 
-		// Call our remove method (should do nothing without WCS functions).
+		$registered = $wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'];
+		$this->assertSame( $expected, $registered );
+
 		$this->disabler->remove_related_orders_meta_box( 'shop_order', null );
 
-		// Verify the meta box was NOT removed (function should exit early).
-		$this->assertArrayHasKey(
-			'subscription_renewal_orders',
-			$wp_meta_boxes[ $screen_id ]['normal']['low'],
-			'Related Orders meta box should remain when WCS functions not available'
-		);
-
-		// Clean up global.
-		unset( $wp_meta_boxes[ $screen_id ] );
+		$this->assertSame( $expected, $wp_meta_boxes[ $screen_id ]['normal']['low']['subscription_renewal_orders'] );
 	}
 }

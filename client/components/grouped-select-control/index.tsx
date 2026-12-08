@@ -44,9 +44,12 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 }: GroupedSelectControlProps< ItemType > ): JSX.Element => {
 	const searchRef = useRef< HTMLInputElement >( null );
 	const instanceId = useId();
-	const previousStateRef = useRef< {
-		visibleItems: Set< string >;
-	} >();
+	const previousStateRef = useRef<
+		| {
+				visibleItems: Set< string >;
+		  }
+		| undefined
+	>( undefined );
 	const groupKeys = listItems
 		.filter( ( item ) => item.items?.length )
 		.map( ( group ) => group.key );

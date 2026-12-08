@@ -1,6 +1,8 @@
 module.exports = {
 	rootDir: '../../',
 	cacheDirectory: '<rootDir>/node_modules/.cache/jest',
+	// On CI, V8 can take longer than Jest's default 500 ms to release a worker's heap.
+	workerGracefulExitTimeout: 2000,
 	moduleDirectories: [
 		'node_modules',
 		'<rootDir>/client',
@@ -87,8 +89,10 @@ module.exports = {
 			// d3 packages bumped for ReDoS fix ship pure ESM and need Babel transform.
 			'|d3-(color|interpolate|scale|scale-chromatic|format|time|time-format|array)/',
 			'|internmap/',
+			'|marked/',
 			'))',
 		].join( '' ),
 	],
 	snapshotSerializers: [ '@emotion/jest/serializer' ],
+	clearMocks: true,
 };

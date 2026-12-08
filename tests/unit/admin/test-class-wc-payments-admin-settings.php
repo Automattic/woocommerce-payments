@@ -31,7 +31,7 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @var string
 	 */
-	private $attempted_redirect_location;
+	private $attempted_redirect_location = '';
 
 	public function set_up() {
 		parent::set_up();
@@ -50,7 +50,6 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 
 	public function tear_down() {
 		WC_Payments::mode()->live();
-		unset( $_GET );
 		remove_filter( 'wp_redirect', [ $this, 'block_and_save_attempted_redirect' ] );
 		$this->attempted_redirect_location = '';
 		parent::tear_down();
@@ -654,62 +653,104 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 		$links = $this->payments_admin_settings->add_plugin_links( [ '<a href="#some-link">Mock link</a>' ] );
 
 		$this->assertCount( 2, $links );
+		$this->assertSame( '<a href="#some-link">Mock link</a>', $links[1] );
+
+		$document = new DOMDocument();
+		$document->loadHTML( $links[0] );
+		$anchors = $document->getElementsByTagName( 'a' );
+		$this->assertCount( 1, $anchors );
+		$link = $anchors->item( 0 );
+		$this->assertInstanceOf( DOMElement::class, $link );
+		$xpath = new DOMXPath( $document );
+		$this->assertSame( 'Settings', $xpath->evaluate( 'normalize-space(.)', $link ) );
+
+		$query = explode( '?', $link->getAttribute( 'href' ), 2 )[1] ?? '';
+		parse_str( $query, $arguments );
+		ksort( $arguments );
+		$this->assertSame(
+			[
+				'page'    => 'wc-settings',
+				'section' => 'woocommerce_payments',
+				'tab'     => 'checkout',
+			],
+			$arguments
+		);
 	}
 
 	public function test_maybe_redirect_payment_method_settings_redirects_payment_method_urls() {
-		$_GET = [
-			'page'    => 'wc-settings',
-			'tab'     => 'checkout',
-			'section' => 'woocommerce_payments_klarna',
-		];
-
 		$this->mock_current_user_is_admin();
 
-		$this->payments_admin_settings->maybe_redirect_payment_method_settings();
+		$this->run_settings_redirect(
+			[
+				'page'    => 'wc-settings',
+				'tab'     => 'checkout',
+				'section' => 'woocommerce_payments_klarna',
+			]
+		);
 
 		$this->assertStringContainsString( '/wp-admin/admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments', $this->attempted_redirect_location );
 	}
 
 	public function test_maybe_redirect_payment_method_settings_does_not_redirect_main_settings() {
-		$_GET = [
-			'page'    => 'wc-settings',
-			'tab'     => 'checkout',
-			'section' => 'woocommerce_payments',
-		];
-
 		$this->mock_current_user_is_admin();
 
-		$this->payments_admin_settings->maybe_redirect_payment_method_settings();
+		$this->run_settings_redirect(
+			[
+				'page'    => 'wc-settings',
+				'tab'     => 'checkout',
+				'section' => 'woocommerce_payments',
+			]
+		);
 
 		$this->assertEmpty( $this->attempted_redirect_location );
 	}
 
 	public function test_maybe_redirect_payment_method_settings_does_not_redirect_other_sections() {
-		$_GET = [
-			'page'    => 'wc-settings',
-			'tab'     => 'checkout',
-			'section' => 'stripe',
-		];
-
 		$this->mock_current_user_is_admin();
 
-		$this->payments_admin_settings->maybe_redirect_payment_method_settings();
+		$this->run_settings_redirect(
+			[
+				'page'    => 'wc-settings',
+				'tab'     => 'checkout',
+				'section' => 'stripe',
+			]
+		);
 
 		$this->assertEmpty( $this->attempted_redirect_location );
 	}
 
 	public function test_maybe_redirect_payment_method_settings_does_not_redirect_without_permissions() {
-		$_GET = [
-			'page'    => 'wc-settings',
-			'tab'     => 'checkout',
-			'section' => 'woocommerce_payments_klarna',
-		];
-
 		wp_set_current_user( 0 );
 
-		$this->payments_admin_settings->maybe_redirect_payment_method_settings();
+		$this->run_settings_redirect(
+			[
+				'page'    => 'wc-settings',
+				'tab'     => 'checkout',
+				'section' => 'woocommerce_payments_klarna',
+			]
+		);
 
 		$this->assertEmpty( $this->attempted_redirect_location );
+	}
+
+	/**
+	 * Runs the admin redirect with the query for this case.
+	 *
+	 * @param array $query Settings request query.
+	 */
+	private function run_settings_redirect( array $query ): void {
+		$previous_get = array_intersect_key( $GLOBALS, [ '_GET' => true ] );
+		$_GET         = $query;
+
+		try {
+			$this->payments_admin_settings->maybe_redirect_payment_method_settings();
+		} finally {
+			if ( array_key_exists( '_GET', $previous_get ) ) {
+				$_GET = $previous_get['_GET'];
+			} else {
+				unset( $_GET );
+			}
+		}
 	}
 
 	/**

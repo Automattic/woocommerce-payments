@@ -77,9 +77,27 @@ class WC_REST_Payments_Webhook_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_handle_webhook_returns_success_message() {
+		$event = [
+			'id'       => 'evt_note_123',
+			'type'     => 'wcpay.notification',
+			'livemode' => true,
+			'data'     => [
+				'title'   => 'Store update',
+				'content' => 'A new report is available.',
+			],
+		];
+		$body  = wp_json_encode( $event );
+		$this->request->set_body( $body );
+
+		$forwarded = null;
 		$this->mock_webhook_processing_service
 			->expects( $this->once() )
-			->method( 'process' );
+			->method( 'process' )
+			->willReturnCallback(
+				static function ( array $event ) use ( &$forwarded ): void {
+					$forwarded = $event;
+				}
+			);
 
 		// Run the test.
 		$response = $this->controller->handle_webhook( $this->request );
@@ -89,6 +107,7 @@ class WC_REST_Payments_Webhook_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( [ 'result' => 'success' ], $response_data );
+		$this->assertJsonStringEqualsJsonString( $body, wp_json_encode( $forwarded ) );
 	}
 
 	public function test_handle_webhook_with_invalid_data_returns_bad_request_message() {

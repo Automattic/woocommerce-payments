@@ -1,11 +1,13 @@
 /**
  * Internal dependencies
  */
+import WCPayAPI from '../../checkout/api';
 import {
 	shippingAddressChangeHandler,
 	shippingRateChangeHandler,
 	onConfirmHandler,
 	setCartApiHandler,
+	getCartApiHandler,
 } from '../event-handlers';
 import {
 	rememberElementCurrency,
@@ -821,7 +823,7 @@ describe( 'Express checkout event handlers', () => {
 					Promise.resolve( {
 						order_id: 1111111,
 						status: 'failed',
-						order_key: 'wc_order_f41lur3',
+						order_key: 'wc_order_f41lur3', // gitleaks:allow
 						order_number: '1111111',
 						customer_note: '',
 						customer_id: 1,
@@ -949,7 +951,19 @@ describe( 'Express checkout event handlers', () => {
 				extensions: {},
 			} );
 
-			api.confirmIntent.mockResolvedValue( true );
+			global.wcpayExpressCheckoutParams.ajax_url = '/ajax';
+			getCartApiHandler().cartRequestHeaders = {
+				'X-WooPayments-Tokenized-Cart-Session': 'product-cart-token',
+			};
+			const request = jest
+				.fn()
+				.mockResolvedValue( { return_url: '/received' } );
+			api = new WCPayAPI( {}, request );
+			api.getStripe = async () => ( {
+				handleNextAction: async () => ( {
+					paymentIntent: { id: 'pi_test' },
+				} ),
+			} );
 
 			await onConfirmHandler(
 				api,
@@ -961,10 +975,47 @@ describe( 'Express checkout event handlers', () => {
 			);
 
 			expect( cartApiPlaceOrderMock ).toHaveBeenCalled();
-			expect( api.confirmIntent ).toHaveBeenCalledWith(
-				threeDSRedirectUrl
+			expect( request ).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining( {
+					_ajax_nonce: 'fake_nonce',
+					wcpay_isolated_cart: '1',
+				} )
 			);
-			expect( completePayment ).toHaveBeenCalled();
+			expect( completePayment ).toHaveBeenCalledWith( '/received' );
+			expect( abortPayment ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should confirm without the isolated cart flag when the order used the regular cart', async () => {
+			const threeDSRedirectUrl =
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce';
+			const receivedUrl = '/received';
+			cartApiPlaceOrderMock.mockResolvedValue( {
+				payment_result: {
+					payment_status: 'success',
+					payment_details: [
+						{ key: 'redirect', value: threeDSRedirectUrl },
+					],
+					redirect_url: '',
+				},
+			} );
+			api.confirmIntent.mockResolvedValue( receivedUrl );
+
+			await onConfirmHandler(
+				api,
+				stripe,
+				elements,
+				completePayment,
+				abortPayment,
+				event
+			);
+
+			expect( api.confirmIntent ).toHaveBeenCalledWith(
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce',
+				false,
+				false
+			);
+			expect( completePayment ).toHaveBeenCalledWith( '/received' );
 			expect( abortPayment ).not.toHaveBeenCalled();
 		} );
 	} );

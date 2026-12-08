@@ -27,12 +27,14 @@ import { HorizontalList } from 'components/horizontal-list';
 import { formatExplicitCurrency } from 'multi-currency/interface/functions';
 import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
 import { getBankName } from 'utils/charge';
+import { encodePathSegment } from 'utils/path-segment';
 import {
 	generateCoverLetter,
 	getBusinessDetails,
+	isSameCoverLetterIgnoringDate,
 } from './cover-letter-generator';
 import { useDisputeEvidence } from 'wcpay/data/disputes';
-import { useGetSettings } from 'wcpay/data/settings';
+import { useGetSettings, useSettings } from 'wcpay/data/settings';
 // The only dispatch made through this store handle invalidates getPaymentIntent,
 // which now lives in the payment-intents store.
 import { store as paymentIntentsStore } from 'wcpay/data/payment-intents';
@@ -44,6 +46,11 @@ import InlineNotice from 'components/inline-notice';
 import ShippingDetails from './shipping-details';
 import CoverLetter from './cover-letter';
 import { resolveProductType } from './resolve-product-type';
+import {
+	resolveEvidenceStatuses,
+	refundStatuses,
+	duplicateStatuses,
+} from './resolve-evidence-status';
 import {
 	Button,
 	HorizontalRule,
@@ -96,9 +103,17 @@ const steps = [
 	},
 ];
 
+const ownUploadErrorCodes = [
+	'wcpay_evidence_file_max_size',
+	'wcpay_evidence_file_php_upload_error',
+];
+
+const getDisputePath = ( id: string ) =>
+	`/wc/v3/payments/disputes/${ encodePathSegment( id ) }`;
+
 // --- Main Component ---
 export default ( { query }: { query: { id: string } } ) => {
-	const path = `/wc/v3/payments/disputes/${ query.id }`;
+	const disputeId = query.id;
 	const [ dispute, setDispute ] = useState< any >();
 	const [ evidence, setEvidence ] = useState< EvidenceState >( {} );
 	const [ productType, setProductType ] = useState< string >( '' );
@@ -131,11 +146,14 @@ export default ( { query }: { query: { id: string } } ) => {
 	};
 	const { updateDispute: updateDisputeInStore } = useDisputeEvidence();
 	const settings = useGetSettings();
+	const { isLoading: isLoadingSettings } = useSettings();
 	const bankName = dispute?.charge ? getBankName( dispute.charge ) : null;
-	const [ refundStatus, setRefundStatus ] = useState(
-		'refund_has_been_issued'
+	const [ refundStatus, setRefundStatus ] = useState< string >(
+		refundStatuses[ 0 ]
 	);
-	const [ duplicateStatus, setDuplicateStatus ] = useState( 'is_duplicate' );
+	const [ duplicateStatus, setDuplicateStatus ] = useState< string >(
+		duplicateStatuses[ 0 ]
+	);
 
 	// Refs for heading elements to focus on step navigation
 	const stepHeadingRef = useRef< HTMLHeadingElement >( null );
@@ -153,10 +171,19 @@ export default ( { query }: { query: { id: string } } ) => {
 
 	// --- Data loading ---
 	useEffect( () => {
+		// A saved letter counts as hand-edited when it differs from one generated now, and the
+		// generated letter includes the support email and phone from settings. Comparing before
+		// settings load would flag an untouched letter. A failed settings fetch still finishes
+		// resolving, so the form loads with empty settings instead of waiting forever.
+		if ( isLoadingSettings ) {
+			return;
+		}
 		const fetchDispute = async () => {
 			try {
 				setIsInitialLoading( true );
-				const d: any = await apiFetch( { path } );
+				const d: any = await apiFetch( {
+					path: getDisputePath( disputeId ),
+				} );
 				setDispute( d );
 				const fetchedBankName = d.charge
 					? getBankName( d.charge )
@@ -171,6 +198,12 @@ export default ( { query }: { query: { id: string } } ) => {
 					isFeatureFlagEnabled
 				);
 				setProductType( suggestedProductType );
+				const savedStatuses = resolveEvidenceStatuses(
+					d,
+					suggestedProductType
+				);
+				setRefundStatus( savedStatuses.refundStatus );
+				setDuplicateStatus( savedStatuses.duplicateStatus );
 				// Load saved product description from evidence or level3 line items
 				const level3ProductNames = d.charge?.level3?.line_items
 					?.map( ( item: any ) => item.product_description )
@@ -261,12 +294,15 @@ export default ( { query }: { query: { id: string } } ) => {
 							getBusinessDetails(),
 							settings,
 							fetchedBankName,
-							refundStatus,
-							duplicateStatus,
+							savedStatuses.refundStatus,
+							savedStatuses.duplicateStatus,
 							suggestedProductType
 						);
 						setIsCoverLetterManuallyEdited(
-							savedCoverLetter !== generatedContent
+							! isSameCoverLetterIgnoringDate(
+								savedCoverLetter,
+								generatedContent
+							)
 						);
 					}
 				} else if (
@@ -283,8 +319,8 @@ export default ( { query }: { query: { id: string } } ) => {
 						getBusinessDetails(),
 						settings,
 						fetchedBankName,
-						refundStatus,
-						duplicateStatus,
+						savedStatuses.refundStatus,
+						savedStatuses.duplicateStatus,
 						suggestedProductType
 					);
 					setCoverLetter( generatedCoverLetter );
@@ -300,8 +336,9 @@ export default ( { query }: { query: { id: string } } ) => {
 		// Load once per dispute: each run resets the form to the saved evidence, so re-running when
 		// settings or the status selections change would wipe what the merchant has typed. The
 		// evidence update effect regenerates the cover letter when those values change.
+		// isLoadingSettings flips to false once per page load, as nothing invalidates getSettings.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ path ] );
+	}, [ disputeId, isLoadingSettings ] );
 
 	// --- File name display logic ---
 	useEffect( () => {
@@ -315,51 +352,69 @@ export default ( { query }: { query: { id: string } } ) => {
 			if ( fileKeys.length === 0 ) return;
 			// If we already loaded the file details, return.
 			if ( Object.keys( uploadedFiles ).length > 0 ) return;
-			// Build the URLS to bulk fetch the file details.
-			const fileDetails = await Promise.all(
-				fileKeys.map( async ( fileKey ) => {
-					const fileId = dispute?.evidence?.[ fileKey ];
-					if ( ! fileId ) return null;
-					const file: any = await apiFetch( {
-						path: `/wc/v3/payments/file/${ fileId }/details`,
-					} );
-					return {
-						fileKey: fileKey,
-						filename: file.filename,
-						size: file.size,
-					};
-				} )
-			);
-			const filteredFileDetails = fileDetails.filter(
-				( fileDetail ) => fileDetail !== null
-			);
-			setUploadedFiles( ( prev ) => ( {
-				...prev,
-				...Object.fromEntries(
-					filteredFileDetails.map( ( fileDetail ) => [
-						fileDetail?.fileKey,
-						fileDetail?.filename,
-					] )
-				),
-			} ) );
-			// Also set the file sizes
-			setFileSizes( ( prev ) => ( {
-				...prev,
-				...Object.fromEntries(
-					filteredFileDetails.map( ( fileDetail ) => [
-						fileDetail?.fileKey,
-						fileDetail?.size,
-					] )
-				),
-			} ) );
+			try {
+				// Build the URLS to bulk fetch the file details.
+				const fileDetails = await Promise.all(
+					fileKeys.map( async ( fileKey ) => {
+						const fileId = dispute?.evidence?.[ fileKey ];
+						if ( ! fileId ) return null;
+						const file: any = await apiFetch( {
+							path: `/wc/v3/payments/file/${ encodePathSegment(
+								fileId
+							) }/details`,
+						} );
+						return {
+							fileKey: fileKey,
+							filename: file.filename,
+							size: file.size,
+						};
+					} )
+				);
+				const filteredFileDetails = fileDetails.filter(
+					( fileDetail ) => fileDetail !== null
+				);
+				setUploadedFiles( ( prev ) => ( {
+					...prev,
+					...Object.fromEntries(
+						filteredFileDetails.map( ( fileDetail ) => [
+							fileDetail?.fileKey,
+							fileDetail?.filename,
+						] )
+					),
+				} ) );
+				// Also set the file sizes
+				setFileSizes( ( prev ) => ( {
+					...prev,
+					...Object.fromEntries(
+						filteredFileDetails.map( ( fileDetail ) => [
+							fileDetail?.fileKey,
+							fileDetail?.size,
+						] )
+					),
+				} ) );
+			} catch ( error ) {
+				createErrorNotice(
+					__( 'Error retrieving file.', 'woocommerce-payments' )
+				);
+			}
 		};
 		fetchFile();
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- We only want to fetch the file details when uploadedFiles changes.
 	}, [ dispute?.evidence ] );
 
+	// --- Read-only logic ---
+	const readOnly =
+		dispute &&
+		dispute.status !== 'needs_response' &&
+		dispute.status !== 'warning_needs_response';
+
 	// Update cover letter when evidence changes
 	useEffect( () => {
 		if ( ! dispute || ! settings ) return;
+		// Show a submitted letter as the bank got it, not rebuilt with today's date.
+		if ( readOnly ) {
+			return;
+		}
 
 		// Get the document fields that are applicable for the current reason + product type
 		// This ensures we only include evidence for fields shown in the current UI
@@ -467,6 +522,7 @@ export default ( { query }: { query: { id: string } } ) => {
 		duplicateStatus,
 		coverLetter,
 		productType,
+		readOnly,
 	] );
 
 	// --- Step logic ---
@@ -624,7 +680,7 @@ export default ( { query }: { query: { id: string } } ) => {
 				'uncategorized_file',
 			];
 
-			// Filter evidence: include shipping and document fields even if empty (to clear them),
+			// Filter evidence: include shipping, document and cover letter fields even if empty (to clear them),
 			// but filter out other empty fields
 			const evidenceToSend = Object.fromEntries(
 				Object.entries( baseEvidence ).filter( ( [ key, value ] ) => {
@@ -637,19 +693,30 @@ export default ( { query }: { query: { id: string } } ) => {
 					if ( documentFieldKeys.includes( key ) ) {
 						return true;
 					}
+					// Stripe submits a saved draft letter unless an empty one replaces it
+					if ( key === 'uncategorized_text' ) {
+						return true;
+					}
 					// For other fields, only include if they have a value
 					return value && value !== '';
 				} )
 			);
 
-			// Update metadata with the current productType
+			// Save the choices that pick the document layout, so it shows the same slots on reload.
 			const updatedMetadata = {
 				...dispute.metadata,
 				__product_type: productType,
+				...( dispute.reason === 'credit_not_processed' && {
+					__refund_status: refundStatus,
+				} ),
+				...( dispute.reason === 'duplicate' && {
+					__duplicate_status: duplicateStatus,
+				} ),
 			};
 
+			// Save to the dispute the server returned, not the ID from the page URL.
 			const updatedDispute = await apiFetch( {
-				path,
+				path: getDisputePath( dispute.id ),
 				method: 'post',
 				data: {
 					evidence: evidenceToSend,
@@ -678,12 +745,6 @@ export default ( { query }: { query: { id: string } } ) => {
 			handleSaveError( err, submit );
 		}
 	};
-
-	// --- Read-only logic ---
-	const readOnly =
-		dispute &&
-		dispute.status !== 'needs_response' &&
-		dispute.status !== 'warning_needs_response';
 
 	// --- Accordion summary content (must be before any early returns) ---
 	const summaryItems = useMemo( () => {
@@ -831,6 +892,21 @@ export default ( { query }: { query: { id: string } } ) => {
 		setIsCoverLetterManuallyEdited( false );
 	};
 
+	const handleRestoreCoverLetter = () => {
+		if (
+			coverLetter.trim() === '' ||
+			window.confirm(
+				__(
+					'Replace your cover letter with the generated one? Your edits will be lost.',
+					'woocommerce-payments'
+				)
+			)
+		) {
+			// Clearing the flag lets the cover letter effect regenerate the letter.
+			setIsCoverLetterManuallyEdited( false );
+		}
+	};
+
 	const updateProductDescription = ( value: string ) => {
 		setProductDescription( value );
 		setEvidence( ( prev: EvidenceState ) => ( {
@@ -947,12 +1023,20 @@ export default ( { query }: { query: { id: string } } ) => {
 				message: getErrorMessage( err ),
 			} );
 
-			// Display error as WordPress admin notice
+			// The plugin's own upload messages already say what went wrong. Others,
+			// from Stripe or apiFetch, get a prefix saying the upload failed.
+			const errorCode = ( err as { code?: unknown } | null )?.code;
 			createErrorNotice(
-				sprintf(
-					__( 'Failed to upload file. (%s)', 'woocommerce-payments' ),
-					getErrorMessage( err )
-				)
+				typeof errorCode === 'string' &&
+					ownUploadErrorCodes.includes( errorCode )
+					? getErrorMessage( err )
+					: sprintf(
+							__(
+								'Failed to upload file. (%s)',
+								'woocommerce-payments'
+							),
+							getErrorMessage( err )
+						)
 			);
 
 			// Force reload evidence components.
@@ -1240,12 +1324,22 @@ export default ( { query }: { query: { id: string } } ) => {
 					<p className="wcpay-dispute-evidence-new__stepper-subheading">
 						{ steps[ 2 ].subheading }
 					</p>
-					{ isCoverLetterManuallyEdited && (
+					{ /* Unmount the notice rather than drop its action: Notice runs its children's hooks to build the screen reader text, so losing the button mid-life crashes it. */ }
+					{ isCoverLetterManuallyEdited && ! readOnly && (
 						<InlineNotice
 							icon
 							isDismissible={ false }
 							status="warning"
 							className="wcpay-dispute-evidence-new__cover-letter-warning"
+							actions={ [
+								{
+									label: __(
+										'Restore generated letter',
+										'woocommerce-payments'
+									),
+									onClick: handleRestoreCoverLetter,
+								},
+							] }
 						>
 							{ __(
 								"You've made some manual edits to your cover letter. If you update your evidence again, those changes won't be reflected here automatically — but you can always make further edits yourself.",
@@ -1293,22 +1387,6 @@ export default ( { query }: { query: { id: string } } ) => {
 									shipping_address: shippingAddress,
 								},
 							};
-
-							// If the value is empty, regenerate the content
-							if ( newValue.trim() === '' ) {
-								const generatedContent = generateCoverLetter(
-									disputeWithCurrentEvidence,
-									getBusinessDetails(),
-									settings,
-									bankName,
-									refundStatus,
-									duplicateStatus,
-									productType
-								);
-								setCoverLetter( generatedContent );
-								setIsCoverLetterManuallyEdited( false );
-								return;
-							}
 
 							// Compare with what would be auto-generated
 							const generatedContent = generateCoverLetter(
@@ -1505,10 +1583,15 @@ export default ( { query }: { query: { id: string } } ) => {
 							onClick={ () => {
 								// Show browser confirmation dialog first
 								const confirmed = window.confirm(
-									__(
-										"Are you sure you're ready to submit this evidence? Evidence submissions are final.",
-										'woocommerce-payments'
-									)
+									coverLetter.trim() === ''
+										? __(
+												"Your cover letter is empty. Are you sure you're ready to submit this evidence? Evidence submissions are final.",
+												'woocommerce-payments'
+											)
+										: __(
+												"Are you sure you're ready to submit this evidence? Evidence submissions are final.",
+												'woocommerce-payments'
+											)
 								);
 
 								if ( confirmed ) {
@@ -1568,7 +1651,7 @@ export default ( { query }: { query: { id: string } } ) => {
 					{ /* Section 2: Visa Compliance, Stepper, or Confirmation */ }
 					{ showConfirmation ? (
 						<ConfirmationScreen
-							disputeId={ query.id }
+							disputeId={ disputeId }
 							bankName={ bankName }
 							isVisaComplianceDispute={ isVisaCompliance }
 						/>

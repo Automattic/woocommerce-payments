@@ -8,6 +8,7 @@
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Constants\Payment_Method;
+use WCPay\Constants\Payment_Type;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
 use WCPay\Session_Rate_Limiter;
@@ -90,6 +91,13 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 	 */
 	private $token;
 
+	/**
+	 * Posted fields before the test arranges a checkout request.
+	 *
+	 * @var array
+	 */
+	private $original_post;
+
 	const USER_ID           = 1;
 	const PAYMENT_METHOD_ID = 'pm_mock';
 
@@ -99,12 +107,10 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		// Arrange: Mock WC_Payments_API_Client so we can configure the
-		// return value of create_and_confirm_intention().
-		// Note that we cannot use createStub here since it's not defined in PHPUnit 6.5.
+		// Stub the account connection and payment-method lookup.
 		$this->mock_api_client = $this->getMockBuilder( 'WC_Payments_API_Client' )
 			->disableOriginalConstructor()
-			->setMethods( [ 'create_and_confirm_intention', 'get_payment_method', 'is_server_connected' ] )
+			->onlyMethods( [ 'get_payment_method', 'is_server_connected' ] )
 			->getMock();
 
 		// Arrange: Mock WC_Payments_Account instance to use later.
@@ -161,7 +167,6 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 			->setMethods(
 				[
 					'get_return_url',
-					'mark_payment_complete_for_order',
 					'get_level3_data_from_order', // To avoid needing to mock the order items.
 					'get_payment_method_ids_enabled_at_checkout',
 					'get_metadata_from_order',
@@ -178,7 +183,8 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 		WC_Payments::set_gateway( $this->mock_wcpay_gateway );
 		// Arrange: Define a $_POST array which includes the payment method,
 		// so that get_payment_method_from_request() does not throw error.
-		$_POST = [
+		$this->original_post = $_POST;
+		$_POST               = [
 			'wcpay-payment-method' => 'pm_mock',
 			'payment_method'       => WC_Payment_Gateway_WCPay::GATEWAY_ID,
 		];
@@ -193,6 +199,8 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 	 * Cleanup after each test.
 	 */
 	public function tear_down() {
+		$_POST = $this->original_post;
+
 		parent::tear_down();
 		WC_Payments::set_gateway( $this->wcpay_gateway );
 		Fraud_Prevention_Service::set_instance( null );
@@ -236,6 +244,10 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 		$this->mock_wcs_order_contains_subscription( false );
 		$this->mock_wcs_get_subscriptions_for_order( [] );
 
+		$this->mock_wcpay_gateway->expects( $this->once() )
+			->method( 'get_metadata_from_order' )
+			->with( $this->anything(), Payment_Type::SINGLE() );
+
 		$intent  = WC_Helper_Intention::create_intention();
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 
@@ -264,6 +276,10 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 		$this->mock_wcs_order_contains_subscription( true );
 		$this->mock_wcs_get_subscriptions_for_order( [ $subscription ] );
 
+		$this->mock_wcpay_gateway->expects( $this->once() )
+			->method( 'get_metadata_from_order' )
+			->with( $this->anything(), Payment_Type::RECURRING() );
+
 		$intent  = WC_Helper_Intention::create_intention();
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 
@@ -289,6 +305,10 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 
 		$order->add_payment_token( $this->token );
 
+		$this->mock_wcpay_gateway->expects( $this->once() )
+			->method( 'get_metadata_from_order' )
+			->with( $this->anything(), Payment_Type::RECURRING() );
+
 		$intent  = WC_Helper_Intention::create_intention();
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
 
@@ -307,33 +327,31 @@ class WC_Payment_Gateway_WCPay_Payment_Types extends WCPAY_UnitTestCase {
 	 * Test the scheduled_subscription_payment method is halted before payment when the renewal order is linked to a WCPay Subscription.
 	 */
 	public function test_scheduled_subscription_payment_skipped() {
-		$order = WC_Helper_Order::create_order();
-		$this->mock_wcs_order_contains_subscription( true );
-		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
-			function ( $_unused_parent_order ) use ( $order ) {
-				return $order;
-			}
-		);
+		$order = WC_Helper_Order::create_order( self::USER_ID );
 		$order->add_payment_token( $this->token );
+		$order->add_order_note( 'Awaiting the subscription invoice.' );
 
-		// Mock a subscription that is a WCPay Subscription.
-		$mock_subscription                 = new WC_Subscription();
-		$mock_subscription->payment_method = 'woocommerce_payments';
+		$subscription = new WC_Subscription();
+		$subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$subscription->update_meta_data( '_wcpay_subscription_id', 'sub_billing_renewal' );
+		$subscription->save();
+		$order->update_meta_data( '_wcpay_subscription_id', 'sub_billing_renewal' );
+		$order->save_meta_data();
 
-		$mock_subscription->update_meta_data( '_wcpay_subscription_id', 'test_is_wcpay_subscription' );
-		$order->update_meta_data( '_wcpay_subscription_id', 'test_is_wcpay_subscription' );
+		$this->mock_wcs_order_contains_subscription( true );
+		$this->mock_wcs_get_subscriptions_for_order( [ $subscription ] );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ $subscription ] );
+		$this->mock_order_service->method( 'get_customer_id_for_order' )->willReturn( 'cus_mock' );
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
 
-		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order(
-			function ( $_unused_id ) use ( $mock_subscription ) {
-				return [ '1' => $mock_subscription ];
-			}
-		);
+		$this->mock_wcpay_gateway->scheduled_subscription_payment( $order->get_total(), $order );
 
-		// Make sure the payment is skipped for WCPay Subscriptions.
-		$this->mock_api_client
-			->expects( $this->never() )
-			->method( 'create_and_confirm_intention' );
-
-		$this->mock_wcpay_gateway->scheduled_subscription_payment( 100, $order );
+		$stored_order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'pending', $stored_order->get_status() );
+		$this->assertSame( '', $stored_order->get_transaction_id() );
+		$this->assertSame( '', $stored_order->get_meta( '_intent_id', true ) );
+		$this->assertSame( '', $stored_order->get_meta( '_charge_id', true ) );
+		$this->assertSame( 'sub_billing_renewal', $stored_order->get_meta( '_wcpay_subscription_id', true ) );
+		$this->assertSame( [ 'Awaiting the subscription invoice.' ], array_column( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) );
 	}
 }

@@ -18,31 +18,69 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_variation_returns_control_if_test_name_is_empty() {
-		$abtest = new \WCPay\Experimental_Abtest( '', 'woocommerce', false );
+		$requests = $this->stub_explat_response( '{"variations":{"":"treatment"},"ttl":7200}' );
+		$abtest   = new \WCPay\Experimental_Abtest( 'jetpack:anonJ', 'woocommerce', true );
 
 		$result = $abtest->get_variation( '' );
 
-		$this->assertSame( $result, 'control' );
+		$this->assertSame( 'control', $result );
+		$this->assertSame( 0, $requests->count );
 	}
 
 	public function test_get_variation_returns_control_if_test_name_is_invalid() {
-		$abtest = new \WCPay\Experimental_Abtest( '', 'woocommerce', false );
+		$requests = $this->stub_explat_response( '{"variations":{"invalid-test-name":"treatment"},"ttl":7200}' );
+		$abtest   = new \WCPay\Experimental_Abtest( 'jetpack:anonK', 'woocommerce', true );
 
-		$result = $abtest->get_variation( 'invalid_test_name' );
+		$result = $abtest->get_variation( 'invalid-test-name' );
 
-		$this->assertSame( $result, 'control' );
+		$this->assertSame( 'control', $result );
+		$this->assertSame( 0, $requests->count );
 	}
 
-	public function test_cache_key_is_scoped_to_the_anon_id() {
-		$first  = $this->get_cache_key( new \WCPay\Experimental_Abtest( 'woo:cJ8kL2mN', 'woocommerce', true ), 'some_test' );
-		$second = $this->get_cache_key( new \WCPay\Experimental_Abtest( 'woo:pQ4rS6tU', 'woocommerce', true ), 'some_test' );
+	public function test_cached_assignments_are_scoped_to_the_participant() {
+		$first_participant  = 'woo:cJ8kL2mN';
+		$second_participant = 'woo:pQ4rS6tU';
+		$assignments        = [
+			$first_participant  => 'treatment_a',
+			$second_participant => 'treatment_b',
+		];
+		$requested          = [];
 
-		$this->assertNotSame(
-			$first,
-			$second,
-			'The transient is site-wide, so two admins on one store must not share a cached variation.'
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( $assignments, &$requested ) {
+				if ( false === strpos( $url, 'experiments/0.1.0/assignments' ) ) {
+					return $pre;
+				}
+
+				$query = [];
+				parse_str( (string) wp_parse_url( $url, PHP_URL_QUERY ), $query );
+				$participant = $query['anon_id'] ?? '';
+				$requested[] = $participant;
+
+				return [
+					'body' => wp_json_encode(
+						[
+							'variations' => [ 'some_test' => $assignments[ $participant ] ?? null ],
+							'ttl'        => 7200,
+						]
+					),
+				];
+			},
+			10,
+			3
 		);
-		$this->assertStringStartsWith( 'abtest_variation_some_test_', $first );
+
+		$first         = ( new \WCPay\Experimental_Abtest( $first_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$second        = ( new \WCPay\Experimental_Abtest( $second_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$cached_first  = ( new \WCPay\Experimental_Abtest( $first_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$cached_second = ( new \WCPay\Experimental_Abtest( $second_participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+
+		$this->assertSame( 'treatment_a', $first );
+		$this->assertSame( 'treatment_b', $second );
+		$this->assertSame( 'treatment_a', $cached_first );
+		$this->assertSame( 'treatment_b', $cached_second );
+		$this->assertSame( [ 'woo:cJ8kL2mN', 'woo:pQ4rS6tU' ], $requested );
 	}
 
 	public function test_empty_variations_response_is_cached_so_it_is_not_re_requested() {
@@ -137,18 +175,65 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_a_transport_failure_backs_off_briefly_not_for_the_assignment_ttl() {
-		$this->stub_explat_response( new WP_Error( 'http_request_failed', 'Timed out.' ) );
-		$abtest = new \WCPay\Experimental_Abtest( 'jetpack:anonF', 'woocommerce', true );
+		$participant = 'jetpack:anonF';
+		$requests    = 0;
 
-		$abtest->get_variation( 'some_test' );
+		add_filter(
+			'pre_http_request',
+			static function ( $pre, $args, $url ) use ( &$requests ) {
+				if ( false === strpos( $url, 'experiments/0.1.0/assignments' ) ) {
+					return $pre;
+				}
 
-		$timeout = (int) get_option( '_transient_timeout_' . $this->get_cache_key( $abtest, 'some_test' ) );
-		$this->assertGreaterThan( time(), $timeout );
-		$this->assertLessThanOrEqual(
-			time() + 60,
-			$timeout,
-			'A failure must expire quickly so recovery is picked up, not pin the merchant for hours.'
+				++$requests;
+				if ( 1 === $requests ) {
+					return new WP_Error( 'http_request_failed', 'Timed out.' );
+				}
+
+				return [ 'body' => '{"variations":{"some_test":"treatment"},"ttl":7200}' ];
+			},
+			10,
+			3
 		);
+
+		$expirations       = [];
+		$observed_hooks    = [];
+		$record_expiration = static function ( $expiration, $value, $transient ) use ( &$expirations ) {
+			$expirations[ $transient ] = $expiration;
+			return $expiration;
+		};
+		$observe_transient = static function ( $hook ) use ( $record_expiration, &$observed_hooks ) {
+			if ( 0 === strpos( $hook, 'expiration_of_transient_' ) ) {
+				$observed_hooks[ $hook ] = true;
+				add_filter( $hook, $record_expiration, PHP_INT_MAX, 3 );
+			}
+		};
+
+		// The expiration filter also runs when WordPress updates only the timeout of an existing value.
+		add_action( 'all', $observe_transient );
+		try {
+			$failed         = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+			$during_backoff = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		} finally {
+			remove_action( 'all', $observe_transient );
+			foreach ( array_keys( $observed_hooks ) as $hook ) {
+				remove_filter( $hook, $record_expiration, PHP_INT_MAX );
+			}
+		}
+
+		$this->assertSame( 'control', $failed );
+		$this->assertSame( 'control', $during_backoff, 'The lookup should use the cached failure before expiry.' );
+
+		// Simulate one minute passing by deleting only the entries due to expire within that window.
+		foreach ( $expirations as $transient => $expiration ) {
+			if ( $expiration > 0 && $expiration <= 60 ) {
+				delete_transient( $transient );
+			}
+		}
+
+		$after_backoff = ( new \WCPay\Experimental_Abtest( $participant, 'woocommerce', true ) )->get_variation( 'some_test' );
+		$this->assertSame( 'treatment', $after_backoff, 'The lookup should recover after the short-lived entries expire.' );
+		$this->assertSame( 2, $requests );
 	}
 
 	public function test_a_cached_transport_failure_is_not_mistaken_for_an_answer() {
@@ -253,19 +338,5 @@ class Experimental_Abtest_Test extends WCPAY_UnitTestCase {
 		);
 
 		return $counter;
-	}
-
-	/**
-	 * Invoke the protected get_cache_key() on an abtest instance.
-	 *
-	 * @param \WCPay\Experimental_Abtest $abtest    The abtest instance.
-	 * @param string                     $test_name Name of the A/B test.
-	 * @return string
-	 */
-	private function get_cache_key( \WCPay\Experimental_Abtest $abtest, string $test_name ): string {
-		$method = new ReflectionMethod( \WCPay\Experimental_Abtest::class, 'get_cache_key' );
-		$method->setAccessible( true );
-
-		return $method->invoke( $abtest, $test_name );
 	}
 }

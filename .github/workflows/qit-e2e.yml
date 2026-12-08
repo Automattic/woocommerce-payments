@@ -1,6 +1,11 @@
 name: QIT E2E Tests
 
+permissions:
+  contents: read
+
 on:
+  schedule:
+    - cron: '0 */6 * * *'
   push:
     branches:
       - develop
@@ -56,43 +61,44 @@ jobs:
           [[ -n "$BETA_VERSION" ]] && echo "Beta version: $BETA_VERSION" >&2 || echo "No beta version available" >&2
           [[ -n "$RC_VERSION" ]] && echo "RC version: $RC_VERSION" >&2 || echo "No RC version available" >&2
 
-          # Build scheduled matrix: L-1 + latest stable + nightly WC, PHP 8.3, all projects
+          # Build push matrix: L-1 + latest stable + nightly WC, PHP 8.4, all projects
           # All combinations use WP latest by default
           MATRIX_ENTRIES=()
           for wc_version in "$L1_VERSION" "$LATEST_WC_VERSION" "nightly"; do
             for project in "shopper" "merchant" "subscriptions"; do
-              MATRIX_ENTRIES+=("{\"woocommerce\":\"$wc_version\",\"wordpress\":\"latest\",\"php\":\"8.3\",\"project\":\"$project\"}")
+              MATRIX_ENTRIES+=("{\"woocommerce\":\"$wc_version\",\"wordpress\":\"latest\",\"php\":\"8.4\",\"project\":\"$project\"}")
             done
           done
 
           # Add beta version tests (if available)
           if [[ -n "$BETA_VERSION" ]]; then
             for project in "shopper" "merchant" "subscriptions"; do
-              MATRIX_ENTRIES+=("{\"woocommerce\":\"$BETA_VERSION\",\"wordpress\":\"latest\",\"php\":\"8.3\",\"project\":\"$project\"}")
+              MATRIX_ENTRIES+=("{\"woocommerce\":\"$BETA_VERSION\",\"wordpress\":\"latest\",\"php\":\"8.4\",\"project\":\"$project\"}")
             done
           fi
 
           # Add RC version tests (if available)
           if [[ -n "$RC_VERSION" ]]; then
             for project in "shopper" "merchant" "subscriptions"; do
-              MATRIX_ENTRIES+=("{\"woocommerce\":\"$RC_VERSION\",\"wordpress\":\"latest\",\"php\":\"8.3\",\"project\":\"$project\"}")
+              MATRIX_ENTRIES+=("{\"woocommerce\":\"$RC_VERSION\",\"wordpress\":\"latest\",\"php\":\"8.4\",\"project\":\"$project\"}")
             done
           fi
 
-          # Add WP nightly tests (WP nightly + WC latest stable + PHP 8.3 only)
+          # Add WP nightly tests (WP nightly + WC latest stable + PHP 8.4 only)
           for project in "shopper" "merchant" "subscriptions"; do
-            MATRIX_ENTRIES+=("{\"woocommerce\":\"$LATEST_WC_VERSION\",\"wordpress\":\"nightly\",\"php\":\"8.3\",\"project\":\"$project\"}")
+            MATRIX_ENTRIES+=("{\"woocommerce\":\"$LATEST_WC_VERSION\",\"wordpress\":\"nightly\",\"php\":\"8.4\",\"project\":\"$project\"}")
           done
 
-          # Add PHP 8.4 tests (WC nightly + PHP 8.4 to catch newest PHP compatibility issues)
+          # Add PHP 8.3 tests (WC nightly + PHP 8.3, so 8.3 still runs on every push)
           for project in "shopper" "merchant" "subscriptions"; do
-            MATRIX_ENTRIES+=("{\"woocommerce\":\"nightly\",\"wordpress\":\"latest\",\"php\":\"8.4\",\"project\":\"$project\"}")
+            MATRIX_ENTRIES+=("{\"woocommerce\":\"nightly\",\"wordpress\":\"latest\",\"php\":\"8.3\",\"project\":\"$project\"}")
           done
 
           MATRIX_JSON=$(printf '%s\n' "${MATRIX_ENTRIES[@]}" | jq -s '{"include": .}' -c)
           echo "matrix=$MATRIX_JSON" >> $GITHUB_OUTPUT
 
   qit-e2e:
+    # qit-slack-summary parses this name to find the job's results artifact.
     name: "${{ matrix.project }} | WP ${{ matrix.wordpress }} | WC ${{ matrix.woocommerce }} | PHP ${{ matrix.php }}"
     needs: [build, generate-matrix]
     strategy:
@@ -132,3 +138,4 @@ jobs:
         with:
           slack-token: ${{ secrets.E2E_SLACK_TOKEN }}
           channel-id: ${{ secrets.E2E_SLACK_CHANNEL_ID }}
+          skip-repeats: 'true'

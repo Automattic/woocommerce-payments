@@ -54,6 +54,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function set_up() {
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway() );
 
 		// The failure paths under test log through wc_get_logger(). Returning null from this
 		// filter stops the handlers, so the tests do not write into wp-content/uploads/wc-logs.
@@ -149,6 +150,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 			'card' => [
 				'brand'         => 'visa',
 				'display_brand' => 'cartes_bancaires',
+				'networks'      => [ 'preferred' => 'mastercard' ],
 				'last4'         => '4242',
 				'exp_month'     => 6,
 				'exp_year'      => $expiry_year,
@@ -189,95 +191,9 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test add SEPA token to user with deferred intent creation UPE.
-	 */
-	public function test_add_token_to_user_for_sepa_deferred_intent_creation_upe() {
-		$mock_payment_method = [
-			'id'         => 'pm_mock',
-			'sepa_debit' => [
-				'last4' => '3000',
-			],
-			'type'       => Payment_Method::SEPA,
-		];
-
-		$token = $this->token_service->add_token_to_user( $mock_payment_method, wp_get_current_user() );
-
-		$this->assertEquals( 'woocommerce_payments_sepa_debit', $token->get_gateway_id() );
-		$this->assertEquals( 1, $token->get_user_id() );
-		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( '3000', $token->get_last4() );
-		$this->assertInstanceOf( WC_Payment_Token_WCPay_SEPA::class, $token );
-	}
-
-	/**
-	 * Test add SEPA token to user with deferred intent UPE.
-	 */
-	public function test_add_token_to_user_for_sepa_deferred_upe() {
-		$mock_payment_method = [
-			'id'         => 'pm_mock',
-			'sepa_debit' => [
-				'last4' => '3000',
-			],
-			'type'       => Payment_Method::SEPA,
-		];
-
-		$token = $this->token_service->add_token_to_user( $mock_payment_method, wp_get_current_user() );
-
-		$this->assertEquals( 'woocommerce_payments_sepa_debit', $token->get_gateway_id() );
-		$this->assertEquals( 1, $token->get_user_id() );
-		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( '3000', $token->get_last4() );
-		$this->assertInstanceOf( WC_Payment_Token_WCPay_SEPA::class, $token );
-	}
-
-	/**
 	 * Test add Link token to user.
 	 */
 	public function test_add_token_to_user_for_link() {
-		$mock_payment_method = [
-			'id'   => 'pm_mock',
-			'link' => [
-				'email' => 'test@test.com',
-			],
-			'type' => Payment_Method::LINK,
-		];
-
-		$token = $this->token_service->add_token_to_user( $mock_payment_method, wp_get_current_user() );
-
-		$this->assertSame( 'woocommerce_payments', $token->get_gateway_id() );
-		$this->assertSame( 1, $token->get_user_id() );
-		$this->assertSame( 'pm_mock', $token->get_token() );
-		$this->assertSame( 'test@test.com', $token->get_email() );
-		$this->assertSame( '***test@test.com', $token->get_redacted_email() );
-		$this->assertInstanceOf( WC_Payment_Token_WCPay_Link::class, $token );
-	}
-
-	/**
-	 * Test add Link token to user with split UPE.
-	 */
-	public function test_add_token_to_user_for_link_split_upe() {
-		$mock_payment_method = [
-			'id'   => 'pm_mock',
-			'link' => [
-				'email' => 'test@test.com',
-			],
-			'type' => Payment_Method::LINK,
-		];
-
-		$token = $this->token_service->add_token_to_user( $mock_payment_method, wp_get_current_user() );
-
-		$this->assertSame( 'woocommerce_payments', $token->get_gateway_id() );
-		$this->assertSame( 1, $token->get_user_id() );
-		$this->assertSame( 'pm_mock', $token->get_token() );
-		$this->assertSame( 'test@test.com', $token->get_email() );
-		$this->assertSame( '***test@test.com', $token->get_redacted_email() );
-		$this->assertInstanceOf( WC_Payment_Token_WCPay_Link::class, $token );
-	}
-
-	/**
-	 * Test add Link token to user with deferred intent UPE.
-	 */
-	public function test_add_token_to_user_for_link_deferred_upe() {
 		$mock_payment_method = [
 			'id'   => 'pm_mock',
 			'link' => [
@@ -338,11 +254,14 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertInstanceOf( WC_Payment_Token_WCPay_Amazon_Pay::class, $token );
 	}
 
-	public function test_add_payment_method_to_user() {
+	/**
+	 * @dataProvider provider_add_payment_method_to_user
+	 */
+	public function test_add_payment_method_to_user( array $brand_fields, string $expected_card_type ) {
 		$expiry_year         = intval( gmdate( 'Y' ) ) + 1;
 		$mock_payment_method = [
 			'id'   => 'pm_mock',
-			'card' => [
+			'card' => $brand_fields + [
 				'brand'     => 'visa',
 				'last4'     => '4242',
 				'exp_month' => 6,
@@ -357,77 +276,28 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 			->with( 'pm_mock' )
 			->willReturn( $mock_payment_method );
 
-		$token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], wp_get_current_user() );
+		$shopper = wp_get_current_user();
+		wp_set_current_user( 0 );
+
+		$saved_token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], $shopper );
+		$token       = WC_Payment_Tokens::get( $saved_token->get_id() );
+		$this->assertInstanceOf( WC_Payment_Token_CC::class, $token );
 
 		$this->assertEquals( 'woocommerce_payments', $token->get_gateway_id() );
 		$this->assertEquals( 1, $token->get_user_id() );
 		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( 'visa', $token->get_card_type() );
+		$this->assertSame( $expected_card_type, $token->get_card_type() );
 		$this->assertEquals( '4242', $token->get_last4() );
 		$this->assertEquals( '06', $token->get_expiry_month() );
 		$this->assertEquals( $expiry_year, $token->get_expiry_year() );
 	}
 
-	public function test_add_cobranded_payment_method_to_user_with_preferred_network() {
-		$expiry_year         = intval( gmdate( 'Y' ) ) + 1;
-		$mock_payment_method = [
-			'id'   => 'pm_mock',
-			'card' => [
-				'brand'     => 'visa',
-				'networks'  => [ 'preferred' => 'cartes_bancaires' ],
-				'last4'     => '4242',
-				'exp_month' => 6,
-				'exp_year'  => $expiry_year,
-			],
-			'type' => Payment_Method::CARD,
+	public function provider_add_payment_method_to_user(): array {
+		return [
+			'base brand'        => [ [], 'visa' ],
+			'preferred network' => [ [ 'networks' => [ 'preferred' => 'cartes_bancaires' ] ], 'cartes_bancaires' ],
+			'display brand'     => [ [ 'display_brand' => 'cartes_bancaires' ], 'cartes_bancaires' ],
 		];
-
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'get_payment_method' )
-			->with( 'pm_mock' )
-			->willReturn( $mock_payment_method );
-
-		$token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], wp_get_current_user() );
-
-		$this->assertEquals( 'woocommerce_payments', $token->get_gateway_id() );
-		$this->assertEquals( 1, $token->get_user_id() );
-		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( 'cartes_bancaires', $token->get_card_type() );
-		$this->assertEquals( '4242', $token->get_last4() );
-		$this->assertEquals( '06', $token->get_expiry_month() );
-		$this->assertEquals( $expiry_year, $token->get_expiry_year() );
-	}
-
-	public function test_add_cobranded_payment_method_to_user_with_display_brand() {
-		$expiry_year         = intval( gmdate( 'Y' ) ) + 1;
-		$mock_payment_method = [
-			'id'   => 'pm_mock',
-			'card' => [
-				'brand'         => 'visa',
-				'display_brand' => 'cartes_bancaires',
-				'last4'         => '4242',
-				'exp_month'     => 6,
-				'exp_year'      => $expiry_year,
-			],
-			'type' => Payment_Method::CARD,
-		];
-
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'get_payment_method' )
-			->with( 'pm_mock' )
-			->willReturn( $mock_payment_method );
-
-		$token = $this->token_service->add_payment_method_to_user( $mock_payment_method['id'], wp_get_current_user() );
-
-		$this->assertEquals( 'woocommerce_payments', $token->get_gateway_id() );
-		$this->assertEquals( 1, $token->get_user_id() );
-		$this->assertEquals( 'pm_mock', $token->get_token() );
-		$this->assertEquals( 'cartes_bancaires', $token->get_card_type() );
-		$this->assertEquals( '4242', $token->get_last4() );
-		$this->assertEquals( '06', $token->get_expiry_month() );
-		$this->assertEquals( $expiry_year, $token->get_expiry_year() );
 	}
 
 	public function test_woocommerce_payment_token_deleted() {
@@ -695,8 +565,9 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_woocommerce_get_customer_payment_tokens() {
-		$token  = $this->generate_sepa_token( 'pm_mock0' );
-		$tokens = [ $token ];
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		delete_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY );
+		$tokens = $this->key_by_id( $this->generate_sepa_token( 'pm_mock0' ) );
 
 		$mock_payment_methods = [
 			$this->generate_card_pm_response( 'pm_mock1' ),
@@ -711,14 +582,12 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_payment_methods_for_customer' )
-			->with( 'cus_12345' )
+			->with( 'cus_12345', 'card' )
 			->willReturn( $mock_payment_methods );
 
-		$result        = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, 'woocommerce_payments' );
-		$result_tokens = array_values( $result );
-		$this->assertEquals( 'pm_mock0', $result_tokens[0]->get_token() );
-		$this->assertEquals( 'pm_mock1', $result_tokens[1]->get_token() );
-		$this->assertEquals( 'pm_mock2', $result_tokens[2]->get_token() );
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, 'woocommerce_payments' );
+
+		$this->assertSame( [ 'pm_mock1', 'pm_mock2' ], $this->get_stripe_ids( $result ) );
 	}
 
 	public function test_woocommerce_get_customer_payment_tokens_multiple_tokens_multiple_types() {
@@ -922,21 +791,18 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		];
 		$gateway                     = WC_Payments::get_gateway();
 		$gateway->settings['upe_enabled_payment_method_ids'] = $enabled_upe_payment_methods;
-		$tokens      = [];
-		$customer_id = 'cus_12345';
-
 		$this->mock_customer_service
 			->expects( $this->any() )
 			->method( 'get_customer_id_by_user_id' )
-			->willReturn( $customer_id );
+			->willReturn( 'cus_12345' );
 
 		$this->mock_customer_service
 			->expects( $this->exactly( 3 ) )
 			->method( 'get_payment_methods_for_customer' )
 			->withConsecutive(
-				[ $customer_id, Payment_Method::CARD ],
-				[ $customer_id, Payment_Method::LINK ],
-				[ $customer_id, Payment_Method::SEPA ],
+				[ 'cus_12345', 'card' ],
+				[ 'cus_12345', 'link' ],
+				[ 'cus_12345', 'sepa_debit' ],
 			)
 			->willReturnOnConsecutiveCalls(
 				[
@@ -950,8 +816,241 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 				],
 			);
 
-		$this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+		$card_gateway_tokens = $this->token_service->woocommerce_get_customer_payment_tokens( [], '1', WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$sepa_gateway_tokens = $this->token_service->woocommerce_get_customer_payment_tokens( [], '1', WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+
+		$this->assertSame( [ 'pm_mock0', 'pm_mock_3' ], $this->get_stripe_ids( $card_gateway_tokens ) );
+		$this->assertSame( [ 'pm_mock_2' ], $this->get_stripe_ids( $sepa_gateway_tokens ) );
+		[ $card, $link ] = array_values( $card_gateway_tokens );
+		[ $sepa ]        = array_values( $sepa_gateway_tokens );
+
+		$this->assertInstanceOf( WC_Payment_Token_CC::class, $card );
+		$this->assertInstanceOf( WC_Payment_Token_WCPay_Link::class, $link );
+		$this->assertInstanceOf( WC_Payment_Token_WCPay_SEPA::class, $sepa );
+		$this->assertSame( [ 'visa', '4242', '06', '2111' ], [ $card->get_card_type(), $card->get_last4(), $card->get_expiry_month(), $card->get_expiry_year() ] );
+		$this->assertSame( 'test@test.com', $link->get_email() );
+		$this->assertSame( '1234', $sepa->get_last4() );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_keeps_tokens_of_turned_off_methods() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		$card_token       = $this->generate_card_token( 'pm_card' );
+		$stale_card_token = $this->generate_card_token( 'pm_card_gone' );
+		$sepa_token       = $this->generate_sepa_token( 'pm_sepa', 0, WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+		$amazon_pay_token = $this->generate_amazon_pay_token( 'pm_amazon_pay' );
+		$tokens           = $this->key_by_id( $card_token, $stale_card_token, $sepa_token, $amazon_pay_token );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'get_payment_methods_for_customer' )
+			->with( 'cus_12345', 'card' )
+			->willReturn( [ $this->generate_card_pm_response( 'pm_card' ) ] );
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, '' );
+
+		$this->assertSame( [ 'pm_card' ], $this->get_stripe_ids( $result ) );
+		$this->assertNull( WC_Payment_Tokens::get( $stale_card_token->get_id() ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $sepa_token->get_id() ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $amazon_pay_token->get_id() ) );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_keeps_link_tokens_when_link_is_turned_off() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		$card_token = $this->generate_card_token( 'pm_card' );
+		$link_token = $this->generate_link_token( 'pm_link' );
+		WC_Data_Store::load( 'payment-token' )->set_default_status( $link_token->get_id(), true );
+		$tokens = $this->key_by_id( $card_token, WC_Payment_Tokens::get( $link_token->get_id() ) );
+
+		$this->assertTrue( WC_Payment_Tokens::get( $link_token->get_id() )->is_default() );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'get_payment_methods_for_customer' )
+			->with( 'cus_12345', 'card' )
+			->willReturn( [ $this->generate_card_pm_response( 'pm_card' ) ] );
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( [ 'pm_card' ], $this->get_stripe_ids( $result ) );
+
+		$kept_link_token = WC_Payment_Tokens::get( $link_token->get_id() );
+		$this->assertNotNull( $kept_link_token );
+		$this->assertFalse( $kept_link_token->is_default() );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_hides_unsynced_types_when_over_the_token_limit() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		update_option( 'posts_per_page', 2 );
+		$card_token = $this->generate_card_token( 'pm_card' );
+		$link_token = $this->generate_link_token( 'pm_link' );
+		WC_Data_Store::load( 'payment-token' )->set_default_status( $link_token->get_id(), true );
+		$tokens = $this->key_by_id( $card_token, WC_Payment_Tokens::get( $link_token->get_id() ) );
+
+		$this->mock_customer_service
+			->expects( $this->never() )
+			->method( 'get_payment_methods_for_customer' );
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( [ 'pm_card' ], $this->get_stripe_ids( $result ) );
+
+		$kept_link_token = WC_Payment_Tokens::get( $link_token->get_id() );
+		$this->assertNotNull( $kept_link_token );
+		$this->assertFalse( $kept_link_token->is_default() );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_hides_every_row_of_an_unsynced_payment_method() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		$card_token     = $this->generate_card_token( 'pm_card' );
+		$link_token     = $this->generate_link_token( 'pm_link' );
+		$duplicate_link = $this->generate_link_token( 'pm_link' );
+		$tokens         = $this->key_by_id( $card_token, $link_token, $duplicate_link );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->method( 'get_payment_methods_for_customer' )
+			->willReturn( [ $this->generate_card_pm_response( 'pm_card' ) ] );
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( [ 'pm_card' ], $this->get_stripe_ids( $result ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $link_token->get_id() ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $duplicate_link->get_id() ) );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_makes_an_imported_token_default_when_the_default_is_hidden() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		$link_token = $this->generate_link_token( 'pm_link' );
+		$link_token->set_user_id( 1 );
+		$link_token->save();
+		WC_Data_Store::load( 'payment-token' )->set_default_status( $link_token->get_id(), true );
+		$tokens = $this->key_by_id( WC_Payment_Tokens::get( $link_token->get_id() ) );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->method( 'get_payment_methods_for_customer' )
+			->willReturn( [ $this->generate_card_pm_response( 'pm_new_card' ) ] );
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( [ 'pm_new_card' ], $this->get_stripe_ids( $result ) );
+		$this->assertTrue( array_values( $result )[0]->is_default() );
+		$this->assertFalse( WC_Payment_Tokens::get( $link_token->get_id() )->is_default() );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_deletes_unsynced_types_when_deleting_the_user() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		$card_token = $this->generate_card_token( 'pm_card' );
+		$link_token = $this->generate_link_token( 'pm_link' );
+		$tokens     = $this->key_by_id( $card_token, $link_token );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->method( 'get_payment_methods_for_customer' )
+			->willReturn( [ $this->generate_card_pm_response( 'pm_card' ) ] );
+
+		$result = $this->call_filter_while_deleting_user( $tokens, WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( [ 'pm_card' ], $this->get_stripe_ids( $result ) );
+		$this->assertNull( WC_Payment_Tokens::get( $link_token->get_id() ) );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_returns_unsynced_types_when_deleting_the_user_and_the_fetch_fails() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		$card_token = $this->generate_card_token( 'pm_card' );
+		$link_token = $this->generate_link_token( 'pm_link' );
+		$tokens     = $this->key_by_id( $card_token, $link_token );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->method( 'get_payment_methods_for_customer' )
+			->willThrowException( new \WCPay\Exceptions\API_Exception( 'Stripe is down.', 'api_error', 500 ) );
+
+		$result = $this->call_filter_while_deleting_user( $tokens, WC_Payment_Gateway_WCPay::GATEWAY_ID );
+
+		$this->assertSame( [ 'pm_card', 'pm_link' ], $this->get_stripe_ids( $result ) );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_deletes_tokens_of_enabled_type_with_empty_answer() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD, Payment_Method::SEPA ] );
+		$sepa_token = $this->generate_sepa_token( 'pm_sepa', 0, WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+		$tokens     = $this->key_by_id( $sepa_token );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->expects( $this->exactly( 2 ) )
+			->method( 'get_payment_methods_for_customer' )
+			->withConsecutive(
+				[ 'cus_12345', 'card' ],
+				[ 'cus_12345', 'sepa_debit' ]
+			)
+			->willReturn( [] );
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, '' );
+
+		$this->assertSame( [], $result );
+		$this->assertNull( WC_Payment_Tokens::get( $sepa_token->get_id() ) );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_reconciles_cached_and_fetched_types() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD, Payment_Method::LINK ] );
+		update_user_meta(
+			1,
+			WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY,
+			[
+				'customer_id'         => 'cus_12345',
+				'payment_method_card' => [ $this->generate_card_pm_response( 'pm_card' ) ],
+			]
+		);
+		$card_token       = $this->generate_card_token( 'pm_card' );
+		$stale_card_token = $this->generate_card_token( 'pm_card_gone' );
+		$link_token       = $this->generate_link_token( 'pm_link_gone' );
+		$sepa_token       = $this->generate_sepa_token( 'pm_sepa', 0, WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+		$tokens           = $this->key_by_id( $card_token, $stale_card_token, $link_token, $sepa_token );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'get_payment_methods_for_customer' )
+			->with( 'cus_12345', 'link' )
+			->willReturn( [] );
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, '1', '' );
+
+		$this->assertSame( [ 'pm_card' ], $this->get_stripe_ids( $result ) );
+		$this->assertNull( WC_Payment_Tokens::get( $stale_card_token->get_id() ) );
+		$this->assertNull( WC_Payment_Tokens::get( $link_token->get_id() ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $sepa_token->get_id() ) );
+
+		// An empty result for a retrievable type is reusable too. A second lookup must not fetch Link again.
+		$reloaded = $this->token_service->woocommerce_get_customer_payment_tokens( $result, '1', '' );
+		$this->assertSame( [ 'pm_card' ], $this->get_stripe_ids( $reloaded ) );
+	}
+
+	public function test_woocommerce_get_customer_payment_tokens_deletes_nothing_when_a_later_fetch_fails() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD, Payment_Method::SEPA ] );
+		$stale_card_token = $this->generate_card_token( 'pm_card_gone' );
+		$sepa_token       = $this->generate_sepa_token( 'pm_sepa', 0, WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA );
+		$link_token       = $this->generate_link_token( 'pm_link' );
+		$tokens           = $this->key_by_id( $stale_card_token, $sepa_token, $link_token );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$this->mock_customer_service
+			->expects( $this->exactly( 2 ) )
+			->method( 'get_payment_methods_for_customer' )
+			->willReturnOnConsecutiveCalls(
+				[],
+				$this->throwException( new \WCPay\Exceptions\API_Exception( 'Stripe is down.', 'api_error', 500 ) )
+			);
+
+		$result = $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, '' );
+
+		$this->assertSame( [ 'pm_card_gone', 'pm_sepa' ], $this->get_stripe_ids( $result ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $stale_card_token->get_id() ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $sepa_token->get_id() ) );
+		$this->assertNotNull( WC_Payment_Tokens::get( $link_token->get_id() ) );
 	}
 
 	/**
@@ -1022,10 +1121,10 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		return $token;
 	}
 
-	private function generate_sepa_token( $stripe_id, $wp_id = 0 ) {
+	private function generate_sepa_token( $stripe_id, $wp_id = 0, $gateway_id = 'woocommerce_payments' ) {
 		$token = new WC_Payment_Token_WCPay_SEPA();
 		$token->set_id( $wp_id );
-		$token->set_gateway_id( 'woocommerce_payments' );
+		$token->set_gateway_id( $gateway_id );
 		$token->set_token( $stripe_id );
 		$token->set_last4( '3000' );
 		$token->save();
@@ -1040,6 +1139,58 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$token->set_email( 'test@test.com' );
 		$token->save();
 		return $token;
+	}
+
+	private function generate_amazon_pay_token( $stripe_id ) {
+		$token = new WC_Payment_Token_WCPay_Amazon_Pay();
+		$token->set_gateway_id( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::AMAZON_PAY );
+		$token->set_token( $stripe_id );
+		$token->set_email( 'test@test.com' );
+		$token->set_user_id( 1 );
+		$token->save();
+		return $token;
+	}
+
+	/**
+	 * Keys tokens by their database ID, the way WooCommerce passes them to the filter.
+	 */
+	private function key_by_id( WC_Payment_Token ...$tokens ): array {
+		$keyed = [];
+		foreach ( $tokens as $token ) {
+			$keyed[ $token->get_id() ] = $token;
+		}
+		return $keyed;
+	}
+
+	private function get_stripe_ids( array $tokens ): array {
+		return array_values(
+			array_map(
+				function ( $token ) {
+					return $token->get_token();
+				},
+				$tokens
+			)
+		);
+	}
+
+	/**
+	 * Runs the filter as if WooCommerce called it from its `delete_user` cleanup, without deleting a user.
+	 */
+	private function call_filter_while_deleting_user( array $tokens, string $gateway_id ): array {
+		global $wp_current_filter;
+
+		$wp_current_filter[] = 'delete_user'; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Makes doing_action( 'delete_user' ) true without running its callbacks.
+		try {
+			return $this->token_service->woocommerce_get_customer_payment_tokens( $tokens, 1, $gateway_id );
+		} finally {
+			array_pop( $wp_current_filter );
+		}
+	}
+
+	private function set_enabled_payment_methods( array $payment_method_ids ): void {
+		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
+		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( $payment_method_ids );
+		WC_Payments::set_gateway( $mock_gateway );
 	}
 
 	/**
@@ -1084,8 +1235,8 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	 * @param int|null $user_id The user ID.
 	 */
 	public function test_clearing_with_network_saved_cards_enabled( ?int $user_id = null ) {
-		$user_id     = 1;
-		$cached_data = [
+		$cached_user_id = 1;
+		$cached_data    = [
 			'customer_id'         => 'cus_12345',
 			'payment_method_card' => [
 				$this->generate_card_pm_response( 'pm_test1' ),
@@ -1093,12 +1244,12 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		];
 
 		// Add cached data to user meta.
-		update_user_meta( $user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, $cached_data );
+		update_user_meta( $cached_user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, $cached_data );
 
 		// Mock network saved cards enabled using the filter.
 		add_filter( 'wcpay_force_network_saved_cards', '__return_true' );
 
-		if ( $user_id > 0 ) {
+		if ( null !== $user_id ) {
 			// Clear cached payment methods for user.
 			$this->token_service->clear_cached_payment_methods_for_user( $user_id );
 		} else {
@@ -1107,7 +1258,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		}
 
 		// Verify cached data still exists (should not be cleared when network saved cards is enabled).
-		$this->assertEquals( $cached_data, get_user_meta( $user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true ) );
+		$this->assertEquals( $cached_data, get_user_meta( $cached_user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true ) );
 
 		// Clean up the filter.
 		remove_filter( 'wcpay_force_network_saved_cards', '__return_true' );
@@ -1156,170 +1307,139 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'should_not_be_deleted', get_option( 'wcpay_other_option' ) );
 	}
 
-	/**
-	 * Test get_payment_methods_from_stripe method with cached data.
-	 */
-	public function test_get_payment_methods_from_stripe_with_cached_data() {
-		$user_id                = 1;
-		$customer_id            = 'cus_12345';
-		$gateway_id             = 'woocommerce_payments';
-		$cached_payment_methods = [
-			$this->generate_card_pm_response( 'pm_cached1' ),
-			$this->generate_card_pm_response( 'pm_cached2' ),
+	public function test_get_customer_payment_tokens_imports_cards_from_the_cache() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$second_card         = $this->generate_card_pm_response( 'pm_cached2' );
+		$second_card['card'] = [
+			'brand'     => 'mastercard',
+			'last4'     => '5555',
+			'exp_month' => 12,
+			'exp_year'  => '2112',
 		];
-		$cached_data            = [
-			'customer_id'         => $customer_id,
-			'payment_method_card' => $cached_payment_methods,
-		];
+		update_user_meta(
+			1,
+			WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY,
+			[
+				'customer_id'         => 'cus_12345',
+				'payment_method_card' => [
+					$this->generate_card_pm_response( 'pm_cached1' ),
+					$second_card,
+				],
+			]
+		);
 
-		// Add cached data to user meta.
-		update_user_meta( $user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, $cached_data );
+		$this->mock_customer_service->expects( $this->never() )->method( 'get_payment_methods_for_customer' );
 
-		// Mock gateway to return only card payment methods.
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ Payment_Method::CARD ] );
-		WC_Payments::set_gateway( $mock_gateway );
+		$tokens = $this->token_service->woocommerce_get_customer_payment_tokens( [], '1', WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
-		// Verify customer service is not called (since we're using cached data).
-		$this->mock_customer_service
-			->expects( $this->never() )
-			->method( 'get_payment_methods_for_customer' );
-
-		$result = $this->call_sut_method( 'get_payment_methods_from_stripe', $user_id, $customer_id, $gateway_id );
-
-		// Verify cached data is returned.
-		$this->assertEquals( $cached_payment_methods, $result );
+		$card_details = array_map(
+			static function ( $card ): array {
+				return [
+					$card->get_token(),
+					$card->get_card_type(),
+					$card->get_last4(),
+					$card->get_expiry_month(),
+					$card->get_expiry_year(),
+				];
+			},
+			array_values( $tokens )
+		);
+		$this->assertSame(
+			[
+				[ 'pm_cached1', 'visa', '4242', '06', '2111' ],
+				[ 'pm_cached2', 'mastercard', '5555', '12', '2112' ],
+			],
+			$card_details
+		);
 	}
 
-	/**
-	 * Test get_payment_methods_from_stripe method with different customer ID (cache miss).
-	 */
-	public function test_get_payment_methods_from_stripe_with_different_customer_id() {
-		$user_id                = 1;
-		$customer_id            = 'cus_12345';
-		$new_customer_id        = 'cus_67890';
-		$gateway_id             = 'woocommerce_payments';
-		$cached_payment_methods = [
-			$this->generate_card_pm_response( 'pm_cached1' ),
-		];
-		$cached_data            = [
-			'customer_id'         => $customer_id,
-			'payment_method_card' => $cached_payment_methods,
-		];
-
-		// Add cached data with different customer ID.
-		update_user_meta( $user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, $cached_data );
-
-		$new_payment_methods = [
+	public function test_get_customer_payment_tokens_refreshes_cache_for_a_changed_customer_id() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD ] );
+		update_user_meta(
+			1,
+			WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY,
+			[
+				'customer_id'         => 'cus_12345',
+				'payment_method_card' => [ $this->generate_card_pm_response( 'pm_cached1' ) ],
+			]
+		);
+		$new_card_methods = [
 			$this->generate_card_pm_response( 'pm_new1' ),
 			$this->generate_card_pm_response( 'pm_new2' ),
 		];
 
-		// Mock gateway to return enabled payment methods.
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ Payment_Method::CARD ] );
-		WC_Payments::set_gateway( $mock_gateway );
-
-		// Mock customer service to return new payment methods.
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_67890' );
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_payment_methods_for_customer' )
-			->with( $new_customer_id, Payment_Method::CARD )
-			->willReturn( $new_payment_methods );
+			->with( 'cus_67890', 'card' )
+			->willReturn( $new_card_methods );
 
-		$result = $this->call_sut_method( 'get_payment_methods_from_stripe', $user_id, $new_customer_id, $gateway_id );
+		$stored_tokens = $this->key_by_id( $this->generate_card_token( 'pm_new1' ), $this->generate_card_token( 'pm_new2' ) );
+		$tokens        = $this->token_service->woocommerce_get_customer_payment_tokens( $stored_tokens, '1', WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
-		// Verify new payment methods are returned.
-		$this->assertEquals( $new_payment_methods, $result );
-
-		// Verify cache is updated with new customer ID and payment methods.
-		$updated_cache = get_user_meta( $user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
-		$this->assertEquals( $new_customer_id, $updated_cache['customer_id'] );
-		$this->assertEquals( $new_payment_methods, $updated_cache['payment_method_card'] );
+		$this->assertSame( [ 'pm_new1', 'pm_new2' ], $this->get_stripe_ids( $tokens ) );
+		$cache = get_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
+		$this->assertSame( 'cus_67890', $cache['customer_id'] ?? null );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $new_card_methods ), wp_json_encode( $cache['payment_method_card'] ?? null ) );
 	}
 
-	/**
-	 * Test get_payment_methods_from_stripe method with no cached data.
-	 */
-	public function test_get_payment_methods_from_stripe_with_no_cached_data() {
-		$user_id      = 1;
-		$customer_id  = 'cus_12345';
-		$gateway_id   = 'woocommerce_payments';
-		$card_methods = [ $this->generate_card_pm_response( 'pm_new1' ) ];
-		$link_methods = [ $this->generate_link_pm_response( 'pm_new2' ) ];
+	public function test_get_customer_payment_tokens_caches_fresh_cards_and_link_by_type() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD, Payment_Method::LINK ] );
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$card_methods = [ $this->generate_card_pm_response( 'pm_card' ) ];
+		$link_methods = [ $this->generate_link_pm_response( 'pm_link' ) ];
 
-		// Mock gateway to return enabled payment methods.
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ Payment_Method::CARD, Payment_Method::LINK ] );
-		WC_Payments::set_gateway( $mock_gateway );
-
-		// Mock customer service to return payment methods.
 		$this->mock_customer_service
 			->expects( $this->exactly( 2 ) )
 			->method( 'get_payment_methods_for_customer' )
-			->withConsecutive(
-				[ $customer_id, Payment_Method::CARD ],
-				[ $customer_id, Payment_Method::LINK ]
-			)
-			->willReturnOnConsecutiveCalls(
-				$card_methods,
-				$link_methods
+			->with( 'cus_12345', $this->logicalOr( 'card', 'link' ) )
+			->willReturnMap(
+				[
+					// These keys match the literal method IDs expected in the customer API calls.
+					[ 'cus_12345', 'card', $card_methods ],
+					[ 'cus_12345', 'link', $link_methods ],
+				]
 			);
 
-		$result = $this->call_sut_method( 'get_payment_methods_from_stripe', $user_id, $customer_id, $gateway_id );
+		$link_token = $this->generate_link_token( 'pm_link' );
+		$link_token->set_user_id( 1 );
+		$link_token->save();
 
-		// Verify payment methods are returned.
-		$this->assertEquals( array_merge( $card_methods, $link_methods ), $result );
+		// Match the existing local tokens so reconciliation does not import a new token and clear the cache.
+		$stored_tokens = $this->key_by_id( $this->generate_card_token( 'pm_card' ), $link_token );
+		$tokens        = $this->token_service->woocommerce_get_customer_payment_tokens( $stored_tokens, '1', WC_Payment_Gateway_WCPay::GATEWAY_ID );
 
-		// Verify cache is created with payment methods by type.
-		$cached_data = get_user_meta( $user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
-		$this->assertEquals( $customer_id, $cached_data['customer_id'] );
-		$this->assertEquals( $card_methods, $cached_data['payment_method_card'] );
-		$this->assertEquals( $link_methods, $cached_data['payment_method_link'] );
+		$this->assertSame( [ 'pm_card', 'pm_link' ], $this->get_stripe_ids( $tokens ) );
+		$cache = get_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
+		$this->assertSame( 'cus_12345', $cache['customer_id'] ?? null );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $card_methods ), wp_json_encode( $cache['payment_method_card'] ?? null ) );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $link_methods ), wp_json_encode( $cache['payment_method_link'] ?? null ) );
 	}
 
-	/**
-	 * Test get_payment_methods_from_stripe method with SEPA gateway.
-	 */
-	public function test_get_payment_methods_from_stripe_with_sepa_gateway() {
-		$user_id         = 1;
-		$customer_id     = 'cus_12345';
-		$gateway_id      = 'woocommerce_payments_sepa_debit';
-		$payment_methods = [
-			$this->generate_sepa_pm_response( 'pm_sepa1' ),
-		];
+	public function test_get_customer_payment_tokens_fetches_only_sepa_for_the_sepa_gateway() {
+		$this->set_enabled_payment_methods( [ Payment_Method::CARD, Payment_Method::SEPA ] );
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_12345' );
+		$payment_methods = [ $this->generate_sepa_pm_response( 'pm_sepa1' ) ];
 
-		// Mock gateway to return enabled payment methods.
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ Payment_Method::SEPA ] );
-		WC_Payments::set_gateway( $mock_gateway );
-
-		// Mock customer service to return SEPA payment methods.
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_payment_methods_for_customer' )
-			->with( $customer_id, Payment_Method::SEPA )
+			->with( 'cus_12345', 'sepa_debit' )
 			->willReturn( $payment_methods );
 
-		$result = $this->call_sut_method( 'get_payment_methods_from_stripe', $user_id, $customer_id, $gateway_id );
+		$gateway_id = WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::SEPA;
+		$sepa_token = $this->generate_sepa_token( 'pm_sepa1', 0, $gateway_id );
+		$sepa_token->set_user_id( 1 );
+		$sepa_token->save();
 
-		// Verify SEPA payment methods are returned.
-		$this->assertEquals( $payment_methods, $result );
+		$tokens = $this->token_service->woocommerce_get_customer_payment_tokens( $this->key_by_id( $sepa_token ), '1', $gateway_id );
 
-		// Verify cache is created with correct payment method type key.
-		$cached_data = get_user_meta( $user_id, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
-		$this->assertEquals( $customer_id, $cached_data['customer_id'] );
-		$this->assertEquals( $payment_methods, $cached_data['payment_method_sepa_debit'] );
-	}
-
-	private function call_sut_method( $method_name, $user_id, $customer_id, $gateway_id ) {
-		// Use reflection to access private method.
-		$reflection = new ReflectionClass( $this->token_service );
-		$method     = $reflection->getMethod( $method_name );
-		$method->setAccessible( true );
-
-		// Call the private method.
-		return $method->invoke( $this->token_service, $user_id, $customer_id, $gateway_id );
+		$this->assertSame( [ 'pm_sepa1' ], $this->get_stripe_ids( $tokens ) );
+		$cache = get_user_meta( 1, WC_Payments_Token_Service::CACHED_PAYMENT_METHODS_META_KEY, true );
+		$this->assertSame( 'cus_12345', $cache['customer_id'] ?? null );
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $payment_methods ), wp_json_encode( $cache['payment_method_sepa_debit'] ?? null ) );
 	}
 
 	/**
@@ -1379,19 +1499,6 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 	 * Ensures get_account_saved_payment_methods_list_item_wallet returns wallet display name.
 	 */
 	public function test_get_account_saved_payment_methods_list_item_wallet_google_pay() {
-		// Create a mock payment method that returns the title.
-		$mock_payment_method = $this->createMock( WCPay\Payment_Methods\UPE_Payment_Method::class );
-		$mock_payment_method->method( 'get_title' )->willReturn( 'Google Pay' );
-
-		// Use Reflection to inject the mock into WC_Payments' payment method map.
-		$reflection = new ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_method_map' );
-		$property->setAccessible( true );
-		$original_map          = $property->getValue();
-		$new_map               = $original_map;
-		$new_map['google_pay'] = $mock_payment_method;
-		$property->setValue( null, $new_map );
-
 		$token = new WC_Payment_Token_CC();
 		$token->set_gateway_id( 'woocommerce_payments' );
 		$token->set_token( 'pm_mock' );
@@ -1413,28 +1520,12 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$result = $this->token_service->get_account_saved_payment_methods_list_item_wallet( $item, $token );
 
 		$this->assertEquals( 'Google Pay Visa', $result['method']['brand'] );
-
-		// Restore original payment method map.
-		$property->setValue( null, $original_map );
 	}
 
 	/**
 	 * Ensures get_account_saved_payment_methods_list_item_wallet returns wallet display name for Apple Pay.
 	 */
 	public function test_get_account_saved_payment_methods_list_item_wallet_apple_pay() {
-		// Create a mock payment method that returns the title.
-		$mock_payment_method = $this->createMock( WCPay\Payment_Methods\UPE_Payment_Method::class );
-		$mock_payment_method->method( 'get_title' )->willReturn( 'Apple Pay' );
-
-		// Use Reflection to inject the mock into WC_Payments' payment method map.
-		$reflection = new ReflectionClass( WC_Payments::class );
-		$property   = $reflection->getProperty( 'payment_method_map' );
-		$property->setAccessible( true );
-		$original_map         = $property->getValue();
-		$new_map              = $original_map;
-		$new_map['apple_pay'] = $mock_payment_method;
-		$property->setValue( null, $new_map );
-
 		$token = new WC_Payment_Token_CC();
 		$token->set_gateway_id( 'woocommerce_payments' );
 		$token->set_token( 'pm_mock' );
@@ -1456,9 +1547,6 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$result = $this->token_service->get_account_saved_payment_methods_list_item_wallet( $item, $token );
 
 		$this->assertEquals( 'Apple Pay Mastercard', $result['method']['brand'] );
-
-		// Restore original payment method map.
-		$property->setValue( null, $original_map );
 	}
 
 	/**
@@ -1561,7 +1649,7 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 			$token
 		);
 
-		$this->assertSame( 'Stripe Link email', $result['method']['brand'] );
+		$this->assertSame( 'Link email', $result['method']['brand'] );
 		$this->assertSame( '***uyer@link.com', $result['method']['last4'] );
 	}
 
@@ -1583,12 +1671,12 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'Onelink email', $result['method']['brand'] );
 	}
 
-	public function test_link_token_display_name_uses_stripe_link_for_us_account() {
+	public function test_link_token_display_name_uses_link_for_us_account() {
 		$this->set_mock_gateway_account_country( \WCPay\Constants\Country_Code::UNITED_STATES );
 
 		$token = WC_Helper_Token::create_link_token( 'pm_link_1', 1, 'buyer@link.com' );
 
-		$this->assertSame( 'Stripe Link email ending in ***uyer@link.com', $token->get_display_name() );
+		$this->assertSame( 'Link email ending in ***uyer@link.com', $token->get_display_name() );
 	}
 
 	public function test_link_token_display_name_uses_onelink_for_gb_account() {
@@ -1601,7 +1689,8 @@ class WC_Payments_Token_Service_Test extends WCPAY_UnitTestCase {
 
 	public function test_normalize_stripe_link_label_handles_onelink() {
 		$this->assertSame( 'Onelink email', $this->token_service->normalize_stripe_link_label( 'onelink email' ) );
-		$this->assertSame( 'Stripe Link email', $this->token_service->normalize_stripe_link_label( 'stripe link email' ) );
+		$this->assertSame( 'Link email', $this->token_service->normalize_stripe_link_label( 'stripe link email' ) );
+		$this->assertSame( 'Link email', $this->token_service->normalize_stripe_link_label( 'link email' ) );
 		$this->assertSame( 'anything else', $this->token_service->normalize_stripe_link_label( 'anything else' ) );
 	}
 

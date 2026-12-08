@@ -44,28 +44,17 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 	];
 
 	/**
-	 * Test post types count.
-	 *
-	 * @var array
-	 */
-	private $post_types_count = [
-		'post'       => 1,
-		'page'       => 4,
-		'attachment' => 0,
-		'product'    => 12,
-	];
-
-	/**
-	 * Test posts.
-	 *
-	 * @var array
-	 */
-	private $test_posts = [];
-
-	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
+		$this->capture_option_cache(
+			'woocommerce_shop_page_id',
+			'woocommerce_cart_page_id',
+			'woocommerce_checkout_page_id',
+			'woocommerce_myaccount_page_id',
+			'woocommerce_refund_returns_page_id',
+			'active_plugins'
+		);
 		parent::set_up();
 
 		$this->mock_api_client       = $this->createMock( WC_Payments_API_Client::class );
@@ -76,21 +65,6 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 		// (via WC_Payments::get_action_scheduler_service()), whose in-request dedupe set persists
 		// across PHPUnit test methods. Reset it so schedule_job() actually schedules each test.
 		WC_Payments::get_action_scheduler_service()->reset_scheduled_in_request();
-
-		$this->add_stylesheet_filter();
-		$this->add_option_active_plugins_filter();
-		$this->insert_test_posts();
-	}
-
-	/**
-	 * Post-test anarchy
-	 */
-	public function tear_down() {
-		parent::tear_down();
-
-		$this->remove_stylesheet_filters();
-		$this->remove_option_active_plugins_filters();
-		$this->delete_test_posts();
 	}
 
 	/**
@@ -115,7 +89,7 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 				'method' => 'update_compatibility_data',
 			],
 			'after_switch_theme'                     => [
-				'filter' => 'woocommerce_payments_account_refreshed',
+				'filter' => 'after_switch_theme',
 				'method' => 'update_compatibility_data',
 			],
 			'wc_payments_get_onboarding_data_args'   => [
@@ -125,61 +99,42 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	public function test_update_compatibility_data_adds_scheduled_job() {
-		// Arrange: Clear all previously scheduled compatibility update jobs.
-		as_unschedule_all_actions( Compatibility_Service::UPDATE_COMPATIBILITY_DATA );
-
-		// Act: Call the method we're testing.
-		$this->compatibility_service->update_compatibility_data();
-
-		// Assert: Test the scheduled actions.
-		$actions = as_get_scheduled_actions(
-			[
-				'hook'   => Compatibility_Service::UPDATE_COMPATIBILITY_DATA,
-				'status' => ActionScheduler_Store::STATUS_PENDING,
-				'group'  => WC_Payments_Action_Scheduler_Service::GROUP_ID,
-			]
-		);
-
-		$this->assertCount( 1, $actions );
-		$action = array_pop( $actions );
-		$this->assertInstanceOf( ActionScheduler_Action::class, $action );
-	}
-
 	public function test_update_compatibility_data_adds_a_single_scheduled_job() {
-		// Arrange: Clear all previously scheduled compatibility update jobs.
 		as_unschedule_all_actions( Compatibility_Service::UPDATE_COMPATIBILITY_DATA );
+		$query = [
+			'hook'   => 'wcpay_update_compatibility_data',
+			'status' => ActionScheduler_Store::STATUS_PENDING,
+		];
 
-		// Act: Call the method we're testing.
-		$this->compatibility_service->update_compatibility_data();
-		$this->compatibility_service->update_compatibility_data();
-		$this->compatibility_service->update_compatibility_data();
-		$this->compatibility_service->update_compatibility_data();
+		/** This action is documented in includes/class-wc-payments-account.php. */
+		do_action( 'woocommerce_payments_account_refreshed', false );
 
-		// Assert: Test the scheduled actions.
-		$actions = as_get_scheduled_actions(
-			[
-				'hook'   => Compatibility_Service::UPDATE_COMPATIBILITY_DATA,
-				'status' => ActionScheduler_Store::STATUS_PENDING,
-				'group'  => WC_Payments_Action_Scheduler_Service::GROUP_ID,
-			]
-		);
-
+		$actions = as_get_scheduled_actions( $query );
 		$this->assertCount( 1, $actions );
-		$action = array_pop( $actions );
+		$action = reset( $actions );
 		$this->assertInstanceOf( ActionScheduler_Action::class, $action );
+		$this->assertSame( 'woocommerce_payments', $action->get_group() );
+		$this->assertSame( [], $action->get_args() );
+
+		/** This action is documented in includes/class-wc-payments-account.php. */
+		do_action( 'woocommerce_payments_account_refreshed', false );
+
+		$this->assertSame( array_keys( $actions ), array_keys( as_get_scheduled_actions( $query ) ) );
 	}
 
 	public function test_update_compatibility_data_hook_active_plugins_false() {
+		$page_ids = $this->prepare_compatibility_payload();
+
 		// Arrange: Create the expected value to be passed to update_compatibility_data.
 		$expected = $this->get_mock_compatibility_data(
+			$page_ids,
 			[
 				'active_plugins' => [],
 			]
 		);
 
 		// Arrange: Purposely break/delete the active_plugins option in WP.
-		$this->break_active_plugins_option();
+		delete_option( 'active_plugins' );
 
 		// Arrange/Assert: Set the expectations for update_compatibility_data.
 		$this->mock_api_client
@@ -189,9 +144,6 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 
 		// Act: Call the method we're testing.
 		$this->compatibility_service->update_compatibility_data_hook();
-
-		// Arrange: Fix the broke active_plugins option in WP.
-		$this->fix_active_plugins_option();
 	}
 
 	/**
@@ -200,8 +152,11 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_update_compatibility_data_permalinks_not_set
 	 */
 	public function test_update_compatibility_data_hook_permalinks_not_set( $page_name ) {
+		$page_ids = $this->prepare_compatibility_payload();
+
 		// Arrange: Create the expected value to be passed to update_compatibility_data.
 		$expected = $this->get_mock_compatibility_data(
+			$page_ids,
 			[
 				'woocommerce_' . $page_name => 'Not set',
 			]
@@ -229,8 +184,10 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_add_compatibility_onboarding_data() {
+		$page_ids = $this->prepare_compatibility_payload();
+
 		// Arrange: Create the expected value.
-		$expected = [ 'compatibility_data' => $this->get_mock_compatibility_data() ];
+		$expected = [ 'compatibility_data' => $this->get_mock_compatibility_data( $page_ids ) ];
 
 		// Act/Assert: Call the method we're testing and confirm we get the expected value.
 		$this->assertSame( $expected, $this->compatibility_service->add_compatibility_onboarding_data( [] ) );
@@ -239,179 +196,61 @@ class Compatibility_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Returns the mock compatibility data.
 	 *
-	 * @param array $args If any values need to be overridden, the values can be added here.
+	 * @param array $page_ids WooCommerce pages used by the case.
+	 * @param array $args     Overrides for deliberately missing settings.
 	 *
 	 * @return array
 	 */
-	private function get_mock_compatibility_data( array $args = [] ): array {
+	private function get_mock_compatibility_data( array $page_ids, array $args = [] ): array {
 		return array_merge(
 			[
 				'woopayments_version'    => WCPAY_VERSION_NUMBER,
 				'woocommerce_version'    => WC_VERSION,
 				'woocommerce_permalinks' => get_option( 'woocommerce_permalinks', [] ),
-				'woocommerce_shop'       => get_permalink( wc_get_page_id( 'shop' ) ),
-				'woocommerce_cart'       => get_permalink( wc_get_page_id( 'cart' ) ),
-				'woocommerce_checkout'   => get_permalink( wc_get_page_id( 'checkout' ) ),
+				'woocommerce_shop'       => get_permalink( $page_ids['shop'] ),
+				'woocommerce_cart'       => get_permalink( $page_ids['cart'] ),
+				'woocommerce_checkout'   => get_permalink( $page_ids['checkout'] ),
 				'blog_theme'             => $this->stylesheet,
 				'active_plugins'         => $this->active_plugins,
-				'post_types_count'       => $this->post_types_count,
+				'post_types_count'       => [
+					'post'       => 1,
+					'page'       => 4,
+					'attachment' => 0,
+					'product'    => 2,
+				],
 			],
 			$args
 		);
 	}
 
 	/**
-	 * Adds a filter for the theme/stylesheet name.
-	 * Will use the default defined in the test class if no params passed.
+	 * Set up distinct published page, post and product counts for the payload.
 	 *
-	 * @param string $stylesheet The theme name you'd like to use, default null.
-	 *
-	 * @return void
+	 * @return array<string, int> WooCommerce pages.
 	 */
-	private function add_stylesheet_filter( $stylesheet = null ): void {
-		$stylesheet = $stylesheet ?? $this->stylesheet;
-		add_filter(
-			'stylesheet',
-			function ( $_unused_theme ) use ( $stylesheet ) {
-				return $stylesheet;
-			}
-		);
-	}
+	private function prepare_compatibility_payload(): array {
+		$this->restore_captured_option_cache_on_tear_down();
 
-	// Removes all stylesheet/theme name filters.
-	private function remove_stylesheet_filters(): void {
-		remove_all_filters( 'stylesheet' );
-	}
+		add_filter( 'stylesheet', fn() => $this->stylesheet );
+		add_filter( 'option_active_plugins', fn() => $this->active_plugins );
 
-	/**
-	 * Adds a filter for the active plugins array.
-	 * Will use the default defined in the test class if no params passed.
-	 *
-	 * @param array $plugins The plugin array you'd like to use, default null.
-	 *
-	 * @return void
-	 */
-	private function add_option_active_plugins_filter( $plugins = null ): void {
-		$plugins = $plugins ?? $this->active_plugins;
-		add_filter(
-			'option_active_plugins',
-			function ( $_unused_active_plugins ) use ( $plugins ) {
-				return $plugins;
-			}
-		);
-	}
-
-	// Removes all active plugin filters.
-	private function remove_option_active_plugins_filters() {
-		remove_all_filters( 'option_active_plugins' );
-	}
-
-	// Used to purposely delete the active_plugins option in WP.
-	private function break_active_plugins_option() {
-		update_option( 'temp_active_plugins', get_option( 'active_plugins' ) );
-		delete_option( 'active_plugins' );
-	}
-
-	// Used to restore the active_plugins option in WP after break_active_plugins_option is used.
-	private function fix_active_plugins_option() {
-		update_option( 'active_plugins', get_option( 'temp_active_plugins' ) );
-		delete_option( 'temp_active_plugins' );
-	}
-
-	/**
-	 * Insert test posts for use during a unit test.
-	 * Will use the default defined in the test class if no params passed.
-	 *
-	 * @param  array $post_types  Assoc array of post types as keys and the number of posts to create for each.
-	 *
-	 * @return array Array of post IDs that were created.
-	 */
-	private function insert_test_posts( array $post_types = [] ): array {
-		$post_types = ! empty( $post_types ) ? $post_types : $this->post_types_count;
-		$post_ids   = [];
-		foreach ( $post_types as $post_type => $count ) {
-			// Let's create the default WooCommerce pages for the test pages.
-			if ( 'page' === $post_type ) {
-				$post_ids = array_merge( $post_ids, $this->create_woocommerce_default_pages() );
-				continue;
-			}
-			$title_content = 'This is a ' . $post_type . ' test post';
-			for ( $i = 0; $i < $count; $i++ ) {
-				$post_ids[] = (int) wp_insert_post(
-					[
-						'post_title'   => $title_content,
-						'post_content' => $title_content,
-						'post_type'    => $post_type,
-						'post_status'  => 'publish',
-					]
-				);
-			}
-		}
-
-		$this->test_posts = $post_ids;
-		return $post_ids;
-	}
-
-	/**
-	 * Delete test posts that were created during a unit test.
-	 *
-	 * @param array $post_ids Array of post IDs to delete.
-	 */
-	private function delete_test_posts( array $post_ids = [] ) {
-		$post_ids = ! empty( $post_ids ) ? $post_ids : $this->test_posts;
-		foreach ( $post_ids as $post_id ) {
-			wp_delete_post( (int) $post_id, true );
-		}
-	}
-
-	/**
-	 * Creates the default WooCommerce pages for test purposes.
-	 *
-	 * @return array Array of post IDs that were created.
-	 */
-	private function create_woocommerce_default_pages(): array {
-		// Note: Inspired by WC_Install::create_pages().
-
-		$pages = [
-			'shop'           => [
-				'name'    => 'shop',
-				'title'   => 'Shop',
-				'content' => '',
-			],
-			'cart'           => [
-				'name'    => 'cart',
-				'title'   => 'Cart',
-				'content' => '',
-			],
-			'checkout'       => [
-				'name'    => 'checkout',
-				'title'   => 'Checkout',
-				'content' => '',
-			],
-			'myaccount'      => [
-				'name'    => 'my-account',
-				'title'   => 'My account',
-				'content' => '',
-			],
-			'refund_returns' => [
-				'name'        => 'refund_returns',
-				'title'       => 'Refund and Returns Policy',
-				'content'     => '',
-				'post_status' => 'draft',
-			],
+		// Reuse existing store pages so the payload counts only one page for each WooCommerce role.
+		$page_ids = [
+			'shop'     => wc_create_page( 'shop', 'woocommerce_shop_page_id', 'Shop' ),
+			'cart'     => wc_create_page( 'cart', 'woocommerce_cart_page_id', 'Cart' ),
+			'checkout' => wc_create_page( 'checkout', 'woocommerce_checkout_page_id', 'Checkout' ),
 		];
+		wc_create_page( 'my-account', 'woocommerce_myaccount_page_id', 'My account' );
+		wc_create_page( 'refund_returns', 'woocommerce_refund_returns_page_id', 'Refund and Returns Policy', '', 0, 'draft' );
 
-		$page_ids = [];
-		foreach ( $pages as $key => $page ) {
-			$page_ids[] = wc_create_page(
-				esc_sql( $page['name'] ),
-				'woocommerce_' . $key . '_page_id',
-				$page['title'],
-				$page['content'],
-				'',
-				! empty( $page['post_status'] ) ? $page['post_status'] : 'publish'
-			);
-		}
+		self::factory()->post->create( [ 'post_status' => 'publish' ] );
+		self::factory()->post->create_many(
+			2,
+			[
+				'post_type'   => 'product',
+				'post_status' => 'publish',
+			]
+		);
 
 		return $page_ids;
 	}
