@@ -169,6 +169,10 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		},
 	} );
 
+	// Search headings are not in `selectableItems`, so only option rows take
+	// the next index.
+	let selectableIndex = 0;
+
 	return (
 		<div
 			className={ clsx(
@@ -242,7 +246,7 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 									);
 								}
 
-								const index = selectableItems.indexOf( item );
+								const index = selectableIndex++;
 
 								return (
 									// eslint-disable-next-line react/jsx-key
