@@ -87,9 +87,13 @@ describe( 'NonCompliantDisputeSteps', () => {
 				name: 'Steps you can take We recommend reviewing your options before responding by the deadline.',
 			} )
 		).toBeEnabled();
-		expect(
-			container.querySelectorAll( '.dispute-step-item' )
-		).toHaveLength( 2 );
+		const steps = container.querySelectorAll( '.dispute-step-item' );
+		expect( steps ).toHaveLength( 2 );
+		steps.forEach( ( step ) =>
+			expect(
+				step.querySelector( '.dispute-step-item__icon svg' )
+			).toBeInTheDocument()
+		);
 		expect( screen.getByText( 'Accepting the dispute' ) ).toBeVisible();
 		expect(
 			screen.getByText(
