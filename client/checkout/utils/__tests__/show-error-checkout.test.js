@@ -82,6 +82,22 @@ describe( 'showErrorCheckout', () => {
 		}
 	);
 
+	test( 'shows the notice when an earlier notice is itself a notices wrapper', () => {
+		document.body.innerHTML =
+			'<form class="checkout">' +
+			'<div class="woocommerce-notices-wrapper woocommerce-message">Order updated.</div>' +
+			'</form>';
+
+		showErrorCheckout( 'Your card number is incomplete.', false, false );
+
+		const notices = document.querySelectorAll( '.woocommerce-error' );
+		expect( notices ).toHaveLength( 1 );
+		expect( notices[ 0 ].textContent ).toBe(
+			'Your card number is incomplete.'
+		);
+		expect( document.querySelector( '.woocommerce-message' ) ).toBeNull();
+	} );
+
 	test( 'with isFirst, shows the notice in the first notices wrapper', () => {
 		document.body.innerHTML =
 			'<div class="woocommerce-notices-wrapper" id="page-notices"></div>' +
