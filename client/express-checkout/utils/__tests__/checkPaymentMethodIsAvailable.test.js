@@ -868,6 +868,35 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					} );
 				} );
 
+				it( 'removes a timed-out element when an overlapping check for another cart succeeds', async () => {
+					const CART_CHANGE_DELAY_MS = 2000;
+					const originalCartCheck = checkPaymentMethodIsAvailable(
+						'applePay',
+						createCart( '1000', 'USD' ),
+						mockApi,
+						ENABLED_METHODS
+					);
+					await jest.advanceTimersByTimeAsync( CART_CHANGE_DELAY_MS );
+					const changedCartCheck = checkPaymentMethodIsAvailable(
+						'applePay',
+						createCart( '2000', 'USD' ),
+						mockApi,
+						ENABLED_METHODS
+					);
+					await jest.advanceTimersByTimeAsync(
+						SLOW_LOAD_MS - CART_CHANGE_DELAY_MS
+					);
+					await expect( originalCartCheck ).resolves.toBe( false );
+
+					buttons[ 1 ].handlers.ready( {
+						availablePaymentMethods: AVAILABLE_METHODS,
+					} );
+					await expect( changedCartCheck ).resolves.toBe( true );
+
+					expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes( 1 );
+					expect( buttons[ 0 ].container.isConnected ).toBe( false );
+				} );
+
 				it( 'ignores a ready event from an element it removed', async () => {
 					await Promise.all( [
 						checkPaymentMethodIsAvailable(

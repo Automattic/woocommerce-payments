@@ -394,9 +394,10 @@ async function checkAllExpressMethodsAvailability(
 		)
 	);
 
+	// An overlapping run for another cart may have timed out meanwhile.
+	abandonTimedOutProbeUnless( probeKey );
+
 	if ( availablePaymentMethods === settleTimeout ) {
-		// An overlapping run for another cart may have timed out meanwhile.
-		abandonTimedOutProbeUnless( probeKey );
 		timedOutProbe = { key: probeKey, probe };
 		recheckWhenProbeSettles( probe );
 		return {};
