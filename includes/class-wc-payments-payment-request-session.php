@@ -45,7 +45,7 @@ class WC_Payments_Payment_Request_Session {
 		add_filter( 'woocommerce_session_handler', [ $this, 'add_payment_request_store_api_session_handler' ], 20 );
 
 		// checking to ensure we're not erasing the cart on the "order received" page.
-		if ( $this->is_custom_session_order_received_page() ) {
+		if ( self::is_custom_session_order_received_page() ) {
 			add_filter( 'woocommerce_persistent_cart_enabled', '__return_false' );
 			add_filter( 'woocommerce_cart_session_initialize', '__return_false' );
 			add_action(
@@ -98,17 +98,29 @@ class WC_Payments_Payment_Request_Session {
 	}
 
 	/**
-	 * Check if the $_SERVER global has order received URL slug in its 'REQUEST_URI' value - just like `wcs_is_order_received_page`.
+	 * Whether this request is the "order received" page of an order placed from the isolated product-page cart.
 	 *
-	 * Similar to WooCommerce's is_custom_session_order_received_page(), but can be used before the $wp's query vars are setup, which is essential
-	 * when preventing the cart from being emptied on the "order received" page, if the order has been placed with WooPayments GooglePay/ApplePay on the product page.
+	 * Reads REQUEST_URI because it runs at `plugins_loaded`, before WordPress parses the URL, so `is_order_received_page()` isn't usable yet.
+	 * WooCommerce builds the receipt URL from the configured endpoint slug, which stores can rename, so the default slug alone isn't enough.
 	 *
 	 * @return bool
 	 **/
-	private function is_custom_session_order_received_page() {
+	public static function is_custom_session_order_received_page() {
 		// ignoring because we're not storing the value anywhere, just checking its existence.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-		return ( false !== strpos( $_SERVER['REQUEST_URI'], 'order-received' ) ) && ( false !== strpos( $_SERVER['REQUEST_URI'], self::$prevent_empty_cart_parameter ) );
+		$request_uri = (string) ( $_SERVER['REQUEST_URI'] ?? '' );
+		if ( false === strpos( $request_uri, self::$prevent_empty_cart_parameter ) ) {
+			return false;
+		}
+
+		$endpoints = [ 'order-received', (string) get_option( 'woocommerce_checkout_order_received_endpoint', 'order-received' ) ];
+		foreach ( array_filter( $endpoints ) as $endpoint ) {
+			if ( false !== strpos( $request_uri, $endpoint ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**

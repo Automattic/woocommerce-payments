@@ -12,6 +12,10 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	const CART_HASH = 'existing-cart-hash';
 
+	const ORDER_RECEIVED_ENDPOINT_OPTION = 'woocommerce_checkout_order_received_endpoint';
+
+	const RENAMED_ORDER_RECEIVED_ENDPOINT = 'received';
+
 	/**
 	 * Previous user ID.
 	 * @var int
@@ -40,6 +44,13 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	private $previous_request_globals;
 
 	/**
+	 * Order-received endpoint slug before the test.
+	 *
+	 * @var string|false
+	 */
+	private $previous_order_received_endpoint;
+
+	/**
 	 * Names of the cookies WooCommerce tried to set, in order.
 	 * @var string[]
 	 */
@@ -51,7 +62,8 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->previous_request_globals = [ $_SERVER, $_COOKIE, $_REQUEST ];
+		$this->previous_request_globals         = [ $_SERVER, $_COOKIE, $_REQUEST ];
+		$this->previous_order_received_endpoint = get_option( self::ORDER_RECEIVED_ENDPOINT_OPTION );
 		unset(
 			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'],
 			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'],
@@ -80,6 +92,11 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		wp_set_current_user( $this->previous_user_id );
 		[ $_SERVER, $_COOKIE, $_REQUEST ] = $this->previous_request_globals;
+		if ( false === $this->previous_order_received_endpoint ) {
+			delete_option( self::ORDER_RECEIVED_ENDPOINT_OPTION );
+		} else {
+			update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, $this->previous_order_received_endpoint );
+		}
 
 		WC()->session = $this->previous_session;
 		WC()->cart    = $this->previous_cart;
@@ -326,6 +343,50 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 		// cart is not cleared.
 		$this->assertCount( 1, WC()->cart->cart_contents );
+	}
+
+	/**
+	 * @dataProvider provider_renamed_order_received_endpoint_urls
+	 */
+	public function test_restores_cart_data_on_renamed_order_received_endpoint( string $request_uri ) {
+		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, self::RENAMED_ORDER_RECEIVED_ENDPOINT );
+		$_SERVER['REQUEST_URI'] = $request_uri;
+
+		$session = new WC_Payments_Payment_Request_Session();
+		$session->init();
+
+		WC()->session->init();
+		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
+		WC()->cart->calculate_totals();
+
+		WC()->cart->empty_cart();
+
+		// cart is not cleared.
+		$this->assertCount( 1, WC()->cart->cart_contents );
+	}
+
+	public function provider_renamed_order_received_endpoint_urls(): array {
+		return [
+			'pretty permalinks' => [ '/checkout/received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
+			'plain permalinks'  => [ '/?page_id=7&received=1&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
+		];
+	}
+
+	public function test_does_not_restore_cart_data_outside_order_received_page() {
+		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, self::RENAMED_ORDER_RECEIVED_ENDPOINT );
+		$_SERVER['REQUEST_URI'] = '/cart/?woopayments-custom-session=1';
+
+		$session = new WC_Payments_Payment_Request_Session();
+		$session->init();
+
+		WC()->session->init();
+		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
+		WC()->cart->calculate_totals();
+
+		WC()->cart->empty_cart();
+
+		// cart is cleared.
+		$this->assertCount( 0, WC()->cart->cart_contents );
 	}
 
 	public function test_does_not_restore_cart_data_when_missing_query_parameter() {
