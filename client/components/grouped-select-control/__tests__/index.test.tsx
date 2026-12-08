@@ -224,6 +224,38 @@ describe( 'Grouped Select Control', () => {
 		);
 	} );
 
+	it( 'keeps the highlight on the selected option when a search changes the list', async () => {
+		renderControl( { searchable: true, value: options[ 1 ] } );
+
+		await openAndSearch( 'Option' );
+
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toHaveClass( 'is-highlighted' );
+
+		await userEvent.keyboard( '{Enter}' );
+
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'drops a highlight left over from browsing when a search changes the list', async () => {
+		renderControl( { searchable: true } );
+
+		await userEvent.click( screen.getByRole( 'button' ) );
+		await userEvent.keyboard( '{ArrowDown}{ArrowDown}{ArrowDown}' );
+		fireEvent.change( screen.getByRole( 'textbox' ), {
+			target: { value: 'Option' },
+		} );
+
+		expect(
+			screen
+				.queryAllByRole( 'option' )
+				.filter( ( option ) =>
+					option.classList.contains( 'is-highlighted' )
+				)
+		).toHaveLength( 0 );
+	} );
+
 	it( 'ignores clicks on group headings while searching', async () => {
 		renderControl( { searchable: true } );
 
