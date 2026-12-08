@@ -844,6 +844,63 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
 			} );
 
+			describe( 'with a separate element per cart', () => {
+				let buttons;
+
+				beforeEach( () => {
+					buttons = [];
+					mockElements.create.mockImplementation( () => {
+						const handlers = {};
+						const button = {
+							handlers,
+							container: null,
+							on: jest.fn( ( event, handler ) => {
+								handlers[ event ] = handler;
+							} ),
+							mount: jest.fn( ( container ) => {
+								button.container = container;
+								mountedContainers.push( container );
+							} ),
+							unmount: jest.fn(),
+						};
+						buttons.push( button );
+						return button;
+					} );
+				} );
+
+				it( 'ignores a ready event from an element it removed', async () => {
+					await Promise.all( [
+						checkPaymentMethodIsAvailable(
+							'applePay',
+							createCart( '1000', 'USD' ),
+							mockApi,
+							ENABLED_METHODS
+						),
+						jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+					] );
+					await Promise.all( [
+						checkPaymentMethodIsAvailable(
+							'applePay',
+							createCart( '2000', 'USD' ),
+							mockApi,
+							ENABLED_METHODS
+						),
+						jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+					] );
+					expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes( 1 );
+
+					buttons[ 0 ].handlers.ready( {
+						availablePaymentMethods: AVAILABLE_METHODS,
+					} );
+					await jest.advanceTimersByTimeAsync( 0 );
+
+					expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes( 1 );
+					expect(
+						mockUpdateAvailablePaymentMethods
+					).not.toHaveBeenCalled();
+				} );
+			} );
+
 			it( 'does not ask for another check when the element fails to load late', async () => {
 				await Promise.all( [
 					checkPaymentMethodIsAvailable(

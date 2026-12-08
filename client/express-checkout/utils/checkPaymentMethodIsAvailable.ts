@@ -98,6 +98,8 @@ function checkAvailablePaymentMethods(
 
 	let container: HTMLDivElement | null = null;
 	let eceButton: StripeExpressCheckoutElement | null = null;
+	// Stripe can still deliver an event queued before the element was removed.
+	let isAbandoned = false;
 
 	const probe = new Promise< Partial< AvailablePaymentMethods > >(
 		( resolve ) => {
@@ -136,12 +138,18 @@ function checkAvailablePaymentMethods(
 				} );
 
 				eceButton.on( 'ready', ( { availablePaymentMethods } ) => {
+					if ( isAbandoned ) {
+						return;
+					}
 					eceButton?.unmount();
 					container?.remove();
 					resolve( availablePaymentMethods || {} );
 				} );
 
 				eceButton.on( 'loaderror', () => {
+					if ( isAbandoned ) {
+						return;
+					}
 					eceButton?.unmount();
 					container?.remove();
 					resolve( {} );
@@ -157,6 +165,7 @@ function checkAvailablePaymentMethods(
 
 	// Leaves the promise pending: nothing should act on an abandoned check.
 	const abandon = () => {
+		isAbandoned = true;
 		try {
 			eceButton?.unmount();
 		} catch {
