@@ -55,6 +55,51 @@ describe( 'showErrorCheckout', () => {
 		);
 	} );
 
+	test.each( [ 'woocommerce-error', 'woocommerce-message' ] )(
+		'shows the notice when an earlier .%s has its own notices wrapper',
+		( noticeClass ) => {
+			document.body.innerHTML =
+				'<form class="checkout">' +
+				`<div class="${ noticeClass }">` +
+				'<div class="woocommerce-notices-wrapper"></div>' +
+				'</div>' +
+				'</form>';
+
+			showErrorCheckout(
+				'Your card number is incomplete.',
+				false,
+				false
+			);
+
+			const notices = document.querySelectorAll( '.woocommerce-error' );
+			expect( notices ).toHaveLength( 1 );
+			expect( notices[ 0 ].textContent ).toBe(
+				'Your card number is incomplete.'
+			);
+			expect(
+				document.querySelector( '.woocommerce-message' )
+			).toBeNull();
+		}
+	);
+
+	test( 'with isFirst, shows the notice in the first notices wrapper', () => {
+		document.body.innerHTML =
+			'<div class="woocommerce-notices-wrapper" id="page-notices"></div>' +
+			'<form class="checkout">' +
+			'<div class="woocommerce-NoticeGroup woocommerce-NoticeGroup-checkout">' +
+			'<div class="woocommerce-notices-wrapper">' +
+			'<ul class="woocommerce-error"><li>Billing First name is a required field.</li></ul>' +
+			'</div>' +
+			'</div>' +
+			'</form>';
+
+		showErrorCheckout( 'Your card number is incomplete.', true, false );
+
+		const notices = document.querySelectorAll( '.woocommerce-error' );
+		expect( notices ).toHaveLength( 1 );
+		expect( notices[ 0 ].closest( '#page-notices' ) ).not.toBeNull();
+	} );
+
 	test( 'removes executable content from error messages', () => {
 		showErrorCheckout(
 			'<img src="x" onerror="window.attack()"><a href="javascript:window.attack()">Help</a><script>window.attack()</script>',
