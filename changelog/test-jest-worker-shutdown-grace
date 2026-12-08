@@ -1,4 +1,3 @@
 Significance: patch
 Type: dev
-
-Allow Jest workers time to release memory before reporting a shutdown warning.
+Comment: allow Jest workers time to release memory before reporting a shutdown warning.
