@@ -52,6 +52,29 @@ class SettingsScreenService {
 	const FIELDS_MODULE = 'dist/settings-screen-modules/settings-screen-fields';
 
 	/**
+	 * Built script modules of the sub-page route, without their extension.
+	 */
+	const SUBPAGE_MODULES = [
+		'route' => 'dist/settings-screen-modules/settings-screen-route',
+		'stage' => 'dist/settings-screen-modules/settings-screen-stage',
+	];
+
+	/**
+	 * Express checkout methods with their own customisation sub-page, keyed by the classic `method` argument.
+	 * Each sub-page is an entity named `woopayments/{path}`.
+	 */
+	const EXPRESS_SUBPAGES = [
+		'woopay'          => 'woopay',
+		'payment_request' => 'apple-pay-google-pay',
+		'amazon_pay'      => 'amazon-pay',
+	];
+
+	/**
+	 * Path of the advanced fraud protection sub-page, the entity `woopayments/fraud-protection`.
+	 */
+	const FRAUD_PROTECTION_SUBPAGE = 'fraud-protection';
+
+	/**
 	 * WooCommerce feature flag gating the experimental admin screens.
 	 */
 	const WC_FEATURE_FLAG = 'experimental-admin-screens';
@@ -90,23 +113,63 @@ class SettingsScreenService {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 		add_action( 'wp_entity_fields_api_init', [ $this, 'register_entity_fields' ] );
 		add_filter( 'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::SCREEN_ID, [ $this, 'get_view_config' ] );
+		foreach ( self::EXPRESS_SUBPAGES as $method => $path ) {
+			add_filter(
+				'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::get_subpage_name( $path ),
+				fn( $config ) => $this->get_subpage_view_config( $config, $method )
+			);
+		}
+		add_filter( 'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ), [ $this, 'get_fraud_protection_view_config' ] );
 		// wp-build fires this while it enqueues the screen's scripts, only on the screen.
 		add_action( self::PAGE_SLUG . '_init', [ $this, 'enqueue_scripts' ] );
 	}
 
 	/**
-	 * Gets the settings entities: the main page, with its title and fields.
+	 * Gets the name of a sub-page's entity. WooPayments' own route shows it at `/settings/payments/{name}`, below the main page.
+	 *
+	 * @param string $path The sub-page's path, such as `woopay`.
+	 * @return string
+	 */
+	public static function get_subpage_name( string $path ): string {
+		return self::SCREEN_ID . '/' . $path;
+	}
+
+	/**
+	 * Gets the URL of a page of the settings screen.
+	 *
+	 * @param string $name The page's entity name.
+	 * @return string
+	 */
+	public static function get_page_url( string $name ): string {
+		return admin_url( 'admin.php?page=' . self::PAGE_SLUG . '&p=/settings/payments/' . $name );
+	}
+
+	/**
+	 * Gets the settings entities: the main page and its sub-pages, with their titles and fields.
 	 *
 	 * @return array<int, array{name: string, label: string, fields: array[]}>
 	 */
 	public function get_entities(): array {
-		return [
+		$entities = [
 			[
 				'name'   => self::SCREEN_ID,
 				'label'  => __( 'WooPayments settings', 'woocommerce-payments' ),
 				'fields' => $this->get_fields(),
 			],
 		];
+		foreach ( $this->get_subpage_titles() as $method => $title ) {
+			$entities[] = [
+				'name'   => self::get_subpage_name( self::EXPRESS_SUBPAGES[ $method ] ),
+				'label'  => $title,
+				'fields' => $this->get_subpage_fields( $method ),
+			];
+		}
+		$entities[] = [
+			'name'   => self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ),
+			'label'  => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+			'fields' => $this->get_fraud_protection_fields(),
+		];
+		return $entities;
 	}
 
 	/**
@@ -461,7 +524,7 @@ class SettingsScreenService {
 		$countries            = WC()->countries->get_countries();
 		$account_country_name = $countries[ $account_country ] ?? $account_country;
 
-		WC_Payments::register_script_with_dependencies( self::SCRIPT_HANDLE, 'dist/settings-screen' );
+		WC_Payments::register_script_with_dependencies( self::SCRIPT_HANDLE, 'dist/settings-screen', $this->register_subpage_route() );
 		wp_localize_script(
 			self::SCRIPT_HANDLE,
 			'wcpaySettingsScreenConfig',
@@ -470,7 +533,7 @@ class SettingsScreenService {
 				'baseURL'            => '/wc/v3' . self::REST_ROUTE,
 				'recordId'           => self::SCREEN_ID,
 				'entities'           => $entities,
-				'fraudRulesUrl'      => admin_url( 'admin.php?page=wc-admin&path=/payments/fraud-protection' ),
+				'fraudRulesUrl'      => self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) ),
 				'payoutsUrl'         => admin_url( 'admin.php?page=wc-admin&path=/payments/deposits' ),
 				'overviewUrl'        => admin_url( 'admin.php?page=wc-admin&path=/payments/overview' ),
 				'logsUrl'            => admin_url( 'admin.php?page=wc-status&tab=logs' ),
@@ -499,10 +562,222 @@ class SettingsScreenService {
 	}
 
 	/**
+	 * Gets the fields of an express checkout's customisation sub-page.
+	 *
+	 * Each method's placement is stored as the method's ID in the express checkout location lists, so the
+	 * script module maps the `{method}_on_{location}` toggles to those lists. The button style is shared by
+	 * all express checkout buttons, as on the classic page.
+	 *
+	 * @param string $method The express checkout method, a key of `EXPRESS_SUBPAGES`.
+	 * @return array[]
+	 */
+	public function get_subpage_fields( string $method ): array {
+		$read_only = static fn( string $id ): array => [
+			'id'       => $id,
+			'type'     => 'text',
+			'label'    => __( 'Description', 'woocommerce-payments' ),
+			'readOnly' => true,
+		];
+		$select    = function ( string $id, string $label, string $edit ): array {
+			$options = $this->get_form_field_options( $id );
+			return [
+				'id'       => $id,
+				'type'     => 'text',
+				'label'    => $label,
+				'Edit'     => $edit,
+				'elements' => array_map(
+					static fn( $value, $option_label ) => [
+						'value' => $value,
+						'label' => $option_label,
+					],
+					array_keys( $options ),
+					$options
+				),
+			];
+		};
+
+		$fields = [ $read_only( "{$method}_placement_description" ) ];
+		foreach ( [
+			'product'  => __( 'Show on product page', 'woocommerce-payments' ),
+			'cart'     => __( 'Show on cart page', 'woocommerce-payments' ),
+			'checkout' => __( 'Show on checkout page', 'woocommerce-payments' ),
+		] as $location => $label ) {
+			$fields[] = [
+				'id'    => "{$method}_on_{$location}",
+				'type'  => 'boolean',
+				'label' => $label,
+				'Edit'  => 'toggle',
+			];
+		}
+
+		if ( 'woopay' === $method ) {
+			$fields[] = [
+				'id'    => 'woopay_store_logo',
+				'type'  => 'text',
+				'label' => __( 'Checkout logo', 'woocommerce-payments' ),
+			];
+			$fields[] = [
+				'id'    => 'is_woopay_global_theme_support_enabled',
+				'type'  => 'boolean',
+				'label' => __( 'Enable global theme support', 'woocommerce-payments' ),
+				'Edit'  => 'checkbox',
+			];
+			$fields[] = [
+				'id'    => 'woopay_custom_message',
+				'type'  => 'text',
+				'label' => __( 'Checkout policies', 'woocommerce-payments' ),
+				'Edit'  => 'textarea',
+			];
+			$fields[] = $read_only( 'woopay_checkout_preview' );
+		}
+
+		if ( 'amazon_pay' !== $method ) {
+			$fields[] = $read_only( 'button_style_description' );
+			$fields[] = $select( 'payment_request_button_type', __( 'Button label', 'woocommerce-payments' ), 'select' );
+			$fields[] = $select( 'payment_request_button_size', __( 'Button size', 'woocommerce-payments' ), 'radio' );
+			$fields[] = $select( 'payment_request_button_theme', __( 'Theme', 'woocommerce-payments' ), 'radio' );
+			$fields[] = [
+				'id'    => 'payment_request_button_border_radius',
+				'type'  => 'integer',
+				'label' => __( 'Corner radius', 'woocommerce-payments' ),
+			];
+			$fields[] = $read_only( 'button_preview' );
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * Lays out an express checkout's customisation sub-page as cards, in the order of the designs.
+	 *
+	 * @param mixed  $config The View Config container.
+	 * @param string $method The express checkout method, a key of `EXPRESS_SUBPAGES`.
+	 * @return mixed
+	 */
+	public function get_subpage_view_config( $config, string $method ) {
+		if ( ! is_object( $config ) || ! is_callable( [ $config, 'merge' ] ) ) {
+			return $config;
+		}
+
+		$card       = static fn( string $id, string $label, array $children ): array => [
+			'id'       => $id,
+			'label'    => $label,
+			'layout'   => [
+				'type'          => 'card',
+				'isCollapsible' => false,
+			],
+			'children' => $children,
+		];
+		$unlabelled = static fn( string $id ): array => [
+			'id'     => $id,
+			'layout' => [
+				'type'          => 'regular',
+				'labelPosition' => 'none',
+			],
+		];
+
+		$cards = [
+			$card( 'placement', __( 'Button placement', 'woocommerce-payments' ), [ $unlabelled( "{$method}_placement_description" ), "{$method}_on_product", "{$method}_on_cart", "{$method}_on_checkout" ] ),
+		];
+		if ( 'woopay' === $method ) {
+			$cards[] = $card( 'appearance', __( 'Checkout appearance', 'woocommerce-payments' ), [ 'woopay_store_logo', $unlabelled( 'is_woopay_global_theme_support_enabled' ), 'woopay_custom_message', $unlabelled( 'woopay_checkout_preview' ) ] );
+		}
+		if ( 'amazon_pay' !== $method ) {
+			$cards[] = $card( 'button-style', __( 'Button style', 'woocommerce-payments' ), [ $unlabelled( 'button_style_description' ), 'payment_request_button_type', 'payment_request_button_size', 'payment_request_button_theme', 'payment_request_button_border_radius', $unlabelled( 'button_preview' ) ] );
+		}
+
+		return $config->merge(
+			[
+				'form' => [
+					'layout' => [
+						'type'          => 'regular',
+						'labelPosition' => 'top',
+					],
+					'fields' => $cards,
+				],
+			],
+			1
+		);
+	}
+
+	/**
+	 * Gets the fields of the advanced fraud protection sub-page.
+	 *
+	 * The rules are one field: the script module renders the existing rule cards, which edit the ruleset together.
+	 *
+	 * @return array[]
+	 */
+	public function get_fraud_protection_fields(): array {
+		return [
+			[
+				'id'    => 'advanced_fraud_protection_settings',
+				'label' => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+			],
+		];
+	}
+
+	/**
+	 * Lays out the advanced fraud protection sub-page. The rule cards are the field's own cards.
+	 *
+	 * @param mixed $config The View Config container.
+	 * @return mixed
+	 */
+	public function get_fraud_protection_view_config( $config ) {
+		if ( ! is_object( $config ) || ! is_callable( [ $config, 'merge' ] ) ) {
+			return $config;
+		}
+
+		return $config->merge(
+			[
+				'form' => [
+					'layout' => [
+						'type'          => 'regular',
+						'labelPosition' => 'none',
+					],
+					'fields' => [ 'advanced_fraud_protection_settings' ],
+				],
+			],
+			1
+		);
+	}
+
+	/**
+	 * Adds the sub-pages to the screen as WooPayments' own route, `/settings/payments/woopayments/{path}`.
+	 *
+	 * WooCommerce shows one page per entity and leaves sub-pages to plugins. The route's script modules
+	 * use some WordPress scripts, which script modules can't depend on, so the screen's script loads them.
+	 *
+	 * @return string[] Handles of the WordPress scripts the route's modules use.
+	 */
+	private function register_subpage_route(): array {
+		// wp-build generates this from the screen's page, and WooCommerce only loads it while it loads the screen.
+		if ( ! function_exists( 'woocommerce_routes_register_wc_settings_screen_wp_admin_route' ) ) {
+			return [];
+		}
+
+		$dependencies = [];
+		foreach ( self::SUBPAGE_MODULES as $part => $path ) {
+			$module_deps = $this->register_script_module( $part, $path );
+			if ( null === $module_deps ) {
+				return [];
+			}
+			$dependencies = array_merge( $dependencies, $module_deps );
+		}
+
+		woocommerce_routes_register_wc_settings_screen_wp_admin_route(
+			'/settings/payments/' . self::SCREEN_ID . '/$subpage',
+			self::SCRIPT_HANDLE . '/stage',
+			self::SCRIPT_HANDLE . '/route'
+		);
+
+		return array_values( array_unique( $dependencies ) );
+	}
+
+	/**
 	 * Registers one built script module and returns the WordPress script handles it depends on, or
 	 * `null` if the module's asset file has not been built.
 	 *
-	 * @param string $part Module suffix under `SCRIPT_HANDLE`, such as `fields`.
+	 * @param string $part Module suffix under `SCRIPT_HANDLE`, such as `fields`, `route`, or `stage`.
 	 * @param string $path Built module path relative to the plugin root, without extension.
 	 * @return string[]|null
 	 */
@@ -518,6 +793,30 @@ class SettingsScreenService {
 			wp_set_script_module_translations( $id, 'woocommerce-payments' );
 		}
 		return $asset['dependencies'];
+	}
+
+	/**
+	 * Gets the titles of the express checkout sub-pages, keyed by method.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_subpage_titles(): array {
+		return [
+			'woopay'          => __( 'WooPay', 'woocommerce-payments' ),
+			'payment_request' => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
+			'amazon_pay'      => __( 'Amazon Pay', 'woocommerce-payments' ),
+		];
+	}
+
+	/**
+	 * Gets the options of one of the gateway's form fields, such as the express checkout button types.
+	 *
+	 * @param string $key The form field key.
+	 * @return array<string, string>
+	 */
+	private function get_form_field_options( string $key ): array {
+		$options = WC_Payments::get_gateway()->get_form_fields()[ $key ]['options'] ?? [];
+		return is_array( $options ) ? $options : [];
 	}
 
 	/**
