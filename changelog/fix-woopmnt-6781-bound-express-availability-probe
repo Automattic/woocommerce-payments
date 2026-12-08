@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep regular payment methods listed at block checkout when Stripe's payment frames can't load.
