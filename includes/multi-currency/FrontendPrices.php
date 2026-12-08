@@ -160,6 +160,9 @@ class FrontendPrices {
 		add_filter( 'posts_clauses', [ $this, 'restore_price_filter_get_params' ], 11, 2 );
 		// 1000 so a plugin that answers the range itself, such as a search service, has answered first.
 		add_filter( 'woocommerce_pre_product_filter_data', [ $this, 'convert_price_filter_range' ], 1000, 4 );
+		add_filter( 'woocommerce_price_filter_widget_min_amount', [ $this, 'convert_price_filter_widget_min_amount' ] );
+		add_filter( 'woocommerce_price_filter_widget_max_amount', [ $this, 'convert_price_filter_widget_max_amount' ] );
+		add_action( 'wp_enqueue_scripts', [ $this, 'localize_price_filter_widget_currency' ] );
 	}
 
 	/**
@@ -569,6 +572,86 @@ class FrontendPrices {
 		} finally {
 			$this->converting_price_range = false;
 		}
+	}
+
+	/**
+	 * Converts the lowest end of the classic "Filter Products by Price" widget's slider to the selected currency.
+	 *
+	 * Hooked to `woocommerce_price_filter_widget_min_amount`. The widget submits both slider ends, even one the
+	 * shopper did not move, and the shop page reads them in the selected currency, so its range must be in that
+	 * currency too.
+	 *
+	 * @param mixed $amount The store-currency minimum, already on the widget's step grid.
+	 *
+	 * @return mixed The minimum in the selected currency, floored to the step grid, or `$amount` unchanged.
+	 */
+	public function convert_price_filter_widget_min_amount( $amount ) {
+		return $this->convert_price_filter_widget_amount( $amount, false );
+	}
+
+	/**
+	 * Converts the highest end of the classic "Filter Products by Price" widget's slider to the selected currency.
+	 *
+	 * Hooked to `woocommerce_price_filter_widget_max_amount`. See convert_price_filter_widget_min_amount().
+	 *
+	 * @param mixed $amount The store-currency maximum, already on the widget's step grid.
+	 *
+	 * @return mixed The maximum in the selected currency, ceiled to the step grid, or `$amount` unchanged.
+	 */
+	public function convert_price_filter_widget_max_amount( $amount ) {
+		return $this->convert_price_filter_widget_amount( $amount, true );
+	}
+
+	/**
+	 * Gives the classic price filter widget's slider the selected currency's symbol and format.
+	 *
+	 * Hooked to `wp_enqueue_scripts`. The widget localizes `woocommerce_price_slider_params` when it is
+	 * registered, on `widgets_init`, before Multi-Currency selects the shopper's currency, so the slider would
+	 * label converted amounts with the store currency's symbol. A later localization of the same object wins.
+	 *
+	 * @return void
+	 */
+	public function localize_price_filter_widget_currency() {
+		if ( ! wp_script_is( 'wc-price-slider', 'registered' ) || $this->multi_currency->get_default_currency()->get_code() === $this->multi_currency->get_selected_currency()->get_code() ) {
+			return;
+		}
+
+		// The same values WC_Widget_Price_Filter::__construct() localizes, read now.
+		wp_localize_script(
+			'wc-price-slider',
+			'woocommerce_price_slider_params',
+			[
+				'currency_format_num_decimals' => 0,
+				'currency_format_symbol'       => get_woocommerce_currency_symbol(),
+				'currency_format_decimal_sep'  => esc_attr( wc_get_price_decimal_separator() ),
+				'currency_format_thousand_sep' => esc_attr( wc_get_price_thousand_separator() ),
+				'currency_format'              => esc_attr( str_replace( [ '%1$s', '%2$s' ], [ '%s', '%v' ], get_woocommerce_price_format() ) ),
+			]
+		);
+	}
+
+	/**
+	 * Converts one end of the classic price filter widget's slider and puts it back on the widget's step grid.
+	 *
+	 * Converts as shown prices are, so the ends hold the cheapest and dearest displayed prices, then rounds
+	 * outwards to the step: converting breaks the grid the widget snapped to ($70 is £52.50 at 0.75).
+	 *
+	 * @param mixed $amount The store-currency end.
+	 * @param bool  $is_max Whether it is the highest end.
+	 *
+	 * @return mixed The end in the selected currency, or `$amount` unchanged when it is not a number or the
+	 *               currencies match.
+	 */
+	private function convert_price_filter_widget_amount( $amount, bool $is_max ) {
+		if ( ! is_numeric( $amount ) || $this->multi_currency->get_default_currency()->get_code() === $this->multi_currency->get_selected_currency()->get_code() ) {
+			return $amount;
+		}
+
+		/** This filter is documented in WooCommerce's WC_Widget_Price_Filter::widget(). */
+		$step      = max( (float) apply_filters( 'woocommerce_price_filter_widget_step', 10 ), 1 ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+		$converted = $this->multi_currency->get_price( $amount, 'product' );
+
+		return $is_max ? ceil( $converted / $step ) * $step : floor( $converted / $step ) * $step;
 	}
 
 	/**

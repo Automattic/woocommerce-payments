@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Multi-Currency: price filters now show and filter by amounts in the shopper's selected currency in the Product Filters price block, Product Collection, Products (Beta) and the shop page.
+Multi-Currency: price filters now show and filter by amounts in the shopper's selected currency in the Product Filters price block, Product Collection, Products (Beta), the shop page and the classic Filter Products by Price widget.

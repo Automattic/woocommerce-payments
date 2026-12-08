@@ -1431,6 +1431,9 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			// Around WC_Query's price clause at 10.
 			'$_GET swap'        => [ 'posts_clauses', 'swap_price_filter_get_params', 9 ],
 			'$_GET restore'     => [ 'posts_clauses', 'restore_price_filter_get_params', 11 ],
+			'widget min'        => [ 'woocommerce_price_filter_widget_min_amount', 'convert_price_filter_widget_min_amount', 10 ],
+			'widget max'        => [ 'woocommerce_price_filter_widget_max_amount', 'convert_price_filter_widget_max_amount', 10 ],
+			'widget currency'   => [ 'wp_enqueue_scripts', 'localize_price_filter_widget_currency', 10 ],
 		];
 	}
 
@@ -1922,6 +1925,62 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
 		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * Converted, the widget's $70–$500 becomes £52.50–£375, which the slider's step grid rounds outwards.
+	 *
+	 * @dataProvider price_filter_widget_step_provider
+	 *
+	 * @param int $step         The widget's step.
+	 * @param int $expected_min The slider's lowest end.
+	 * @param int $expected_max The slider's highest end.
+	 */
+	public function test_convert_price_filter_widget_amounts_convert_and_snap_outwards_to_the_step( int $step, int $expected_min, int $expected_max ) {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$step_filter = static fn() => $step;
+		add_filter( 'woocommerce_price_filter_widget_step', $step_filter );
+
+		$min = $this->frontend_prices->convert_price_filter_widget_min_amount( 70.0 );
+		$max = $this->frontend_prices->convert_price_filter_widget_max_amount( 500.0 );
+		remove_filter( 'woocommerce_price_filter_widget_step', $step_filter );
+
+		$this->assertEquals( $expected_min, $min );
+		$this->assertEquals( $expected_max, $max );
+	}
+
+	public function price_filter_widget_step_provider() {
+		return [
+			'step of 10' => [ 10, 50, 380 ],
+			'step of 25' => [ 25, 50, 375 ],
+		];
+	}
+
+	public function test_convert_price_filter_widget_amounts_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+
+		$this->assertSame( 70.0, $this->frontend_prices->convert_price_filter_widget_min_amount( 70.0 ) );
+		$this->assertSame( 500.0, $this->frontend_prices->convert_price_filter_widget_max_amount( 500.0 ) );
+	}
+
+	/**
+	 * The widget localizes the store currency's symbol on widgets_init, before the shopper's currency is known.
+	 */
+	public function test_localize_price_filter_widget_currency_uses_the_selected_currency() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->report_woocommerce_currency( Currency_Code::POUND_STERLING );
+		// WooCommerce's widget registered the script, with the store currency's params, when widgets were set up.
+		$original_data = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+
+		$this->frontend_prices->localize_price_filter_widget_currency();
+		$data = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+		wp_scripts()->add_data( 'wc-price-slider', 'data', $original_data );
+
+		// Each localization adds a declaration on its own line; the last one is the one the slider reads.
+		$declarations = explode( "\n", $data );
+		$this->assertStringContainsString( '"currency_format_symbol":' . wp_json_encode( '£' ), end( $declarations ) );
 	}
 
 	/**
