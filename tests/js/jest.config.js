@@ -1,6 +1,8 @@
 module.exports = {
 	rootDir: '../../',
 	cacheDirectory: '<rootDir>/node_modules/.cache/jest',
+	// On CI, V8 can take longer than Jest's default 500 ms to release a worker's heap.
+	workerGracefulExitTimeout: 2000,
 	moduleDirectories: [
 		'node_modules',
 		'<rootDir>/client',
