@@ -5642,7 +5642,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$payment_method_details = $this->payments_api_client->get_payment_method( $payment_method_id );
 			return ( is_array( $payment_method_details ) && isset( $payment_method_details['type'] ) ) ? $payment_method_details : false;
 		} catch ( \Exception $e ) {
-			Logger::error( 'Could not fetch payment method to brand the order title: ' . $e->getMessage() );
+			Logger::exception( 'Could not fetch payment method to brand the order title.', $e, [ 'payment_method_id' => $payment_method_id ] );
 			return false;
 		}
 	}
