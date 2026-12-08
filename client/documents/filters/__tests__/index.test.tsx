@@ -4,36 +4,40 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
-import user from '@testing-library/user-event';
-import { getQuery, updateQueryString } from '@woocommerce/navigation';
+import { act, render, screen, within } from '@testing-library/react';
+import { userEvent as user } from 'jest-utils/user-event-timers';
+import { getHistory, getQuery } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
  */
 import { DocumentsFilters } from '../';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
 	getSetting: jest.fn( ( key ) => ( key === 'wcVersion' ? 7.8 : '' ) ),
 } ) );
 
-async function addAdvancedFilter( filter: string ) {
-	await user.click( screen.getByRole( 'button', { name: /Add a Filter/i } ) );
-	await user.click( screen.getByRole( 'button', { name: filter } ) );
-	// Let AdvancedFilters' delayed focus on the new filter run before the test moves on.
-	await act( () => new Promise( ( resolve ) => setTimeout( resolve ) ) );
+function getOptions( select: HTMLElement ) {
+	return within( select )
+		.getAllByRole< HTMLOptionElement >( 'option' )
+		.map( ( option ) => [ option.value, option.textContent ] );
 }
 
 describe( 'Documents filters', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
+	let incomingPath: string;
+	let incomingState: ReturnType< typeof getHistory >[ 'location' ][ 'state' ];
+	let browserClock: ReturnType< typeof installScopedBrowserClock >;
 
 	beforeEach( async () => {
-		// the query string is preserved across tests, so we need to reset it
-		updateQueryString( {}, '/', {} );
+		browserClock = installScopedBrowserClock();
+		incomingPath =
+			window.location.pathname +
+			window.location.search +
+			window.location.hash;
+		incomingState = getHistory().location.state;
+		getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
 
 		const { rerender } = render( <DocumentsFilters /> );
 
@@ -47,19 +51,28 @@ describe( 'Documents filters', () => {
 		rerender( <DocumentsFilters /> );
 	} );
 
-	// Waiting for the microtask queue to be flushed to prevent "TypeError: Cannot read properties of null (reading 'documentElement')"
-	// See https://github.com/floating-ui/floating-ui/issues/1908 and https://floating-ui.com/docs/react#testing
-	afterEach( async () => {
-		// eslint-disable-next-line @typescript-eslint/no-empty-function
-		await act( async () => {} );
-	} );
+	afterEach( () =>
+		browserClock.finish( () => {
+			getHistory().replace( incomingPath, incomingState );
+		} )
+	);
+
+	async function addAdvancedFilter( filter: string ) {
+		await user.click(
+			screen.getByRole( 'button', { name: /Add a Filter/i } )
+		);
+		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		// AdvancedFilters schedules focus on the new fieldset with a zero-delay timer.
+		act( () => browserClock.advanceBy( 0 ) );
+		expect( screen.getByRole( 'group', { name: filter } ) ).toHaveFocus();
+	}
 
 	describe( 'when filtering by date', () => {
 		let ruleSelector: HTMLElement;
 
 		beforeEach( async () => {
 			await addAdvancedFilter( 'Date' );
-			ruleSelector = await screen.findByRole( 'combobox', {
+			ruleSelector = screen.getByRole( 'combobox', {
 				name: /document date filter/i,
 			} );
 		} );
@@ -115,14 +128,14 @@ describe( 'Documents filters', () => {
 			} );
 		} );
 
-		test( 'should render all types', () => {
-			const typeSelect = screen.getByRole( 'combobox', {
-				name: /document type$/i,
-			} ) as HTMLSelectElement;
-			expect( typeSelect.options ).toMatchSnapshot();
-		} );
-
 		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
+				name: /document type$/i,
+			} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'vat_invoice', 'Tax Invoice' ],
+			] );
+
 			await user.selectOptions( ruleSelector, 'is' );
 
 			// need to include $ in name, otherwise "Select a document type filter" is also matched.
