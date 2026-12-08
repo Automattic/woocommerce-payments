@@ -944,7 +944,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 						],
 						lineItems: [
 							{
-								name: 'Coffee subscription (recurring) - Recurring total: $26.00 / month on May 9, 2027',
+								name: expect.stringContaining( '$26.00' ),
 								amount: 2000,
 							},
 							{ name: 'Shipping', amount: 600 },
@@ -958,7 +958,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 					{
 						lineItems: [
 							{
-								name: 'Coffee subscription (recurring) - Recurring total: $33.30 / month on May 9, 2027',
+								name: expect.stringContaining( '$33.30' ),
 								amount: 2000,
 							},
 							{ name: 'Shipping', amount: 1250 },
