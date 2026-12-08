@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show the wallet the shopper paid with on Google Pay, Apple Pay and Amazon Pay orders that await authentication or fail it, instead of Amazon Pay or a generic card title.
+Fix Google Pay and Apple Pay orders that await 3D Secure being saved as Amazon Pay when Amazon Pay is enabled.
