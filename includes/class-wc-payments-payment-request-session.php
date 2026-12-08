@@ -102,8 +102,9 @@ class WC_Payments_Payment_Request_Session {
 	 *
 	 * Reads REQUEST_URI because it runs at `plugins_loaded`, before WordPress parses the URL, so `is_order_received_page()` isn't usable yet.
 	 * WooCommerce builds the receipt URL from the configured endpoint slug, which stores can rename, so the default slug alone isn't enough.
-	 * Both sides are URL-decoded because a translated slug can be stored percent-encoded (lowercase, by sanitize_title()) or as raw UTF-8,
-	 * while browsers and proxies may send it with uppercase escapes.
+	 * The slug must be followed by the order ID, as a path segment (`/<slug>/<id>`) or a plain-permalink query arg (`<slug>=<id>`), so a short
+	 * or generic slug doesn't match other pages. Both sides are URL-decoded because a translated slug can be stored percent-encoded (lowercase,
+	 * by sanitize_title()) or as raw UTF-8, while browsers and proxies may send it with uppercase escapes.
 	 *
 	 * @return bool
 	 **/
@@ -121,9 +122,15 @@ class WC_Payments_Payment_Request_Session {
 			$endpoints[] = $configured_endpoint;
 		}
 
-		$request_uri = rawurldecode( $request_uri );
-		foreach ( $endpoints as $endpoint ) {
-			if ( false !== strpos( $request_uri, rawurldecode( $endpoint ) ) ) {
+		$path       = rawurldecode( (string) wp_parse_url( $request_uri, PHP_URL_PATH ) );
+		$query_args = [];
+		wp_parse_str( (string) wp_parse_url( $request_uri, PHP_URL_QUERY ), $query_args );
+		foreach ( array_unique( $endpoints ) as $endpoint ) {
+			$endpoint = rawurldecode( $endpoint );
+			if ( preg_match( '#/' . preg_quote( $endpoint, '#' ) . '/\d+(/|$)#', $path ) ) {
+				return true;
+			}
+			if ( isset( $query_args[ $endpoint ] ) && is_string( $query_args[ $endpoint ] ) && ctype_digit( $query_args[ $endpoint ] ) ) {
 				return true;
 			}
 		}

@@ -16,6 +16,10 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	const RENAMED_ORDER_RECEIVED_ENDPOINT = 'received';
 
+	const GENERIC_ORDER_RECEIVED_ENDPOINT = 'checkout';
+
+	const SHORT_ORDER_RECEIVED_ENDPOINT = 'r';
+
 	// "получен", as typed and as WooCommerce's settings page stores it (sanitize_title() lowercase percent-encoding).
 	const TRANSLATED_ORDER_RECEIVED_ENDPOINT_RAW     = 'получен';
 	const TRANSLATED_ORDER_RECEIVED_ENDPOINT_ENCODED = '%d0%bf%d0%be%d0%bb%d1%83%d1%87%d0%b5%d0%bd';
@@ -416,7 +420,10 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	public function provider_non_order_received_urls(): array {
 		return [
-			'another page' => [ self::RENAMED_ORDER_RECEIVED_ENDPOINT, '/cart/?woopayments-custom-session=1' ],
+			'another page'                          => [ self::RENAMED_ORDER_RECEIVED_ENDPOINT, '/cart/?woopayments-custom-session=1' ],
+			'endpoint named like the checkout page' => [ self::GENERIC_ORDER_RECEIVED_ENDPOINT, '/checkout/?woopayments-custom-session=1' ],
+			'short endpoint inside another slug'    => [ self::SHORT_ORDER_RECEIVED_ENDPOINT, '/product/red-shirt/?woopayments-custom-session=1' ],
+			'endpoint text in another query value'  => [ self::RENAMED_ORDER_RECEIVED_ENDPOINT, '/cart/?ref=received&woopayments-custom-session=1' ],
 		];
 	}
 
