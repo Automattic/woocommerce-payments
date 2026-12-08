@@ -264,12 +264,11 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 								const index = selectableIndex++;
 
 								return (
-									// eslint-disable-next-line react/jsx-key
 									<li
+										key={ item.key }
 										{ ...getItemProps( {
 											item,
 											index,
-											key: item.key,
 											'aria-describedby':
 												isSearching && item.group
 													? getGroupHeadingId(
