@@ -1626,6 +1626,20 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 
+	/**
+	 * `1e400` is numeric but converts to INF, which WooCommerce would read as 0 and show only free products.
+	 */
+	public function test_convert_price_filter_query_vars_leaves_non_finite_values() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+
+		$input = [
+			'min_price' => '-1e400',
+			'max_price' => '1e400',
+		];
+		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
+	}
+
 	public function test_convert_price_filter_query_vars_leaves_non_numeric_and_empty_values() {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );

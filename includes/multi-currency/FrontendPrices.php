@@ -434,10 +434,10 @@ class FrontendPrices {
 	 * @param bool  $is_max Whether the bound is the maximum.
 	 *
 	 * @return mixed The bound in the store currency as a string, or `$value` unchanged when it is not a
-	 *               non-negative number, the currencies match, or the conversion fails.
+	 *               finite, non-negative number, the currencies match, or the conversion fails.
 	 */
 	private function convert_price_filter_bound( $value, bool $is_max ) {
-		if ( ! is_numeric( $value ) || (float) $value < 0 ) {
+		if ( ! is_numeric( $value ) || (float) $value < 0 || ! is_finite( (float) $value ) ) {
 			return $value;
 		}
 
