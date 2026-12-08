@@ -160,6 +160,33 @@ describe( 'PaymentMethodDetails', () => {
 		expect( container.textContent ).toBe( '' );
 	} );
 
+	test.each( [
+		[ 'lfsg_000', 'Card •••• 4242' ],
+		[ 'lfsg_003', 'Bank •••• 4242' ],
+		[ 'lfsg_004', '•••• 4242' ],
+	] )( 'keeps the card digits for Link wallet group %s', ( group, label ) => {
+		const { container } = renderCard( {
+			brand: 'visa',
+			last4: '4242',
+			wallet: { type: 'link', link: { funding_source_group: group } },
+		} );
+
+		expect( container.textContent.replace( /\s+/g, ' ' ).trim() ).toBe(
+			label
+		);
+	} );
+
+	test( 'shows only the Link funding label when the wallet has no card digits', () => {
+		const { container } = renderCard( {
+			wallet: {
+				type: 'link',
+				link: { funding_source_group: 'lfsg_003' },
+			},
+		} );
+
+		expect( container.textContent.trim() ).toBe( 'Bank' );
+	} );
+
 	test( 'renders Amazon Pay with funding card brand and last4', () => {
 		const { container } = render(
 			<PaymentMethodDetails
