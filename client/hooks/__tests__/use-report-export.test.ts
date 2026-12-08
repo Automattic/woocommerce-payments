@@ -33,6 +33,7 @@ describe( 'useReportExport', () => {
 	};
 	let clock: ReturnType< typeof installScopedBrowserClock >;
 	let restoreCreateElement: () => void;
+	let downloadLink: { href: string; click: jest.Mock };
 
 	const advancePolling = ( milliseconds = pollingInterval ) =>
 		act( async () => {
@@ -48,9 +49,9 @@ describe( 'useReportExport', () => {
 		mockApiFetch.mockReset();
 		clock = installScopedBrowserClock();
 
-		// Keep the hook's browser download side effect outside these cases.
+		// Capture the download without navigating away from the test document.
 		const createElement = document.createElement;
-		const downloadLink = { href: '', click: jest.fn() };
+		downloadLink = { href: '', click: jest.fn() };
 		restoreCreateElement = overrideProperty(
 			document,
 			'createElement',
@@ -71,7 +72,7 @@ describe( 'useReportExport', () => {
 		}
 	} );
 
-	it( 'returns to idle after a successful status response without callbacks', async () => {
+	it( 'starts the download and returns to idle after a successful status response without callbacks', async () => {
 		mockApiFetch
 			.mockResolvedValueOnce( { export_id: '123' } )
 			.mockResolvedValue( {
@@ -93,6 +94,10 @@ describe( 'useReportExport', () => {
 		await drainPolling();
 
 		expect( result.current.isExportInProgress ).toBe( false );
+		expect( downloadLink.href ).toBe(
+			'https://exports.wordpress.com/file.csv?force_download=true'
+		);
+		expect( downloadLink.click ).toHaveBeenCalledTimes( 1 );
 		expect( mockApiFetch.mock.calls ).toStrictEqual( [
 			[
 				{
