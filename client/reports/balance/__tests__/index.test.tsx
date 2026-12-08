@@ -1,4 +1,7 @@
-/** @format */
+/**
+ * @format
+ * @jest-environment ./tests/js/jest-environment-dataviews.js
+ */
 
 import React from 'react';
 import { act, render, screen, within } from '@testing-library/react';
@@ -855,11 +858,19 @@ describe( 'BalanceReport', () => {
 		const chargesRow = screen.getByRole( 'row', {
 			name: /Total charges captured/,
 		} );
-		expect(
-			screen.getByRole( 'row', {
-				name: /Total charges captured 8 items/,
-			} )
-		).toBe( chargesRow );
+		// Reproduce the positioning from WordPress admin's common.css so
+		// jsdom keeps the label and screen-reader count separated.
+		const screenReaderStyles = document.createElement( 'style' );
+		screenReaderStyles.textContent =
+			'.screen-reader-text { position: absolute; }';
+		document.head.append( screenReaderStyles );
+		try {
+			expect( chargesRow ).toHaveAccessibleName(
+				/Total charges captured 8 items/
+			);
+		} finally {
+			screenReaderStyles.remove();
+		}
 		expect( within( chargesRow ).getByText( '8' ) ).toHaveAttribute(
 			'aria-hidden',
 			'true'

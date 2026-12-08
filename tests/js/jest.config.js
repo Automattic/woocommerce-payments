@@ -1,3 +1,8 @@
+const { createRequire } = require( 'node:module' );
+
+const wooCommerceComponents = require.resolve( '@woocommerce/components' );
+const resolveAdminExternal = createRequire( wooCommerceComponents ).resolve;
+
 module.exports = {
 	rootDir: '../../',
 	cacheDirectory: '<rootDir>/node_modules/.cache/jest',
@@ -11,6 +16,14 @@ module.exports = {
 	moduleNameMapper: {
 		'^react$': '<rootDir>/node_modules/react',
 		'^react-dom$': '<rootDir>/node_modules/react-dom',
+		// WordPress and WooCommerce admin provide one shared script per handle.
+		// Resolve the packages for those handles from WooCommerce Components.
+		// Rich Text loads the live-region implementation for its own package graph.
+		'^@woocommerce/components$': wooCommerceComponents,
+		'^@woocommerce/data$': resolveAdminExternal( '@woocommerce/data' ),
+		'^@wordpress/keyboard-shortcuts$': resolveAdminExternal(
+			'@wordpress/keyboard-shortcuts'
+		),
 		'^moment$': '<rootDir>/node_modules/moment',
 		'^moment-timezone$': '<rootDir>/node_modules/moment-timezone',
 		'^wcpay(.*)$': '<rootDir>/client$1',

@@ -113,10 +113,6 @@ global.wcpaySettings = {
 	},
 };
 
-// Mock window.location.href assignments
-delete ( window as any ).location;
-( window as any ).location = { href: '' };
-
 // Mock window.scrollTo
 Object.defineProperty( window, 'scrollTo', {
 	value: jest.fn(),
@@ -188,7 +184,6 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 			createErrorNotice: jest.fn(),
 			createInfoNotice: jest.fn(),
 		} );
-		( window as any ).location.href = '';
 		( global.confirm as jest.Mock ).mockReturnValue( true );
 	} );
 
@@ -753,7 +748,6 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 			createErrorNotice: jest.fn(),
 			createInfoNotice: jest.fn(),
 		} );
-		( window as any ).location.href = '';
 	} );
 
 	it( 'should render regular dispute UI with stepper', async () => {
@@ -1480,7 +1474,6 @@ describe( 'NewEvidence - Payment Intent Cache Invalidation', () => {
 				return {};
 			}
 		);
-		( window as any ).location.href = '';
 		( global.confirm as jest.Mock ).mockReturnValue( true );
 	} );
 
@@ -1719,7 +1712,6 @@ describe( 'NewEvidence - Request paths', () => {
 			createErrorNotice: mockCreateErrorNotice,
 			createInfoNotice: jest.fn(),
 		} );
-		( window as any ).location.href = '';
 	} );
 
 	it( 'encodes the dispute ID when loading', async () => {
