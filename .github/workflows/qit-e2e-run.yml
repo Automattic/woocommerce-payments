@@ -70,6 +70,8 @@ jobs:
           E2E_JP_SITE_ID: ${{ secrets.E2E_QIT_JP_SITE_ID }}
           E2E_JP_BLOG_TOKEN: ${{ secrets.E2E_QIT_JP_BLOG_TOKEN }}
           E2E_JP_USER_TOKEN: ${{ secrets.E2E_QIT_JP_USER_TOKEN }}
+          # QIT copies wp-content/debug.log here. Kept out of the uploaded artifact.
+          QIT_RESULTS_DIR: ${{ runner.temp }}/qit-run-results
         run: |
           # QIT provisions the env (downloads WP/WooCommerce/…) before any test; that
           # step flakes on corrupt downloads or network blips and sinks the cell even
@@ -105,8 +107,8 @@ jobs:
           }
 
           while true; do
-            # Reset so the check reflects THIS attempt.
-            rm -rf "${results_dirs[@]}"
+            # Reset so the check reflects THIS attempt. QIT refuses an existing QIT_RESULTS_DIR.
+            rm -rf "${results_dirs[@]}" "$QIT_RESULTS_DIR"
 
             set +e
             run_qit
@@ -124,6 +126,21 @@ jobs:
             sleep "$(( attempt * 15 ))"
             attempt="$(( attempt + 1 ))"
           done
+
+      # Print PHP fatals from the WordPress debug log, as the legacy E2E suite does.
+      # The log itself is not uploaded, so account IDs, nonces and tokens stay private.
+      - name: Surface PHP fatals from the WordPress debug log
+        if: always()
+        env:
+          # QIT_RESULTS_DIR of the run step. A wrong path prints nothing, like a clean run.
+          LOG: ${{ runner.temp }}/qit-run-results/debug.log
+        run: |
+          if [[ ! -f "$LOG" ]]; then exit 0; fi
+          FATALS=$(grep -nE 'PHP (Fatal|Parse) error|Uncaught|Maximum execution time|Allowed memory size' "$LOG" 2>/dev/null || true)
+          if [[ -z "$FATALS" ]]; then exit 0; fi
+          echo "::group::PHP fatals during E2E (from debug.log)"
+          echo "$FATALS" | tail -50
+          echo "::endgroup::"
 
       - name: Upload test results
         if: always()

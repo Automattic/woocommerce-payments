@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Verify lazy RTL styles against emitted assets in Jest.

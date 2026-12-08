@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Verify saved fraud limits and country restrictions in Jest.

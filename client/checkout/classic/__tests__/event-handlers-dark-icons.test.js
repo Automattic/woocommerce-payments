@@ -1,27 +1,10 @@
 /**
  * Internal dependencies
  */
-import { getUPEConfig } from 'wcpay/utils/checkout';
 import { swapDarkIcons } from '../swap-dark-icons';
 
-jest.mock( 'wcpay/utils/checkout', () => ( {
-	getUPEConfig: jest.fn(),
-} ) );
-
-const mockGetIconTheme = jest.fn( () => 'night' );
-
-jest.mock( 'wcpay/checkout/utils/icon-theme', () => ( {
-	getIconTheme: ( ...args ) => mockGetIconTheme( ...args ),
-} ) );
-
-/**
- * Creates a payment method DOM structure matching classic checkout layout.
- *
- * @param {string} paymentMethodType The payment method type.
- * @param {Array}  imgSrcs           Image source URLs.
- * @return {Object} The container element and image elements.
- */
-function setupPaymentMethodDOM(
+function mountPaymentMethod(
+	payment,
 	paymentMethodType,
 	imgSrcs = [ '/original.svg' ]
 ) {
@@ -37,25 +20,40 @@ function setupPaymentMethodDOM(
 	} );
 
 	const upeElement = document.createElement( 'div' );
-	upeElement.classList.add( 'wcpay-upe-element' );
+	// The label sits above the payment box, which can use a lighter color.
+	upeElement.classList.add( 'payment_box', 'wcpay-upe-element' );
+	upeElement.style.backgroundColor = '#fff';
 	upeElement.dataset.paymentMethodType = paymentMethodType;
 
 	container.appendChild( label );
 	container.appendChild( upeElement );
-	document.body.appendChild( container );
+	payment.appendChild( container );
 
-	return { container, imgs };
+	return imgs;
 }
 
 describe( 'swapDarkIcons in classic checkout', () => {
-	let containers = [];
+	let checkout;
+	let payment;
+	let originalSettings;
 
 	beforeEach( () => {
-		containers = [];
-		mockGetIconTheme.mockReturnValue( 'night' );
-		getUPEConfig.mockImplementation( ( key ) => {
-			if ( key === 'paymentMethodsConfig' ) {
-				return {
+		checkout = document.createElement( 'form' );
+		checkout.className = 'checkout';
+		checkout.innerHTML = `
+			<div id="payment-method" style="background-color: #fff"></div>
+			<div id="payment" style="background-color: #171717"></div>`;
+		document.body.appendChild( checkout );
+		payment = checkout.querySelector( '#payment' );
+
+		originalSettings = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpay_upe_config'
+		);
+		Object.defineProperty( window, 'wcpay_upe_config', {
+			configurable: true,
+			value: {
+				paymentMethodsConfig: {
 					giropay: {
 						icon: '/giropay.svg',
 						darkIcon: '/dark-giropay.svg',
@@ -64,51 +62,64 @@ describe( 'swapDarkIcons in classic checkout', () => {
 						icon: '/card.svg',
 						darkIcon: '/dark-card.svg',
 					},
-				};
-			}
-			return null;
+				},
+			},
 		} );
 	} );
 
 	afterEach( () => {
-		containers.forEach( ( c ) => c.remove() );
-		jest.clearAllMocks();
+		checkout.remove();
+		if ( originalSettings ) {
+			Object.defineProperty(
+				window,
+				'wcpay_upe_config',
+				originalSettings
+			);
+		} else {
+			delete window.wcpay_upe_config;
+		}
 	} );
 
 	test( 'swaps non-card icons when background is dark', () => {
-		const { container, imgs } = setupPaymentMethodDOM( 'giropay' );
-		containers.push( container );
+		const [ icon ] = mountPaymentMethod( payment, 'giropay' );
 
 		swapDarkIcons();
 
-		expect( imgs[ 0 ].src ).toContain( '/dark-giropay.svg' );
-		expect( mockGetIconTheme ).toHaveBeenCalledWith( 'classic' );
+		expect( icon.src ).toBe(
+			new URL( '/dark-giropay.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'does not swap card brand icons', () => {
-		const { container, imgs } = setupPaymentMethodDOM( 'card', [
+		const imgs = mountPaymentMethod( payment, 'card', [
 			'/visa.svg',
 			'/mc.svg',
 		] );
-		containers.push( container );
 
 		swapDarkIcons();
 
-		expect( imgs[ 0 ].src ).toContain( '/visa.svg' );
-		expect( imgs[ 1 ].src ).toContain( '/mc.svg' );
+		expect( imgs[ 0 ].src ).toBe(
+			new URL( '/visa.svg', document.baseURI ).href
+		);
+		expect( imgs[ 1 ].src ).toBe(
+			new URL( '/mc.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'reverts to light icons when background is light', () => {
 		// First swap to dark icons.
-		const { container, imgs } = setupPaymentMethodDOM( 'giropay' );
-		containers.push( container );
+		const [ icon ] = mountPaymentMethod( payment, 'giropay' );
 
 		swapDarkIcons();
-		expect( imgs[ 0 ].src ).toContain( '/dark-giropay.svg' );
+		expect( icon.src ).toBe(
+			new URL( '/dark-giropay.svg', document.baseURI ).href
+		);
 
 		// Now switch to light background and swap again.
-		mockGetIconTheme.mockReturnValue( 'stripe' );
+		payment.style.backgroundColor = '#fff';
 		swapDarkIcons();
-		expect( imgs[ 0 ].src ).toContain( '/giropay.svg' );
+		expect( icon.src ).toBe(
+			new URL( '/giropay.svg', document.baseURI ).href
+		);
 	} );
 } );

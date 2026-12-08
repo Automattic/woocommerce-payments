@@ -55,7 +55,7 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$this->mock_multi_currency  = $this->createMock( MultiCurrency::class );
 		$this->mock_utils           = $this->createMock( Utils::class );
 		$this->woocommerce_nyp      = new WooCommerceNameYourPrice( $this->mock_multi_currency, $this->mock_utils );
-		$this->localization_service = new WC_Payments_Localization_Service();
+		$this->localization_service = WC_Payments::get_localization_service();
 
 		// Set is_nyp to return false by default.
 		$this->set_is_nyp( false );

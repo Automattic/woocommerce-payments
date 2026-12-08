@@ -40,23 +40,30 @@ class WC_Payments_DB_Test extends WCPAY_UnitTestCase {
 			'ch_11',
 		];
 
-		$non_existing_charge_ids = [
-			'ch_12',
-		];
-
+		// Eleven matching orders cross the default ten-order query limit.
+		$expected = [];
 		foreach ( $existing_charge_ids as $charge_id ) {
-			$order = WC_Helper_Order::create_order();
+			$order = new WC_Order();
 			$order->update_meta_data( '_charge_id', $charge_id );
-			$order->save();
+			$expected[ $charge_id ] = $order->save();
 		}
 
-		$orders_with_charge_ids = $this->wcpay_db->orders_with_charge_id_from_charge_ids( array_merge( $existing_charge_ids, $non_existing_charge_ids ) );
+		$unrequested = new WC_Order();
+		$unrequested->update_meta_data( '_charge_id', 'ch_13' );
+		$unrequested->save();
 
+		$orders_with_charge_ids = $this->wcpay_db->orders_with_charge_id_from_charge_ids( array_merge( $existing_charge_ids, [ 'ch_12' ] ) );
 		$this->assertCount( 11, $orders_with_charge_ids );
-		$this->assertIsArray( $orders_with_charge_ids[0] );
-		$this->assertTrue( in_array( $orders_with_charge_ids[0]['charge_id'], $existing_charge_ids, true ) );
-		$this->assertIsArray( $orders_with_charge_ids[1] );
-		$this->assertTrue( in_array( $orders_with_charge_ids[1]['charge_id'], $existing_charge_ids, true ) );
+		$this->assertContainsOnly( 'array', $orders_with_charge_ids );
+
+		$actual = [];
+		foreach ( $orders_with_charge_ids as $result ) {
+			$actual[ $result['charge_id'] ] = $result['order']->get_id();
+		}
+		ksort( $expected );
+		ksort( $actual );
+
+		$this->assertSame( $expected, $actual );
 	}
 
 	public function test_order_from_charge_id() {
@@ -69,9 +76,8 @@ class WC_Payments_DB_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $order->get_id(), $result->get_id() );
 	}
 	public function test_order_from_charge_id_will_return_false_if_value_is_empty() {
-		$charge_id = 'ch_123';
-		$order     = WC_Helper_Order::create_order();
-		$order->update_meta_data( '_charge_id', $charge_id );
+		$order = new WC_Order();
+		$order->update_meta_data( '_charge_id', 'ch_123' );
 		$order->save();
 
 		$result = $this->wcpay_db->order_from_charge_id( '' );

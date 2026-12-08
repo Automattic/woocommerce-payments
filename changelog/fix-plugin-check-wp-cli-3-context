@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Run WP-CLI in the cli context with enough memory in the Plugin Check workflow and the E2E setup, so they work with WP-CLI 3.

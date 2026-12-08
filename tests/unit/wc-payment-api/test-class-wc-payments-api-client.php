@@ -8,10 +8,16 @@
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Status;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
+use WCPay\Core\Server\Request\Create_Intention;
+use WCPay\Core\Server\Request\Refund_Charge;
+use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\API_Merchant_Exception;
+use WCPay\Internal\DependencyManagement\ExtendedContainer;
 use WCPay\Internal\Logger;
+use WCPay\Internal\LoggerContext;
 use WCPay\Exceptions\Connection_Exception;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -73,7 +79,10 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @param string $expected_ip_address IP address exposed to clients.
 	 */
 	public function test_build_order_info_validates_ip_address( $stored_ip_address, $expected_ip_address ) {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_created_via( 'checkout' );
+		$order->set_customer_id( 1 );
 		$order->set_customer_ip_address( $stored_ip_address );
 		$order->save();
 
@@ -112,31 +121,50 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$order->set_customer_ip_address( 'not an IP address' );
 		$order->save();
 		$this->mock_db_wrapper->method( 'order_from_charge_id' )->with( 'ch_test123' )->willReturn( $order );
-		$this->set_http_mock_response(
-			200,
-			[
-				'id'       => 'dp_test123',
-				'charge'   => 'ch_test123',
-				'reason'   => 'fraudulent',
-				'evidence' => [ 'customer_purchase_ip' => '203.0.113.9' ],
-			]
-		);
-		$mock_cache = $this->createMock( \WCPay\Database_Cache::class );
-		wcpay_get_test_container()->replace( \WCPay\Database_Cache::class, $mock_cache );
 
-		try {
-			$dispute = $this->payments_api_client->get_dispute( 'dp_test123' );
-			$updated = $this->payments_api_client->update_dispute( 'dp_test123', [ 'receipt' => 'file_receipt' ], false, [] );
-			$charge  = $this->payments_api_client->add_additional_info_to_charge( [ 'id' => 'ch_test123' ] );
+		$draft_writes = [];
+		$this->mock_http_client
+			->method( 'remote_request' )
+			->willReturnCallback(
+				function ( $request, $body ) use ( &$draft_writes ) {
+					$dispute = [
+						'id'       => 'dp_test123',
+						'charge'   => 'ch_test123',
+						'reason'   => 'fraudulent',
+						'status'   => 'needs_response',
+						'evidence' => [ 'customer_purchase_ip' => '203.0.113.9' ],
+					];
+					if ( 'POST' === $request['method'] ) {
+						$draft_writes[]                 = [ $request['url'], json_decode( $body, true ) ];
+						$dispute['evidence']['receipt'] = 'file_receipt';
+					}
 
-			$this->assertSame( '', $dispute['order']['ip_address'] );
-			$this->assertSame( '', $updated['order']['ip_address'] );
-			$this->assertSame( '', $charge['order']['ip_address'] );
-			$this->assertSame( '203.0.113.9', $dispute['evidence']['customer_purchase_ip'] );
-			$this->assertSame( '203.0.113.9', $updated['evidence']['customer_purchase_ip'] );
-		} finally {
-			wcpay_get_test_container()->reset_all_replacements();
-		}
+					return [
+						'body'     => wp_json_encode( $dispute ),
+						'response' => [
+							'code'    => 200,
+							'message' => 'OK',
+						],
+					];
+				}
+			);
+
+		$dispute = $this->payments_api_client->get_dispute( 'dp_test123' );
+		$updated = $this->update_dispute_with_fresh_cache( 'dp_test123', [ 'receipt' => 'file_receipt' ], false, [] );
+		$charge  = $this->payments_api_client->add_additional_info_to_charge( [ 'id' => 'ch_test123' ] );
+
+		$this->assertCount( 1, $draft_writes );
+		[ $draft_url, $draft_body ] = $draft_writes[0];
+		$this->assertSame( 'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/dp_test123', $draft_url );
+		$this->assertSame( [ 'receipt' => 'file_receipt' ], $draft_body['evidence'] ?? null );
+		$this->assertFalse( $draft_body['submit'] ?? null );
+		$this->assertSame( 'needs_response', $updated['status'] ?? null );
+		$this->assertSame( 'file_receipt', $updated['evidence']['receipt'] ?? null );
+		$this->assertSame( '', $dispute['order']['ip_address'] );
+		$this->assertSame( '', $updated['order']['ip_address'] );
+		$this->assertSame( '', $charge['order']['ip_address'] );
+		$this->assertSame( '203.0.113.9', $dispute['evidence']['customer_purchase_ip'] );
+		$this->assertSame( '203.0.113.9', $updated['evidence']['customer_purchase_ip'] );
 	}
 
 	/**
@@ -259,17 +287,24 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			'description' => 'Test Customer Description',
 		];
 
-		$this->set_http_mock_response(
-			200,
+		$this->expect_http_request(
+			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/customers',
+			'POST',
 			[
 				'id'   => 'cus_test12345',
 				'type' => 'customer',
+			],
+			200,
+			[
+				'name'        => 'Test Customer',
+				'email'       => 'test.customer@example.com',
+				'description' => 'Test Customer Description',
 			]
 		);
 
 		$customer_id = $this->payments_api_client->create_customer( $customer_data );
 
-		$this->assertEquals( 'cus_test12345', $customer_id );
+		$this->assertSame( 'cus_test12345', $customer_id );
 	}
 
 	/**
@@ -781,9 +816,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			->setMethods( [ 'log' ] )
 			->getMock();
 		$mock_internal_logger = new Logger( $mock_logger, WC_Payments::mode() );
-		wcpay_get_test_container()->replace( Logger::class, $mock_internal_logger );
-
-		WC_Payments::mode()->dev();
 
 		$mock_logger
 			->expects( $this->exactly( $logger_num_calls ) )
@@ -816,15 +848,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$reflection     = new ReflectionClass( $this->payments_api_client );
-		$request_method = $reflection->getMethod( 'request' );
-		$request_method->setAccessible( true );
-		$request_method->invokeArgs( $this->payments_api_client, $request_arguments );
-		$request_method->setAccessible( false );
-
-		// clean up.
-		WC_Payments::mode()->live();
-		wcpay_get_test_container()->reset_all_replacements();
+		$this->request_with_logger( $mock_internal_logger, $request_arguments );
 	}
 
 	/**
@@ -858,9 +882,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			->setMethods( [ 'log' ] )
 			->getMock();
 		$mock_internal_logger = new Logger( $mock_logger, WC_Payments::mode() );
-		wcpay_get_test_container()->replace( Logger::class, $mock_internal_logger );
-
-		WC_Payments::mode()->dev();
 
 		$logged_entries = [];
 		$mock_logger
@@ -887,20 +908,12 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$reflection     = new ReflectionClass( $this->payments_api_client );
-		$request_method = $reflection->getMethod( 'request' );
-		$request_method->setAccessible( true );
-		$request_method->invokeArgs( $this->payments_api_client, [ $payload, 'abc', 'POST' ] );
-		$request_method->setAccessible( false );
+		$this->request_with_logger( $mock_internal_logger, [ $payload, 'abc', 'POST' ] );
 
 		foreach ( $logged_entries as $entry ) {
 			$this->assertStringContainsString( '(redacted)', $entry );
 			$this->assertStringNotContainsString( 'some-secret', $entry );
 		}
-
-		// clean up.
-		WC_Payments::mode()->live();
-		wcpay_get_test_container()->reset_all_replacements();
 	}
 
 	/**
@@ -927,9 +940,6 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			->setMethods( [ 'log' ] )
 			->getMock();
 		$mock_internal_logger = new Logger( $mock_logger, WC_Payments::mode() );
-		wcpay_get_test_container()->replace( Logger::class, $mock_internal_logger );
-
-		WC_Payments::mode()->dev();
 
 		$captured_context = null;
 		$mock_logger
@@ -958,27 +968,52 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				)
 			);
 
-		$reflection     = new ReflectionClass( $this->payments_api_client );
-		$request_method = $reflection->getMethod( 'request' );
-		$request_method->setAccessible( true );
-		$request_method->invokeArgs(
-			$this->payments_api_client,
-			[ [ 'email' => 'customer@example.com' ], 'abc', 'GET' ]
-		);
-		$request_method->setAccessible( false );
+		$this->request_with_logger( $mock_internal_logger, [ [ 'email' => 'customer@example.com' ], 'abc', 'GET' ] );
 
 		$this->assertNotNull( $captured_context, 'API REQUEST log entry was not captured.' );
 		$this->assertArrayHasKey( 'request', $captured_context );
 		$this->assertArrayHasKey( 'url', $captured_context['request'] );
-		$this->assertStringNotContainsString(
-			'customer@example.com',
-			$captured_context['request']['url'],
-			'Raw email address must not appear in the log context URL.'
+		$logged_url = $captured_context['request']['url'];
+		$this->assertStringNotContainsString( 'customer@example.com', rawurldecode( $logged_url ) );
+		parse_str( (string) wp_parse_url( $logged_url, PHP_URL_QUERY ), $query );
+		$this->assertSame(
+			'(redacted)',
+			$query['email'] ?? null,
+			'The email query value must be redacted in the log context URL.'
 		);
+	}
 
-		// clean up.
-		WC_Payments::mode()->live();
-		wcpay_get_test_container()->reset_all_replacements();
+	/**
+	 * Captures API diagnostics using the case's logger during the request.
+	 *
+	 * @param Logger $logger Logger that captures the messages for this case.
+	 * @param array  $arguments API request arguments.
+	 */
+	private function request_with_logger( Logger $logger, array $arguments ): void {
+		$container    = wcpay_get_test_container();
+		$replacements = new ReflectionProperty( ExtendedContainer::class, 'replacements' );
+		$replacements->setAccessible( true );
+		$original_replacements = $replacements->getValue( $container );
+		$fixture_services      = [
+			Logger::class        => $logger,
+			LoggerContext::class => new LoggerContext(),
+		];
+
+		try {
+			// The first log entry initializes context from the request and mode.
+			foreach ( $fixture_services as $service => $instance ) {
+				$container->replace( $service, $instance );
+			}
+			WC_Payments::mode()->dev();
+
+			$request_method = new ReflectionMethod( $this->payments_api_client, 'request' );
+			$request_method->setAccessible( true );
+			$request_method->invokeArgs( $this->payments_api_client, $arguments );
+		} finally {
+			$current_replacements  = array_diff_key( $replacements->getValue( $container ) ?? [], $fixture_services );
+			$current_replacements += array_intersect_key( $original_replacements ?? [], $fixture_services );
+			$replacements->setValue( $container, [] === $current_replacements && null === $original_replacements ? null : $current_replacements );
+		}
 	}
 
 	/**
@@ -1092,6 +1127,45 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A file over the site's upload limit is rejected with that limit in the message.
+	 *
+	 * @dataProvider provider_upload_file_over_site_limit
+	 *
+	 * @param array  $file_params The file params PHP gives the request.
+	 * @param string $ini_setting The PHP setting that rejected the file.
+	 */
+	public function test_upload_file_over_site_limit_names_the_limit( array $file_params, string $ini_setting ) {
+		// Multisite media quotas lower wp_max_upload_size() but don't apply to evidence.
+		$media_quota_filter = function () {
+			return 1;
+		};
+		add_filter( 'upload_size_limit', $media_quota_filter );
+		$php_limit = size_format( wp_convert_hr_to_bytes( ini_get( $ini_setting ) ) );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_file_params( $file_params );
+
+		$this->mock_http_client->expects( $this->never() )->method( 'remote_request' );
+
+		try {
+			$this->payments_api_client->upload_file( $request );
+			$this->fail( 'Expected an API_Exception.' );
+		} catch ( API_Exception $e ) {
+			$this->assertSame( "This file exceeds the maximum upload size of $php_limit for this site.", $e->getMessage() );
+			$this->assertSame( 'wcpay_evidence_file_max_size', $e->get_error_code() );
+		} finally {
+			remove_filter( 'upload_size_limit', $media_quota_filter );
+		}
+	}
+
+	public function provider_upload_file_over_site_limit(): array {
+		return [
+			'over upload_max_filesize' => [ [ 'file' => [ 'error' => UPLOAD_ERR_INI_SIZE ] ], 'upload_max_filesize' ],
+			'over post_max_size'       => [ [], 'post_max_size' ],
+		];
+	}
+
+	/**
 	 * Test that API client will retry request in case of network error
 	 *
 	 * POST calls have `Idempotency-Key` set in the `request`, thus are
@@ -1100,9 +1174,11 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @throws Exception in case of the test failure.
 	 */
 	public function test_request_retries_post_on_network_failure() {
+		$keys = [];
 		$this->mock_http_client
 			->expects( $this->exactly( 4 ) )
 			->method( 'remote_request' )
+			->with( $this->capture_post_idempotency_keys( 'intentions', $keys ) )
 			->willReturn(
 				[
 					'body'     => wp_json_encode( [ 'result' => 'error' ] ),
@@ -1113,16 +1189,16 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[ [], 'intentions', 'POST' ]
-		);
+		$request = $this->create_intention_request();
+		$result  = $this->payments_api_client->send_request( $request );
+
+		$this->assertSame( [ 'result' => 'error' ], $result );
+		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 
 	/**
 	 * Test that API client will retry request in case of network error
-	 * indiciated by Connection_Exception.
+	 * indicated by Connection_Exception.
 	 *
 	 * POST calls have `Idempotency-Key` set in the `request`, thus are
 	 * possible to retry.
@@ -1130,20 +1206,26 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @throws Exception in case of the test failure.
 	 */
 	public function test_request_retries_post_on_network_failure_exception() {
+		$keys        = [];
+		$early_error = $this->throwException( new Connection_Exception( 'Http request failed. Reason: Connection reset', 'wcpay_http_request_failed', 500 ) );
+		$last_error  = $this->throwException( new Connection_Exception( 'Http request failed. Reason: Connection timed out', 'wcpay_http_request_failed', 500 ) );
 		$this->mock_http_client
 			->expects( $this->exactly( 4 ) )
 			->method( 'remote_request' )
-			->willThrowException(
-				new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
-			);
+			->with( $this->capture_post_idempotency_keys( 'intentions', $keys ) )
+			->willReturnOnConsecutiveCalls( $early_error, $early_error, $early_error, $last_error );
 
-		$this->expectException( Connection_Exception::class );
+		$request = $this->create_intention_request();
+		try {
+			$this->payments_api_client->send_request( $request );
+		} catch ( Connection_Exception $exception ) {
+			$this->assertSame( 'wcpay_http_request_failed', $exception->get_error_code() );
+			$this->assertSame( 'Http request failed. Reason: Connection timed out', $exception->getMessage() );
+			$this->assert_retries_used_one_idempotency_key( $keys );
+			return;
+		}
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[ [], 'intentions', 'POST' ]
-		);
+		$this->fail( 'The request should throw a connection error after retries are exhausted.' );
 	}
 
 	/**
@@ -1156,9 +1238,11 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 * @throws Exception in case of the test failure.
 	 */
 	public function test_request_retries_post_on_network_failure_exception_and_stops_on_success() {
+		$keys = [];
 		$this->mock_http_client
 			->expects( $this->exactly( 3 ) )
 			->method( 'remote_request' )
+			->with( $this->capture_post_idempotency_keys( 'intentions', $keys ) )
 			->willReturnOnConsecutiveCalls(
 				$this->throwException(
 					new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
@@ -1167,7 +1251,16 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 					new Connection_Exception( 'HTTP request failed', 'wcpay_http_request_failed', 500 )
 				),
 				[
-					'body'     => wp_json_encode( [ 'result' => 'success' ] ),
+					'body'     => wp_json_encode(
+						[
+							'id'            => 'pi_recovered123',
+							'object'        => 'payment_intent',
+							'amount'        => 1250,
+							'currency'      => strtolower( Currency_Code::UNITED_STATES_DOLLAR ),
+							'status'        => Intent_Status::REQUIRES_PAYMENT_METHOD,
+							'client_secret' => 'pi_recovered123_secret_example',
+						]
+					),
 					'response' => [
 						'code'    => 200,
 						'message' => 'OK',
@@ -1175,11 +1268,22 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[ [], 'intentions', 'POST' ]
+		$request = $this->create_intention_request();
+		$result  = $this->payments_api_client->send_request( $request );
+		ksort( $result );
+
+		$this->assertSame(
+			[
+				'amount'        => 1250,
+				'client_secret' => 'pi_recovered123_secret_example',
+				'currency'      => 'usd',
+				'id'            => 'pi_recovered123',
+				'object'        => 'payment_intent',
+				'status'        => 'requires_payment_method',
+			],
+			$result
 		);
+		$this->assert_retries_used_one_idempotency_key( $keys );
 	}
 
 	/**
@@ -1511,32 +1615,47 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Expects one request to the given URL and method and returns a 200 response with the given body.
+	 * Expects one request to the given URL and method and returns the given response.
 	 *
-	 * @param string $url    The expected URL.
-	 * @param string $method The expected HTTP method.
-	 * @param array  $body   The response body.
+	 * @param string $url                  The expected URL.
+	 * @param string $method               The expected HTTP method.
+	 * @param array  $body                 The response body.
+	 * @param int    $status_code           The response HTTP status.
+	 * @param array  $expected_json_fields  Fields and values to verify in the request body.
 	 */
-	private function expect_http_request( string $url, string $method, array $body ) {
+	private function expect_http_request( string $url, string $method, array $body, int $status_code = 200, array $expected_json_fields = [] ) {
+		$request_matchers = [
+			$this->callback(
+				function ( $request ) use ( $url, $method ) {
+					$this->assertSame( $url, $request['url'] );
+					$this->assertSame( $method, $request['method'] );
+					return true;
+				}
+			),
+		];
+		if ( $expected_json_fields ) {
+			$request_matchers[] = $this->callback(
+				function ( $json ) use ( $expected_json_fields ) {
+					$fields = json_decode( $json, true );
+					foreach ( $expected_json_fields as $field => $value ) {
+						$this->assertSame( $value, $fields[ $field ] ?? null, $field );
+					}
+					return true;
+				}
+			);
+		}
+
 		$this->mock_http_client
 			->expects( $this->once() )
 			->method( 'remote_request' )
-			->with(
-				$this->callback(
-					function ( $request ) use ( $url, $method ) {
-						$this->assertSame( $url, $request['url'] );
-						$this->assertSame( $method, $request['method'] );
-						return true;
-					}
-				)
-			)
+			->with( ...$request_matchers )
 			->willReturn(
 				[
 					'headers'  => [],
 					'body'     => wp_json_encode( $body ),
 					'response' => [
-						'code'    => 200,
-						'message' => 'OK',
+						'code'    => $status_code,
+						'message' => get_status_header_desc( $status_code ),
 					],
 					'cookies'  => [],
 					'filename' => null,
@@ -1658,30 +1777,71 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test the determine_suggested_product_type method with various scenarios.
+	 * @dataProvider data_suggested_dispute_product_type
 	 *
-	 * @dataProvider data_determine_suggested_product_type
+	 * @param array  $item_types Item fixtures to add to the order.
+	 * @param string $expected_product_type Evidence product type shown to the merchant.
+	 * @param string $evidence_types_flag Whether additional evidence types are enabled.
 	 */
-	public function test_determine_suggested_product_type( $order_items, $expected_product_type, $evidence_types_flag_enabled = true ) {
-		// Set the feature flag option.
-		update_option( WC_Payments_Features::DISPUTE_ADDITIONAL_EVIDENCE_TYPES, $evidence_types_flag_enabled ? '1' : '0' );
+	public function test_build_order_info_suggests_dispute_product_type( array $item_types, string $expected_product_type, string $evidence_types_flag = '1' ) {
+		$order    = new WC_Order();
+		$products = [];
+		foreach ( $item_types as $type ) {
+			if ( 'shipping' === $type ) {
+				$order->add_item( new WC_Order_Item_Shipping() );
+				continue;
+			}
 
-		// Create a mock order.
-		$mock_order = $this->getMockBuilder( 'WC_Order' )
-			->disableOriginalConstructor()
-			->setMethods( [ 'get_items' ] )
-			->getMock();
+			$item = new WC_Order_Item_Product();
+			$order->add_item( $item );
+			if ( 'missing' === $type ) {
+				$products[ spl_object_id( $item ) ] = false;
+				continue;
+			}
 
-		$mock_order->method( 'get_items' )->willReturn( $order_items );
+			if ( in_array( $type, [ 'booking', 'physical_booking' ], true ) ) {
+				// Provide the type exposed by the WooCommerce Bookings extension.
+				$product = new class() extends WC_Product_Simple {
+					public function get_type() {
+						return 'booking';
+					}
+				};
+			} else {
+				$product = new WC_Product_Simple();
+			}
+			$product->set_virtual( in_array( $type, [ 'virtual', 'booking' ], true ) );
+			$products[ spl_object_id( $item ) ] = $product;
+		}
 
-		// Use reflection to call the private method.
-		$reflection = new ReflectionClass( $this->payments_api_client );
-		$method     = $reflection->getMethod( 'determine_suggested_product_type' );
-		$method->setAccessible( true );
+		$get_order_item_product = static function ( $product, WC_Order_Item_Product $item ) use ( $products ) {
+			return $products[ spl_object_id( $item ) ] ?? $product;
+		};
+		$include_shipping       = static function ( $items, $source_order, $types ) use ( $order ) {
+			if ( $source_order === $order && [ 'line_item' ] === $types ) {
+				$items += $order->get_items( 'shipping' );
+			}
+			return $items;
+		};
+		$evidence_option        = 'pre_option_' . WC_Payments_Features::DISPUTE_ADDITIONAL_EVIDENCE_TYPES;
+		$get_evidence_flag      = static function () use ( $evidence_types_flag ) {
+			return $evidence_types_flag;
+		};
 
-		$result = $method->invoke( $this->payments_api_client, $mock_order );
+		add_filter( $evidence_option, $get_evidence_flag );
+		add_filter( 'woocommerce_order_item_product', $get_order_item_product, 10, 2 );
+		if ( in_array( 'shipping', $item_types, true ) ) {
+			// WooCommerce normally requests only line items. Exercise a list extended by a filter.
+			add_filter( 'woocommerce_order_get_items', $include_shipping, 10, 3 );
+		}
+		try {
+			$result = $this->payments_api_client->build_order_info( $order );
 
-		$this->assertEquals( $expected_product_type, $result );
+			$this->assertSame( $expected_product_type, $result['suggested_product_type'] );
+		} finally {
+			remove_filter( 'woocommerce_order_get_items', $include_shipping, 10 );
+			remove_filter( 'woocommerce_order_item_product', $get_order_item_product, 10 );
+			remove_filter( $evidence_option, $get_evidence_flag );
+		}
 	}
 
 	/**
@@ -1706,20 +1866,12 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$submit     = true;
 		$metadata   = [ 'order_id' => '123' ];
 
-		// Mock the dispute cache to avoid errors.
-		$mock_cache = $this->createMock( \WCPay\Database_Cache::class );
-		$mock_cache->method( 'delete_dispute_caches' )
-			->willReturn( null );
-
-		// Replace the database cache in the container.
-		wcpay_get_test_container()->replace( \WCPay\Database_Cache::class, $mock_cache );
-
 		// Mock the HTTP client to first return dispute details, then accept the update.
 		$this->mock_http_client
 			->expects( $this->exactly( 2 ) )
 			->method( 'remote_request' )
 			->willReturnCallback(
-				function ( $data, $body ) use ( $dispute_id, $evidence, $metadata, $dispute_reason, $should_have_flag ) {
+				function ( $data, $body, $is_site_specific ) use ( $dispute_id, $evidence, $metadata, $dispute_reason, $should_have_flag ) {
 					// First call: GET dispute to check the reason.
 					if ( strpos( $data['url'], '/disputes/' . $dispute_id ) !== false && 'GET' === $data['method'] ) {
 						return [
@@ -1740,6 +1892,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 
 					// Second call: POST to update the dispute.
 					if ( strpos( $data['url'], '/disputes/' . $dispute_id ) !== false && 'POST' === $data['method'] ) {
+						$this->assertTrue( $is_site_specific );
 						// Validate the request parameters.
 						$this->validate_default_remote_request_params(
 							$data,
@@ -1780,7 +1933,7 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 									'id'       => $dispute_id,
 									'charge'   => 'ch_test123',
 									'reason'   => $dispute_reason,
-									'status'   => 'needs_response',
+									'status'   => 'under_review',
 									'evidence' => $evidence,
 								]
 							),
@@ -1802,13 +1955,31 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 			);
 
 		// Call the method under test.
-		$result = $this->payments_api_client->update_dispute( $dispute_id, $evidence, $submit, $metadata );
+		$result = $this->update_dispute_with_fresh_cache( $dispute_id, $evidence, $submit, $metadata );
 
-		// Assert the response is correct.
-		$this->assertEquals( $dispute_id, $result['id'] );
+		$this->assertSame( 'dp_test123', $result['id'] );
+		$this->assertSame( 'under_review', $result['status'] ?? null );
+	}
 
-		// Clean up.
-		wcpay_get_test_container()->reset_all_replacements();
+	/**
+	 * Uses a real cache so the dispute update can invalidate it without clearing
+	 * the caller's in-memory values.
+	 *
+	 * @param string $dispute_id Dispute ID.
+	 * @param array  $evidence Merchant evidence.
+	 * @param bool   $submit Whether to submit the evidence.
+	 * @param array  $metadata Dispute metadata.
+	 * @return array Updated dispute.
+	 */
+	private function update_dispute_with_fresh_cache( string $dispute_id, array $evidence, bool $submit, array $metadata ) {
+		$original_cache = WC_Payments::get_database_cache();
+		WC_Payments::set_database_cache( new Database_Cache() );
+
+		try {
+			return $this->payments_api_client->update_dispute( $dispute_id, $evidence, $submit, $metadata );
+		} finally {
+			WC_Payments::set_database_cache( $original_cache );
+		}
 	}
 
 	/**
@@ -1831,139 +2002,22 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	/**
-	 * Data provider for test_determine_suggested_product_type.
-	 */
-	public function data_determine_suggested_product_type() {
+	public function data_suggested_dispute_product_type() {
 		return [
-			'empty_order'                              => [
-				'order_items'           => [],
-				'expected_product_type' => 'physical_product',
-			],
-			'single_physical_product'                  => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( false ), // not virtual.
-				],
-				'expected_product_type' => 'physical_product',
-			],
-			'single_virtual_product'                   => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true ), // virtual.
-				],
-				'expected_product_type' => 'digital_product_or_service',
-			],
-			'multiple_products_mixed'                  => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( false ), // physical.
-					$this->create_mock_order_item_product( true ),  // virtual.
-				],
-				'expected_product_type' => 'multiple',
-			],
-			'multiple_physical_products'               => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( false ), // physical.
-					$this->create_mock_order_item_product( false ), // physical.
-				],
-				'expected_product_type' => 'multiple',
-			],
-			'multiple_virtual_products'                => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true ), // virtual.
-					$this->create_mock_order_item_product( true ), // virtual.
-				],
-				'expected_product_type' => 'multiple',
-			],
-			'order_with_non_product_items'             => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true ), // virtual product.
-					$this->create_mock_order_item_shipping(), // shipping item (not a product).
-				],
-				'expected_product_type' => 'digital_product_or_service',
-			],
-			'order_with_invalid_product'               => [
-				'order_items'           => [
-					$this->create_mock_order_item_product( true, false ), // virtual but invalid product.
-				],
-				'expected_product_type' => 'physical_product',
-			],
-			'single_booking_product'                   => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking product.
-				],
-				'expected_product_type'       => 'booking_reservation',
-				'evidence_types_flag_enabled' => true,
-			],
-			'single_booking_product_flag_off'          => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking product (virtual).
-				],
-				'expected_product_type'       => 'digital_product_or_service', // Falls back to virtual detection.
-				'evidence_types_flag_enabled' => false,
-			],
-			'single_booking_product_physical_flag_off' => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( false, true, 'booking' ), // booking product (not virtual).
-				],
-				'expected_product_type'       => 'physical_product', // Falls back to physical detection.
-				'evidence_types_flag_enabled' => false,
-			],
-			'multiple_booking_products'                => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking.
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking.
-				],
-				'expected_product_type'       => 'multiple',
-				'evidence_types_flag_enabled' => true,
-			],
-			'booking_physical_mixed'                   => [
-				'order_items'                 => [
-					$this->create_mock_order_item_product( true, true, 'booking' ), // booking.
-					$this->create_mock_order_item_product( false, true, 'simple' ), // physical.
-				],
-				'expected_product_type'       => 'multiple',
-				'evidence_types_flag_enabled' => true,
-			],
+			'empty_order'                              => [ [], 'physical_product' ],
+			'single_physical_product'                  => [ [ 'physical' ], 'physical_product' ],
+			'single_virtual_product'                   => [ [ 'virtual' ], 'digital_product_or_service' ],
+			'multiple_products_mixed'                  => [ [ 'physical', 'virtual' ], 'multiple' ],
+			'multiple_physical_products'               => [ [ 'physical', 'physical' ], 'multiple' ],
+			'multiple_virtual_products'                => [ [ 'virtual', 'virtual' ], 'multiple' ],
+			'order_with_non_product_items'             => [ [ 'virtual', 'shipping' ], 'digital_product_or_service' ],
+			'order_with_invalid_product'               => [ [ 'missing' ], 'physical_product' ],
+			'single_booking_product'                   => [ [ 'booking' ], 'booking_reservation' ],
+			'single_booking_product_flag_off'          => [ [ 'booking' ], 'digital_product_or_service', '0' ],
+			'single_booking_product_physical_flag_off' => [ [ 'physical_booking' ], 'physical_product', '0' ],
+			'multiple_booking_products'                => [ [ 'booking', 'booking' ], 'multiple' ],
+			'booking_physical_mixed'                   => [ [ 'booking', 'physical' ], 'multiple' ],
 		];
-	}
-
-	/**
-	 * Create a mock order item product for testing.
-	 *
-	 * @param bool   $is_virtual Whether the product is virtual.
-	 * @param bool   $is_valid Whether the product is valid (can be retrieved).
-	 * @param string $product_type The product type (e.g., 'simple', 'booking', 'variable').
-	 * @return MockObject
-	 */
-	private function create_mock_order_item_product( $is_virtual = false, $is_valid = true, $product_type = 'simple' ) {
-		$mock_product = $this->getMockBuilder( 'WC_Product' )
-			->disableOriginalConstructor()
-			->setMethods( [ 'is_virtual', 'get_type' ] )
-			->getMock();
-
-		$mock_product->method( 'is_virtual' )->willReturn( $is_virtual );
-		$mock_product->method( 'get_type' )->willReturn( $product_type );
-
-		$mock_order_item = $this->getMockBuilder( 'WC_Order_Item_Product' )
-			->disableOriginalConstructor()
-			->setMethods( [ 'get_product' ] )
-			->getMock();
-
-		$mock_order_item->method( 'get_product' )->willReturn( $is_valid ? $mock_product : false );
-
-		return $mock_order_item;
-	}
-
-	/**
-	 * Create a mock order item that is not a product (e.g., shipping).
-	 *
-	 * @return MockObject
-	 */
-	private function create_mock_order_item_shipping() {
-		$mock_order_item = $this->getMockBuilder( 'WC_Order_Item_Shipping' )
-			->disableOriginalConstructor()
-			->getMock();
-
-		return $mock_order_item;
 	}
 
 	/**
@@ -2021,22 +2075,28 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_get_dispute_summary_api_error(): void {
 		$dispute_id = 'dp_123456789';
-
-		// Mock an API error response.
-		$error_response = [
-			'error' => [
-				'code'    => 'resource_missing',
-				'message' => 'No such dispute',
+		$this->expect_http_request(
+			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/dp_123456789/summary?test_mode=0',
+			'GET',
+			[
+				'error' => [
+					'code'    => 'resource_missing',
+					'message' => "No such dispute: 'dp_123456789'",
+				],
 			],
-		];
+			404
+		);
 
-		$this->set_http_mock_response( 404, $error_response );
+		try {
+			$this->payments_api_client->get_dispute_summary( $dispute_id );
+		} catch ( API_Exception $exception ) {
+			$this->assertSame( 404, $exception->get_http_code() );
+			$this->assertSame( 'resource_missing', $exception->get_error_code() );
+			$this->assertStringContainsString( "No such dispute: 'dp_123456789'", $exception->getMessage() );
+			return;
+		}
 
-		// Expect an API exception to be thrown.
-		$this->expectException( API_Exception::class );
-
-		// Act: Call the method.
-		$this->payments_api_client->get_dispute_summary( $dispute_id );
+		$this->fail( 'A missing remote dispute should throw an API exception.' );
 	}
 
 	public function test_request_uses_caller_supplied_idempotency_key_and_strips_it_from_body(): void {
@@ -2088,27 +2148,14 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_request_auto_generates_idempotency_key_when_caller_omits_it(): void {
-		$captured_headers = [];
-
+		$keys = [];
 		$this->mock_http_client
-			->expects( $this->once() )
+			->expects( $this->exactly( 2 ) )
 			->method( 'remote_request' )
-			->with(
-				$this->callback(
-					function ( $args ) use ( &$captured_headers ) {
-						$captured_headers = $args['headers'];
-						return true;
-					}
-				),
-				$this->callback(
-					function () {
-						return true;
-					}
-				)
-			)
+			->with( $this->capture_post_idempotency_keys( 'refunds', $keys ) )
 			->willReturn(
 				[
-					'body'     => wp_json_encode( [ 'id' => 're_1' ] ),
+					'body'     => wp_json_encode( [ 'id' => 're_test123' ] ),
 					'response' => [
 						'code'    => 200,
 						'message' => 'OK',
@@ -2116,19 +2163,63 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->payments_api_client,
-			'request',
-			[
-				[ 'charge' => 'ch_1' ],
-				'refunds',
-				'POST',
-			]
-		);
+		// Separate partial refunds can carry identical data.
+		for ( $i = 0; $i < 2; ++$i ) {
+			$request = new Refund_Charge( $this->payments_api_client, $this->mock_http_client );
+			$request->set_charge( 'ch_test123' );
+			$request->set_amount( 500 );
+			$this->payments_api_client->send_request( $request );
+		}
 
-		$this->assertArrayHasKey( 'Idempotency-Key', $captured_headers );
-		$this->assertIsString( $captured_headers['Idempotency-Key'] );
-		$this->assertNotEmpty( $captured_headers['Idempotency-Key'] );
+		foreach ( $keys as $key ) {
+			$this->assertIsString( $key );
+			$this->assertNotSame( '', $key );
+		}
+		$this->assertNotSame( $keys[0], $keys[1] );
+	}
+
+	/**
+	 * Creates a payment intention request for the retry scenarios.
+	 *
+	 * @return Create_Intention
+	 */
+	private function create_intention_request(): Create_Intention {
+		$request = new Create_Intention( $this->payments_api_client, $this->mock_http_client );
+		$request->set_amount( 1250 );
+		$request->set_currency_code( strtolower( Currency_Code::UNITED_STATES_DOLLAR ) );
+
+		return $request;
+	}
+
+	/**
+	 * Verifies the outgoing POST route and records every attempt's key.
+	 *
+	 * @param string $endpoint Expected endpoint path.
+	 * @param array  $keys     Captured request keys.
+	 * @return \PHPUnit\Framework\Constraint\Callback
+	 */
+	private function capture_post_idempotency_keys( string $endpoint, array &$keys ) {
+		return $this->callback(
+			function ( $request ) use ( $endpoint, &$keys ) {
+				$this->assertSame( 'POST', $request['method'] );
+				$this->assertSame( 'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/' . $endpoint, $request['url'] );
+				$keys[] = $request['headers']['Idempotency-Key'] ?? null;
+				return true;
+			}
+		);
+	}
+
+	/**
+	 * Requires every attempt of one write to use its original nonempty key.
+	 *
+	 * @param array $keys Captured request keys in attempt order.
+	 */
+	private function assert_retries_used_one_idempotency_key( array $keys ): void {
+		$this->assertIsString( $keys[0] );
+		$this->assertNotSame( '', $keys[0] );
+		foreach ( array_slice( $keys, 1 ) as $retry_key ) {
+			$this->assertSame( $keys[0], $retry_key );
+		}
 	}
 
 	public function test_upload_evidence_file_contents_posts_base64_payload_to_files_api(): void {

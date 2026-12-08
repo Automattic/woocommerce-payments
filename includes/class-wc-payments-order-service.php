@@ -220,6 +220,15 @@ class WC_Payments_Order_Service {
 	const WCPAY_TRANSACTION_FEE_META_KEY = '_wcpay_transaction_fee';
 
 	/**
+	 * Meta key used to store the currency of the WCPay transaction fee, as an uppercase code.
+	 *
+	 * The fee can be in the account's settlement currency rather than the order's.
+	 *
+	 * @const string
+	 */
+	const WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY = '_wcpay_transaction_fee_currency';
+
+	/**
 	 * Meta key used to store the mode, either 'test', or 'prod' of order.
 	 *
 	 * @see Order_Mode
@@ -917,7 +926,6 @@ class WC_Payments_Order_Service {
 		if ( 'lost' === $status ) {
 			// Use dispute summary data if available to determine refund amount.
 			$refund_amount = $order->get_remaining_refund_amount();
-			$line_items    = $order->get_items();
 			if ( ! empty( $dispute_summary ) ) {
 				$disputed_amount = isset( $dispute_summary['disputed_amount'] ) ? $dispute_summary['disputed_amount'] : 0;
 				if ( $disputed_amount > 0 ) {
@@ -929,10 +937,6 @@ class WC_Payments_Order_Service {
 
 					// Use the appropriate amount, but don't exceed order total.
 					$refund_amount = min( $refund_amount, $disputed_amount );
-					if ( $disputed_amount < (float) $order->get_total() ) {
-						// For partial disputes pass empty line_items to avoid inconsistency in the order view.
-						$line_items = [];
-					}
 				}
 			}
 
@@ -941,7 +945,7 @@ class WC_Payments_Order_Service {
 					'amount'     => $refund_amount,
 					'reason'     => __( 'Dispute lost.', 'woocommerce-payments' ),
 					'order_id'   => $order->get_id(),
-					'line_items' => $line_items,
+					'line_items' => $this->get_remaining_refund_line_items( $order, (float) $refund_amount ),
 				]
 			);
 		} elseif ( ! empty( $open_dispute_ids ) ) {
@@ -1442,6 +1446,34 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
+	 * Records the order's `_wcpay_mode` with WooCommerce's `WC_Order::set_payment_mode()`, which the WC Tracker
+	 * reads to report test orders. The caller saves the order.
+	 *
+	 * WooCommerce clears that mode when a loaded order is saved with another payment method ID, unless it was
+	 * recorded on the same object first. Call this again after moving an order to another WooPayments gateway ID.
+	 *
+	 * @param WC_Order $order The order.
+	 *
+	 * @return void
+	 */
+	public function set_payment_mode_for_order( WC_Order $order ): void {
+		// Added in WooCommerce 11.5.
+		if ( ! method_exists( $order, 'set_payment_mode' ) ) {
+			return;
+		}
+
+		// Automattic\WooCommerce\Enums\PaymentMode values. The enum doesn't exist before WooCommerce 11.5.
+		$payment_modes = [
+			Order_Mode::TEST       => 'test',
+			Order_Mode::PRODUCTION => 'live',
+		];
+		$mode          = $order->get_meta( self::WCPAY_MODE_META_KEY );
+		if ( is_string( $mode ) && isset( $payment_modes[ $mode ] ) ) {
+			$order->set_payment_mode( $payment_modes[ $mode ] );
+		}
+	}
+
+	/**
 	 * Removes the payment details of an earlier WooPayments attempt from an order paid with another gateway.
 	 *
 	 * WooCommerce can reuse a pending or failed order at checkout, which keeps what an earlier WooPayments
@@ -1494,6 +1526,7 @@ class WC_Payments_Order_Service {
 
 		$order->delete_meta_data( self::CUSTOMER_ID_META_KEY );
 		$order->delete_meta_data( self::PAYMENT_METHOD_ID_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
 		$order->delete_meta_data( self::INTENT_ID_META_KEY );
 		$order->delete_meta_data( self::INTENTION_STATUS_META_KEY );
 		$order->delete_meta_data( self::WCPAY_MODE_META_KEY );
@@ -1655,6 +1688,8 @@ class WC_Payments_Order_Service {
 			$stored_order->set_payment_method( $card_gateway->id );
 			$stored_order->set_payment_method_title( $card_gateway->get_title() );
 		}
+		// WooCommerce cleared the mode when it saved the posted gateway.
+		$this->set_payment_mode_for_order( $stored_order );
 		$stored_order->save();
 
 		$this->add_note_naming_intent(
@@ -2392,6 +2427,8 @@ class WC_Payments_Order_Service {
 		$outcome                = $charge ? $charge->get_outcome() : null;
 		$risk_level             = $outcome ? $outcome['risk_level'] : null;
 
+		$this->remove_payment_method_details_for_new_intent( $order, $intent_id );
+
 		// next, save it in order meta.
 		$this->attach_intent_info_to_order__legacy( $order, $intent_id, $intent_status, $payment_method, $customer_id, $charge_id, $currency, $payment_transaction_id, $risk_level );
 
@@ -2574,6 +2611,7 @@ class WC_Payments_Order_Service {
 
 		// Remove transaction fee since the authorization was canceled and no payment was processed.
 		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 		$order->delete_meta_data( '_wcpay_net' );
 
 		$this->update_order_status( $order, Order_Status::CANCELLED );
@@ -2922,6 +2960,7 @@ class WC_Payments_Order_Service {
 						$fee_breakdown_v1['totals']['fee']['currency']
 					)
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $fee_breakdown_v1['totals']['fee']['currency'] ) );
 				if ( isset( $fee_breakdown_v1['totals']['net']['amount'], $fee_breakdown_v1['totals']['net']['currency'] ) ) {
 					$order->update_meta_data(
 						'_wcpay_net',
@@ -2940,6 +2979,7 @@ class WC_Payments_Order_Service {
 					self::WCPAY_TRANSACTION_FEE_META_KEY,
 					WC_Payments_Utils::interpret_stripe_amount( $charge->get_application_fee_amount(), $charge->get_currency() )
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $charge->get_currency() ) );
 				$order->save_meta_data();
 			}
 		} catch ( Exception $e ) {
@@ -2981,6 +3021,7 @@ class WC_Payments_Order_Service {
 
 							// Remove transaction fee since the authorization was canceled and no payment was processed.
 							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 							$order->delete_meta_data( '_wcpay_net' );
 					}
 
@@ -3136,6 +3177,112 @@ class WC_Payments_Order_Service {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Builds `wc_create_refund()` line items for everything left on each line, with tax.
+	 *
+	 * When the lines don't add up to `$amount` but it refunds the rest of the order, such as
+	 * after an earlier lump-sum refund, only the quantities are refunded. Otherwise returns an
+	 * empty array, so the caller records a lump-sum refund.
+	 *
+	 * @param WC_Order $order  The order being refunded.
+	 * @param float    $amount The refund amount, in the order currency.
+	 *
+	 * @return array Line items keyed by order item ID, or an empty array.
+	 */
+	public function get_remaining_refund_line_items( WC_Order $order, float $amount ): array {
+		$items = $order->get_items( [ 'line_item', 'shipping', 'fee' ] );
+		if ( [] === $items ) {
+			return [];
+		}
+
+		$line_items      = [];
+		$remaining_total = 0.0;
+		$decimals        = WC_Payments_Utils::get_stripe_minor_unit_for_currency( $order->get_currency() );
+		// WooCommerce stores line taxes unrounded, but builds the order total from tax rounded per line unless this is on.
+		$round_per_line = 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' );
+
+		foreach ( $items as $item_id => $item ) {
+			/** @var WC_Order_Item_Product|WC_Order_Item_Shipping|WC_Order_Item_Fee $item */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
+			$item_type    = $item->get_type();
+			$refund_total = (float) $item->get_total() - (float) $order->get_total_refunded_for_item( $item_id, $item_type );
+			if ( $round_per_line ) {
+				$refund_total = round( $refund_total, $decimals );
+			}
+
+			$refund_tax = [];
+			$taxes      = $item->get_taxes();
+			foreach ( $taxes['total'] ?? [] as $rate_id => $tax_total ) {
+				$remaining_tax = (float) $tax_total - (float) $order->get_tax_refunded_for_item( $item_id, $rate_id, $item_type );
+				if ( $round_per_line ) {
+					$remaining_tax = (float) wc_round_tax_total( $remaining_tax, $decimals );
+				}
+				if ( 0.0 !== $remaining_tax ) {
+					$refund_tax[ $rate_id ] = $remaining_tax;
+				}
+			}
+
+			// The refunded quantity is stored as a negative number. Stores can allow fractional
+			// quantities through the `woocommerce_stock_amount` filter.
+			$qty = 'line_item' === $item_type
+				? wc_stock_amount( $item->get_quantity() ) - abs( wc_stock_amount( $order->get_qty_refunded_for_item( $item_id, $item_type ) ) )
+				: 0;
+
+			if ( 0.0 === $refund_total && [] === $refund_tax && $qty <= 0 ) {
+				continue;
+			}
+
+			$line_items[ $item_id ] = [
+				'qty'          => max( 0, $qty ),
+				'refund_total' => $refund_total,
+				'refund_tax'   => $refund_tax,
+			];
+			$remaining_total       += $refund_total + array_sum( $refund_tax );
+		}
+
+		if ( [] === $line_items ) {
+			return [];
+		}
+
+		if ( $this->amounts_match( $remaining_total, $amount, $order->get_currency() ) ) {
+			return $line_items;
+		}
+
+		if ( ! $this->amounts_match( (float) $order->get_remaining_refund_amount(), $amount, $order->get_currency() ) ) {
+			return [];
+		}
+
+		$quantities = [];
+		foreach ( $line_items as $item_id => $line_item ) {
+			if ( $line_item['qty'] > 0 ) {
+				$quantities[ $item_id ] = [
+					'qty'          => $line_item['qty'],
+					'refund_total' => 0,
+					'refund_tax'   => [],
+				];
+			}
+		}
+
+		return $quantities;
+	}
+
+	/**
+	 * Whether two amounts are within half of the currency's smallest unit, such as half a cent.
+	 *
+	 * @param float  $first    An amount.
+	 * @param float  $second   Another amount.
+	 * @param string $currency The currency of both amounts.
+	 *
+	 * @return bool
+	 */
+	private function amounts_match( float $first, float $second, string $currency ): bool {
+		// Three-decimal currencies are treated as two, which is close enough for this check.
+		$difference_in_units = abs( $first - $second ) * ( 10 ** WC_Payments_Utils::get_stripe_minor_unit_for_currency( $currency ) );
+
+		// A sum that ends in exactly half a unit can round either way, depending on the tax rounding
+		// mode, so half a unit still matches. Rounding first drops float noise.
+		return round( $difference_in_units, 6 ) <= 0.5;
 	}
 
 	/**
@@ -4508,17 +4655,42 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
+	 * Removes the payment method details when the order moves to another intent, since they describe an earlier attempt.
+	 *
+	 * A charge of the new intent stores its own details afterwards, but a decline or an intent with no charge yet doesn't.
+	 * Call it before storing the new intent ID: it compares against the stored one.
+	 *
+	 * @param  WC_Order $order     The order.
+	 * @param  string   $intent_id The intent the order moves to.
+	 * @return void
+	 */
+	public function remove_payment_method_details_for_new_intent( WC_Order $order, string $intent_id ): void {
+		if ( $intent_id === $this->get_intent_id_for_order( $order ) ) {
+			return;
+		}
+
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		$order->save_meta_data();
+	}
+
+	/**
 	 * Get cached payment method details from the order meta.
 	 *
 	 * @param  WC_Order $order The order.
-	 * @return array           The payment method details.
+	 * @return array|null      The payment method details, or null when missing or not a JSON object.
 	 */
 	public function get_payment_method_details( WC_Order $order ): ?array {
 		$json = $order->get_meta( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		if ( ! is_string( $json ) ) {
+			return null;
+		}
+
 		if ( '' === $json ) {
 			return null;
 		}
-		return json_decode( $json, true );
+
+		$details = json_decode( $json, true );
+		return is_array( $details ) ? $details : null;
 	}
 
 	/**

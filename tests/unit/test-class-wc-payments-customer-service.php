@@ -7,6 +7,7 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
+use WCPay\Constants\Order_Status;
 use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
 
@@ -71,11 +72,44 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	private $mock_order_service;
 
+	private const ORDER_PAY_GET_FIELDS  = [
+		'pay_for_order' => true,
+		'key'           => true,
+	];
+	private const ORDER_PAY_POST_FIELDS = [
+		'check_submission' => true,
+		'email'            => true,
+	];
+
 	/**
-	 * Pre-test setup
+	 * Order-pay request fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_get = [];
+
+	/**
+	 * Email verification fields present before the fixture runs.
+	 *
+	 * @var array
+	 */
+	private $original_post = [];
+
+	/**
+	 * Session entries before this fixture.
+	 *
+	 * @var array
+	 */
+	private $original_session_entries = [];
+
+	/**
+	 * Pre-test setup.
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_get  = array_intersect_key( $_GET, self::ORDER_PAY_GET_FIELDS );
+		$this->original_post = array_intersect_key( $_POST, self::ORDER_PAY_POST_FIELDS );
 
 		global $wp, $wp_query;
 		$this->original_wp_query_vars       = $wp->query_vars ?? [];
@@ -86,13 +120,20 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_session_service = $this->createMock( WC_Payments_Session_Service::class );
 
 		$this->customer_service = new WC_Payments_Customer_Service( $this->mock_api_client, $this->mock_account, $this->mock_session_service, WC_Payments::get_order_service() );
+
+		$session = WC()->session;
+		foreach ( [ WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY, WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_OWNER_KEY ] as $key ) {
+			$this->original_session_entries[ $key ] = $session->get( $key );
+			$session->set( $key, null );
+		}
 	}
 
 	/**
 	 * Post-test teardown
 	 */
 	public function tear_down() {
-		unset( $_GET['pay_for_order'], $_GET['key'], $_POST['check_submission'], $_POST['email'] );
+		$_GET  = array_replace( array_diff_key( $_GET, self::ORDER_PAY_GET_FIELDS ), $this->original_get );
+		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 
 		global $wp, $wp_query;
 		$wp->query_vars       = $this->original_wp_query_vars;
@@ -102,8 +143,9 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 		delete_user_option( 1, self::CUSTOMER_TEST_META_KEY );
 		delete_user_option( 1, '_wcpay_customer_id' );
 		WC_Payments::mode()->live();
-		WC()->session->__unset( WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY );
-		WC()->session->__unset( WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_OWNER_KEY );
+		foreach ( $this->original_session_entries as $key => $value ) {
+			WC()->session->set( $key, $value );
+		}
 		WC_Subscriptions::set_wcs_is_checkout_blocks_api_request( null );
 		parent::tear_down();
 	}
@@ -827,20 +869,60 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 * Test get_prepared_customer_data returns order data when the user can pay for the order.
 	 */
 	public function test_get_prepared_customer_data_returns_order_data_when_user_can_pay() {
-		$order = WC_Helper_Order::create_order();
+		$customer_id = $this->factory->user->create(
+			[
+				'role'       => 'customer',
+				'first_name' => 'Profile',
+				'last_name'  => 'Name',
+				'user_email' => self::CUSTOMER_EMAIL,
+				'meta_input' => [
+					'billing_email'     => 'profile-billing@example.com',
+					'billing_address_1' => '12 Profile Road',
+					'billing_country'   => Country_Code::UNITED_STATES,
+				],
+			]
+		);
+		$order       = new WC_Order();
+		$order->set_customer_id( $customer_id );
+		$order->set_status( Order_Status::PENDING );
+		$order->set_total( '18.40' );
+		$order->set_address(
+			[
+				'first_name' => 'Rowan',
+				'last_name'  => 'Price',
+				'email'      => 'rowan.order@example.com',
+				'address_1'  => '48 Order Lane',
+				'address_2'  => 'Unit 7',
+				'city'       => 'Toronto',
+				'state'      => 'ON',
+				'postcode'   => 'M5V 1A1',
+				'country'    => Country_Code::CANADA,
+			]
+		);
 		$order->save();
 
-		// Set the current user to the order owner so current_user_can( 'pay_for_order' ) passes.
-		wp_set_current_user( $order->get_customer_id() );
+		wp_set_current_user( $customer_id );
 		$this->setup_pay_for_order_request( $order );
 
 		$result = $this->customer_service->get_prepared_customer_data();
 
 		$this->assertIsArray( $result );
-		$this->assertNotEmpty( $result['name'] );
-		$this->assertNotEmpty( $result['email'] );
-		$this->assertIsArray( $result['address'] );
-		$this->assertNotEmpty( $result['address']['country'] );
+		$this->assertSame( 'Rowan Price', $result['name'] );
+		$this->assertSame( 'rowan.order@example.com', $result['email'] );
+		$this->assertSame( 'CA', $result['billing_country'] );
+		$address = $result['address'];
+		ksort( $address );
+		$this->assertSame(
+			[
+				'city'        => 'Toronto',
+				'country'     => 'CA',
+				'line1'       => '48 Order Lane',
+				'line2'       => 'Unit 7',
+				'postal_code' => 'M5V 1A1',
+				'state'       => 'ON',
+			],
+			$address
+		);
 	}
 
 	/**
@@ -864,20 +946,46 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 * Test get_prepared_customer_data returns order data for a guest order (no user assigned).
 	 */
 	public function test_get_prepared_customer_data_returns_order_data_for_guest_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->set_customer_id( 0 );
+		$order = new WC_Order();
+		$order->set_status( Order_Status::PENDING );
+		$order->set_total( '50.00' );
+		$order->set_address(
+			[
+				'first_name' => 'Mina',
+				'last_name'  => 'Lee',
+				'email'      => self::ORDER_BILLING_EMAIL,
+				'country'    => Country_Code::UNITED_STATES,
+				'address_1'  => '25 Market Street',
+				'address_2'  => 'Unit 3',
+				'city'       => 'Portland',
+				'state'      => 'OR',
+				'postcode'   => '97201',
+			]
+		);
 		$order->save();
 
-		// Any logged-in user can pay for a guest order per WooCommerce's pay_for_order capability.
-		$user_id = $this->factory->user->create( [ 'role' => 'customer' ] );
-		wp_set_current_user( $user_id );
+		$this->log_in_another_customer();
 		$this->setup_pay_for_order_request( $order );
 
 		$result = $this->customer_service->get_prepared_customer_data();
 
 		$this->assertIsArray( $result );
-		$this->assertNotEmpty( $result['email'] );
-		$this->assertIsArray( $result['address'] );
+		$this->assertSame( 'Mina Lee', $result['name'] );
+		$this->assertSame( 'guest-778@example.com', $result['email'] );
+		$this->assertSame( 'US', $result['billing_country'] );
+		$address = $result['address'];
+		ksort( $address );
+		$this->assertSame(
+			[
+				'city'        => 'Portland',
+				'country'     => 'US',
+				'line1'       => '25 Market Street',
+				'line2'       => 'Unit 3',
+				'postal_code' => '97201',
+				'state'       => 'OR',
+			],
+			$address
+		);
 	}
 
 	/**
@@ -976,18 +1084,20 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * A POST that looks like a checkout defines WOOCOMMERCE_CHECKOUT, and is_checkout() is then true on any page.
-	 *
-	 * @runInSeparateProcess
-	 * @preserveGlobalState disabled
+	 * A checkout submission can give the add-payment-method page checkout context.
 	 */
 	public function test_get_prepared_customer_data_withholds_the_order_address_on_the_add_payment_method_page_posted_as_a_checkout() {
-		define( 'WOOCOMMERCE_CHECKOUT', true );
-		$order = $this->create_guest_order( self::INSIDE_GRACE_PERIOD );
-		$this->log_in_another_customer();
-		$this->open_payment_link_on_add_payment_method_page( $order );
+		$result = $this->with_checkout_request_context(
+			function () {
+				$order = $this->create_guest_order( self::INSIDE_GRACE_PERIOD );
+				$this->log_in_another_customer();
+				$this->open_payment_link_on_add_payment_method_page( $order );
 
-		$result = $this->customer_service->get_prepared_customer_data();
+				$this->assertTrue( is_checkout() );
+				$this->assertTrue( is_add_payment_method_page() );
+				return $this->customer_service->get_prepared_customer_data();
+			}
+		);
 
 		$this->assertSame( 'customer-778@example.com', $result['email'] );
 		$this->assertNull( $result['address'] );
@@ -1153,7 +1263,6 @@ class WC_Payments_Customer_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_guest_order( int $age_in_seconds ): WC_Order {
-		// Not WC_Helper_Order: a test in a separate process doesn't load the helpers.
 		$order = wc_create_order();
 		$order->set_total( '50.00' );
 		$order->set_billing_email( self::ORDER_BILLING_EMAIL );
