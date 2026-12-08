@@ -330,8 +330,13 @@ describe( 'WCPayAPI', () => {
 					.fn()
 					.mockResolvedValue( { handleNextAction } );
 
-				await api.confirmIntent( redirectUrl );
+				await expect( api.confirmIntent( redirectUrl ) ).resolves.toBe(
+					'/success'
+				);
 
+				expect( handleNextAction ).toHaveBeenCalledWith( {
+					clientSecret: 'secret',
+				} );
 				expect( apiRequest ).toHaveBeenCalledWith( '/ajax', {
 					action: 'update_order_status',
 					order_id: '123',
