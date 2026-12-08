@@ -1637,9 +1637,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			 * It seems that the status only needs to change in certain instances, and within those instances the intent
 			 * information is not added to the order, as shown by tests.
 			 */
+			$is_changing_subscription_payment_method = $this->is_changing_payment_method_for_subscription( $order ) || ( ! empty( $payment_information ) && $payment_information->is_changing_payment_method_for_subscription() );
 			if ( $e instanceof Process_Payment_Exception && 'duplicate_payment_amount_mismatch' === $e->get_error_code() ) {
 				$order->update_status( Order_Status::FAILED, $e->getMessage() );
-			} elseif ( ! $blocked_by_fraud_rules && ! $this->is_changing_payment_method_for_subscription( $order ) && ( empty( $payment_information ) || ! $payment_information->is_changing_payment_method_for_subscription() ) ) {
+			} elseif ( ! $blocked_by_fraud_rules && ! $is_changing_subscription_payment_method ) {
 				// A subscription has no failed status: WooCommerce would store it as pending, which stops its renewals.
 				$order->update_status( Order_Status::FAILED );
 			}
@@ -1647,6 +1648,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// Store the intent ID on failed orders too, so a declined transaction stays traceable
 			// and matchable by webhooks — mirroring successful payments.
 			if ( $e instanceof API_Exception && ! empty( $e->get_intent_id() ) ) {
+				// A declined change leaves the subscription on its current payment method, which the details describe.
+				if ( ! $is_changing_subscription_payment_method ) {
+					// A token's payment method is saved only once the intent returns, so the stored one is older.
+					if ( ! empty( $payment_information ) && $payment_information->is_using_confirmation_token() ) {
+						$order->delete_meta_data( WC_Payments_Order_Service::PAYMENT_METHOD_ID_META_KEY );
+					}
+					$this->order_service->remove_payment_method_details_for_new_intent( $order, $e->get_intent_id() );
+				}
 				$this->order_service->set_intent_id_for_order( $order, $e->get_intent_id() );
 			}
 
