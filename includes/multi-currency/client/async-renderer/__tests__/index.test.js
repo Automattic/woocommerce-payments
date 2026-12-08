@@ -10,9 +10,13 @@ import { WCPayAsyncPriceRenderer } from '../index';
 
 // Resolve the clock through Jest's declared environment dependency.
 const requireFromJestEnvironment = createRequire(
-	require.resolve( '@jest/environment-jsdom-abstract' )
+	require.resolve( 'jest-environment-jsdom' )
 );
-const { ModernFakeTimers } = requireFromJestEnvironment( '@jest/fake-timers' );
+const requireFromAbstractEnvironment = createRequire(
+	requireFromJestEnvironment.resolve( '@jest/environment-jsdom-abstract' )
+);
+const { ModernFakeTimers } =
+	requireFromAbstractEnvironment( '@jest/fake-timers' );
 
 describe( 'WCPayAsyncPriceRenderer', () => {
 	let renderer;
