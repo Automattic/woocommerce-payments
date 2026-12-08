@@ -16,6 +16,10 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	const RENAMED_ORDER_RECEIVED_ENDPOINT = 'received';
 
+	// "получен", as typed and as WooCommerce's settings page stores it (sanitize_title() lowercase percent-encoding).
+	const TRANSLATED_ORDER_RECEIVED_ENDPOINT_RAW     = 'получен';
+	const TRANSLATED_ORDER_RECEIVED_ENDPOINT_ENCODED = '%d0%bf%d0%be%d0%bb%d1%83%d1%87%d0%b5%d0%bd';
+
 	/**
 	 * Previous user ID.
 	 * @var int
@@ -348,8 +352,8 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_renamed_order_received_endpoint_urls
 	 */
-	public function test_restores_cart_data_on_renamed_order_received_endpoint( string $request_uri ) {
-		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, self::RENAMED_ORDER_RECEIVED_ENDPOINT );
+	public function test_restores_cart_data_on_renamed_order_received_endpoint( string $endpoint, string $request_uri ) {
+		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, $endpoint );
 		$_SERVER['REQUEST_URI'] = $request_uri;
 
 		$session = new WC_Payments_Payment_Request_Session();
@@ -367,8 +371,26 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	public function provider_renamed_order_received_endpoint_urls(): array {
 		return [
-			'pretty permalinks' => [ '/checkout/received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
-			'plain permalinks'  => [ '/?page_id=7&received=1&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
+			'pretty permalinks'                           => [
+				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
+				'/checkout/received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
+			],
+			'plain permalinks'                            => [
+				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
+				'/?page_id=7&received=1&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
+			],
+			'translated slug, URL as generated'           => [
+				self::TRANSLATED_ORDER_RECEIVED_ENDPOINT_ENCODED,
+				'/checkout/%d0%bf%d0%be%d0%bb%d1%83%d1%87%d0%b5%d0%bd/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
+			],
+			'translated slug, URL with uppercase escapes' => [
+				self::TRANSLATED_ORDER_RECEIVED_ENDPOINT_ENCODED,
+				'/checkout/%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B5%D0%BD/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
+			],
+			'translated slug stored unencoded'            => [
+				self::TRANSLATED_ORDER_RECEIVED_ENDPOINT_RAW,
+				'/checkout/%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B5%D0%BD/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
+			],
 		];
 	}
 

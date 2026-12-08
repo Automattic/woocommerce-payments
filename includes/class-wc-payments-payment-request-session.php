@@ -102,6 +102,8 @@ class WC_Payments_Payment_Request_Session {
 	 *
 	 * Reads REQUEST_URI because it runs at `plugins_loaded`, before WordPress parses the URL, so `is_order_received_page()` isn't usable yet.
 	 * WooCommerce builds the receipt URL from the configured endpoint slug, which stores can rename, so the default slug alone isn't enough.
+	 * Both sides are URL-decoded because a translated slug can be stored percent-encoded (lowercase, by sanitize_title()) or as raw UTF-8,
+	 * while browsers and proxies may send it with uppercase escapes.
 	 *
 	 * @return bool
 	 **/
@@ -113,9 +115,10 @@ class WC_Payments_Payment_Request_Session {
 			return false;
 		}
 
-		$endpoints = [ 'order-received', (string) get_option( 'woocommerce_checkout_order_received_endpoint', 'order-received' ) ];
+		$request_uri = rawurldecode( $request_uri );
+		$endpoints   = [ 'order-received', (string) get_option( 'woocommerce_checkout_order_received_endpoint', 'order-received' ) ];
 		foreach ( array_filter( $endpoints ) as $endpoint ) {
-			if ( false !== strpos( $request_uri, $endpoint ) ) {
+			if ( false !== strpos( $request_uri, rawurldecode( $endpoint ) ) ) {
 				return true;
 			}
 		}
