@@ -7,7 +7,7 @@ const withMswLifecycle = ( Environment ) =>
 			// Circus emits this after all test-owned afterEach hooks have finished.
 			if ( event.name === 'test_done' ) {
 				try {
-					this.global[ finalizeMswTest ]();
+					this.global[ finalizeMswTest ]?.();
 				} catch ( error ) {
 					event.test.errors.push( error );
 				}
