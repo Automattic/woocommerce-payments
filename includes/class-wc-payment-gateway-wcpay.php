@@ -1650,6 +1650,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			if ( $e instanceof API_Exception && ! empty( $e->get_intent_id() ) ) {
 				// A declined change leaves the subscription on its current payment method, which the details describe.
 				if ( ! $is_changing_subscription_payment_method ) {
+					// A token's payment method is saved only once the intent returns, so the stored one is older.
+					if ( ! empty( $payment_information ) && $payment_information->is_using_confirmation_token() ) {
+						$order->delete_meta_data( WC_Payments_Order_Service::PAYMENT_METHOD_ID_META_KEY );
+					}
 					$this->order_service->remove_payment_method_details_for_new_intent( $order, $e->get_intent_id() );
 				}
 				$this->order_service->set_intent_id_for_order( $order, $e->get_intent_id() );

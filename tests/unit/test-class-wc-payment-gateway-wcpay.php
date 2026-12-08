@@ -67,6 +67,16 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	const DECLINED_RETRY_INTENT_ID = 'pi_declined_retry';
 
 	/**
+	 * The Link payment method of an earlier attempt.
+	 */
+	const EARLIER_ATTEMPT_PAYMENT_METHOD_ID = 'pm_earlier_link';
+
+	/**
+	 * An express checkout confirmation token.
+	 */
+	const CONFIRMATION_TOKEN = 'ctoken_express_retry';
+
+	/**
 	 * System under test.
 	 *
 	 * The card gateway is predominantly used for testing compared to other gateways,
@@ -6531,11 +6541,29 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'type' => 'link' ], $this->order_service->get_payment_method_details( wc_get_order( $order->get_id() ) ) );
 	}
 
+	public function test_declined_confirmation_token_retry_removes_earlier_payment_method_id() {
+		$order              = $this->create_order_with_link_attempt();
+		$mock_wcpay_gateway = $this->get_partial_mock_for_gateway( [ 'prepare_payment_information', 'process_payment_for_order' ] );
+		$mock_wcpay_gateway
+			->method( 'prepare_payment_information' )
+			->willReturn( new Payment_Information( self::CONFIRMATION_TOKEN, $order ) );
+		$mock_wcpay_gateway
+			->method( 'process_payment_for_order' )
+			->willThrowException( $this->create_decline_with_intent( self::DECLINED_RETRY_INTENT_ID ) );
+
+		$mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_payment_method_id' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+	}
+
 	/**
 	 * Creates an order whose earlier attempt was a Link payment.
 	 */
 	private function create_order_with_link_attempt(): WC_Order {
 		$order = WC_Helper_Order::create_order();
+		$this->order_service->set_payment_method_id_for_order( $order, self::EARLIER_ATTEMPT_PAYMENT_METHOD_ID );
 		$this->order_service->set_intent_id_for_order( $order, self::EARLIER_ATTEMPT_INTENT_ID );
 		$this->order_service->store_payment_method_details( $order, [ 'type' => 'link' ] );
 		return $order;
