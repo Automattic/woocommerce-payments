@@ -4849,7 +4849,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			if ( $intent->is_authorized() ) {
 				// Stock reduction is left to WooCommerce core (see note in process_payment_for_order()).
-				if ( ! $is_subscription_payment_method_change ) {
+				// Confirmation runs on the shopper's cookie session, even when the order used a separate product cart.
+				$used_isolated_cart = isset( $_POST['wcpay_isolated_cart'] ) && '1' === $_POST['wcpay_isolated_cart'];
+				if ( ! $is_subscription_payment_method_change && ! $used_isolated_cart ) {
 					WC()->cart->empty_cart();
 				}
 
@@ -4858,6 +4860,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				if ( $is_subscription_payment_method_change ) {
 					$this->maybe_update_subscription_payment_method( $order );
 					$return_url = method_exists( $order, 'get_view_order_url' ) ? $order->get_view_order_url() : $this->get_return_url( $order );
+				} elseif ( $used_isolated_cart ) {
+					$return_url = ( new WC_Payments_Payment_Request_Session() )->store_api_order_received_return_url( $return_url );
 				}
 
 				// Send back redirect URL in the successful case.

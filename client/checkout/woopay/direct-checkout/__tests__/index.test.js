@@ -13,8 +13,9 @@ import WooPayDirectCheckout from 'wcpay/checkout/woopay/direct-checkout/woopay-d
 const CART_SETTLE_DELAY_MS = 400;
 const PENDING_POLL_INTERVAL_MS = 100;
 const PENDING_POLL_ATTEMPTS = 60;
-const MICROTASK_FLUSH_ROUNDS = 20;
-const CART_ITEM = { product: { key: 'cart-item-key' } };
+const CART_ITEM_KEY = 'cart-item-key';
+const OTHER_ITEM_KEY = 'another-cart-item';
+const CART_ITEM = { product: { key: CART_ITEM_KEY } };
 
 const wpHookCallbacks = {};
 
@@ -24,17 +25,34 @@ jest.mock( '@wordpress/hooks', () => ( {
 	},
 } ) );
 
-let mockIsItemPendingQuantity = false;
-let mockIsItemPendingDelete = false;
+const mockPendingQuantity = new Set();
+const mockPendingRemoval = new Set();
+const mockUpdatePending = ( pending, key, value ) => {
+	if ( value ) {
+		pending.add( key );
+	} else {
+		pending.delete( key );
+	}
+};
 jest.mock( '@wordpress/data', () => ( {
-	select: () => ( {
-		isItemPendingDelete: () => mockIsItemPendingDelete,
-		isItemPendingQuantity: () => mockIsItemPendingQuantity,
-	} ),
-	dispatch: () => ( {
-		itemIsPendingDelete: () => {},
-		itemIsPendingQuantity: () => {},
-	} ),
+	select: ( store ) =>
+		store === 'wc/store/cart'
+			? {
+					isItemPendingDelete: ( key ) =>
+						mockPendingRemoval.has( key ),
+					isItemPendingQuantity: ( key ) =>
+						mockPendingQuantity.has( key ),
+				}
+			: {},
+	dispatch: ( store ) =>
+		store === 'wc/store/cart'
+			? {
+					itemIsPendingDelete: ( key, value ) =>
+						mockUpdatePending( mockPendingRemoval, key, value ),
+					itemIsPendingQuantity: ( key, value ) =>
+						mockUpdatePending( mockPendingQuantity, key, value ),
+				}
+			: {},
 } ) );
 
 jest.mock(
@@ -51,7 +69,7 @@ jest.mock(
 );
 
 let updatedCartTotalsCallback;
-global.$ = jest.fn( () => ( {
+const cartJQuery = () => ( {
 	on: ( event, callback ) => {
 		if ( event === 'updated_cart_totals' ) {
 			updatedCartTotalsCallback = callback;
@@ -62,11 +80,11 @@ global.$ = jest.fn( () => ( {
 			return updatedCartTotalsCallback();
 		}
 	},
-} ) );
+} );
 const jQueryCallbacks = {};
-global.jQuery = jest.fn( ( selectorOrReadyCallback ) => {
+const jQuery = ( selectorOrReadyCallback ) => {
 	if ( typeof selectorOrReadyCallback === 'function' ) {
-		return selectorOrReadyCallback( global.$ );
+		return selectorOrReadyCallback( cartJQuery );
 	}
 
 	return {
@@ -76,29 +94,79 @@ global.jQuery = jest.fn( ( selectorOrReadyCallback ) => {
 			} );
 		},
 	};
-} );
-
-// Microtasks only, so it also works while timers are faked.
-const flushPromises = async () => {
-	for ( let i = 0; i < MICROTASK_FLUSH_ROUNDS; i++ ) {
-		await Promise.resolve();
-	}
 };
 
-const advanceTimersAndFlush = async ( milliseconds ) => {
-	jest.advanceTimersByTime( milliseconds );
-	await flushPromises();
-};
-
+const flushPromises = () => jest.advanceTimersByTimeAsync( 0 );
+const advanceTimersAndFlush = ( milliseconds ) =>
+	jest.advanceTimersByTimeAsync( milliseconds );
 const settleCart = () => advanceTimersAndFlush( CART_SETTLE_DELAY_MS );
 
-require( '../index.js' );
+let listenerOwners;
+let originalGlobals;
+beforeEach( () => {
+	jest.useFakeTimers();
+	jest.resetAllMocks();
 
-describe( 'WooPay direct checkout window "load" event listener', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
+	originalGlobals = [ '$', 'jQuery' ].map( ( key ) => [
+		key,
+		Object.getOwnPropertyDescriptor( window, key ),
+	] );
+	window.$ = cartJQuery;
+	window.jQuery = jQuery;
+
+	listenerOwners = [
+		[ window, 'load', 'wc-blocks_store_sync_required' ],
+		[ document.body, 'wc-blocks_added_to_cart' ],
+	].map( ( [ target, ...types ] ) => {
+		const listeners = [];
+		const addEventListener = target.addEventListener;
+		const add = jest
+			.spyOn( target, 'addEventListener' )
+			.mockImplementation( ( type, listener, options ) => {
+				if ( types.includes( type ) ) {
+					listeners.push( [ type, listener ] );
+				}
+				return addEventListener.call( target, type, listener, options );
+			} );
+		return { target, listeners, add };
 	} );
 
+	jest.isolateModules( () => {
+		require( '../index.js' );
+	} );
+} );
+
+afterEach( async () => {
+	try {
+		mockPendingQuantity.clear();
+		mockPendingRemoval.clear();
+		await jest.runAllTimersAsync();
+	} finally {
+		jest.useRealTimers();
+		for ( const { target, listeners, add } of listenerOwners ) {
+			for ( const [ type, listener ] of listeners ) {
+				target.removeEventListener( type, listener );
+			}
+			add.mockRestore();
+		}
+		for ( const [ key, descriptor ] of originalGlobals ) {
+			if ( descriptor ) {
+				Object.defineProperty( window, key, descriptor );
+			} else {
+				delete window[ key ];
+			}
+		}
+		updatedCartTotalsCallback = undefined;
+		for ( const key of Object.keys( jQueryCallbacks ) ) {
+			delete jQueryCallbacks[ key ];
+		}
+		for ( const key of Object.keys( wpHookCallbacks ) ) {
+			delete wpHookCallbacks[ key ];
+		}
+	}
+} );
+
+describe( 'WooPay direct checkout window "load" event listener', () => {
 	it( 'prefetches and enables the logged-in redirect if third-party cookies are enabled and user is logged-in', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			true
@@ -107,7 +175,7 @@ describe( 'WooPay direct checkout window "load" event listener', () => {
 
 		fireEvent.load( window );
 
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		await flushPromises();
 
 		expect( WooPayDirectCheckout.init ).toHaveBeenCalled();
 		expect(
@@ -129,7 +197,7 @@ describe( 'WooPay direct checkout window "load" event listener', () => {
 
 		fireEvent.load( window );
 
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		await flushPromises();
 
 		expect( WooPayDirectCheckout.init ).toHaveBeenCalled();
 		expect(
@@ -146,15 +214,6 @@ describe( 'WooPay direct checkout window "load" event listener', () => {
 } );
 
 describe( 'WooPay direct checkout "updated_cart_totals" jQuery event listener', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
-		jest.useFakeTimers();
-	} );
-
-	afterEach( () => {
-		jest.useRealTimers();
-	} );
-
 	it( 'drops the prefetched session at once and prefetches again after the classic cart settles', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			true
@@ -205,17 +264,6 @@ describe( 'WooPay direct checkout "updated_cart_totals" jQuery event listener', 
 } );
 
 describe( 'WooPay direct checkout cart item listeners', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
-		jest.useFakeTimers();
-	} );
-
-	afterEach( () => {
-		mockIsItemPendingQuantity = false;
-		mockIsItemPendingDelete = false;
-		jest.useRealTimers();
-	} );
-
 	it( 'should not prefetch encrypted session data on add item if third-party cookies are not enabled', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			false
@@ -267,9 +315,14 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 		await flushPromises();
 		jest.clearAllMocks();
 
-		await wpHookCallbacks[
-			'experimental__woocommerce_blocks-cart-remove-item'
-		]( CART_ITEM );
+		const removal =
+			wpHookCallbacks[
+				'experimental__woocommerce_blocks-cart-remove-item'
+			]( CART_ITEM );
+		await flushPromises();
+		mockPendingRemoval.delete( CART_ITEM_KEY );
+		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
+		await removal;
 		window.dispatchEvent(
 			new CustomEvent( 'wc-blocks_store_sync_required', {
 				detail: { type: 'from_@wordpress/data' },
@@ -291,11 +344,12 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 		fireEvent.load( window );
 		await flushPromises();
 		jest.clearAllMocks();
-		mockIsItemPendingQuantity = true;
 
 		wpHookCallbacks[
 			'experimental__woocommerce_blocks-cart-set-item-quantity'
 		]( CART_ITEM );
+		mockPendingQuantity.add( OTHER_ITEM_KEY );
+		await settleCart();
 		await settleCart();
 
 		expect(
@@ -305,7 +359,13 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
 		).not.toHaveBeenCalled();
 
-		mockIsItemPendingQuantity = false;
+		mockPendingQuantity.delete( OTHER_ITEM_KEY );
+		await settleCart();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
+
+		mockPendingQuantity.delete( CART_ITEM_KEY );
 		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
 		await settleCart();
 
@@ -323,17 +383,17 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 		fireEvent.load( window );
 		await flushPromises();
 		jest.clearAllMocks();
-		mockIsItemPendingQuantity = true;
 
 		wpHookCallbacks[
 			'experimental__woocommerce_blocks-cart-set-item-quantity'
 		]( CART_ITEM );
 		await settleCart();
-		for ( let i = 0; i < PENDING_POLL_ATTEMPTS; i++ ) {
+		for ( let i = 1; i < PENDING_POLL_ATTEMPTS; i++ ) {
 			await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
 		}
-		// Once polling gave up, the change finishing must not trigger a prefetch either.
-		mockIsItemPendingQuantity = false;
+		// The initial check already counted as one attempt. Finishing
+		// during the wait after the last attempt must leave prefetch idle.
+		mockPendingQuantity.delete( CART_ITEM_KEY );
 		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
 		await settleCart();
 
@@ -354,11 +414,12 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 		fireEvent.load( window );
 		await flushPromises();
 		jest.clearAllMocks();
-		mockIsItemPendingDelete = true;
 
-		wpHookCallbacks[ 'experimental__woocommerce_blocks-cart-remove-item' ](
-			CART_ITEM
-		);
+		const removal =
+			wpHookCallbacks[
+				'experimental__woocommerce_blocks-cart-remove-item'
+			]( CART_ITEM );
+		mockPendingRemoval.add( OTHER_ITEM_KEY );
 		await settleCart();
 
 		expect(
@@ -368,8 +429,15 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
 		).not.toHaveBeenCalled();
 
-		mockIsItemPendingDelete = false;
+		mockPendingRemoval.delete( OTHER_ITEM_KEY );
+		await settleCart();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
+
+		mockPendingRemoval.delete( CART_ITEM_KEY );
 		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
+		await removal;
 		await settleCart();
 
 		expect(
@@ -389,15 +457,6 @@ describe( 'WooPay direct checkout cart change listeners', () => {
 		await flushPromises();
 		jest.clearAllMocks();
 	};
-
-	beforeEach( () => {
-		jest.clearAllMocks();
-		jest.useFakeTimers();
-	} );
-
-	afterEach( () => {
-		jest.useRealTimers();
-	} );
 
 	it( 'drops the prefetched session at once and prefetches again after the cart settles', async () => {
 		await loadAsLoggedInShopper();

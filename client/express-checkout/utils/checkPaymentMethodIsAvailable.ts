@@ -3,6 +3,7 @@
  */
 import { memoize } from 'lodash';
 import { applyFilters } from '@wordpress/hooks';
+import { dispatch } from '@wordpress/data';
 import type { Stripe, AvailablePaymentMethods } from '@stripe/stripe-js';
 
 /**
@@ -12,6 +13,11 @@ import type WCPayAPI from 'wcpay/checkout/api';
 import { getExpressCheckoutData, type SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
 import { transformPrice } from '../transformers/wc-to-stripe';
+import {
+	settleTimeout,
+	stripeJsSlowLoadMs,
+	settleWithin,
+} from 'wcpay/checkout/utils/stripe-js-load';
 
 interface CartTotals {
 	total_price: string;
@@ -136,6 +142,8 @@ function checkAvailablePaymentMethods(
 
 // Module-level cache for the Stripe promise and memoized check.
 let cachedStripePromise: Promise< Stripe > | null = null;
+// When the express checks stop waiting for `cachedStripePromise`.
+let stripeWaitDeadline = 0;
 let memoizedCheck:
 	| ( (
 			_amount: number,
@@ -145,6 +153,39 @@ let memoizedCheck:
 			_paymentMethodTypes: string[]
 	  ) => Promise< Partial< AvailablePaymentMethods > > )
 	| null = null;
+// The Stripe promise a re-check is already waiting on.
+let recheckPendingFor: Promise< Stripe > | null = null;
+
+/**
+ * Blocks re-runs canMakePayment only when the cart changes, so express
+ * buttons hidden after the wait would stay hidden even once a consent banner
+ * or script optimizer releases Stripe.js. When it arrives, ask Blocks to check
+ * again. The action is internal to WooCommerce Blocks: without it the buttons
+ * just stay hidden until the next cart change.
+ */
+function recheckWhenStripeArrives( stripePromise: Promise< Stripe > ) {
+	if ( recheckPendingFor === stripePromise ) {
+		return;
+	}
+	recheckPendingFor = stripePromise;
+
+	stripePromise.then(
+		( stripe ) => {
+			if ( ( stripe as unknown as { error: unknown } )?.error ) {
+				return;
+			}
+			const paymentStore = dispatch( 'wc/store/payment' ) as
+				| {
+						// WooCommerce Blocks owns this name.
+						// eslint-disable-next-line @typescript-eslint/naming-convention
+						__internalUpdateAvailablePaymentMethods?: () => void;
+				  }
+				| undefined;
+			paymentStore?.__internalUpdateAvailablePaymentMethods?.();
+		},
+		() => undefined
+	);
+}
 
 /**
  * Checks which express payment methods are available on the current device/browser.
@@ -159,14 +200,29 @@ async function checkAllExpressMethodsAvailability(
 ): Promise< Partial< AvailablePaymentMethods > > {
 	if ( ! cachedStripePromise ) {
 		cachedStripePromise = api.loadStripeForExpressCheckout();
+		stripeWaitDeadline = Date.now() + stripeJsSlowLoadMs;
 	}
 
-	let stripe: Stripe;
+	let stripe: Stripe | typeof settleTimeout;
 	try {
-		stripe = await cachedStripePromise;
+		// Blocks checks the express methods one after another, so they share
+		// a single wait rather than each adding their own.
+		stripe = await settleWithin(
+			cachedStripePromise,
+			Math.max( 0, stripeWaitDeadline - Date.now() )
+		);
 	} catch {
 		cachedStripePromise = null;
 		memoizedCheck = null;
+		return {};
+	}
+
+	// Block checkout lists no payment method at all until every express
+	// method's canMakePayment settles, so stop waiting. The cached promise is
+	// kept: a later check (with no wait left) still picks up a Stripe that
+	// has arrived since.
+	if ( stripe === settleTimeout ) {
+		recheckWhenStripeArrives( cachedStripePromise );
 		return {};
 	}
 
@@ -274,4 +330,5 @@ export async function checkPaymentMethodIsAvailable(
 export function _resetForTesting(): void {
 	cachedStripePromise = null;
 	memoizedCheck = null;
+	recheckPendingFor = null;
 }

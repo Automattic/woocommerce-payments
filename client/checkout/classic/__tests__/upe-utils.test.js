@@ -35,8 +35,39 @@ function buildForm( fields ) {
 }
 
 describe( 'Classic checkout UPE utils', () => {
+	let customerData;
+
+	beforeEach( () => {
+		customerData = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpayCustomerData'
+		);
+		getUPEConfig
+			.mockReset()
+			.mockImplementation( ( key ) =>
+				key === 'paymentMethodsConfig'
+					? { card: { isReusable: true } }
+					: undefined
+			);
+	} );
+
+	afterEach( () => {
+		if ( customerData ) {
+			Object.defineProperty( window, 'wcpayCustomerData', customerData );
+		} else {
+			delete window.wcpayCustomerData;
+		}
+	} );
+
 	describe( 'isBillingInformationMissing', () => {
-		beforeAll( () => {
+		let form;
+		let addressLocale;
+
+		beforeEach( () => {
+			addressLocale = Object.getOwnPropertyDescriptor(
+				window,
+				'wc_address_i18n_params'
+			);
 			window.wc_address_i18n_params = {
 				locale: JSON.stringify( {
 					US: {},
@@ -49,13 +80,6 @@ describe( 'Classic checkout UPE utils', () => {
 					},
 				} ).replace( /"/g, '&quot;' ),
 			};
-		} );
-
-		beforeEach( () => {
-			const existingCheckoutForm = document.querySelector( 'form' );
-			if ( existingCheckoutForm ) {
-				existingCheckoutForm.remove();
-			}
 
 			getUPEConfig.mockImplementation( ( argument ) => {
 				if ( argument === 'enabledBillingFields' ) {
@@ -98,8 +122,22 @@ describe( 'Classic checkout UPE utils', () => {
 			} );
 		} );
 
+		afterEach( () => {
+			form?.remove();
+			form = undefined;
+			if ( addressLocale ) {
+				Object.defineProperty(
+					window,
+					'wc_address_i18n_params',
+					addressLocale
+				);
+			} else {
+				delete window.wc_address_i18n_params;
+			}
+		} );
+
 		it( 'should return false when the billing information is not missing', () => {
-			buildForm( [
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -112,7 +150,7 @@ describe( 'Classic checkout UPE utils', () => {
 		} );
 
 		it( 'should return true when the billing information is missing', () => {
-			buildForm( [
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -125,7 +163,7 @@ describe( 'Classic checkout UPE utils', () => {
 		} );
 
 		it( 'should use the defaults when there is no specific locale data for a country', () => {
-			buildForm( [
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -138,7 +176,7 @@ describe( 'Classic checkout UPE utils', () => {
 		} );
 
 		it( 'should return false when the locale data for a country has no required fields', () => {
-			buildForm( [
+			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
 				{ id: 'billing_email', value: 'test@example.com' },
@@ -263,7 +301,7 @@ describe( 'Classic checkout UPE utils', () => {
 	describe( 'togglePaymentMethodForCountry', () => {
 		let container;
 
-		beforeAll( () => {
+		beforeEach( () => {
 			container = document.createElement( 'div' );
 			container.innerHTML = `
 				<select id="billing_country">
@@ -300,7 +338,7 @@ describe( 'Classic checkout UPE utils', () => {
 			document.body.appendChild( container );
 		} );
 
-		afterAll( () => {
+		afterEach( () => {
 			document.body.removeChild( container );
 			container = null;
 		} );
@@ -322,15 +360,12 @@ describe( 'Classic checkout UPE utils', () => {
 			window.wcpayCustomerData = { billing_country: 'BE' };
 		} );
 
-		afterEach( () => {
-			window.wcpayCustomerData = null;
-		} );
-
 		it( 'should show payment method if country is supported', () => {
 			const upeElement = document.querySelector(
 				'.payment_method_woocommerce_payments_card'
 			);
 			document.getElementById( 'billing_country' ).value = 'US';
+			upeElement.style.display = 'none';
 
 			togglePaymentMethodForCountry( upeElement );
 
@@ -352,7 +387,7 @@ describe( 'Classic checkout UPE utils', () => {
 			const input = document.getElementById(
 				'payment_method payment_method_woocommerce_payments_bancontact'
 			);
-			input.setAttribute( 'checked', 'checked' );
+			input.checked = true;
 
 			const upeElement = document
 				.querySelector(
@@ -370,12 +405,11 @@ describe( 'Classic checkout UPE utils', () => {
 					`input[name="payment_method"][value="woocommerce_payments"]`
 				);
 
-			jest.spyOn( cardPaymentMethod, 'click' );
-
 			togglePaymentMethodForCountry( upeElement );
 
 			expect( upeContainer.style.display ).toBe( 'none' );
-			expect( cardPaymentMethod.click ).toHaveBeenCalled();
+			expect( cardPaymentMethod ).toBeChecked();
+			expect( input ).not.toBeChecked();
 		} );
 
 		it( 'should not throw when payment method container is not in the DOM', () => {
@@ -390,101 +424,44 @@ describe( 'Classic checkout UPE utils', () => {
 	} );
 
 	describe( 'getUPESettings', () => {
+		let termsForm;
+
 		afterEach( () => {
-			const checkboxElement = document.getElementById(
-				'wc-woocommerce_payments-new-payment-method'
-			);
-			if ( checkboxElement ) {
-				checkboxElement.remove();
+			termsForm?.remove();
+			termsForm = undefined;
+		} );
+
+		it.each( [
+			[ 'never', false, false ],
+			[ 'always', true, false ],
+			[ 'always', false, true ],
+		] )(
+			'sends %s terms when save consent is %s and a subscription is present: %s',
+			( terms, savePayment, subscription ) => {
+				getUPEConfig.mockImplementation(
+					( key ) =>
+						( {
+							paymentMethodsConfig: {
+								card: { isReusable: true },
+							},
+							cartContainsSubscription: subscription,
+						} )[ key ]
+				);
+				termsForm = document.createElement( 'div' );
+				termsForm.className = 'wcpay-upe-form';
+				termsForm.dataset.paymentMethodType = 'card';
+				const checkbox = document.createElement( 'input' );
+				checkbox.type = 'checkbox';
+				checkbox.id = 'wc-woocommerce_payments-new-payment-method';
+				checkbox.checked = savePayment;
+				termsForm.appendChild( checkbox );
+				document.body.appendChild( termsForm );
+
+				expect( getUpeSettings( 'card' ).terms ).toStrictEqual( {
+					card: terms,
+				} );
 			}
-
-			delete window.wcpayCustomerData;
-		} );
-
-		it( 'should not provide terms when cart does not contain subscriptions and the saving checkbox is unchecked', () => {
-			getUPEConfig.mockImplementation( ( argument ) => {
-				if ( argument === 'paymentMethodsConfig' ) {
-					return {
-						card: {
-							label: 'Card',
-							isReusable: true,
-						},
-					};
-				}
-
-				if ( argument === 'cartContainsSubscription' ) {
-					return false;
-				}
-			} );
-
-			createCheckboxElementWhich( false );
-
-			const upeSettings = getUpeSettings();
-
-			expect( upeSettings.terms.card ).toEqual( 'never' );
-		} );
-
-		it( 'should provide terms when cart does not contain subscriptions but the saving checkbox is checked', () => {
-			const container = document.createElement( 'div' );
-			container.innerHTML = `
-				<div class="wcpay-upe-form" data-payment-method-type="card">
-					<div class="wcpay-upe-element" data-payment-method-type="card"></div>
-					<input
-						type="radio"
-						id="wc-woocommerce_payments-new-payment-method"
-						name="wc-woocommerce_payments-new-payment-method"
-						class="input-radio"
-						checked
-					>
-				</div>
-			`;
-			document.body.appendChild( container );
-
-			getUPEConfig.mockImplementation( ( argument ) => {
-				if ( argument === 'paymentMethodsConfig' ) {
-					return {
-						card: {
-							label: 'Card',
-							isReusable: true,
-						},
-					};
-				}
-
-				if ( argument === 'cartContainsSubscription' ) {
-					return false;
-				}
-			} );
-
-			createCheckboxElementWhich( true );
-
-			const upeSettings = getUpeSettings( 'card' );
-
-			expect( upeSettings.terms.card ).toEqual( 'always' );
-
-			document.body.removeChild( container );
-		} );
-
-		it( 'should provide terms when cart contains subscriptions but the saving checkbox is unchecked', () => {
-			getUPEConfig.mockImplementation( ( argument ) => {
-				if ( argument === 'paymentMethodsConfig' ) {
-					return {
-						card: {
-							label: 'Card',
-							isReusable: true,
-						},
-					};
-				}
-
-				if ( argument === 'cartContainsSubscription' ) {
-					return true;
-				}
-			} );
-
-			createCheckboxElementWhich( false );
-			const upeSettings = getUpeSettings();
-
-			expect( upeSettings.terms.card ).toEqual( 'always' );
-		} );
+		);
 
 		it( 'should define defaultValues when wcpayCustomerData is present', () => {
 			window.wcpayCustomerData = {
@@ -528,9 +505,6 @@ describe( 'Classic checkout UPE utils', () => {
 			};
 
 			beforeEach( () => {
-				document
-					.querySelectorAll( 'form' )
-					.forEach( ( form ) => form.remove() );
 				emailForm = buildForm( [
 					{ id: 'billing_email', value: 'shopper@example.com' },
 				] );
@@ -594,16 +568,6 @@ describe( 'Classic checkout UPE utils', () => {
 				expect( upeSettings.defaultValues ).toBeUndefined();
 			} );
 		} );
-
-		function createCheckboxElementWhich( isChecked ) {
-			// Create the checkbox element
-			const checkboxElement = document.createElement( 'input' );
-			checkboxElement.type = 'checkbox';
-			checkboxElement.checked = isChecked;
-			checkboxElement.id = 'wc-woocommerce_payments-new-payment-method';
-
-			document.body.appendChild( checkboxElement );
-		}
 	} );
 
 	describe( 'generateCheckoutEventNames', () => {

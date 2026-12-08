@@ -1,29 +1,32 @@
 /**
- * External dependencies
+ * Internal dependencies
  */
-import { applyFilters, removeAllFilters } from '@wordpress/hooks';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
+import { replaceProperties } from '../../__fixtures__/properties';
 
 const FILTER = 'wcpay.express-checkout.resolved-currency';
 
-// Resolver registers its filter as a side effect of being imported. Loading
-// once at module top means we share the @wordpress/hooks registry with the
-// test's `applyFilters` import; isolating would give each scope its own hooks
-// instance and the filter would never run.
-require( '../mccy-async-currency' );
-
 describe( 'MCCY async-renderer currency resolver', () => {
+	let applyFilters, clock, restoreGlobals;
+
 	beforeEach( () => {
-		jest.useFakeTimers();
+		clock = installScopedBrowserClock();
+		restoreGlobals = replaceProperties( window, {
+			wcpayAsyncPriceConfig: undefined,
+			wcpayAsyncCurrency: undefined,
+		} );
+		jest.isolateModules( () => {
+			( { applyFilters } = require( '@wordpress/hooks' ) );
+			require( '../mccy-async-currency' );
+		} );
 	} );
 
 	afterEach( () => {
-		jest.useRealTimers();
-		delete global.wcpayAsyncPriceConfig;
-		delete window.wcpayAsyncCurrency;
-	} );
-
-	afterAll( () => {
-		removeAllFilters( FILTER );
+		try {
+			clock.restore();
+		} finally {
+			restoreGlobals();
+		}
 	} );
 
 	test( 'returns the upstream value when async mode is not active', async () => {
@@ -52,9 +55,11 @@ describe( 'MCCY async-renderer currency resolver', () => {
 		global.wcpayAsyncPriceConfig = {};
 		window.wcpayAsyncCurrency = { ready: Promise.resolve( 'EUR' ) };
 
+		const timerCount = clock.getTimerCount();
 		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} );
 
 		await expect( piped ).resolves.toBe( 'eur' );
+		expect( clock.getTimerCount() ).toBe( timerCount );
 	} );
 
 	test( 'falls back to upstream when the renderer reports an empty value', async () => {
@@ -68,13 +73,18 @@ describe( 'MCCY async-renderer currency resolver', () => {
 
 	test( 'hard watchdog falls back to upstream if the renderer never resolves', async () => {
 		global.wcpayAsyncPriceConfig = {};
-		window.wcpayAsyncCurrency = { ready: new Promise( () => {} ) };
-
-		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} );
-
-		jest.advanceTimersByTime( 6000 );
-		await Promise.resolve(); // flush microtasks
-
-		await expect( piped ).resolves.toBe( 'usd' );
+		const renderer = Promise.withResolvers();
+		window.wcpayAsyncCurrency = { ready: renderer.promise };
+		const report = jest.fn();
+		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} ).then(
+			report
+		);
+		try {
+			await clock.advanceByAsync( 6000 );
+			expect( report ).toHaveBeenCalledWith( 'usd' );
+		} finally {
+			renderer.resolve( '' );
+			await piped;
+		}
 	} );
 } );
