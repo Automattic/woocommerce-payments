@@ -35,6 +35,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 			( key ) => [ key, Object.getOwnPropertyDescriptor( window, key ) ]
 		);
 		const originalSessionConnect = WooPayFirstPartyAuth.sessionConnect;
+		const originalUrl = window.location.href;
 		const originalOverflow = document.body.style.overflow;
 		window.WooPayConnect = { iframeInjectedState: INJECTED_STATE.INJECTED };
 		window.wcpayConfig = {
@@ -143,6 +144,11 @@ describe( 'WoopayExpressCheckoutButton', () => {
 				if ( dialog ) {
 					fireEvent.click( dialog );
 				}
+				window.history.replaceState(
+					window.history.state,
+					'',
+					originalUrl
+				);
 				document.body.style.overflow = originalOverflow;
 				WooPayFirstPartyAuth.sessionConnect?.detachMessageListener();
 				WooPayFirstPartyAuth.sessionConnect = originalSessionConnect;

@@ -27,6 +27,7 @@ describe( 'expressCheckoutIframe', () => {
 					Object.getOwnPropertyDescriptor( window, key ),
 				]
 			);
+			const originalUrl = window.location.href;
 			const originalOverflow = document.body.style.overflow;
 			window.wcpayConfig = {
 				woopayHost: ORIGIN,
@@ -105,6 +106,11 @@ describe( 'expressCheckoutIframe', () => {
 				if ( dialog ) {
 					fireEvent.click( dialog );
 				}
+				window.history.replaceState(
+					window.history.state,
+					'',
+					originalUrl
+				);
 				document.body.style.overflow = originalOverflow;
 				document.cookie = 'tk_ai=; Max-Age=0; path=/';
 				fetchSession.mockRestore();
