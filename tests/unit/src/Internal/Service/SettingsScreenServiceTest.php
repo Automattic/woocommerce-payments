@@ -80,6 +80,18 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		parent::tear_down();
 	}
 
+	public function test_entities_are_the_main_page_and_its_sub_pages(): void {
+		$this->assertSame(
+			[
+				'woopayments'                      => 'WooPayments settings',
+				'woopayments/woopay'               => 'WooPay',
+				'woopayments/apple-pay-google-pay' => 'Apple Pay / Google Pay',
+				'woopayments/amazon-pay'           => 'Amazon Pay',
+				'woopayments/fraud-protection'     => 'Advanced fraud protection',
+			],
+			array_column( $this->sut->get_entities(), 'label', 'name' )
+		);
+	}
 	public function test_read_returns_settings_as_the_shared_record(): void {
 		update_option( 'wcpay_settings_screen_test', true );
 
@@ -336,6 +348,29 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		}
 	}
 
+	/**
+	 * @testWith ["woopay"]
+	 *           ["payment_request"]
+	 *           ["amazon_pay"]
+	 *
+	 * @param string $method The express checkout method.
+	 */
+	public function test_sub_page_view_config_places_every_field_in_a_card( string $method ): void {
+		$in_cards  = $this->get_fields_in_cards( $this->sut->get_subpage_view_config( $this->create_config(), $method ) );
+		$field_ids = array_column( $this->sut->get_subpage_fields( $method ), 'id' );
+		sort( $in_cards );
+		sort( $field_ids );
+		$this->assertSame( $field_ids, $in_cards );
+	}
+
+	public function test_fraud_protection_view_config_places_every_field(): void {
+		$in_form   = $this->get_fields_in_cards( $this->sut->get_fraud_protection_view_config( $this->create_config() ) );
+		$field_ids = array_column( $this->sut->get_fraud_protection_fields(), 'id' );
+		sort( $in_form );
+		sort( $field_ids );
+		$this->assertSame( $field_ids, $in_form );
+	}
+
 	private function stub_settings_route( callable $callback, $methods = 'GET' ): void {
 		register_rest_route(
 			'wc/v3',
@@ -379,7 +414,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			}
 		}
 	}
-
 	private function create_config() {
 		return new class() {
 			/**
