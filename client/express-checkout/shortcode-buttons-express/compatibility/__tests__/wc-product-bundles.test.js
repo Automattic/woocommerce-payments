@@ -31,6 +31,7 @@ describe( 'ECE product bundles compatibility', () => {
 					key: 'bundle-child-logo',
 					id: 30,
 					name: 'T-shirt with logo',
+					type: 'variation',
 					extensions: { bundles: { bundled_by: 'bundle-parent' } },
 				},
 				{
