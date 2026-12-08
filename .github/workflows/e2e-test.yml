@@ -148,7 +148,8 @@ jobs:
       E2E_PHP_VERSION: ${{ matrix.php }}
       E2E_GROUP:  ${{ matrix.test_groups }}
       E2E_BRANCH: ${{ matrix.test_branches }}
-      SKIP_WC_SUBSCRIPTIONS_TESTS: ${{ matrix.test_groups == 'blocks' && '1' || '' }}
+      # WooCommerce Subscriptions 9.5.0 and later need WooCommerce 11.2+ and fatal on WC 7.7.0.
+      SKIP_WC_SUBSCRIPTIONS_TESTS: ${{ (matrix.test_groups == 'blocks' || matrix.woocommerce == '7.7.0') && '1' || '' }}
       SKIP_WC_ACTION_SCHEDULER_TESTS: ${{ matrix.test_groups == 'blocks' && '1' || '' }}
       SKIP_WC_BLOCKS_TESTS: ${{ matrix.test_groups != 'blocks' && '1' || '' }}
 
