@@ -7,15 +7,38 @@ import { renderHook } from '@testing-library/react';
  * Internal dependencies
  */
 import { useTransactionAmounts } from '../hooks';
-import { formatCurrency } from 'multi-currency/interface/functions';
-
-jest.mock( 'multi-currency/interface/functions', () => ( {
-	formatCurrency: jest.fn(),
-} ) );
+import { overrideProperty } from 'jest-utils/browser-state';
 
 describe( 'useTransactionAmounts', () => {
+	let restoreSettings: () => void;
+
 	beforeEach( () => {
-		( formatCurrency as jest.Mock ).mockReset();
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
+			zeroDecimalCurrencies: [],
+			connect: { country: 'US' },
+			currencyData: {
+				US: {
+					code: 'USD',
+					symbol: '$',
+					symbolPosition: 'left',
+					thousandSeparator: ',',
+					decimalSeparator: '.',
+					precision: 2,
+				},
+				DE: {
+					code: 'EUR',
+					symbol: '€',
+					symbolPosition: 'left',
+					thousandSeparator: ',',
+					decimalSeparator: '.',
+					precision: 2,
+				},
+			},
+		} );
+	} );
+
+	afterEach( () => {
+		restoreSettings();
 	} );
 
 	it( 'returns null when capture event is undefined', () => {
@@ -35,8 +58,6 @@ describe( 'useTransactionAmounts', () => {
 	} );
 
 	it( 'formats amounts for same currency transaction', () => {
-		( formatCurrency as jest.Mock ).mockReturnValue( '$100.00' );
-
 		const captureEvent = {
 			type: 'captured',
 			transaction_details: {
@@ -60,10 +81,6 @@ describe( 'useTransactionAmounts', () => {
 	} );
 
 	it( 'formats amounts for multi-currency transaction', () => {
-		( formatCurrency as jest.Mock )
-			.mockReturnValueOnce( '€85.00' ) // store amount
-			.mockReturnValueOnce( '$100.00' ); // customer amount
-
 		const captureEvent = {
 			type: 'captured',
 			transaction_details: {

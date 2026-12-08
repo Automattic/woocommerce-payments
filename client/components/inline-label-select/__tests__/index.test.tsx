@@ -4,7 +4,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import user from '@testing-library/user-event';
 
 /**
@@ -41,7 +41,7 @@ const options: Item[] = [
 
 describe( 'InlineLabelSelect', () => {
 	test( 'renders options', async () => {
-		const { container, getByText } = render(
+		render(
 			<InlineLabelSelect
 				className="onboarding-select-control"
 				label="Currency"
@@ -50,23 +50,44 @@ describe( 'InlineLabelSelect', () => {
 			/>
 		);
 
-		await user.click( screen.getByRole( 'button' ) );
+		const toggle = screen.getByRole( 'button', { name: 'Currency' } );
+		const label = within( toggle ).getByText( 'Currency', {
+			selector: 'label',
+		} ) as HTMLLabelElement;
+		expect( label.control ).toBe( toggle );
+		expect( toggle ).toHaveTextContent( 'EUR €' );
+		expect( toggle ).toHaveAttribute( 'aria-haspopup', 'listbox' );
+		await user.click( toggle );
 
-		// Option names should be visible.
-		getByText( 'JPY ¥' );
-		// Hints should be visible.
-		getByText( 'British Pound' );
-
-		expect( container ).toMatchSnapshot();
+		const menu = screen.getByRole( 'listbox', { name: 'Currency' } );
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'true' );
+		const selected = within( menu ).getByRole( 'option', {
+			name: 'EUR €',
+			selected: true,
+		} );
+		expect(
+			document.getElementById(
+				menu.getAttribute( 'aria-activedescendant' ) ?? ''
+			)
+		).toBe( selected );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[ 'EUR €', 'JPY ¥ Japanese Yen', 'GBP £ British Pound' ].map(
+				( name ) => choices.getByRole( 'option', { name } )
+			)
+		);
+		expect(
+			choices
+				.getAllByRole( 'option' )
+				.map( ( option ) => option.textContent )
+		).toEqual( [ 'EUR €', 'JPY ¥Japanese Yen', 'GBP £British Pound' ] );
 	} );
 
 	test( 'renders options with custom children', async () => {
-		const { container, getByText } = render(
+		render(
 			<InlineLabelSelect
 				className="onboarding-select-control"
 				label="Currency"
-				value={ undefined }
-				placeholder={ 'Currency' }
 				options={ options }
 				children={ ( item ) => (
 					<>
@@ -77,29 +98,56 @@ describe( 'InlineLabelSelect', () => {
 			/>
 		);
 
-		await user.click( screen.getByRole( 'button' ) );
+		const toggle = screen.getByRole( 'button', { name: 'Currency' } );
+		await user.click( toggle );
 
-		// Option icons should be visible.
-		getByText( '💴' );
+		const menu = screen.getByRole( 'listbox', { name: 'Currency' } );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[
+				'💶 EUR €',
+				'💴 JPY ¥ Japanese Yen',
+				'💷 GBP £ British Pound',
+			].map( ( name ) => choices.getByRole( 'option', { name } ) )
+		);
+		expect(
+			choices
+				.getAllByRole( 'option' )
+				.map( ( option ) => option.textContent )
+		).toEqual( [
+			'💶EUR €',
+			'💴JPY ¥Japanese Yen',
+			'💷GBP £British Pound',
+		] );
 
-		await user.click( screen.getByRole( 'button' ) );
+		await user.click( toggle );
 
-		expect( container ).toMatchSnapshot();
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'false' );
+		expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
 	} );
 
 	test( 'renders with placeholder', async () => {
-		const { container } = render(
+		render(
 			<InlineLabelSelect
 				className="onboarding-select-control"
 				label="Currency"
-				value={ undefined }
-				placeholder={ 'Currency' }
+				placeholder="Choose a currency"
 				options={ options }
 			/>
 		);
 
-		await user.click( screen.getByRole( 'button' ) );
+		const toggle = screen.getByRole( 'button', { name: 'Currency' } );
+		expect(
+			within( toggle ).getByText( 'Choose a currency' )
+		).toBeVisible();
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'false' );
 
-		expect( container ).toMatchSnapshot();
+		await user.click( toggle );
+
+		const menu = screen.getByRole( 'listbox', { name: 'Currency' } );
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'true' );
+		expect(
+			within( menu ).queryByRole( 'option', { selected: true } )
+		).not.toBeInTheDocument();
 	} );
 } );
