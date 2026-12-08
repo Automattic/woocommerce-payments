@@ -17,6 +17,11 @@ defined( 'ABSPATH' ) || exit;
  */
 class FrontendPrices {
 	/**
+	 * Holds the WooCommerce version get_store_price_range() last logged a failure for, so it logs once per version.
+	 */
+	private const PRICE_RANGE_ERROR_LOGGED_TRANSIENT = 'wcpay_mc_price_range_error_logged';
+
+	/**
 	 * Compatibility instance.
 	 *
 	 * @var Compatibility
@@ -567,7 +572,13 @@ class FrontendPrices {
 				->with( $container->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
 				->get_filtered_price( $query_vars );
 		} catch ( \Throwable $e ) {
-			// A changed internal API: leave the range to WooCommerce, unconverted.
+			// A changed internal API: leave the range to WooCommerce, unconverted. Every page with the price block
+			// would fail the same way, so it is logged once per WooCommerce version.
+			$wc_version = defined( 'WC_VERSION' ) ? WC_VERSION : '';
+			if ( get_transient( self::PRICE_RANGE_ERROR_LOGGED_TRANSIENT ) !== $wc_version ) {
+				Logger::error( 'Could not get the Product Filters price range from WooCommerce ' . $wc_version . ', so it was not converted: ' . $e->getMessage() );
+				set_transient( self::PRICE_RANGE_ERROR_LOGGED_TRANSIENT, $wc_version, WEEK_IN_SECONDS );
+			}
 			return null;
 		} finally {
 			$this->converting_price_range = false;
