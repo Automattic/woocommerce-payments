@@ -2496,6 +2496,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
 			}
 		}
+
+		// Set when the wallet comes from the payment method alone, before a charge proves it paid.
+		$wallet_unconfirmed = false;
+
 		// Set the branded payment method title + card meta from the charge details BEFORE the status update.
 		// update_order_status_from_intent() -> payment_complete() fires the customer order/renewal email
 		// synchronously, and that email renders get_payment_method_title(); the title must already reflect the
@@ -2512,12 +2516,15 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				// Without a charge, as while 3DS is pending, the intent cannot say which wallet paid: its type is the
 				// first option Stripe lists, alphabetically, so a Google Pay payment reads as Amazon Pay when both
 				// are allowed, or as a plain card. Read the method the shopper confirmed, so a waiting, failed or
-				// webhook-completed wallet order already carries the wallet's final title. WOOPMNT-6783.
+				// webhook-completed wallet order already carries the wallet's title. WOOPMNT-6783.
+				// An authorized intent has paid even without a charge in the response, so its wallet is confirmed.
+				$authorized = $intent->is_authorized();
 				if ( $this->is_express_checkout_payment() ) {
 					$confirmed_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
 					if ( $confirmed_details ) {
 						$payment_method_details = $confirmed_details;
 						$payment_method_type    = $confirmed_details['type'];
+						$wallet_unconfirmed     = ! $authorized;
 					}
 				}
 			}
@@ -2528,7 +2535,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$payment_method_type = Payment_Method::LINK;
 			}
 
-			$this->store_card_details_meta_for_order( $order, $payment_method_type, $payment_method_details );
+			// An unconfirmed wallet's card stays off the order: a failed attempt must not describe a later payment.
+			if ( ! $wallet_unconfirmed ) {
+				$this->store_card_details_meta_for_order( $order, $payment_method_type, $payment_method_details );
+			}
 		} else {
 			// $0 SetupIntent confirmations (free trials, $0 PM changes) have no charge. Source the card
 			// details from the confirmed payment method so the order title + card meta reflect the real
@@ -2545,7 +2555,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 		}
 
-		$this->set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details );
+		if ( $wallet_unconfirmed ) {
+			// Title only. The stored express type outranks a later charge's wallet, so it is saved once a charge
+			// confirms the wallet; otherwise a failed attempt would label the order's next payment, by card or not.
+			$this->set_payment_method_title( $order, $payment_method_type, $payment_method_details, false );
+		} else {
+			$this->set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details );
+		}
 
 		// A card change only saves the card, so skip payment completion on the subscription.
 		if ( ! $is_changing_payment_method_for_subscription ) {
@@ -3108,6 +3124,20 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @param array|bool $payment_method_details Array of payment method details from charge or false.
 	 */
 	public function set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details ) {
+		$this->set_payment_method_title( $order, $payment_method_type, $payment_method_details, true );
+	}
+
+	/**
+	 * Sets the order's gateway and payment method title; see set_payment_method_title_for_order().
+	 *
+	 * @param \WC_Order  $order                  WC Order being processed.
+	 * @param string     $payment_method_type    Stripe payment method key.
+	 * @param array|bool $payment_method_details Payment method details, or false.
+	 * @param bool       $store_express_type     Whether to store the wallet as the order's express checkout
+	 *                                           type. False while no charge confirms the wallet, since the stored
+	 *                                           type outranks the wallet of every later payment of the order.
+	 */
+	private function set_payment_method_title( $order, $payment_method_type, $payment_method_details, bool $store_express_type ) {
 		// Stripe returns type='card' for Link payments because Link wraps a stored card.
 		if ( self::is_link_card_wallet( $payment_method_type, $payment_method_details ) ) {
 			$payment_method_type = Payment_Method::LINK;
@@ -3129,7 +3159,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 		if ( ! $express_checkout_type && $wallet_type ) {
 			$express_checkout_type = sanitize_text_field( $wallet_type );
-			$order->update_meta_data( '_wcpay_express_checkout_payment_method', $express_checkout_type );
+			if ( $store_express_type ) {
+				$order->update_meta_data( '_wcpay_express_checkout_payment_method', $express_checkout_type );
+			}
 		}
 
 		// express checkout can be Amazon Pay/Google Pay/Apple Pay/Link,

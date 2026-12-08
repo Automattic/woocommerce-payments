@@ -1263,14 +1263,17 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	/**
 	 * While 3DS is pending there is no charge, and the intent's type is only the first option Stripe lists,
 	 * alphabetically. A wallet order must already carry the title it ends with, so a failed or
-	 * webhook-completed order shows the wallet the shopper paid with. The card form keeps its generic
-	 * title instead of paying for a lookup. A wallet reaches the gateway either from an express button,
-	 * which posts its type, or from the checkout's payment method list, where its own gateway processes
-	 * it. WOOPMNT-6783.
+	 * webhook-completed order shows the wallet the shopper paid with. A wallet reaches the gateway either
+	 * from an express button, which posts its type, or from the checkout's payment method list, where its
+	 * own gateway processes it. The card form, and Amazon Pay's own gateway, need no Stripe call. Until a
+	 * charge confirms the wallet, no wallet or card meta is stored: the stored wallet outranks the wallet of
+	 * every later payment of the order, so a failed attempt would label a retry by card. An authorized
+	 * intent has paid, so its wallet and card are stored even when the response carries no charge.
+	 * WOOPMNT-6783.
 	 *
 	 * @dataProvider pending_payment_title_provider
 	 */
-	public function test_requires_action_order_title_while_payment_awaits_authentication( $express_payment_type, $allowed_types, $confirmed_payment_method, $expected_gateway, $expected_title, $expected_express_meta, $gateway_payment_method_definition = null ) {
+	public function test_wallet_order_title_and_meta_without_a_charge( $express_payment_type, $allowed_types, $confirmed_payment_method, $expected_lookups, $expected_gateway, $expected_title, $gateway_payment_method_definition = null, $intent_status = Intent_Status::REQUIRES_ACTION, $expected_wallet_meta = '', $expected_card_brand = '' ) {
 		$order = WC_Helper_Order::create_order();
 
 		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( self::CUSTOMER_ID );
@@ -1279,7 +1282,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		sort( $option_keys );
 		$intent = WC_Helper_Intention::create_intention(
 			[
-				'status'                 => Intent_Status::REQUIRES_ACTION,
+				'status'                 => $intent_status,
 				'payment_method_types'   => $allowed_types,
 				'payment_method_options' => array_fill_keys( $option_keys, [] ),
 			],
@@ -1289,7 +1292,12 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( $intent );
 
-		$this->mock_api_client->method( 'get_payment_method' )->willReturn( $confirmed_payment_method );
+		$lookup = $this->mock_api_client->expects( $this->exactly( $expected_lookups ) )->method( 'get_payment_method' );
+		if ( $confirmed_payment_method instanceof \Exception ) {
+			$lookup->willThrowException( $confirmed_payment_method );
+		} else {
+			$lookup->willReturn( $confirmed_payment_method );
+		}
 
 		// The order title comes from the real payment methods, as on a store with the express methods enabled.
 		$original_map = $this->get_payment_method_map();
@@ -1347,7 +1355,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$saved_order = wc_get_order( $order->get_id() );
 		$this->assertSame( $expected_gateway, $saved_order->get_payment_method() );
 		$this->assertSame( $expected_title, $saved_order->get_payment_method_title() );
-		$this->assertSame( $expected_express_meta, $saved_order->get_meta( '_wcpay_express_checkout_payment_method' ) );
+		$this->assertSame( $expected_wallet_meta, $saved_order->get_meta( '_wcpay_express_checkout_payment_method' ) );
+		$this->assertSame( $expected_card_brand, $saved_order->get_meta( '_card_brand' ) );
 	}
 
 	public function pending_payment_title_provider() {
@@ -1364,23 +1373,23 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		};
 
 		return [
-			'Google Pay, Amazon Pay also allowed'     => [
+			'Google Pay, Amazon Pay also allowed'        => [
 				Payment_Method::GOOGLE_PAY,
 				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
 				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				1,
 				'woocommerce_payments',
 				'Google Pay (WooPayments)',
-				'google_pay',
 			],
-			'Apple Pay, only card allowed'            => [
+			'Apple Pay, only card allowed'               => [
 				Payment_Method::APPLE_PAY,
 				[ Payment_Method::CARD ],
 				$wallet_card( Payment_Method::APPLE_PAY ),
+				1,
 				'woocommerce_payments',
 				'Apple Pay (WooPayments)',
-				'apple_pay',
 			],
-			'Amazon Pay'                              => [
+			'Amazon Pay express button'                  => [
 				Payment_Method::AMAZON_PAY,
 				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
 				[
@@ -1388,26 +1397,46 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 					'type'       => Payment_Method::AMAZON_PAY,
 					'amazon_pay' => [],
 				],
+				1,
 				'woocommerce_payments_amazon_pay',
 				'Amazon Pay (WooPayments)',
-				'amazon_pay',
 			],
-			'Google Pay from the payment method list' => [
+			'Google Pay from the payment method list'    => [
 				null,
 				[ Payment_Method::CARD ],
 				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				1,
 				'woocommerce_payments',
 				'Google Pay (WooPayments)',
-				'google_pay',
 				GooglePayDefinition::class,
 			],
-			'Card form, no lookup'                    => [
+			'Lookup fails, generic title kept'           => [
+				Payment_Method::GOOGLE_PAY,
+				[ Payment_Method::CARD ],
+				new API_Exception( 'Stripe is unreachable.', 'api_connection_error', 500 ),
+				1,
+				'woocommerce_payments',
+				'Card',
+			],
+			'Authorized without a charge, wallet stored' => [
+				Payment_Method::GOOGLE_PAY,
+				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				1,
+				'woocommerce_payments',
+				'Google Pay (WooPayments)',
+				null,
+				Intent_Status::SUCCEEDED,
+				'google_pay',
+				'visa',
+			],
+			'Card form, no lookup'                       => [
 				null,
 				[ Payment_Method::CARD, Payment_Method::LINK ],
 				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				0,
 				'woocommerce_payments',
 				'Card',
-				'',
 			],
 		];
 	}
