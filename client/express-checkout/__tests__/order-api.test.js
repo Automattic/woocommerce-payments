@@ -31,7 +31,7 @@ describe( 'ExpressCheckoutOrderApi', () => {
 		const api = new ExpressCheckoutOrderApi( {
 			orderId: '1',
 			key: 'key_123',
-			billingEmail: 'cheese@toast.com',
+			billingEmail: 'buyer+wallet@example.com',
 		} );
 
 		await api.getCart();
@@ -44,9 +44,10 @@ describe( 'ExpressCheckoutOrderApi', () => {
 		expect( url.searchParams.getAll( 'key' ) ).toStrictEqual( [
 			'key_123',
 		] );
-		expect( url.searchParams.getAll( 'billing_email' ) ).toStrictEqual( [
-			'cheese@toast.com',
-		] );
+		expect( url.searchParams.getAll( 'billing_email' ) ).toHaveLength( 1 );
+		expect( url.search.slice( 1 ).split( '&' ) ).toContain(
+			'billing_email=buyer%2Bwallet%40example.com'
+		);
 	} );
 
 	it( 'places an order', async () => {
