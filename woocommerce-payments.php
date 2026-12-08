@@ -166,31 +166,8 @@ function wcpay_init() {
 	 */
 	\WCPay\WooPay\WooPay_Session::init();
 
-	/**
-	 * Only initialize the ECE product page session handler when needed to avoid interfering
-	 * with other payment methods like BNPL. This handler is specifically designed for
-	 * Express Checkout Elements (Google Pay/Apple Pay) on product pages.
-	 * See: https://github.com/Automattic/woocommerce-payments/pull/9021
-	 *
-	 * Initialize only when:
-	 * 1. On order-received page with custom session parameter (cart restoration needed), OR
-	 * 2. Store API request with ECE headers (product page ECE checkout in progress)
-	 */
-	$should_init_ece_session_handler = false;
-
-	// Check if this is an order-received page with our custom parameter (cart needs restoration).
-	if ( WC_Payments_Payment_Request_Session::is_custom_session_order_received_page() ) {
-		$should_init_ece_session_handler = true;
-	}
-
-	// Check if this is a Store API request with ECE headers (indicating product page ECE checkout).
-	// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-	if ( ! empty( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] ) ) {
-		$should_init_ece_session_handler = true;
-	}
-	// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-
-	if ( $should_init_ece_session_handler ) {
+	// Only load the product-page express checkout session handler for its own requests.
+	if ( WC_Payments_Payment_Request_Session::should_init_for_request() ) {
 		( new WC_Payments_Payment_Request_Session() )->init();
 	}
 

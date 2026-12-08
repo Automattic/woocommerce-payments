@@ -435,6 +435,34 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( WC_Payments_Payment_Request_Session::is_custom_session_order_received_page() );
 	}
 
+	/**
+	 * @dataProvider provider_requests_needing_the_session_handler
+	 */
+	public function test_should_init_for_request( array $server, bool $expected ) {
+		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, self::RENAMED_ORDER_RECEIVED_ENDPOINT );
+		foreach ( $server as $name => $value ) {
+			$_SERVER[ $name ] = $value;
+		}
+
+		$this->assertSame( $expected, WC_Payments_Payment_Request_Session::should_init_for_request() );
+	}
+
+	public function provider_requests_needing_the_session_handler(): array {
+		return [
+			'renamed-endpoint receipt with marker' => [ [ 'REQUEST_URI' => '/checkout/received/1/?woopayments-custom-session=1' ], true ],
+			'receipt without marker'               => [ [ 'REQUEST_URI' => '/checkout/received/1/' ], false ],
+			'Store API request with ECE nonce'     => [
+				[
+					'REQUEST_URI' => '/wp-json/wc/store/v1/cart',
+					'HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE' => 'nonce',
+				],
+				true,
+			],
+			'unrelated page'                       => [ [ 'REQUEST_URI' => '/shop/' ], false ],
+			'no request URI (CLI, cron)'           => [ [ 'REQUEST_URI' => '' ], false ],
+		];
+	}
+
 	public function test_does_not_restore_cart_data_when_missing_query_parameter() {
 		$_SERVER['REQUEST_URI'] = '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF';
 

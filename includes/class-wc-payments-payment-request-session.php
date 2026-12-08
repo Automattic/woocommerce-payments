@@ -139,6 +139,19 @@ class WC_Payments_Payment_Request_Session {
 	}
 
 	/**
+	 * Whether this request needs the product-page express checkout session handling at all.
+	 *
+	 * Called from `wcpay_init()` so the handler only loads for its own requests and doesn't interfere with other payment methods
+	 * (see https://github.com/Automattic/woocommerce-payments/pull/9021): the custom-session receipt page, which restores the regular cart,
+	 * and Store API requests carrying the product-page session nonce header.
+	 *
+	 * @return bool
+	 */
+	public static function should_init_for_request() {
+		return self::is_custom_session_order_received_page() || ! empty( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] );
+	}
+
+	/**
 	 * Generates a session token for the response headers.
 	 *
 	 * @return string
