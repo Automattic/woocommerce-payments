@@ -115,7 +115,7 @@ export function installScopedBrowserClock( {
 					try {
 						cleanup();
 					} finally {
-						restoreFixtures();
+						restoreFixtures?.();
 					}
 				}
 				// Unmount cancels component timers, and history restoration queues work.
