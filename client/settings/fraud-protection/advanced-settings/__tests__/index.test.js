@@ -206,7 +206,7 @@ describe( 'Advanced fraud protection settings', () => {
 		expect( save ).toBeDisabled();
 	} );
 
-	test( 'shows the fetch error and prevents saving even after an edit', async () => {
+	test( 'shows the fetch error and prevents saving even after an edit', () => {
 		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
 			renderPage( 'error' );
 
@@ -232,7 +232,7 @@ describe( 'Advanced fraud protection settings', () => {
 		expect( saveSettings ).not.toHaveBeenCalled();
 	} );
 
-	test( 'refuses to save a purchase price threshold with its limits reversed', async () => {
+	test( 'refuses to save a purchase price threshold with its limits reversed', () => {
 		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
 			renderPage( [ purchasePriceRule( '1000|USD', '100|USD' ) ] );
 
@@ -250,7 +250,7 @@ describe( 'Advanced fraud protection settings', () => {
 		expect( saveSettings ).not.toHaveBeenCalled();
 	} );
 
-	test( 'writes the edited purchase price threshold in minor currency units before saving', async () => {
+	test( 'writes the edited purchase price threshold in minor currency units before saving', () => {
 		const { page, save, saveSettings, updateRules } = renderPage( [
 			purchasePriceRule( '100|USD', '1000|USD' ),
 		] );
@@ -261,7 +261,7 @@ describe( 'Advanced fraud protection settings', () => {
 		expect( minimum ).toHaveValue( '1' );
 		expect( maximum ).toHaveValue( '10' );
 		userEvent.clear( minimum );
-		await userEvent.type( minimum, '2.5' );
+		userEvent.type( minimum, '2.5' );
 		expect( save ).toBeEnabled();
 		userEvent.click( save );
 
@@ -303,7 +303,7 @@ describe( 'Advanced fraud protection settings', () => {
 		[ ProtectionLevel.ADVANCED, [] ],
 	] )(
 		'saves a risk rule at the %s protection level',
-		async ( initialLevel, levelUpdates ) => {
+		( initialLevel, levelUpdates ) => {
 			const { page, save, saveSettings, updateProtectionLevel } =
 				renderPage(
 					[ purchasePriceRule( '100|USD', '1000|USD' ) ],
@@ -324,7 +324,7 @@ describe( 'Advanced fraud protection settings', () => {
 		}
 	);
 
-	test( 'saves an empty ruleset and returns to basic protection when the last rule is disabled', async () => {
+	test( 'saves an empty ruleset and returns to basic protection when the last rule is disabled', () => {
 		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
 			renderPage(
 				[ purchasePriceRule( '100|USD', '1000|USD' ) ],
