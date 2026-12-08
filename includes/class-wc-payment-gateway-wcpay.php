@@ -2531,6 +2531,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 						$payment_method_details = $confirmed_details;
 						$payment_method_type    = $confirmed_details['type'];
 						$wallet_unconfirmed     = ! $authorized;
+					} elseif ( $this->is_express_button_payment_by_card() ) {
+						// Lookup failed: Google Pay, Apple Pay and Link pay by card, never by the intent's first option.
+						$payment_method_type = Payment_Method::CARD;
 					}
 				}
 			}
@@ -5618,6 +5621,18 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	private function is_express_checkout_payment(): bool {
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only decides whether to read the payment method from Stripe.
 		return ! empty( $_POST['express_payment_type'] ) || $this->payment_method->is_express_checkout();
+	}
+
+	/**
+	 * Whether an Express Checkout Element button other than Amazon Pay posted the payment. Every such
+	 * wallet (Apple Pay, Google Pay, Link) pays by card; only Amazon Pay is its own payment method.
+	 *
+	 * @return bool
+	 */
+	private function is_express_button_payment_by_card(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only picks the fallback title when the payment method lookup fails.
+		$express_payment_type = isset( $_POST['express_payment_type'] ) ? sanitize_key( wp_unslash( $_POST['express_payment_type'] ) ) : '';
+		return '' !== $express_payment_type && Payment_Method::AMAZON_PAY !== $express_payment_type;
 	}
 
 	/**

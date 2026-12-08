@@ -1427,6 +1427,14 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				'woocommerce_payments',
 				'Card',
 			],
+			'Lookup fails, Amazon Pay also allowed'      => [
+				Payment_Method::GOOGLE_PAY,
+				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+				new API_Exception( 'Stripe is unreachable.', 'api_connection_error', 500 ),
+				1,
+				'woocommerce_payments',
+				'Card',
+			],
 			'Authorized without a charge, wallet stored' => [
 				Payment_Method::GOOGLE_PAY,
 				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
