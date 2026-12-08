@@ -508,19 +508,40 @@ describe( 'Transactions list', () => {
 				'href',
 				'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_mock&transaction_id=txn_j23jda9JJa&transaction_type=refund'
 			);
+			const orderCell = expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Order number$/,
+				'custom-123'
+			);
+			expect( within( orderCell ).getByRole( 'link' ) ).toHaveAttribute(
+				'href',
+				'https://example.com/order/123'
+			);
+			const customerCell = expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Customer$/,
+				'Another customer'
+			);
 			expect(
-				refund.getByRole( 'link', { name: 'custom-123' } )
-			).toHaveAttribute( 'href', 'https://example.com/order/123' );
-			expect(
-				refund.getByRole( 'link', { name: 'Another customer' } )
+				within( customerCell ).getByRole( 'link' )
 			).toHaveAttribute( 'href', 'https://example.com/customer/my-name' );
-			for ( const name of [
-				'Refund',
-				'Online store',
-				/Future payout/,
-			] ) {
-				expect( refund.getByRole( 'cell', { name } ) ).toBeVisible();
-			}
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Type$/,
+				'Refund'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Sales channel$/,
+				'Online store'
+			);
+			expect(
+				refund.getByRole( 'cell', { name: /Future payout/ } )
+			).toBeVisible();
 			expectTransactionCell(
 				transactionsTable,
 				refundRow,
@@ -552,15 +573,31 @@ describe( 'Transactions list', () => {
 				'admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=po_mock'
 			);
 			expect( paid.getByLabelText( 'Mastercard' ) ).toBeVisible();
-			const inPerson = within(
-				table.getByRole( 'row', { name: /custom-335/ } )
-			);
+			const inPersonRow = table.getByRole< HTMLTableRowElement >( 'row', {
+				name: /custom-335/,
+			} );
+			const inPerson = within( inPersonRow );
 			expect(
 				inPerson.getByRole( 'cell', { name: /In-Person/ } )
 			).toBeVisible();
-			for ( const name of [ '$20.00', '-$0.75', '$19.25' ] ) {
-				expect( inPerson.getByRole( 'cell', { name } ) ).toBeVisible();
-			}
+			expectTransactionCell(
+				transactionsTable,
+				inPersonRow,
+				/^Amount in Payout Currency/,
+				'$20.00'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				inPersonRow,
+				/^Fees/,
+				'-$0.75'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				inPersonRow,
+				/^Net/,
+				'$19.25'
+			);
 			expect(
 				inPerson.getByRole( 'link', { name: 'Jan 2, 2020 / 7:55PM' } )
 			).toHaveAttribute(
