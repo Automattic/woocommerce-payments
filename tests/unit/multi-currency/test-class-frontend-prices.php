@@ -1425,7 +1425,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		return [
 			// After any plugin that answers the range itself.
 			'range'             => [ 'woocommerce_pre_product_filter_data', 'convert_price_filter_range', 1000 ],
-			'query vars'        => [ 'request', 'convert_price_filter_query_vars', 10 ],
+			'main query vars'   => [ 'pre_get_posts', 'convert_main_query_price_filter_vars', 10 ],
 			// After WooCommerce copies a collection's own params into the query at 10.
 			'collection params' => [ 'query_loop_block_query_vars', 'convert_collection_price_filter_query_vars', 20 ],
 			// Around WC_Query's price clause at 10.
@@ -1638,6 +1638,40 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			'max_price' => '1e400',
 		];
 		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
+	}
+
+	public function test_convert_main_query_price_filter_vars_converts_the_main_query_once() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query(
+			'product_query',
+			[
+				'min_price' => '30',
+				'max_price' => '40',
+			]
+		);
+
+		$this->frontend_prices->convert_main_query_price_filter_vars( $query );
+		// A second get_posts() on the same query fires pre_get_posts again, with the converted vars.
+		$this->frontend_prices->convert_main_query_price_filter_vars( $query );
+
+		$this->assertSame( '39', $query->get( 'min_price' ) );
+		$this->assertSame( '54', $query->get( 'max_price' ) );
+	}
+
+	/**
+	 * Secondary queries build their own vars: a Product Collection's are converted where WooCommerce builds them.
+	 */
+	public function test_convert_main_query_price_filter_vars_leaves_other_queries() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$secondary = $this->main_product_query( 'product_query', [ 'min_price' => '30' ] );
+		// Another query becomes the main one.
+		$this->main_product_query();
+
+		$this->frontend_prices->convert_main_query_price_filter_vars( $secondary );
+
+		$this->assertSame( '30', $secondary->get( 'min_price' ) );
 	}
 
 	public function test_convert_price_filter_query_vars_leaves_non_numeric_and_empty_values() {
@@ -1858,10 +1892,14 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * Makes a new query the main query, by default a WooCommerce product query. tear_down() restores the globals.
 	 *
 	 * @param string $wc_query The query's `wc_query` var.
+	 * @param array  $args     The arguments the query was given, which WP_Query keeps in `query` and copies to
+	 *                         `query_vars`.
 	 * @return WP_Query
 	 */
-	private function main_product_query( string $wc_query = 'product_query' ) {
-		$query = new WP_Query();
+	private function main_product_query( string $wc_query = 'product_query', array $args = [] ) {
+		$query             = new WP_Query();
+		$query->query      = $args;
+		$query->query_vars = $args;
 		$query->set( 'wc_query', $wc_query );
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Making it the main query, as go_to() does.
 		$GLOBALS['wp_the_query'] = $query;

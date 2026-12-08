@@ -144,7 +144,7 @@ class FrontendPrices {
 
 		// Price Filter Hooks.
 		add_filter( 'rest_post_dispatch', [ $this, 'maybe_modify_price_ranges_rest_response' ], 10, 3 );
-		add_filter( 'request', [ $this, 'convert_price_filter_query_vars' ] );
+		add_action( 'pre_get_posts', [ $this, 'convert_main_query_price_filter_vars' ] );
 		// 20 so WooCommerce has copied the collection's own price params into the query at 10.
 		add_filter( 'query_loop_block_query_vars', [ $this, 'convert_collection_price_filter_query_vars' ], 20, 3 );
 		// WC_Query adds the shop page's price clause from $_GET at 10; 9 and 11 bracket it.
@@ -159,8 +159,8 @@ class FrontendPrices {
 	 *
 	 * This method converts the '_price' parameters based on the selected currency.
 	 *
-	 * @deprecated 11.4.0 No longer hooked: the price filter query vars are converted once, where they enter
-	 *             WordPress, by convert_price_filter_query_vars(). Hooking this as well would convert them twice.
+	 * @deprecated 11.4.0 No longer hooked: the main query's price filter vars are converted once, by
+	 *             convert_main_query_price_filter_vars(). Hooking this as well would convert them twice.
 	 *
 	 * @param array     $query The current query variables.
 	 * @param \WP_Block $_unused_block The current block instance.
@@ -169,7 +169,7 @@ class FrontendPrices {
 	 * @return array The modified query variables.
 	 */
 	public function maybe_modify_price_ranges_query_var( $query, $_unused_block, $_unused_page ) {
-		wc_deprecated_function( __METHOD__, '11.4.0', 'FrontendPrices::convert_price_filter_query_vars' );
+		wc_deprecated_function( __METHOD__, '11.4.0', 'FrontendPrices::convert_main_query_price_filter_vars' );
 
 		if ( 'product' !== $query['post_type'] ) {
 			return $query;
@@ -289,15 +289,45 @@ class FrontendPrices {
 	}
 
 	/**
-	 * Converts the `min_price` and `max_price` query vars from the selected currency to the store currency.
+	 * Converts the main query's `min_price` and `max_price` vars from the selected currency to the store currency.
 	 *
-	 * Hooked to `request`. Price filter URLs hold the amounts the shopper typed, in the selected currency,
-	 * while WooCommerce compares them with store-currency prices. Converting them here, once, covers every
-	 * WooCommerce reader of these query vars: Product Collection and Products (Beta) on any version, and
-	 * the inherited Product Collection on a block theme's shop. `$_GET` keeps the shopper's amounts.
-	 * The other entry points reuse it for their own copies of the bounds; other entries pass through.
+	 * Hooked to `pre_get_posts`. Price filter URLs hold the amounts the shopper typed, in the selected currency,
+	 * while WooCommerce compares them with store-currency prices. Converting the main query's vars, once, covers
+	 * every WooCommerce reader of them: Product Collection and Products (Beta) through get_query_var() on any
+	 * version, the inherited Product Collection on a block theme's shop, and the Product Filters clauses.
 	 *
-	 * @param array $query_vars The query vars WordPress parsed from the request.
+	 * WordPress's own copy (`$wp->query_vars`, and `$wp->query_string` built from it) and `$_GET` keep the
+	 * shopper's amounts, because WooCommerce copies them into URLs, such as the geolocation redirect.
+	 *
+	 * Converts from the query's original arguments, which WordPress never changes, so another `get_posts()` on
+	 * the same query converts the shopper's amounts again rather than the converted ones.
+	 *
+	 * @param \WP_Query $query The query about to run.
+	 *
+	 * @return void
+	 */
+	public function convert_main_query_price_filter_vars( $query ) {
+		if ( ! $query->is_main_query() ) {
+			return;
+		}
+
+		$bounds = array_intersect_key(
+			(array) $query->query,
+			[
+				'min_price' => true,
+				'max_price' => true,
+			]
+		);
+		foreach ( $this->convert_price_filter_query_vars( $bounds ) as $key => $value ) {
+			$query->set( $key, $value );
+		}
+	}
+
+	/**
+	 * Converts the `min_price` and `max_price` entries of a query vars array from the selected currency to the
+	 * store currency. Other entries pass through.
+	 *
+	 * @param array $query_vars Query vars, or a copy of the price filter params.
 	 *
 	 * @return array The query vars, with the price bounds that are present in the store currency.
 	 */
@@ -316,8 +346,8 @@ class FrontendPrices {
 	 *
 	 * Hooked to `query_loop_block_query_vars`. From WooCommerce 11.4, a collection that does not inherit the
 	 * main query reads its price filter from its own `wcp-{id}-min_price` and `wcp-{id}-max_price` URL params,
-	 * which the `request` filter never sees. An inherited collection, and every collection on earlier versions,
-	 * takes the amounts from the query vars convert_price_filter_query_vars() already converted.
+	 * which the main query never holds. An inherited collection, and every collection on earlier versions,
+	 * takes the amounts from the main query vars convert_main_query_price_filter_vars() already converted.
 	 *
 	 * @param array     $query The query vars WooCommerce built for the block.
 	 * @param \WP_Block $block The block being rendered.
