@@ -394,6 +394,11 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 				'/checkout/%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B5%D0%BD/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
 				true,
 			],
+			'default slug while the endpoint is renamed'  => [
+				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
+				'/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
+				true,
+			],
 			'another page'                                => [
 				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
 				'/cart/?woopayments-custom-session=1',
