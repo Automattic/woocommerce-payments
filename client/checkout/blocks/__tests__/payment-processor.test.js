@@ -164,11 +164,9 @@ describe( 'PaymentProcessor', () => {
 
 		unmount();
 
-		// The effect re-runs as the props settle, so count every registration.
-		const registrations = registerPlaceOrderCheck.mock.calls.length;
-		expect( registrations ).toBeGreaterThan( 0 );
-		expect( unregisterCheck ).toHaveBeenCalledTimes( registrations );
-		expect( removeObserver ).toHaveBeenCalledTimes( registrations );
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledTimes( 1 );
+		expect( unregisterCheck ).toHaveBeenCalledTimes( 1 );
+		expect( removeObserver ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'should render the test mode instructions while in test mode', () => {
