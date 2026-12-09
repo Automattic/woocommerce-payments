@@ -134,7 +134,8 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	public function maybe_migrate(): void {
 		$previous_version = get_option( 'woocommerce_woocommerce_payments_version', '' );
 		if ( version_compare( self::VERSION, $previous_version, '>' ) && ! as_has_scheduled_action( self::ACTION_HOOK, [], 'woocommerce-payments' ) ) {
-			$this->schedule( self::BATCH_INTERVAL );
+			// Unique, because concurrent requests can run the upgrade together.
+			as_schedule_single_action( time() + self::BATCH_INTERVAL, self::ACTION_HOOK, [], 'woocommerce-payments', true );
 		}
 	}
 
