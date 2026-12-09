@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Prove promotion eligibility and permissions with cheaper actors.

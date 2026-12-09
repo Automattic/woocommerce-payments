@@ -1,7 +1,8 @@
 /**
- * External dependencies
+ * Internal dependencies
  */
-import { applyFilters, removeAllFilters } from '@wordpress/hooks';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
+import { replaceProperties } from '../../__fixtures__/properties';
 
 const FILTER = 'wcpay.express-checkout.resolved-currency';
 const SET_CURRENCY_EVENT = 'wc_price_based_country_set_currency_params';
@@ -32,32 +33,36 @@ const buildJQueryMock = () => {
 		} ),
 	};
 
-	const jQuery = jest.fn( () => $body );
-	jQuery.__emit = ( event, ...args ) => $body.triggerHandler( event, args );
-	jQuery.__triggerCount = ( event ) => triggerCounts.get( event ) ?? 0;
-	return jQuery;
+	return {
+		jQuery: () => $body,
+		emit: ( event, ...args ) => $body.triggerHandler( event, args ),
+		triggerCount: ( event ) => triggerCounts.get( event ) ?? 0,
+		listenerCount: ( event ) => handlers.get( event )?.size ?? 0,
+	};
 };
 
-// Resolver registers its filter as a side effect of being imported. Loading
-// once at module top means we share the @wordpress/hooks registry with the
-// test's `applyFilters` import; isolating in `jest.isolateModules` would give
-// each scope its own hooks instance and the filter would never run.
-require( '../wcpbc-currency' );
-
 describe( 'WCPBC currency resolver', () => {
+	let applyFilters, clock, restoreGlobals, partner;
+
 	beforeEach( () => {
-		jest.useFakeTimers();
-		global.jQuery = buildJQueryMock();
+		clock = installScopedBrowserClock();
+		partner = buildJQueryMock();
+		restoreGlobals = replaceProperties( window, {
+			jQuery: partner.jQuery,
+			wc_price_based_country_ajax_geo_params: undefined,
+		} );
+		jest.isolateModules( () => {
+			( { applyFilters } = require( '@wordpress/hooks' ) );
+			require( '../wcpbc-currency' );
+		} );
 	} );
 
 	afterEach( () => {
-		jest.useRealTimers();
-		delete global.jQuery;
-		delete global.wc_price_based_country_ajax_geo_params;
-	} );
-
-	afterAll( () => {
-		removeAllFilters( FILTER );
+		try {
+			clock.restore();
+		} finally {
+			restoreGlobals();
+		}
 	} );
 
 	test( 'returns the upstream value when WCPBC AJAX mode is not active', async () => {
@@ -73,12 +78,15 @@ describe( 'WCPBC currency resolver', () => {
 	test( 'resolves with the WCPBC-reported currency code', async () => {
 		global.wc_price_based_country_ajax_geo_params = {};
 
+		const timerCount = clock.getTimerCount();
 		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} );
 
 		// WCPBC fires its event after the AJAX response lands.
-		global.jQuery.__emit( SET_CURRENCY_EVENT, { code: 'EUR' } );
+		partner.emit( SET_CURRENCY_EVENT, { code: 'EUR' } );
 
 		await expect( piped ).resolves.toBe( 'eur' );
+		expect( partner.listenerCount( SET_CURRENCY_EVENT ) ).toBe( 0 );
+		expect( clock.getTimerCount() ).toBe( timerCount );
 	} );
 
 	test( 'soft watchdog re-triggers WCPBC geolocation if the event never fires', async () => {
@@ -86,14 +94,14 @@ describe( 'WCPBC currency resolver', () => {
 
 		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} );
 
-		expect( global.jQuery.__triggerCount( RETRIGGER_EVENT ) ).toBe( 0 );
+		expect( partner.triggerCount( RETRIGGER_EVENT ) ).toBe( 0 );
 
-		jest.advanceTimersByTime( 3000 );
+		clock.advanceBy( 3000 );
 
-		expect( global.jQuery.__triggerCount( RETRIGGER_EVENT ) ).toBe( 1 );
+		expect( partner.triggerCount( RETRIGGER_EVENT ) ).toBe( 1 );
 
 		// Event eventually arrives after the retrigger.
-		global.jQuery.__emit( SET_CURRENCY_EVENT, { code: 'CAD' } );
+		partner.emit( SET_CURRENCY_EVENT, { code: 'CAD' } );
 
 		await expect( piped ).resolves.toBe( 'cad' );
 	} );
@@ -103,10 +111,10 @@ describe( 'WCPBC currency resolver', () => {
 
 		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} );
 
-		jest.advanceTimersByTime( 6000 );
-		await Promise.resolve(); // flush microtasks for the fallback's await
+		await clock.advanceByAsync( 6000 );
 
 		await expect( piped ).resolves.toBe( 'usd' );
+		expect( partner.listenerCount( SET_CURRENCY_EVENT ) ).toBe( 0 );
 	} );
 
 	test( 'ignores events without a currency code', async () => {
@@ -115,9 +123,8 @@ describe( 'WCPBC currency resolver', () => {
 		const piped = applyFilters( FILTER, Promise.resolve( 'usd' ), {} );
 
 		// Resolution stays pending; the hard watchdog will close it out.
-		global.jQuery.__emit( SET_CURRENCY_EVENT, {} );
-		jest.advanceTimersByTime( 6000 );
-		await Promise.resolve();
+		partner.emit( SET_CURRENCY_EVENT, {} );
+		await clock.advanceByAsync( 6000 );
 
 		await expect( piped ).resolves.toBe( 'usd' );
 	} );

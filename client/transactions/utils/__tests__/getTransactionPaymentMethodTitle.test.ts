@@ -2,39 +2,37 @@
  * Internal dependencies
  */
 import { getTransactionPaymentMethodTitle } from '../getTransactionPaymentMethodTitle';
-import { TRANSACTION_PAYMENT_METHOD_TITLES } from 'wcpay/constants/payment-method';
-
 describe( 'getTransactionPaymentMethodTitle', () => {
+	// Title is the only field this lookup reads from the payment method configuration.
 	const mockConfig = {
 		custom_method: {
-			isReusable: true,
-			isBnpl: false,
 			title: 'Custom Payment Method',
-			icon: 'custom_icon',
-			darkIcon: 'custom_dark_icon',
-			isExpressCheckout: false,
-			showSaveOption: true,
-			countries: [ 'US', 'CA' ],
-			testingInstructions: 'Custom testing instructions',
-			forceNetworkSavedCards: false,
 		},
 		visa: {
-			isReusable: true,
-			isBnpl: false,
 			title: 'Custom Visa Title',
-			icon: 'visa_icon',
-			darkIcon: 'visa_dark_icon',
-			isExpressCheckout: false,
-			showSaveOption: true,
-			countries: [ 'US', 'CA' ],
-			testingInstructions: 'Custom testing instructions',
-			forceNetworkSavedCards: false,
 		},
-	};
+	} as unknown as Parameters< typeof getTransactionPaymentMethodTitle >[ 1 ];
+
+	let incomingConfig: PropertyDescriptor | undefined;
 
 	beforeEach( () => {
-		// Clear any global config before each test
+		incomingConfig = Object.getOwnPropertyDescriptor(
+			window,
+			'wooPaymentsPaymentMethodsConfig'
+		);
 		delete window.wooPaymentsPaymentMethodsConfig;
+	} );
+
+	afterEach( () => {
+		if ( incomingConfig ) {
+			Object.defineProperty(
+				window,
+				'wooPaymentsPaymentMethodsConfig',
+				incomingConfig
+			);
+		} else {
+			delete window.wooPaymentsPaymentMethodsConfig;
+		}
 	} );
 
 	it( 'should return title from provided config when available', () => {
@@ -51,14 +49,12 @@ describe( 'getTransactionPaymentMethodTitle', () => {
 	} );
 
 	it( 'should fallback to TRANSACTION_PAYMENT_METHOD_TITLES when method not in config', () => {
-		expect( getTransactionPaymentMethodTitle( 'visa', {} ) ).toBe(
-			TRANSACTION_PAYMENT_METHOD_TITLES.visa
-		);
+		expect( getTransactionPaymentMethodTitle( 'visa', {} ) ).toBe( 'Visa' );
 	} );
 
 	it( 'should return the EFTPOS title', () => {
 		expect( getTransactionPaymentMethodTitle( 'eftpos_au', {} ) ).toBe(
-			TRANSACTION_PAYMENT_METHOD_TITLES.eftpos_au
+			'eftpos'
 		);
 	} );
 
@@ -76,7 +72,7 @@ describe( 'getTransactionPaymentMethodTitle', () => {
 
 	it( 'should handle undefined config gracefully', () => {
 		expect( getTransactionPaymentMethodTitle( 'visa', undefined ) ).toBe(
-			TRANSACTION_PAYMENT_METHOD_TITLES.visa
+			'Visa'
 		);
 	} );
 } );

@@ -33,6 +33,11 @@ class GetBalanceTest extends WCPAY_UnitTestCase {
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/reports/balance' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( 'usd', $query['currency'] ?? null );
+				$this->assertSame( '2026-02-01T00:00:00Z', $query['date_end'] ?? null );
+				$this->assertSame( '2026-01-01T00:00:00Z', $query['date_start'] ?? null );
 				return new \WP_REST_Response( $fixture, 200 );
 			}
 			return $result;
@@ -41,8 +46,8 @@ class GetBalanceTest extends WCPAY_UnitTestCase {
 		try {
 			$result = GetBalance::execute(
 				[
-					'date_start' => '2026-01-01',
-					'date_end'   => '2026-02-01',
+					'date_start' => '2026-01-01T00:00:00Z',
+					'date_end'   => '2026-02-01T00:00:00Z',
 					'currency'   => 'usd',
 				]
 			);

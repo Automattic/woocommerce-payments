@@ -2,109 +2,72 @@
  * External dependencies
  */
 import React from 'react';
-import { render, within } from '@testing-library/react';
+import { within } from '@testing-library/react';
+
 /**
  * Internal dependencies
  */
-import FraudPreventionSettingsContext from '../../context';
+import { renderRule, sellingLocations } from 'jest-utils/fraud-protection';
 import AVSMismatchRuleCard from '../avs-mismatch';
 
-const renderCard = () => {
-	const settings = {
-		avs_verification: {
-			enabled: false,
-			block: false,
-		},
-	};
-	const contextValue = {
-		protectionSettingsUI: settings,
-		setProtectionSettingsUI: jest.fn(),
-		setIsDirty: jest.fn(),
-	};
-	return render(
-		<FraudPreventionSettingsContext.Provider value={ contextValue }>
-			<AVSMismatchRuleCard />
-		</FraudPreventionSettingsContext.Provider>
-	);
+const renderCard = ( mode, countries ) => {
+	global.wcSettings = sellingLocations( mode, countries );
+	const { container } = renderRule( <AVSMismatchRuleCard />, {
+		avs_verification: { enabled: false, block: false },
+	} );
+	return within( container );
 };
 
 describe( 'AVS mismatch card', () => {
+	const originalWcSettings = global.wcSettings;
+	const originalWcpaySettings = global.wcpaySettings;
+	const toggleName = 'Enable AVS Mismatch filter';
+
 	beforeEach( () => {
 		global.wcpaySettings = {
-			accountStatus: {
-				fraudProtection: {
-					declineOnAVSFailure: true,
-				},
-			},
-			featureFlags: {
-				isFRTReviewFeatureActive: false,
-			},
-		};
-		global.wcSettings = {
-			admin: {
-				preloadSettings: {
-					general: {
-						woocommerce_allowed_countries: 'all',
-						woocommerce_all_except_countries: [],
-						woocommerce_specific_allowed_countries: [],
-					},
-				},
-			},
-			countries: {
-				CA: 'Canada',
-				US: 'United States',
-				GB: 'United Kingdom',
-				DE: 'Germany',
-			},
+			...originalWcpaySettings,
+			featureFlags: { isFRTReviewFeatureActive: false },
 		};
 	} );
 
-	test( 'renders correctly when selling to all countries', () => {
-		const { container } = renderCard();
-		expect( container ).toMatchSnapshot();
+	afterEach( () => {
+		global.wcSettings = originalWcSettings;
+		global.wcpaySettings = originalWcpaySettings;
+	} );
+
+	test( 'offers the filter without a warning when selling to all countries', () => {
+		const card = renderCard( 'all' );
+		const toggle = card.getByRole( 'checkbox', { name: toggleName } );
+		expect(
+			card.getByRole( 'heading', { name: 'AVS Mismatch' } )
+		).toBeVisible();
+		expect( toggle ).not.toBeChecked();
+		expect( toggle ).toHaveAccessibleDescription(
+			/The payment will be blocked if the two post codes do not match/
+		);
+		expect( card.queryByText( 'Warning notice' ) ).not.toBeInTheDocument();
 	} );
 
 	test( 'does not warn when a specific selling location supports AVS', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'US', 'DE' ];
-		const { container } = renderCard();
-		expect(
-			within( container ).queryByText( /selling locations/i )
-		).not.toBeInTheDocument();
+		const card = renderCard( 'specific', [ 'US', 'DE' ] );
+		expect( card.queryByText( 'Warning notice' ) ).not.toBeInTheDocument();
 	} );
 
 	test( 'warns when no specific selling location supports AVS', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'DE' ];
-		const { container } = renderCard();
+		const card = renderCard( 'specific', [ 'DE' ] );
+		expect( card.getByText( 'Warning notice' ) ).toBeInTheDocument();
 		expect(
-			within( container ).getByText( /selling locations/i )
-		).toBeInTheDocument();
+			card.getByRole( 'link', { name: 'selling locations' } )
+		).toHaveAttribute( 'href', 'admin.php?page=wc-settings&tab=general' );
 	} );
 
 	test( 'warns when every AVS-supported country is excluded', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'all_except';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_all_except_countries =
-			[ 'US', 'CA', 'GB' ];
-		const { container } = renderCard();
-		expect(
-			within( container ).getByText( /selling locations/i )
-		).toBeInTheDocument();
+		const card = renderCard( 'all_except', [ 'US', 'CA', 'GB' ] );
+		expect( card.getByText( 'Warning notice' ) ).toBeInTheDocument();
 	} );
 
 	test( 'does not warn when only some AVS-supported countries are excluded', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'all_except';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_all_except_countries =
-			[ 'US', 'CA' ];
-		const { container } = renderCard();
-		expect(
-			within( container ).queryByText( /selling locations/i )
-		).not.toBeInTheDocument();
+		const card = renderCard( 'all_except', [ 'US', 'CA' ] );
+		expect( card.queryByText( 'Warning notice' ) ).not.toBeInTheDocument();
 	} );
 } );

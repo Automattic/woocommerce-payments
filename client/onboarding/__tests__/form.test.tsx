@@ -58,6 +58,8 @@ jest.mock( '../validation', () => ( {
 } ) );
 
 describe( 'Onboarding Form', () => {
+	let originalSettings: typeof global.wcpaySettings;
+
 	beforeEach( () => {
 		nextStep = jest.fn();
 		data = {};
@@ -70,9 +72,14 @@ describe( 'Onboarding Form', () => {
 		validate = jest.fn();
 		error = jest.fn();
 
+		originalSettings = global.wcpaySettings;
 		global.wcpaySettings = {
 			connect: { country: 'US' },
 		};
+	} );
+
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
 	} );
 
 	it( 'calls nextStep when the form is submitted by click and there are no errors', async () => {
@@ -84,21 +91,26 @@ describe( 'Onboarding Form', () => {
 		expect( nextStep ).toHaveBeenCalled();
 	} );
 
-	it( 'calls nextStep when the form is submitted by enter and there are no errors', () => {
+	it( 'advances one step when Enter submits a valid form', async () => {
 		render(
 			<OnboardingForm>
-				<input />
+				<OnboardingTextField name="country" />
 			</OnboardingForm>
 		);
 
-		const field = screen.getByRole( 'textbox' );
-		fireEvent.submit( field );
+		const field = screen.getByRole( 'textbox', {
+			name: 'Where is your business located?',
+		} );
+		await userEvent.click( field );
+		expect( field ).toHaveFocus();
+		await userEvent.keyboard( '{Enter}' );
 
-		expect( nextStep ).toHaveBeenCalled();
+		expect( nextStep ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'calls setTouched and does not call nextStep when there are errors', async () => {
 		errors = { email: 'invalid' };
+		touched = { email: false };
 
 		render( <OnboardingForm /> );
 
@@ -108,7 +120,9 @@ describe( 'Onboarding Form', () => {
 		await userEvent.click( button );
 
 		expect( nextStep ).not.toHaveBeenCalled();
-		expect( setTouched ).toHaveBeenCalled();
+		expect( setTouched.mock.calls ).toStrictEqual( [
+			[ { email: true } ],
+		] );
 	} );
 
 	describe( 'OnboardingTextField', () => {
@@ -150,6 +164,8 @@ describe( 'Onboarding Form', () => {
 			const textField = screen.getByLabelText(
 				'Where is your business located?'
 			);
+			await userEvent.click( textField );
+			expect( textField ).toHaveFocus();
 			await userEvent.paste( textField, 'John' );
 
 			expect( validate ).toHaveBeenCalledWith( 'John' );
@@ -173,11 +189,13 @@ describe( 'Onboarding Form', () => {
 			const textField = screen.getByLabelText(
 				'Where is your business located?'
 			);
-			await userEvent.paste( textField, 'John' );
+			await userEvent.click( textField );
+			expect( textField ).toHaveFocus();
+			expect( validate ).not.toHaveBeenCalled();
 			await userEvent.tab();
-			fireEvent.focusOut( textField ); // Workaround for onFocus event not firing with jsdom <16.3.0
+			expect( textField ).not.toHaveFocus();
 
-			expect( validate ).toHaveBeenCalledWith();
+			expect( validate.mock.calls ).toStrictEqual( [ [] ] );
 		} );
 	} );
 

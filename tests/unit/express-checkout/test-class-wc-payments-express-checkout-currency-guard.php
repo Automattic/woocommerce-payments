@@ -6,7 +6,7 @@
  */
 
 use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
-use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Currency_Code;
 
 /**
  * Unit tests for the ECE currency guard that rejects order placement when
@@ -25,22 +25,17 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 		$this->guard = new WC_Payments_Express_Checkout_Currency_Guard();
 	}
 
-	/**
-	 * @return WC_Order&MockObject
-	 */
-	private function build_order( string $currency ) {
-		$order = $this->createMock( WC_Order::class );
-		$order->method( 'get_currency' )->willReturn( $currency );
+	private function build_order( string $currency ): WC_Order {
+		$order = new WC_Order();
+		$order->set_currency( $currency );
 
 		return $order;
 	}
 
 	/**
-	 * @param array<string, string> $headers Header overrides to layer on top of the ECE-context defaults.
-	 *
-	 * @return WP_REST_Request&MockObject
+	 * @param array<string, string|null> $headers Header overrides. Null omits the header.
 	 */
-	private function build_request( array $headers = [] ) {
+	private function build_request( array $headers = [] ): WP_REST_Request {
 		$ece_headers = array_merge(
 			[
 				'X-WooPayments-Tokenized-Cart'       => 'true',
@@ -49,14 +44,12 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 			$headers
 		);
 
-		$request = $this->createMock( WP_REST_Request::class );
-		$request
-			->method( 'get_header' )
-			->willReturnCallback(
-				function ( $name ) use ( $ece_headers ) {
-					return $ece_headers[ $name ] ?? null;
-				}
-			);
+		$request = new WP_REST_Request( 'POST' );
+		foreach ( $ece_headers as $header => $value ) {
+			if ( null !== $value ) {
+				$request->set_header( $header, $value );
+			}
+		}
 
 		return $request;
 	}
@@ -70,7 +63,7 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 			]
 		);
 
-		$this->guard->assert_currency_matches_element( $this->build_order( 'EUR' ), $req );
+		$this->guard->assert_currency_matches_element( $this->build_order( Currency_Code::EURO ), $req );
 
 		$this->assertTrue( true );
 	}
@@ -83,7 +76,7 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 			]
 		);
 
-		$this->guard->assert_currency_matches_element( $this->build_order( 'EUR' ), $req );
+		$this->guard->assert_currency_matches_element( $this->build_order( Currency_Code::EURO ), $req );
 
 		$this->assertTrue( true );
 	}
@@ -91,7 +84,7 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 	public function test_does_not_throw_when_currency_header_is_missing() {
 		$req = $this->build_request();
 
-		$this->guard->assert_currency_matches_element( $this->build_order( 'EUR' ), $req );
+		$this->guard->assert_currency_matches_element( $this->build_order( Currency_Code::EURO ), $req );
 
 		$this->assertTrue( true );
 	}
@@ -99,51 +92,56 @@ class WC_Payments_Express_Checkout_Currency_Guard_Test extends WCPAY_UnitTestCas
 	public function test_does_not_throw_when_currency_header_is_empty() {
 		$req = $this->build_request( [ 'X-WooPayments-Payment-Currency' => '' ] );
 
-		$this->guard->assert_currency_matches_element( $this->build_order( 'EUR' ), $req );
+		$this->guard->assert_currency_matches_element( $this->build_order( Currency_Code::EURO ), $req );
 
 		$this->assertTrue( true );
 	}
 
 	public function test_does_not_throw_when_currencies_match_case_insensitively() {
-		$req = $this->build_request( [ 'X-WooPayments-Payment-Currency' => 'USD' ] );
+		$req   = $this->build_request( [ 'X-WooPayments-Payment-Currency' => 'uSd' ] );
+		$order = $this->build_order( Currency_Code::UNITED_STATES_DOLLAR );
 
-		$this->guard->assert_currency_matches_element( $this->build_order( 'usd' ), $req );
+		$this->guard->assert_currency_matches_element( $order, $req );
 
-		$this->assertTrue( true );
+		$this->assertSame( 'USD', $order->get_currency() );
+		$this->assertSame( 'uSd', $req->get_header( 'X-WooPayments-Payment-Currency' ) );
 	}
 
 	public function test_register_hooks_the_assertion_on_store_api_order_build() {
-		$count_guard_callbacks = function () {
-			global $wp_filter;
-			$count = 0;
-			$hook  = $wp_filter['woocommerce_store_api_checkout_update_order_from_request'] ?? null;
-			foreach ( $hook->callbacks[10] ?? [] as $callback ) {
-				if ( is_array( $callback['function'] )
-					&& $callback['function'][0] instanceof WC_Payments_Express_Checkout_Currency_Guard
-					&& 'assert_currency_matches_element' === $callback['function'][1]
-					&& 2 === $callback['accepted_args'] ) {
-					++$count;
-				}
+		global $wp_filter, $wp_actions, $wp_current_filter;
+
+		$hook        = 'woocommerce_store_api_checkout_update_order_from_request';
+		$callbacks   = $wp_filter[ $hook ] ?? null;
+		$action_runs = $wp_actions[ $hook ] ?? null;
+		$hook_stack  = $wp_current_filter;
+		unset( $wp_filter[ $hook ] );
+
+		$order = $this->build_order( Currency_Code::EURO );
+		$req   = $this->build_request( [ 'X-WooPayments-Payment-Currency' => Currency_Code::UNITED_STATES_DOLLAR ] );
+
+		try {
+			WC_Payments_Express_Checkout_Currency_Guard::register();
+			do_action( $hook, $order, $req ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Exercise the checkout action registered above.
+			$this->fail( 'Expected the registered checkout guard to reject a currency mismatch.' );
+		} catch ( RouteException $e ) {
+			$this->assertSame( 'wcpay_express_checkout_currency_mismatch', $e->getErrorCode() );
+		} finally {
+			// WordPress leaves the action on its stack when a callback throws.
+			$wp_current_filter = $hook_stack; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			unset( $wp_filter[ $hook ], $wp_actions[ $hook ] );
+			if ( null !== $callbacks ) {
+				$wp_filter[ $hook ] = $callbacks; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			}
-			return $count;
-		};
-
-		$before = $count_guard_callbacks();
-
-		WC_Payments_Express_Checkout_Currency_Guard::register();
-
-		$this->assertSame(
-			$before + 1,
-			$count_guard_callbacks(),
-			'Expected register() to hook assert_currency_matches_element() on woocommerce_store_api_checkout_update_order_from_request.'
-		);
+			if ( null !== $action_runs ) {
+				$wp_actions[ $hook ] = $action_runs; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			}
+		}
 	}
 
 	public function test_throws_route_exception_on_currency_mismatch() {
-		$req = $this->build_request( [ 'X-WooPayments-Payment-Currency' => 'USD' ] );
+		$req = $this->build_request( [ 'X-WooPayments-Payment-Currency' => Currency_Code::UNITED_STATES_DOLLAR ] );
 
-		$order = $this->build_order( 'EUR' );
-		$order->method( 'get_id' )->willReturn( 123 );
+		$order = $this->build_order( Currency_Code::EURO );
 
 		try {
 			$this->guard->assert_currency_matches_element( $order, $req );

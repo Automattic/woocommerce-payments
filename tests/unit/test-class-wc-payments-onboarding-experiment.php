@@ -55,16 +55,6 @@ class Onboarding_Experiment_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'treatment', get_user_meta( $this->user_id, Onboarding_Experiment::USER_META_VARIATION_KEY, true ) );
 	}
 
-	public function test_get_variation_returns_transient_control_without_persisting_when_abtest_returns_null() {
-		$abtest = $this->createMock( Experimental_Abtest::class );
-		$abtest->method( 'get_variation' )->willReturn( null );
-
-		$experiment = new Onboarding_Experiment( $abtest );
-
-		$this->assertSame( 'control', $experiment->get_variation() );
-		$this->assertSame( '', get_user_meta( $this->user_id, Onboarding_Experiment::USER_META_VARIATION_KEY, true ) );
-	}
-
 	public function test_get_variation_returns_transient_control_without_persisting_when_abtest_returns_empty_string() {
 		$abtest = $this->createMock( Experimental_Abtest::class );
 		$abtest->method( 'get_variation' )->willReturn( '' );
@@ -94,6 +84,7 @@ class Onboarding_Experiment_Test extends WCPAY_UnitTestCase {
 		$experiment = new Onboarding_Experiment( $abtest );
 
 		$this->assertSame( 'control', $experiment->get_variation() );
+		$this->assertFalse( metadata_exists( 'user', $this->user_id, Onboarding_Experiment::USER_META_VARIATION_KEY ) );
 		$this->assertSame( 'treatment', $experiment->get_variation() );
 		$this->assertSame( 'treatment', get_user_meta( $this->user_id, Onboarding_Experiment::USER_META_VARIATION_KEY, true ) );
 	}

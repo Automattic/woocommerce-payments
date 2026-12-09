@@ -57,32 +57,51 @@ class ContainerTest extends WCPAY_UnitTestCase {
 	 */
 	private $mock_legacy_container;
 
+	private const CONTAINER_GLOBALS = [
+		'wcpay_container'      => true,
+		'wcpay_test_container' => true,
+	];
+
+	/**
+	 * @var array
+	 */
+	private $original_containers;
+
 	/**
 	 * Sets up the container.
 	 */
 	protected function setUp(): void {
 		parent::setUp();
 
-		// Setup the mock, and make sure the globals are fresh.
+		$this->original_containers = array_intersect_key( $GLOBALS, self::CONTAINER_GLOBALS );
+		// Detach caller-owned references before writing fixture values.
+		unset( $GLOBALS['wcpay_container'], $GLOBALS['wcpay_test_container'] );
+
+		// Each case uses its own container and delegates.
 		$this->mock_woo_container        = $this->createMock( WooContainer::class );
 		$this->mock_legacy_container     = $this->createMock( LegacyContainer::class );
-		$GLOBALS['wcpay_container']      = new Container( $this->mock_legacy_container, $this->mock_woo_container );
+		$this->sut                       = new Container( $this->mock_legacy_container, $this->mock_woo_container );
+		$GLOBALS['wcpay_container']      = $this->sut;
 		$GLOBALS['wcpay_test_container'] = null;
 
-		$this->sut      = wcpay_get_container();
 		$this->test_sut = wcpay_get_test_container();
 	}
 
 	/**
-	 * Cleans up global replacements after the class.
-	 *
-	 * Without this, other `src` tests will fail.
+	 * Restores the caller's container slots after each case.
 	 */
-	public static function tearDownAfterClass(): void {
-		parent::tearDownAfterClass();
-
-		$GLOBALS['wcpay_container']      = null;
-		$GLOBALS['wcpay_test_container'] = null;
+	protected function tearDown(): void {
+		try {
+			parent::tearDown();
+		} finally {
+			foreach ( self::CONTAINER_GLOBALS as $name => $unused ) {
+				if ( array_key_exists( $name, $this->original_containers ) ) {
+					$GLOBALS[ $name ] =& $this->original_containers[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+		}
 	}
 
 	/**
@@ -94,17 +113,17 @@ class ContainerTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Verifies that the global function returns a container.
+	 * Verifies that the global function returns the installed container.
 	 */
 	public function test_wcpay_get_container_returns_container() {
-		$this->assertInstanceOf( Container::class, $this->sut );
+		$this->assertSame( $this->sut, wcpay_get_container() );
 	}
 
 	/**
 	 * Ensures that the container is available through itself.
 	 */
 	public function test_container_contains_itself() {
-		$this->assertInstanceOf( Container::class, $this->sut->get( Container::class ) );
+		$this->assertSame( $this->sut, $this->sut->get( Container::class ) );
 	}
 
 	/**
