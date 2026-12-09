@@ -339,6 +339,45 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
+	public function test_process_batch_carries_on_after_an_error_in_one_order() {
+		$failing  = $this->create_order();
+		$repaired = $this->create_order();
+		$request  = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_123' );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willThrowException( new Error( 'Unexpected failure' ) );
+		$this->mock_charge( $this->charge( 1200, 1135 ) );
+
+		$this->repair->process_batch();
+
+		$this->assertSame( '0', wc_get_order( $failing->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertEquals( 0.65, wc_get_order( $repaired->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertTrue( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
+	public function test_process_batch_stops_early_when_out_of_time_and_resumes_after_the_last_order_done() {
+		$first  = $this->create_order();
+		$second = $this->create_order();
+		$repair = new class( $this->mock_account ) extends Repair_Amazon_Pay_Zero_Transaction_Fees {
+			/**
+			 * Out of time once the first order is done.
+			 *
+			 * @return bool
+			 */
+			protected function has_time_left(): bool {
+				return false;
+			}
+		};
+		$this->mock_charge( $this->charge( 1200, 1135 ) );
+
+		$repair->process_batch();
+
+		$this->assertEquals( 0.65, wc_get_order( $first->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( '0', wc_get_order( $second->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( $first->get_id(), (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertTrue( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
 	public function test_process_batch_stops_without_moving_the_cursor_when_disconnected() {
 		$account = $this->createMock( WC_Payments_Account::class );
 		$account->method( 'try_is_stripe_connected' )->willReturn( false );

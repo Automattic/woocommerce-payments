@@ -10,6 +10,7 @@ namespace WCPay\Migrations;
 defined( 'ABSPATH' ) || exit;
 
 use Exception;
+use Throwable;
 use WC_Order;
 use WC_Payment_Gateway_WCPay;
 use WC_Payments;
@@ -58,6 +59,12 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const BATCH_INTERVAL = 60;
 
 	/**
+	 * Seconds a batch spends on orders before it leaves the rest to the next batch.
+	 * Each order waits on one platform request, and the batch must end well inside PHP's time limit.
+	 */
+	const TIME_BUDGET = 20;
+
+	/**
 	 * Earliest order creation date to scan.
 	 *
 	 * The platform began refunding the application fee on Amazon Pay payments on
@@ -90,6 +97,13 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * Result: the charge read failed.
 	 */
 	const RESULT_ERROR = 'error';
+
+	/**
+	 * When the current batch started, from microtime( true ).
+	 *
+	 * @var float
+	 */
+	private $batch_started = 0.0;
 
 	/**
 	 * Account service; looked up on first use when not injected.
@@ -125,7 +139,10 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	}
 
 	/**
-	 * Process one batch of candidate orders, then schedule the next.
+	 * Process one batch of candidate orders.
+	 *
+	 * The next batch is scheduled before any order is processed, so a batch that PHP stops
+	 * part-way does not end the run; repaired orders no longer match the candidate query.
 	 */
 	public function process_batch(): void {
 		$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
@@ -148,18 +165,48 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 			return;
 		}
 
-		$results = [];
-		foreach ( $order_ids as $order_id ) {
-			$order = wc_get_order( $order_id );
-			if ( $order instanceof WC_Order ) {
-				$result             = $this->repair_order( $order );
-				$results[ $result ] = ( $results[ $result ] ?? 0 ) + 1;
-			}
-		}
-		update_option( self::LAST_ORDER_ID_OPTION, (int) end( $order_ids ), false );
-		$this->log( 'info', sprintf( 'Batch of %d orders up to %d: %s', count( $order_ids ), end( $order_ids ), wp_json_encode( $results ) ) );
-
 		$this->schedule( self::BATCH_INTERVAL );
+
+		$this->batch_started = microtime( true );
+
+		$results = [];
+		$last_id = 0;
+		foreach ( $order_ids as $order_id ) {
+			if ( 0 !== $last_id && ! $this->has_time_left() ) {
+				break;
+			}
+
+			$result             = $this->repair_order_by_id( (int) $order_id );
+			$results[ $result ] = ( $results[ $result ] ?? 0 ) + 1;
+			$last_id            = (int) $order_id;
+		}
+		update_option( self::LAST_ORDER_ID_OPTION, $last_id, false );
+		$this->log( 'info', sprintf( 'Batch up to order %d: %s', $last_id, wp_json_encode( $results ) ) );
+	}
+
+	/**
+	 * Whether the batch may start another order.
+	 *
+	 * @return bool
+	 */
+	protected function has_time_left(): bool {
+		return microtime( true ) - $this->batch_started < self::TIME_BUDGET;
+	}
+
+	/**
+	 * Repair one order, logging any failure so the batch can carry on.
+	 *
+	 * @param int $order_id Order ID.
+	 * @return string One of the RESULT_* constants.
+	 */
+	private function repair_order_by_id( int $order_id ): string {
+		try {
+			$order = wc_get_order( $order_id );
+			return $order instanceof WC_Order ? $this->repair_order( $order ) : self::RESULT_SKIPPED;
+		} catch ( Throwable $e ) {
+			$this->log( 'error', sprintf( 'Could not repair order %d: %s', $order_id, $e->getMessage() ) );
+			return self::RESULT_ERROR;
+		}
 	}
 
 	/**
