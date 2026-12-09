@@ -1,6 +1,17 @@
 import $ from 'jquery';
 import showErrorCheckout from '../show-error-checkout';
 
+const CARD_ERROR = 'Your card number is incomplete.';
+
+const getOnlyNotice = () => {
+	const notices = document.querySelectorAll( '.woocommerce-error' );
+	expect( notices ).toHaveLength( 1 );
+	expect( notices[ 0 ].textContent ).toBe(
+		'Your card number is incomplete.'
+	);
+	return notices[ 0 ];
+};
+
 describe( 'showErrorCheckout', () => {
 	const originalJQuery = global.jQuery;
 
@@ -43,15 +54,11 @@ describe( 'showErrorCheckout', () => {
 			'</div>' +
 			'</form>';
 
-		showErrorCheckout( 'Your card number is incomplete.', false, false );
+		showErrorCheckout( CARD_ERROR, false, false );
 
-		const notices = document.querySelectorAll( '.woocommerce-error' );
-		expect( notices ).toHaveLength( 1 );
-		expect( notices[ 0 ].textContent ).toBe(
-			'Your card number is incomplete.'
-		);
-		expect( notices[ 0 ].closest( 'form.checkout' ).firstChild ).toBe(
-			notices[ 0 ].closest( '.woocommerce-NoticeGroup-checkout' )
+		const notice = getOnlyNotice();
+		expect( notice.closest( 'form.checkout' ).firstChild ).toBe(
+			notice.closest( '.woocommerce-NoticeGroup-checkout' )
 		);
 	} );
 
@@ -65,17 +72,9 @@ describe( 'showErrorCheckout', () => {
 				'</div>' +
 				'</form>';
 
-			showErrorCheckout(
-				'Your card number is incomplete.',
-				false,
-				false
-			);
+			showErrorCheckout( CARD_ERROR, false, false );
 
-			const notices = document.querySelectorAll( '.woocommerce-error' );
-			expect( notices ).toHaveLength( 1 );
-			expect( notices[ 0 ].textContent ).toBe(
-				'Your card number is incomplete.'
-			);
+			getOnlyNotice();
 			expect(
 				document.querySelector( '.woocommerce-message' )
 			).toBeNull();
@@ -88,13 +87,9 @@ describe( 'showErrorCheckout', () => {
 			'<div class="woocommerce-notices-wrapper woocommerce-message">Order updated.</div>' +
 			'</form>';
 
-		showErrorCheckout( 'Your card number is incomplete.', false, false );
+		showErrorCheckout( CARD_ERROR, false, false );
 
-		const notices = document.querySelectorAll( '.woocommerce-error' );
-		expect( notices ).toHaveLength( 1 );
-		expect( notices[ 0 ].textContent ).toBe(
-			'Your card number is incomplete.'
-		);
+		getOnlyNotice();
 		expect( document.querySelector( '.woocommerce-message' ) ).toBeNull();
 	} );
 
@@ -108,11 +103,9 @@ describe( 'showErrorCheckout', () => {
 			'<div class="woocommerce-notices-wrapper" id="page-notices"></div>' +
 			'<form class="checkout"></form>';
 
-		showErrorCheckout( 'Your card number is incomplete.', true, false );
+		showErrorCheckout( CARD_ERROR, true, false );
 
-		const notices = document.querySelectorAll( '.woocommerce-error' );
-		expect( notices ).toHaveLength( 1 );
-		expect( notices[ 0 ].closest( '#page-notices' ) ).not.toBeNull();
+		expect( getOnlyNotice().closest( '#page-notices' ) ).not.toBeNull();
 	} );
 
 	test( 'shows the notice when the earlier checkout notice group is itself a notices wrapper', () => {
@@ -124,49 +117,60 @@ describe( 'showErrorCheckout', () => {
 			'</div>' +
 			'</form>';
 
-		showErrorCheckout( 'Your card number is incomplete.', false, false );
+		showErrorCheckout( CARD_ERROR, false, false );
 
-		const notices = document.querySelectorAll( '.woocommerce-error' );
-		expect( notices ).toHaveLength( 1 );
-		expect( notices[ 0 ].textContent ).toBe(
-			'Your card number is incomplete.'
-		);
-		expect( notices[ 0 ].closest( 'form.checkout' ) ).not.toBeNull();
+		expect( getOnlyNotice().closest( 'form.checkout' ) ).not.toBeNull();
 	} );
 
-	test( 'keeps the notice out of the update_order_review notice group', () => {
+	test.each( [
+		'woocommerce-notices-wrapper woocommerce-NoticeGroup woocommerce-NoticeGroup-updateOrderReview',
+		'woocommerce-notices-wrapper woocommerce-NoticeGroup-updateOrderReview',
+	] )(
+		'keeps the notice out of the update_order_review notice group (%s)',
+		( groupClasses ) => {
+			document.body.innerHTML =
+				'<div class="woocommerce-notices-wrapper"></div>' +
+				'<form class="checkout">' +
+				`<div class="${ groupClasses }">` +
+				'<ul class="woocommerce-info"><li>Shipping costs updated.</li></ul>' +
+				'</div>' +
+				'</form>';
+
+			showErrorCheckout( CARD_ERROR, false, false );
+			// WooCommerce removes this group on the next order review refresh.
+			$( '.woocommerce-NoticeGroup-updateOrderReview' ).remove();
+
+			expect( getOnlyNotice().closest( 'form.checkout' ) ).not.toBeNull();
+		}
+	);
+
+	test( 'uses a theme notices wrapper that is also a notice group when there is no checkout form', () => {
 		document.body.innerHTML =
-			'<div class="woocommerce-notices-wrapper"></div>' +
-			'<form class="checkout">' +
-			'<div class="woocommerce-notices-wrapper woocommerce-NoticeGroup woocommerce-NoticeGroup-updateOrderReview">' +
-			'<ul class="woocommerce-error" role="alert"><li>Sorry, we do not ship to this postcode.</li></ul>' +
-			'</div>' +
-			'</form>';
+			'<div class="woocommerce-notices-wrapper woocommerce-NoticeGroup" id="theme-notices"></div>' +
+			'<form id="order_review"></form>';
 
-		showErrorCheckout( 'Your card number is incomplete.', false, false );
-		// WooCommerce removes this group on the next successful order review refresh.
-		$( '.woocommerce-NoticeGroup-updateOrderReview' ).remove();
+		showErrorCheckout( CARD_ERROR, false, false );
 
-		const notices = document.querySelectorAll( '.woocommerce-error' );
-		expect( notices ).toHaveLength( 1 );
-		expect( notices[ 0 ].textContent ).toBe(
-			'Your card number is incomplete.'
-		);
-		expect( notices[ 0 ].closest( 'form.checkout' ) ).not.toBeNull();
+		expect( getOnlyNotice().closest( '#theme-notices' ) ).not.toBeNull();
 	} );
 
-	test( 'leaves the page untouched when every container sits inside a notice', () => {
+	test( 'removes old notices and stops when no container is left', () => {
 		document.body.innerHTML =
 			'<div class="woocommerce-error">' +
 			'<div class="woocommerce-notices-wrapper"></div>' +
-			'<form class="checkout"><p>Billing details</p></form>' +
-			'</div>';
-		const markupBefore = document.body.innerHTML;
+			'</div>' +
+			'<form id="order_review"></form>';
+		const onCheckoutError = jest.fn();
+		$( document.body ).on( 'checkout_error', onCheckoutError );
 
-		showErrorCheckout( 'Your card number is incomplete.', false, false );
+		showErrorCheckout( CARD_ERROR, false, false );
 
-		expect( document.body.innerHTML ).toBe( markupBefore );
+		expect( document.body.innerHTML ).toBe(
+			'<form id="order_review"></form>'
+		);
 		expect( $.scroll_to_notices ).not.toHaveBeenCalled();
+		expect( onCheckoutError ).not.toHaveBeenCalled();
+		$( document.body ).off( 'checkout_error', onCheckoutError );
 	} );
 
 	test( 'removes executable content from error messages', () => {
