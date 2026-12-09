@@ -48,6 +48,10 @@ export const isWooCommerceVersionAtLeast = (
 	return semver.gte( current, target );
 };
 
+// New stores only get HPOS by default from WC 8.2, and the E2E setup keeps that default.
+// Older WC stores use the legacy order screens (post.php and edit.php).
+export const usesHposOrderScreens = isWooCommerceVersionAtLeast( '8.2.0' );
+
 export const isAtomicSite = process.env.NODE_ENV === 'atomic';
 
 export const performanceReportDir = __dirname + '/../reports/';
