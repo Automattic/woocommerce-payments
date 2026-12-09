@@ -1503,7 +1503,10 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 						'amount'                 => 1500,
 						'created'                => $created,
 						'payment_method'         => 'pm_foo',
-						'payment_method_details' => [ 'type' => Payment_Method::CARD ],
+						'payment_method_details' => [
+							'type' => Payment_Method::LINK,
+							'link' => [ 'funding_source_group' => 'lfsg_003' ],
+						],
 					],
 				],
 			],
@@ -1516,9 +1519,21 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_wcpay_gateway->expects( $this->never() )->method( 'get_option' );
 
 		$this->use_persisted_webhook_orders();
-		$note_query     = [ 'order_id' => $order->get_id() ];
-		$existing_notes = wp_list_pluck( wc_get_order_notes( $note_query ), 'id', 'id' );
-		$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), $intent_id );
+		$note_query                   = [ 'order_id' => $order->get_id() ];
+		$existing_notes               = wp_list_pluck( wc_get_order_notes( $note_query ), 'id', 'id' );
+		$payment_method_at_completion = null;
+		$capture_title                = static function ( $order_id ) use ( &$payment_method_at_completion ) {
+			$rows                         = wc_get_order( $order_id )->get_order_item_totals();
+			$payment_method_at_completion = $rows['payment_method']['value'];
+		};
+		add_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		try {
+			$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), $intent_id );
+		} finally {
+			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		}
+
+		$this->assertSame( 'Link (bank)', $payment_method_at_completion );
 
 		$paid_order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'processing', $paid_order->get_status() );
@@ -1543,6 +1558,58 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $unrelated_order->get_transaction_id() );
 		$this->assertSame( 'pi_unrelated_payment', $unrelated_order->get_meta( '_intent_id' ) );
 		$this->assertSame( 'ch_unrelated_payment', $unrelated_order->get_meta( '_charge_id' ) );
+	}
+
+	/**
+	 * A card payment must not show the Link funding source of an earlier attempt in the processing email.
+	 *
+	 * @dataProvider provider_link_details_saved_before_the_webhook
+	 *
+	 * @param string $saved_intent_id The intent the order's Link details came from.
+	 * @param string $expected_title  The payment method shown when the order completes.
+	 */
+	public function test_payment_intent_succeeded_keeps_link_details_only_for_the_same_intent( string $saved_intent_id, string $expected_title ) {
+		$order = $this->create_webhook_checkout_order();
+		$order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_payment_method_title( 'Card' );
+		$order->update_meta_data( '_intent_id', $saved_intent_id );
+		$order->update_meta_data( '_wcpay_mode', 'prod' );
+		$order->save();
+		$this->order_service->store_payment_method_details(
+			$order,
+			[
+				'type' => Payment_Method::LINK,
+				'link' => [ 'funding_source_group' => 'lfsg_003' ],
+			]
+		);
+		$this->set_up_late_payment_intent_succeeded( $order, time() );
+
+		$payment_method_at_completion = null;
+		$capture_title                = static function ( $order_id ) use ( &$payment_method_at_completion ) {
+			$rows                         = wc_get_order( $order_id )->get_order_item_totals();
+			$payment_method_at_completion = $rows['payment_method']['value'];
+		};
+		add_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		try {
+			$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), self::LATE_INTENT_ID );
+		} finally {
+			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		}
+
+		$this->assertSame( $expected_title, $payment_method_at_completion );
+	}
+
+	/**
+	 * Link details saved on the order by the succeeding intent or by an earlier one.
+	 *
+	 * @return array
+	 */
+	public function provider_link_details_saved_before_the_webhook(): array {
+		return [
+			'an earlier bank attempt' => [ self::DECLINED_INTENT_ID, 'Card' ],
+			'the succeeding intent'   => [ self::LATE_INTENT_ID, 'Link (bank)' ],
+		];
 	}
 
 	/**
