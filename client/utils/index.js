@@ -197,12 +197,25 @@ export const getOverviewUrl = ( urlParams, from ) => {
 	return getAdminUrl( params );
 };
 
+const isSettingsScreenEnabled = () =>
+	Boolean(
+		( typeof wcpaySettings !== 'undefined' &&
+			wcpaySettings?.isSettingsScreenEnabled ) ||
+		window.wcpaySettingsScreen
+	);
+
 /**
  * Returns the URL to the WooPayments settings.
  *
  * @return {string} URL to the WooPayments settings menu.
  */
 export const getPaymentSettingsUrl = () => {
+	if ( isSettingsScreenEnabled() ) {
+		return getAdminUrl( {
+			page: 'wc-settings-screen-wp-admin',
+			p: '/settings/payments/woopayments',
+		} );
+	}
 	return getAdminUrl( {
 		page: 'wc-settings',
 		tab: 'checkout',
@@ -224,20 +237,20 @@ const settingsScreenSubPages = {
 };
 
 export const getPaymentMethodSettingsUrl = ( method ) => {
-	// On the new settings screen, the customisation pages are sub-pages of the WooPayments screen.
-	if ( window.wcpaySettingsScreen && settingsScreenSubPages[ method ] ) {
-		return getAdminUrl( {
-			page: 'wc-settings-screen-wp-admin',
-			p: `/settings/payments/woopayments/${ settingsScreenSubPages[ method ] }`,
-		} );
+	if ( isSettingsScreenEnabled() ) {
+		if ( settingsScreenSubPages[ method ] ) {
+			return getAdminUrl( {
+				page: 'wc-settings-screen-wp-admin',
+				p: `/settings/payments/woopayments/${ settingsScreenSubPages[ method ] }`,
+			} );
+		}
+		return getPaymentSettingsUrl();
 	}
 	return getAdminUrl( {
 		page: 'wc-settings',
 		tab: 'checkout',
 		section: 'woocommerce_payments',
 		method,
-		// On the new settings screen, other methods' pages stay on the classic settings page.
-		...( window.wcpaySettingsScreen && { wc_classic_settings: '1' } ),
 	} );
 };
 

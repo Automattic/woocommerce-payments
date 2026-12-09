@@ -260,6 +260,106 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider provide_classic_redirect_cases
+	 */
+	public function test_resolve_classic_redirect_url( array $query_params, ?string $expected_suffix ): void {
+		$expected = null === $expected_suffix ? null : admin_url( $expected_suffix );
+
+		$this->assertSame( $expected, SettingsScreenService::resolve_classic_redirect_url( $query_params ) );
+	}
+
+	/**
+	 * Classic query params and their expected new settings screen URL suffix (or null when untouched).
+	 *
+	 * @return array<string, array{array<string, string>, string|null}>
+	 */
+	public function provide_classic_redirect_cases(): array {
+		return [
+			'main WooPayments settings'     => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
+			],
+			'WooPay customize'              => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'woopay',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			],
+			'Apple Pay / Google Pay'        => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'payment_request',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
+			],
+			'Amazon Pay'                    => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'amazon_pay',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
+			],
+			'unknown method falls back'     => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'other',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
+			],
+			'method-specific section'       => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments_klarna',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
+			],
+			'advanced fraud protection'     => [
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/fraud-protection',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/fraud-protection',
+			],
+			'payments list is not captured' => [
+				[
+					'page' => 'wc-settings',
+					'tab'  => 'checkout',
+				],
+				null,
+			],
+			'other gateway is not captured' => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'bacs',
+				],
+				null,
+			],
+			'other wc-admin path ignored'   => [
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/overview',
+				],
+				null,
+			],
+		];
+	}
+
+	/**
 	 * Creates a View Config container that records what's merged into it.
 	 *
 	 * @return object

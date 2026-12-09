@@ -8,6 +8,8 @@
 namespace WCPay\Internal\Service;
 
 use Automattic\WooCommerce\Admin\Features\Features;
+use Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen;
+use WC_Payment_Gateway_WCPay;
 use WC_Payments;
 use WC_Payments_Utils;
 use WP_REST_Request;
@@ -103,6 +105,24 @@ class SettingsScreenService {
 	}
 
 	/**
+	 * Whether WooCommerce Core's experimental settings screen is registered and safe to route to.
+	 *
+	 * @return bool
+	 */
+	public static function is_screen_available(): bool {
+		if ( ! self::is_enabled() || ! class_exists( SettingsScreen::class ) ) {
+			return false;
+		}
+
+		// After `init` in wp-admin, Core's `AdminScreens` has loaded `routes/build.php` if the screen is built.
+		if ( is_admin() && did_action( 'init' ) ) {
+			return function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' );
+		}
+
+		return true;
+	}
+
+	/**
 	 * Registers hooks when the screen is enabled.
 	 */
 	public function init_hooks(): void {
@@ -122,6 +142,94 @@ class SettingsScreenService {
 		add_filter( 'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ), [ $this, 'get_fraud_protection_view_config' ] );
 		// wp-build fires this while it enqueues the screen's scripts, only on the screen.
 		add_action( self::PAGE_SLUG . '_init', [ $this, 'enqueue_scripts' ] );
+		add_action( 'admin_init', [ $this, 'maybe_redirect_classic_settings' ], 15 );
+		add_filter( 'wcpay_js_settings', [ $this, 'add_js_settings' ] );
+	}
+
+	/**
+	 * Exposes settings screen availability to WooPayments admin scripts.
+	 *
+	 * @param array $settings Localized `wcpaySettings` array.
+	 * @return array
+	 */
+	public function add_js_settings( array $settings ): array {
+		$settings['isSettingsScreenEnabled'] = self::is_screen_available();
+		return $settings;
+	}
+
+	/**
+	 * Gets the settings screen URL for the main page or an express checkout sub-page.
+	 *
+	 * @param string $method Optional classic `method` query parameter (e.g. `woopay`).
+	 * @return string
+	 */
+	public static function get_url_for_method( string $method = '' ): string {
+		if ( '' !== $method && isset( self::EXPRESS_SUBPAGES[ $method ] ) ) {
+			return self::get_page_url( self::get_subpage_name( self::EXPRESS_SUBPAGES[ $method ] ) );
+		}
+
+		return self::get_page_url( self::SCREEN_ID );
+	}
+
+	/**
+	 * Resolves a classic WooPayments settings admin request to its new settings screen URL, or `null` if it does not match.
+	 *
+	 * @param array $query_params Unslashed query parameters (`$_GET`).
+	 * @return string|null
+	 */
+	public static function resolve_classic_redirect_url( array $query_params ): ?string {
+		$page = isset( $query_params['page'] ) && is_string( $query_params['page'] ) ? $query_params['page'] : '';
+
+		if ( 'wc-admin' === $page ) {
+			$path = isset( $query_params['path'] ) && is_string( $query_params['path'] ) ? $query_params['path'] : '';
+			if ( '/payments/fraud-protection' === $path ) {
+				return self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) );
+			}
+			return null;
+		}
+
+		if ( 'wc-settings' !== $page ) {
+			return null;
+		}
+
+		$tab     = isset( $query_params['tab'] ) && is_string( $query_params['tab'] ) ? $query_params['tab'] : '';
+		$section = isset( $query_params['section'] ) && is_string( $query_params['section'] ) ? $query_params['section'] : '';
+		if ( 'checkout' !== $tab ) {
+			return null;
+		}
+
+		$gateway_id = WC_Payment_Gateway_WCPay::GATEWAY_ID;
+		if ( $gateway_id !== $section && 0 !== strpos( $section, $gateway_id . '_' ) ) {
+			return null;
+		}
+
+		$method = isset( $query_params['method'] ) && is_string( $query_params['method'] ) ? $query_params['method'] : '';
+		return self::get_url_for_method( $method );
+	}
+
+	/**
+	 * Redirects direct visits to classic WooPayments settings URLs to the new settings screen when available.
+	 */
+	public function maybe_redirect_classic_settings(): void {
+		if ( wp_doing_ajax() || ! current_user_can( 'manage_woocommerce' ) || ! self::is_screen_available() ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only checking whether the request is a POST form submission.
+		if ( ! empty( $_POST ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect based on route query params.
+		$target = self::resolve_classic_redirect_url( wp_unslash( $_GET ) );
+		if ( null === $target ) {
+			return;
+		}
+
+		$redirect_result = wp_safe_redirect( $target );
+		if ( true === $redirect_result ) {
+			exit; // @codeCoverageIgnore
+		}
 	}
 
 	/**
