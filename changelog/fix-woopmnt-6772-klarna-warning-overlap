@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix the buy now, pay later message overlapping the Add to cart button on product pages when the message is taller than usual, such as Klarna's Swedish credit warning.
