@@ -36,7 +36,9 @@ export const usePlaceOrderCheck = (
 	{ isEnabled = true, waitsForStripeJs = false }: PlaceOrderCheckOptions = {}
 ): ( () => void ) => {
 	const [ hasObserver, setHasObserver ] = useState( false );
-	// Once turned off, the observer has to be registered again.
+	// Once turned off, wait for the observer to be registered again, or turning
+	// it back on would tell the guard before Blocks takes up the new observer.
+	// useStripeJsLoadGuard never turns it back on, but the option allows it.
 	if ( ! isEnabled && hasObserver ) {
 		setHasObserver( false );
 	}
