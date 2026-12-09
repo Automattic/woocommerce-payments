@@ -775,17 +775,19 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect( mockEceButton.unmount ).not.toHaveBeenCalled();
 				expect( timedOutContainer.isConnected ).toBe( true );
 
-				await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'applePay',
-						createCart( '2000', 'USD' ),
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-				] );
+				const changedCartCheck = checkPaymentMethodIsAvailable(
+					'applePay',
+					createCart( '2000', 'USD' ),
+					mockApi,
+					ENABLED_METHODS
+				);
+				// Removed as soon as the new cart's check starts, not when it ends.
+				await jest.advanceTimersByTimeAsync( 0 );
 				expect( mockEceButton.unmount ).toHaveBeenCalledTimes( 1 );
 				expect( timedOutContainer.isConnected ).toBe( false );
+
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+				await changedCartCheck;
 				expect(
 					mockEceButton.mount.mock.calls[ 1 ][ 0 ].isConnected
 				).toBe( true );
