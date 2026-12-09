@@ -9,6 +9,7 @@ use WCPay\Constants\Payment_Method;
 use WCPay\Constants\Country_Code;
 use WCPay\Fraud_Prevention\Fraud_Risk_Tools;
 use WCPay\Constants\Track_Events;
+use WCPay\Core\Server\Request\Request_Account_Capability;
 use WCPay\Fraud_Prevention\Models\Rule;
 use WCPay\Logger;
 use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
@@ -818,7 +819,10 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 			// reported as 'unrequested' — and the settings UI treats that absence as 'unrequested',
 			// letting the merchant enable the method. Default the same way so it gets requested here.
 			if ( 'unrequested' === ( $payment_method_statuses[ $stripe_key ]['status'] ?? 'unrequested' ) ) {
-				$request_result      = $this->api_client->request_capability( $stripe_key, true );
+				$request = Request_Account_Capability::create();
+				$request->set_capability_id( $stripe_key );
+				$request->set_requested( true );
+				$request_result      = $request->send();
 				$cache_needs_refresh = $cache_needs_refresh || 'unrequested' !== $request_result['status'];
 			}
 		}
