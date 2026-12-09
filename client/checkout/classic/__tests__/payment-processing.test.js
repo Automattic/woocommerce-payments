@@ -1,83 +1,45 @@
 /**
  * Internal dependencies
  */
-import {
-	createAndConfirmSetupIntent,
-	mountStripePaymentElement,
-	processPayment,
-	processPaymentIfNotUsingSavedMethod,
-	renderTerms,
-	updateLinkEmail,
-	__resetGatewayUPEComponentsElement,
-	__resetHasCheckoutCompleted,
-	isMissingRequiredAddressFieldsForBNPL,
-} from '../payment-processing';
+import { waitFor } from '@testing-library/react';
+import $ from 'jquery';
 import { getAppearance } from '../../upe-styles';
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import {
-	getFingerprint,
-	appendFingerprintInputToForm,
-} from 'wcpay/checkout/utils/fingerprint';
+import { getFingerprint } from 'wcpay/checkout/utils/fingerprint';
 import showErrorCheckout from 'wcpay/checkout/utils/show-error-checkout';
-import { waitFor } from '@testing-library/react';
 import {
-	appendFraudPreventionTokenInputToForm,
-	appendPaymentMethodErrorDataToForm,
-	appendPaymentMethodIdToForm,
 	getSelectedUPEGatewayPaymentMethod,
 	getUpeSettings,
 	isUsingSavedPaymentMethod,
 } from '../upe-utils';
-import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
-import $ from 'jquery';
 
 jest.mock( '../../upe-styles' );
 jest.mock( 'wcpay/utils/appearance-cache' );
 
 jest.mock( '../upe-utils', () => ( {
-	...jest.createMockFromModule( '../upe-utils' ),
-	getUpeSettings: jest.fn( () => ( {} ) ),
+	...jest.requireActual( '../upe-utils' ),
+	getSelectedUPEGatewayPaymentMethod: jest.fn(),
+	getUpeSettings: jest.fn(),
+	isUsingSavedPaymentMethod: jest.fn(),
 } ) );
 
-jest.mock( 'wcpay/checkout/utils/upe' );
+jest.mock( 'wcpay/checkout/utils/upe', () => ( {
+	...jest.createMockFromModule( 'wcpay/checkout/utils/upe' ),
+	getTerms: jest.requireActual( 'wcpay/checkout/utils/upe' ).getTerms,
+} ) );
 
 const { getLinkEmail, isLinkEnabled } = jest.requireMock(
 	'wcpay/checkout/utils/upe'
 );
 
 jest.mock( 'wcpay/utils/checkout', () => ( {
-	getUPEConfig: jest.fn( ( argument ) => {
-		if ( argument === 'paymentMethodsConfig' ) {
-			return {
-				card: {
-					label: 'Card',
-					forceNetworkSavedCards: true,
-				},
-				giropay: {
-					label: 'Giropay',
-					forceNetworkSavedCards: false,
-				},
-				ideal: {
-					label: 'iDEAL | Wero',
-					forceNetworkSavedCards: false,
-				},
-				sepa: {
-					label: 'SEPA',
-					forceNetworkSavedCards: false,
-				},
-			};
-		}
-
-		if ( argument === 'currency' ) {
-			return 'eur';
-		}
-	} ),
+	getUPEConfig: jest.fn(),
 	getConfig: jest.fn(),
 } ) );
 
 jest.mock( 'wcpay/checkout/utils/fingerprint', () => ( {
+	...jest.requireActual( 'wcpay/checkout/utils/fingerprint' ),
 	getFingerprint: jest.fn(),
-	appendFingerprintInputToForm: jest.fn(),
 } ) );
 
 jest.mock( 'wcpay/checkout/utils/show-error-checkout', () => jest.fn() );
@@ -86,51 +48,96 @@ const mockUpdateFunction = jest.fn( () => Promise.resolve() );
 
 const mockMountFunction = jest.fn();
 
-let eventHandlersFromElementsCreate = {};
 const mockCreateFunction = jest.fn( () => ( {
 	mount: mockMountFunction,
 	update: mockUpdateFunction,
-	on: ( event, handler ) => {
-		if ( ! eventHandlersFromElementsCreate[ event ] ) {
-			eventHandlersFromElementsCreate[ event ] = [];
-		}
-		eventHandlersFromElementsCreate[ event ].push( handler );
-	},
+	on: jest.fn(),
 } ) );
 
-const mockSubmit = jest.fn( () => ( {
-	then: jest.fn(),
-} ) );
+const mockSubmit = jest.fn().mockResolvedValue( {} );
 
 const mockElements = jest.fn( () => ( {
 	create: mockCreateFunction,
 	submit: mockSubmit,
 } ) );
 
-const mockCreatePaymentMethod = jest.fn().mockResolvedValue( {
-	paymentMethod: {
-		id: 'paymentMethodId',
-	},
+const mockCreatePaymentMethod = jest.fn();
+const CARD_PAYMENT_METHOD = { id: 'pm_test_card' };
+const FINGERPRINT = { visitorId: 'fingerprint' };
+const FRAUD_TOKEN = 'checkout-fraud-token';
+const PAYMENT_METHODS = {
+	card: { label: 'Card', forceNetworkSavedCards: true, isReusable: true },
+	giropay: { label: 'Giropay', forceNetworkSavedCards: false },
+	ideal: { label: 'iDEAL | Wero', forceNetworkSavedCards: false },
+	sepa: { label: 'SEPA', forceNetworkSavedCards: false },
+};
+let createAndConfirmSetupIntent;
+let mountStripePaymentElement;
+let processPayment;
+let processPaymentIfNotUsingSavedMethod;
+let renderTerms;
+let updateLinkEmail;
+let isMissingRequiredAddressFieldsForBNPL;
+let fraudTokenDescriptor;
+
+beforeEach( () => {
+	getUPEConfig
+		.mockReset()
+		.mockImplementation(
+			( key ) =>
+				( { paymentMethodsConfig: PAYMENT_METHODS, currency: 'eur' } )[
+					key
+				]
+		);
+	getFingerprint.mockReset().mockResolvedValue( FINGERPRINT );
+	mockCreatePaymentMethod.mockReset().mockResolvedValue( {
+		paymentMethod: CARD_PAYMENT_METHOD,
+	} );
+	getUpeSettings.mockReset().mockReturnValue( {} );
+	getSelectedUPEGatewayPaymentMethod.mockReset();
+	isUsingSavedPaymentMethod.mockReset();
+	isLinkEnabled.mockReset();
+	getLinkEmail.mockReset();
+	fraudTokenDescriptor = Object.getOwnPropertyDescriptor(
+		window,
+		'wcpayFraudPreventionToken'
+	);
+
+	// Fingerprint, Stripe Elements and checkout completion belong to one case.
+	jest.isolateModules( () => {
+		( {
+			createAndConfirmSetupIntent,
+			mountStripePaymentElement,
+			processPayment,
+			processPaymentIfNotUsingSavedMethod,
+			renderTerms,
+			updateLinkEmail,
+			isMissingRequiredAddressFieldsForBNPL,
+		} = jest.requireActual( '../payment-processing' ) );
+	} );
+} );
+
+afterEach( () => {
+	if ( fraudTokenDescriptor ) {
+		Object.defineProperty(
+			window,
+			'wcpayFraudPreventionToken',
+			fraudTokenDescriptor
+		);
+	} else {
+		delete window.wcpayFraudPreventionToken;
+	}
 } );
 
 describe( 'saved card submissions', () => {
 	beforeEach( () => {
-		appendFraudPreventionTokenInputToForm.mockImplementation(
-			jest.requireActual( '../upe-utils' )
-				.appendFraudPreventionTokenInputToForm
-		);
 		getSelectedUPEGatewayPaymentMethod.mockReturnValue( 'card' );
 		isUsingSavedPaymentMethod.mockReturnValue( true );
 		window.wcpayFraudPreventionToken = 'first-token';
 	} );
 
 	afterEach( () => {
-		appendFraudPreventionTokenInputToForm.mockReset();
-		getSelectedUPEGatewayPaymentMethod.mockReset();
-		isUsingSavedPaymentMethod.mockReset();
-		delete window.wcpayFraudPreventionToken;
-		document.body.innerHTML = '';
-		jest.clearAllMocks();
+		$( 'form#checkout, form#order_review' ).remove();
 	} );
 
 	test.each( [ 'checkout', 'order_review' ] )(
@@ -174,40 +181,23 @@ const apiMock = {
 
 describe( 'Stripe Payment Element mounting', () => {
 	let mockDomElement;
+	let onCardFormInit;
 
 	beforeEach( () => {
+		// Real boxes are on the page, and a removed one is never mounted.
 		mockDomElement = document.createElement( 'div' );
-		eventHandlersFromElementsCreate = {};
-		getUPEConfig.mockImplementation( ( argument ) => {
-			if ( argument === 'paymentMethodsConfig' ) {
-				return {
-					card: {
-						label: 'Card',
-						forceNetworkSavedCards: true,
-					},
-					giropay: {
-						label: 'Giropay',
-						forceNetworkSavedCards: false,
-					},
-					ideal: {
-						label: 'iDEAL | Wero',
-						forceNetworkSavedCards: false,
-					},
-					sepa: {
-						label: 'SEPA',
-						forceNetworkSavedCards: false,
-					},
-				};
-			}
-
-			if ( argument === 'currency' ) {
-				return 'eur';
-			}
-		} );
+		document.body.appendChild( mockDomElement );
 	} );
 
 	afterEach( () => {
-		jest.clearAllMocks();
+		mockDomElement.remove();
+		if ( onCardFormInit ) {
+			document.body.removeEventListener(
+				'wc-credit-card-form-init',
+				onCardFormInit
+			);
+			onCardFormInit = undefined;
+		}
 	} );
 
 	[
@@ -216,35 +206,15 @@ describe( 'Stripe Payment Element mounting', () => {
 		{ elementsLocation: 'other' },
 	].forEach( ( { elementsLocation } ) => {
 		describe( `when elementsLocation is ${ elementsLocation }`, () => {
-			beforeEach( () => {
-				__resetGatewayUPEComponentsElement( 'giropay' );
-			} );
-
 			test( 'initializes the appearance by computing it from the DOM', async () => {
-				getUPEConfig.mockImplementation( ( argument ) => {
-					if ( argument === 'paymentMethodsConfig' ) {
-						return {
-							giropay: {
-								label: 'Giropay',
-								forceNetworkSavedCards: false,
-							},
-						};
-					}
-
-					if ( argument === 'currency' ) {
-						return 'eur';
-					}
-				} );
-
-				// Create a mock function to track the event dispatch for tokenization-form.js execution
-				const dispatchMock = jest.fn();
-				document.body.dispatchEvent = dispatchMock;
+				onCardFormInit = jest.fn();
+				document.body.addEventListener(
+					'wc-credit-card-form-init',
+					onCardFormInit
+				);
 
 				const appearanceMock = { backgroundColor: '#fff' };
 				getAppearance.mockReturnValue( appearanceMock );
-				getFingerprint.mockImplementation( () => {
-					return 'fingerprint';
-				} );
 
 				mockDomElement.dataset.paymentMethodType = 'giropay';
 
@@ -257,17 +227,16 @@ describe( 'Stripe Payment Element mounting', () => {
 				expect( getAppearance ).toHaveBeenCalledWith(
 					elementsLocation
 				);
-				expect( dispatchMock ).toHaveBeenCalled();
+				expect( onCardFormInit ).toHaveBeenCalledTimes( 1 );
 			} );
 		} );
 	} );
 
-	test( 'Prevents from mounting when no figerprint is available', async () => {
-		getFingerprint.mockImplementation( () => {
-			throw new Error( 'No fingerprint' );
-		} );
+	test( 'Prevents from mounting when no fingerprint is available', async () => {
+		getFingerprint.mockRejectedValueOnce( new Error( 'No fingerprint' ) );
+		mockDomElement.dataset.paymentMethodType = 'card';
 
-		await mountStripePaymentElement( apiMock, null );
+		await mountStripePaymentElement( apiMock, mockDomElement );
 
 		expect( showErrorCheckout ).toHaveBeenCalledWith( 'No fingerprint' );
 		expect( apiMock.getStripeForUPE ).not.toHaveBeenCalled();
@@ -276,10 +245,6 @@ describe( 'Stripe Payment Element mounting', () => {
 	} );
 
 	test( 'upeElement is created and mounted when fingerprint is available', async () => {
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
-		} );
-
 		mockDomElement.dataset.paymentMethodType = 'card';
 
 		await mountStripePaymentElement( apiMock, mockDomElement );
@@ -287,30 +252,29 @@ describe( 'Stripe Payment Element mounting', () => {
 		expect( apiMock.getStripeForUPE ).toHaveBeenCalled();
 		expect( mockElements ).toHaveBeenCalled();
 		expect( mockCreateFunction ).toHaveBeenCalled();
-		expect( mockMountFunction ).toHaveBeenCalled();
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+		expect( mockMountFunction.mock.lastCall[ 0 ] ).toBe( mockDomElement );
 	} );
 
 	test( 'Terms are rendered for an already mounted element which should be saved', async () => {
-		const event = {
-			target: {
-				checked: true,
-			},
-		};
-		getFingerprint.mockImplementation( () => 'fingerprint' );
+		const checkbox = document.createElement( 'input' );
+		checkbox.type = 'checkbox';
+		checkbox.checked = true;
 		mockDomElement.dataset.paymentMethodType = 'card';
 		await mountStripePaymentElement( apiMock, mockDomElement );
-		getUPEConfig.mockImplementation( ( argument ) => {
-			if ( argument === 'currency' ) {
-				return 'eur';
-			}
-		} );
 
 		getSelectedUPEGatewayPaymentMethod.mockReturnValue( 'card' );
-		await renderTerms( event );
-		expect( mockUpdateFunction ).toHaveBeenCalled();
+		await renderTerms( { target: checkbox } );
+
+		expect( mockUpdateFunction ).toHaveBeenCalledWith( {
+			terms: { card: 'always' },
+		} );
 	} );
 
 	test( 'Terms are not rendered when no selected payment method is found', async () => {
+		mockDomElement.dataset.paymentMethodType = 'card';
+		await mountStripePaymentElement( apiMock, mockDomElement );
+
 		const event = {
 			target: {
 				checked: true,
@@ -322,38 +286,29 @@ describe( 'Stripe Payment Element mounting', () => {
 	} );
 
 	test( 'existing upeElement is not created again but instead mounted immediately when fingerprint is available', async () => {
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
-		} );
-
-		getUPEConfig.mockImplementation( ( argument ) => {
-			if ( argument === 'currency' ) {
-				return 'eur';
-			}
-
-			if ( argument === 'paymentMethodsConfig' ) {
-				return {
-					sepa: {
-						label: 'SEPA',
-						forceNetworkSavedCards: false,
-					},
-				};
-			}
-		} );
-
 		mockDomElement.dataset.paymentMethodType = 'sepa';
+		const replacementElement = document.createElement( 'div' );
+		replacementElement.dataset.paymentMethodType = 'sepa';
 
 		await mountStripePaymentElement( apiMock, mockDomElement );
-		await mountStripePaymentElement( apiMock, mockDomElement );
+		mockDomElement.replaceWith( replacementElement );
+		try {
+			await mountStripePaymentElement( apiMock, replacementElement );
+		} finally {
+			replacementElement.remove();
+		}
 
 		expect( apiMock.getStripeForUPE ).toHaveBeenCalled();
 		expect( mockElements ).toHaveBeenCalledTimes( 1 );
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 2 );
+		expect( mockMountFunction.mock.calls[ 0 ][ 0 ] ).toBe( mockDomElement );
+		expect( mockMountFunction.mock.calls[ 1 ][ 0 ] ).toBe(
+			replacementElement
+		);
 	} );
 
 	test( 'Link wallet is disabled on add_payment_method page even when Link is enabled', async () => {
 		isLinkEnabled.mockReturnValue( true );
-		getFingerprint.mockImplementation( () => 'fingerprint' );
-		__resetGatewayUPEComponentsElement( 'card' );
 		mockDomElement.dataset.paymentMethodType = 'card';
 
 		await mountStripePaymentElement(
@@ -372,8 +327,6 @@ describe( 'Stripe Payment Element mounting', () => {
 
 	test( 'Link wallet is enabled on shortcode_checkout page when Link is enabled', async () => {
 		isLinkEnabled.mockReturnValue( true );
-		getFingerprint.mockImplementation( () => 'fingerprint' );
-		__resetGatewayUPEComponentsElement( 'card' );
 		mockDomElement.dataset.paymentMethodType = 'card';
 
 		await mountStripePaymentElement(
@@ -394,8 +347,6 @@ describe( 'Stripe Payment Element mounting', () => {
 		const cartTotalOverLimit = 180000000;
 
 		beforeEach( () => {
-			getFingerprint.mockImplementation( () => 'fingerprint' );
-			__resetGatewayUPEComponentsElement( 'card' );
 			mockDomElement.dataset.paymentMethodType = 'card';
 			getUPEConfig.mockImplementation( ( argument ) => {
 				if ( argument === 'paymentMethodsConfig' ) {
@@ -446,7 +397,7 @@ describe( 'Stripe Payment Element mounting', () => {
 	} );
 
 	describe( 'updateLinkEmail', () => {
-		beforeEach( async () => {
+		beforeEach( () => {
 			isLinkEnabled.mockReturnValue( true );
 			getLinkEmail.mockImplementation( ( email ) =>
 				email.includes( '@' ) ? email : undefined
@@ -459,23 +410,20 @@ describe( 'Stripe Payment Element mounting', () => {
 					},
 				},
 			} ) );
-			getFingerprint.mockImplementation( () => 'fingerprint' );
-			__resetGatewayUPEComponentsElement( 'card' );
+		} );
+
+		afterEach( () => {
+			document.getElementById( 'billing_email' )?.remove();
+		} );
+
+		const mountCard = () => {
 			mockDomElement.dataset.paymentMethodType = 'card';
-			await mountStripePaymentElement(
+			return mountStripePaymentElement(
 				apiMock,
 				mockDomElement,
 				'shortcode_checkout'
 			);
-			jest.clearAllMocks();
-		} );
-
-		afterEach( () => {
-			isLinkEnabled.mockReset();
-			getLinkEmail.mockReset();
-			getUpeSettings.mockImplementation( () => ( {} ) );
-			document.getElementById( 'billing_email' )?.remove();
-		} );
+		};
 
 		const setCheckoutEmail = ( email ) => {
 			let input = document.getElementById( 'billing_email' );
@@ -489,6 +437,7 @@ describe( 'Stripe Payment Element mounting', () => {
 		};
 
 		test( 'passes the checkout email to the card element', async () => {
+			await mountCard();
 			await updateLinkEmail( setCheckoutEmail( 'first@example.com' ) );
 
 			expect( mockUpdateFunction ).toHaveBeenCalledTimes( 1 );
@@ -500,6 +449,7 @@ describe( 'Stripe Payment Element mounting', () => {
 		} );
 
 		test( 'does not update the element twice for the same email', async () => {
+			await mountCard();
 			await updateLinkEmail( setCheckoutEmail( 'second@example.com' ) );
 			await updateLinkEmail( setCheckoutEmail( 'second@example.com' ) );
 
@@ -507,14 +457,8 @@ describe( 'Stripe Payment Element mounting', () => {
 		} );
 
 		test( 'does not update the element for the email it was created with', async () => {
-			__resetGatewayUPEComponentsElement( 'card' );
 			setCheckoutEmail( 'prefilled@example.com' );
-			await mountStripePaymentElement(
-				apiMock,
-				mockDomElement,
-				'shortcode_checkout'
-			);
-			mockUpdateFunction.mockClear();
+			await mountCard();
 
 			await updateLinkEmail( 'prefilled@example.com' );
 
@@ -522,6 +466,7 @@ describe( 'Stripe Payment Element mounting', () => {
 		} );
 
 		test( 'does not update the element when Link is disabled', async () => {
+			await mountCard();
 			isLinkEnabled.mockReturnValue( false );
 
 			await updateLinkEmail( setCheckoutEmail( 'third@example.com' ) );
@@ -530,6 +475,7 @@ describe( 'Stripe Payment Element mounting', () => {
 		} );
 
 		test( 'does not update the element for an invalid email', async () => {
+			await mountCard();
 			await updateLinkEmail( setCheckoutEmail( 'shopper' ) );
 
 			expect( mockUpdateFunction ).not.toHaveBeenCalled();
@@ -538,116 +484,79 @@ describe( 'Stripe Payment Element mounting', () => {
 } );
 
 describe( 'Payment processing', () => {
-	beforeEach( () => {
-		getUPEConfig.mockImplementation( ( argument ) => {
-			if ( argument === 'currency' ) {
-				return 'eur';
-			}
+	const DECLINE = {
+		code: 'card_declined',
+		decline_code: 'insufficient_funds',
+		message: 'Your card was declined.',
+		type: 'card_error',
+	};
+	let $form;
+	let submit;
+	const billingFields = {
+		first_name: 'John',
+		last_name: 'Doe',
+		email: 'john.doe@example.com',
+		phone: '555-1234',
+		city: 'New York',
+		country: 'US',
+		address_1: '123 Main St',
+		address_2: '',
+		postcode: '10001',
+		state: 'NY',
+	};
 
-			if ( argument === 'paymentMethodsConfig' ) {
-				return {
-					card: {
-						label: 'card',
-						forceNetworkSavedCards: false,
-					},
-				};
-			}
-		} );
+	beforeEach( () => {
+		window.wcpayFraudPreventionToken = FRAUD_TOKEN;
 	} );
 
 	afterEach( () => {
-		[
-			'billing_first_name',
-			'billing_last_name',
-			'billing_email',
-			'billing_phone',
-			'billing_city',
-			'billing_country',
-			'billing_address_1',
-			'billing_address_2',
-			'billing_postcode',
-			'billing_state',
-		].forEach( ( id ) => {
-			const element = document.getElementById( id );
-			if ( ! element ) return;
-
-			document.body.removeChild( element );
-		} );
-		__resetHasCheckoutCompleted();
-		jest.clearAllMocks();
+		$form?.remove();
+		$form = undefined;
 	} );
 
-	test( 'Successful payment processing', async () => {
-		setupBillingDetailsFields();
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
+	const mountCard = () => {
+		const element = document.createElement( 'div' );
+		element.dataset.paymentMethodType = 'card';
+		return mountStripePaymentElement( apiMock, element );
+	};
+
+	const setupForm = ( name = 'checkout' ) => {
+		$form = $( '<form>' )
+			.attr( { name, id: name } )
+			.appendTo( document.body );
+		// WooCommerce supplies BlockUI. Keep jQuery form actions and submission real.
+		$form.block = jest.fn();
+		$form.unblock = jest.fn();
+		submit = jest.fn( ( event ) => {
+			event.preventDefault();
+			return Object.fromEntries( new FormData( event.currentTarget ) );
 		} );
+		$form.on( 'submit', submit );
+	};
 
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
+	const setupBillingDetails = ( omitted = [] ) => {
+		for ( const [ field, value ] of Object.entries( billingFields ) ) {
+			if ( ! omitted.includes( field ) ) {
+				$( '<input>' )
+					.attr( 'id', 'billing_' + field )
+					.val( value )
+					.appendTo( $form );
+			}
+		}
+	};
 
-		await mountStripePaymentElement( apiMock, mockDomElement );
+	const expectSubmission = async () => {
+		await waitFor( () => expect( submit ).toHaveBeenCalledTimes( 1 ) );
+		expect( showErrorCheckout ).not.toHaveBeenCalled();
+	};
 
-		const mockJqueryForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
+	test( 'omits the billing name when both name fields are removed', async () => {
+		setupForm();
+		setupBillingDetails( [ 'first_name', 'last_name' ] );
+		await mountCard();
 
-		const checkoutResult = processPayment(
-			apiMock,
-			mockJqueryForm,
-			'card'
-		);
-
-		expect( mockJqueryForm.addClass ).toHaveBeenCalledWith( 'processing' );
-		expect( mockJqueryForm.removeClass ).not.toHaveBeenCalledWith(
-			'processing'
-		);
-		await waitFor( () => {
-			expect( mockSubmit ).toHaveBeenCalled();
-		} );
-		expect( mockCreatePaymentMethod ).toHaveBeenCalled();
-		expect( checkoutResult ).toBe( false );
-	} );
-
-	test( 'Payment processing creates the correct `name` attribute when both last/first name fields are removed', async () => {
-		setupBillingDetailsFields();
-		// pretending that the customizer removed the billing name field
-		document.body.removeChild(
-			document.getElementById( 'billing_first_name' )
-		);
-		document.body.removeChild(
-			document.getElementById( 'billing_last_name' )
-		);
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
-		} );
-
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const checkoutForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
-
-		await processPayment( apiMock, checkoutForm, 'card' );
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		processPayment( apiMock, $form, 'card' );
+		await expectSubmission();
 
 		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
 			elements: expect.any( Object ),
@@ -662,35 +571,13 @@ describe( 'Payment processing', () => {
 		} );
 	} );
 
-	test( 'Payment processing creates the correct `name` attribute when last name field is removed via customizer', async () => {
-		setupBillingDetailsFields();
-		// pretending that the customizer removed the billing name field
-		document.body.removeChild(
-			document.getElementById( 'billing_first_name' )
-		);
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
-		} );
+	test( 'uses the surname when the first name field is removed', async () => {
+		setupForm();
+		setupBillingDetails( [ 'first_name' ] );
+		await mountCard();
 
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const checkoutForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
-
-		await processPayment( apiMock, checkoutForm, 'card' );
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		processPayment( apiMock, $form, 'card' );
+		await expectSubmission();
 
 		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
 			elements: expect.any( Object ),
@@ -705,101 +592,25 @@ describe( 'Payment processing', () => {
 		} );
 	} );
 
-	test( 'Payment processing adds billing details for checkout', async () => {
-		setupBillingDetailsFields();
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
-		} );
+	test( 'submits checkout without a billing phone when the field is removed', async () => {
+		setupForm();
+		setupBillingDetails( [ 'phone' ] );
+		await mountCard();
 
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
+		processPayment( apiMock, $form, 'card' );
+		await expectSubmission();
 
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const checkoutForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
-
-		await processPayment( apiMock, checkoutForm, 'card' );
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
-
-		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
-			elements: expect.any( Object ),
-			params: {
-				billing_details: expect.any( Object ),
-			},
-		} );
+		const [ request ] = mockCreatePaymentMethod.mock.lastCall;
+		expect( request.params.billing_details.phone ).toBeUndefined();
 	} );
 
-	test( 'Payment processing does not create error when some fields are hidden via customizer', async () => {
-		setupBillingDetailsFields();
-		// pretending that the customizer removed the billing phone field
-		document.body.removeChild( document.getElementById( 'billing_phone' ) );
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
-		} );
+	test( 'omits checkout billing details when adding a payment method', async () => {
+		setupForm( 'add_payment_method' );
+		setupBillingDetails();
+		await mountCard();
 
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const checkoutForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
-
-		await processPayment( apiMock, checkoutForm, 'card' );
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
-
-		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
-			elements: expect.any( Object ),
-			params: {
-				billing_details: expect.any( Object ),
-			},
-		} );
-	} );
-
-	test( 'Payment processing does not add billing details for non-checkout forms', async () => {
-		setupBillingDetailsFields();
-		getFingerprint.mockImplementation( () => {
-			return 'fingerprint';
-		} );
-
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const addPaymentMethodForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'add_payment_method' ),
-		};
-
-		await processPayment( apiMock, addPaymentMethodForm, 'card' );
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		processPayment( apiMock, $form, 'card' );
+		await expectSubmission();
 
 		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
 			elements: expect.any( Object ),
@@ -807,38 +618,50 @@ describe( 'Payment processing', () => {
 		} );
 	} );
 
-	test( 'Payment processing adds the payment information to the form', async () => {
-		setupBillingDetailsFields();
-		getFingerprint.mockImplementation( () => {
-			return { visitorId: 'fingerprint' };
-		} );
+	test( 'submits the checkout form with the new payment method and fingerprint', async () => {
+		setupForm();
+		setupBillingDetails();
+		await mountCard();
 
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
+		expect( processPayment( apiMock, $form, 'card' ) ).toBe( false );
+		expect( $form.get( 0 ) ).toHaveClass( 'processing' );
+		expect( submit ).not.toHaveBeenCalled();
+		await expectSubmission();
 
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const checkoutForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-				submit: checkoutForm.submit,
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
-
-		mockCreatePaymentMethod.mockReturnValue( {
-			paymentMethod: {
-				id: 'paymentMethodId',
+		expect( mockSubmit ).toHaveBeenCalledTimes( 1 );
+		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
+			elements: expect.any( Object ),
+			params: {
+				billing_details: {
+					name: 'John Doe',
+					email: 'john.doe@example.com',
+					phone: '555-1234',
+					address: {
+						city: 'New York',
+						country: 'US',
+						line1: '123 Main St',
+						line2: '',
+						postal_code: '10001',
+						state: 'NY',
+					},
+				},
 			},
 		} );
+		expect( submit ).toHaveReturnedWith( {
+			'wcpay-payment-method': 'pm_test_card',
+			'wcpay-fingerprint': 'fingerprint',
+			'wcpay-fraud-prevention-token': 'checkout-fraud-token',
+		} );
+	} );
 
-		await processPayment( apiMock, checkoutForm, 'card' );
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+	test( 'submits the checkout form with the failed attempt details after a decline', async () => {
+		setupForm();
+		setupBillingDetails();
+		await mountCard();
+		mockCreatePaymentMethod.mockResolvedValueOnce( { error: DECLINE } );
+
+		processPayment( apiMock, $form, 'card' );
+		await expectSubmission();
 
 		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
 			elements: expect.any( Object ),
@@ -851,313 +674,93 @@ describe( 'Payment processing', () => {
 				} ),
 			},
 		} );
-
-		expect( appendPaymentMethodIdToForm ).toHaveBeenCalledWith(
-			checkoutForm,
-			'paymentMethodId'
-		);
-
-		expect( appendFingerprintInputToForm ).toHaveBeenCalledWith(
-			checkoutForm,
-			'fingerprint'
-		);
-
-		expect( checkoutForm.submit ).toHaveBeenCalled();
+		expect( submit ).toHaveReturnedWith( {
+			'wcpay-payment-method': 'woocommerce_payments_payment_method_error',
+			'wcpay-payment-method-error-code': 'card_declined',
+			'wcpay-payment-method-error-decline-code': 'insufficient_funds',
+			'wcpay-payment-method-error-message': 'Your card was declined.',
+			'wcpay-payment-method-error-type': 'card_error',
+			'wcpay-fingerprint': 'fingerprint',
+			'wcpay-fraud-prevention-token': 'checkout-fraud-token',
+		} );
 	} );
 
-	test( 'Payment processing adds the error information if payment method fails to be created', async () => {
-		setupBillingDetailsFields();
-		getFingerprint.mockImplementation( () => {
-			return { visitorId: 'fingerprint' };
+	test( 'shows the decline when adding a payment method without submitting the form', async () => {
+		setupForm( 'add_payment_method' );
+		await mountCard();
+		mockCreatePaymentMethod.mockResolvedValueOnce( { error: DECLINE } );
+
+		processPayment( apiMock, $form, 'card', createAndConfirmSetupIntent );
+
+		await waitFor( () => {
+			expect( showErrorCheckout ).toHaveBeenCalledWith(
+				'Your card was declined.'
+			);
 		} );
-
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const checkoutForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-				submit: checkoutForm.submit,
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
-
-		const errorData = {
-			code: 'code',
-			decline_code: 'decline_code',
-			message: 'message',
-			type: 'type',
-		};
-
-		mockCreatePaymentMethod.mockReturnValue( {
-			error: errorData,
-		} );
-
-		await processPayment( apiMock, checkoutForm, 'card' );
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
-
-		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith( {
-			elements: expect.any( Object ),
-			params: {
-				billing_details: expect.objectContaining( {
-					name: 'John Doe',
-					email: 'john.doe@example.com',
-					phone: '555-1234',
-					address: expect.any( Object ),
-				} ),
-			},
-		} );
-
-		expect( appendPaymentMethodIdToForm ).toHaveBeenCalledWith(
-			checkoutForm,
-			PAYMENT_METHOD_ERROR
-		);
-
-		expect( appendPaymentMethodErrorDataToForm ).toHaveBeenCalledWith(
-			checkoutForm,
-			errorData
-		);
-
-		expect( appendFingerprintInputToForm ).toHaveBeenCalledWith(
-			checkoutForm,
-			'fingerprint'
-		);
-
-		expect( checkoutForm.submit ).toHaveBeenCalled();
-	} );
-
-	test( 'Add payment method shows the error without submitting when payment method fails to be created', async () => {
-		getFingerprint.mockImplementation( () => {
-			return { visitorId: 'fingerprint' };
-		} );
-
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const addPaymentMethodForm = {
-			append: jest.fn(),
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-				submit: addPaymentMethodForm.submit,
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'add_payment_method' ),
-		};
-
-		const errorData = {
-			code: 'card_error',
-			decline_code: '',
-			message: 'Your card was declined.',
-			type: 'validation_error',
-		};
-
-		mockCreatePaymentMethod.mockReturnValue( {
-			error: errorData,
-		} );
-
-		await processPayment(
-			apiMock,
-			addPaymentMethodForm,
-			'card',
-			createAndConfirmSetupIntent
-		);
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
-
-		expect( showErrorCheckout ).toHaveBeenCalledWith(
-			'Your card was declined.'
-		);
-		expect( appendPaymentMethodIdToForm ).not.toHaveBeenCalled();
-		expect( appendPaymentMethodErrorDataToForm ).not.toHaveBeenCalled();
+		expect( $form.get( 0 ) ).not.toHaveClass( 'processing' );
+		expect( $form.get( 0 ).elements ).toHaveLength( 0 );
 		expect( apiMock.setupIntent ).not.toHaveBeenCalled();
-		expect( addPaymentMethodForm.submit ).not.toHaveBeenCalled();
+		expect( submit ).not.toHaveBeenCalled();
 	} );
 
-	test( 'Payment processing invokes the additional actions handler when the payment method is created', async () => {
-		getFingerprint.mockImplementation( () => {
-			return { visitorId: 'fingerprint' };
-		} );
+	test( 'calls the additional actions handler with the new payment method and form', async () => {
+		setupForm( 'add_payment_method' );
+		await mountCard();
+		const additionalActions = jest.fn().mockResolvedValue( undefined );
 
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
+		processPayment( apiMock, $form, 'card', additionalActions );
+		await expectSubmission();
 
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const addPaymentMethodForm = {
-			append: jest.fn(),
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-				submit: addPaymentMethodForm.submit,
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'add_payment_method' ),
-		};
-
-		const paymentMethod = { id: 'paymentMethodId' };
-		mockCreatePaymentMethod.mockReturnValue( {
-			paymentMethod,
-		} );
-
-		const additionalActionsHandler = jest.fn( () => Promise.resolve() );
-
-		await processPayment(
-			apiMock,
-			addPaymentMethodForm,
-			'card',
-			additionalActionsHandler
-		);
-		// Wait for promises to resolve.
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
-
-		expect( additionalActionsHandler ).toHaveBeenCalledWith(
-			paymentMethod,
-			addPaymentMethodForm,
+		expect( additionalActions ).toHaveBeenCalledWith(
+			CARD_PAYMENT_METHOD,
+			$form,
 			apiMock
 		);
-
-		expect( addPaymentMethodForm.submit ).toHaveBeenCalled();
 	} );
 
-	function setupBillingDetailsFields() {
-		// Create DOM elements for the test
-		const firstNameInput = document.createElement( 'input' );
-		firstNameInput.id = 'billing_first_name';
-		firstNameInput.value = 'John';
+	test( 'trims the billing postal code before sending it to Stripe', async () => {
+		setupForm();
+		setupBillingDetails();
+		$form.find( '#billing_postcode' ).val( ' NG8 4GP ' );
+		await mountCard();
 
-		const lastNameInput = document.createElement( 'input' );
-		lastNameInput.id = 'billing_last_name';
-		lastNameInput.value = 'Doe';
+		processPayment( apiMock, $form, 'card' );
+		await expectSubmission();
 
-		const emailInput = document.createElement( 'input' );
-		emailInput.id = 'billing_email';
-		emailInput.value = 'john.doe@example.com';
-
-		const phoneInput = document.createElement( 'input' );
-		phoneInput.id = 'billing_phone';
-		phoneInput.value = '555-1234';
-
-		const cityInput = document.createElement( 'input' );
-		cityInput.id = 'billing_city';
-		cityInput.value = 'New York';
-
-		const countryInput = document.createElement( 'input' );
-		countryInput.id = 'billing_country';
-		countryInput.value = 'US';
-
-		const address1Input = document.createElement( 'input' );
-		address1Input.id = 'billing_address_1';
-		address1Input.value = '123 Main St';
-
-		const address2Input = document.createElement( 'input' );
-		address2Input.id = 'billing_address_2';
-		address2Input.value = '';
-
-		const postcodeInput = document.createElement( 'input' );
-		postcodeInput.id = 'billing_postcode';
-		postcodeInput.value = '10001';
-
-		const stateInput = document.createElement( 'input' );
-		stateInput.id = 'billing_state';
-		stateInput.value = 'NY';
-
-		// Add the DOM elements to the document
-		document.body.appendChild( firstNameInput );
-		document.body.appendChild( lastNameInput );
-		document.body.appendChild( emailInput );
-		document.body.appendChild( phoneInput );
-		document.body.appendChild( cityInput );
-		document.body.appendChild( countryInput );
-		document.body.appendChild( address1Input );
-		document.body.appendChild( address2Input );
-		document.body.appendChild( postcodeInput );
-		document.body.appendChild( stateInput );
-	}
-
-	test( 'Payment processing trims whitespace from postal code', async () => {
-		setupBillingDetailsFields();
-		document.getElementById( 'billing_postcode' ).value = ' NG8 4GP ';
-		getFingerprint.mockImplementation( () => {
-			return { visitorId: 'fingerprint' };
-		} );
-
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		const checkoutForm = {
-			submit: jest.fn(),
-			addClass: jest.fn( () => ( {
-				block: jest.fn(),
-			} ) ),
-			removeClass: jest.fn( () => ( {
-				unblock: jest.fn(),
-				submit: checkoutForm.submit,
-			} ) ),
-			attr: jest.fn().mockReturnValue( 'checkout' ),
-		};
-
-		mockCreatePaymentMethod.mockReturnValue( {
-			paymentMethod: { id: 'paymentMethodId' },
-		} );
-
-		await processPayment( apiMock, checkoutForm, 'card' );
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
-
-		expect( mockCreatePaymentMethod ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				params: expect.objectContaining( {
-					billing_details: expect.objectContaining( {
-						address: expect.objectContaining( {
-							postal_code: 'NG8 4GP',
-						} ),
-					} ),
-				} ),
-			} )
+		const [ request ] = mockCreatePaymentMethod.mock.lastCall;
+		expect( request.params.billing_details.address.postal_code ).toBe(
+			'NG8 4GP'
 		);
 	} );
 } );
 
 describe( 'Setup intent creation and confirmation', () => {
-	test( 'Setup intent is created and confirmed', async () => {
-		const mockDomElement = document.createElement( 'div' );
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		const mockJqueryForm = {
-			append: jest.fn(),
-			submit: jest.fn(),
-			addClass: jest.fn( () => {
-				return {
-					block: jest.fn(),
-				};
-			} ),
-			removeClass: jest.fn(),
-			unblock: jest.fn(),
-			attr: jest.fn().mockReturnValue( 'add_payment_method' ),
-		};
+	test( 'uses the payment method to request a setup intent and adds the confirmed ID to the form', async () => {
+		const $form = $( '<form id="add_payment_method">' );
+		const element = document.createElement( 'div' );
+		element.dataset.paymentMethodType = 'card';
+		await mountStripePaymentElement(
+			apiMock,
+			element,
+			'add_payment_method'
+		);
+		apiMock.setupIntent.mockResolvedValueOnce( {
+			id: 'seti_test_saved_card',
+		} );
 
 		await createAndConfirmSetupIntent(
-			{ id: 'si123xyz' },
-			mockJqueryForm,
+			CARD_PAYMENT_METHOD,
+			$form,
 			apiMock
 		);
 
-		expect( apiMock.setupIntent ).toHaveBeenCalled();
+		expect( apiMock.setupIntent ).toHaveBeenCalledWith(
+			'pm_test_card',
+			'fingerprint'
+		);
+		expect( $form.serializeArray() ).toStrictEqual( [
+			{ name: 'wcpay-setup-intent', value: 'seti_test_saved_card' },
+		] );
 	} );
 } );
 

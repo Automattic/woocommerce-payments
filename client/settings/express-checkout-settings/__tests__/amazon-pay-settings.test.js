@@ -25,17 +25,8 @@ jest.mock( 'wcpay/data/settings', () => ( {
 		.fn()
 		.mockReturnValue( [ 'amazon_pay' ] ),
 	usePaymentRequestEnabledSettings: jest.fn().mockReturnValue( [ false ] ),
-	useExpressCheckoutInPaymentMethodsEnabledSettings: jest
-		.fn()
-		.mockReturnValue( [ false, jest.fn() ] ),
+	useExpressCheckoutInPaymentMethodsEnabledSettings: jest.fn(),
 } ) );
-
-// Set up global wcpaySettings for feature flag check.
-global.wcpaySettings = {
-	featureFlags: {
-		isDynamicCheckoutPlaceOrderButtonEnabled: true,
-	},
-};
 
 const renderWithSettingsProvider = ( ui ) =>
 	render(
@@ -47,12 +38,27 @@ const renderWithSettingsProvider = ( ui ) =>
 	);
 
 describe( 'AmazonPaySettings', () => {
+	const originalSettings = global.wcpaySettings;
+
 	beforeEach( () => {
+		global.wcpaySettings = {
+			featureFlags: {
+				isDynamicCheckoutPlaceOrderButtonEnabled: true,
+			},
+		};
 		useAmazonPayEnabledSettings.mockReturnValue( [ true, jest.fn() ] );
 		useAmazonPayLocations.mockReturnValue( [
 			[ 'product', 'cart', 'checkout' ],
 			jest.fn(),
 		] );
+		useExpressCheckoutInPaymentMethodsEnabledSettings.mockReturnValue( [
+			false,
+			jest.fn(),
+		] );
+	} );
+
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
 	} );
 
 	it( 'triggers the update handler when the enable checkbox is clicked', async () => {
@@ -72,12 +78,13 @@ describe( 'AmazonPaySettings', () => {
 			)
 		).toBeChecked();
 
-		userEvent.click(
+		await userEvent.click(
 			screen.getByLabelText(
 				'Enable Amazon Pay as an express payment button'
 			)
 		);
 
+		expect( updateIsAmazonPayEnabledHandler ).toHaveBeenCalledTimes( 1 );
 		expect( updateIsAmazonPayEnabledHandler ).toHaveBeenCalledWith( false );
 	} );
 
@@ -142,23 +149,31 @@ describe( 'AmazonPaySettings', () => {
 
 		expect( updateAmazonPayLocationsHandler ).not.toHaveBeenCalled();
 
-		userEvent.click( screen.getByLabelText( 'Show on checkout page' ) );
-		expect( updateAmazonPayLocationsHandler ).toHaveBeenLastCalledWith(
+		await userEvent.click(
+			screen.getByLabelText( 'Show on checkout page' )
+		);
+		expect( updateAmazonPayLocationsHandler ).toHaveBeenNthCalledWith(
+			1,
 			'checkout',
 			true
 		);
 
-		userEvent.click( screen.getByLabelText( 'Show on product page' ) );
-		expect( updateAmazonPayLocationsHandler ).toHaveBeenLastCalledWith(
+		await userEvent.click(
+			screen.getByLabelText( 'Show on product page' )
+		);
+		expect( updateAmazonPayLocationsHandler ).toHaveBeenNthCalledWith(
+			2,
 			'product',
 			false
 		);
 
-		userEvent.click( screen.getByLabelText( 'Show on cart page' ) );
-		expect( updateAmazonPayLocationsHandler ).toHaveBeenLastCalledWith(
+		await userEvent.click( screen.getByLabelText( 'Show on cart page' ) );
+		expect( updateAmazonPayLocationsHandler ).toHaveBeenNthCalledWith(
+			3,
 			'cart',
 			true
 		);
+		expect( updateAmazonPayLocationsHandler ).toHaveBeenCalledTimes( 3 );
 	} );
 
 	it( 'disables and overrides location checkboxes when express checkout in payment methods is enabled', () => {
@@ -168,7 +183,7 @@ describe( 'AmazonPaySettings', () => {
 		] );
 
 		useAmazonPayLocations.mockReturnValue( [
-			[ 'product', 'cart', 'checkout' ],
+			[ 'product', 'cart' ],
 			jest.fn(),
 		] );
 
@@ -198,7 +213,15 @@ describe( 'AmazonPaySettings', () => {
 
 		expect( screen.queryByText( 'Button size' ) ).toBeInTheDocument();
 
-		const radioButtons = screen.queryAllByRole( 'radio' );
-		expect( radioButtons ).toHaveLength( 3 );
+		expect( screen.getAllByRole( 'radio' ) ).toHaveLength( 3 );
+		expect(
+			screen.getByRole( 'radio', { name: 'Small (40 px)' } )
+		).not.toBeChecked();
+		expect(
+			screen.getByRole( 'radio', { name: 'Medium (48 px)' } )
+		).toBeChecked();
+		expect(
+			screen.getByRole( 'radio', { name: 'Large (55 px)' } )
+		).not.toBeChecked();
 	} );
 } );

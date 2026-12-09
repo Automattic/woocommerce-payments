@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Preserve incoming gateway, option-cache and subscription fixture state.

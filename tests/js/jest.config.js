@@ -1,6 +1,16 @@
+const { createRequire } = require( 'node:module' );
+
+const wooCommerceComponents = require.resolve( '@woocommerce/components' );
+const resolveAdminExternal = createRequire( wooCommerceComponents ).resolve;
+const resolveWordPressExternal = createRequire(
+	require.resolve( '@wordpress/components' )
+).resolve;
+
 module.exports = {
 	rootDir: '../../',
 	cacheDirectory: '<rootDir>/node_modules/.cache/jest',
+	// On CI, V8 can take longer than Jest's default 500 ms to release a worker's heap.
+	workerGracefulExitTimeout: 2000,
 	moduleDirectories: [
 		'node_modules',
 		'<rootDir>/client',
@@ -9,6 +19,17 @@ module.exports = {
 	moduleNameMapper: {
 		'^react$': '<rootDir>/node_modules/react',
 		'^react-dom$': '<rootDir>/node_modules/react-dom',
+		// WordPress and WooCommerce admin provide one shared script per handle.
+		// Resolve WooCommerce admin dependencies from WooCommerce Components.
+		'^@woocommerce/components$': wooCommerceComponents,
+		'^@woocommerce/data$': resolveAdminExternal( '@woocommerce/data' ),
+		'^@wordpress/keyboard-shortcuts$': resolveAdminExternal(
+			'@wordpress/keyboard-shortcuts'
+		),
+		// Use the project's WordPress Components Rich Text and live-region implementation.
+		'^@wordpress/rich-text$': resolveWordPressExternal(
+			'@wordpress/rich-text'
+		),
 		'^moment$': '<rootDir>/node_modules/moment',
 		'^moment-timezone$': '<rootDir>/node_modules/moment-timezone',
 		'^wcpay(.*)$': '<rootDir>/client$1',
@@ -32,6 +53,7 @@ module.exports = {
 		'<rootDir>/tests/js/jest-msw-setup.js',
 	],
 	preset: '@wordpress/jest-preset-default',
+	testEnvironment: '<rootDir>/tests/js/jest-environment-jsdom.js',
 	testMatch: [
 		'**/__tests__/**/*.(js|ts|tsx)',
 		'**/?(*.)(spec|test).(js|ts|tsx)',

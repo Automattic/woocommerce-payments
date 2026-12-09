@@ -960,21 +960,20 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $result );
 	}
 
-	public function test_get_last_refund_from_order_id_returns_correct_refund() {
-		$order = WC_Helper_Order::create_order();
+	public function test_get_last_refund_from_order_id_returns_only_the_latest_refund_for_that_order() {
+		$order = new WC_Order();
+		$order->save();
+		$order_without_refunds = new WC_Order();
+		$order_without_refunds->save();
+
 		wc_create_refund( [ 'order_id' => $order->get_id() ] );
-		$refund_2 = wc_create_refund( [ 'order_id' => $order->get_id() ] );
+		$latest_refund = wc_create_refund( [ 'order_id' => $order->get_id() ] );
 
-		$result = WC_Payments_Utils::get_last_refund_from_order_id( $order->get_id() );
+		$result                 = WC_Payments_Utils::get_last_refund_from_order_id( $order->get_id() );
+		$result_without_refunds = WC_Payments_Utils::get_last_refund_from_order_id( $order_without_refunds->get_id() );
 
-		$this->assertEquals( $refund_2->get_id(), $result->get_id() );
-	}
-
-	public function test_get_last_refund_from_order_id_returns_null_if_no_refund_exists() {
-		$order  = WC_Helper_Order::create_order();
-		$result = WC_Payments_Utils::get_last_refund_from_order_id( $order->get_id() );
-
-		$this->assertNull( $result );
+		$this->assertSame( $latest_refund->get_id(), $result->get_id() );
+		$this->assertNull( $result_without_refunds );
 	}
 
 	/**

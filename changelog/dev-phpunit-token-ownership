@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Verify shopper payment-method selection and stored token ownership.

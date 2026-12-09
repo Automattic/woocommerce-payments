@@ -58,28 +58,23 @@ class Get_Account_Login_Data_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $request->should_use_user_token() );
 	}
 	public function test_get_account_will_be_requested_as_test_mode_only_in_test_mode_onboarding() {
-		// enable test mode.
-		WC_Payments::mode()->test();
-		$request_test = new Get_Account_Login_Data( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertFalse( $request_test->get_default_params()['test_mode'] );
+		$modes = [
+			'test'                 => false,
+			'live'                 => false,
+			'test_mode_onboarding' => true,
+			'dev'                  => true,
+		];
 
-		// enable live mode.
-		WC_Payments::mode()->live();
-		$request_live = new Get_Account_Login_Data( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertFalse( $request_live->get_default_params()['test_mode'] );
-
-		// enable test mode onboarding.
-		WC_Payments::mode()->test_mode_onboarding();
-		$request_dev = new Get_Account_Login_Data( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertTrue( $request_dev->get_default_params()['test_mode'] );
-
-		// enable dev mode.
-		WC_Payments::mode()->dev();
-		$request_dev = new Get_Account_Login_Data( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$this->assertTrue( $request_dev->get_default_params()['test_mode'] );
-
-		// reset the test.
-		WC_Payments::mode()->live();
+		foreach ( $modes as $mode => $expected ) {
+			WC_Payments::mode()->live();
+			WC_Payments::mode()->$mode();
+			$request = new Get_Account_Login_Data( $this->mock_api_client, $this->mock_wc_payments_http_client );
+			$request->set_redirect_url( home_url( '/a-valid-url' ) );
+			$params    = json_decode( (string) wp_json_encode( $request->get_params() ), true );
+			$test_mode = $params['test_mode'] ?? null;
+			$this->assertTrue( rest_is_boolean( $test_mode ), "$mode must send an explicit boolean test_mode flag." );
+			$this->assertSame( $expected, rest_sanitize_boolean( $test_mode ), $mode );
+		}
 	}
 
 	public function test_get_account_login_data_with_invalid_redirect_url_param_will_throw_exception() {
