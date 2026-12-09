@@ -12,7 +12,10 @@
  * silently.
  *
  * Plugins must already be active: a plugin's own commands exist only in a
- * process that loaded it.
+ * process that loaded it. Commands that WP-CLI prepares before loading
+ * WordPress cannot run here either, and the runner refuses them: for example,
+ * `wp import` gets WP_LOAD_IMPORTERS and WP_IMPORTING only when it is the
+ * command the process started with (WP_CLI\Runner, cmd_starts_with).
  *
  * Usage: wp eval-file <this file> < commands.jsonl (see wp_batch in shared.sh).
  *
@@ -30,12 +33,22 @@ register_shutdown_function(
 	}
 );
 
+// Commands WP_CLI\Runner (WP-CLI 3.0) sets up before loading WordPress.
+$wcpay_e2e_batch_own_process = [ 'import', 'help', 'core', 'config create', 'cron event run', 'cache flush', 'search-replace' ];
+
 $wcpay_e2e_batch_lines = file( 'php://stdin', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES );
 
 foreach ( (array) $wcpay_e2e_batch_lines as $wcpay_e2e_batch_line ) {
 	$wcpay_e2e_batch_argv = json_decode( $wcpay_e2e_batch_line, true );
 	if ( ! is_array( $wcpay_e2e_batch_argv ) || [] === $wcpay_e2e_batch_argv ) {
 		WP_CLI::error( 'Not a JSON array of WP-CLI arguments: ' . $wcpay_e2e_batch_line );
+	}
+
+	foreach ( $wcpay_e2e_batch_own_process as $wcpay_e2e_batch_prefix ) {
+		$wcpay_e2e_batch_prefix_args = explode( ' ', $wcpay_e2e_batch_prefix );
+		if ( array_slice( $wcpay_e2e_batch_argv, 0, count( $wcpay_e2e_batch_prefix_args ) ) === $wcpay_e2e_batch_prefix_args ) {
+			WP_CLI::error( "`wp $wcpay_e2e_batch_prefix` must run in its own WP-CLI process: WP-CLI sets it up before loading WordPress." );
+		}
 	}
 
 	$wcpay_e2e_batch_positional = [];

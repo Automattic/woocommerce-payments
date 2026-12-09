@@ -673,7 +673,9 @@ if [[ ! ${SKIP_WC_SUBSCRIPTIONS_TESTS} ]]; then
 	PLUGINS_TO_ACTIVATE+=(woocommerce-subscriptions)
 	rm -rf woocommerce-subscriptions-source
 
-	wp_batch import wp-content/plugins/woocommerce-payments/tests/e2e/env/wc-subscription-products.xml --authors=skip
+	# `wp import` runs on its own after the batch (see wp-cli-batch.php), still
+	# after the account connection, as before.
+	IMPORT_SUBSCRIPTION_PRODUCTS=true
 
 	success "WooCommerce Subscriptions downloaded"
 fi
@@ -707,8 +709,13 @@ fi
 info "Activating plugins: ${PLUGINS_TO_ACTIVATE[*]}"
 cli wp plugin activate "${PLUGINS_TO_ACTIVATE[@]}"
 
-info "Running ${#WP_BATCH[@]} WP-CLI commands in one process (settings, server connection, subscription products, test coupon, order sync)..."
+info "Running ${#WP_BATCH[@]} WP-CLI commands in one process (settings, server connection, test coupon, order sync)..."
 wp_batch_run
+
+if [[ "${IMPORT_SUBSCRIPTION_PRODUCTS:-}" == true ]]; then
+	info "Importing subscription products..."
+	cli wp import wp-content/plugins/woocommerce-payments/tests/e2e/env/wc-subscription-products.xml --authors=skip
+fi
 
 success "Configuration complete"
 
