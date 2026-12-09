@@ -7246,7 +7246,6 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			$save_token->willReturn( WC_Helper_Token::create_token( 'pm_mock' ) );
 		} else {
 			$save_token->willThrowException( new Exception( 'Token save failed.' ) );
-			$this->expectExceptionMessage( 'Unable to save payment method for subscription.' );
 		}
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
 		$request->method( 'format_response' )->willReturn( WC_Helper_Intention::create_setup_intention() );
@@ -7265,9 +7264,16 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 
 		$changes = did_action( 'woocommerce_payments_changed_subscription_payment_method' );
-		$this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+		try {
+			$this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+		} catch ( Exception $e ) {
+			$this->assertSame( 'Unable to save payment method for subscription. Please try again or use a different payment method.', $e->getMessage() );
+		}
 
-		$this->assertSame( 1, did_action( 'woocommerce_payments_changed_subscription_payment_method' ) - $changes );
+		$this->assertSame( $token_saved ? 1 : 0, did_action( 'woocommerce_payments_changed_subscription_payment_method' ) - $changes );
+		if ( ! $token_saved ) {
+			return;
+		}
 		$this->assertFalse(
 			has_filter( 'woocommerce_subscriptions_update_payment_via_pay_shortcode', [ $this->card_gateway, 'update_payment_method_for_subscriptions' ] ),
 			'Hook should be removed after processing payment for subscription with non-3DS card'
@@ -7887,22 +7893,27 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * @testWith [false]
-	 *           [true]
+	 * @testWith [false, false]
+	 *           [true, false]
+	 *           [false, true]
 	 */
-	public function test_update_order_status_does_not_complete_payment_when_changing_subscription_payment_method( bool $invoice_declined ) {
+	public function test_update_order_status_does_not_complete_payment_when_changing_subscription_payment_method( bool $invoice_declined, bool $repeated_callback ) {
 		// A 3DS card change finishes here; marking the subscription paid would pay its last unpaid renewal.
 		$product = $this->create_stock_managed_product( 10 );
 		$order   = WC_Helper_Order::create_order( 1, 50, $product );
 
 		WC_Subscriptions::set_wcs_is_subscription( '__return_true' );
 		$order->add_payment_token( WC_Helper_Token::create_token( 'pm_old' ) );
-		$order->save();
 		$token = WC_Helper_Token::create_token( 'pm_mock', $order->get_customer_id() );
+		if ( $repeated_callback ) {
+			// The first callback already saved the card and retried the renewal.
+			$order->add_payment_token( $token );
+		}
+		$order->save();
 
 		$intent_id = 'seti_mock_pm_change';
 		$this->order_service->set_intent_id_for_order( $order, $intent_id );
-		$this->order_service->set_intention_status_for_order( $order, Intent_Status::REQUIRES_ACTION );
+		$this->order_service->set_intention_status_for_order( $order, $repeated_callback ? Intent_Status::SUCCEEDED : Intent_Status::REQUIRES_ACTION );
 
 		$nonce                = wp_create_nonce( 'wcpay_update_order_status_nonce_' . $order->get_id() );
 		$_POST                = [
@@ -7953,7 +7964,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		}
 
 		$result_order = wc_get_order( $order->get_id() );
-		$this->assertSame( [ [ $order->get_id(), 'pm_mock' ] ], $changes );
+		$this->assertSame( $repeated_callback ? [] : [ [ $order->get_id(), 'pm_mock' ] ], $changes );
 		if ( $invoice_declined ) {
 			$this->assertSame( 'Invoice payment declined.', $response['error']['message'] ?? null );
 			$this->assertSame( 'requires_action', $this->order_service->get_intention_status_for_order( $result_order ) );

@@ -654,7 +654,10 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->mock_api_client->method( 'get_subscription' )
+		// The shopper may pick the card the subscription already has, which doesn't sync the default.
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'update_subscription' )
+			->with( 'sub_123', [ 'default_payment_method' => 'pm_new_card' ] )
 			->willReturn( [ 'default_payment_method' => 'pm_new_card' ] );
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'charge_invoice' )
@@ -669,12 +672,9 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Paying the invoice charges the remote default, so an unsynced default must not be charged.
-	 *
-	 * @testWith [true]
-	 *           [false]
+	 * Paying the invoice charges the remote default, so it must not be charged when setting that default fails.
 	 */
-	public function test_maybe_attempt_payment_for_subscription_does_not_charge_without_the_new_remote_default( bool $read_fails ) {
+	public function test_maybe_attempt_payment_for_subscription_does_not_charge_when_setting_the_default_fails() {
 		$mock_subscription = new WC_Subscription();
 		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, 'in_pending' );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123' );
@@ -683,12 +683,8 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 
 		WC_Subscriptions::set_wcs_is_subscription( '__return_true' );
 
-		$get_subscription = $this->mock_api_client->method( 'get_subscription' );
-		if ( $read_fails ) {
-			$get_subscription->willThrowException( new \WCPay\Exceptions\API_Exception( 'Server error.', 'server_error', 500 ) );
-		} else {
-			$get_subscription->willReturn( [ 'default_payment_method' => 'pm_old_card' ] );
-		}
+		$this->mock_api_client->method( 'update_subscription' )
+			->willThrowException( new \WCPay\Exceptions\API_Exception( 'Server error.', 'server_error', 500 ) );
 		$this->mock_api_client->expects( $this->never() )->method( 'charge_invoice' );
 
 		$this->expectExceptionMessage( 'Your payment method was updated, but we could not retry the renewal payment. Please try again.' );
@@ -725,7 +721,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->mock_api_client->method( 'get_subscription' )
+		$this->mock_api_client->method( 'update_subscription' )
 			->willReturn( [ 'default_payment_method' => 'pm_new_card' ] );
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'charge_invoice' )
@@ -802,7 +798,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->mock_api_client->method( 'get_subscription' )
+		$this->mock_api_client->method( 'update_subscription' )
 			->willReturn( [ 'default_payment_method' => 'pm_new_card' ] );
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'charge_invoice' )
