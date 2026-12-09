@@ -85,16 +85,53 @@ runs:
         mkdir -p tests/e2e/.cache
         curl -sSfL --retry 3 --retry-delay 5 -o tests/e2e/.cache/basic-auth.zip https://github.com/WP-API/Basic-Auth/archive/master.zip
 
+    # Base store snapshot (see tests/e2e/env/base-store.sh): WordPress,
+    # WooCommerce, sample data and test users, cached per PHP, WordPress and
+    # WooCommerce version. Versions that cannot be resolved (WordPress nightly,
+    # a failed lookup) skip the cache, and setup builds the store as before.
+    - name: Resolve E2E versions
+      id: e2e-versions
+      shell: bash
+      run: bash tests/e2e/env/resolve-versions.sh | tee -a "$GITHUB_OUTPUT"
+
+    - name: Restore base store snapshot
+      id: base-store
+      if: ${{ steps.e2e-versions.outputs.wp != '' && steps.e2e-versions.outputs.wc != '' }}
+      uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      with:
+        path: tests/e2e/.cache/base-store
+        key: e2e-base-store-v1-${{ runner.os }}-php${{ env.E2E_PHP_VERSION || '8.4' }}-wp${{ steps.e2e-versions.outputs.wp }}-wc${{ steps.e2e-versions.outputs.wc }}-${{ hashFiles('tests/e2e/env/base-store.sh', 'tests/e2e/config/users.json', 'tests/e2e/env/default.env') }}
+
     # Prepare test environment
     - name: Prepare test environment
       shell: bash
       env:
         # Setup disables Xdebug in CI anyway, so skip compiling it into the image.
         E2E_INSTALL_XDEBUG: '0'
+        E2E_BASE_STORE_DIR: ${{ steps.base-store.outcome == 'success' && format('{0}/tests/e2e/.cache/base-store', github.workspace) || '' }}
       run: |
         echo "::group::Setup E2E test environment"
         pnpm run test:e2e-setup
         echo "::endgroup::"
+
+    # On a miss, setup saved a fresh snapshot. Key it on the versions it
+    # actually installed (from the manifest), not the resolved ones, so a
+    # release landing between the two can never mislabel the snapshot.
+    - name: Read base store manifest
+      id: base-store-manifest
+      if: ${{ steps.base-store.outcome == 'success' && steps.base-store.outputs.cache-hit != 'true' && hashFiles('tests/e2e/.cache/base-store/manifest') != '' }}
+      shell: bash
+      run: tee -a "$GITHUB_OUTPUT" < tests/e2e/.cache/base-store/manifest
+
+    # Parallel matrix jobs miss together and race to save the same key; the
+    # losers only get a warning, so never fail the job over it.
+    - name: Save base store snapshot
+      if: ${{ steps.base-store-manifest.outcome == 'success' }}
+      continue-on-error: true
+      uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      with:
+        path: tests/e2e/.cache/base-store
+        key: e2e-base-store-v1-${{ runner.os }}-php${{ steps.base-store-manifest.outputs.php }}-wp${{ steps.base-store-manifest.outputs.wp }}-wc${{ steps.base-store-manifest.outputs.wc }}-${{ hashFiles('tests/e2e/env/base-store.sh', 'tests/e2e/config/users.json', 'tests/e2e/env/default.env') }}
 
     # Cache Playwright browser binaries to avoid re-downloading ~150MB on every job.
     - name: Get Playwright version
