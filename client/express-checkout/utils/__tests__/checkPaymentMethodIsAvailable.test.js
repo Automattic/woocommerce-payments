@@ -439,73 +439,96 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			jest.useRealTimers();
 		} );
 
-		it( 'resolves false after 5 s when Stripe.js never loads', async () => {
-			jest.useFakeTimers();
-			mockApi.loadStripeForExpressCheckout.mockReturnValue(
-				new Promise( () => {} )
-			);
-
-			const result = checkPaymentMethodIsAvailable(
-				'applePay',
-				createCart( '1000', 'USD' ),
-				mockApi,
-				ENABLED_METHODS
-			);
-			let isSettled = false;
-			result.then( () => {
-				isSettled = true;
+		// Blocks lists no payment method until every express check settles,
+		// whichever of the two waits runs out.
+		describe.each( [
+			{
+				hang: 'Stripe.js never loads',
+				setUp: () => {
+					mockApi.loadStripeForExpressCheckout.mockReturnValue(
+						new Promise( () => undefined )
+					);
+				},
+				warning:
+					'WooPayments: stopped waiting for Stripe.js after 5000 ms (timeout: 5000 ms). ' +
+					'Express payment methods stay hidden until it responds.',
+			},
+			{
+				// Stripe.js loads, but the hidden element never reports.
+				hang: "Stripe's frames never load",
+				setUp: () => {
+					notifyOnMount = jest.fn();
+				},
+				warning:
+					"WooPayments: stopped waiting for Stripe's hidden Express Checkout Element after 5000 ms (timeout: 5000 ms). " +
+					'Express payment methods stay hidden until it responds.',
+			},
+		] )( 'when $hang', ( { setUp, warning } ) => {
+			beforeEach( () => {
+				jest.useFakeTimers();
+				setUp();
 			} );
 
-			// Still waiting just before the deadline, so it doesn't give up early.
-			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
-			expect( isSettled ).toBe( false );
-			await jest.advanceTimersByTimeAsync( 1 );
-
-			await expect( result ).resolves.toBe( false );
-			expect( console ).toHaveWarnedWith(
-				'WooPayments: stopped waiting for Stripe.js after 5000 ms (timeout: 5000 ms). ' +
-					'Express payment methods stay hidden until it responds.'
-			);
-		} );
-
-		it( 'shares one 5 s wait across the express methods checked in turn', async () => {
-			jest.useFakeTimers();
-			mockApi.loadStripeForExpressCheckout.mockReturnValue(
-				new Promise( () => undefined )
-			);
-			const cart = createCart( '1000', 'USD' );
-			let isDone = false;
-
-			const results = ( async () => [
-				await checkPaymentMethodIsAvailable(
+			it( 'resolves false after 5 s', async () => {
+				const result = checkPaymentMethodIsAvailable(
 					'applePay',
-					cart,
+					createCart( '1000', 'USD' ),
 					mockApi,
 					ENABLED_METHODS
-				),
-				await checkPaymentMethodIsAvailable(
-					'googlePay',
-					cart,
-					mockApi,
-					ENABLED_METHODS
-				),
-				await checkPaymentMethodIsAvailable(
-					'amazonPay',
-					cart,
-					mockApi,
-					ENABLED_METHODS
-				),
-			] )();
-			results.then( () => {
-				isDone = true;
-			} );
-			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+				);
+				let isSettled = false;
+				result.then( () => {
+					isSettled = true;
+				} );
 
-			expect( isDone ).toBe( true );
-			await expect( results ).resolves.toEqual( [ false, false, false ] );
-			expect( console ).toHaveWarned();
-			// eslint-disable-next-line no-console
-			expect( console.warn.mock.calls ).toHaveLength( 1 );
+				// Still waiting just before the deadline, so it doesn't give up early.
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
+				expect( isSettled ).toBe( false );
+				await jest.advanceTimersByTimeAsync( 1 );
+
+				await expect( result ).resolves.toBe( false );
+				expect( console ).toHaveWarnedWith( warning );
+			} );
+
+			it( 'shares one 5 s wait across the express methods checked in turn', async () => {
+				const cart = createCart( '1000', 'USD' );
+				let isDone = false;
+
+				const results = ( async () => [
+					await checkPaymentMethodIsAvailable(
+						'applePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					await checkPaymentMethodIsAvailable(
+						'googlePay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					await checkPaymentMethodIsAvailable(
+						'amazonPay',
+						cart,
+						mockApi,
+						ENABLED_METHODS
+					),
+				] )();
+				results.then( () => {
+					isDone = true;
+				} );
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+				expect( isDone ).toBe( true );
+				await expect( results ).resolves.toEqual( [
+					false,
+					false,
+					false,
+				] );
+				expect( console ).toHaveWarned();
+				// eslint-disable-next-line no-console
+				expect( console.warn.mock.calls ).toHaveLength( 1 );
+			} );
 		} );
 
 		it( 'uses Stripe on a later call once it arrives late', async () => {
@@ -606,69 +629,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				jest.useFakeTimers();
 				// The element mounts but never reports.
 				notifyOnMount = jest.fn();
-			} );
-
-			it( 'resolves false after 5 s', async () => {
-				const result = checkPaymentMethodIsAvailable(
-					'applePay',
-					createCart( '1000', 'USD' ),
-					mockApi,
-					ENABLED_METHODS
-				);
-				let isSettled = false;
-				result.then( () => {
-					isSettled = true;
-				} );
-
-				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
-				expect( isSettled ).toBe( false );
-				await jest.advanceTimersByTimeAsync( 1 );
-
-				await expect( result ).resolves.toBe( false );
-				expect( console ).toHaveWarnedWith(
-					"WooPayments: stopped waiting for Stripe's hidden Express Checkout Element after 5000 ms (timeout: 5000 ms). " +
-						'Express payment methods stay hidden until it responds.'
-				);
-			} );
-
-			it( 'shares one 5 s wait across the express methods checked in turn', async () => {
-				const cart = createCart( '1000', 'USD' );
-				let isDone = false;
-
-				const results = ( async () => [
-					await checkPaymentMethodIsAvailable(
-						'applePay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					await checkPaymentMethodIsAvailable(
-						'googlePay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					await checkPaymentMethodIsAvailable(
-						'amazonPay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-				] )();
-				results.then( () => {
-					isDone = true;
-				} );
-				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
-
-				expect( isDone ).toBe( true );
-				await expect( results ).resolves.toEqual( [
-					false,
-					false,
-					false,
-				] );
-				expect( console ).toHaveWarned();
-				// eslint-disable-next-line no-console
-				expect( console.warn.mock.calls ).toHaveLength( 1 );
 			} );
 
 			it( 'asks block checkout to check again once the element becomes ready', async () => {
