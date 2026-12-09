@@ -10,6 +10,7 @@ import { test, expect, Page, Browser } from '@playwright/test';
 import { config } from '../../../config/default';
 import * as shopper from '../../../utils/shopper';
 import { getMerchant, getShopper } from '../../../utils/helpers';
+import { usesHposOrderScreens } from '../../../utils/constants';
 
 test.describe(
 	'Shopper > Checkout > Failures with various cards',
@@ -55,7 +56,9 @@ test.describe(
 				await getMerchant( browser );
 			try {
 				await merchantPage.goto(
-					'/wp-admin/admin.php?page=wc-orders&status=wc-failed',
+					usesHposOrderScreens
+						? '/wp-admin/admin.php?page=wc-orders&status=wc-failed'
+						: '/wp-admin/edit.php?post_type=shop_order&post_status=wc-failed',
 					{ waitUntil: 'load' }
 				);
 				// Click the most recent failed order link.

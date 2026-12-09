@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Check payment settings activation and capture controls in Jest.

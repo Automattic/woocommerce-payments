@@ -654,6 +654,8 @@ class WC_Payments_Subscription_Service {
 	 * @param WC_Payment_Token $token        The new subscription token to assign to the invoice order.
 	 *
 	 * @return void
+	 *
+	 * @throws Exception When the WCPay subscription's default payment method can't be set to the new token.
 	 */
 	public function maybe_attempt_payment_for_subscription( $subscription, WC_Payment_Token $token ) {
 
@@ -665,6 +667,14 @@ class WC_Payments_Subscription_Service {
 
 		if ( ! $wcpay_invoice_id || ! self::is_wcpay_subscription( $subscription ) ) {
 			return;
+		}
+
+		// Paying the invoice charges the remote default. The token sync can fail without stopping the change, and it
+		// doesn't run when the shopper picks the card the subscription already has, so set the default here.
+		$wcpay_subscription = $this->update_subscription( $subscription, [ 'default_payment_method' => $token->get_token() ] );
+		if ( ( $wcpay_subscription['default_payment_method'] ?? null ) !== $token->get_token() ) {
+			Logger::error( sprintf( 'Skipped retrying invoice %s for subscription #%d: could not set its default payment method to %s.', $wcpay_invoice_id, $subscription->get_id(), $token->get_token() ) );
+			throw new Exception( __( 'Your payment method was updated, but we could not retry the renewal payment. Please try again.', 'woocommerce-payments' ) );
 		}
 
 		$response = $this->payments_api_client->charge_invoice( $wcpay_invoice_id );

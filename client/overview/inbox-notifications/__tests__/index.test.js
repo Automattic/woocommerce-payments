@@ -1,136 +1,196 @@
 /**
  * External dependencies
  */
-import { useDispatch, useSelect } from '@wordpress/data';
-import { render } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
+import { dirname, join } from 'node:path';
 
 /**
  * Internal dependencies
  */
 import InboxPanel from '..';
+import { overrideProperty } from 'jest-utils/browser-state';
 
-jest.mock( '@wordpress/data', () => ( {
-	createRegistryControl: jest.fn(),
-	dispatch: jest.fn( () => ( {
-		setIsMatching: jest.fn(),
-		onLoad: jest.fn(),
-	} ) ),
-	registerStore: jest.fn(),
-	select: jest.fn(),
-	combineReducers: jest.fn(),
-	useDispatch: jest.fn( () => ( { createNotice: jest.fn() } ) ),
-	withDispatch: jest.fn( () => jest.fn() ),
-	withSelect: jest.fn( () => jest.fn() ),
-	useSelect: jest.fn(),
+jest.mock( '@woocommerce/experimental', () => ( {
+	...jest.requireActual( '@woocommerce/experimental' ),
+	InboxNotePlaceholder: () => <div>placeholder</div>,
 } ) );
 
-jest.mock( '@woocommerce/components', () => {
-	return {
-		EmptyContent: () => <div>empty-content</div>,
-		Section: ( { children } ) => <>{ children }</>,
-	};
-} );
-jest.mock( '@woocommerce/experimental', () => {
-	return {
-		__esModule: true,
-		InboxNoteCard: ( { note } ) => <div>{ note.title }</div>,
-		InboxDismissConfirmationModal: () => <div>confirmation_model</div>,
-		InboxNotePlaceholder: () => <div>placeholder</div>,
-	};
+const { store: notesStore } = require(
+	join( dirname( require.resolve( '@woocommerce/data' ) ), 'notes' )
+);
+let noticesStore;
+jest.isolateModules( () => {
+	( { store: noticesStore } = jest.requireActual(
+		require.resolve( '@wordpress/notices', {
+			paths: [ require.resolve( '@wordpress/core-data' ) ],
+		} )
+	) );
 } );
 
-const defaultNotes = [
-	{
-		id: 1,
-		title: 'test 1',
-		date_created_gmt: '2019-05-10T16:57:31',
-		is_deleted: false,
-		status: 'unactioned',
-	},
-	{
-		id: 2,
-		title: 'test 2',
-		date_created_gmt: '2020-05-12T16:57:31',
-		is_deleted: false,
-		status: 'unactioned',
-	},
-	{
-		id: 3,
-		title: 'test 3',
-		date_created_gmt: '2020-05-14T16:57:31',
-		is_deleted: false,
-		status: 'unactioned',
-	},
+const inboxQuery = {
+	page: 1,
+	per_page: 25,
+	status: 'unactioned',
+	type: [ 'info', 'marketing', 'survey', 'warning' ],
+	orderby: 'date',
+	order: 'desc',
+	source: 'woocommerce-payments',
+	_fields: [
+		'id',
+		'name',
+		'title',
+		'content',
+		'type',
+		'status',
+		'actions',
+		'date_created',
+		'date_created_gmt',
+		'layout',
+		'image',
+		'is_deleted',
+		'source',
+	],
+};
+
+const noteTitles = [
+	'Verify your payout details',
+	'Review a recent payment',
+	'Your account is ready',
 ];
+const notes = noteTitles.map( ( title, index ) => ( {
+	id: index + 1,
+	name: 'merchant-note-' + ( index + 1 ),
+	title,
+	content: 'Open your payment account for details.',
+	is_deleted: false,
+	status: 'unactioned',
+	actions: [
+		{
+			id: index + 1,
+			label: 'View details',
+			url: '/wp-admin/admin.php?page=wc-admin',
+		},
+	],
+} ) );
 
 describe( 'InboxPanel', () => {
-	let batchUpdateNotes,
-		removeAllNotes,
-		removeNote,
-		updateNote,
-		triggerNoteAction,
-		createNotice;
-	const defaultUseSelectData = {
-		isError: false,
-		resolving: false,
-		batchUpdating: false,
-		notes: defaultNotes,
-	};
+	let container;
+	let panel;
+	let registry;
+	let actions;
+	let restoreObserver;
+
 	beforeEach( () => {
-		batchUpdateNotes = jest.fn();
-		removeAllNotes = jest.fn();
-		removeNote = jest.fn();
-		updateNote = jest.fn();
-		triggerNoteAction = jest.fn();
-		createNotice = jest.fn();
-		useDispatch.mockImplementation( () => ( {
-			batchUpdateNotes,
-			removeAllNotes,
-			removeNote,
-			updateNote,
-			triggerNoteAction,
-			createNotice,
-		} ) );
-		useSelect.mockImplementation( () => ( { ...defaultUseSelectData } ) );
+		container = document.body.appendChild(
+			document.createElement( 'div' )
+		);
+		registry = createRegistry();
+		registry.register( notesStore );
+		registry.register( noticesStore );
+		actions = registry.dispatch( notesStore );
+		// jsdom has no viewport observer. Keep the real note card and its
+		// actions without running visibility tracking.
+		restoreObserver = overrideProperty(
+			window,
+			'IntersectionObserver',
+			function () {
+				return {
+					observe: jest.fn(),
+					unobserve: jest.fn(),
+					disconnect: jest.fn(),
+				};
+			}
+		);
 	} );
 
-	test( 'it should only render the inbox note place holder when resolving is true', () => {
-		useSelect.mockImplementation( () => ( {
-			...defaultUseSelectData,
-			resolving: true,
-		} ) );
-		const { queryByText } = render( <InboxPanel /> );
-		expect( queryByText( 'placeholder' ) ).toBeInTheDocument();
-	} );
-
-	test( 'it should only render the inbox note place holder when batchUpdating is true', () => {
-		useSelect.mockImplementation( () => ( {
-			...defaultUseSelectData,
-			batchUpdating: true,
-		} ) );
-		const { queryByText } = render( <InboxPanel /> );
-		expect( queryByText( 'placeholder' ) ).toBeInTheDocument();
-	} );
-
-	test( 'it should render notes when neither resolving or batchUpdating is true', () => {
-		useSelect.mockImplementation( () => ( {
-			...defaultUseSelectData,
-		} ) );
-		const { queryByText } = render( <InboxPanel /> );
-		for ( const note of defaultUseSelectData.notes ) {
-			expect( queryByText( note.title ) ).toBeInTheDocument();
+	afterEach( () => {
+		try {
+			panel?.unmount();
+		} finally {
+			container.remove();
+			restoreObserver();
+			panel = undefined;
 		}
 	} );
 
-	test( 'it should render empty card if not notes available', () => {
-		useSelect.mockImplementation( () => ( {
-			...defaultUseSelectData,
-			notes: [],
-		} ) );
-		const { container } = render( <InboxPanel /> );
+	async function renderInbox( {
+		data = notes,
+		resolving = false,
+		batchUpdating = false,
+	} = {} ) {
+		await actions.setNotes( data );
+		await actions.setNotesQuery(
+			inboxQuery,
+			data.map( ( note ) => note.id )
+		);
+		if ( resolving ) {
+			await actions.startResolution( 'getNotes', [ inboxQuery ] );
+		} else {
+			await actions.finishResolution( 'getNotes', [ inboxQuery ] );
+		}
+		await actions.setIsRequesting( 'batchUpdateNotes', batchUpdating );
+		panel = render(
+			<RegistryProvider value={ registry }>
+				<InboxPanel />
+			</RegistryProvider>,
+			{ container }
+		);
+	}
+
+	const placeholder = () => within( container ).queryByText( 'placeholder' );
+
+	function expectPlaceholderAndNoNotes() {
+		expect( placeholder() ).toBeVisible();
+		for ( const title of noteTitles ) {
+			expect(
+				screen.queryByRole( 'link', { name: title } )
+			).not.toBeInTheDocument();
+		}
+		expect( screen.queryByRole( 'menu' ) ).not.toBeInTheDocument();
+	}
+
+	test( 'shows only the placeholder while resolving an inbox with cached notes', async () => {
+		await renderInbox( { resolving: true } );
+
+		expectPlaceholderAndNoNotes();
+		await act( async () => {
+			await actions.finishResolution( 'getNotes', [ inboxQuery ] );
+		} );
+		expect(
+			screen.getByRole( 'link', { name: 'Verify your payout details' } )
+		).toBeVisible();
+		expect( placeholder() ).not.toBeInTheDocument();
+	} );
+
+	test( 'shows only the placeholder while batch updating cached notes', async () => {
+		await renderInbox( { batchUpdating: true } );
+
+		expectPlaceholderAndNoNotes();
+		await act( async () => {
+			await actions.setIsRequesting( 'batchUpdateNotes', false );
+		} );
+		expect(
+			screen.getByRole( 'link', { name: 'Verify your payout details' } )
+		).toBeVisible();
+		expect( placeholder() ).not.toBeInTheDocument();
+	} );
+
+	test( 'shows actionable notes once the inbox is ready', async () => {
+		await renderInbox();
+
+		expect( placeholder() ).not.toBeInTheDocument();
+		for ( const title of noteTitles ) {
+			expect( screen.getByRole( 'link', { name: title } ) ).toBeVisible();
+		}
+	} );
+
+	test( 'shows the empty inbox message when no notes are available', async () => {
+		await renderInbox( { data: [] } );
 
 		expect(
-			container.querySelector( '.woocommerce-empty-activity-card' )
-		).toBeInTheDocument();
+			screen.getByText( /your inbox will start to fill up/ )
+		).toBeVisible();
+		expect( screen.queryByRole( 'menu' ) ).not.toBeInTheDocument();
 	} );
 } );

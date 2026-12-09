@@ -1526,6 +1526,7 @@ class WC_Payments_Order_Service {
 
 		$order->delete_meta_data( self::CUSTOMER_ID_META_KEY );
 		$order->delete_meta_data( self::PAYMENT_METHOD_ID_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
 		$order->delete_meta_data( self::INTENT_ID_META_KEY );
 		$order->delete_meta_data( self::INTENTION_STATUS_META_KEY );
 		$order->delete_meta_data( self::WCPAY_MODE_META_KEY );
@@ -2425,6 +2426,8 @@ class WC_Payments_Order_Service {
 		$payment_transaction_id = $payment_transaction['id'] ?? '';
 		$outcome                = $charge ? $charge->get_outcome() : null;
 		$risk_level             = $outcome ? $outcome['risk_level'] : null;
+
+		$this->remove_payment_method_details_for_new_intent( $order, $intent_id );
 
 		// next, save it in order meta.
 		$this->attach_intent_info_to_order__legacy( $order, $intent_id, $intent_status, $payment_method, $customer_id, $charge_id, $currency, $payment_transaction_id, $risk_level );
@@ -4648,6 +4651,25 @@ class WC_Payments_Order_Service {
 	 */
 	public function store_payment_method_details( WC_Order $order, array $payment_method_details ): void {
 		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY, wp_json_encode( $payment_method_details ) );
+		$order->save_meta_data();
+	}
+
+	/**
+	 * Removes the payment method details when the order moves to another intent, since they describe an earlier attempt.
+	 *
+	 * A charge of the new intent stores its own details afterwards, but a decline or an intent with no charge yet doesn't.
+	 * Call it before storing the new intent ID: it compares against the stored one.
+	 *
+	 * @param  WC_Order $order     The order.
+	 * @param  string   $intent_id The intent the order moves to.
+	 * @return void
+	 */
+	public function remove_payment_method_details_for_new_intent( WC_Order $order, string $intent_id ): void {
+		if ( $intent_id === $this->get_intent_id_for_order( $order ) ) {
+			return;
+		}
+
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
 		$order->save_meta_data();
 	}
 

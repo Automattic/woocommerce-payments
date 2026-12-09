@@ -82,30 +82,9 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		global $theorder;
 
-		// Reset the global function stubs and global state so they cannot leak into other tests.
-		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
-		WC_Subscriptions::set_wcs_is_subscription( null );
 		$theorder = null;
 
 		parent::tear_down();
-	}
-
-	/**
-	 * Mock get_period static method.
-	 *
-	 * @param string $period Subscription period.
-	 */
-	private function mock_get_period( $period ) {
-		WC_Subscriptions_Product::set_period( $period );
-	}
-
-	/**
-	 * Mock get_interval static method.
-	 *
-	 * @param int $interval Subscription interval.
-	 */
-	private function mock_get_interval( $interval ) {
-		WC_Subscriptions_Product::set_interval( $interval );
 	}
 
 	/**
@@ -133,8 +112,6 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_create_subscription() {
 		$mock_subscription_product = new WC_Subscriptions_Product();
-		$this->mock_get_period( 'month' );
-		$this->mock_get_interval( 1 );
 		$mock_subscription_product->set_props(
 			[
 				'regular_price' => 10,
@@ -246,71 +223,19 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test WC_Payments_Subscription_Service->create_subscription_for_manual_renewal()
-	 */
-	public function test_create_subscription_for_manual_renewal() {
-		$mock_subscription_product = new WC_Subscriptions_Product();
-		$mock_subscription_product->set_props(
-			[
-				'regular_price' => 10,
-				'price'         => 10,
-			]
-		);
-		$mock_subscription_product->save();
-
-		$mock_order        = WC_Helper_Order::create_order( 1, 50, $mock_subscription_product );
-		$mock_subscription = new WC_Subscription();
-
-		$mock_subscription->set_requires_manual_renewal( true );
-		$mock_subscription->set_parent( $mock_order );
-		$mock_subscription->set_props( [ 'payment_method' => WC_Payment_Gateway_WCPay::GATEWAY_ID ] );
-		$mock_subscription->payment_tokens = [ uniqid( 'pm_' ) ];
-
-		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order(
-			function ( $_unused_id ) use ( $mock_subscription ) {
-				return [ '1' => $mock_subscription ];
-			}
-		);
-
-		$this->mock_product_service->method( 'is_valid_billing_cycle' )->willReturn( true );
-
-		$this->mock_customer_service->expects( $this->once() )
-			->method( 'get_customer_id_for_order' )
-			->with( $mock_subscription )
-			->willReturn( 'wcpay_cus_test123' );
-
-		$this->mock_product_service->expects( $this->once() )
-			->method( 'get_wcpay_product_id_for_item' )
-			->willReturn( 'wcpay_prod_test123' );
-
-		$this->mock_product_service->expects( $this->once() )
-			->method( 'get_or_create_wcpay_product_id' )
-			->willReturn( 'wcpay_prod_test123' );
-
-		$this->mock_api_client->expects( $this->once() )
-			->method( 'create_subscription' )
-			->willReturn(
-				[
-					'id'             => 'wcpay_sub_test123',
-					'items'          => [
-						'data' => [],
-					],
-					'latest_invoice' => 'wcpay_in_test123',
-				]
-			);
-
-		$this->subscription_service->create_subscription_for_manual_renewal( $mock_order->get_id() );
-	}
-
-	/**
 	 * Test WC_Payments_Subscription_Service->create_subscription_for_manual_renewal() run on existing WCPay subscription.
 	 */
 	public function test_create_subscription_for_manual_renewal_on_existing_wcpay_subscription() {
 		$mock_order        = WC_Helper_Order::create_order();
 		$mock_subscription = new WC_Subscription();
+		$mock_subscription->set_content( 'An existing WooPayments subscription' );
 		$mock_subscription->set_requires_manual_renewal( true );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_test123' );
 		$mock_subscription->set_parent( $mock_order );
+		$mock_subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$token = WC_Helper_Token::create_token( 'pm_manual_renewal' );
+		$mock_subscription->set_payment_tokens( [ $token->get_id() ] );
+		$mock_subscription->save();
 
 		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order(
 			function ( $_unused_id ) use ( $mock_subscription ) {
@@ -318,19 +243,44 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->mock_customer_service->expects( $this->never() )
-			->method( 'get_customer_id_for_order' );
-
-		$this->mock_product_service->expects( $this->never() )
-			->method( 'get_wcpay_price_id' );
-
-		$this->mock_product_service->expects( $this->never() )
-			->method( 'get_wcpay_product_id_for_item' );
-
-		$this->mock_api_client->expects( $this->never() )
-			->method( 'create_subscription' );
+		$customer_lookups = [];
+		$this->mock_customer_service->method( 'get_customer_id_for_order' )->willReturnCallback(
+			static function () use ( &$customer_lookups ) {
+				$customer_lookups[] = 'get_customer_id_for_order';
+				return 'cus_manual_renewal';
+			}
+		);
+		$product_lookups = [];
+		foreach ( [
+			'get_or_create_wcpay_product_id' => 'prod_manual_renewal',
+			'get_wcpay_product_id_for_item'  => 'prod_shipping',
+			'get_wcpay_price_id'             => 'price_manual_renewal',
+		] as $method => $result ) {
+			$this->mock_product_service->method( $method )->willReturnCallback(
+				static function () use ( &$product_lookups, $method, $result ) {
+					$product_lookups[] = $method;
+					return $result;
+				}
+			);
+		}
+		$this->mock_product_service->method( 'is_valid_billing_cycle' )->willReturn( true );
+		$sent = [];
+		$this->mock_api_client->method( 'create_subscription' )->willReturnCallback(
+			static function ( $data ) use ( &$sent ) {
+				$sent[] = $data;
+				return [
+					'id'    => 'sub_unexpected',
+					'items' => [ 'data' => [] ],
+				];
+			}
+		);
 
 		$this->subscription_service->create_subscription_for_manual_renewal( $mock_order->get_id() );
+
+		$this->assertSame( [], $sent );
+		$this->assertSame( [], $customer_lookups, 'An existing subscription needs no customer lookup.' );
+		$this->assertSame( [], $product_lookups, 'An existing subscription needs no product or price lookup.' );
+		$this->assertSame( 'sub_test123', get_post_meta( $mock_subscription->get_id(), '_wcpay_subscription_id', true ) );
 	}
 
 	/**
@@ -444,8 +394,6 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_subscription            = new WC_Subscription();
 		$mock_subscription->trial_end = 0;
 		$mock_subscription_product    = new WC_Subscriptions_Product();
-		$this->mock_get_period( 'month' );
-		$this->mock_get_interval( 1 );
 		$mock_subscription_product->set_props(
 			[
 				'regular_price' => 10,
@@ -637,46 +585,38 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test WC_Payments_Subscription_Service->maybe_attempt_payment_for_subscription()
+	 * Paying the invoice charges the remote default, so it must not be charged when setting that default fails.
 	 */
-	public function test_maybe_attempt_payment_for_subscription() {
-		$mock_subscription       = new WC_Subscription();
-		$mock_pending_invoice_id = 'wcpay_pending_invoice_idtest123';
-
-		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service_Test::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
+	public function test_maybe_attempt_payment_for_subscription_does_not_charge_when_setting_the_default_fails() {
+		$mock_subscription = new WC_Subscription();
+		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, 'in_pending' );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123' );
-		$mock_subscription->payment_method = 'woocommerce_payments';
+		$mock_subscription->payment_method = WC_Payment_Gateway_WCPay::GATEWAY_ID;
 		$mock_subscription->save();
 
-		WC_Subscriptions::set_wcs_is_subscription(
-			function ( $_unused_subscription ) {
-				return true;
-			}
-		);
+		WC_Subscriptions::set_wcs_is_subscription( '__return_true' );
 
-		$this->mock_api_client->expects( $this->once() )
-			->method( 'charge_invoice' )
-			->with( $mock_pending_invoice_id )
-			->willReturn( [ 'invoice_paid' ] );
+		$this->mock_api_client->method( 'update_subscription' )
+			->willThrowException( new \WCPay\Exceptions\API_Exception( 'Server error.', 'server_error', 500 ) );
+		$this->mock_api_client->expects( $this->never() )->method( 'charge_invoice' );
 
-		PHPUnit_Utils::call_method(
-			$this->subscription_service,
-			'maybe_attempt_payment_for_subscription',
-			[ $mock_subscription, new WC_Payment_Token_CC() ]
-		);
+		$this->expectExceptionMessage( 'Your payment method was updated, but we could not retry the renewal payment. Please try again.' );
+		$this->subscription_service->maybe_attempt_payment_for_subscription( $mock_subscription, WC_Helper_Token::create_token( 'pm_new_card' ) );
 	}
 
 	/**
-	 * Keeps the successful token without completing an order the paid invoice does not match.
+	 * Leaves the order pending and stores the new token only when the invoice is paid.
 	 *
 	 * @dataProvider provider_invoice_payments_that_cannot_complete_order
 	 *
-	 * @param array $response The paid invoice response.
+	 * @param array $response The invoice payment response.
+	 * @param bool  $paid     Whether the response confirmed payment.
 	 */
-	public function test_maybe_attempt_payment_for_subscription_does_not_complete_order_without_matching_invoice( array $response ) {
+	public function test_maybe_attempt_payment_for_subscription_does_not_complete_order_without_matching_invoice( array $response, bool $paid = true ) {
 		$mock_subscription       = new WC_Subscription();
 		$mock_pending_invoice_id = 'wcpay_pending_invoice_idtest123';
 
+		$mock_subscription->set_content( 'Subscription with an outstanding renewal' );
 		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123' );
 		$mock_subscription->payment_method = WC_Payment_Gateway_WCPay::GATEWAY_ID;
@@ -696,6 +636,8 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
+		$this->mock_api_client->method( 'update_subscription' )
+			->willReturn( [ 'default_payment_method' => 'pm_new_card' ] );
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'charge_invoice' )
 			->with( 'wcpay_pending_invoice_idtest123' )
@@ -710,8 +652,11 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 			$stored_order = wc_get_order( $mock_renewal_order->get_id() );
 			$this->assertSame( 'pending', $stored_order->get_status() );
 			$this->assertFalse( $stored_order->is_paid() );
-			$this->assertSame( [ $new_token->get_id() ], $stored_order->get_payment_tokens() );
-			$this->assertSame( '', $mock_subscription->get_meta( '_wcpay_pending_invoice_id', true ) );
+			$this->assertSame( $paid ? [ $new_token->get_id() ] : [], $stored_order->get_payment_tokens() );
+			$this->assertSame(
+				$paid ? '' : 'wcpay_pending_invoice_idtest123',
+				get_post_meta( $mock_subscription->get_id(), '_wcpay_pending_invoice_id', true )
+			);
 			$this->assertSame( [], wc_get_notices( 'success' ) );
 		} finally {
 			WC()->session = $original_session;
@@ -719,7 +664,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Paid invoices that cannot establish whether the 50 USD order is covered.
+	 * Invoice replies that cannot establish whether the 50 USD order was paid.
 	 *
 	 * @return array
 	 */
@@ -745,6 +690,13 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 				],
 			],
 			'missing both fields'      => [ [ 'status' => 'paid' ] ],
+			'missing payment status'   => [
+				[
+					'amount_paid' => 5000,
+					'currency'    => 'usd',
+				],
+				false,
+			],
 		];
 	}
 
@@ -756,7 +708,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_subscription       = new WC_Subscription();
 		$mock_pending_invoice_id = 'wcpay_pending_invoice_idtest123';
 
-		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service_Test::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
+		$mock_subscription->update_meta_data( WC_Payments_Invoice_Service::PENDING_INVOICE_ID_KEY, $mock_pending_invoice_id );
 		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123' );
 		$mock_subscription->payment_method = 'woocommerce_payments';
 		$mock_subscription->save();
@@ -765,15 +717,24 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_renewal_order->update_meta_data( WC_Payments_Invoice_Service::ORDER_INVOICE_ID_KEY, $mock_pending_invoice_id );
 		$mock_renewal_order->save();
 
+		$other_renewal = WC_Helper_Order::create_order( 1, 50 );
+		$other_renewal->update_meta_data( WC_Payments_Invoice_Service::ORDER_INVOICE_ID_KEY, 'in_other_renewal' );
+		$other_renewal->save();
+
 		WC_Subscriptions::set_wcs_is_subscription(
 			function ( $_unused_subscription ) {
 				return true;
 			}
 		);
 
+		// The shopper may pick the card the subscription already has, which doesn't sync the default.
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'update_subscription' )
+			->with( 'sub_123', [ 'default_payment_method' => 'pm_new_card' ] )
+			->willReturn( [ 'default_payment_method' => 'pm_new_card' ] );
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'charge_invoice' )
-			->with( $mock_pending_invoice_id )
+			->with( 'wcpay_pending_invoice_idtest123' )
 			->willReturn(
 				[
 					'status'      => 'paid',
@@ -782,15 +743,23 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		PHPUnit_Utils::call_method(
-			$this->subscription_service,
-			'maybe_attempt_payment_for_subscription',
-			[ $mock_subscription, new WC_Payment_Token_CC() ]
-		);
+		$original_session = WC()->session;
+		WC()->session     = new WC_Session_Handler();
 
-		$stored_order = wc_get_order( $mock_renewal_order->get_id() );
-		$this->assertSame( 'processing', $stored_order->get_status() );
-		$this->assertTrue( $stored_order->is_paid() );
+		try {
+			$this->subscription_service->maybe_attempt_payment_for_subscription( $mock_subscription, WC_Helper_Token::create_token( 'pm_new_card' ) );
+
+			$stored_order = wc_get_order( $mock_renewal_order->get_id() );
+			$this->assertSame( 'processing', $stored_order->get_status() );
+			$this->assertTrue( $stored_order->is_paid() );
+			$this->assertSame( 'pending', wc_get_order( $other_renewal->get_id() )->get_status() );
+			$this->assertSame(
+				[ "We've successfully collected payment for your subscription using your new payment method." ],
+				array_column( wc_get_notices( 'success' ), 'notice' )
+			);
+		} finally {
+			WC()->session = $original_session;
+		}
 	}
 
 	/**
