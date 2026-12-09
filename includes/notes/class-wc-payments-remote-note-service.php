@@ -17,6 +17,14 @@ class WC_Payments_Remote_Note_Service {
 	const NOTE_NAME_PREFIX = 'wc-payments-remote-notes-';
 
 	/**
+	 * Domains that note actions may link to outside of WP Admin. Subdomains are allowed too.
+	 * Notes arrive from the server, so the list is not filterable.
+	 *
+	 * @var string[]
+	 */
+	const ALLOWED_EXTERNAL_DOMAINS = [ 'woo.com', 'woocommerce.com', 'wordpress.com' ];
+
+	/**
 	 * Notes data store.
 	 *
 	 * @var WC_Data_Store
@@ -89,6 +97,8 @@ class WC_Payments_Remote_Note_Service {
 					$url = WC_Payments_Admin_Settings::get_settings_url();
 				} elseif ( isset( $action['url_is_admin'] ) && (bool) $action['url_is_admin'] ) {
 					$url = admin_url( $action['url'] );
+				} elseif ( $this->is_allowed_external_url( $action['url'] ) ) {
+					$url = $action['url'];
 				} else {
 					throw new Rest_Request_Exception( 'Invalid note.' );
 				}
@@ -104,6 +114,42 @@ class WC_Payments_Remote_Note_Service {
 		}
 
 		return $note;
+	}
+
+	/**
+	 * Checks whether the URL is an HTTPS URL on one of the allowed domains or their subdomains.
+	 *
+	 * @param mixed $url URL from the note action.
+	 *
+	 * @return bool True if the note action may link to the URL.
+	 */
+	private function is_allowed_external_url( $url ): bool {
+		if ( ! is_string( $url ) || '' === $url ) {
+			return false;
+		}
+
+		$parts = wp_parse_url( $url );
+		if (
+			! is_array( $parts )
+			// Lowercase only: WooCommerce treats other action URLs as WP Admin paths.
+			|| 'https' !== ( $parts['scheme'] ?? '' )
+			|| empty( $parts['host'] )
+			|| isset( $parts['user'] )
+			|| isset( $parts['pass'] )
+			// Reject URLs that esc_url_raw() would alter, e.g. with whitespace or control characters.
+			|| esc_url_raw( $url ) !== $url
+		) {
+			return false;
+		}
+
+		$host = strtolower( $parts['host'] );
+		foreach ( self::ALLOWED_EXTERNAL_DOMAINS as $domain ) {
+			if ( $host === $domain || str_ends_with( $host, '.' . $domain ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
