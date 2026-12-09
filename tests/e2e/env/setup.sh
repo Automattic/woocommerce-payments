@@ -608,8 +608,13 @@ else
 fi
 
 # ─── WooPayments ──────────────────────────────────────────────────────────────
+# From here on, plugins to activate go in PLUGINS_TO_ACTIVATE and WP-CLI
+# commands go in the batch (wp_batch, see shared.sh). Both run at the end of
+# setup, in two WP-CLI processes, in the order they were queued.
 
 section "WooPayments"
+
+PLUGINS_TO_ACTIVATE=()
 
 if [[ "$WCPAY_USE_BUILD_ARTIFACT" = true ]]; then
 	info "Installing from build artifact..."
@@ -618,32 +623,28 @@ if [[ "$WCPAY_USE_BUILD_ARTIFACT" = true ]]; then
     cd "$WCPAY_ARTIFACT_DIRECTORY" && zip -r "$cwd"/woocommerce-payments-build.zip . && cd "$cwd"
 	cli wp plugin install wp-content/plugins/woocommerce-payments/woocommerce-payments-build.zip --activate
 else
-	info "Activating WooPayments plugin..."
-	cli wp plugin activate woocommerce-payments
+	PLUGINS_TO_ACTIVATE+=(woocommerce-payments)
 fi
 
-cli wp option set woocommerce_woocommerce_payments_settings --format=json '{"enabled":"yes"}'
+wp_batch option set woocommerce_woocommerce_payments_settings --format=json '{"enabled":"yes"}'
 
-info "Activating dev tools..."
-cli wp plugin activate "$DEV_TOOLS_DIR"
-cli wp option set wcpaydev_proxy 0
+PLUGINS_TO_ACTIVATE+=("$DEV_TOOLS_DIR")
+wp_batch option set wcpaydev_proxy 0
 
 if [[ "$E2E_USE_LOCAL_SERVER" != false ]]; then
-	info "Connecting to local server..."
+	info "Will connect to the local server"
 	if [[ -n $CI ]]; then
 		DOCKER_HOST=$(ip -4 addr show docker0 | grep -Po 'inet \K[\d.]+')
 	fi
-	cli wp wcpay_dev redirect_to "http://${DOCKER_HOST-host.docker.internal}:${WP_LISTEN_PORT}/wp-json/"
-	cli wp wcpay_dev set_blog_id "$BLOG_ID"
-	cli wp wcpay_dev refresh_account_data
-	success "Connected to local Transact server"
+	wp_batch wcpay_dev redirect_to "http://${DOCKER_HOST-host.docker.internal}:${WP_LISTEN_PORT}/wp-json/"
+	wp_batch wcpay_dev set_blog_id "$BLOG_ID"
+	wp_batch wcpay_dev refresh_account_data
 else
-	info "Connecting to live server..."
-	cli wp wcpay_dev set_blog_id "$BLOG_ID" --blog_token="$E2E_JP_BLOG_TOKEN" --user_token="$E2E_JP_USER_TOKEN"
+	info "Will connect to the live server"
+	wp_batch wcpay_dev set_blog_id "$BLOG_ID" --blog_token="$E2E_JP_BLOG_TOKEN" --user_token="$E2E_JP_USER_TOKEN"
 	# Mirror the local path: a cold account cache makes is_available() false on the
 	# first run, so the Blocks checkout offers no payment methods until a refresh.
-	cli wp wcpay_dev refresh_account_data
-	success "Connected to live server"
+	wp_batch wcpay_dev refresh_account_data
 fi
 
 # ─── Optional plugins ────────────────────────────────────────────────────────
@@ -669,18 +670,18 @@ if [[ ! ${SKIP_WC_SUBSCRIPTIONS_TESTS} ]]; then
 	unzip -qq woocommerce-subscriptions.zip -d woocommerce-subscriptions-source
 
 	sudo mv woocommerce-subscriptions-source/woocommerce-subscriptions/* woocommerce-subscriptions
-	cli wp plugin activate woocommerce-subscriptions
+	PLUGINS_TO_ACTIVATE+=(woocommerce-subscriptions)
 	rm -rf woocommerce-subscriptions-source
 
-	info "Importing subscription products..."
-	cli wp import wp-content/plugins/woocommerce-payments/tests/e2e/env/wc-subscription-products.xml --authors=skip
+	wp_batch import wp-content/plugins/woocommerce-payments/tests/e2e/env/wc-subscription-products.xml --authors=skip
 
-	success "WooCommerce Subscriptions installed"
+	success "WooCommerce Subscriptions downloaded"
 fi
 
 if [[ ! ${SKIP_WC_ACTION_SCHEDULER_TESTS} ]]; then
 	info "Installing Action Scheduler..."
-	retry cli wp plugin install action-scheduler --activate
+	retry cli wp plugin install action-scheduler
+	PLUGINS_TO_ACTIVATE+=(action-scheduler)
 	success "Action Scheduler installed"
 fi
 
@@ -688,24 +689,26 @@ fi
 
 section "Final configuration"
 
-info "Configuring test settings..."
-cli wp option set woocommerce_orders_report_date_tour_shown yes
+wp_batch option set woocommerce_orders_report_date_tour_shown yes
 mkdir -p $WCP_ROOT/screenshots
 handle_permissions $WCP_ROOT/screenshots
-cli wp option set wcpay_session_rate_limiter_disabled_wcpay_card_declined_registry yes
+wp_batch option set wcpay_session_rate_limiter_disabled_wcpay_card_declined_registry yes
 
-info "Setting up test coupon..."
-cli wp db query "DELETE p, m FROM wp_posts p LEFT JOIN wp_postmeta m ON p.ID = m.post_id WHERE p.post_type = 'shop_coupon'"
-cli wp wc --user=admin shop_coupon create --code=free --amount=100 --discount_type=percent --individual_use=true --free_shipping=true
+wp_batch db query "DELETE p, m FROM wp_posts p LEFT JOIN wp_postmeta m ON p.ID = m.post_id WHERE p.post_type = 'shop_coupon'"
+wp_batch wc --user=admin shop_coupon create --code=free --amount=100 --discount_type=percent --individual_use=true --free_shipping=true
 
-IS_HPOS_AVAILABLE=$(cli_debug wp eval "echo version_compare(\"$INSTALLED_WC_VERSION\", \"8.2\", \">=\");")
-if [[ ${IS_HPOS_AVAILABLE} ]]; then
-	info "Syncing HPOS data..."
-	cli wp wc hpos sync
+# HPOS replaced the custom order tables (COT) sync in WooCommerce 8.2.
+if [[ "$(printf '%s\n' 8.2 "$INSTALLED_WC_VERSION" | sort -V | head -1)" == 8.2 ]]; then
+	wp_batch wc hpos sync
 else
-	info "Syncing COT data..."
-	cli wp wc cot sync
+	wp_batch wc cot sync
 fi
+
+info "Activating plugins: ${PLUGINS_TO_ACTIVATE[*]}"
+cli wp plugin activate "${PLUGINS_TO_ACTIVATE[@]}"
+
+info "Running ${#WP_BATCH[@]} WP-CLI commands in one process (settings, server connection, subscription products, test coupon, order sync)..."
+wp_batch_run
 
 success "Configuration complete"
 
