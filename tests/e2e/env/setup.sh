@@ -637,14 +637,13 @@ if [[ "$E2E_USE_LOCAL_SERVER" != false ]]; then
 	fi
 	wp_batch wcpay_dev redirect_to "http://${DOCKER_HOST-host.docker.internal}:${WP_LISTEN_PORT}/wp-json/"
 	wp_batch wcpay_dev set_blog_id "$BLOG_ID"
-	wp_batch wcpay_dev refresh_account_data
 else
 	info "Will connect to the live server"
 	wp_batch wcpay_dev set_blog_id "$BLOG_ID" --blog_token="$E2E_JP_BLOG_TOKEN" --user_token="$E2E_JP_USER_TOKEN"
-	# Mirror the local path: a cold account cache makes is_available() false on the
-	# first run, so the Blocks checkout offers no payment methods until a refresh.
-	wp_batch wcpay_dev refresh_account_data
 fi
+# A cold account cache makes is_available() false on the first run, so the
+# Blocks checkout offers no payment methods until a refresh.
+wp_batch wcpay_dev refresh_account_data
 
 # ─── Optional plugins ────────────────────────────────────────────────────────
 
@@ -671,10 +670,6 @@ if [[ ! ${SKIP_WC_SUBSCRIPTIONS_TESTS} ]]; then
 	sudo mv woocommerce-subscriptions-source/woocommerce-subscriptions/* woocommerce-subscriptions
 	PLUGINS_TO_ACTIVATE+=(woocommerce-subscriptions)
 	rm -rf woocommerce-subscriptions-source
-
-	# `wp import` runs on its own after the batch (see wp-cli-batch.php), still
-	# after the account connection, as before.
-	IMPORT_SUBSCRIPTION_PRODUCTS=true
 
 	success "WooCommerce Subscriptions downloaded"
 fi
@@ -711,7 +706,9 @@ cli wp plugin activate "${PLUGINS_TO_ACTIVATE[@]}"
 info "Running ${#WP_BATCH[@]} WP-CLI commands in one process (settings, server connection, test coupon, order sync)..."
 wp_batch_run
 
-if [[ "${IMPORT_SUBSCRIPTION_PRODUCTS:-}" == true ]]; then
+# `wp import` needs its own WP-CLI process (see wp-cli-batch.php), so it runs
+# after the batch, still after the account connection.
+if [[ ! ${SKIP_WC_SUBSCRIPTIONS_TESTS} ]]; then
 	info "Importing subscription products..."
 	cli wp import wp-content/plugins/woocommerce-payments/tests/e2e/env/wc-subscription-products.xml --authors=skip
 fi
