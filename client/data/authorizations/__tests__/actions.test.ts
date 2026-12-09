@@ -5,7 +5,6 @@
  */
 import { apiFetch } from '@wordpress/data-controls';
 import { controls } from '@wordpress/data';
-import { Authorization } from 'wcpay/types/authorizations';
 
 /**
  * Internal dependencies
@@ -13,10 +12,8 @@ import { Authorization } from 'wcpay/types/authorizations';
 import {
 	submitCancelAuthorization,
 	submitCaptureAuthorization,
-	updateAuthorization,
 } from '../actions';
 import authorizationsFixture from './authorizations.fixture.json';
-import { STORE_NAME } from '../store';
 
 declare const global: {
 	wcpaySettings: {
@@ -35,6 +32,63 @@ declare const global: {
 			};
 		};
 	};
+};
+
+const expectRejectedRequest = (
+	generator: Generator,
+	operation: 'capture' | 'cancel',
+	paymentIntentId: string,
+	orderId: number,
+	apiError: object,
+	expectedMessage: string
+) => {
+	expect( generator.next().value ).toStrictEqual(
+		controls.dispatch(
+			'wc/payments/authorizations',
+			'startResolution',
+			'getAuthorization',
+			[ paymentIntentId ]
+		)
+	);
+	expect( generator.next().value ).toStrictEqual(
+		controls.dispatch(
+			'wc/payments/authorizations',
+			'setIsRequestingAuthorization',
+			true
+		)
+	);
+	expect( generator.next() ).toStrictEqual( {
+		done: false,
+		value: apiFetch( {
+			path: `/wc/v3/payments/orders/${ orderId }/${ operation }_authorization`,
+			method: 'post',
+			data: { payment_intent_id: paymentIntentId },
+		} ),
+	} );
+
+	expect( generator.throw( apiError ).value ).toStrictEqual(
+		controls.dispatch(
+			'core/notices',
+			'createErrorNotice',
+			expectedMessage
+		)
+	);
+	expect( generator.next().value ).toStrictEqual(
+		controls.dispatch(
+			'wc/payments/authorizations',
+			'finishResolution',
+			'getAuthorization',
+			[ paymentIntentId ]
+		)
+	);
+	expect( generator.next().value ).toStrictEqual(
+		controls.dispatch(
+			'wc/payments/authorizations',
+			'setIsRequestingAuthorization',
+			false
+		)
+	);
+	expect( generator.next().done ).toBe( true );
 };
 
 describe( 'Authorizations actions', () => {
@@ -79,15 +133,16 @@ describe( 'Authorizations actions', () => {
 
 			expect(
 				generator.next( {
-					id: mockPaymentIntentId,
+					id: 'pi_capture_response',
 					status: 'succeeded',
 				} ).value
-			).toEqual(
-				updateAuthorization( {
-					payment_intent_id: mockPaymentIntentId,
+			).toStrictEqual( {
+				type: 'SET_AUTHORIZATION',
+				data: {
+					payment_intent_id: 'pi_capture_response',
 					captured: true,
-				} as Authorization )
-			);
+				},
+			} );
 
 			expect( generator.next().value ).toEqual(
 				controls.dispatch(
@@ -173,197 +228,90 @@ describe( 'Authorizations actions', () => {
 			expect( generator.next().done ).toStrictEqual( true );
 		} );
 
-		test( 'should show notice on error', () => {
-			const generator = submitCaptureAuthorization( 'pi_4242', 42 );
-			generator.next();
-
-			expect( generator.throw( { code: 'error' } ).value ).toEqual(
-				controls.dispatch(
-					'core/notices',
-					'createErrorNotice',
-					'There has been an error capturing the payment for order #42. Unable to process the payment. Please try again later.'
-				)
-			);
-		} );
-
-		describe( 'error handling', () => {
-			beforeEach( () => {
-				global.wcpaySettings = {
-					zeroDecimalCurrencies: [],
-					connect: {
-						country: 'US',
-					},
-					currencyData: {
-						USD: {
-							code: 'USD',
-							symbol: '$',
-							symbolPosition: 'left',
-							thousandSeparator: ',',
-							decimalSeparator: '.',
-							precision: 2,
-						},
-					},
-				};
-			} );
-
-			it( 'should create error notice with API error message', () => {
-				const generator = submitCaptureAuthorization( 'pi_123', 123 );
-
-				// Mock the start of the capture process
-				expect( generator.next().value ).toEqual(
-					controls.dispatch(
-						STORE_NAME,
-						'startResolution',
-						'getAuthorization',
-						[ 'pi_123' ]
-					)
-				);
-
-				expect( generator.next().value ).toEqual(
-					controls.dispatch(
-						STORE_NAME,
-						'setIsRequestingAuthorization',
-						true
-					)
-				);
-
-				// Mock API error response
-				const apiError = {
+		test.each( [
+			{
+				name: 'without error data',
+				error: { code: 'error' },
+				message:
+					'Unable to process the payment. Please try again later.',
+			},
+			{
+				name: 'for an already refunded order',
+				error: {
 					code: 'wcpay_refunded_order_uncapturable',
 					message:
 						'Payment cannot be captured for partially or fully refunded orders.',
 					data: { status: 400 },
-				};
-
-				// Simulate API error
-				expect( generator.throw( apiError ).value ).toEqual(
-					controls.dispatch(
-						'core/notices',
-						'createErrorNotice',
-						'There has been an error capturing the payment for order #123. Payment cannot be processed for partially or fully refunded orders.'
-					)
+				},
+				message:
+					'Payment cannot be processed for partially or fully refunded orders.',
+			},
+			{
+				name: 'when minimum amount details are missing',
+				error: {
+					code: 'wcpay_capture_error',
+					data: { status: 400, error_type: 'amount_too_small' },
+				},
+				message: 'The payment amount is too small to be processed.',
+			},
+			{
+				name: 'for an unknown code with an HTTP status',
+				error: { code: 'unknown_error', data: { status: 500 } },
+				message:
+					'Unable to process the payment. Please try again later.',
+			},
+		] )(
+			'reports a rejected capture $name and clears loading',
+			( { error, message } ) => {
+				expectRejectedRequest(
+					submitCaptureAuthorization( 'pi_123', 123 ),
+					'capture',
+					'pi_123',
+					123,
+					error,
+					`There has been an error capturing the payment for order #123. ${ message }`
 				);
+			}
+		);
 
-				// Verify cleanup in finally block
-				expect( generator.next().value ).toEqual(
-					controls.dispatch(
-						STORE_NAME,
-						'finishResolution',
-						'getAuthorization',
-						[ 'pi_123' ]
-					)
-				);
-
-				expect( generator.next().value ).toEqual(
-					controls.dispatch(
-						STORE_NAME,
-						'setIsRequestingAuthorization',
-						false
-					)
-				);
+		it( 'reports the formatted minimum amount after a rejected capture', () => {
+			const settings = jest.replaceProperty( global, 'wcpaySettings', {
+				zeroDecimalCurrencies: [],
+				connect: { country: 'US' },
+				currencyData: {
+					USD: {
+						code: 'USD',
+						symbol: '$',
+						symbolPosition: 'left',
+						thousandSeparator: ',',
+						decimalSeparator: '.',
+						precision: 2,
+					},
+				},
 			} );
 
-			it( 'should create error notice with amount too small error details', () => {
-				const generator = submitCaptureAuthorization( 'pi_123', 123 );
-
-				// Skip initial dispatch calls
-				generator.next();
-				generator.next();
-
-				// Mock API error for amount too small
-				const apiError = {
-					code: 'wcpay_capture_error',
-					data: {
-						status: 400,
-						extra_details: {
-							minimum_amount: 50,
-							minimum_amount_currency: 'USD',
+			try {
+				expectRejectedRequest(
+					submitCaptureAuthorization( 'pi_123', 123 ),
+					'capture',
+					'pi_123',
+					123,
+					{
+						code: 'wcpay_capture_error',
+						data: {
+							status: 400,
+							extra_details: {
+								minimum_amount: 50,
+								minimum_amount_currency: 'USD',
+							},
+							error_type: 'amount_too_small',
 						},
-						error_type: 'amount_too_small',
 					},
-				};
-
-				expect( generator.throw( apiError ).value ).toEqual(
-					controls.dispatch(
-						'core/notices',
-						'createErrorNotice',
-						'There has been an error capturing the payment for order #123. The minimum amount that can be processed is $0.50 USD.'
-					)
+					'There has been an error capturing the payment for order #123. The minimum amount that can be processed is $0.50 USD.'
 				);
-			} );
-
-			it( 'should create error notice with amount too small when amount details are missing', () => {
-				const generator = submitCaptureAuthorization( 'pi_123', 123 );
-
-				// Skip initial dispatch calls
-				generator.next();
-				generator.next();
-
-				// Mock API error for amount too small
-				const apiError = {
-					code: 'wcpay_capture_error',
-					data: {
-						status: 400,
-						error_type: 'amount_too_small',
-					},
-				};
-
-				expect( generator.throw( apiError ).value ).toEqual(
-					controls.dispatch(
-						'core/notices',
-						'createErrorNotice',
-						'There has been an error capturing the payment for order #123. The payment amount is too small to be processed.'
-					)
-				);
-			} );
-
-			it( 'should create error notice with fallback message when API error has no message', () => {
-				const generator = submitCaptureAuthorization( 'pi_123', 123 );
-
-				// Skip initial dispatch calls
-				generator.next();
-				generator.next();
-
-				// Mock API error without message
-				const apiError = {
-					code: 'unknown_error',
-					data: { status: 500 },
-				};
-
-				expect( generator.throw( apiError ).value ).toEqual(
-					controls.dispatch(
-						'core/notices',
-						'createErrorNotice',
-						'There has been an error capturing the payment for order #123. Unable to process the payment. Please try again later.'
-					)
-				);
-			} );
-
-			it( 'should show default error notice for unknown error code', () => {
-				const generator = submitCaptureAuthorization(
-					'pi_unknown',
-					999
-				);
-
-				// Start the generator to the point where it would throw an error
-				generator.next();
-				generator.next();
-
-				// Mock an API error with an unknown error code
-				const apiError = {
-					code: 'unknown_error_code',
-					data: { status: 500 },
-				};
-
-				// Expect the default error message to be dispatched
-				expect( generator.throw( apiError ).value ).toEqual(
-					controls.dispatch(
-						'core/notices',
-						'createErrorNotice',
-						'There has been an error capturing the payment for order #999. Unable to process the payment. Please try again later.'
-					)
-				);
-			} );
+			} finally {
+				settings.restore();
+			}
 		} );
 	} );
 
@@ -373,7 +321,7 @@ describe( 'Authorizations actions', () => {
 			payment_intent_id: mockPaymentIntentId,
 		} = authorizationsFixture[ 0 ];
 
-		test( 'should capture authorization and show success notice.', () => {
+		test( 'should cancel authorization and show success notice.', () => {
 			const generator = submitCancelAuthorization(
 				mockPaymentIntentId,
 				mockOrderId
@@ -408,15 +356,16 @@ describe( 'Authorizations actions', () => {
 
 			expect(
 				generator.next( {
-					id: mockPaymentIntentId,
-					status: 'succeeded',
+					id: 'pi_cancel_response',
+					status: 'canceled',
 				} ).value
-			).toEqual(
-				updateAuthorization( {
-					payment_intent_id: mockPaymentIntentId,
-					captured: true,
-				} as Authorization )
-			);
+			).toStrictEqual( {
+				type: 'SET_AUTHORIZATION',
+				data: {
+					payment_intent_id: 'pi_cancel_response',
+					captured: false,
+				},
+			} );
 
 			expect( generator.next().value ).toEqual(
 				controls.dispatch(
@@ -494,64 +443,41 @@ describe( 'Authorizations actions', () => {
 			expect( generator.next().done ).toStrictEqual( true );
 		} );
 
-		test( 'should show notice on error', () => {
-			const generator = submitCancelAuthorization( 'pi_4242', 42 );
-			generator.next();
-
-			expect( generator.throw( { code: 'error' } ).value ).toEqual(
-				controls.dispatch(
-					'core/notices',
-					'createErrorNotice',
-					'There has been an error canceling the payment for order #42. Unable to process the payment. Please try again later.'
-				)
-			);
-		} );
-
-		describe( 'error handling', () => {
-			it( 'should create error notice with API error message', () => {
-				const generator = submitCancelAuthorization( 'pi_123', 123 );
-
-				// Skip initial dispatch calls
-				generator.next();
-				generator.next();
-
-				// Mock API error response
-				const apiError = {
+		test.each( [
+			{
+				name: 'without error data',
+				error: { code: 'error' },
+				message:
+					'Unable to process the payment. Please try again later.',
+			},
+			{
+				name: 'for a payment in an ineligible state',
+				error: {
 					code: 'wcpay_payment_uncapturable',
 					message: 'The payment cannot be canceled at this time.',
 					data: { status: 400 },
-				};
-
-				expect( generator.throw( apiError ).value ).toEqual(
-					controls.dispatch(
-						'core/notices',
-						'createErrorNotice',
-						'There has been an error canceling the payment for order #123. This payment cannot be processed in its current state.'
-					)
+				},
+				message:
+					'This payment cannot be processed in its current state.',
+			},
+			{
+				name: 'for an unknown code with an HTTP status',
+				error: { code: 'unknown_error', data: { status: 500 } },
+				message:
+					'Unable to process the payment. Please try again later.',
+			},
+		] )(
+			'reports a rejected cancellation $name and clears loading',
+			( { error, message } ) => {
+				expectRejectedRequest(
+					submitCancelAuthorization( 'pi_123', 123 ),
+					'cancel',
+					'pi_123',
+					123,
+					error,
+					`There has been an error canceling the payment for order #123. ${ message }`
 				);
-			} );
-
-			it( 'should create error notice with fallback message when API error has no message', () => {
-				const generator = submitCancelAuthorization( 'pi_123', 123 );
-
-				// Skip initial dispatch calls
-				generator.next();
-				generator.next();
-
-				// Mock API error without message
-				const apiError = {
-					code: 'unknown_error',
-					data: { status: 500 },
-				};
-
-				expect( generator.throw( apiError ).value ).toEqual(
-					controls.dispatch(
-						'core/notices',
-						'createErrorNotice',
-						'There has been an error canceling the payment for order #123. Unable to process the payment. Please try again later.'
-					)
-				);
-			} );
-		} );
+			}
+		);
 	} );
 } );

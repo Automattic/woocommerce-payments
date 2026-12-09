@@ -1,99 +1,122 @@
 /**
  * Internal dependencies
  */
-import { resolveWoopayAppearance } from '../resolve';
 import { getConfig } from 'wcpay/utils/checkout';
 import { getAppearance } from 'checkout/upe-styles';
-import { getAppearanceType } from 'wcpay/checkout/utils';
-import {
-	isSupportedThemeEntrypoint,
-	isShortcodeCheckout,
-} from 'wcpay/checkout/woopay/utils';
-import { maybePersistWoopayAppearance } from 'wcpay/checkout/woopay/appearance/persist';
 
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
 } ) );
 jest.mock( 'checkout/upe-styles', () => ( {
+	...jest.requireActual( 'checkout/upe-styles' ),
 	getAppearance: jest.fn(),
 } ) );
-jest.mock( 'wcpay/checkout/utils', () => ( {
-	getAppearanceType: jest.fn(),
-} ) );
-jest.mock( 'wcpay/checkout/woopay/utils', () => ( {
-	isSupportedThemeEntrypoint: jest.fn(),
-	isShortcodeCheckout: jest.fn(),
-} ) );
-jest.mock( 'wcpay/checkout/woopay/appearance/persist', () => ( {
-	maybePersistWoopayAppearance: jest.fn(),
-} ) );
+
+const AJAX_URL = 'https://example.org/?wc-ajax=%%endpoint%%';
+const SAVED_APPEARANCE = { theme: 'stripe' };
 
 describe( 'resolveWoopayAppearance', () => {
+	let page;
+	let fetchAppearance;
+	let resolveWoopayAppearance;
+
 	beforeEach( () => {
-		jest.clearAllMocks();
-		getAppearanceType.mockReturnValue( 'shortcode_checkout' );
-		isSupportedThemeEntrypoint.mockReturnValue( true );
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					isWooPayGlobalThemeSupportEnabled: true,
+					wcAjaxUrl: AJAX_URL,
+					woopaySessionNonce: 'appearance-nonce',
+				} )[ key ]
+		);
+		page = document.createElement( 'div' );
+		page.className = 'wp-block-woocommerce-checkout';
+		document.body.appendChild( page );
+		fetchAppearance = jest.spyOn( global, 'fetch' ).mockResolvedValue( {} );
+		jest.isolateModules( () => {
+			( { resolveWoopayAppearance } = require( '../resolve' ) );
+		} );
+	} );
+
+	afterEach( () => {
+		page.remove();
+		fetchAppearance.mockRestore();
+		getConfig.mockReset();
+		getAppearance.mockReset();
 	} );
 
 	it( 'returns null when global theme support is disabled', () => {
-		getConfig.mockReturnValue( false );
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					isWooPayGlobalThemeSupportEnabled: false,
+					woopayAppearance: SAVED_APPEARANCE,
+				} )[ key ]
+		);
 
 		expect( resolveWoopayAppearance() ).toBeNull();
 		expect( getAppearance ).not.toHaveBeenCalled();
+		expect( fetchAppearance ).not.toHaveBeenCalled();
 	} );
 
 	it( 'returns null when appearance type is not supported', () => {
-		isSupportedThemeEntrypoint.mockReturnValue( false );
-		getConfig.mockImplementation( ( key ) => {
-			if ( key === 'isWooPayGlobalThemeSupportEnabled' ) return true;
-			return null;
-		} );
+		page.className = 'shop-page';
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					isWooPayGlobalThemeSupportEnabled: true,
+					woopayAppearance: SAVED_APPEARANCE,
+				} )[ key ]
+		);
 
 		expect( resolveWoopayAppearance() ).toBeNull();
+		expect( fetchAppearance ).not.toHaveBeenCalled();
 	} );
 
 	it( 'returns server appearance when available', () => {
 		const serverAppearance = { theme: 'stripe' };
-		getConfig.mockImplementation( ( key ) => {
-			if ( key === 'isWooPayGlobalThemeSupportEnabled' ) return true;
-			if ( key === 'woopayAppearance' ) return serverAppearance;
-			return null;
-		} );
+		getConfig.mockImplementation(
+			( key ) =>
+				( {
+					isWooPayGlobalThemeSupportEnabled: true,
+					woopayAppearance: serverAppearance,
+				} )[ key ]
+		);
 
 		expect( resolveWoopayAppearance() ).toBe( serverAppearance );
 		expect( getAppearance ).not.toHaveBeenCalled();
-		expect( maybePersistWoopayAppearance ).not.toHaveBeenCalled();
+		expect( fetchAppearance ).not.toHaveBeenCalled();
 	} );
 
 	it( 'falls back to DOM extraction on shortcode checkout and persists', () => {
+		page.className = 'woocommerce-billing-fields';
+		const getCheckoutConfig = getConfig.getMockImplementation();
+		getConfig.mockImplementation( ( key ) =>
+			key === 'isShortcodeCheckout' ? true : getCheckoutConfig( key )
+		);
 		const domAppearance = { theme: 'night' };
-		getConfig.mockImplementation( ( key ) => {
-			if ( key === 'isWooPayGlobalThemeSupportEnabled' ) return true;
-			if ( key === 'woopayAppearance' ) return null;
-			return null;
-		} );
-		isShortcodeCheckout.mockReturnValue( true );
 		getAppearance.mockReturnValue( domAppearance );
 
 		expect( resolveWoopayAppearance() ).toBe( domAppearance );
 		expect( getAppearance ).toHaveBeenCalledWith(
-			'shortcode_checkout',
+			'woopay_shortcode_checkout',
 			true
 		);
-		expect( maybePersistWoopayAppearance ).toHaveBeenCalledWith(
-			domAppearance
+		expect( fetchAppearance ).toHaveBeenCalledWith(
+			'https://example.org/?wc-ajax=wcpay_shopper_set_woopay_appearance',
+			expect.objectContaining( {
+				method: 'POST',
+				credentials: 'same-origin',
+			} )
 		);
+		const [ , { body } ] = fetchAppearance.mock.calls[ 0 ];
+		expect( body.get( '_ajax_nonce' ) ).toBe( 'appearance-nonce' );
+		expect( body.get( 'appearance[theme]' ) ).toBe( 'night' );
 	} );
 
 	it( 'returns null when no server appearance and not on shortcode checkout', () => {
-		getConfig.mockImplementation( ( key ) => {
-			if ( key === 'isWooPayGlobalThemeSupportEnabled' ) return true;
-			if ( key === 'woopayAppearance' ) return null;
-			return null;
-		} );
-		isShortcodeCheckout.mockReturnValue( false );
-
 		expect( resolveWoopayAppearance() ).toBeNull();
 		expect( getAppearance ).not.toHaveBeenCalled();
+		expect( fetchAppearance ).not.toHaveBeenCalled();
 	} );
 } );

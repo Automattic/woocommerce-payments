@@ -2,36 +2,51 @@
  * External dependencies
  */
 import apiFetch from '@wordpress/api-fetch';
+import $ from 'jquery';
 
 /**
  * Internal dependencies
  */
-import ExpressCheckoutCartApi, {
-	__resetRefreshedNoncesForTests,
-} from '../cart-api';
-import {
-	rememberElementCurrency,
-	__resetElementCurrencyForTests,
-} from '../utils/element-currency-cache';
+import { classicPageListeners } from '../__fixtures__/classic-page';
+import { replaceProperties } from '../__fixtures__/properties';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-global.wcpayExpressCheckoutParams = {};
-global.wcpayExpressCheckoutParams.nonce = {};
-global.wcpayExpressCheckoutParams.nonce.store_api_nonce =
-	'global_store_api_nonce';
-global.wcpayExpressCheckoutParams.nonce.tokenized_cart_nonce =
-	'global_tokenized_cart_nonce';
-global.wcpayExpressCheckoutParams.nonce.tokenized_cart_session_nonce =
-	'global_tokenized_cart_session_nonce';
-global.wcpayExpressCheckoutParams.checkout = {};
-global.wcpayExpressCheckoutParams.checkout.currency_code = 'USD';
-
 describe( 'ExpressCheckoutCartApi', () => {
+	let ExpressCheckoutCartApi;
+	let rememberElementCurrency;
+	let restoreConfig;
+	let restoreNonceMiddleware;
+
+	beforeEach( () => {
+		restoreConfig = replaceProperties( global, {
+			wcpayExpressCheckoutParams: {
+				nonce: {
+					store_api_nonce: 'global_store_api_nonce',
+					tokenized_cart_nonce: 'global_tokenized_cart_nonce',
+					tokenized_cart_session_nonce:
+						'global_tokenized_cart_session_nonce',
+				},
+				checkout: { currency_code: 'USD' },
+			},
+		} );
+		restoreNonceMiddleware = replaceProperties( apiFetch, {
+			setNonce: undefined,
+		} );
+		delete apiFetch.setNonce;
+		// Each shopper scenario starts with its own nonce and currency caches.
+		jest.isolateModules( () => {
+			ExpressCheckoutCartApi = require( '../cart-api' ).default;
+			( {
+				rememberElementCurrency,
+			} = require( '../utils/element-currency-cache' ) );
+		} );
+	} );
+
 	afterEach( () => {
-		jest.resetAllMocks();
-		__resetElementCurrencyForTests();
-		__resetRefreshedNoncesForTests();
+		apiFetch.mockReset();
+		restoreNonceMiddleware();
+		restoreConfig();
 	} );
 
 	it( 'should allow to create an anonymous cart for a specific class instance, without affecting other instances', async () => {
@@ -74,6 +89,27 @@ describe( 'ExpressCheckoutCartApi', () => {
 			json: () => Promise.resolve( {} ),
 		} );
 
+		await anotherApi.updateCustomer( {
+			billing_address: { last_name: 'Last' },
+		} );
+		expect( apiFetch ).toHaveBeenNthCalledWith(
+			1,
+			expect.objectContaining( {
+				method: 'POST',
+				path: '/wc/store/v1/cart/update-customer?currency=USD',
+				// The refreshed Store API nonce belongs to both carts. The session belongs to `api`.
+				headers: {
+					'X-WooPayments-Tokenized-Cart': true,
+					'X-WooPayments-Tokenized-Cart-Session-Nonce':
+						'global_tokenized_cart_session_nonce',
+					'X-WooPayments-Tokenized-Cart-Nonce':
+						'global_tokenized_cart_nonce',
+					Nonce: 'nonce-value',
+				},
+				data: { billing_address: { last_name: 'Last' } },
+			} )
+		);
+
 		await api.updateCustomer( {
 			billing_address: { first_name: 'First' },
 		} );
@@ -95,33 +131,6 @@ describe( 'ExpressCheckoutCartApi', () => {
 				} ),
 				data: expect.objectContaining( {
 					billing_address: { first_name: 'First' },
-				} ),
-			} )
-		);
-
-		apiFetch.mockClear();
-		apiFetch.mockResolvedValue( {
-			headers: new Headers(),
-			json: () => Promise.resolve( {} ),
-		} );
-		await anotherApi.updateCustomer( {
-			billing_address: { last_name: 'Last' },
-		} );
-		expect( apiFetch ).toHaveBeenLastCalledWith(
-			expect.objectContaining( {
-				method: 'POST',
-				path: expect.stringContaining(
-					'/wc/store/v1/cart/update-customer'
-				),
-				// the cart session stays with `api`, but the Store API nonce belongs to the shopper.
-				headers: expect.objectContaining( {
-					'X-WooPayments-Tokenized-Cart': true,
-					'X-WooPayments-Tokenized-Cart-Nonce':
-						'global_tokenized_cart_nonce',
-					Nonce: 'nonce-value',
-				} ),
-				data: expect.objectContaining( {
-					billing_address: { last_name: 'Last' },
 				} ),
 			} )
 		);
@@ -432,35 +441,99 @@ describe( 'ExpressCheckoutCartApi', () => {
 
 		it( 'should retry once with the fresh nonces from the rejection', async () => {
 			global.wcpayExpressCheckoutParams.button_context = 'product';
+			const variationForm = document.createElement( 'form' );
+			variationForm.className = 'cart variations_form';
+			variationForm.innerHTML = `
+				<div class="variations">
+					<label for="pa_color">Color</label>
+					<select id="pa_color" data-attribute_name="attribute_pa_color">
+						<option value="blue" selected>Blue</option>
+					</select>
+				</div>
+				<div class="single_variation_wrap">
+					<input type="hidden" name="product_id" value="41">
+					<div class="quantity"><input class="qty" value="3"></div>
+				</div>
+			`;
+			document.body.appendChild( variationForm );
+			const listeners = classicPageListeners( $ );
+			const restoreJQuery = replaceProperties( global, { jQuery: $ } );
 			apiFetch.mockRejectedValueOnce( invalidNonceError() );
 			apiFetch.mockResolvedValueOnce( {
 				headers: new Headers(),
 				json: () => Promise.resolve( { items: [] } ),
 			} );
 
-			const api = new ExpressCheckoutCartApi();
-			api.useSeparateCart();
+			try {
+				let api;
+				const stopCollecting = listeners.start();
+				try {
+					jest.isolateModules( () => {
+						require( '../shortcode-buttons-express/compatibility/wc-product-page' );
+						const CartApi = require( '../cart-api' ).default;
+						api = new CartApi();
+					} );
+				} finally {
+					stopCollecting();
+				}
 
-			await expect( api.addProductToCart() ).resolves.toEqual( {
-				items: [],
-			} );
+				api.useSeparateCart();
+				await expect( api.addProductToCart() ).resolves.toStrictEqual( {
+					items: [],
+				} );
 
-			expect( apiFetch ).toHaveBeenCalledTimes( 2 );
-			expect( apiFetch ).toHaveBeenLastCalledWith(
-				expect.objectContaining( {
-					path: expect.stringContaining(
-						'/wc/store/v1/cart/add-item'
-					),
-					headers: expect.objectContaining( {
-						Nonce: 'fresh_store_api_nonce',
-						'X-WooPayments-Tokenized-Cart-Nonce':
-							'fresh_tokenized_cart_nonce',
-						'X-WooPayments-Tokenized-Cart-Session-Nonce':
-							'fresh_tokenized_cart_session_nonce',
-						'X-WooPayments-Tokenized-Cart-Session': '',
-					} ),
-				} )
-			);
+				const selectedVariation = expect.arrayContaining( [
+					{ attribute: 'Color', value: 'blue' },
+					{ attribute: 'attribute_pa_color', value: 'blue' },
+				] );
+				expect(
+					apiFetch.mock.calls.map( ( [ request ] ) => request )
+				).toStrictEqual( [
+					{
+						method: 'POST',
+						parse: false,
+						path: '/wc/store/v1/cart/add-item?currency=USD',
+						data: {
+							id: 41,
+							quantity: 3,
+							variation: selectedVariation,
+						},
+						headers: {
+							Nonce: 'global_store_api_nonce',
+							'X-WooPayments-Tokenized-Cart-Nonce':
+								'global_tokenized_cart_nonce',
+							'X-WooPayments-Tokenized-Cart-Session-Nonce':
+								'global_tokenized_cart_session_nonce',
+							'X-WooPayments-Tokenized-Cart-Session': '',
+						},
+					},
+					{
+						method: 'POST',
+						parse: false,
+						path: '/wc/store/v1/cart/add-item?currency=USD',
+						data: {
+							id: 41,
+							quantity: 3,
+							variation: selectedVariation,
+						},
+						headers: {
+							Nonce: 'fresh_store_api_nonce',
+							'X-WooPayments-Tokenized-Cart-Nonce':
+								'fresh_tokenized_cart_nonce',
+							'X-WooPayments-Tokenized-Cart-Session-Nonce':
+								'fresh_tokenized_cart_session_nonce',
+							'X-WooPayments-Tokenized-Cart-Session': '',
+						},
+					},
+				] );
+				for ( const [ { data } ] of apiFetch.mock.calls ) {
+					expect( data.variation ).toHaveLength( 2 );
+				}
+			} finally {
+				listeners.dispose();
+				variationForm.remove();
+				restoreJQuery();
+			}
 		} );
 
 		it( 'should tell the Blocks nonce middleware about the fresh nonce before retrying', async () => {

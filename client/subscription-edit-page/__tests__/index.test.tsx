@@ -2,566 +2,501 @@
 /**
  * External dependencies
  */
-import { render, screen, waitFor, act } from '@testing-library/react';
-import React from 'react';
-
-// Mock jQuery before importing the component
-const mockOn = jest.fn();
-const mockOff = jest.fn();
-const mockJQuery = jest.fn( () => ( { on: mockOn, off: mockOff } ) );
-( global as any ).jQuery = mockJQuery;
-
-// Mock @wordpress/i18n
-jest.mock( '@wordpress/i18n', () => ( {
-	// eslint-disable-next-line @typescript-eslint/naming-convention
-	__: ( text: string ) => text,
-} ) );
+import { act, within } from '@testing-library/react';
+import type { Root } from 'react-dom/client';
 
 /**
  * Internal dependencies
  */
-import { PaymentMethodSelect, fetchUserTokens, clearTokenCache } from '..';
+import { fetchUserTokens } from '..';
 import type { Token } from '../types';
+import { overrideProperty, shareReactRuntime } from 'jest-utils/browser-state';
 
-describe( 'PaymentMethodSelect Component', () => {
-	const mockTokens: Token[] = [
-		{ tokenId: 1, displayName: 'Visa •••• 1234', isDefault: true },
-		{ tokenId: 2, displayName: 'Mastercard •••• 5678', isDefault: false },
-		{ tokenId: 3, displayName: 'Amex •••• 9012', isDefault: false },
-	];
+const reactDom: typeof import( 'react-dom/client' ) = shareReactRuntime();
+const GATEWAY = 'woocommerce_payments_amazon_pay';
+const cardGateway = 'woocommerce_payments';
+const ajaxUrl = 'http://test.com/wp-admin/admin-ajax.php';
+const NONCE = 'test-nonce';
+const amazonInput =
+	'_payment_method_meta[woocommerce_payments_amazon_pay][wc_order_tokens][token]';
+const cardInput =
+	'_payment_method_meta[woocommerce_payments][wc_order_tokens][token]';
+const tokens: Token[] = [
+	{ tokenId: 1, displayName: 'Visa •••• 1234', isDefault: true },
+	{ tokenId: 2, displayName: 'Mastercard •••• 5678', isDefault: false },
+	{ tokenId: 3, displayName: 'Amex •••• 9012', isDefault: false },
+];
+const otherCustomerTokens: Token[] = [
+	{
+		tokenId: 7,
+		displayName: 'Amazon Pay (buyer@example.test)',
+		isDefault: true,
+	},
+];
+const otherCardTokens: Token[] = [
+	{ tokenId: 9, displayName: 'Visa •••• 9876', isDefault: true },
+];
+const amazonTokens: Token[] = [
+	{
+		tokenId: 5,
+		displayName: 'Amazon Pay (first@example.test)',
+		isDefault: true,
+	},
+	{
+		tokenId: 6,
+		displayName: 'Amazon Pay (second@example.test)',
+		isDefault: false,
+	},
+];
+const tokensWithoutDefault = tokens.slice( 0, 2 ).map( ( token ) => ( {
+	...token,
+	isDefault: false,
+} ) );
 
-	const tokensWithoutDefault: Token[] = [
-		{ tokenId: 1, displayName: 'Visa •••• 1234', isDefault: false },
-		{ tokenId: 2, displayName: 'Mastercard •••• 5678', isDefault: false },
-	];
+const jquery =
+	jest.requireActual<
+		( element: HTMLSelectElement ) => { trigger: ( event: string ) => void }
+	>( 'jquery' );
 
-	beforeEach( () => {
-		jest.clearAllMocks();
-		clearTokenCache();
-		document.body.innerHTML = '';
+const tokenResponse = ( value: Token[] ) =>
+	new Response(
+		JSON.stringify( { success: true, data: { tokens: value } } )
+	);
+
+type SelectorOptions = {
+	userId?: number;
+	value?: number;
+	initialTokens?: Token[];
+	gatewayId?: string;
+};
+
+function appendSelector(
+	form: HTMLFormElement,
+	name: string,
+	gatewayId: string,
+	{ userId = 0, value = 0, initialTokens = [] }: SelectorOptions
+) {
+	const slot = document.createElement( 'span' );
+	slot.className = 'wcpay-subscription-payment-method';
+	slot.setAttribute(
+		'data-wcpay-pm-selector',
+		JSON.stringify( {
+			userId,
+			value,
+			tokens: initialTokens,
+			gatewayId,
+			ajaxUrl: ajaxUrl,
+			nonce: NONCE,
+		} )
+	);
+	const nativeSelect = document.createElement( 'select' );
+	nativeSelect.name = name;
+	for ( const token of initialTokens ) {
+		nativeSelect.add(
+			new Option(
+				token.displayName,
+				String( token.tokenId ),
+				false,
+				token.tokenId === value
+			)
+		);
+	}
+	slot.append( nativeSelect );
+	form.append( slot );
+	return slot;
+}
+
+let request: jest.MockedFunction< typeof fetch >;
+let restoreFetch: () => void;
+
+beforeEach( () => {
+	request = jest.fn();
+	restoreFetch = overrideProperty( globalThis, 'fetch', request );
+} );
+
+afterEach( () => {
+	restoreFetch();
+} );
+
+describe( 'Payment method selector on the subscription editor', () => {
+	let form: HTMLFormElement;
+	let unmount: ( () => void ) | undefined;
+
+	afterEach( () => {
+		try {
+			unmount?.();
+		} finally {
+			form?.remove();
+			unmount = undefined;
+		}
 	} );
 
-	describe( 'Initial Rendering States', () => {
-		test( 'renders "please select customer" message when userId is 0', () => {
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
+	function openEditor(
+		options: SelectorOptions = {},
+		includeAmazon = false
+	) {
+		const incomingSlots = Array.from(
+			document.querySelectorAll( '.wcpay-subscription-payment-method' ),
+			( element ) => ( {
+				element,
+				classes: element.getAttribute( 'class' ) ?? '',
+			} )
+		);
+		const incomingCustomers = document.querySelectorAll(
+			'[id="customer_user"]'
+		);
+		form = document.createElement( 'form' );
+		form.innerHTML = `
+			<label for="customer_user">Customer</label>
+			<select id="customer_user">
+				<option value="0">No customer</option>
+				<option value="1">Customer one</option>
+				<option value="2">Customer two</option>
+				<option value="123">Customer 123</option>
+			</select>
+		`;
+		const gateway = options.gatewayId ?? cardGateway;
+		const name = gateway === cardGateway ? cardInput : amazonInput;
+		const slot = appendSelector( form, name, gateway, options );
+		const amazonSlot = includeAmazon
+			? appendSelector( form, amazonInput, GATEWAY, options )
+			: null;
+		document.body.prepend( form );
+
+		// The production module owns its cache and mounts its own React roots on import.
+		// Track the real roots only to unmount them before removing the form.
+		const roots: Root[] = [];
+		const restoreJQuery = overrideProperty( globalThis, 'jQuery', jquery );
+		const closeEditor = () => {
+			unmount = undefined;
+			try {
+				act( () =>
+					roots.splice( 0 ).forEach( ( root ) => root.unmount() )
+				);
+			} finally {
+				restoreJQuery();
+			}
+		};
+		unmount = closeEditor;
+		try {
+			// Hide only the bootstrap selectors. The incoming elements stay
+			// attached so their focus, selection and event listeners are intact.
+			for ( const { element } of incomingSlots ) {
+				element.classList.remove( 'wcpay-subscription-payment-method' );
+			}
+			for ( const element of incomingCustomers ) {
+				element.removeAttribute( 'id' );
+			}
+			jest.isolateModules( () => {
+				const createRoot = reactDom.createRoot;
+				const restoreCreateRoot = overrideProperty(
+					reactDom,
+					'createRoot',
+					( ...args: Parameters< typeof createRoot > ) => {
+						const root = createRoot( ...args );
+						if ( args[ 0 ] === slot || args[ 0 ] === amazonSlot ) {
+							roots.push( root );
+						}
+						return root;
+					}
+				);
+				try {
+					act( () => {
+						jest.requireActual( '..' );
+					} );
+				} finally {
+					restoreCreateRoot();
+				}
+			} );
+		} finally {
+			for ( const { element, classes } of incomingSlots ) {
+				element.setAttribute( 'class', classes );
+			}
+			for ( const element of incomingCustomers ) {
+				element.id = 'customer_user';
+			}
+		}
+
+		const customer = within( form ).getByRole< HTMLSelectElement >(
+			'combobox',
+			{
+				name: 'Customer',
+			}
+		);
+		const selectCustomer = (
+			userId: number,
+			event: 'change' | 'select2:select' = 'change'
+		) =>
+			act( async () => {
+				customer.value = String( userId );
+				if ( event === 'select2:select' ) {
+					jquery( customer ).trigger( event );
+				} else {
+					customer.dispatchEvent(
+						new Event( event, { bubbles: true } )
+					);
+				}
+			} );
+		return {
+			act,
+			payment: within( slot ),
+			amazon: amazonSlot ? within( amazonSlot ) : null,
+			selectCustomer,
+			unmount: closeEditor,
+		};
+	}
+
+	test.each( [ 0, -1 ] )(
+		'asks for a customer when the initial customer ID is %i',
+		( userId ) => {
+			const { payment } = openEditor( { userId } );
 
 			expect(
-				screen.getByText( 'Please select a customer first' )
+				payment.getByRole( 'option', {
+					name: 'Please select a customer first',
+				} )
 			).toBeInTheDocument();
-		} );
+		}
+	);
 
-		test( 'renders "please select customer" message when userId is negative', () => {
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ -1 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
+	test( 'asks for a payment method when the selected customer has no cached tokens', () => {
+		const { payment } = openEditor( { userId: 1 } );
 
-			expect(
-				screen.getByText( 'Please select a customer first' )
-			).toBeInTheDocument();
-		} );
-
-		test( 'renders placeholder when userId > 0 but cache is empty', () => {
-			// When userId > 0 but cache has no tokens, component shows
-			// empty select with placeholder (not loading state)
-			// because the component only fetches on customer select change
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 1 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			expect(
-				screen.getByText( 'Please select a payment method' )
-			).toBeInTheDocument();
-		} );
+		expect(
+			payment.getByRole( 'option', {
+				name: 'Please select a payment method',
+			} )
+		).toBeInTheDocument();
+		expect( request ).not.toHaveBeenCalled();
 	} );
 
-	describe( 'Loading State', () => {
-		test( 'shows loading when customer select change triggers fetch', async () => {
-			// Mock fetch to never resolve during initial check
-			global.fetch = jest.fn(
-				() =>
-					new Promise( () => {
-						// Never resolves - simulates slow network
-					} )
-			);
+	test( 'shows loading until the selected customer tokens arrive', async () => {
+		let respond!: ( response: Response ) => void;
+		const response = new Promise< Response >( ( resolve ) => {
+			respond = resolve;
+		} );
+		request.mockReturnValueOnce( response );
+		const editor = openEditor();
 
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
-
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			// Initially shows "select customer" since userId is 0
+		expect(
+			editor.payment.getByRole( 'option', {
+				name: 'Please select a customer first',
+			} )
+		).toBeInTheDocument();
+		try {
+			await editor.selectCustomer( 1 );
+			expect( editor.payment.getByText( 'Loading…' ) ).toBeVisible();
 			expect(
-				screen.getByText( 'Please select a customer first' )
-			).toBeInTheDocument();
-
-			// Trigger customer selection change
-			const select = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			select.value = '1';
-
-			await act( async () => {
-				select.dispatchEvent( new Event( 'change' ) );
-			} );
-
-			// Now should show loading (fetch is pending)
-			expect( screen.getByText( 'Loading…' ) ).toBeInTheDocument();
-		} );
-
-		test( 'shows tokens after fetch resolves', async () => {
-			global.fetch = jest.fn().mockResolvedValue( {
-				ok: true,
-				json: () => Promise.resolve( { data: { tokens: mockTokens } } ),
-			} );
-
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
-
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			// Trigger customer selection change
-			const select = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			select.value = '1';
-
-			await act( async () => {
-				select.dispatchEvent( new Event( 'change' ) );
-			} );
-
-			// Should show tokens after fetch resolves
-			await waitFor( () => {
-				expect(
-					screen.getByText( 'Visa •••• 1234' )
-				).toBeInTheDocument();
-			} );
-		} );
-	} );
-
-	describe( 'Error State', () => {
-		test( 'shows error message when fetch fails', async () => {
-			global.fetch = jest.fn().mockResolvedValue( {
-				ok: false,
-			} );
-
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
-
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			// Trigger customer selection change
-			const select = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			select.value = '1';
-
-			await act( async () => {
-				select.dispatchEvent( new Event( 'change' ) );
-			} );
-
-			await waitFor( () => {
-				expect(
-					screen.getByText( 'Failed to fetch user tokens' )
-				).toBeInTheDocument();
-			} );
-		} );
-	} );
-
-	describe( 'Token Rendering', () => {
-		test( 'renders tokens after customer select change', async () => {
-			global.fetch = jest.fn().mockResolvedValue( {
-				ok: true,
-				json: () => Promise.resolve( { data: { tokens: mockTokens } } ),
-			} );
-
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
-
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			// Trigger customer selection change
-			const select = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			select.value = '1';
-
-			await act( async () => {
-				select.dispatchEvent( new Event( 'change' ) );
-			} );
-
-			await waitFor( () => {
-				expect(
-					screen.getByText( 'Visa •••• 1234' )
-				).toBeInTheDocument();
-			} );
-
-			expect(
-				screen.getByText( 'Mastercard •••• 5678' )
-			).toBeInTheDocument();
-			expect( screen.getByText( 'Amex •••• 9012' ) ).toBeInTheDocument();
-		} );
-
-		test( 'auto-selects default token after fetch', async () => {
-			global.fetch = jest.fn().mockResolvedValue( {
-				ok: true,
-				json: () => Promise.resolve( { data: { tokens: mockTokens } } ),
-			} );
-
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
-
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			// Trigger customer selection change
-			const customerSelect = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			customerSelect.value = '1';
-
-			await act( async () => {
-				customerSelect.dispatchEvent( new Event( 'change' ) );
-			} );
-
-			await waitFor( () => {
-				// Use getAllByRole since there are two comboboxes (customer_user and payment_method)
-				const selects = screen.getAllByRole( 'combobox' );
-				const paymentSelect = selects.find(
-					( s ) => s.getAttribute( 'name' ) === 'payment_method'
-				) as HTMLSelectElement;
-				// Default token (tokenId: 1) should be auto-selected
-				expect( paymentSelect.value ).toBe( '1' );
-			} );
-
-			// Placeholder should not be shown
-			expect(
-				screen.queryByText( 'Please select a payment method' )
+				editor.payment.queryByRole( 'combobox' )
 			).not.toBeInTheDocument();
-		} );
-
-		test( 'shows placeholder when no default token', async () => {
-			global.fetch = jest.fn().mockResolvedValue( {
-				ok: true,
-				json: () =>
-					Promise.resolve( {
-						data: { tokens: tokensWithoutDefault },
-					} ),
+		} finally {
+			await editor.act( async () => {
+				respond( tokenResponse( tokens ) );
+				await response;
 			} );
-
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
-
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			// Trigger customer selection change
-			const customerSelect = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			customerSelect.value = '1';
-
-			await act( async () => {
-				customerSelect.dispatchEvent( new Event( 'change' ) );
-			} );
-
-			await waitFor( () => {
-				expect(
-					screen.getByText( 'Please select a payment method' )
-				).toBeInTheDocument();
-			} );
-		} );
-
-		test( 'placeholder option is disabled', async () => {
-			global.fetch = jest.fn().mockResolvedValue( {
-				ok: true,
-				json: () =>
-					Promise.resolve( {
-						data: { tokens: tokensWithoutDefault },
-					} ),
-			} );
-
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
-
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			// Trigger customer selection change
-			const customerSelect = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			customerSelect.value = '1';
-
-			await act( async () => {
-				customerSelect.dispatchEvent( new Event( 'change' ) );
-			} );
-
-			await waitFor( () => {
-				const placeholderOption = screen.getByText(
-					'Please select a payment method'
-				) as HTMLOptionElement;
-				expect( placeholderOption ).toHaveAttribute( 'disabled' );
-				expect( placeholderOption ).toHaveAttribute( 'value', '0' );
-			} );
-		} );
-
-		test( 'uses initial value when provided', () => {
-			// When initialValue is provided and cache is empty,
-			// the component renders with the initial value
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 2 }
-					initialUserId={ 1 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
-
-			const select = screen.getByRole( 'combobox' ) as HTMLSelectElement;
-			// Since cache is empty, select will have no options but defaultValue is 2
-			expect( select ).toHaveAttribute( 'name', 'payment_method' );
-		} );
+		}
+		expect(
+			editor.payment.queryByText( 'Loading…' )
+		).not.toBeInTheDocument();
+		expect(
+			editor.payment.getByRole( 'option', { name: 'Visa •••• 1234' } )
+		).toBeInTheDocument();
 	} );
 
-	describe( 'Cache Behavior', () => {
-		test( 'does not fetch again when cache already has tokens', async () => {
-			const fetchMock = jest.fn().mockResolvedValue( {
-				ok: true,
-				json: () => Promise.resolve( { data: { tokens: mockTokens } } ),
-			} );
-			global.fetch = fetchMock;
+	test( 'shows the token lookup error after an unsuccessful response', async () => {
+		request.mockResolvedValueOnce( new Response( null, { status: 500 } ) );
+		const { payment, selectCustomer } = openEditor();
 
-			document.body.innerHTML =
-				'<select id="customer_user"><option value="1">User 1</option></select>';
+		await selectCustomer( 1 );
 
-			render(
-				<PaymentMethodSelect
-					gatewayId="woocommerce_payments"
-					inputName="payment_method"
-					initialValue={ 0 }
-					initialUserId={ 0 }
-					nonce="test-nonce"
-					ajaxUrl="http://test.com/ajax"
-				/>
-			);
+		expect(
+			await payment.findByText( 'Failed to fetch user tokens' )
+		).toBeVisible();
+	} );
 
-			// First customer selection - should fetch
-			const customerSelect = document.getElementById(
-				'customer_user'
-			) as HTMLSelectElement;
-			customerSelect.value = '1';
+	test( 'renders tokens after customer select change', async () => {
+		request.mockResolvedValueOnce( tokenResponse( tokens ) );
+		const { payment, selectCustomer } = openEditor();
 
-			await act( async () => {
-				customerSelect.dispatchEvent( new Event( 'change' ) );
-			} );
+		await selectCustomer( 1 );
 
-			await waitFor( () => {
-				expect(
-					screen.getByText( 'Visa •••• 1234' )
-				).toBeInTheDocument();
-			} );
+		expect(
+			payment
+				.getAllByRole< HTMLOptionElement >( 'option' )
+				.map( ( option ) => [ option.value, option.textContent ] )
+		).toStrictEqual( [
+			[ '1', 'Visa •••• 1234' ],
+			[ '2', 'Mastercard •••• 5678' ],
+			[ '3', 'Amex •••• 9012' ],
+		] );
+	} );
 
-			expect( fetchMock ).toHaveBeenCalledTimes( 1 );
+	test( 'auto-selects the default token after fetch', async () => {
+		request.mockResolvedValueOnce(
+			tokenResponse( [ tokens[ 1 ], tokens[ 0 ] ] )
+		);
+		const { payment, selectCustomer } = openEditor();
 
-			// Change to a different user to reset state
-			customerSelect.value = '2';
+		await selectCustomer( 1 );
 
-			await act( async () => {
-				customerSelect.dispatchEvent( new Event( 'change' ) );
-			} );
+		expect( payment.getByRole( 'combobox' ) ).toHaveValue( '1' );
+		expect(
+			payment.queryByRole( 'option', {
+				name: 'Please select a payment method',
+			} )
+		).not.toBeInTheDocument();
+	} );
 
-			// This should fetch for user 2
-			await waitFor( () => {
-				expect( fetchMock ).toHaveBeenCalledTimes( 2 );
-			} );
+	test( 'shows the payment placeholder when no token is marked default', async () => {
+		request.mockResolvedValueOnce( tokenResponse( tokensWithoutDefault ) );
+		const { payment, selectCustomer } = openEditor();
 
-			// Change back to user 1 - should NOT fetch again (cached)
-			customerSelect.value = '1';
+		await selectCustomer( 1 );
 
-			await act( async () => {
-				customerSelect.dispatchEvent( new Event( 'change' ) );
-			} );
+		expect(
+			payment.getByRole( 'option', {
+				name: 'Please select a payment method',
+			} )
+		).toBeInTheDocument();
+	} );
 
-			// Tokens should be available immediately from cache
-			expect( screen.getByText( 'Visa •••• 1234' ) ).toBeInTheDocument();
+	test( 'disables the payment placeholder', async () => {
+		request.mockResolvedValueOnce( tokenResponse( tokensWithoutDefault ) );
+		const { payment, selectCustomer } = openEditor();
 
-			// Fetch should not have been called again
-			expect( fetchMock ).toHaveBeenCalledTimes( 2 );
+		await selectCustomer( 1 );
+
+		const placeholder = payment.getByRole( 'option', {
+			name: 'Please select a payment method',
 		} );
+		expect( placeholder ).toBeDisabled();
+		expect( placeholder ).toHaveValue( '0' );
+	} );
+
+	test( 'keeps the selected saved token and submits it for the configured gateway', async () => {
+		request.mockResolvedValueOnce( tokenResponse( otherCustomerTokens ) );
+		const editor = openEditor( {
+			userId: 1,
+			value: 6,
+			initialTokens: amazonTokens,
+			gatewayId: GATEWAY,
+		} );
+
+		const paymentSelect = editor.payment.getByRole( 'combobox' );
+		expect( paymentSelect ).toHaveAttribute(
+			'name',
+			'_payment_method_meta[woocommerce_payments_amazon_pay][wc_order_tokens][token]'
+		);
+		expect( paymentSelect ).toHaveValue( '6' );
+		expect( new FormData( form ).get( amazonInput ) ).toBe( '6' );
+		expect( request ).not.toHaveBeenCalled();
+
+		await editor.selectCustomer( 123, 'select2:select' );
+
+		expect( editor.payment.getByRole( 'combobox' ) ).toHaveValue( '7' );
+		expect( new FormData( form ).get( amazonInput ) ).toBe( '7' );
+		expect( request ).toHaveBeenCalledTimes( 1 );
+		expect( request.mock.calls[ 0 ][ 0 ] ).toBe(
+			'http://test.com/wp-admin/admin-ajax.php'
+		);
+		expect( request.mock.calls[ 0 ][ 1 ]?.method ).toBe( 'POST' );
+		expect(
+			Object.fromEntries( request.mock.calls[ 0 ][ 1 ]?.body as FormData )
+		).toStrictEqual( {
+			action: 'wcpay_get_user_payment_tokens',
+			nonce: 'test-nonce',
+			user_id: '123',
+			gateway_id: 'woocommerce_payments_amazon_pay',
+		} );
+
+		editor.unmount();
+		await editor.selectCustomer( 2, 'select2:select' );
+		await editor.selectCustomer( 2 );
+		expect( request ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'caches each customer separately for each gateway', async () => {
+		request.mockImplementation( ( url, options ) => {
+			const fields = options?.body as FormData;
+			const customerCards =
+				fields.get( 'user_id' ) === '1' ? tokens : otherCardTokens;
+			const result =
+				fields.get( 'gateway_id' ) === GATEWAY
+					? amazonTokens
+					: customerCards;
+			return Promise.resolve( tokenResponse( result ) );
+		} );
+		const { payment, amazon, selectCustomer } = openEditor( {}, true );
+
+		await selectCustomer( 1 );
+		expect( payment.getByRole( 'combobox' ) ).toHaveValue( '1' );
+		expect( amazon?.getByRole( 'combobox' ) ).toHaveValue( '5' );
+		expect( request ).toHaveBeenCalledTimes( 2 );
+
+		await selectCustomer( 2 );
+		expect( payment.getByRole( 'combobox' ) ).toHaveValue( '9' );
+		expect(
+			payment.queryByRole( 'option', { name: 'Visa •••• 1234' } )
+		).not.toBeInTheDocument();
+		expect( amazon?.getByRole( 'combobox' ) ).toHaveValue( '5' );
+		expect( request ).toHaveBeenCalledTimes( 4 );
+
+		await selectCustomer( 1 );
+		expect(
+			payment.getByRole( 'option', { name: 'Visa •••• 1234' } )
+		).toBeInTheDocument();
+		expect( amazon?.getByRole( 'combobox' ) ).toHaveValue( '5' );
+		expect( request ).toHaveBeenCalledTimes( 4 );
 	} );
 } );
 
 describe( 'fetchUserTokens', () => {
-	const originalFetch = global.fetch;
-
-	afterEach( () => {
-		global.fetch = originalFetch;
-	} );
-
 	test( 'sends correct request parameters', async () => {
-		let capturedUrl = '';
-		let capturedOptions: RequestInit | undefined;
+		request.mockResolvedValueOnce( tokenResponse( [] ) );
 
-		global.fetch = jest.fn().mockImplementation( ( url, options ) => {
-			capturedUrl = url;
-			capturedOptions = options;
-			return Promise.resolve( {
-				ok: true,
-				json: () => Promise.resolve( { data: { tokens: [] } } ),
-			} );
-		} );
+		await fetchUserTokens( 123, ajaxUrl, NONCE, GATEWAY );
 
-		await fetchUserTokens(
-			123,
-			'http://test.com/ajax',
-			'test-nonce',
-			'woocommerce_payments'
+		expect( request ).toHaveBeenCalledTimes( 1 );
+		const [ url, options ] = request.mock.calls[ 0 ];
+		expect( url ).toBe( 'http://test.com/wp-admin/admin-ajax.php' );
+		expect( options?.method ).toBe( 'POST' );
+		expect( Object.fromEntries( options?.body as FormData ) ).toStrictEqual(
+			{
+				action: 'wcpay_get_user_payment_tokens',
+				nonce: 'test-nonce',
+				user_id: '123',
+				gateway_id: 'woocommerce_payments_amazon_pay',
+			}
 		);
-
-		expect( capturedUrl ).toBe( 'http://test.com/ajax' );
-		expect( capturedOptions?.method ).toBe( 'POST' );
-
-		const formData = capturedOptions?.body as FormData;
-		expect( formData.get( 'action' ) ).toBe(
-			'wcpay_get_user_payment_tokens'
-		);
-		expect( formData.get( 'nonce' ) ).toBe( 'test-nonce' );
-		expect( formData.get( 'user_id' ) ).toBe( '123' );
 	} );
 
 	test( 'returns tokens on successful response', async () => {
-		const mockTokens: Token[] = [
-			{ tokenId: 1, displayName: 'Visa •••• 1234', isDefault: true },
-		];
+		request.mockResolvedValueOnce( tokenResponse( otherCustomerTokens ) );
 
-		global.fetch = jest.fn().mockResolvedValue( {
-			ok: true,
-			json: () => Promise.resolve( { data: { tokens: mockTokens } } ),
-		} );
-
-		const result = await fetchUserTokens(
-			1,
-			'http://test.com/ajax',
-			'nonce',
-			'woocommerce_payments'
-		);
-
-		expect( result ).toEqual( mockTokens );
+		await expect(
+			fetchUserTokens( 1, ajaxUrl, NONCE, GATEWAY )
+		).resolves.toStrictEqual( [
+			{
+				tokenId: 7,
+				displayName: 'Amazon Pay (buyer@example.test)',
+				isDefault: true,
+			},
+		] );
 	} );
 
 	test( 'throws error when response is not ok', async () => {
-		global.fetch = jest.fn().mockResolvedValue( {
-			ok: false,
-		} );
+		request.mockResolvedValueOnce( new Response( null, { status: 500 } ) );
 
 		await expect(
-			fetchUserTokens(
-				1,
-				'http://test.com/ajax',
-				'nonce',
-				'woocommerce_payments'
-			)
+			fetchUserTokens( 1, ajaxUrl, NONCE, GATEWAY )
 		).rejects.toThrow( 'Failed to fetch user tokens' );
 	} );
 
 	test( 'throws error when response data is undefined', async () => {
-		global.fetch = jest.fn().mockResolvedValue( {
-			ok: true,
-			json: () => Promise.resolve( {} ),
-		} );
+		request.mockResolvedValueOnce( new Response( '{}' ) );
 
 		await expect(
-			fetchUserTokens(
-				1,
-				'http://test.com/ajax',
-				'nonce',
-				'woocommerce_payments'
-			)
+			fetchUserTokens( 1, ajaxUrl, NONCE, GATEWAY )
 		).rejects.toThrow(
 			'Failed to fetch user tokens. Please reload the page and try again.'
 		);

@@ -7,33 +7,9 @@ import { render, screen, act } from '@testing-library/react';
  * Internal dependencies
  */
 import PaymentMethodLabel from '../payment-method-label';
-import { getUPEConfig } from 'wcpay/utils/checkout';
+import { overrideProperty } from 'jest-utils/browser-state';
 
-// Mock dependencies.
-jest.mock( 'wcpay/utils/checkout', () => ( {
-	getUPEConfig: jest.fn(),
-} ) );
-
-jest.mock( 'wcpay/utils/appearance-cache', () => ( {
-	getCachedTheme: jest.fn(),
-} ) );
-
-jest.mock( 'wcpay/checkout/utils/icon-theme', () => ( {
-	getIconTheme: jest.fn( () => 'stripe' ),
-} ) );
-
-jest.mock( '../payment-methods-logos', () => ( {
-	PaymentMethodsLogos: () => <div data-testid="card-logos" />,
-} ) );
-
-jest.mock( 'wcpay/utils/card-brands', () => ( {
-	getCardBrands: jest.fn( () => [] ),
-} ) );
-
-import { getCachedTheme } from 'wcpay/utils/appearance-cache';
-import { getIconTheme } from 'wcpay/checkout/utils/icon-theme';
-
-const MockLabel = ( { text, icon } ) => (
+const CheckoutLabel = ( { text, icon } ) => (
 	<span>
 		{ text }
 		{ icon }
@@ -41,65 +17,112 @@ const MockLabel = ( { text, icon } ) => (
 );
 
 const defaultProps = {
-	components: { PaymentMethodLabel: MockLabel },
+	components: { PaymentMethodLabel: CheckoutLabel },
 	title: 'iDEAL',
 	paymentMethodId: 'ideal',
 	icon: '/light-icon.svg',
 	darkIcon: '/dark-icon.svg',
 };
 
+const getPaymentIcon = () => screen.getByRole( 'img', { name: 'iDEAL' } );
+
+const cacheKey = 'wcpay_appearance_blocks_checkout';
+const version = 'current-style-version';
+const cacheNightTheme = ( cacheVersion = version ) =>
+	localStorage.setItem(
+		cacheKey,
+		JSON.stringify( {
+			version: cacheVersion,
+			appearance: { theme: 'night' },
+		} )
+	);
+
 describe( 'PaymentMethodLabel', () => {
+	let checkout;
+	let originalCache;
+	let restoreSettings;
+
 	beforeEach( () => {
-		localStorage.clear();
-		getCachedTheme.mockReturnValue( null );
-		getIconTheme.mockReturnValue( 'stripe' );
-		getUPEConfig.mockImplementation( ( key ) => {
-			if ( key === 'testMode' ) return false;
-			if ( key === 'stylesCacheVersion' ) return 'v1';
-			return null;
+		checkout = document.createElement( 'div' );
+		document.body.appendChild( checkout );
+		originalCache = localStorage.getItem( cacheKey );
+		localStorage.removeItem( cacheKey );
+		restoreSettings = overrideProperty( window, 'wcpay_upe_config', {
+			stylesCacheVersion: version,
 		} );
 	} );
 
+	afterEach( () => {
+		checkout.remove();
+		restoreSettings();
+		if ( originalCache === null ) {
+			localStorage.removeItem( cacheKey );
+		} else {
+			localStorage.setItem( cacheKey, originalCache );
+		}
+	} );
+
 	test( 'renders light icon by default', () => {
+		cacheNightTheme( 'previous-style-version' );
 		render( <PaymentMethodLabel { ...defaultProps } /> );
-		const img = screen.getByAltText( 'iDEAL' );
-		expect( img.src ).toContain( '/light-icon.svg' );
+
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/light-icon.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'renders dark icon when cached theme is night', () => {
-		getCachedTheme.mockReturnValue( 'night' );
+		cacheNightTheme();
 		render( <PaymentMethodLabel { ...defaultProps } /> );
-		const img = screen.getByAltText( 'iDEAL' );
-		expect( img.src ).toContain( '/dark-icon.svg' );
+
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/dark-icon.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'falls back to light icon when darkIcon is not provided', () => {
-		getCachedTheme.mockReturnValue( 'night' );
+		cacheNightTheme();
 		render(
 			<PaymentMethodLabel { ...defaultProps } darkIcon={ undefined } />
 		);
-		const img = screen.getByAltText( 'iDEAL' );
-		expect( img.src ).toContain( '/light-icon.svg' );
+
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/light-icon.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'renders dark icon immediately on dark background without cache', () => {
-		getIconTheme.mockReturnValue( 'night' );
-		render( <PaymentMethodLabel { ...defaultProps } /> );
-		const img = screen.getByAltText( 'iDEAL' );
-		expect( img.src ).toContain( '/dark-icon.svg' );
+		checkout.innerHTML = `
+			<div id="payment" style="background-color: #fff"></div>
+			<div id="payment-method" style="background-color: #fff">
+				<div class="wc-block-components-radio-control-accordion-option"
+					style="background-color: #171717"></div>
+			</div>`;
+		const paymentOption = checkout.querySelector(
+			'.wc-block-components-radio-control-accordion-option'
+		);
+		render( <PaymentMethodLabel { ...defaultProps } />, {
+			container: paymentOption,
+		} );
+
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/dark-icon.svg', document.baseURI ).href
+		);
 	} );
 
 	test( 'swaps to dark icon when appearance-cached event fires', () => {
 		render( <PaymentMethodLabel { ...defaultProps } /> );
-		const img = screen.getByAltText( 'iDEAL' );
-		expect( img.src ).toContain( '/light-icon.svg' );
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/light-icon.svg', document.baseURI ).href
+		);
 
-		// Simulate appearance being computed and cached.
-		getCachedTheme.mockReturnValue( 'night' );
+		cacheNightTheme();
 		act( () => {
 			window.dispatchEvent( new Event( 'wcpay-appearance-cached' ) );
 		} );
 
-		expect( img.src ).toContain( '/dark-icon.svg' );
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/dark-icon.svg', document.baseURI ).href
+		);
 	} );
 } );

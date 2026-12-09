@@ -2,38 +2,16 @@
  * External dependencies
  */
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import { getHistory } from '@woocommerce/navigation';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
-import { getQuery } from '@woocommerce/navigation';
 import SettingsManager from '..';
-import { useSettings } from 'wcpay/data/settings';
+import { store } from 'wcpay/data/settings';
 
-jest.mock( '@woocommerce/navigation', () => ( {
-	getQuery: jest.fn(),
-	updateQueryString: jest.fn(),
-} ) );
-
-jest.mock( 'wcpay/data/settings', () => ( {
-	useSettings: jest.fn(),
-	useDepositDelayDays: jest.fn( () => ( {} ) ),
-	useGetDuplicatedPaymentMethodIds: jest.fn( () => [] ),
-} ) );
-
-jest.mock( '../../settings-layout', () => ( { children } ) => (
-	<div>{ children }</div>
-) );
-jest.mock( '../../loadable-settings-section', () => ( { children } ) => (
-	<div>{ children }</div>
-) );
-jest.mock( '../../settings-section', () => ( { children } ) => (
-	<div>{ children }</div>
-) );
-jest.mock( '../../payment-methods-section', () => () => (
-	<div>Payments accepted on checkout</div>
-) );
 jest.mock( '../../express-checkout', () => () => null );
 jest.mock( '../../buy-now-pay-later-section', () => () => null );
 jest.mock( '../../general-settings', () => () => null );
@@ -46,8 +24,27 @@ jest.mock( '../../notification-settings', () => () => null );
 jest.mock( '../../../vat/form-modal', () => () => null );
 jest.mock( 'promotions/spotlight', () => () => null );
 
+const renderSettingsManager = () => {
+	const registry = createRegistry();
+	registry.register( store );
+	registry.dispatch( store ).finishResolution( 'getSettings', [] );
+	render(
+		<RegistryProvider value={ registry }>
+			<SettingsManager />
+		</RegistryProvider>
+	);
+};
+
 describe( 'SettingsManager scrolling to the anchor', () => {
-	const TARGET_ID = 'scroll-target';
+	const originalSettings = global.wcpaySettings;
+	const originalBeforeUnload = window.onbeforeunload;
+	const originalPath =
+		window.location.pathname +
+		window.location.search +
+		window.location.hash;
+	const originalHistoryState = window.history.state;
+	const navigation = getHistory();
+	const originalNavigationState = navigation.location.state;
 	let scrollTo;
 
 	beforeEach( () => {
@@ -55,49 +52,64 @@ describe( 'SettingsManager scrolling to the anchor', () => {
 			accountStatus: {},
 			dismissedDuplicateNotices: {},
 		};
-		useSettings.mockReturnValue( {
-			isLoading: false,
-			isDirty: false,
-			isSaving: false,
-		} );
 		scrollTo = jest.spyOn( window, 'scrollTo' ).mockImplementation();
-
-		const target = document.createElement( 'div' );
-		target.id = TARGET_ID;
-		document.body.appendChild( target );
 	} );
 
 	afterEach( () => {
-		cleanup();
-		scrollTo.mockRestore();
-		document.getElementById( TARGET_ID )?.remove();
+		jest.restoreAllMocks();
+		window.onbeforeunload = originalBeforeUnload;
+		global.wcpaySettings = originalSettings;
+		navigation.replace( originalPath, originalNavigationState );
+		window.history.replaceState( originalHistoryState, '', originalPath );
 	} );
 
-	it( 'scrolls to the element in the anchor query arg', async () => {
-		getQuery.mockReturnValue( { anchor: '#scroll-target' } );
+	it( 'scrolls to the element in the anchor query arg', () => {
+		navigation.replace( { search: '?anchor=%23payment-methods' } );
+		jest.replaceProperty( window, 'pageYOffset', 120 );
 
-		render( <SettingsManager /> );
+		const getBoundingClientRect = Element.prototype.getBoundingClientRect;
+		jest.spyOn(
+			Element.prototype,
+			'getBoundingClientRect'
+		).mockImplementation( function () {
+			if ( this.id === 'payment-methods' ) {
+				return new DOMRect( 0, 340, 300, 150 );
+			}
+			return getBoundingClientRect.call( this );
+		} );
 
-		await waitFor( () => expect( scrollTo ).toHaveBeenCalledTimes( 1 ) );
+		renderSettingsManager();
+
+		expect( scrollTo ).toHaveBeenCalledTimes( 1 );
+		expect( scrollTo ).toHaveBeenCalledWith( {
+			top: 350,
+			behavior: 'smooth',
+		} );
 	} );
 
-	it( 'does not scroll when the anchor matches no element', async () => {
-		getQuery.mockReturnValue( { anchor: '#payment-method-nope' } );
+	it( 'does not scroll when the anchor matches no element', () => {
+		navigation.replace( { search: '?anchor=%23payment-method-nope' } );
 
-		render( <SettingsManager /> );
+		renderSettingsManager();
 
-		await screen.findByText( 'Payments accepted on checkout' );
+		expect(
+			screen.getByRole( 'heading', {
+				name: 'Payments accepted on checkout',
+			} )
+		).toBeVisible();
 		expect( scrollTo ).not.toHaveBeenCalled();
 	} );
 
-	it( 'still renders when the anchor is not a valid selector', async () => {
-		getQuery.mockReturnValue( { anchor: '[' } );
+	it( 'still renders when the anchor is not a valid selector', () => {
+		navigation.replace( { search: '?anchor=%5B' } );
 
-		render( <SettingsManager /> );
+		renderSettingsManager();
 
 		expect(
-			await screen.findByText( 'Payments accepted on checkout' )
-		).toBeInTheDocument();
+			screen.getByRole( 'heading', {
+				name: 'Payments accepted on checkout',
+			} )
+		).toBeVisible();
 		expect( scrollTo ).not.toHaveBeenCalled();
 	} );
 } );
