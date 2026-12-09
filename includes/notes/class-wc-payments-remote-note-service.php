@@ -26,7 +26,8 @@ class WC_Payments_Remote_Note_Service {
 
 	/**
 	 * Hosts that note actions may link to, matched exactly. Subdomains of wordpress.com are
-	 * user sites, so only the listed hosts are allowed.
+	 * user sites, so only the listed hosts are allowed. Opt-out and unsubscribe links redirect
+	 * to public-api.wordpress.com.
 	 *
 	 * @var string[]
 	 */
@@ -105,10 +106,11 @@ class WC_Payments_Remote_Note_Service {
 					$url = WC_Payments_Admin_Settings::get_settings_url();
 				} elseif ( isset( $action['url_is_admin'] ) && (bool) $action['url_is_admin'] ) {
 					$url = admin_url( $action['url'] );
-				} elseif ( $this->is_allowed_external_url( $action['url'] ) ) {
-					$url = $action['url'];
 				} else {
-					throw new Rest_Request_Exception( 'Invalid note.' );
+					$url = $this->get_allowed_external_url( $action['url'] );
+					if ( null === $url ) {
+						throw new Rest_Request_Exception( 'Invalid note.' );
+					}
 				}
 
 				$note->add_action(
@@ -125,43 +127,50 @@ class WC_Payments_Remote_Note_Service {
 	}
 
 	/**
-	 * Checks whether the URL is an HTTPS URL on an allowed host, or on an allowed domain or its subdomains.
+	 * Returns the URL to link a note action to, if it is an HTTPS URL on an allowed host, or on an
+	 * allowed domain or its subdomains.
 	 *
 	 * @param mixed $url URL from the note action.
 	 *
-	 * @return bool True if the note action may link to the URL.
+	 * @return string|null The sanitized URL, or null if the note action may not link to it.
 	 */
-	private function is_allowed_external_url( $url ): bool {
-		if ( ! is_string( $url ) || '' === $url ) {
-			return false;
+	private function get_allowed_external_url( $url ): ?string {
+		// Require an explicit scheme, as esc_url_raw() would add one to e.g. `woocommerce.com/page`.
+		if ( ! is_string( $url ) || 0 !== stripos( $url, 'https://' ) ) {
+			return null;
 		}
 
-		$parts = wp_parse_url( $url );
+		// Note::add_action() sanitizes the URL too. Checking the sanitized URL checks the link the
+		// merchant opens, as sanitizing encodes or strips characters and lowercases the scheme.
+		$sanitized_url = esc_url_raw( $url, [ 'https' ] );
+		$parts         = wp_parse_url( $sanitized_url );
 		if (
 			! is_array( $parts )
-			// Lowercase only: WooCommerce treats other action URLs as WP Admin paths.
 			|| 'https' !== ( $parts['scheme'] ?? '' )
-			|| empty( $parts['host'] )
+			|| ! isset( $parts['host'] )
 			|| isset( $parts['user'] )
 			|| isset( $parts['pass'] )
-			// Reject URLs that esc_url_raw() would alter, e.g. with whitespace or control characters.
-			|| esc_url_raw( $url ) !== $url
 		) {
-			return false;
+			return null;
 		}
 
+		// Sanitizing leaves characters such as `%` and `|` in the host, which browsers cannot open.
 		$host = strtolower( $parts['host'] );
+		if ( ! preg_match( '/^[a-z0-9-]+(\.[a-z0-9-]+)*$/', $host ) ) {
+			return null;
+		}
+
 		if ( in_array( $host, self::ALLOWED_EXTERNAL_HOSTS, true ) ) {
-			return true;
+			return $sanitized_url;
 		}
 
 		foreach ( self::ALLOWED_EXTERNAL_DOMAINS as $domain ) {
 			if ( $host === $domain || str_ends_with( $host, '.' . $domain ) ) {
-				return true;
+				return $sanitized_url;
 			}
 		}
 
-		return false;
+		return null;
 	}
 
 	/**
