@@ -62,6 +62,21 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	const PAYMENT_DETAILS_REMOVED_AT = 1700000000;
 
 	/**
+	 * The intent of a declined card retry, which the API error carries.
+	 */
+	const DECLINED_RETRY_INTENT_ID = 'pi_declined_retry';
+
+	/**
+	 * The Link payment method of an earlier attempt.
+	 */
+	const EARLIER_ATTEMPT_PAYMENT_METHOD_ID = 'pm_earlier_link';
+
+	/**
+	 * An express checkout confirmation token.
+	 */
+	const CONFIRMATION_TOKEN = 'ctoken_express_retry';
+
+	/**
 	 * System under test.
 	 *
 	 * The card gateway is predominantly used for testing compared to other gateways,
@@ -6498,6 +6513,83 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'fail', $result['result'] );
 	}
 
+	public function test_declined_retry_removes_earlier_payment_method_details() {
+		$order              = $this->create_order_with_link_attempt();
+		$mock_wcpay_gateway = $this->get_partial_mock_for_gateway( [ 'prepare_payment_information', 'process_payment_for_order' ] );
+		$mock_wcpay_gateway
+			->method( 'process_payment_for_order' )
+			->willThrowException( $this->create_decline_with_intent( self::DECLINED_RETRY_INTENT_ID ) );
+
+		$mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+		$this->assertSame( 'pi_declined_retry', $order->get_meta( '_intent_id' ) );
+	}
+
+	public function test_declined_retry_on_the_same_intent_keeps_payment_method_details() {
+		$order              = $this->create_order_with_link_attempt();
+		$mock_wcpay_gateway = $this->get_partial_mock_for_gateway( [ 'prepare_payment_information', 'process_payment_for_order' ] );
+		$mock_wcpay_gateway
+			->method( 'process_payment_for_order' )
+			->willThrowException( $this->create_decline_with_intent( self::EARLIER_ATTEMPT_INTENT_ID ) );
+
+		$mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( [ 'type' => 'link' ], $this->order_service->get_payment_method_details( wc_get_order( $order->get_id() ) ) );
+	}
+
+	public function test_declined_subscription_payment_method_change_keeps_payment_method_details() {
+		$order                         = $this->create_order_with_link_attempt();
+		$_GET['change_payment_method'] = $order->get_id();
+		WC_Subscriptions::set_wcs_is_subscription( '__return_true' );
+		$mock_wcpay_gateway = $this->get_partial_mock_for_gateway( [ 'prepare_payment_information', 'process_payment_for_order' ] );
+		$mock_wcpay_gateway
+			->method( 'process_payment_for_order' )
+			->willThrowException( $this->create_decline_with_intent( self::DECLINED_RETRY_INTENT_ID ) );
+
+		$mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( [ 'type' => 'link' ], $this->order_service->get_payment_method_details( wc_get_order( $order->get_id() ) ) );
+	}
+
+	public function test_declined_confirmation_token_retry_removes_earlier_payment_method_id() {
+		$order              = $this->create_order_with_link_attempt();
+		$mock_wcpay_gateway = $this->get_partial_mock_for_gateway( [ 'prepare_payment_information', 'process_payment_for_order' ] );
+		$mock_wcpay_gateway
+			->method( 'prepare_payment_information' )
+			->willReturn( new Payment_Information( self::CONFIRMATION_TOKEN, $order ) );
+		$mock_wcpay_gateway
+			->method( 'process_payment_for_order' )
+			->willThrowException( $this->create_decline_with_intent( self::DECLINED_RETRY_INTENT_ID ) );
+
+		$mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_payment_method_id' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+	}
+
+	/**
+	 * Creates an order whose earlier attempt was a Link payment.
+	 */
+	private function create_order_with_link_attempt(): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$this->order_service->set_payment_method_id_for_order( $order, self::EARLIER_ATTEMPT_PAYMENT_METHOD_ID );
+		$this->order_service->set_intent_id_for_order( $order, self::EARLIER_ATTEMPT_INTENT_ID );
+		$this->order_service->store_payment_method_details( $order, [ 'type' => 'link' ] );
+		return $order;
+	}
+
+	/**
+	 * Creates a card decline that names the intent the declined attempt created.
+	 *
+	 * @param string $intent_id The declined intent.
+	 */
+	private function create_decline_with_intent( string $intent_id ): API_Exception {
+		return new API_Exception( 'Your card was declined.', 'card_declined', 402, 'card_error', null, 0, null, null, $intent_id );
+	}
+
 	/**
 	 * Counterpart: the guard must still protect a genuine post-success downstream error on a subscription
 	 * card change. When this attempt attaches a new setup intent and a later hook throws, the order status is
@@ -8999,16 +9091,50 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @testWith [true]
+	 *           [false]
+	 */
+	public function test_update_order_status_preserves_the_regular_cart_only_for_isolated_checkout( bool $isolated_cart ) {
+		$order     = WC_Helper_Order::create_order();
+		$intent_id = 'pi_confirmed';
+		$this->order_service->set_intent_id_for_order( $order, $intent_id );
+		$this->mock_wcpay_request( Get_Intention::class, 1, $intent_id )
+			->method( 'format_response' )
+			->willReturn(
+				WC_Helper_Intention::create_intention(
+					[
+						'id'       => $intent_id,
+						'status'   => Intent_Status::SUCCEEDED,
+						'metadata' => [ 'order_id' => $order->get_id() ],
+					]
+				)
+			);
+
+		$cart_key = WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 2 );
+		try {
+			$response = $this->call_update_order_status( $order, $intent_id, $isolated_cart ? [ 'wcpay_isolated_cart' => '1' ] : [] );
+			$cart     = WC()->cart->get_cart();
+			$this->assertSame( $isolated_cart ? 2 : 0, $cart[ $cart_key ]['quantity'] ?? 0 );
+			parse_str( wp_parse_url( $response['return_url'], PHP_URL_QUERY ), $query );
+			$this->assertSame( $isolated_cart ? '1' : null, $query['woopayments-custom-session'] ?? null );
+			$this->assertSame( $order->get_order_key(), $query['key'] );
+		} finally {
+			WC()->cart->empty_cart();
+		}
+	}
+
+	/**
 	 * Calls update_order_status() as the checkout does after authentication.
 	 *
-	 * @param WC_Order $order     The order to update.
-	 * @param string   $intent_id The intent ID the shopper authenticated.
+	 * @param WC_Order $order      The order to update.
+	 * @param string   $intent_id  The intent ID the shopper authenticated.
+	 * @param array    $extra_post Additional checkout fields.
 	 *
 	 * @return array The JSON response sent to the checkout.
 	 */
-	private function call_update_order_status( WC_Order $order, string $intent_id ): array {
+	private function call_update_order_status( WC_Order $order, string $intent_id, array $extra_post = [] ): array {
 		$nonce                = wp_create_nonce( 'wcpay_update_order_status_nonce_' . $order->get_id() );
-		$_POST                = [
+		$_POST                = $extra_post + [
 			'action'    => 'update_order_status',
 			'order_id'  => $order->get_id(),
 			'intent_id' => $intent_id,

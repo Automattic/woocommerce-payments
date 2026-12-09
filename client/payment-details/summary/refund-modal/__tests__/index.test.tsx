@@ -40,11 +40,12 @@ const mockUsePaymentIntentWithChargeFallback =
 	usePaymentIntentWithChargeFallback as jest.MockedFunction<
 		typeof usePaymentIntentWithChargeFallback
 	>;
+const mockDoRefund = jest.fn();
 
 const getMockCharge = (): any => ( {
-	id: '776',
+	id: 'ch_refund_776',
 	amount: 1500,
-	amount_captured: 0,
+	amount_captured: 1500,
 	amount_refunded: 0,
 	application_fee_amount: 0,
 	balance_transaction: { currency: 'USD', amount: 1500, fee: 0 },
@@ -76,24 +77,24 @@ const getMockCharge = (): any => ( {
 		subscriptions: [],
 		fraud_meta_box_type: 'succeeded',
 	},
-	paid: false,
+	paid: true,
 	paydown: null,
 	payment_method: '',
-	payment_intent: null,
+	payment_intent: 'pi_refund_776',
 	payment_method_details: {
 		card: { country: 'US', checks: [], network: '' },
 		type: 'card' as any,
 	},
 	refunded: false,
 	refunds: null,
-	status: 'pending',
+	status: 'succeeded',
 } );
 
 describe( 'RefundModal', () => {
 	beforeEach( () => {
-		jest.clearAllMocks();
+		mockDoRefund.mockReset();
 		mockUsePaymentIntentWithChargeFallback.mockReturnValue( {
-			doRefund: jest.fn(),
+			doRefund: mockDoRefund,
 			data: getMockCharge(),
 			error: {} as ApiError,
 			isLoading: false,
@@ -196,7 +197,7 @@ describe( 'RefundModal', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	test( 'fires the inquiry refund tracks event when refunding an open inquiry', async () => {
+	test( 'tracks the open inquiry and sends no refund reason when choosing Other', async () => {
 		const dispute = getOpenInquiryDispute();
 		const charge = { ...getMockCharge(), dispute };
 
@@ -209,12 +210,21 @@ describe( 'RefundModal', () => {
 		);
 
 		// Wrap in act so the refund promise and its trailing state updates flush.
+		userEvent.click( screen.getByRole( 'radio', { name: 'Other' } ) );
 		await act( async () => {
-			await userEvent.click(
+			userEvent.click(
 				screen.getByRole( 'button', { name: /Refund transaction/i } )
 			);
 		} );
 
+		expect( mockDoRefund ).toHaveBeenCalledTimes( 1 );
+		expect( mockDoRefund ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				id: 'ch_refund_776',
+				payment_intent: 'pi_refund_776',
+			} ),
+			null
+		);
 		expect( recordEvent ).toHaveBeenCalledWith(
 			'wcpay_dispute_inquiry_refund_click',
 			{
@@ -246,25 +256,58 @@ describe( 'RefundModal', () => {
 		).toBeInTheDocument();
 	} );
 
-	test( 'records the initiating dispute, not the singular charge.dispute', async () => {
+	test( 'confirms one refund for the displayed charge and records the initiating inquiry', async () => {
 		const inquiry = getOpenInquiryDispute();
 		const charge = { ...getMockCharge(), dispute: getWonDispute() };
+		const onModalClose = jest.fn();
+		let resolveRefund!: () => void;
+		const pendingRefund = new Promise< void >( ( resolve ) => {
+			resolveRefund = resolve;
+		} );
+		mockDoRefund.mockReturnValue( pendingRefund );
 
 		render(
 			<RefundModal
 				charge={ charge as Charge }
 				dispute={ inquiry }
 				formattedAmount={ 'USD 15' }
-				onModalClose={ jest.fn() }
+				onModalClose={ onModalClose }
 			/>
 		);
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: /Refund transaction/i } )
-			);
+		const reason = screen.getByRole( 'radio', {
+			name: 'Requested by customer',
+		} );
+		const confirm = screen.getByRole( 'button', {
+			name: 'Refund transaction',
 		} );
 
+		try {
+			userEvent.click( reason );
+			expect( mockDoRefund ).not.toHaveBeenCalled();
+			userEvent.click( confirm );
+			expect(
+				mockUsePaymentIntentWithChargeFallback
+			).toHaveBeenCalledWith( 'pi_refund_776' );
+			expect( mockDoRefund ).toHaveBeenCalledWith(
+				charge,
+				'requested_by_customer'
+			);
+			// A second confirmation while the first refund is unsettled must
+			// never send a second request or close the dialog prematurely.
+			userEvent.click( confirm );
+			expect( mockDoRefund ).toHaveBeenCalledTimes( 1 );
+			expect( confirm ).toBeDisabled();
+			expect( onModalClose ).not.toHaveBeenCalled();
+		} finally {
+			await act( async () => resolveRefund() );
+		}
+
+		expect( onModalClose ).toHaveBeenCalledTimes( 1 );
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'payments_transactions_details_refund_full',
+			{ payment_intent_id: 'pi_refund_776' }
+		);
 		expect( recordEvent ).toHaveBeenCalledWith(
 			'wcpay_dispute_inquiry_refund_click',
 			{

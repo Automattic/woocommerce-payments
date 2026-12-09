@@ -17,8 +17,7 @@ import {
 	isVerySmallMobile,
 } from '../viewport';
 
-const originalInnerWidth = window.innerWidth;
-const originalInnerHeight = window.innerHeight;
+const viewportProperties = [ 'innerWidth', 'innerHeight' ] as const;
 
 /**
  * Resizes the test window.
@@ -48,12 +47,24 @@ const setViewportSize = ( width: number, height?: number ) => {
 };
 
 describe( 'Viewport Utilities', () => {
+	let descriptors: ( PropertyDescriptor | undefined )[];
+
 	beforeEach( () => {
+		descriptors = viewportProperties.map( ( property ) =>
+			Object.getOwnPropertyDescriptor( window, property )
+		);
 		setViewportSize( 1024, 768 );
 	} );
 
 	afterEach( () => {
-		setViewportSize( originalInnerWidth, originalInnerHeight );
+		viewportProperties.forEach( ( property, index ) => {
+			const descriptor = descriptors[ index ];
+			if ( descriptor ) {
+				Object.defineProperty( window, property, descriptor );
+			} else {
+				Reflect.deleteProperty( window, property );
+			}
+		} );
 	} );
 
 	describe( 'getViewportSize', () => {

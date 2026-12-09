@@ -37,11 +37,14 @@ const setupDefaults = () => {
 	mockGetFontRulesFromPage = jest.fn( () => [
 		{ cssSrc: 'https://fonts.googleapis.com/css?family=Roboto' },
 	] );
-	global.fetch = jest.fn( () => Promise.resolve() );
+	jest.spyOn( global, 'fetch' ).mockResolvedValue();
 };
 
 describe( 'maybePersistAdminWoopayAppearance', () => {
+	let originalWp;
+
 	beforeEach( () => {
+		originalWp = Object.getOwnPropertyDescriptor( window, 'wp' );
 		setupDefaults();
 		jest.resetModules();
 		delete window.wp;
@@ -49,7 +52,11 @@ describe( 'maybePersistAdminWoopayAppearance', () => {
 
 	afterEach( () => {
 		jest.restoreAllMocks();
-		delete window.wp;
+		if ( originalWp ) {
+			Object.defineProperty( window, 'wp', originalWp );
+		} else {
+			delete window.wp;
+		}
 	} );
 
 	// Re-imports the module to reset module-level state (attempted,
@@ -103,24 +110,17 @@ describe( 'maybePersistAdminWoopayAppearance', () => {
 	} );
 
 	describe( 'happy path', () => {
-		it( 'sends a POST with correct URL, method, and credentials', () => {
+		it( 'posts appearance and font rules to the authenticated admin endpoint', () => {
 			const persist = loadModule();
 
 			persist();
 
 			expect( global.fetch ).toHaveBeenCalledTimes( 1 );
-			const [ url, options ] = global.fetch.mock.calls[ 0 ];
+			const [ url, { body, method, credentials } ] =
+				global.fetch.mock.calls[ 0 ];
 			expect( url ).toBe( 'https://example.com/wp-admin/admin-ajax.php' );
-			expect( options.method ).toBe( 'POST' );
-			expect( options.credentials ).toBe( 'same-origin' );
-		} );
-
-		it( 'includes action, nonce, appearance, and font_rules in FormData', () => {
-			const persist = loadModule();
-
-			persist();
-
-			const body = global.fetch.mock.calls[ 0 ][ 1 ].body;
+			expect( method ).toBe( 'POST' );
+			expect( credentials ).toBe( 'same-origin' );
 			expect( body ).toBeInstanceOf( FormData );
 			expect( body.get( 'action' ) ).toBe(
 				'wcpay_admin_set_woopay_appearance'
@@ -150,19 +150,6 @@ describe( 'maybePersistAdminWoopayAppearance', () => {
 	} );
 
 	describe( 'Customizer saved event', () => {
-		it( 'binds to wp.customize saved event when available', () => {
-			const mockBind = jest.fn();
-			window.wp = { customize: { bind: mockBind } };
-			const persist = loadModule();
-
-			persist();
-
-			expect( mockBind ).toHaveBeenCalledWith(
-				'saved',
-				expect.any( Function )
-			);
-		} );
-
 		it( 're-persists appearance when saved event fires', () => {
 			let savedCallback;
 			const mockBind = jest.fn( ( event, cb ) => {
@@ -175,6 +162,11 @@ describe( 'maybePersistAdminWoopayAppearance', () => {
 
 			persist();
 			expect( global.fetch ).toHaveBeenCalledTimes( 1 );
+
+			expect( mockBind ).toHaveBeenCalledWith(
+				'saved',
+				expect.any( Function )
+			);
 
 			// Simulate a Customizer publish.
 			savedCallback();

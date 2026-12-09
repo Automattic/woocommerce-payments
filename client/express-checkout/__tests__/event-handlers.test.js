@@ -1,43 +1,56 @@
 /**
  * Internal dependencies
  */
-import {
-	shippingAddressChangeHandler,
-	shippingRateChangeHandler,
-	onConfirmHandler,
-	setCartApiHandler,
-} from '../event-handlers';
-import {
-	rememberElementCurrency,
-	__resetElementCurrencyForTests,
-} from '../utils/element-currency-cache';
+import WCPayAPI from '../../checkout/api';
+import { replaceProperties } from '../__fixtures__/properties';
 
 describe( 'Express checkout event handlers', () => {
+	let shippingAddressChangeHandler;
+	let shippingRateChangeHandler;
+	let onConfirmHandler;
+	let getCartApiHandler;
+	let rememberElementCurrency;
 	let cartApiUpdateCustomerMock;
 	let cartApiPlaceOrderMock;
 	let cartApiSelectShippingRateMock;
+	let restoreGlobals;
+
 	beforeEach( () => {
 		cartApiUpdateCustomerMock = jest.fn();
 		cartApiPlaceOrderMock = jest.fn();
 		cartApiSelectShippingRateMock = jest.fn();
-		global.window.wcpayFraudPreventionToken = 'token123';
-		global.wcpayExpressCheckoutParams = {};
-		global.wcpayExpressCheckoutParams.checkout = {
-			display_prices_with_tax: false,
-		};
-		global.wcpayExpressCheckoutParams.flags = {
-			isEceUsingConfirmationTokens: true,
-		};
-		global.wcpayExpressCheckoutParams.enabled_methods = [
-			'payment_request',
-		];
-		global.wcpayExpressCheckoutParams.has_subscription = false;
-
-		setCartApiHandler( {
-			updateCustomer: cartApiUpdateCustomerMock,
-			selectShippingRate: cartApiSelectShippingRateMock,
-			placeOrder: cartApiPlaceOrderMock,
+		restoreGlobals = replaceProperties( window, {
+			wcpayFraudPreventionToken: 'token123',
+			wcpayExpressCheckoutParams: {
+				checkout: { display_prices_with_tax: false },
+				flags: { isEceUsingConfirmationTokens: true },
+				enabled_methods: [ 'payment_request' ],
+				has_subscription: false,
+			},
 		} );
+
+		// The production module remembers the last quoted cart and address.
+		jest.isolateModules( () => {
+			const handlers = require( '../event-handlers' );
+			( {
+				shippingAddressChangeHandler,
+				shippingRateChangeHandler,
+				onConfirmHandler,
+				getCartApiHandler,
+			} = handlers );
+			( {
+				rememberElementCurrency,
+			} = require( '../utils/element-currency-cache' ) );
+			handlers.setCartApiHandler( {
+				updateCustomer: cartApiUpdateCustomerMock,
+				selectShippingRate: cartApiSelectShippingRateMock,
+				placeOrder: cartApiPlaceOrderMock,
+			} );
+		} );
+	} );
+
+	afterEach( () => {
+		restoreGlobals();
 	} );
 
 	describe( 'shippingAddressChangeHandler', () => {
@@ -60,11 +73,6 @@ describe( 'Express checkout event handlers', () => {
 			elements = {
 				update: jest.fn( () => Promise.resolve() ),
 			};
-		} );
-
-		afterEach( () => {
-			jest.clearAllMocks();
-			__resetElementCurrencyForTests();
 		} );
 
 		it( 'should handle successful response', async () => {
@@ -424,11 +432,6 @@ describe( 'Express checkout event handlers', () => {
 			};
 		} );
 
-		afterEach( () => {
-			jest.clearAllMocks();
-			__resetElementCurrencyForTests();
-		} );
-
 		it( 'rejects the rate change and surfaces a message when the cart currency drifts from the element currency', async () => {
 			rememberElementCurrency( 'usd' );
 			const showError = jest.fn();
@@ -444,11 +447,12 @@ describe( 'Express checkout event handlers', () => {
 
 			await shippingRateChangeHandler( event, elements, null, showError );
 
-			expect( event.reject ).toHaveBeenCalled();
+			expect( event.reject ).toHaveBeenCalledTimes( 1 );
 			expect( event.resolve ).not.toHaveBeenCalled();
 			expect( elements.update ).not.toHaveBeenCalled();
 			expect( showError ).toHaveBeenCalledWith(
-				expect.stringContaining( 'EUR' )
+				'This express payment started in USD and cannot switch to EUR for the address you selected. ' +
+					'Choose a different shipping address, or use the regular checkout to pay in EUR.'
 			);
 		} );
 	} );
@@ -513,6 +517,7 @@ describe( 'Express checkout event handlers', () => {
 		} );
 
 		it( 'should abort payment if elements.submit fails', async () => {
+			event.paymentFailed = jest.fn();
 			elements.submit.mockResolvedValue( {
 				error: { message: 'Submit error' },
 			} );
@@ -529,6 +534,8 @@ describe( 'Express checkout event handlers', () => {
 			expect( completePayment ).not.toHaveBeenCalled();
 			expect( stripe.createConfirmationToken ).not.toHaveBeenCalled();
 			expect( stripe.createPaymentMethod ).not.toHaveBeenCalled();
+			expect( cartApiPlaceOrderMock ).not.toHaveBeenCalled();
+			expect( event.paymentFailed ).not.toHaveBeenCalled();
 			expect( abortPayment ).toHaveBeenCalledWith( 'Submit error' );
 		} );
 
@@ -569,6 +576,10 @@ describe( 'Express checkout event handlers', () => {
 						] ),
 					} )
 				);
+				expect( completePayment ).toHaveBeenCalledWith(
+					'https://example.com/success'
+				);
+				expect( abortPayment ).not.toHaveBeenCalled();
 			} );
 
 			it( 'should abort payment if stripe.createPaymentMethod fails', async () => {
@@ -590,6 +601,7 @@ describe( 'Express checkout event handlers', () => {
 					elements,
 				} );
 				expect( stripe.createConfirmationToken ).not.toHaveBeenCalled();
+				expect( cartApiPlaceOrderMock ).not.toHaveBeenCalled();
 				expect( abortPayment ).toHaveBeenCalledWith(
 					'Payment method error'
 				);
@@ -633,6 +645,10 @@ describe( 'Express checkout event handlers', () => {
 						] ),
 					} )
 				);
+				expect( completePayment ).toHaveBeenCalledWith(
+					'https://example.com/success'
+				);
+				expect( abortPayment ).not.toHaveBeenCalled();
 			} );
 
 			it( 'should abort payment if stripe.createConfirmationToken fails', async () => {
@@ -654,6 +670,7 @@ describe( 'Express checkout event handlers', () => {
 					elements,
 				} );
 				expect( stripe.createPaymentMethod ).not.toHaveBeenCalled();
+				expect( cartApiPlaceOrderMock ).not.toHaveBeenCalled();
 				expect( abortPayment ).toHaveBeenCalledWith(
 					'Confirmation token error'
 				);
@@ -949,7 +966,19 @@ describe( 'Express checkout event handlers', () => {
 				extensions: {},
 			} );
 
-			api.confirmIntent.mockResolvedValue( true );
+			global.wcpayExpressCheckoutParams.ajax_url = '/ajax';
+			getCartApiHandler().cartRequestHeaders = {
+				'X-WooPayments-Tokenized-Cart-Session': 'product-cart-token',
+			};
+			const request = jest
+				.fn()
+				.mockResolvedValue( { return_url: '/received' } );
+			api = new WCPayAPI( {}, request );
+			api.getStripe = async () => ( {
+				handleNextAction: async () => ( {
+					paymentIntent: { id: 'pi_test' },
+				} ),
+			} );
 
 			await onConfirmHandler(
 				api,
@@ -961,10 +990,47 @@ describe( 'Express checkout event handlers', () => {
 			);
 
 			expect( cartApiPlaceOrderMock ).toHaveBeenCalled();
-			expect( api.confirmIntent ).toHaveBeenCalledWith(
-				threeDSRedirectUrl
+			expect( request ).toHaveBeenCalledWith(
+				expect.anything(),
+				expect.objectContaining( {
+					_ajax_nonce: 'fake_nonce',
+					wcpay_isolated_cart: '1',
+				} )
 			);
-			expect( completePayment ).toHaveBeenCalled();
+			expect( completePayment ).toHaveBeenCalledWith( '/received' );
+			expect( abortPayment ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should confirm without the isolated cart flag when the order used the regular cart', async () => {
+			const threeDSRedirectUrl =
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce';
+			const receivedUrl = '/received';
+			cartApiPlaceOrderMock.mockResolvedValue( {
+				payment_result: {
+					payment_status: 'success',
+					payment_details: [
+						{ key: 'redirect', value: threeDSRedirectUrl },
+					],
+					redirect_url: '',
+				},
+			} );
+			api.confirmIntent.mockResolvedValue( receivedUrl );
+
+			await onConfirmHandler(
+				api,
+				stripe,
+				elements,
+				completePayment,
+				abortPayment,
+				event
+			);
+
+			expect( api.confirmIntent ).toHaveBeenCalledWith(
+				'#wcpay-confirm-pi:123:pi_1234567890abcdef_secret_test1234567890abcdef:fake_nonce',
+				false,
+				false
+			);
+			expect( completePayment ).toHaveBeenCalledWith( '/received' );
 			expect( abortPayment ).not.toHaveBeenCalled();
 		} );
 	} );

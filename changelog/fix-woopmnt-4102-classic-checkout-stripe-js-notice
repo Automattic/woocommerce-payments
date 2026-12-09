@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Explain missing payment fields on classic checkout when Stripe.js can't load.

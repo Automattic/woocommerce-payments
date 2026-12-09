@@ -4,43 +4,16 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { userEvent as user } from 'jest-utils/user-event-timers';
-import { select } from '@wordpress/data';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import BuyNowPayLaterSection from '..';
-import {
-	useEnabledPaymentMethodIds,
-	useGetAvailablePaymentMethodIds,
-	useGetPaymentMethodStatuses,
-	useManualCapture,
-	useSelectedPaymentMethod,
-	useUnselectedPaymentMethod,
-	useGetDuplicatedPaymentMethodIds,
-} from 'wcpay/data/settings';
+import { store } from 'wcpay/data/settings';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
-
-jest.mock( '@woocommerce/components', () => {
-	return {
-		Pill: ( { className, children } ) => (
-			<span className={ className }>{ children }</span>
-		),
-	};
-} );
-
-jest.mock( 'wcpay/data/settings', () => ( {
-	useEnabledPaymentMethodIds: jest.fn(),
-	useGetAvailablePaymentMethodIds: jest.fn(),
-	useGetPaymentMethodStatuses: jest.fn().mockReturnValue( {} ),
-	useManualCapture: jest.fn(),
-	useSelectedPaymentMethod: jest.fn(),
-	useUnselectedPaymentMethod: jest.fn(),
-	useGetDuplicatedPaymentMethodIds: jest.fn(),
-	useSettings: jest.fn().mockReturnValue( { isLoading: false } ),
-} ) );
 
 jest.mock( 'wcpay/data/pm-promotions', () => ( {
 	usePmPromotions: jest
@@ -48,73 +21,51 @@ jest.mock( 'wcpay/data/pm-promotions', () => ( {
 		.mockReturnValue( { pmPromotions: [], isLoading: false } ),
 } ) );
 
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn().mockReturnValue( {} ),
-	select: jest.fn(),
-} ) );
-
 describe( 'BuyNowPayLaterSection', () => {
+	const originalSettings = global.wcpaySettings;
+	let registry;
+	let settings;
+
+	const renderSection = () =>
+		render(
+			<RegistryProvider value={ registry }>
+				<BuyNowPayLaterSection />
+			</RegistryProvider>
+		);
+
 	beforeEach( () => {
-		useEnabledPaymentMethodIds.mockReturnValue( [ [], jest.fn() ] );
-		useSelectedPaymentMethod.mockReturnValue( [ null, jest.fn() ] );
-		useUnselectedPaymentMethod.mockReturnValue( [ null, jest.fn() ] );
-		useGetAvailablePaymentMethodIds.mockReturnValue( [
-			'card',
-			'bancontact',
-			'klarna',
-			'afterpay_clearpay',
-			'affirm',
-		] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			card_payments: upeCapabilityStatuses.ACTIVE,
-			au_becs_debit: upeCapabilityStatuses.ACTIVE,
-			bancontact_payments: upeCapabilityStatuses.ACTIVE,
-			eps_payments: upeCapabilityStatuses.ACTIVE,
-			ideal_payments: upeCapabilityStatuses.ACTIVE,
-			p24_payments: upeCapabilityStatuses.ACTIVE,
-			sepa_debit_payments: upeCapabilityStatuses.ACTIVE,
-		} );
-		useManualCapture.mockReturnValue( [ false, jest.fn() ] );
+		registry = createRegistry();
+		registry.register( store );
+		settings = registry.dispatch( store );
+		settings.finishResolution( 'getSettings', [] );
 		global.wcpaySettings = {
 			isMultiCurrencyEnabled: true,
 			storeCurrency: 'USD',
 			accountEmail: 'admin@example.com',
 		};
-		select.mockImplementation( () => ( {
-			getSettings: jest.fn().mockReturnValue( {
-				account_country: 'US',
-			} ),
-		} ) );
-		useGetDuplicatedPaymentMethodIds.mockReturnValue( [] );
+	} );
+
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
 	} );
 
 	test( 'payment methods are rendered correctly', () => {
-		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card', 'affirm' ] ] );
-
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			card_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
-			},
-			klarna_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
-			},
-			affirm_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
-			},
-			afterpay_clearpay_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
-			},
+		settings.updateSettings( {
+			available_payment_method_ids: [
+				'card',
+				'bancontact',
+				'klarna',
+				'afterpay_clearpay',
+				'affirm',
+			],
+			enabled_payment_method_ids: [ 'card', 'affirm' ],
 		} );
 
-		render( <BuyNowPayLaterSection /> );
+		renderSection();
 
 		expect(
 			screen.queryByRole( 'checkbox', {
-				name: 'Credit / Debit card',
+				name: 'Credit / Debit Cards',
 			} )
 		).not.toBeInTheDocument();
 		expect(
@@ -130,55 +81,70 @@ describe( 'BuyNowPayLaterSection', () => {
 	} );
 
 	it( 'should render the activation modal when requirements exist for the payment method', async () => {
-		useEnabledPaymentMethodIds.mockReturnValue( [ [], jest.fn() ] );
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'affirm' ] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			affirm_payments: {
-				status: upeCapabilityStatuses.UNREQUESTED,
-				requirements: [ 'company.tax_id' ],
+		settings.updateSettings( {
+			available_payment_method_ids: [ 'affirm' ],
+			enabled_payment_method_ids: [ 'card' ],
+			payment_method_statuses: {
+				affirm_payments: {
+					status: upeCapabilityStatuses.UNREQUESTED,
+					requirements: [ 'company.tax_id' ],
+				},
 			},
 		} );
 
-		render( <BuyNowPayLaterSection /> );
+		renderSection();
 
-		const affirmCheckbox = screen.queryByRole( 'checkbox', {
-			name: /Affirm/,
+		const affirmCheckbox = screen.getByRole( 'checkbox', {
+			name: 'Affirm',
 		} );
-
-		expect( affirmCheckbox ).toBeInTheDocument();
 		expect( affirmCheckbox ).not.toBeChecked();
 
 		jest.useFakeTimers();
 
-		// Enabling a PM with requirements should show the activation modal
-		await user.click( affirmCheckbox );
-		jest.runOnlyPendingTimers();
+		try {
+			await user.click( affirmCheckbox );
+			jest.runOnlyPendingTimers();
 
-		expect(
-			screen.queryByText(
-				/You need to provide more information to enable Affirm on your checkout/
-			)
-		).toBeInTheDocument();
+			const dialog = screen.getByRole( 'dialog', {
+				name: 'One more step to enable Affirm',
+			} );
+			expect(
+				within( dialog ).getByText(
+					/You need to provide more information to enable Affirm on your checkout/
+				)
+			).toBeVisible();
+			expect( affirmCheckbox ).not.toBeChecked();
+			expect(
+				registry.select( store ).getEnabledPaymentMethodIds()
+			).toStrictEqual( [ 'card' ] );
 
-		jest.useRealTimers();
+			await user.click(
+				within( dialog ).getByRole( 'button', { name: 'Continue' } )
+			);
+
+			expect( affirmCheckbox ).toBeChecked();
+			expect(
+				registry.select( store ).getEnabledPaymentMethodIds()
+			).toStrictEqual( [ 'card', 'affirm' ] );
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		} finally {
+			jest.useRealTimers();
+		}
 	} );
 
 	it( 'should disable an already active payment method without confirmation modal', async () => {
-		const mockUnselect = jest.fn();
-		useUnselectedPaymentMethod.mockReturnValue( [ null, mockUnselect ] );
-		useEnabledPaymentMethodIds.mockReturnValue( [
-			[ 'affirm' ],
-			jest.fn(),
-		] );
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'affirm' ] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			affirm_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
+		settings.updateSettings( {
+			available_payment_method_ids: [ 'affirm' ],
+			enabled_payment_method_ids: [ 'card', 'affirm' ],
+			payment_method_statuses: {
+				affirm_payments: {
+					status: upeCapabilityStatuses.ACTIVE,
+					requirements: [],
+				},
 			},
 		} );
 
-		render( <BuyNowPayLaterSection /> );
+		renderSection();
 
 		const affirmCheckbox = screen.queryByRole( 'checkbox', {
 			name: /Affirm/,
@@ -189,7 +155,11 @@ describe( 'BuyNowPayLaterSection', () => {
 
 		await user.click( affirmCheckbox );
 
-		expect( mockUnselect ).toHaveBeenCalledWith( 'affirm' );
+		expect( affirmCheckbox ).not.toBeChecked();
+		expect(
+			registry.select( store ).getEnabledPaymentMethodIds()
+		).toStrictEqual( [ 'card' ] );
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		expect(
 			screen.queryByText(
 				/Your customers will no longer be able to pay using Affirm\./
