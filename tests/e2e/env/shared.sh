@@ -40,7 +40,10 @@ wordpress_cli()
 		shift
 		set -- php -d memory_limit=-1 /usr/local/bin/wp --context=cli "$@"
 	fi
-	docker exec -i --user 33:33 "$CLIENT_CONTAINER" "$@"
+	# WORDPRESS_CONFIG_EXTRA is for web requests: it derives WP_SITEURL/WP_HOME from the
+	# request's host. WP-CLI has no host, so it would get http://localhost, without the
+	# port, in URLs and GUIDs it writes. Clear it, as the separate wordpress:cli container did.
+	docker exec -i --user 33:33 -e WORDPRESS_CONFIG_EXTRA= "$CLIENT_CONTAINER" "$@"
 }
 
 cli()
