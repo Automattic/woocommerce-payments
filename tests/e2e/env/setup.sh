@@ -567,18 +567,17 @@ if base_store_snapshot_available && restore_base_store_files; then
 	BASE_STORE_RESTORED=true
 fi
 
+# CI never debugs with Xdebug, so skip compiling it into the image there.
+if [[ -n $CI ]]; then
+	export E2E_INSTALL_XDEBUG="${E2E_INSTALL_XDEBUG:-0}"
+fi
+
 info "Starting containers..."
 retry redirect_output docker compose -f "$E2E_ROOT"/env/docker-compose.yml up --build --force-recreate -d wordpress
 if [[ -z $CI ]]; then
 	retry docker compose -f "$E2E_ROOT"/env/docker-compose.yml up --build --force-recreate -d phpMyAdmin
 fi
 success "Containers started"
-
-if [[ -n $CI ]]; then
-	info "Disabling Xdebug on client container..."
-	docker exec "$CLIENT_CONTAINER" \
-	sh -c 'echo "#zend_extension=xdebug" > /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini && echo "Xdebug disabled."'
-fi
 
 # Wait for database
 info "Waiting for database..."

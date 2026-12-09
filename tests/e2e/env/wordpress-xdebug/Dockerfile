@@ -4,7 +4,7 @@
 ARG PHP_VERSION=8.4
 FROM wordpress:php${PHP_VERSION}
 ARG PHP_VERSION
-# CI disables Xdebug right after setup, so it skips the compile (INSTALL_XDEBUG=0).
+# setup.sh passes INSTALL_XDEBUG=0 in CI, which never debugs with Xdebug.
 ARG INSTALL_XDEBUG=1
 # pecl.php.net is deprecated upstream (PIE is the successor) and unreachable
 # since early June 2026, so build Xdebug from a pinned GitHub release tarball
