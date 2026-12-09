@@ -19,7 +19,6 @@ use WC_Payments_Utils;
 use WCPay\Constants\Order_Mode;
 use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request\Get_Charge;
-use WCPay\Core\Server\Response;
 
 /**
  * Restores the transaction fee and net on Amazon Pay orders that store a $0 fee.
@@ -234,10 +233,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 			return self::RESULT_ERROR;
 		}
 
-		// Request mocks in unit tests return a Response; production returns an array.
-		if ( $charge instanceof Response ) {
-			$charge = $charge->to_array();
-		}
 		$values = self::get_capture_fee_and_net( is_array( $charge ) ? $charge : [] );
 		if ( null === $values ) {
 			$this->log( 'info', sprintf( 'Skipped order %d: charge %s has no usable fee breakdown.', $order->get_id(), $charge_id ) );

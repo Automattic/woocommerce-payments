@@ -53,7 +53,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	 * Tear down test.
 	 */
 	public function tear_down() {
-		remove_all_filters( 'pre_option_woocommerce_custom_orders_table_enabled' );
 		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION );
 		as_unschedule_all_actions( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
 
@@ -127,7 +126,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	 */
 	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_storage' )]
 	public function test_get_candidate_order_ids_returns_only_broken_amazon_pay_orders( bool $hpos ) {
-		$this->use_hpos( $hpos );
+		$this->set_order_storage( $hpos );
 
 		$broken = $this->create_order();
 		$this->create_order( [ 'fee' => '0.65' ] );
@@ -145,7 +144,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	 */
 	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_storage' )]
 	public function test_get_candidate_order_ids_starts_after_the_cursor_and_respects_the_limit( bool $hpos ) {
-		$this->use_hpos( $hpos );
+		$this->set_order_storage( $hpos );
 
 		$first  = $this->create_order();
 		$second = $this->create_order();
@@ -350,25 +349,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Make HPOS or posts tables authoritative for orders created from now on, or skip the test
-	 * when this WooCommerce version can't switch.
-	 *
-	 * @param bool $hpos Whether HPOS tables are authoritative.
-	 */
-	private function use_hpos( bool $hpos ): void {
-		$value = wc_bool_to_string( $hpos );
-		add_filter(
-			'pre_option_woocommerce_custom_orders_table_enabled',
-			function () use ( $value ) {
-				return $value;
-			}
-		);
-		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() !== $hpos ) {
-			$this->markTestSkipped( 'WooCommerce did not switch the order storage.' );
-		}
-	}
-
-	/**
 	 * Create an order; the defaults describe a broken Amazon Pay order.
 	 *
 	 * @param array $args Overrides: method, fee, charge_id, date, mode.
@@ -447,7 +427,10 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	 * @param array $charge The charge.
 	 */
 	private function mock_charge( array $charge ): void {
-		$this->mock_wcpay_request( Get_Charge::class, 1, 'ch_123', $charge );
+		$request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_123' );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( $charge );
 	}
 
 	/**
