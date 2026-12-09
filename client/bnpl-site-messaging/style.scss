@@ -11,7 +11,9 @@
 .summary,
 .wp-block-woocommerce-product-price + {
 	#payment-method-message {
-		height: 4em;
+		// A minimum, not a fixed height: some messages, such as Klarna's Swedish credit warning, are taller than 4em,
+		// and a fixed box lets the iframe spill over (and block clicks on) whatever follows it.
+		min-height: 4em;
 		position: relative;
 
 		.pmme-loading {
