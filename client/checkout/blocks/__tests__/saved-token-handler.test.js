@@ -81,10 +81,9 @@ describe( 'SavedTokenHandler', () => {
 		);
 
 		expect( registerPlaceOrderCheck ).toHaveBeenCalledTimes( 1 );
-		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
-			GATEWAY_ID,
-			expect.anything()
-		);
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith( GATEWAY_ID, {
+			waitsForStripeJs: false,
+		} );
 		expect( committedObserversAtRegistration ).toBe( 1 );
 	} );
 

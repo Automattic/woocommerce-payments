@@ -120,7 +120,7 @@ describe( 'PaymentProcessor', () => {
 		expect( committedObserversAtRegistration ).toEqual( [ 1 ] );
 		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
 			'woocommerce_payments',
-			expect.anything()
+			{ waitsForStripeJs: false }
 		);
 	} );
 
