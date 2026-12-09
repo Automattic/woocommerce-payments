@@ -137,23 +137,21 @@ function checkAvailablePaymentMethods(
 					},
 				} );
 
-				eceButton.on( 'ready', ( { availablePaymentMethods } ) => {
+				const settle = (
+					availablePaymentMethods: Partial< AvailablePaymentMethods >
+				) => {
 					if ( isAbandoned ) {
 						return;
 					}
 					eceButton?.unmount();
 					container?.remove();
-					resolve( availablePaymentMethods || {} );
-				} );
+					resolve( availablePaymentMethods );
+				};
 
-				eceButton.on( 'loaderror', () => {
-					if ( isAbandoned ) {
-						return;
-					}
-					eceButton?.unmount();
-					container?.remove();
-					resolve( {} );
-				} );
+				eceButton.on( 'ready', ( { availablePaymentMethods } ) =>
+					settle( availablePaymentMethods || {} )
+				);
+				eceButton.on( 'loaderror', () => settle( {} ) );
 
 				eceButton.mount( container );
 			} catch {
