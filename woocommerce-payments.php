@@ -166,10 +166,8 @@ function wcpay_init() {
 	 */
 	\WCPay\WooPay\WooPay_Session::init();
 
-	// Only load the product-page express checkout session handler for its own requests.
-	if ( WC_Payments_Payment_Request_Session::should_init_for_request() ) {
-		( new WC_Payments_Payment_Request_Session() )->init();
-	}
+	// init() only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
+	( new WC_Payments_Payment_Request_Session() )->init();
 
 	// @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
 	// Remove this initialization when the permanent solution is implemented.
