@@ -7,15 +7,15 @@ import { dataHasLoaded } from './merchant';
 /**
  * Internal dependencies
  */
-import { wooCoreVersion } from './constants';
+import { usesHposOrderScreens } from './constants';
 
 export const goToOrder = async ( page: Page, orderId: string ) => {
-	await page.goto(
-		`/wp-admin/admin.php?page=wc-orders&action=edit&id=${ orderId }`,
-		{
-			waitUntil: 'load',
-		}
-	);
+	const orderUrl = usesHposOrderScreens
+		? `/wp-admin/admin.php?page=wc-orders&action=edit&id=${ orderId }`
+		: `/wp-admin/post.php?post=${ orderId }&action=edit`;
+	await page.goto( orderUrl, {
+		waitUntil: 'load',
+	} );
 };
 
 export const goToPaymentDetails = async (
@@ -122,10 +122,9 @@ export const goToConnect = async ( page: Page ) => {
 };
 
 export const goToSubscriptions = async ( page: Page ) => {
-	const subscriptionsUrl =
-		wooCoreVersion === '7.7.0'
-			? '/wp-admin/edit.php?post_type=shop_subscription'
-			: '/wp-admin/admin.php?page=wc-orders--shop_subscription';
+	const subscriptionsUrl = usesHposOrderScreens
+		? '/wp-admin/admin.php?page=wc-orders--shop_subscription'
+		: '/wp-admin/edit.php?post_type=shop_subscription';
 	await page.goto( subscriptionsUrl, {
 		waitUntil: 'load',
 	} );
