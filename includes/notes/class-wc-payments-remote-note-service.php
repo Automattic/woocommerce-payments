@@ -17,12 +17,20 @@ class WC_Payments_Remote_Note_Service {
 	const NOTE_NAME_PREFIX = 'wc-payments-remote-notes-';
 
 	/**
-	 * Domains that note actions may link to outside of WP Admin. Subdomains are allowed too.
-	 * Notes arrive from the server, so the list is not filterable.
+	 * Domains that note actions may link to outside of WP Admin, including their subdomains.
+	 * Notes arrive from the server, so the lists are not filterable.
 	 *
 	 * @var string[]
 	 */
-	const ALLOWED_EXTERNAL_DOMAINS = [ 'woo.com', 'woocommerce.com', 'wordpress.com' ];
+	const ALLOWED_EXTERNAL_DOMAINS = [ 'woo.com', 'woocommerce.com' ];
+
+	/**
+	 * Hosts that note actions may link to, matched exactly. Subdomains of wordpress.com are
+	 * user sites, so only the listed hosts are allowed.
+	 *
+	 * @var string[]
+	 */
+	const ALLOWED_EXTERNAL_HOSTS = [ 'wordpress.com', 'public-api.wordpress.com' ];
 
 	/**
 	 * Notes data store.
@@ -117,7 +125,7 @@ class WC_Payments_Remote_Note_Service {
 	}
 
 	/**
-	 * Checks whether the URL is an HTTPS URL on one of the allowed domains or their subdomains.
+	 * Checks whether the URL is an HTTPS URL on an allowed host, or on an allowed domain or its subdomains.
 	 *
 	 * @param mixed $url URL from the note action.
 	 *
@@ -143,6 +151,10 @@ class WC_Payments_Remote_Note_Service {
 		}
 
 		$host = strtolower( $parts['host'] );
+		if ( in_array( $host, self::ALLOWED_EXTERNAL_HOSTS, true ) ) {
+			return true;
+		}
+
 		foreach ( self::ALLOWED_EXTERNAL_DOMAINS as $domain ) {
 			if ( $host === $domain || str_ends_with( $host, '.' . $domain ) ) {
 				return true;

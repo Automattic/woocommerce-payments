@@ -130,12 +130,13 @@ class WC_Payments_Remote_Note_Service_Test extends WCPAY_UnitTestCase {
 
 	public function provider_allowed_external_urls(): array {
 		return [
-			'woo.com'          => [ 'https://woo.com/security' ],
-			'woocommerce.com'  => [ 'https://woocommerce.com/posts/security-update/' ],
-			'wordpress.com'    => [ 'https://wordpress.com' ],
-			'subdomain'        => [ 'https://developer.woocommerce.com/2026/12/09/security/?utm_source=wcpay#details' ],
-			'nested subdomain' => [ 'https://a.b.wordpress.com/path' ],
-			'uppercase host'   => [ 'https://WooCommerce.COM/security' ],
+			'woo.com'                  => [ 'https://woo.com/security' ],
+			'woocommerce.com'          => [ 'https://woocommerce.com/posts/security-update/' ],
+			'wordpress.com'            => [ 'https://wordpress.com' ],
+			'subdomain'                => [ 'https://developer.woocommerce.com/2026/12/09/security/?utm_source=wcpay#details' ],
+			'nested subdomain'         => [ 'https://a.b.woocommerce.com/path' ],
+			'public-api.wordpress.com' => [ 'https://public-api.wordpress.com/rest/v1.1/' ],
+			'uppercase host'           => [ 'https://WooCommerce.COM/security' ],
 		];
 	}
 
@@ -153,21 +154,23 @@ class WC_Payments_Remote_Note_Service_Test extends WCPAY_UnitTestCase {
 
 	public function provider_disallowed_external_urls(): array {
 		return [
-			'not allowed domain'       => [ 'https://example.com/security' ],
-			'http scheme'              => [ 'http://woocommerce.com/security' ],
-			'uppercase scheme'         => [ 'HTTPS://woocommerce.com/security' ],
-			'protocol-relative'        => [ '//woocommerce.com/security' ],
-			'javascript scheme'        => [ 'javascript:alert(1)//woocommerce.com' ],
-			'domain as prefix'         => [ 'https://woocommerce.com.example.com/security' ],
-			'domain as suffix of name' => [ 'https://evilwoocommerce.com/security' ],
-			'domain in path'           => [ 'https://example.com/woocommerce.com' ],
-			'domain in user info'      => [ 'https://woocommerce.com@example.com/security' ],
-			'credentials'              => [ 'https://user:pass@woocommerce.com/security' ],
-			'trailing dot host'        => [ 'https://woocommerce.com./security' ],
-			'whitespace'               => [ "https://woocommerce.com/security\n" ],
-			'relative admin path'      => [ 'admin.php?page=wc-settings' ],
-			'empty'                    => [ '' ],
-			'not a string'             => [ [ 'https://woocommerce.com' ] ],
+			'not allowed domain'                 => [ 'https://example.com/security' ],
+			'http scheme'                        => [ 'http://woocommerce.com/security' ],
+			'uppercase scheme'                   => [ 'HTTPS://woocommerce.com/security' ],
+			'protocol-relative'                  => [ '//woocommerce.com/security' ],
+			'javascript scheme'                  => [ 'javascript:alert(1)//woocommerce.com' ],
+			'domain as prefix'                   => [ 'https://woocommerce.com.example.com/security' ],
+			'wordpress.com subdomain'            => [ 'https://example.wordpress.com/security' ],
+			'public-api.wordpress.com subdomain' => [ 'https://a.public-api.wordpress.com/' ],
+			'domain as suffix of name'           => [ 'https://evilwoocommerce.com/security' ],
+			'domain in path'                     => [ 'https://example.com/woocommerce.com' ],
+			'domain in user info'                => [ 'https://woocommerce.com@example.com/security' ],
+			'credentials'                        => [ 'https://user:pass@woocommerce.com/security' ],
+			'trailing dot host'                  => [ 'https://woocommerce.com./security' ],
+			'whitespace'                         => [ "https://woocommerce.com/security\n" ],
+			'relative admin path'                => [ 'admin.php?page=wc-settings' ],
+			'empty'                              => [ '' ],
+			'not a string'                       => [ [ 'https://woocommerce.com' ] ],
 		];
 	}
 
