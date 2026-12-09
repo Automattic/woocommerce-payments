@@ -1,8 +1,6 @@
 /**
  * External dependencies
  */
-import { memoize } from 'lodash';
-import type { MemoizedFunction } from 'lodash';
 import { applyFilters } from '@wordpress/hooks';
 import { dispatch } from '@wordpress/data';
 import type {
@@ -175,22 +173,16 @@ function checkAvailablePaymentMethods(
 	return Object.assign( probe, { abandon } );
 }
 
-// Module-level cache for the Stripe promise and memoized check.
+// Module-level cache for the Stripe promise and the hidden element checks.
 let cachedStripePromise: Promise< Stripe > | null = null;
 // When the express checks stop waiting for `cachedStripePromise`.
 let stripeWaitDeadline = 0;
-let memoizedCheck:
-	| ( ( (
-			_amount: number,
-			_currency: string,
-			_mode: string,
-			_setupFutureUsage: SetupFutureUsage,
-			_paymentMethodTypes: string[]
-	  ) => AvailabilityProbe ) &
-			MemoizedFunction )
-	| null = null;
-// When the express checks stop waiting for each hidden element, by memo key.
-let probeWaitDeadlines = new Map< string, number >();
+// Each cart's hidden element check, by probe key, with when the express
+// checks stop waiting for it.
+let probes = new Map<
+	string,
+	{ probe: AvailabilityProbe; deadline: number }
+>();
 // The last check that ran out of time and is still waiting for its element.
 let timedOutProbe: { key: string; probe: AvailabilityProbe } | null = null;
 // The Stripe promise a re-check is already waiting on.
@@ -275,8 +267,7 @@ function abandonTimedOutProbeUnless( currentKey: string ) {
 		return;
 	}
 	timedOutProbe.probe.abandon();
-	memoizedCheck?.cache.delete( timedOutProbe.key );
-	probeWaitDeadlines.delete( timedOutProbe.key );
+	probes.delete( timedOutProbe.key );
 	timedOutProbe = null;
 }
 
@@ -306,8 +297,7 @@ async function checkAllExpressMethodsAvailability(
 		);
 	} catch {
 		cachedStripePromise = null;
-		memoizedCheck = null;
-		probeWaitDeadlines = new Map();
+		probes = new Map();
 		return {};
 	}
 
@@ -322,35 +312,8 @@ async function checkAllExpressMethodsAvailability(
 
 	if ( ( stripe as unknown as { error: unknown } )?.error ) {
 		cachedStripePromise = null;
-		memoizedCheck = null;
-		probeWaitDeadlines = new Map();
+		probes = new Map();
 		return {};
-	}
-
-	if ( ! memoizedCheck ) {
-		memoizedCheck = memoize(
-			(
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_amount: number,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_currency: string,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_mode: string,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_setupFutureUsage: SetupFutureUsage,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_paymentMethodTypes: string[]
-			) =>
-				checkAvailablePaymentMethods(
-					stripe,
-					_amount,
-					_currency,
-					_mode,
-					_setupFutureUsage,
-					_paymentMethodTypes
-				),
-			getProbeKey
-		);
 	}
 
 	const probeKey = getProbeKey(
@@ -361,17 +324,23 @@ async function checkAllExpressMethodsAvailability(
 		paymentMethodTypes
 	);
 	abandonTimedOutProbeUnless( probeKey );
-	if ( ! probeWaitDeadlines.has( probeKey ) ) {
-		probeWaitDeadlines.set( probeKey, Date.now() + stripeJsSlowLoadMs );
-	}
 
-	const probe = memoizedCheck(
-		amount,
-		currency,
-		mode,
-		setupFutureUsage,
-		paymentMethodTypes
-	);
+	let entry = probes.get( probeKey );
+	if ( ! entry ) {
+		entry = {
+			probe: checkAvailablePaymentMethods(
+				stripe,
+				amount,
+				currency,
+				mode,
+				setupFutureUsage,
+				paymentMethodTypes
+			),
+			deadline: Date.now() + stripeJsSlowLoadMs,
+		};
+		probes.set( probeKey, entry );
+	}
+	const { probe, deadline } = entry;
 
 	// The hidden element reports neither `ready` nor `loaderror` when Stripe's
 	// frames can't load (a `frame-src` CSP, or the frame pages failing). Stop
@@ -379,10 +348,7 @@ async function checkAllExpressMethodsAvailability(
 	// cart share the wait.
 	const availablePaymentMethods = await settleWithin(
 		probe,
-		Math.max(
-			0,
-			( probeWaitDeadlines.get( probeKey ) as number ) - Date.now()
-		)
+		Math.max( 0, deadline - Date.now() )
 	);
 
 	// An overlapping run for another cart may have timed out meanwhile.
