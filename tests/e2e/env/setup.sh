@@ -3,6 +3,7 @@
 set -e
 
 . ./tests/e2e/env/shared.sh
+. ./tests/e2e/env/base-store.sh
 
 # ─── Output helpers ───────────────────────────────────────────────────────────
 
@@ -557,6 +558,11 @@ fi
 
 section "WordPress client"
 
+BASE_STORE_RESTORED=false
+if base_store_snapshot_available && restore_base_store_files; then
+	BASE_STORE_RESTORED=true
+fi
+
 info "Starting containers..."
 retry redirect_output docker compose -f "$E2E_ROOT"/env/docker-compose.yml up --build --force-recreate -d wordpress
 if [[ -z $CI ]]; then
@@ -586,127 +592,15 @@ if [[ -n $CI ]]; then
 	redirect_output ls -al "$E2E_ROOT"/docker/wordpress
 fi
 
-# ─── WordPress setup ─────────────────────────────────────────────────────────
+# ─── Base store: WordPress, WooCommerce, users (see base-store.sh) ───────────
 
-section "WordPress setup"
-
-info "Installing WordPress core..."
-cli wp core install \
-	--path=/var/www/html \
-	--url="$SITE_URL" \
-	--title="$SITE_TITLE" \
-	--admin_name="${WP_ADMIN-admin}" \
-	--admin_password="${WP_ADMIN_PASSWORD-password}" \
-	--admin_email="${WP_ADMIN_EMAIL-admin@example.com}" \
-	--skip-email
-
-if [[ -n "$E2E_WP_VERSION" && "$E2E_WP_VERSION" != "latest" ]]; then
-	info "Installing WordPress ${E2E_WP_VERSION}..."
-	retry cli wp core update --version="$E2E_WP_VERSION" --force --quiet
+if [[ "$BASE_STORE_RESTORED" == true ]]; then
+	section "Base store (snapshot)"
+	restore_base_store_db
 else
-	info "Updating WordPress to latest..."
-	retry cli wp core update --quiet
+	run_base_store_setup
+	save_base_store_snapshot || warn "Could not save the base store snapshot; continuing without it."
 fi
-
-cli wp core update-db --quiet
-
-# Keep notices out of rendered pages even when verbose setup output is enabled.
-cli wp config set WP_DEBUG_DISPLAY false --raw
-cli wp config set WP_DEBUG_LOG true --raw
-
-cli wp config set DISABLE_JETPACK_ACCOUNT_PROTECTION true --raw
-
-info "Configuring permalinks..."
-cli wp rewrite structure '/%postname%/'
-cli wp rewrite flush --hard
-
-success "WordPress installed"
-
-# ─── WooCommerce ──────────────────────────────────────────────────────────────
-
-section "WooCommerce"
-
-info "Installing WordPress Importer..."
-retry cli wp plugin install wordpress-importer --activate
-
-if [[ -n "$E2E_WC_VERSION" && $E2E_WC_VERSION != 'latest' ]]; then
-	info "Installing WooCommerce ${E2E_WC_VERSION}..."
-	retry cli wp plugin install woocommerce --version="$E2E_WC_VERSION" --activate
-else
-	info "Installing latest WooCommerce..."
-	retry cli wp plugin install woocommerce --activate
-fi
-
-info "Installing REST API auth plugin..."
-# Prefer the zip cached by CI (see env-setup action); fall back to GitHub.
-if [[ -f "${E2E_ROOT}/.cache/basic-auth.zip" ]]; then
-	retry cli wp plugin install /var/www/html/wp-content/plugins/woocommerce-payments/tests/e2e/.cache/basic-auth.zip --activate --force
-else
-	retry cli wp plugin install https://github.com/WP-API/Basic-Auth/archive/master.zip --activate --force
-fi
-
-info "Installing themes..."
-retry cli wp theme install storefront --activate
-retry cli wp theme install twentytwentyfour
-
-info "Configuring WooCommerce settings..."
-cli wp option set woocommerce_store_address "60 29th Street"
-cli wp option set woocommerce_store_address_2 "#343"
-cli wp option set woocommerce_store_city "San Francisco"
-cli wp option set woocommerce_default_country "US:CA"
-cli wp option set woocommerce_store_postcode "94110"
-cli wp option set woocommerce_currency "USD"
-cli wp option set woocommerce_product_type "both"
-cli wp option set woocommerce_allow_tracking "no"
-cli wp option set woocommerce_enable_signup_and_login_from_checkout "yes"
-cli wp option set woocommerce_onboarding_profile --format=json '{"skipped":true}'
-cli wp option set woocommerce_coming_soon "no"
-cli wp option set woocommerce_checkout_company_field "optional"
-
-info "Importing shop pages..."
-cli wp wc --user=admin tool run install_pages
-
-INSTALLED_WC_VERSION=$(cli_debug wp plugin get woocommerce --field=version)
-
-# Workaround for WC > 8.3: use shortcode-based cart & checkout pages.
-IS_WORKAROUND_REQUIRED=$(cli_debug wp eval "echo version_compare(\"$INSTALLED_WC_VERSION\", \"8.3\", \">=\");")
-
-if [[ "$IS_WORKAROUND_REQUIRED" = "1" ]]; then
-	info "Setting up shortcode checkout pages (WC > 8.3)..."
-	CART_PAGE_ID=$(cli_debug wp option get woocommerce_cart_page_id)
-	CHECKOUT_PAGE_ID=$(cli_debug wp option get woocommerce_checkout_page_id)
-
-	CART_SHORTCODE="<!-- wp:shortcode -->[woocommerce_cart]<!-- /wp:shortcode -->"
-	CHECKOUT_SHORTCODE="<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->"
-
-	cli wp post create --from-post="$CHECKOUT_PAGE_ID" --post_type="page" --post_title="Checkout WCB" --post_status="publish" --post_name="checkout-wcb"
-	CHECKOUT_WCB_PAGE_ID=$(cli_debug wp post url-to-id checkout-wcb)
-
-	cli wp post update "$CART_PAGE_ID" --post_content="$CART_SHORTCODE"
-	cli wp post update "$CHECKOUT_PAGE_ID" --post_content="$CHECKOUT_SHORTCODE"
-	cli wp post meta update "$CHECKOUT_PAGE_ID" _wp_page_template "template-fullwidth.php"
-	cli wp post meta update "$CHECKOUT_WCB_PAGE_ID" _wp_page_template "template-fullwidth.php"
-fi
-
-info "Importing sample data..."
-cli wp import wp-content/plugins/woocommerce/sample-data/sample_products.xml --authors=skip
-
-success "WooCommerce configured (v${INSTALLED_WC_VERSION})"
-
-# ─── User accounts ───────────────────────────────────────────────────────────
-
-section "User accounts"
-
-info "Setting up test accounts..."
-cli wp user delete "$WC_CUSTOMER_USERNAME" --yes 2>/dev/null || true
-cli wp user delete "$WC_CUSTOMER_EMAIL" --yes 2>/dev/null || true
-cli wp user delete "$WC_GUEST_EMAIL" --yes 2>/dev/null || true
-cli wp user delete "$WP_EDITOR" --yes 2>/dev/null || true
-cli wp user delete "$WP_EDITOR_EMAIL" --yes 2>/dev/null || true
-cli wp user create "$WC_CUSTOMER_USERNAME" "$WC_CUSTOMER_EMAIL" --role=customer --user_pass="$WC_CUSTOMER_PASSWORD"
-cli wp user create "$WP_EDITOR" "$WP_EDITOR_EMAIL" --role=editor --user_pass="$WP_EDITOR_PASSWORD"
-
-success "Test accounts created (admin, customer, editor)"
 
 # ─── WooPayments ──────────────────────────────────────────────────────────────
 
