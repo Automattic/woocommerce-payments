@@ -897,37 +897,45 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					expect( buttons[ 0 ].container.isConnected ).toBe( false );
 				} );
 
-				it( 'ignores a ready event from an element it removed', async () => {
-					await Promise.all( [
-						checkPaymentMethodIsAvailable(
-							'applePay',
-							createCart( '1000', 'USD' ),
-							mockApi,
-							ENABLED_METHODS
-						),
-						jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-					] );
-					await Promise.all( [
-						checkPaymentMethodIsAvailable(
-							'applePay',
-							createCart( '2000', 'USD' ),
-							mockApi,
-							ENABLED_METHODS
-						),
-						jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-					] );
-					expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes( 1 );
+				it.each( [
+					[ 'ready', { availablePaymentMethods: AVAILABLE_METHODS } ],
+					[ 'loaderror', undefined ],
+				] )(
+					'ignores a %s event from an element it removed',
+					async ( event, payload ) => {
+						await Promise.all( [
+							checkPaymentMethodIsAvailable(
+								'applePay',
+								createCart( '1000', 'USD' ),
+								mockApi,
+								ENABLED_METHODS
+							),
+							jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+						] );
+						await Promise.all( [
+							checkPaymentMethodIsAvailable(
+								'applePay',
+								createCart( '2000', 'USD' ),
+								mockApi,
+								ENABLED_METHODS
+							),
+							jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+						] );
+						expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes(
+							1
+						);
 
-					buttons[ 0 ].handlers.ready( {
-						availablePaymentMethods: AVAILABLE_METHODS,
-					} );
-					await jest.advanceTimersByTimeAsync( 0 );
+						buttons[ 0 ].handlers[ event ]( payload );
+						await jest.advanceTimersByTimeAsync( 0 );
 
-					expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes( 1 );
-					expect(
-						mockUpdateAvailablePaymentMethods
-					).not.toHaveBeenCalled();
-				} );
+						expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes(
+							1
+						);
+						expect(
+							mockUpdateAvailablePaymentMethods
+						).not.toHaveBeenCalled();
+					}
+				);
 			} );
 
 			it( 'does not ask for another check when the element fails to load late', async () => {
