@@ -88,6 +88,9 @@ runs:
     # Prepare test environment
     - name: Prepare test environment
       shell: bash
+      env:
+        # Setup disables Xdebug in CI anyway, so skip compiling it into the image.
+        E2E_INSTALL_XDEBUG: '0'
       run: |
         echo "::group::Setup E2E test environment"
         pnpm run test:e2e-setup
