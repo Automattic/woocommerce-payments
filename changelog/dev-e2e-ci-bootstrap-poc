@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Speed up the E2E environment setup in CI: run WP-CLI inside the WordPress container, skip the Xdebug build, and restore a cached base store.
