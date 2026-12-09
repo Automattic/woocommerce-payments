@@ -28,6 +28,11 @@ runs:
     # Use node version from .nvmrc
     - name: Setup NodeJS
       uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
+      # A stalled cache download otherwise blocks the job for 10 minutes
+      # before actions/cache gives up. Every cache in this action can be
+      # reinstalled, downloaded or rebuilt in well under 2 minutes.
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
         node-version-file: '.nvmrc'
         cache: 'pnpm'
@@ -36,6 +41,8 @@ runs:
     - name: Cache composer dependencies
       id: composer-cache
       uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
         path: ./vendor
         key:  ${{ runner.os }}-composer-${{ hashFiles('composer.json') }}-${{ hashFiles('composer.lock') }}
@@ -74,6 +81,8 @@ runs:
     - name: Cache Basic-Auth plugin zip
       id: basic-auth-cache
       uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
         path: tests/e2e/.cache/basic-auth.zip
         key: basic-auth-plugin-zip
@@ -101,6 +110,8 @@ runs:
       id: base-store
       if: ${{ steps.e2e-versions.outputs.wp != '' && steps.e2e-versions.outputs.wc != '' }}
       uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
         path: tests/e2e/.cache/base-store
         key: e2e-base-store-v1-${{ runner.os }}-php${{ env.E2E_PHP_VERSION || '8.4' }}-wp${{ steps.e2e-versions.outputs.wp }}-wc${{ steps.e2e-versions.outputs.wc }}-${{ steps.e2e-versions.outputs.inputs }}
@@ -145,6 +156,8 @@ runs:
     - name: Cache Playwright browsers
       id: playwright-cache
       uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: '2'
       with:
         path: ~/.cache/ms-playwright
         # v2: the v1 entry for 1.65.1 lacks chromium-headless-shell, and cache
