@@ -1,6 +1,8 @@
 # pnpm settings, plus one workspace package: the Playwright E2E suite, so CI
-# E2E jobs can install only its dependencies (`pnpm install --filter ./tests/e2e`).
-# The repo root stays the main project; `pnpm install` at the root installs both.
+# E2E jobs can install only its dependencies with `pnpm deploy` (see
+# .github/actions/e2e/env-setup/action.yml). The repo root stays the main
+# project; `pnpm install` at the root installs both. Add E2E-only packages with
+# `pnpm --filter ./tests/e2e add -D <pkg>`.
 packages:
   - 'tests/e2e'
 
