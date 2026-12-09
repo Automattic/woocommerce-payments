@@ -896,12 +896,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					).toBe( false );
 				} );
 
-				it.each( [
-					[ 'ready', { availablePaymentMethods: AVAILABLE_METHODS } ],
-					[ 'loaderror', undefined ],
-				] )(
+				it.each( [ 'ready', 'loaderror' ] )(
 					'ignores a %s event from an element it removed',
-					async ( event, payload ) => {
+					async ( event ) => {
 						await Promise.all( [
 							checkPaymentMethodIsAvailable(
 								'applePay',
@@ -924,7 +921,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 							1
 						);
 
-						buttons[ 0 ].handlers[ event ]( payload );
+						buttons[ 0 ].handlers[ event ]( {
+							availablePaymentMethods: AVAILABLE_METHODS,
+						} );
 						await jest.advanceTimersByTimeAsync( 0 );
 
 						expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes(
