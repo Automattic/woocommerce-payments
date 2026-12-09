@@ -9,19 +9,23 @@ import { useEffect } from 'react';
  */
 import PaymentProcessor from '../payment-processor';
 import { PaymentElement } from '@stripe/react-stripe-js';
-import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
+import { useCustomerData } from '../utils';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
+import { registerPlaceOrderCheck } from '../guard-place-order';
 
 jest.mock( 'wcpay/checkout/utils/validate-elements', () => ( {
 	validateElements: jest.fn().mockResolvedValue(),
 } ) );
 jest.mock( '../utils', () => ( {
-	useCustomerData: jest.fn().mockReturnValue( {} ),
-	getStripeElementOptions: jest.fn().mockReturnValue( {} ),
+	...jest.requireActual( '../utils' ),
+	useCustomerData: jest.fn(),
 } ) );
 jest.mock( '../hooks', () => ( {
 	usePaymentCompleteHandler: () => null,
 	usePaymentFailHandler: () => null,
+} ) );
+jest.mock( '../guard-place-order', () => ( {
+	registerPlaceOrderCheck: jest.fn( () => () => {} ),
 } ) );
 jest.mock( '@woocommerce/blocks-registry', () => ( {
 	getPaymentMethods: () => ( {
@@ -34,11 +38,22 @@ jest.mock( '@stripe/react-stripe-js', () => ( {
 	useStripe: jest.fn(),
 } ) );
 
+const getPaymentElementOptions = () =>
+	PaymentElement.mock.lastCall[ 0 ].options;
+
 describe( 'PaymentProcessor', () => {
 	let mockApi;
 	let mockCreatePaymentMethod;
+	let originalCheckoutConfig;
+
 	beforeEach( () => {
+		useCustomerData.mockReset().mockReturnValue( {} );
+		originalCheckoutConfig = Object.getOwnPropertyDescriptor(
+			global,
+			'wcpay_upe_config'
+		);
 		global.wcpay_upe_config = { paymentMethodsConfig: {} };
+		registerPlaceOrderCheck.mockClear().mockReturnValue( () => {} );
 		PaymentElement.mockImplementation( ( { onReady } ) => {
 			useEffect( () => {
 				onReady();
@@ -57,6 +72,68 @@ describe( 'PaymentProcessor', () => {
 		};
 	} );
 
+	afterEach( () => {
+		if ( originalCheckoutConfig ) {
+			Object.defineProperty(
+				global,
+				'wcpay_upe_config',
+				originalCheckoutConfig
+			);
+		} else {
+			delete global.wcpay_upe_config;
+		}
+	} );
+
+	it( 'tells the Place Order guard only once its check is in place', () => {
+		const onPaymentSetup = jest.fn( () => () => {} );
+
+		render(
+			<PaymentProcessor
+				activePaymentMethod="woocommerce_payments"
+				api={ mockApi }
+				paymentMethodId="card"
+				emitResponse={ {} }
+				eventRegistration={ { onPaymentSetup } }
+				fingerprint=""
+				shouldSavePayment={ false }
+				upeMethods={ { card: { gatewayId: 'woocommerce_payments' } } }
+			/>
+		);
+
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
+			'woocommerce_payments'
+		);
+		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
+			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
+		);
+	} );
+
+	it( 'takes its check back from the Place Order guard when it unmounts', () => {
+		const removeObserver = jest.fn();
+		const unregisterCheck = jest.fn();
+		registerPlaceOrderCheck.mockReturnValue( unregisterCheck );
+		const { unmount } = render(
+			<PaymentProcessor
+				activePaymentMethod="woocommerce_payments"
+				api={ mockApi }
+				paymentMethodId="card"
+				emitResponse={ {} }
+				eventRegistration={ { onPaymentSetup: () => removeObserver } }
+				fingerprint=""
+				shouldSavePayment={ false }
+				upeMethods={ { card: { gatewayId: 'woocommerce_payments' } } }
+			/>
+		);
+
+		unmount();
+
+		// The effect re-runs as the props settle, so count every registration.
+		const registrations = registerPlaceOrderCheck.mock.calls.length;
+		expect( registrations ).toBeGreaterThan( 0 );
+		expect( unregisterCheck ).toHaveBeenCalledTimes( registrations );
+		expect( removeObserver ).toHaveBeenCalledTimes( registrations );
+	} );
+
 	it( 'should render the test mode instructions while in test mode', () => {
 		global.wcpay_upe_config.testMode = true;
 
@@ -66,7 +143,7 @@ describe( 'PaymentProcessor', () => {
 				api={ mockApi }
 				paymentMethodId="card"
 				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup: () => undefined } }
+				eventRegistration={ { onPaymentSetup: () => () => {} } }
 				fingerprint=""
 				shouldSavePayment={ false }
 				testingInstructions="Testing instructions"
@@ -88,7 +165,7 @@ describe( 'PaymentProcessor', () => {
 				api={ mockApi }
 				paymentMethodId="card"
 				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup: () => undefined } }
+				eventRegistration={ { onPaymentSetup: () => () => {} } }
 				fingerprint=""
 				shouldSavePayment={ false }
 				testingInstructions="Testing instructions"
@@ -117,8 +194,10 @@ describe( 'PaymentProcessor', () => {
 				paymentMethodId="card"
 				emitResponse={ {} }
 				eventRegistration={ {
-					onPaymentSetup: ( callback ) =>
-						( onPaymentSetupCallback = callback ),
+					onPaymentSetup: ( callback ) => {
+						onPaymentSetupCallback = callback;
+						return () => {};
+					},
 				} }
 				fingerprint=""
 				shouldSavePayment={ false }
@@ -147,8 +226,10 @@ describe( 'PaymentProcessor', () => {
 					emitResponse={ {} }
 					errorMessage="Some generic error"
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -213,16 +294,31 @@ describe( 'PaymentProcessor', () => {
 
 	it( 'should scroll the payment fields into view, only if needed, when the card fields fail validation', async () => {
 		const scrollIntoView = jest.fn();
-		Element.prototype.scrollIntoView = scrollIntoView;
-		validateElements.mockRejectedValueOnce(
-			Object.assign( new Error( 'Your card number is incomplete.' ), {
-				type: 'validation_error',
-			} )
+		const originalScrollIntoView = Object.getOwnPropertyDescriptor(
+			Element.prototype,
+			'scrollIntoView'
 		);
-		const runPaymentSetup = renderProcessorForSetup();
+		Element.prototype.scrollIntoView = scrollIntoView;
+		try {
+			validateElements.mockRejectedValueOnce(
+				Object.assign( new Error( 'Your card number is incomplete.' ), {
+					type: 'validation_error',
+				} )
+			);
+			const runPaymentSetup = renderProcessorForSetup();
 
-		await runPaymentSetup();
-		delete Element.prototype.scrollIntoView;
+			await runPaymentSetup();
+		} finally {
+			if ( originalScrollIntoView ) {
+				Object.defineProperty(
+					Element.prototype,
+					'scrollIntoView',
+					originalScrollIntoView
+				);
+			} else {
+				delete Element.prototype.scrollIntoView;
+			}
+		}
 
 		expect( scrollIntoView ).toHaveBeenCalledWith( {
 			behavior: 'smooth',
@@ -264,8 +360,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="card"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -282,7 +380,8 @@ describe( 'PaymentProcessor', () => {
 			meta: {
 				paymentMethodData: {
 					payment_method: 'woocommerce_payments',
-					'wcpay-payment-method': PAYMENT_METHOD_ERROR,
+					'wcpay-payment-method':
+						'woocommerce_payments_payment_method_error',
 					'wcpay-payment-method-error-code': 'code',
 					'wcpay-payment-method-error-decline-code': 'decline_code',
 					'wcpay-payment-method-error-message':
@@ -297,7 +396,6 @@ describe( 'PaymentProcessor', () => {
 	} );
 
 	it( 'should trim whitespace from postal code', async () => {
-		const { useCustomerData } = require( '../utils' );
 		useCustomerData.mockReturnValue( {
 			first_name: 'John',
 			last_name: 'Doe',
@@ -324,8 +422,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="card"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -371,8 +471,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="alipay"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -432,8 +534,10 @@ describe( 'PaymentProcessor', () => {
 					paymentMethodId="card"
 					emitResponse={ {} }
 					eventRegistration={ {
-						onPaymentSetup: ( callback ) =>
-							( onPaymentSetupCallback = callback ),
+						onPaymentSetup: ( callback ) => {
+							onPaymentSetupCallback = callback;
+							return () => {};
+						},
 					} }
 					fingerprint=""
 					shouldSavePayment={ false }
@@ -460,16 +564,13 @@ describe( 'PaymentProcessor', () => {
 	} );
 
 	describe( 'Link email', () => {
-		const { useCustomerData, getStripeElementOptions } =
-			jest.requireMock( '../utils' );
-
 		const buildProcessor = ( paymentMethodId = 'card' ) => (
 			<PaymentProcessor
 				activePaymentMethod="woocommerce_payments"
 				api={ mockApi }
 				paymentMethodId={ paymentMethodId }
 				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup: () => undefined } }
+				eventRegistration={ { onPaymentSetup: () => () => {} } }
 				fingerprint=""
 				shouldSavePayment={ false }
 				upeMethods={ {
@@ -478,52 +579,54 @@ describe( 'PaymentProcessor', () => {
 			/>
 		);
 
-		const getLastLinkEmail = () =>
-			getStripeElementOptions.mock.calls.at( -1 )[ 2 ];
-
 		beforeEach( () => {
 			jest.useFakeTimers();
-			getStripeElementOptions.mockClear();
+			global.wcpay_upe_config.paymentMethodsConfig = {
+				card: { isReusable: true },
+				link: {},
+				bancontact: {},
+			};
 		} );
 
 		afterEach( () => {
 			jest.useRealTimers();
-			useCustomerData.mockReturnValue( {} );
 		} );
 
-		it( 'should pass the email on the first render', () => {
+		it( 'passes the checkout email to the card Payment Element on the first render', () => {
 			useCustomerData.mockReturnValue( {
 				email: 'shopper@example.com',
 			} );
 
 			render( buildProcessor() );
 
-			expect( getStripeElementOptions ).toHaveBeenCalledWith(
-				false,
-				{},
-				'shopper@example.com'
-			);
+			expect( getPaymentElementOptions().defaultValues ).toStrictEqual( {
+				billingDetails: { email: 'shopper@example.com' },
+			} );
 		} );
 
-		it( 'should pass a new email only once the shopper stops typing', () => {
-			useCustomerData.mockReturnValue( {} );
+		it( 'updates the card Payment Element email only after the shopper stops typing', () => {
+			useCustomerData.mockReturnValue( { email: 'first@example.com' } );
 			const { rerender } = render( buildProcessor() );
 
-			useCustomerData.mockReturnValue( {
-				email: 'shopper@example.com',
-			} );
+			useCustomerData.mockReturnValue( { email: 'shopper@example.com' } );
 			rerender( buildProcessor() );
 
-			expect( getLastLinkEmail() ).toBeUndefined();
-
 			act( () => {
-				jest.advanceTimersByTime( 1000 );
+				jest.advanceTimersByTime( 100 );
+			} );
+			expect( getPaymentElementOptions().defaultValues ).toStrictEqual( {
+				billingDetails: { email: 'first@example.com' },
 			} );
 
-			expect( getLastLinkEmail() ).toBe( 'shopper@example.com' );
+			act( () => {
+				jest.advanceTimersByTime( 900 );
+			} );
+			expect( getPaymentElementOptions().defaultValues ).toStrictEqual( {
+				billingDetails: { email: 'shopper@example.com' },
+			} );
 		} );
 
-		it( 'should not pass the email for non-card payment methods', () => {
+		it( 'omits the email from Payment Element options for non-card methods', () => {
 			useCustomerData.mockReturnValue( {
 				email: 'shopper@example.com',
 			} );
@@ -534,7 +637,9 @@ describe( 'PaymentProcessor', () => {
 				jest.advanceTimersByTime( 1000 );
 			} );
 
-			expect( getLastLinkEmail() ).toBeUndefined();
+			expect( getPaymentElementOptions() ).not.toHaveProperty(
+				'defaultValues'
+			);
 		} );
 	} );
 } );

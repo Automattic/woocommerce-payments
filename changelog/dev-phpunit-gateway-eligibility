@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Guard gateway eligibility, redirects and refusal paths.

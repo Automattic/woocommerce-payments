@@ -16,16 +16,14 @@ jest.mock(
 	() => () => null
 );
 
-// Load the entry module in isolation (fresh module-level root cache each time)
-// and hand back the callbacks it registers, so a test can trigger the initial
-// render (`load`) and the re-renders that follow checkout updates
-// (`ajaxComplete`).
+// Capture this entry's load registration so it can be removed after the case.
+const loadListeners = [];
 const loadCheckoutEntry = () => {
 	let ajaxCompleteHandler;
 
-	global.jQuery = jest.fn( ( arg ) => {
+	const checkoutJQuery = jest.fn( ( arg ) => {
 		if ( typeof arg === 'function' ) {
-			arg( global.jQuery );
+			arg( checkoutJQuery );
 		}
 
 		return {
@@ -35,35 +33,53 @@ const loadCheckoutEntry = () => {
 		};
 	} );
 
+	const originalJQuery = jest
+		.spyOn( global, 'jQuery' )
+		.mockImplementation( checkoutJQuery );
 	const addEventListenerSpy = jest.spyOn( window, 'addEventListener' );
 
-	jest.isolateModules( () => {
-		require( 'wcpay/checkout/woopay/index' );
-	} );
-
-	const loadCall = addEventListenerSpy.mock.calls.find(
-		( [ event ] ) => event === 'load'
-	);
-	addEventListenerSpy.mockRestore();
+	try {
+		jest.isolateModules( () => {
+			require( 'wcpay/checkout/woopay/index' );
+		} );
+	} finally {
+		for ( const [ event, listener ] of addEventListenerSpy.mock.calls ) {
+			if ( event === 'load' ) {
+				loadListeners.push( listener );
+			}
+		}
+		addEventListenerSpy.mockRestore();
+		originalJQuery.mockRestore();
+	}
 
 	return {
-		triggerLoad: loadCall[ 1 ],
+		triggerLoad: () => window.dispatchEvent( new Event( 'load' ) ),
 		triggerAjaxComplete: () => ajaxCompleteHandler(),
 	};
 };
 
 describe( 'renderSaveUserSection - Blocks checkout', () => {
+	let fixture;
+
 	beforeEach( () => {
 		mockCreateRoot.mockReset();
 		mockCreateRoot.mockImplementation( () => ( {
 			render: jest.fn(),
 			unmount: jest.fn(),
 		} ) );
-		document.body.innerHTML = '';
+		fixture = document.createElement( 'div' );
+		document.body.appendChild( fixture );
+	} );
+
+	afterEach( () => {
+		for ( const listener of loadListeners.splice( 0 ) ) {
+			window.removeEventListener( 'load', listener );
+		}
+		fixture.remove();
 	} );
 
 	it( 'creates the React root once and reuses it across re-renders', () => {
-		document.body.innerHTML = `
+		fixture.innerHTML = `
 			<div class="wc-block-checkout">
 				<div class="wp-block-woocommerce-checkout-payment-block"></div>
 			</div>
@@ -81,7 +97,7 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 	} );
 
 	it( 'unmounts the previous root and mounts a fresh one when the container is recreated', () => {
-		document.body.innerHTML = `
+		fixture.innerHTML = `
 			<div class="wc-block-checkout">
 				<div class="wp-block-woocommerce-checkout-payment-block"></div>
 			</div>
@@ -102,11 +118,11 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 
 		const newContainer = document.querySelector( '#remember-me' );
 
-		expect( mockCreateRoot ).toHaveBeenLastCalledWith( newContainer );
+		expect( mockCreateRoot.mock.lastCall[ 0 ] ).toBe( newContainer );
 	} );
 
 	it( 'does not mount into a detached container when the payment options block is missing', () => {
-		document.body.innerHTML = '<div class="wc-block-checkout"></div>';
+		fixture.innerHTML = '<div class="wc-block-checkout"></div>';
 		const { triggerLoad, triggerAjaxComplete } = loadCheckoutEntry();
 
 		triggerLoad();
@@ -127,6 +143,6 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 		const container = document.querySelector( '#remember-me' );
 
 		expect( container ).not.toBeNull();
-		expect( mockCreateRoot ).toHaveBeenCalledWith( container );
+		expect( mockCreateRoot.mock.lastCall[ 0 ] ).toBe( container );
 	} );
 } );

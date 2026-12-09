@@ -1,4 +1,7 @@
-/** @format */
+/**
+ * @format
+ * @jest-environment ./tests/js/jest-environment-dataviews.js
+ */
 
 import React from 'react';
 import { render, screen } from '@testing-library/react';

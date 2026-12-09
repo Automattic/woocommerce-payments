@@ -22,8 +22,15 @@ export function useStripeForUPE( api, paymentMethodId ) {
 
 	useEffect( () => {
 		( async () => {
-			const stripeForUPE = await api.getStripeForUPE( paymentMethodId );
-			setStripe( stripeForUPE );
+			try {
+				const stripeForUPE =
+					await api.getStripeForUPE( paymentMethodId );
+				setStripe( stripeForUPE );
+			} catch ( error ) {
+				// The shopper sees the unavailable notice; this is for debugging.
+				// eslint-disable-next-line no-console
+				console.error( error );
+			}
 		} )();
 	}, [ api, paymentMethodId ] );
 

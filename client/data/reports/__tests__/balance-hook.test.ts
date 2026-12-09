@@ -45,13 +45,12 @@ const renderSkippedBalanceHook = () =>
 	renderHook( () => useReportsBalanceSummary( undefined ) );
 
 describe( 'useReportsBalanceSummary', () => {
+	let settings: jest.ReplaceProperty< typeof global.wcpaySettings >;
+
 	beforeEach( () => {
-		global.wcpaySettings = {
+		settings = jest.replaceProperty( global, 'wcpaySettings', {
 			accountDefaultCurrency: 'USD',
-		};
-		getReportsBalanceSummary.mockReset();
-		getReportsBalanceSummaryError.mockReset();
-		isResolving.mockReset();
+		} );
 		mockUseSelect.mockImplementation( ( mapSelect ) =>
 			mapSelect( ( storeName: string ) =>
 				storeName === STORE_NAME
@@ -63,6 +62,14 @@ describe( 'useReportsBalanceSummary', () => {
 					: {}
 			)
 		);
+	} );
+
+	afterEach( () => {
+		settings.restore();
+		getReportsBalanceSummary.mockReset();
+		getReportsBalanceSummaryError.mockReset();
+		isResolving.mockReset();
+		mockUseSelect.mockReset();
 	} );
 
 	it( 'returns loading state while the Balance summary is resolving', () => {
@@ -149,13 +156,13 @@ describe( 'useReportsBalanceSummary', () => {
 		);
 	} );
 
-	it( 'does not throw when the account default currency is missing', () => {
-		global.wcpaySettings = {};
+	it( 'queries with an empty currency when the account default is missing', () => {
+		settings.replaceValue( {} );
 		getReportsBalanceSummary.mockReturnValue( balanceSummaryFixture );
 		getReportsBalanceSummaryError.mockReturnValue( {} );
 		isResolving.mockReturnValue( false );
 
-		expect( () => renderBalanceHook() ).not.toThrow();
+		renderBalanceHook();
 
 		expect( getReportsBalanceSummary ).toHaveBeenCalledWith( {
 			dateStart: '2024-03-01T00:00:00',
