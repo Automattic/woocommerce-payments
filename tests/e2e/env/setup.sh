@@ -585,7 +585,8 @@ info "Waiting for database..."
 set +e
 cli wp db check --skip_ssl --path=/var/www/html --quiet > /dev/null
 while [[ $? -ne 0 ]]; do
-	sleep 5
+	# The database is usually up a second or two after the first check.
+	sleep 1
 	cli wp db check --skip_ssl --path=/var/www/html --quiet > /dev/null
 done
 set -e
