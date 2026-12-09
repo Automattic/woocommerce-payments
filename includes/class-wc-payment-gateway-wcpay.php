@@ -1637,9 +1637,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			 * It seems that the status only needs to change in certain instances, and within those instances the intent
 			 * information is not added to the order, as shown by tests.
 			 */
+			$is_changing_subscription_payment_method = $this->is_changing_payment_method_for_subscription( $order ) || ( ! empty( $payment_information ) && $payment_information->is_changing_payment_method_for_subscription() );
 			if ( $e instanceof Process_Payment_Exception && 'duplicate_payment_amount_mismatch' === $e->get_error_code() ) {
 				$order->update_status( Order_Status::FAILED, $e->getMessage() );
-			} elseif ( ! $blocked_by_fraud_rules && ! $this->is_changing_payment_method_for_subscription( $order ) && ( empty( $payment_information ) || ! $payment_information->is_changing_payment_method_for_subscription() ) ) {
+			} elseif ( ! $blocked_by_fraud_rules && ! $is_changing_subscription_payment_method ) {
 				// A subscription has no failed status: WooCommerce would store it as pending, which stops its renewals.
 				$order->update_status( Order_Status::FAILED );
 			}
@@ -1647,6 +1648,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// Store the intent ID on failed orders too, so a declined transaction stays traceable
 			// and matchable by webhooks — mirroring successful payments.
 			if ( $e instanceof API_Exception && ! empty( $e->get_intent_id() ) ) {
+				// A declined change leaves the subscription on its current payment method, which the details describe.
+				if ( ! $is_changing_subscription_payment_method ) {
+					// A token's payment method is saved only once the intent returns, so the stored one is older.
+					if ( ! empty( $payment_information ) && $payment_information->is_using_confirmation_token() ) {
+						$order->delete_meta_data( WC_Payments_Order_Service::PAYMENT_METHOD_ID_META_KEY );
+					}
+					$this->order_service->remove_payment_method_details_for_new_intent( $order, $e->get_intent_id() );
+				}
 				$this->order_service->set_intent_id_for_order( $order, $e->get_intent_id() );
 			}
 
@@ -2031,7 +2040,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$zero_amount_token      = $payment_information->is_using_saved_payment_method() ? $payment_information->get_payment_token() : null;
 			$zero_amount_pm_details = $zero_amount_token instanceof \WC_Payment_Token_WCPay_Link
 				? false
-				: $this->get_payment_method_details_for_zero_amount_order( $payment_information->get_payment_method() );
+				: $this->get_confirmed_payment_method_details( $payment_information->get_payment_method() );
 			if ( $zero_amount_pm_details ) {
 				$this->set_payment_method_title_for_order( $order, $zero_amount_pm_details['type'], $zero_amount_pm_details );
 				$this->store_card_details_meta_for_order( $order, $zero_amount_pm_details['type'], $zero_amount_pm_details );
@@ -2496,6 +2505,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
 			}
 		}
+
+		// Set when the wallet comes from the payment method alone, before a charge proves it paid.
+		$wallet_unconfirmed = false;
+
 		// Set the branded payment method title + card meta from the charge details BEFORE the status update.
 		// update_order_status_from_intent() -> payment_complete() fires the customer order/renewal email
 		// synchronously, and that email renders get_payment_method_title(); the title must already reflect the
@@ -2509,6 +2522,29 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$payment_method_type = $payment_method_details['type'] ?? null;
 			if ( ! $payment_method_type && $intent ) {
 				$payment_method_type = $intent->get_payment_method_type();
+				// Without a charge, as while 3DS is pending, the intent cannot say which wallet paid: its type is the
+				// first option Stripe lists, alphabetically, so a Google Pay payment reads as Amazon Pay when both
+				// are allowed, or as a plain card. Read the method the shopper confirmed, so a waiting, failed or
+				// webhook-completed wallet order already carries the wallet's title. WOOPMNT-6783.
+				// An authorized intent has paid even without a charge in the response, so its wallet is confirmed.
+				$authorized = $intent->is_authorized();
+				if ( ! $authorized && Payment_Method::AMAZON_PAY === $this->payment_method->get_id() ) {
+					// Amazon Pay picked from the payment methods list redirects before its charge; its own gateway
+					// already names the method, so it needs no lookup.
+					$payment_method_details = [ 'type' => Payment_Method::AMAZON_PAY ];
+					$payment_method_type    = Payment_Method::AMAZON_PAY;
+					$wallet_unconfirmed     = true;
+				} elseif ( $this->is_express_checkout_payment() ) {
+					$confirmed_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
+					if ( $confirmed_details ) {
+						$payment_method_details = $confirmed_details;
+						$payment_method_type    = $confirmed_details['type'];
+						$wallet_unconfirmed     = ! $authorized;
+					} elseif ( $this->is_express_button_payment_by_card() ) {
+						// Lookup failed: Google Pay, Apple Pay and Link pay by card, never by the intent's first option.
+						$payment_method_type = Payment_Method::CARD;
+					}
+				}
 			}
 
 			// Detect Link via the card wallet type (new payments) or saved token type (saved PM payments).
@@ -2517,14 +2553,17 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$payment_method_type = Payment_Method::LINK;
 			}
 
-			$this->store_card_details_meta_for_order( $order, $payment_method_type, $payment_method_details );
+			// An unconfirmed wallet's card stays off the order: a failed attempt must not describe a later payment.
+			if ( ! $wallet_unconfirmed ) {
+				$this->store_card_details_meta_for_order( $order, $payment_method_type, $payment_method_details );
+			}
 		} else {
 			// $0 SetupIntent confirmations (free trials, $0 PM changes) have no charge. Source the card
 			// details from the confirmed payment method so the order title + card meta reflect the real
 			// card instead of a generic "Card" — this is the common free-trial path. The Link token check
 			// is preserved for saved-Link payments. WOOPMNT-2882.
 			$token                  = $payment_information->is_using_saved_payment_method() ? $payment_information->get_payment_token() : null;
-			$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $intent ? $intent->get_payment_method_id() : null );
+			$payment_method_details = $this->get_confirmed_payment_method_details( $intent ? $intent->get_payment_method_id() : null );
 			$payment_method_type    = $token
 				? $this->get_payment_method_type_for_setup_intent( $intent, $token )
 				: ( $payment_method_details ? $payment_method_details['type'] : null );
@@ -2534,7 +2573,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 		}
 
-		$this->set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details );
+		if ( $wallet_unconfirmed ) {
+			// Title only. The stored express type outranks a later charge's wallet, so it is saved once a charge
+			// confirms the wallet; otherwise a failed attempt would label the order's next payment, by card or not.
+			$this->set_payment_method_title( $order, $payment_method_type, $payment_method_details, false );
+		} else {
+			$this->set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details );
+		}
 
 		// A card change only saves the card, so skip payment completion on the subscription.
 		if ( ! $is_changing_payment_method_for_subscription ) {
@@ -2709,7 +2754,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$payment_method_id = $intent->get_payment_method_id();
 				// SetupIntents carry no charge, so source the card details from the confirmed payment method
 				// to brand the order title (and card meta) instead of falling back to a generic "Card". WOOPMNT-2882.
-				$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $payment_method_id );
+				$payment_method_details = $this->get_confirmed_payment_method_details( $payment_method_id );
 				$payment_method_type    = $payment_method_details ? $payment_method_details['type'] : $intent->get_payment_method_type();
 				$error                  = $intent->get_last_setup_error();
 			}
@@ -3097,6 +3142,20 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @param array|bool $payment_method_details Array of payment method details from charge or false.
 	 */
 	public function set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details ) {
+		$this->set_payment_method_title( $order, $payment_method_type, $payment_method_details, true );
+	}
+
+	/**
+	 * Sets the order's gateway and payment method title; see set_payment_method_title_for_order().
+	 *
+	 * @param \WC_Order  $order                  WC Order being processed.
+	 * @param string     $payment_method_type    Stripe payment method key.
+	 * @param array|bool $payment_method_details Payment method details, or false.
+	 * @param bool       $store_express_type     Whether to store the wallet as the order's express checkout
+	 *                                           type. False while no charge confirms the wallet, since the stored
+	 *                                           type outranks the wallet of every later payment of the order.
+	 */
+	private function set_payment_method_title( $order, $payment_method_type, $payment_method_details, bool $store_express_type ) {
 		// Stripe returns type='card' for Link payments because Link wraps a stored card.
 		if ( self::is_link_card_wallet( $payment_method_type, $payment_method_details ) ) {
 			$payment_method_type = Payment_Method::LINK;
@@ -3118,7 +3177,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 		if ( ! $express_checkout_type && $wallet_type ) {
 			$express_checkout_type = sanitize_text_field( $wallet_type );
-			$order->update_meta_data( '_wcpay_express_checkout_payment_method', $express_checkout_type );
+			if ( $store_express_type ) {
+				$order->update_meta_data( '_wcpay_express_checkout_payment_method', $express_checkout_type );
+			}
 		}
 
 		// express checkout can be Amazon Pay/Google Pay/Apple Pay/Link,
@@ -4754,7 +4815,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					// re-applies the SAME branded title rather than overwriting it back to a generic "Card" with
 					// the still-false default — mirroring how the $amount > 0 branch feeds the charge details
 					// into $payment_method_details. WOOPMNT-2882.
-					$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $intent->get_payment_method_id() );
+					$payment_method_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
 					if ( $payment_method_details ) {
 						$this->set_payment_method_title_for_order( $order, $payment_method_details['type'], $payment_method_details );
 						$this->store_card_details_meta_for_order( $order, $payment_method_details['type'], $payment_method_details );
@@ -4844,7 +4905,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			if ( $intent->is_authorized() ) {
 				// Stock reduction is left to WooCommerce core (see note in process_payment_for_order()).
-				if ( ! $is_subscription_payment_method_change ) {
+				// Confirmation runs on the shopper's cookie session, even when the order used a separate product cart.
+				$used_isolated_cart = isset( $_POST['wcpay_isolated_cart'] ) && '1' === $_POST['wcpay_isolated_cart'];
+				if ( ! $is_subscription_payment_method_change && ! $used_isolated_cart ) {
 					WC()->cart->empty_cart();
 				}
 
@@ -4853,6 +4916,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				if ( $is_subscription_payment_method_change ) {
 					$this->maybe_update_subscription_payment_method( $order );
 					$return_url = method_exists( $order, 'get_view_order_url' ) ? $order->get_view_order_url() : $this->get_return_url( $order );
+				} elseif ( $used_isolated_cart ) {
+					$return_url = ( new WC_Payments_Payment_Request_Session() )->store_api_order_received_return_url( $return_url );
 				}
 
 				// Send back redirect URL in the successful case.
@@ -5556,28 +5621,52 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Fetches the card-identifying details for a $0 order confirmation from the confirmed payment method.
-	 * These orders carry no charge to read the card from — whether they confirm a SetupIntent (new card)
-	 * or take the no-intent branch (already-saved card) — so without this the order/subscription/email
-	 * would fall back to a generic "Card". Returns false on any failure so callers keep the generic title.
-	 * See WOOPMNT-2882.
+	 * Whether the payment came from a wallet: an Express Checkout Element button, which posts its type, or
+	 * Apple Pay, Google Pay or Amazon Pay listed among the payment methods, processed by its own gateway.
+	 * Only these need the confirmed payment method to title an order before it has a charge.
+	 *
+	 * @return bool
+	 */
+	private function is_express_checkout_payment(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only decides whether to read the payment method from Stripe.
+		return ! empty( $_POST['express_payment_type'] ) || $this->payment_method->is_express_checkout();
+	}
+
+	/**
+	 * Whether an Express Checkout Element button other than Amazon Pay posted the payment. Every such
+	 * wallet (Apple Pay, Google Pay, Link) pays by card; only Amazon Pay is its own payment method.
+	 *
+	 * @return bool
+	 */
+	private function is_express_button_payment_by_card(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only picks the fallback title when the payment method lookup fails.
+		$express_payment_type = isset( $_POST['express_payment_type'] ) ? sanitize_key( wp_unslash( $_POST['express_payment_type'] ) ) : '';
+		return '' !== $express_payment_type && Payment_Method::AMAZON_PAY !== $express_payment_type;
+	}
+
+	/**
+	 * Fetches the card-identifying details of the confirmed payment method, for an order with no charge to
+	 * read them from: a $0 order confirming a SetupIntent (new card) or taking the no-intent branch
+	 * (already-saved card), see WOOPMNT-2882, or a payment still awaiting authentication, see WOOPMNT-6783.
+	 * Without this the order/subscription/email would fall back to a generic "Card", or to the wrong method.
+	 * Returns false on any failure so callers keep their fallback title.
 	 *
 	 * @param string|null $payment_method_id The confirmed payment method ID.
 	 * @return array|false The payment method details (e.g. [ 'type' => 'card', 'card' => [...] ]), or false.
 	 */
-	private function get_payment_method_details_for_zero_amount_order( $payment_method_id ) {
+	private function get_confirmed_payment_method_details( $payment_method_id ) {
 		if ( empty( $payment_method_id ) ) {
 			return false;
 		}
 
 		// Catch \Exception (not just API_Exception): branding is a display enhancement, so a lookup failure
-		// of any kind must degrade to the generic title rather than break the $0 checkout that calls this
+		// of any kind must degrade to the fallback title rather than break the checkout that calls this
 		// before payment_complete(). See WOOPMNT-2882.
 		try {
 			$payment_method_details = $this->payments_api_client->get_payment_method( $payment_method_id );
 			return ( is_array( $payment_method_details ) && isset( $payment_method_details['type'] ) ) ? $payment_method_details : false;
 		} catch ( \Exception $e ) {
-			Logger::error( 'Could not fetch payment method to brand the $0 order title: ' . $e->getMessage() );
+			Logger::exception( 'Could not fetch payment method to brand the order title.', $e, [ 'payment_method_id' => $payment_method_id ] );
 			return false;
 		}
 	}

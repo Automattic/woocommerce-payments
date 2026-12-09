@@ -8,8 +8,18 @@ import { render, screen } from '@testing-library/react';
  * Internal dependencies
  */
 import ShippingDetails from '../shipping-details';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 describe( 'ShippingDetails', () => {
+	let clock: ReturnType< typeof installScopedBrowserClock >;
+	beforeEach( () => {
+		clock = installScopedBrowserClock( {
+			now: Date.parse( '2026-04-29T00:00:00.001Z' ),
+			dateOnly: true,
+		} );
+	} );
+	afterEach( () => clock.restore() );
+
 	const baseDispute = {
 		evidence: {
 			shipping_carrier: 'UPS',
@@ -19,7 +29,7 @@ describe( 'ShippingDetails', () => {
 		},
 	};
 
-	it( 'renders all shipping fields', () => {
+	it( 'renders all prefilled shipping fields', () => {
 		render(
 			<ShippingDetails
 				shippingCarrier={ baseDispute.evidence.shipping_carrier }
@@ -34,22 +44,21 @@ describe( 'ShippingDetails', () => {
 				onShippingAddressChange={ jest.fn() }
 			/>
 		);
-		expect(
-			screen.getByLabelText( /SHIPPING CARRIER/i )
-		).toBeInTheDocument();
-		expect( screen.getByLabelText( /SHIPPING DATE/i ) ).toBeInTheDocument();
-		expect(
-			screen.getByLabelText( /TRACKING NUMBER/i )
-		).toBeInTheDocument();
-		expect(
-			screen.getByLabelText( /SHIPPING ADDRESS/i )
-		).toBeInTheDocument();
-		expect( screen.getByDisplayValue( 'UPS' ) ).toBeInTheDocument();
-		expect( screen.getByDisplayValue( '1Z999' ) ).toBeInTheDocument();
-		expect( screen.getByDisplayValue( '123 Ship St' ) ).toBeInTheDocument();
+		expect( screen.getByLabelText( /SHIPPING CARRIER/i ) ).toHaveValue(
+			'UPS'
+		);
+		expect( screen.getByLabelText( /SHIPPING DATE/i ) ).toHaveValue(
+			'2023-01-01'
+		);
+		expect( screen.getByLabelText( /TRACKING NUMBER/i ) ).toHaveValue(
+			'1Z999'
+		);
+		expect( screen.getByLabelText( /SHIPPING ADDRESS/i ) ).toHaveValue(
+			'123 Ship St'
+		);
 	} );
 
-	it( 'renders empty strings for missing data', () => {
+	it( 'defaults the shipping date to the current UTC day and leaves other missing fields empty', () => {
 		const dispute = {
 			evidence: {
 				shipping_carrier: '',
@@ -72,15 +81,16 @@ describe( 'ShippingDetails', () => {
 				onShippingAddressChange={ jest.fn() }
 			/>
 		);
-		const inputs = screen.getAllByRole( 'textbox' );
-		// SHIPPING CARRIER, TRACKING NUMBER, SHIPPING ADDRESS should be empty
-		expect( inputs[ 0 ] ).toHaveValue( '' ); // SHIPPING CARRIER
-		expect( inputs[ 1 ] ).toHaveValue( '' ); // TRACKING NUMBER
-		expect( inputs[ 2 ] ).toHaveValue( '' ); // SHIPPING ADDRESS
-		// SHIPPING DATE should be today's date
-		const dateInput = screen.getByLabelText( /SHIPPING DATE/i );
-		const today = new Date().toISOString().split( 'T' )[ 0 ];
-		expect( dateInput ).toHaveValue( today ); // SHIPPING DATE
+		expect( screen.getByLabelText( /SHIPPING CARRIER/i ) ).toHaveValue(
+			''
+		);
+		expect( screen.getByLabelText( /TRACKING NUMBER/i ) ).toHaveValue( '' );
+		expect( screen.getByLabelText( /SHIPPING ADDRESS/i ) ).toHaveValue(
+			''
+		);
+		expect( screen.getByLabelText( /SHIPPING DATE/i ) ).toHaveValue(
+			'2026-04-29'
+		);
 	} );
 
 	it( 'disables inputs when readOnly', () => {

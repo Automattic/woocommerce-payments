@@ -5,12 +5,17 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Currency;
 
 /**
  * WCPay\MultiCurrency\Tracking unit tests.
  */
 class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
+	private const DEFAULT_TRACKER_VALUE  = 'default-priority payload';
+	private const EXISTING_TRACKER_VALUE = 'existing tracker data';
+	private const POSTED_EXCHANGE_RATE   = 2;
+
 	/**
 	 * WCPay\MultiCurrency\Tracking instance.
 	 *
@@ -107,10 +112,9 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->localization_service = new WC_Payments_Localization_Service();
+		$this->localization_service = WC_Payments::get_localization_service();
 
 		$this->set_up_mock_enabled_currencies();
-		$this->add_mock_orders_with_meta();
 		$this->mock_default_currency = new WCPay\MultiCurrency\Currency( $this->localization_service, get_woocommerce_currency(), 1 );
 
 		$this->mock_multi_currency = $this->createMock( WCPay\MultiCurrency\MultiCurrency::class );
@@ -134,22 +138,34 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider woocommerce_filter_provider
 	 */
-	public function test_registers_woocommerce_filters_properly( $filter, $function_name ) {
-		$priority = has_filter( $filter, [ $this->tracking, $function_name ] );
-		$this->assertGreaterThan(
-			10,
-			$priority,
-			"Filter '$filter' was not registered with '$function_name' with a priority higher than the default."
-		);
+	public function test_registers_woocommerce_filters_properly( $filter ) {
+		// A default-priority callback can populate the same key before WooPayments supplies its data.
+		$default_tracker = static function ( array $data ): array {
+			$data['wcpay_multi_currency'] = self::DEFAULT_TRACKER_VALUE;
+			return $data;
+		};
+		add_filter( $filter, $default_tracker );
+
+		try {
+			/** This filter is documented in WooCommerce. */
+			$actual = apply_filters( $filter, [ 'core_data' => self::EXISTING_TRACKER_VALUE ] );
+		} finally {
+			remove_filter( $filter, $default_tracker );
+		}
+
+		$this->assertIsArray( $actual['wcpay_multi_currency'] ?? null );
+		$this->assertSame( 'existing tracker data', $actual['core_data'] ?? null );
 	}
 
 	public function woocommerce_filter_provider() {
 		return [
-			[ 'woocommerce_tracker_data', 'add_tracker_data' ],
+			[ 'woocommerce_tracker_data' ],
 		];
 	}
 
 	public function test_add_tracker_data_returns_correctly() {
+		$this->add_mock_orders_with_meta();
+
 		$expected = [
 			'wcpay_multi_currency' => [
 				'enabled_currencies' => [
@@ -251,6 +267,10 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 		];
 
 		$this->assertEquals( $expected, $this->tracking->add_tracker_data( [] ) );
+
+		/** This filter is documented in WooCommerce. */
+		$filtered = apply_filters( 'woocommerce_tracker_data', [] );
+		$this->assertEquals( $expected['wcpay_multi_currency'], $filtered['wcpay_multi_currency'] ?? null );
 	}
 
 	private function set_up_mock_enabled_currencies() {
@@ -275,61 +295,49 @@ class WCPay_Multi_Currency_Tracking_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * This will create 36 orders by using each row in $post_meta_data and creating and order
-	 * for each status in $order_statuses. 18 of those orders should get returned in the
-	 * add_tracker_data test above, as it will exclude all with the exchange_rate of null and
-	 * those with invalid-status as the status.
+	 * Seed rated and unrated orders across the eligible statuses and an unknown status.
 	 */
 	private function add_mock_orders_with_meta() {
-		$order_statuses = [
-			'wc-processing',
-			'wc-completed',
-			'wc-refunded',
-			'invalid-status',
+		$groups = [
+			[ Currency_Code::BURUNDIAN_FRANC, 'woocommerce_payments', 12345, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::BURUNDIAN_FRANC, 'stripe', 12345, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::BURUNDIAN_FRANC, null, 0, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::CANADIAN_DOLLAR, 'woocommerce_payments', 123.45, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::CANADIAN_DOLLAR, 'stripe', 123.45, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::CANADIAN_DOLLAR, null, 0, self::POSTED_EXCHANGE_RATE ],
+			[ Currency_Code::UNITED_STATES_DOLLAR, 'woocommerce_payments', 123.45, null ],
+			[ Currency_Code::UNITED_STATES_DOLLAR, 'stripe', 123.45, null ],
+			[ Currency_Code::UNITED_STATES_DOLLAR, null, 0, null ],
 		];
 
-		$post_meta_fields = [
-			'_wcpay_multi_currency_order_exchange_rate',
-			'_payment_method',
-			'_order_total',
-			'_order_currency',
-		];
-
-		$post_meta_data = [
-			[ 2, 'woocommerce_payments', 12345, 'BIF' ],
-			[ 2, 'stripe', 12345, 'BIF' ],
-			[ 2, null, 0, 'BIF' ],
-			[ 2, 'woocommerce_payments', 123.45, 'CAD' ],
-			[ 2, 'stripe', 123.45, 'CAD' ],
-			[ 2, null, 0, 'CAD' ],
-			[ null, 'woocommerce_payments', 123.45, 'USD' ],
-			[ null, 'stripe', 123.45, 'USD' ],
-			[ null, null, 0, 'USD' ],
-		];
-
-		// Go through each set of meta data.
-		foreach ( $post_meta_data as $meta_data ) {
-			// Go through each order status.
-			foreach ( $order_statuses as $status ) {
-				// Create the order with the order status.
-				$order_id = wp_insert_post(
-					[
-						'post_type'   => 'shop_order',
-						'post_status' => $status,
-					]
-				);
-
-				// Now go through the meta data array and update the post_meta data.
-				foreach ( $meta_data as $key => $value ) {
-					if ( null === $value ) {
-						continue;
-					}
-					update_post_meta( $order_id, $post_meta_fields[ $key ], $value );
-				}
-
-				$this->mock_orders[] = $order_id;
+		foreach ( $groups as [ $currency, $gateway, $total, $rate ] ) {
+			foreach ( [ 'wc-processing', 'wc-completed', 'wc-refunded', 'invalid-status' ] as $status ) {
+				$this->save_order( $status, $currency, $gateway, $total, $rate );
 			}
 		}
+
+		$this->save_order( 'wc-pending', Currency_Code::CANADIAN_DOLLAR, 'stripe', 123.45, self::POSTED_EXCHANGE_RATE );
+	}
+
+	private function save_order( $status, $currency, $gateway, $total, $rate ) {
+		$meta = [
+			'_order_currency' => $currency,
+			'_order_total'    => $total,
+		];
+		if ( null !== $gateway ) {
+			$meta['_payment_method'] = $gateway;
+		}
+		if ( null !== $rate ) {
+			$meta['_wcpay_multi_currency_order_exchange_rate'] = $rate;
+		}
+
+		$this->mock_orders[] = wp_insert_post(
+			[
+				'post_type'   => 'shop_order',
+				'post_status' => $status,
+				'meta_input'  => $meta,
+			]
+		);
 	}
 
 	private function delete_mock_orders() {

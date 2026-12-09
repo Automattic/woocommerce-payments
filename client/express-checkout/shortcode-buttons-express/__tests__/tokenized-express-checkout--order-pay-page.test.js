@@ -10,6 +10,8 @@ import { rest } from 'msw';
  * Internal dependencies
  */
 import { server } from 'jest-utils/msw-server';
+import { classicPageListeners } from '../../__fixtures__/classic-page';
+import { replaceProperties } from '../../__fixtures__/properties';
 
 jest.mock( 'tracks', () => ( {
 	recordUserEvent: jest.fn(),
@@ -20,214 +22,75 @@ jest.mock( 'lodash', () => ( {
 } ) );
 
 describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () => {
-	let stripeElementMock, stripeInstance;
-	const requestListener = jest.fn().mockReturnValue( null );
+	let stripeElementMock, stripeInstance, stripeJsTag;
+	let listeners, walletCallbacks, restoreGlobals, restoreJQuery;
+	const requestListener = jest.fn();
+
+	const initialize = async () => {
+		const stopCollecting = listeners.start();
+		try {
+			await jest.isolateModulesAsync( async () => {
+				await import( '..' );
+			} );
+		} finally {
+			stopCollecting();
+		}
+	};
 
 	beforeEach( () => {
-		// The Stripe.js origin check needs a genuine tag before Stripe is created.
-		const stripeJsTag = document.createElement( 'script' );
-		stripeJsTag.id = 'stripe-js';
-		stripeJsTag.src = 'https://js.stripe.com/v3/';
-		document.head.appendChild( stripeJsTag );
-		requestListener.mockClear();
+		stripeJsTag = null;
+		// The Stripe origin check looks for the SDK script.
+		if ( ! document.getElementById( 'stripe-js' ) ) {
+			stripeJsTag = document.createElement( 'script' );
+			stripeJsTag.id = 'stripe-js';
+			stripeJsTag.src = 'https://js.stripe.com/v3/';
+			document.head.appendChild( stripeJsTag );
+		}
+		listeners = classicPageListeners( $ );
 		server.events.on( 'request:start', requestListener );
-		server.use(
-			rest.get( '/wc/store/v1/order/:id', ( req, res, ctx ) => {
-				return res(
-					ctx.json( {
-						id: req.params.id,
-						status: 'pending',
-						items: [
-							{
-								key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
-								id: 1,
-								quantity: 2,
-								name: 'Cap',
-								sku: 'woo-cap',
-								prices: {
-									price: '1500',
-									regular_price: '1700',
-									sale_price: '1500',
-									price_range: null,
-									currency_code: 'EUR',
-									currency_symbol: '\u20ac',
-									currency_minor_unit: 2,
-									currency_decimal_separator: ',',
-									currency_thousand_separator: '.',
-									currency_prefix: '\u20ac',
-									currency_suffix: '',
-									raw_prices: {
-										precision: 6,
-										price: '15000000',
-										regular_price: '17000000',
-										sale_price: '15000000',
-									},
-								},
-								totals: {
-									line_subtotal: '3200',
-									line_subtotal_tax: '160',
-									line_total: '3200',
-									line_total_tax: '160',
-									currency_code: 'EUR',
-									currency_symbol: '\u20ac',
-									currency_minor_unit: 2,
-									currency_decimal_separator: ',',
-									currency_thousand_separator: '.',
-									currency_prefix: '\u20ac',
-									currency_suffix: '',
-								},
-							},
-							{
-								key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
-								id: 2,
-								quantity: 1,
-								name: 'T-Shirt',
-								sku: 'woo-tshirt',
-								prices: {
-									price: '1700',
-									regular_price: '1700',
-									sale_price: '1700',
-									price_range: null,
-									currency_code: 'EUR',
-									currency_symbol: '\u20ac',
-									currency_minor_unit: 2,
-									currency_decimal_separator: ',',
-									currency_thousand_separator: '.',
-									currency_prefix: '\u20ac',
-									currency_suffix: '',
-									raw_prices: {
-										precision: 6,
-										price: '17000000',
-										regular_price: '17000000',
-										sale_price: '17000000',
-									},
-								},
-								totals: {
-									line_subtotal: '1800',
-									line_subtotal_tax: '90',
-									line_total: '1800',
-									line_total_tax: '90',
-									currency_code: 'EUR',
-									currency_symbol: '\u20ac',
-									currency_minor_unit: 2,
-									currency_decimal_separator: ',',
-									currency_thousand_separator: '.',
-									currency_prefix: '\u20ac',
-									currency_suffix: '',
-								},
-								catalog_visibility: 'visible',
-							},
-						],
-						coupons: [],
-						fees: [
-							{
-								key: 3,
-								name: '$10.00 fee',
-								totals: {
-									total: '1000',
-									total_tax: '50',
-									currency_code: 'EUR',
-									currency_symbol: '\u20ac',
-									currency_minor_unit: 2,
-									currency_decimal_separator: ',',
-									currency_thousand_separator: '.',
-									currency_prefix: '\u20ac',
-									currency_suffix: '',
-								},
-							},
-						],
-						totals: {
-							subtotal: '5000',
-							total_discount: '0',
-							total_shipping: '200',
-							total_fees: '1000',
-							total_tax: '310',
-							total_refund: '0',
-							total_price: '6510',
-							total_items: '5000',
-							total_items_tax: '300',
-							total_fees_tax: '50',
-							total_discount_tax: '0',
-							total_shipping_tax: '10',
-							tax_lines: [
-								{
-									name: 'Global Tax rate',
-									price: '300',
-									rate: '5',
-								},
-							],
-							currency_code: 'EUR',
-							currency_symbol: '\u20ac',
-							currency_minor_unit: 2,
-							currency_decimal_separator: ',',
-							currency_thousand_separator: '.',
-							currency_prefix: '\u20ac',
-							currency_suffix: '',
-						},
-						shipping_address: {
-							first_name: 'Fake',
-							last_name: 'User',
-							company: '',
-							address_1: '',
-							address_2: '',
-							city: 'Bruges',
-							state: '',
-							postcode: '8000',
-							country: 'BE',
-							phone: '',
-						},
-						billing_address: {
-							first_name: 'Fake',
-							last_name: 'User',
-							company: '',
-							address_1: '',
-							address_2: '',
-							city: 'Bruges',
-							state: '',
-							postcode: '8000',
-							country: 'BE',
-							email: 'cheese@toast.com',
-							phone: '',
-						},
-						needs_payment: true,
-						needs_shipping: true,
-						errors: [],
-					} )
-				);
-			} )
-		);
-		// ensuring jQuery is available globally.
-		global.$ = global.jQuery = $;
-		// ensuring that `callback` is immediately invoked on document.ready.
-		$.fn.ready = ( callback ) => callback( $ );
-		global.jQuery.blockUI = () => null;
-		global.jQuery.unblockUI = () => null;
+		restoreJQuery = replaceProperties( $, {
+			blockUI: jest.fn(),
+			unblockUI: jest.fn(),
+		} );
+		restoreGlobals = replaceProperties( global, {
+			$,
+			jQuery: $,
+			wcpayConfig: {
+				order_id: 999,
+				key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
+				billing_email: 'cheese@toast.com',
+			},
+			wcpayExpressCheckoutParams: {
+				flags: { isEceUsingConfirmationTokens: true },
+				nonce: { store_api_nonce: 'store_api_nonce' },
+				stripe: {
+					accountId: 'acc_id',
+					locale: 'it',
+					publishableKey: 'stripe_public_key',
+				},
+				checkout: {
+					currency_decimals: 2,
+					allowed_shipping_countries: [ 'US' ],
+				},
+				store_name: 'My fancy store',
+				button_context: 'pay_for_order',
+				enabled_methods: [ 'payment_request' ],
+			},
+			Stripe: jest.fn( () => {
+				stripeInstance = {
+					elements: jest.fn( () => ( {
+						create: jest.fn( () => stripeElementMock ),
+						submit: jest.fn().mockResolvedValue( {} ),
+					} ) ),
+					createConfirmationToken: jest.fn().mockResolvedValue( {
+						confirmationToken: { id: 'ctoken_saved_shipping' },
+					} ),
+				};
 
-		global.wcpayConfig = {
-			order_id: 999,
-			key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
-			billing_email: 'cheese@toast.com',
-		};
-		global.wcpayExpressCheckoutParams = {};
-		global.wcpayExpressCheckoutParams.nonce = {
-			store_api_nonce: 'store_api_nonce',
-		};
-		global.wcpayExpressCheckoutParams.stripe = {
-			accountId: 'acc_id',
-			locale: 'it',
-			publishableKey: 'stripe_public_key',
-		};
-		global.wcpayExpressCheckoutParams.checkout = {
-			currency_decimals: 2,
-			allowed_shipping_countries: [ 'US' ],
-		};
-		global.wcpayExpressCheckoutParams.store_name = 'My fancy store';
-		global.wcpayExpressCheckoutParams.button_context = 'pay_for_order';
-		global.wcpayExpressCheckoutParams.enabled_methods = [
-			'payment_request',
-		];
+				return stripeInstance;
+			} ),
+		} );
 
-		// just mocking some server-side-provided DOM elements.
 		render(
 			<div>
 				<div className="woocommerce-notices-wrapper" />
@@ -241,41 +104,26 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 			</div>
 		);
 
-		const stripeElementRegisteredEventCallbacks = {};
+		walletCallbacks = new Map();
 		stripeElementMock = {
-			submit: jest.fn(),
 			mount: jest.fn(),
-			unmount: jest.fn(),
-			__getRegisteredEvent: ( eventName ) =>
-				stripeElementRegisteredEventCallbacks[ eventName ],
-			on: jest.fn( ( event, callback ) => {
-				stripeElementRegisteredEventCallbacks[ event ] = callback;
-			} ),
+			on: ( event, callback ) => walletCallbacks.set( event, callback ),
 		};
-		global.Stripe = jest.fn( () => {
-			stripeInstance = {
-				elements: jest.fn( () => ( {
-					create: jest.fn( () => stripeElementMock ),
-				} ) ),
-			};
-
-			return stripeInstance;
-		} );
 	} );
 
 	afterEach( () => {
-		delete global.Stripe;
-		document.getElementById( 'stripe-js' )?.remove();
+		walletCallbacks.clear();
+		listeners.dispose();
+		stripeJsTag?.remove();
 		server.events.removeListener( 'request:start', requestListener );
-		server.resetHandlers();
+		restoreJQuery();
+		restoreGlobals();
 	} );
 
 	it( 'should not initialize Stripe if there is no publishable key', async () => {
 		global.wcpayExpressCheckoutParams.stripe.publishableKey = '';
 
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
+		await initialize();
 
 		expect( global.Stripe ).not.toHaveBeenCalled();
 		expect( recordUserEvent ).not.toHaveBeenCalled();
@@ -285,39 +133,91 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 		expect( requestListener ).not.toHaveBeenCalled();
 	} );
 
-	it( 'should track the initialization', async () => {
-		await jest.isolateModulesAsync( async () => {
-			await import( '..' );
-		} );
-
-		// waiting for the API call to be completed.
-		await waitFor( () => expect( requestListener ).toHaveBeenCalled() );
-
-		expect( requestListener ).toHaveBeenCalled();
-		expect( requestListener ).toHaveBeenLastCalledWith(
-			expect.objectContaining( {
-				method: 'GET',
-				// `url` is an URL object, so it's kinda nested
-				url: expect.objectContaining( {
-					href: expect.stringContaining(
-						'/wc/store/v1/order/999?key=wc_order_fAk3nUmB3R&billing_email=cheese%40toast.com'
-					),
-				} ),
+	it( 'opens the wallet at the saved order total without collecting shipping again', async () => {
+		const savedShipping = {
+			first_name: 'Fake',
+			last_name: 'User',
+			address_1: '17 Market Square',
+			city: 'Bruges',
+			postcode: '8000',
+			country: 'BE',
+		};
+		let checkoutRequest;
+		server.use(
+			rest.get( '/wc/store/v1/order/:id', ( req, res, ctx ) =>
+				res(
+					ctx.json( {
+						needs_shipping: true,
+						items: [
+							{
+								name: 'Cap',
+								quantity: 2,
+								totals: {
+									line_subtotal: '3200',
+									currency_minor_unit: 2,
+								},
+							},
+							{
+								name: 'T-Shirt',
+								quantity: 1,
+								totals: {
+									line_subtotal: '1800',
+									currency_minor_unit: 2,
+								},
+							},
+						],
+						totals: {
+							currency_code: 'EUR',
+							currency_minor_unit: 2,
+							total_price: '6510',
+							total_shipping: '200',
+							total_fees: '1000',
+							total_tax: '310',
+						},
+						shipping_address: savedShipping,
+						billing_address: {
+							...savedShipping,
+							email: 'cheese@toast.com',
+						},
+					} )
+				)
+			),
+			rest.post( '/wc/store/v1/checkout/:id', async ( req, res, ctx ) => {
+				checkoutRequest = await req.json();
+				return res(
+					ctx.json( {
+						payment_result: { payment_status: 'failure' },
+						message: 'Your card was declined.',
+					} )
+				);
 			} )
 		);
 
-		expect( global.Stripe ).toHaveBeenCalled();
-		expect( stripeInstance.elements ).toHaveBeenCalledWith( {
-			mode: 'payment',
-			amount: 6510,
-			currency: 'eur',
-			appearance: expect.anything(),
-			locale: 'it',
-			paymentMethodTypes: [ 'card' ],
-		} );
+		await initialize();
 
-		// triggering the `ready` event on the ECE button, to test its callback.
-		stripeElementMock.__getRegisteredEvent( 'ready' )( {
+		await waitFor( () =>
+			expect( stripeInstance?.elements ).toHaveBeenCalledWith( {
+				mode: 'payment',
+				amount: 6510,
+				currency: 'eur',
+				appearance: expect.anything(),
+				locale: 'it',
+				paymentMethodTypes: [ 'card' ],
+			} )
+		);
+
+		expect( requestListener ).toHaveBeenCalledTimes( 1 );
+		const [ orderRequest ] = requestListener.mock.calls[ 0 ];
+		expect( orderRequest.method ).toBe( 'GET' );
+		expect( orderRequest.url.pathname ).toBe( '/wc/store/v1/order/999' );
+		expect(
+			orderRequest.url.searchParams.getAll( 'billing_email' )
+		).toStrictEqual( [ 'cheese@toast.com' ] );
+		expect( orderRequest.url.searchParams.getAll( 'key' ) ).toStrictEqual( [
+			'wc_order_fAk3nUmB3R', // gitleaks:allow
+		] );
+
+		walletCallbacks.get( 'ready' )( {
 			availablePaymentMethods: {
 				link: false,
 				applePay: true,
@@ -327,6 +227,7 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 			},
 		} );
 
+		expect( recordUserEvent ).toHaveBeenCalledTimes( 2 );
 		expect( recordUserEvent ).toHaveBeenNthCalledWith(
 			1,
 			'applepay_button_load',
@@ -337,8 +238,75 @@ describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () =>
 			'gpay_button_load',
 			expect.objectContaining( { source: 'pay_for_order' } )
 		);
+		expect( stripeElementMock.mount ).toHaveBeenCalledWith(
+			'#wcpay-express-checkout-element'
+		);
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
 		).toBeVisible();
+
+		const click = {
+			expressPaymentType: 'google_pay',
+			resolve: jest.fn(),
+			reject: jest.fn(),
+		};
+		walletCallbacks.get( 'click' )( click );
+
+		expect( click.reject ).not.toHaveBeenCalled();
+		expect( click.resolve ).toHaveBeenCalledTimes( 1 );
+		const [ walletOptions ] = click.resolve.mock.calls[ 0 ];
+		expect( walletOptions.shippingAddressRequired ).toBe( false );
+		expect( walletOptions.shippingRates ).toBeUndefined();
+		expect( walletOptions.lineItems ).toStrictEqual( [
+			{ name: 'Cap (x2)', amount: 3200 },
+			{ name: 'T-Shirt', amount: 1800 },
+			{ name: 'Shipping', amount: 200 },
+			{ name: 'Fees', amount: 1000 },
+			{ name: 'Tax', amount: 310 },
+		] );
+
+		const restoreAnimation = replaceProperties( $.fx, { off: true } );
+		try {
+			await walletCallbacks.get( 'confirm' )( {
+				expressPaymentType: 'google_pay',
+				billingDetails: {
+					email: 'wallet@example.com',
+					phone: '(123) 456-7890',
+				},
+			} );
+		} finally {
+			restoreAnimation();
+		}
+
+		// Payment targets the saved order and reuses merchant shipping without a wallet address.
+		expect(
+			requestListener.mock.calls.map( ( [ request ] ) => [
+				request.method,
+				request.url.pathname,
+			] )
+		).toStrictEqual( [
+			[ 'GET', '/wc/store/v1/order/999' ],
+			[ 'POST', '/wc/store/v1/checkout/999' ],
+		] );
+		expect( checkoutRequest ).toMatchObject( {
+			key: 'wc_order_fAk3nUmB3R', // gitleaks:allow
+			billing_email: 'cheese@toast.com',
+			shipping_address: {
+				first_name: 'Fake',
+				last_name: 'User',
+				address_1: '17 Market Square',
+				city: 'Bruges',
+				postcode: '8000',
+				country: 'BE',
+				phone: '1234567890',
+			},
+			payment_data: expect.arrayContaining( [
+				{
+					key: 'wcpay-confirmation-token',
+					value: 'ctoken_saved_shipping',
+				},
+			] ),
+		} );
+		expect( screen.getByText( 'Your card was declined.' ) ).toBeVisible();
 	} );
 } );

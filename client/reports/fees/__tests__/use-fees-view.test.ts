@@ -1,6 +1,6 @@
 /** @format */
 
-import { renderHook, act } from '@testing-library/react';
+import { renderHook, act, cleanup } from '@testing-library/react';
 import { recordEvent } from 'tracks';
 import type { Filter, View, ViewTable } from '@wordpress/dataviews/wp';
 
@@ -33,6 +33,7 @@ const mockRecordEvent = recordEvent as jest.MockedFunction<
 
 import { useFeesView } from '../use-fees-view';
 import { defaultPerPage } from '../view';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 type SetFeesViewOptions = {
 	dateFilterNow?: Date;
@@ -98,13 +99,30 @@ const countRecordedTracksEvents = ( eventName: string ) =>
 		( [ recordedEventName ] ) => recordedEventName === eventName
 	).length;
 
+let browserClock: ReturnType< typeof installScopedBrowserClock > | undefined;
+const startBrowserClock = (
+	options?: Parameters< typeof installScopedBrowserClock >[ 0 ]
+) => {
+	browserClock = installScopedBrowserClock( options );
+	return browserClock;
+};
+
 beforeEach( () => {
 	mockUpdateQueryString.mockClear();
 	mockUpdateUserPreferences.mockClear();
 	mockRecordEvent.mockClear();
 	mockGetQuery.mockReturnValue( {} );
 	mockUserPrefs = {};
-	jest.useRealTimers();
+} );
+
+afterEach( () => {
+	try {
+		cleanup();
+	} finally {
+		// Unmount cancels the hook's debounces. Discard any test-only timers.
+		browserClock?.restore();
+		browserClock = undefined;
+	}
 } );
 
 describe( 'useFeesView', () => {
@@ -285,7 +303,7 @@ describe( 'useFeesView', () => {
 	} );
 
 	it( 'debounces search changes before pushing them to the URL', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		const { result } = renderUseFeesView();
 
 		updateFeesView( result, {
@@ -295,12 +313,12 @@ describe( 'useFeesView', () => {
 		expect( mockUpdateQueryString ).not.toHaveBeenCalled();
 
 		act( () => {
-			jest.advanceTimersByTime( 499 );
+			clock.advanceBy( 499 );
 		} );
 		expect( mockUpdateQueryString ).not.toHaveBeenCalled();
 
 		act( () => {
-			jest.advanceTimersByTime( 1 );
+			clock.advanceBy( 1 );
 		} );
 
 		expect( mockUpdateQueryString ).toHaveBeenCalledWith(
@@ -310,7 +328,7 @@ describe( 'useFeesView', () => {
 	} );
 
 	it( 'debounces the page reset that accompanies a search change', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		mockGetQuery.mockReturnValue( { paged: '2' } );
 		const { result } = renderUseFeesView();
 
@@ -322,7 +340,7 @@ describe( 'useFeesView', () => {
 		expect( mockUpdateQueryString ).not.toHaveBeenCalled();
 
 		act( () => {
-			jest.advanceTimersByTime( 500 );
+			clock.advanceBy( 500 );
 		} );
 
 		expect( mockUpdateQueryString ).toHaveBeenCalledWith(
@@ -335,7 +353,7 @@ describe( 'useFeesView', () => {
 	} );
 
 	it( 'keeps filter changes immediate while a search update is pending', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		const { result } = renderUseFeesView();
 
 		updateFeesView( result, {
@@ -358,7 +376,7 @@ describe( 'useFeesView', () => {
 		);
 
 		act( () => {
-			jest.advanceTimersByTime( 500 );
+			clock.advanceBy( 500 );
 		} );
 		expect( mockUpdateQueryString ).toHaveBeenCalledTimes( 1 );
 	} );
@@ -446,8 +464,10 @@ describe( 'useFeesView', () => {
 	} );
 
 	it( 'records date preset changes against the injected stable date', () => {
-		jest.useFakeTimers();
-		jest.setSystemTime( new Date( '2026-06-15T12:00:00.000Z' ) );
+		startBrowserClock( {
+			dateOnly: true,
+			now: Date.parse( '2026-06-15T12:00:00.000Z' ),
+		} );
 		const { result } = renderUseFeesView(
 			new Date( '2026-05-15T12:00:00.000Z' )
 		);
@@ -550,7 +570,7 @@ describe( 'useFeesView', () => {
 	} );
 
 	it( 'debounces search tracking and records only the final search length', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		const firstSearchTerm = 'txn_secret';
 		const finalSearchTerm = 'txn_secret_123';
 		const { result } = renderUseFeesView();
@@ -562,7 +582,7 @@ describe( 'useFeesView', () => {
 		expectNoRecordedTracksEvent( 'wcpay_reports_fees_search' );
 
 		act( () => {
-			jest.advanceTimersByTime( 250 );
+			clock.advanceBy( 250 );
 		} );
 
 		updateFeesView( result, {
@@ -570,17 +590,17 @@ describe( 'useFeesView', () => {
 		} );
 
 		act( () => {
-			jest.advanceTimersByTime( 499 );
+			clock.advanceBy( 499 );
 		} );
 
 		expectNoRecordedTracksEvent( 'wcpay_reports_fees_search' );
 
 		act( () => {
-			jest.advanceTimersByTime( 1 );
+			clock.advanceBy( 1 );
 		} );
 
 		expectRecordedTracksEvent( 'wcpay_reports_fees_search', {
-			search_length: finalSearchTerm.length,
+			search_length: 14,
 		} );
 		expect( countRecordedTracksEvents( 'wcpay_reports_fees_search' ) ).toBe(
 			1
@@ -655,7 +675,7 @@ describe( 'useFeesView', () => {
 	} );
 
 	it( 'persists fields and perPage changes to user_meta', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		// Mark prefs as loaded so the write-after-load guard doesn't skip.
 		mockUserPrefs = { wc_payments_reports_fees_view: null };
 		const { result } = renderUseFeesView();
@@ -667,7 +687,7 @@ describe( 'useFeesView', () => {
 
 		// Persist writes are debounced — advance past the debounce window.
 		act( () => {
-			jest.advanceTimersByTime( 750 );
+			clock.advanceBy( 750 );
 		} );
 
 		expect( mockUpdateUserPreferences ).toHaveBeenCalledWith( {
@@ -716,7 +736,7 @@ describe( 'useFeesView', () => {
 	} );
 
 	it( 'debounces persisted-shape changes into a single REST write', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		mockUserPrefs = { wc_payments_reports_fees_view: null };
 		const { result } = renderUseFeesView();
 
@@ -736,7 +756,7 @@ describe( 'useFeesView', () => {
 
 		// After the debounce window, exactly one write with the final state.
 		act( () => {
-			jest.advanceTimersByTime( 750 );
+			clock.advanceBy( 750 );
 		} );
 
 		expect( mockUpdateUserPreferences ).toHaveBeenCalledTimes( 1 );

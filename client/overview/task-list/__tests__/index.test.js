@@ -5,128 +5,103 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { CollapsibleList, TaskItem, Text } from '@woocommerce/experimental';
-import { Badge } from '@woocommerce/components';
-import { useDispatch } from '@wordpress/data';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import TaskList from '..';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 jest.mock( '@woocommerce/experimental', () => ( {
-	CollapsibleList: jest.fn(),
-	TaskItem: jest.fn(),
-	Text: jest.fn(),
+	CollapsibleList: ( { children } ) => <div>{ children }</div>,
+	TaskItem: ( { title } ) => <div>{ title }</div>,
 } ) );
 
-jest.mock( '@woocommerce/components', () => ( {
-	Badge: jest.fn(),
-} ) );
-jest.mock( '@wordpress/data' );
-
-useDispatch.mockReturnValue( {
-	createNotice: jest.fn(),
+let noticesStore;
+jest.isolateModules( () => {
+	( { store: noticesStore } = jest.requireActual(
+		require.resolve( '@wordpress/notices', {
+			paths: [ require.resolve( '@wordpress/core-data' ) ],
+		} )
+	) );
 } );
 
+const task = {
+	key: 'review-payout',
+	title: 'Review recent payout',
+	completed: false,
+	content: 'Check the destination before continuing.',
+};
+
+const taskTitle = () => screen.queryByText( 'Review recent payout' );
+
+function renderTasks( visibility = {} ) {
+	const registry = createRegistry();
+	registry.register( noticesStore );
+	render(
+		<RegistryProvider value={ registry }>
+			<TaskList
+				tasks={ [ task ] }
+				overviewTasksVisibility={ {
+					deletedTodoTasks: [],
+					dismissedTodoTasks: [],
+					remindMeLaterTodoTasks: {},
+					...visibility,
+				} }
+			/>
+		</RegistryProvider>
+	);
+}
+
 describe( 'TaskList', () => {
-	const tasksMocked = {
-		key: 'task-key',
-		title: 'Task Title',
-		completed: false,
-		content: 'Task Content',
-		expanded: false,
-		onClick: jest.fn(),
-		action: jest.fn(),
-		time: 123,
-		level: 1,
-	};
-
-	const getOverviewTasksVisibilityMock = () => ( {
-		deletedTodoTasks: [],
-		dismissedTodoTasks: [],
-		remindMeLaterTodoTasks: {},
-	} );
-
-	beforeEach( () => {
-		const renderNothing = () => null;
-
-		Badge.mockImplementation( renderNothing );
-		CollapsibleList.mockImplementation( ( { children } ) => (
-			<div>{ children }</div>
-		) );
-		TaskItem.mockImplementation( ( { title } ) => <div>{ title }</div> );
-		Text.mockImplementation( renderNothing );
-		const createNotice = jest.fn();
-		useDispatch.mockReturnValue( {
-			createNotice,
-		} );
-	} );
 	it( 'shows an incomplete task', () => {
-		const overviewTasksVisibility = getOverviewTasksVisibilityMock();
-		render(
-			<TaskList
-				tasks={ [ tasksMocked ] }
-				overviewTasksVisibility={ overviewTasksVisibility }
-			/>
-		);
+		renderTasks();
 
-		expect( screen.queryByText( /Task Title/ ) ).toBeInTheDocument();
+		expect( taskTitle() ).toBeVisible();
 	} );
+
 	it( 'does not show deleted tasks', () => {
-		const overviewTasksVisibility = getOverviewTasksVisibilityMock();
-		overviewTasksVisibility.deletedTodoTasks.push( 'task-key' );
-		render(
-			<TaskList
-				tasks={ [ tasksMocked ] }
-				overviewTasksVisibility={ overviewTasksVisibility }
-			/>
-		);
-		expect( screen.queryByText( /Task Title/ ) ).not.toBeInTheDocument();
+		renderTasks( { deletedTodoTasks: [ task.key ] } );
+
+		expect( taskTitle() ).not.toBeInTheDocument();
 	} );
+
 	it( 'does not show dismissed tasks', () => {
-		const overviewTasksVisibility = getOverviewTasksVisibilityMock();
-		overviewTasksVisibility.dismissedTodoTasks.push( 'task-key' );
-		render(
-			<TaskList
-				tasks={ [ tasksMocked ] }
-				overviewTasksVisibility={ overviewTasksVisibility }
-			/>
-		);
-		expect( screen.queryByText( /Task Title/ ) ).not.toBeInTheDocument();
+		renderTasks( { dismissedTodoTasks: [ task.key ] } );
+
+		expect( taskTitle() ).not.toBeInTheDocument();
 	} );
+
+	const now = Date.parse( '2026-03-15T12:00:00Z' );
+
 	it( 'does not show tasks before time', () => {
-		const overviewTasksVisibility = getOverviewTasksVisibilityMock();
-		const DAY_IN_MS = 24 * 60 * 60 * 1000;
-		const dismissTime = Date.now() + DAY_IN_MS;
+		const restoreClock = overrideProperty( Date, 'now', () => now );
+		try {
+			renderTasks( {
+				remindMeLaterTodoTasks: {
+					[ task.key ]: Date.parse( '2026-03-16T12:00:00Z' ),
+				},
+			} );
 
-		overviewTasksVisibility.remindMeLaterTodoTasks = {
-			'task-key': dismissTime,
-		};
-
-		render(
-			<TaskList
-				tasks={ [ tasksMocked ] }
-				overviewTasksVisibility={ overviewTasksVisibility }
-			/>
-		);
-		expect( screen.queryByText( /Task Title/ ) ).not.toBeInTheDocument();
+			expect( taskTitle() ).not.toBeInTheDocument();
+		} finally {
+			restoreClock();
+		}
 	} );
+
 	it( 'shows snoozed tasks after one day', () => {
-		const overviewTasksVisibility = getOverviewTasksVisibilityMock();
-		const DAY_IN_MS = 24 * 60 * 60 * 1000;
-		const dismissTime = Date.now() - DAY_IN_MS;
+		const restoreClock = overrideProperty( Date, 'now', () => now );
+		try {
+			renderTasks( {
+				remindMeLaterTodoTasks: {
+					[ task.key ]: Date.parse( '2026-03-14T12:00:00Z' ),
+				},
+			} );
 
-		overviewTasksVisibility.remindMeLaterTodoTasks = {
-			'task-key': dismissTime,
-		};
-
-		render(
-			<TaskList
-				tasks={ [ tasksMocked ] }
-				overviewTasksVisibility={ overviewTasksVisibility }
-			/>
-		);
-		expect( screen.queryByText( /Task Title/ ) ).toBeInTheDocument();
+			expect( taskTitle() ).toBeVisible();
+		} finally {
+			restoreClock();
+		}
 	} );
 } );

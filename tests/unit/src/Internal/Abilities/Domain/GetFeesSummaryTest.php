@@ -24,6 +24,9 @@ class GetFeesSummaryTest extends WCPAY_UnitTestCase {
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/reports/fees/summary' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( '2026-01-01', $query['date_after'] ?? null );
 				return new \WP_REST_Response( $fixture, 200 );
 			}
 			return $result;

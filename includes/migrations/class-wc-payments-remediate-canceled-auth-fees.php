@@ -722,6 +722,7 @@ class WC_Payments_Remediate_Canceled_Auth_Fees {
 
 			// Remove fee metadata from the order.
 			$order->delete_meta_data( '_wcpay_transaction_fee' );
+			$order->delete_meta_data( '_wcpay_transaction_fee_currency' );
 			$order->delete_meta_data( '_wcpay_net' );
 			$order->delete_meta_data( '_wcpay_refund_id' );
 			$order->delete_meta_data( '_wcpay_refund_status' );
