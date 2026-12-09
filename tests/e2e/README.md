@@ -172,7 +172,7 @@ E2E_BASE_STORE_DIR=$PWD/tests/e2e/.cache/base-store pnpm run test:e2e-setup
 ```
 
 - The first run builds the store as usual and saves the snapshot (about 60 MB) to that folder, which git ignores.
-- Later runs restore it and skip the base store steps: about 20 s for the whole setup instead of about 75 s.
+- Later runs restore it and skip the base store steps: about 20 s for the whole setup instead of about a minute.
 - A snapshot is saved or restored only when the environment starts empty, so run `pnpm run test:e2e-reset` before each setup. Over an existing environment, setup runs the full steps and leaves the snapshot alone.
 - Nothing from your WooPayments checkout is in the snapshot. WooPayments, the dev tools, Subscriptions and the account connection are set up on every run.
 - Locally, nothing checks that the snapshot matches your settings. Delete `tests/e2e/.cache/base-store` after changing `E2E_WP_VERSION`, `E2E_WC_VERSION` or `E2E_PHP_VERSION`, after pulling changes to `tests/e2e/env/`, or to pick up a newer `latest` release.
