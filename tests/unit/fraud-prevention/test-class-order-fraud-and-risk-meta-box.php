@@ -13,13 +13,6 @@ use WCPay\Fraud_Prevention\Order_Fraud_And_Risk_Meta_Box;
  */
 class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 	/**
-	 * Test WC_Order object.
-	 *
-	 * @var WC_Order
-	 */
-	private $order;
-
-	/**
 	 * Order_Fraud_And_Risk_Meta_Box object.
 	 *
 	 * @var Order_Fraud_And_Risk_Meta_Box
@@ -39,16 +32,50 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 		// Create the mock Order Service and the Fraud and Risk meta box objects.
 		$this->mock_order_service            = $this->createMock( WC_Payments_Order_Service::class );
 		$this->order_fraud_and_risk_meta_box = new Order_Fraud_And_Risk_Meta_Box( $this->mock_order_service );
-		$this->order_fraud_and_risk_meta_box->init_hooks();
-
-		// Create the mock order and set the gateway.
-		$this->order = WC_Helper_Order::create_order();
-		$this->order->set_payment_method( 'woocommerce_payments' );
-		$this->order->save();
 	}
 
 	public function test_registers_action_properly() {
-		$this->assertNotFalse( has_action( 'add_meta_boxes', [ $this->order_fraud_and_risk_meta_box, 'maybe_add_meta_box' ] ) );
+		global $current_screen, $wp_meta_boxes;
+
+		$screen_id       = wc_get_page_screen_id( 'shop-order' );
+		$callback        = [ $this->order_fraud_and_risk_meta_box, 'maybe_add_meta_box' ];
+		$incoming_boxes  = $wp_meta_boxes;
+		$incoming_screen = $current_screen;
+
+		try {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Require an explicit order screen.
+			$current_screen = null;
+			unset( $wp_meta_boxes[ $screen_id ] );
+			$this->order_fraud_and_risk_meta_box->init_hooks();
+			$this->assertNotFalse( has_action( 'add_meta_boxes', $callback ) );
+
+			$callback();
+			$this->assertSame(
+				[ $this->order_fraud_and_risk_meta_box, 'display_order_fraud_and_risk_meta_box_message' ],
+				$wp_meta_boxes[ $screen_id ]['side']['default']['wcpay-order-fraud-and-risk-meta-box']['callback'] ?? null
+			);
+		} finally {
+			remove_action( 'add_meta_boxes', $callback );
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the incoming boxes.
+			$wp_meta_boxes = $incoming_boxes;
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the incoming screen.
+			$current_screen = $incoming_screen;
+		}
+	}
+
+	/**
+	 * Save the order the admin renderer reloads.
+	 *
+	 * @param string $payment_method The stored payment method ID.
+	 * @param string $payment_method_title The stored payment method title.
+	 * @return WC_Order
+	 */
+	private function create_order( string $payment_method = 'woocommerce_payments', string $payment_method_title = '' ): WC_Order {
+		$order = new WC_Order();
+		$order->set_payment_method( $payment_method );
+		$order->set_payment_method_title( $payment_method_title );
+		$order->save();
+		return $order;
 	}
 
 	/**
@@ -77,7 +104,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( '' );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( $expected_output ) );
@@ -168,10 +196,11 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( '' );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
-		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( '<p class="wcpay-fraud-risk-meta-blocked"><img src="' . plugins_url( 'assets/images/icons/shield-stroke-red.svg', WCPAY_PLUGIN_FILE ) . '" alt="Red shield outline"> Blocked</p><p>The payment for this order was blocked by your risk filtering. There is no pending authorization, and the order can be cancelled to reduce any held stock.</p><p><a href="http://example.org/wp-admin/admin.php?page=wc-admin&#038;path=%2Fpayments%2Ftransactions%2Fdetails&#038;id=' . $this->order->get_id() . '&#038;status_is=block&#038;type_is=meta_box" target="_blank" rel="noopener noreferrer">View more details</a></p>' ) );
+		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( '<p class="wcpay-fraud-risk-meta-blocked"><img src="' . plugins_url( 'assets/images/icons/shield-stroke-red.svg', WCPAY_PLUGIN_FILE ) . '" alt="Red shield outline"> Blocked</p><p>The payment for this order was blocked by your risk filtering. There is no pending authorization, and the order can be cancelled to reduce any held stock.</p><p><a href="http://example.org/wp-admin/admin.php?page=wc-admin&#038;path=%2Fpayments%2Ftransactions%2Fdetails&#038;id=' . $order->get_id() . '&#038;status_is=block&#038;type_is=meta_box" target="_blank" rel="noopener noreferrer">View more details</a></p>' ) );
 	}
 
 	public function test_display_order_fraud_and_risk_meta_box_message_block_with_ruleset_results() {
@@ -207,10 +236,11 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			);
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string, including the fired risk filters, has been output.
-		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( '<p class="wcpay-fraud-risk-meta-blocked"><img src="' . plugins_url( 'assets/images/icons/shield-stroke-red.svg', WCPAY_PLUGIN_FILE ) . '" alt="Red shield outline"> Blocked</p><p>The payment for this order was blocked by your risk filtering. There is no pending authorization, and the order can be cancelled to reduce any held stock.</p><p>Triggered risk filters:</p><ul class="wcpay-fraud-risk-triggered-filters"><li>Block if the country resolved from customer IP is not listed in your selling countries</li><li>Block if the purchase price is not in your defined range</li></ul><p><a href="http://example.org/wp-admin/admin.php?page=wc-admin&#038;path=%2Fpayments%2Ftransactions%2Fdetails&#038;id=' . $this->order->get_id() . '&#038;status_is=block&#038;type_is=meta_box" target="_blank" rel="noopener noreferrer">View more details</a></p>' ) );
+		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( '<p class="wcpay-fraud-risk-meta-blocked"><img src="' . plugins_url( 'assets/images/icons/shield-stroke-red.svg', WCPAY_PLUGIN_FILE ) . '" alt="Red shield outline"> Blocked</p><p>The payment for this order was blocked by your risk filtering. There is no pending authorization, and the order can be cancelled to reduce any held stock.</p><p>Triggered risk filters:</p><ul class="wcpay-fraud-risk-triggered-filters"><li>Block if the country resolved from customer IP is not listed in your selling countries</li><li>Block if the purchase price is not in your defined range</li></ul><p><a href="http://example.org/wp-admin/admin.php?page=wc-admin&#038;path=%2Fpayments%2Ftransactions%2Fdetails&#038;id=' . $order->get_id() . '&#038;status_is=block&#038;type_is=meta_box" target="_blank" rel="noopener noreferrer">View more details</a></p>' ) );
 	}
 
 	public function test_display_order_fraud_and_risk_meta_box_message_review_with_ruleset_results() {
@@ -241,7 +271,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ 'order_items_threshold' => 'review' ] );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string, including the fired risk filter, has been output.
 		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( '<p class="wcpay-fraud-risk-meta-review"><img src="' . plugins_url( 'assets/images/icons/shield-stroke-orange.svg', WCPAY_PLUGIN_FILE ) . '" alt="Orange shield outline"> Held for review</p><p>The payment for this order was held for review by your risk filtering. You can review the details and determine whether to approve or block the payment.</p><p>Triggered risk filters:</p><ul class="wcpay-fraud-risk-triggered-filters"><li>Place in review if the items count is not in your defined range</li></ul><p><a href="http://example.org/wp-admin/admin.php?page=wc-admin&#038;path=%2Fpayments%2Ftransactions%2Fdetails&#038;id=pi_mock&#038;status_is=review&#038;type_is=meta_box" target="_blank" rel="noopener noreferrer">Review payment</a></p>' ) );
@@ -274,13 +305,9 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->method( 'get_charge_risk_level_for_order' )
 			->willReturn( '' );
 
-		// Arrange: Update the order's payment method.
-		$this->order->set_payment_method( $payment_method_id );
-		$this->order->set_payment_method_title( $payment_method_title );
-		$this->order->save();
-
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order( $payment_method_id, $payment_method_title );
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( $expected_output, false ) );
@@ -328,12 +355,9 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->method( 'get_charge_risk_level_for_order' )
 			->willReturn( '' );
 
-		// Arrange: Update the order's payment method.
-		$this->order->set_payment_method( 'bacs' );
-		$this->order->save();
-
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order( 'bacs', 'Direct bank transfer' );
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( '<p>Risk filtering is only available for orders processed using credit cards with WooPayments. This order was processed with Direct bank transfer.</p><p><a href="https://woocommerce.com/document/woopayments/fraud-and-disputes/fraud-protection/?status_is=fraud-meta-box-not-wcpay-learn-more" target="_blank" rel="noopener noreferrer">Learn more</a></p>', false ) );
@@ -362,7 +386,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( '' );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$this->expectOutputString( $this->compose_fraud_and_risk_actions_block( '<p>Risk filtering through WooPayments was not found on this order, it may have been created while filtering was not enabled.</p>' ) );
@@ -391,7 +416,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( 'normal' );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$risk_level_block   = $this->compose_fraud_and_risk_level_block( 'normal', 'Normal', 'This payment shows a lower than normal risk of fraudulent activity.' );
@@ -423,7 +449,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( 'elevated' );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$risk_level_block   = $this->compose_fraud_and_risk_level_block( 'elevated', 'Elevated', 'This order has a moderate risk of being fraudulent. We suggest contacting the customer to confirm their details before fulfilling it.' );
@@ -455,7 +482,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( 'highest' );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$risk_level_block   = $this->compose_fraud_and_risk_level_block( 'highest', 'High', 'This order has a high risk of being fraudulent. We suggest contacting the customer to confirm their details before fulfilling it.' );
@@ -487,7 +515,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( 'unknown' );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the expected string has been output.
 		$risk_actions_block = $this->compose_fraud_and_risk_actions_block( '<p class="wcpay-fraud-risk-meta-allow"><img src="' . plugins_url( 'assets/images/icons/check-green.svg', WCPAY_PLUGIN_FILE ) . '" alt="Green check mark"> No action taken</p><p>The payment for this order passed your risk filtering.</p>' );
@@ -531,7 +560,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			);
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: The amber block with the refund CTA leads the metabox, before the risk level.
 		$efw_block          = '<div class="wcpay-fraud-risk-efw wcpay-fraud-risk-efw--actionable">'
@@ -582,7 +612,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			);
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: The amber block is output without the "Reported reason" paragraph.
 		$efw_block          = '<div class="wcpay-fraud-risk-efw wcpay-fraud-risk-efw--actionable">'
@@ -631,7 +662,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			);
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure the muted block without a refund CTA has been output.
 		$efw_block          = '<div class="wcpay-fraud-risk-efw wcpay-fraud-risk-efw--resolved">'
@@ -673,7 +705,8 @@ class Order_Fraud_And_Risk_Meta_Box_Test extends WCPAY_UnitTestCase {
 			->willReturn( null );
 
 		// Act: Call the method to display the meta box.
-		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $this->order );
+		$order = $this->create_order();
+		$this->order_fraud_and_risk_meta_box->display_order_fraud_and_risk_meta_box_message( $order );
 
 		// Assert: Check to make sure no early fraud warning markup has been output.
 		$risk_actions_block = $this->compose_fraud_and_risk_actions_block( '<p class="wcpay-fraud-risk-meta-allow"><img src="' . plugins_url( 'assets/images/icons/check-green.svg', WCPAY_PLUGIN_FILE ) . '" alt="Green check mark"> No action taken</p><p>The payment for this order passed your risk filtering.</p>' );

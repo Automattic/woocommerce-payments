@@ -1,21 +1,44 @@
 /** @format **/
 
 /**
+ * External dependencies
+ */
+import {
+	getDefaultNormalizer,
+	render,
+	screen,
+	within,
+} from '@testing-library/react';
+import { toBeVisible } from '@testing-library/jest-dom/matchers';
+
+/**
  * Internal dependencies
  */
 import { composeCapturedBodyFromBreakdown } from '../compose';
+import { overrideProperty } from 'jest-utils/browser-state';
 
-const findBreakdownList = ( lines ) =>
-	lines.find(
-		( line ) =>
-			line &&
-			typeof line === 'object' &&
-			line.props?.className === 'fee-breakdown-list'
-	);
+const normalize = getDefaultNormalizer();
+
+function getVisibleText( element, excluded ) {
+	const walker = document.createTreeWalker( element, NodeFilter.SHOW_TEXT );
+	const text = [];
+	for ( let node = walker.nextNode(); node; node = walker.nextNode() ) {
+		if (
+			node.parentElement &&
+			! excluded?.contains( node ) &&
+			toBeVisible( node.parentElement ).pass
+		) {
+			text.push( node.textContent );
+		}
+	}
+	return normalize( text.join( '' ) );
+}
 
 describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
+	let restoreSettings;
+
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
 			shouldUseExplicitPrice: true,
 			zeroDecimalCurrencies: [ 'jpy' ],
 			connect: { country: 'US' },
@@ -29,7 +52,11 @@ describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 					precision: 2,
 				},
 			},
-		};
+		} );
+	} );
+
+	afterEach( () => {
+		restoreSettings();
 	} );
 
 	const buildEnvelopeWithDiscount = () => ( {
@@ -109,45 +136,26 @@ describe( 'composeCapturedBodyFromBreakdown — discount row split', () => {
 
 	test( 'discount row renders as parent label + signed Variable/Fixed sub-bullets', () => {
 		const event = buildEnvelopeWithDiscount();
-		const lines = composeCapturedBodyFromBreakdown( event );
-		const list = findBreakdownList( lines );
-		expect( list ).toBeTruthy();
+		render( <>{ composeCapturedBodyFromBreakdown( event ) }</> );
 
-		const items = Array.isArray( list.props.children )
-			? list.props.children
-			: [ list.props.children ];
-
-		// Find the discount item — it's the only `<li>` whose children are
-		// an array (label + nested <ul>), the others render flat strings.
-		const discountItem = items.find(
-			( li ) =>
-				li &&
-				Array.isArray( li.props?.children ) &&
-				li.props.children.some(
-					( child ) =>
-						child &&
-						typeof child === 'object' &&
-						child.props?.className === 'discount-split-list'
-				)
+		const discountLists = screen
+			.getAllByRole( 'list' )
+			.filter( ( list ) => {
+				const parent = list.closest( 'li, [role="listitem"]' );
+				return (
+					parent &&
+					getVisibleText( parent, list ) === 'Discount' &&
+					getVisibleText( list ) !== ''
+				);
+			} );
+		expect( discountLists ).toHaveLength( 1 );
+		const adjustments = within( discountLists[ 0 ] ).getAllByRole(
+			'listitem'
 		);
-		expect( discountItem ).toBeTruthy();
-
-		const subUl = discountItem.props.children.find(
-			( child ) =>
-				child &&
-				typeof child === 'object' &&
-				child.props?.className === 'discount-split-list'
-		);
-		const subItems = Array.isArray( subUl.props.children )
-			? subUl.props.children
-			: [ subUl.props.children ];
-		const subTexts = subItems.map( ( li ) => li.props.children );
-
-		// Negative signs preserved on both the percentage and the fixed
-		// component — matches the legacy `map-events.js` snapshot output.
-		expect( subTexts ).toEqual( [
-			'Variable fee: -0.15%',
-			'Fixed fee: -$0.02',
-		] );
+		expect(
+			adjustments
+				.filter( ( adjustment ) => toBeVisible( adjustment ).pass )
+				.map( ( adjustment ) => getVisibleText( adjustment ) )
+		).toStrictEqual( [ 'Variable fee: -0.15%', 'Fixed fee: -$0.02' ] );
 	} );
 } );

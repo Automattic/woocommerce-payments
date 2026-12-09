@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Verify Stripe script reuse and the checkout timeout in Jest.

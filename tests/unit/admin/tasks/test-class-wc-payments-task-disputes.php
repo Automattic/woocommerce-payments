@@ -61,6 +61,7 @@ class WC_Payments_Task_Disputes_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_disputes_task_with_single_dispute_within_7days() {
+		$deadline             = new DateTimeImmutable( '+5 days +12 hours', new DateTimeZone( 'UTC' ) );
 		$mock_active_disputes = [
 			[
 				'wcpay_disputes_cache_id' => 21,
@@ -77,7 +78,7 @@ class WC_Payments_Task_Disputes_Test extends WCPAY_UnitTestCase {
 				'customer_country'        => Country_Code::UNITED_STATES,
 				'status'                  => 'needs_response',
 				'created'                 => gmdate( 'Y-m-d H:i:s', strtotime( '-14 days' ) ),
-				'due_by'                  => gmdate( 'Y-m-d H:i:s', strtotime( '+6 days' ) ),
+				'due_by'                  => $deadline->format( 'Y-m-d H:i:s' ),
 			],
 		];
 		$this->mock_cache->method( 'get_or_add' )->willReturn(
@@ -86,12 +87,13 @@ class WC_Payments_Task_Disputes_Test extends WCPAY_UnitTestCase {
 		$disputes_task = new WC_Payments_Task_Disputes();
 
 		$this->assertEquals( 'Respond to a dispute for 20,00 €', $disputes_task->get_title() );
-		// "By <date> – <count> days left to respond"
-		$this->assertMatchesRegularExpression( '/By \w+ \d{1,2}, \d{4} – \d+ days left to respond/', $disputes_task->get_additional_info() );
+		$deadline_local = $deadline->setTimezone( new DateTimeZone( 'Asia/Kolkata' ) )->format( 'F j, Y' );
+		$this->assertSame( 'By ' . $deadline_local . ' – 5 days left to respond', $this->get_additional_info_with_site_format( $disputes_task, 'date_format', 'F j, Y' ) );
 		$this->assertEquals( true, $disputes_task->can_view() );
 	}
 
 	public function test_disputes_task_with_single_dispute_within_24h() {
+		$deadline             = new DateTimeImmutable( '+18 hours', new DateTimeZone( 'UTC' ) );
 		$mock_active_disputes = [
 			[
 				'wcpay_disputes_cache_id' => 21,
@@ -108,7 +110,7 @@ class WC_Payments_Task_Disputes_Test extends WCPAY_UnitTestCase {
 				'customer_country'        => Country_Code::UNITED_STATES,
 				'status'                  => 'needs_response',
 				'created'                 => gmdate( 'Y-m-d H:i:s', strtotime( '-14 days' ) ),
-				'due_by'                  => gmdate( 'Y-m-d H:i:s', strtotime( '+23 hours' ) ),
+				'due_by'                  => $deadline->format( 'Y-m-d H:i:s' ),
 			],
 		];
 		$this->mock_cache->method( 'get_or_add' )->willReturn(
@@ -117,8 +119,8 @@ class WC_Payments_Task_Disputes_Test extends WCPAY_UnitTestCase {
 		$disputes_task = new WC_Payments_Task_Disputes();
 
 		$this->assertEquals( 'Respond to a dispute for 20,00 € – Last day', $disputes_task->get_title() );
-		// "Respond today by <time> <AM|PM>"
-		$this->assertMatchesRegularExpression( '/Respond today by \d{1,2}:\d{2} \w{2}/', $disputes_task->get_additional_info() );
+		$deadline_local = $deadline->setTimezone( new DateTimeZone( 'Asia/Kolkata' ) )->format( 'g:i A' );
+		$this->assertSame( 'Respond today by ' . $deadline_local, $this->get_additional_info_with_site_format( $disputes_task, 'time_format', 'g:i A' ) );
 		$this->assertEquals( true, $disputes_task->can_view() );
 	}
 
@@ -231,6 +233,27 @@ class WC_Payments_Task_Disputes_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'Respond to 3 active disputes', $disputes_task->get_title() );
 		$this->assertEquals( 'Final day to respond to 2 of the disputes', $disputes_task->get_additional_info() );
 		$this->assertEquals( true, $disputes_task->can_view() );
+	}
+
+	/**
+	 * Read the task's deadline using explicit store presentation settings.
+	 *
+	 * @param WC_Payments_Task_Disputes $task The task.
+	 * @param string                   $option The site's date or time format option.
+	 * @param string                   $format The display format.
+	 */
+	private function get_additional_info_with_site_format( WC_Payments_Task_Disputes $task, string $option, string $format ): string {
+		$timezone = static fn () => 'Asia/Kolkata';
+		$display  = static fn () => $format;
+		add_filter( 'pre_option_timezone_string', $timezone );
+		add_filter( 'pre_option_' . $option, $display );
+
+		try {
+			return $task->get_additional_info();
+		} finally {
+			remove_filter( 'pre_option_timezone_string', $timezone );
+			remove_filter( 'pre_option_' . $option, $display );
+		}
 	}
 
 	public function test_disputes_task_not_visible_when_cache_returns_null() {

@@ -14,50 +14,69 @@ class Trait_Order_Info_Test extends WCPAY_UnitTestCase {
 	use Order_Info;
 
 	public function test_build_order_info() {
-		$mock_order     = WC_Helper_Order::create_order();
-		$mock_order_id  = $mock_order->get_id();
-		$edit_order_url = "http://example.org/wp-admin/post.php?post=$mock_order_id&action=edit";
+		$order = new WC_Order();
+		$order->set_customer_id( 1 );
+		$order_id = $order->save();
 
-		$expected = [
-			'number'        => $mock_order_id,
-			'url'           => $edit_order_url,
-			'customer_url'  => null,
-			'subscriptions' => [],
-		];
+		$result = $this->build_order_info( $order );
+		ksort( $result );
 
-		$result = $this->build_order_info( $mock_order );
-
-		$this->assertEquals( $expected, $result );
+		$this->assertSame(
+			[
+				'customer_url'  => null,
+				'number'        => (string) $order_id,
+				'subscriptions' => [],
+				'url'           => "http://example.org/wp-admin/post.php?post=$order_id&action=edit",
+			],
+			$result
+		);
 	}
 
 	public function test_build_order_info_with_subscriptions() {
-		$mock_order     = WC_Helper_Order::create_order();
-		$mock_order_id  = $mock_order->get_id();
-		$edit_order_url = "http://example.org/wp-admin/post.php?post=$mock_order_id&action=edit";
+		$order = new WC_Order();
+		$order->set_customer_id( 1 );
+		$order_id              = $order->save();
+		$subscription_id       = $order_id + 1;
+		$edit_subscription_url = "http://example.org/wp-admin/post.php?post=$subscription_id&action=edit";
+		$subscription          = new class() extends WC_Subscription {
+			/** @var string */
+			public $order_number = 'SUB-409';
 
-		$expected = [
-			'number'        => $mock_order_id,
-			'url'           => $edit_order_url,
-			'customer_url'  => null,
-			'subscriptions' => [
-				[
-					'number' => $mock_order_id,
-					'url'    => $edit_order_url,
-				],
-			],
-		];
+			/** @var string */
+			public $edit_order_url;
+		};
+		$subscription->set_parent( $order );
+		$subscription->edit_order_url = $edit_subscription_url;
 
-		$mock_subscription = new WC_Subscription();
-		$mock_subscription->set_parent( $mock_order );
-
+		$original_lookup = WC_Subscriptions::$wcs_get_subscriptions_for_order;
 		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
-			function ( $_unused_parent_order ) use ( $mock_subscription ) {
-				return [ $mock_subscription ];
+			static function ( WC_Order $requested_order ) use ( $order_id, $subscription ) {
+				return $requested_order->get_id() === $order_id ? [ $subscription ] : [];
 			}
 		);
 
-		$result = $this->build_order_info( $mock_order );
+		try {
+			$result = $this->build_order_info( $order );
+		} finally {
+			WC_Subscriptions::set_wcs_get_subscriptions_for_order( $original_lookup );
+		}
 
-		$this->assertEquals( $expected, $result );
+		ksort( $result );
+		$this->assertCount( 1, $result['subscriptions'] );
+		ksort( $result['subscriptions'][0] );
+		$this->assertSame(
+			[
+				'customer_url'  => null,
+				'number'        => (string) $order_id,
+				'subscriptions' => [
+					[
+						'number' => 'SUB-409',
+						'url'    => $edit_subscription_url,
+					],
+				],
+				'url'           => "http://example.org/wp-admin/post.php?post=$order_id&action=edit",
+			],
+			$result
+		);
 	}
 }

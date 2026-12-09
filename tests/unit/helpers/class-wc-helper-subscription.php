@@ -25,6 +25,13 @@ class WC_Subscription extends WC_Mock_WC_Data {
 	public $parent_order;
 
 	/**
+	 * Checkout payment URL override returned by the fixture when set.
+	 *
+	 * @var string|null
+	 */
+	public $checkout_payment_url;
+
+	/**
 	 * Helper variable for mocking get_related_orders.
 	 *
 	 * @var array

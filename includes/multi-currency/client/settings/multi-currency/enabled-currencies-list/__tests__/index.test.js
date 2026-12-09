@@ -8,6 +8,7 @@ import {
 	render,
 	screen,
 	waitFor,
+	within,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -186,9 +187,11 @@ useAvailableCurrencies.mockReturnValue( availableCurrencies );
 
 useDefaultCurrency.mockReturnValue( defaultCurrency );
 
+const submitEnabledCurrenciesUpdate = jest.fn();
+
 useEnabledCurrencies.mockReturnValue( {
 	enabledCurrencies: enabledCurrencies,
-	submitEnabledCurrenciesUpdate: () => {},
+	submitEnabledCurrenciesUpdate,
 } );
 
 const containerContext = {
@@ -206,10 +209,24 @@ const getContainer = () => {
 
 describe( 'Multi-Currency enabled currencies list', () => {
 	const originalGetClientRects = window.HTMLElement.prototype.getClientRects;
+	let settingsDescriptor;
+	let paymentMethodsMapDescriptor;
 
 	beforeEach( () => {
 		jest.clearAllMocks();
-		global.wcpaySettings = { zeroDecimalCurrencies: [] };
+		settingsDescriptor = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpaySettings'
+		);
+		paymentMethodsMapDescriptor = Object.getOwnPropertyDescriptor(
+			window,
+			'multiCurrencyPaymentMethodsMap'
+		);
+		window.wcpaySettings = {
+			...window.wcpaySettings,
+			zeroDecimalCurrencies: [],
+		};
+		window.multiCurrencyPaymentMethodsMap = {};
 		// jsdom has no layout engine, so getClientRects returns empty by default.
 		// The Modal's focusOnMount logic relies on it to determine element visibility.
 		// See https://github.com/WordPress/gutenberg/blob/trunk/packages/dom/src/focusable.js#L55-L61
@@ -220,6 +237,24 @@ describe( 'Multi-Currency enabled currencies list', () => {
 
 	afterEach( () => {
 		window.HTMLElement.prototype.getClientRects = originalGetClientRects;
+		if ( settingsDescriptor ) {
+			Object.defineProperty(
+				window,
+				'wcpaySettings',
+				settingsDescriptor
+			);
+		} else {
+			delete window.wcpaySettings;
+		}
+		if ( paymentMethodsMapDescriptor ) {
+			Object.defineProperty(
+				window,
+				'multiCurrencyPaymentMethodsMap',
+				paymentMethodsMapDescriptor
+			);
+		} else {
+			delete window.multiCurrencyPaymentMethodsMap;
+		}
 	} );
 
 	test( 'Enabled currencies list renders correctly', () => {
@@ -243,7 +278,7 @@ describe( 'Multi-Currency enabled currencies list', () => {
 		// expect( modal ).toMatchSnapshot();
 	} );
 
-	test( 'Remove currency modal doesnt render when theres no dependency', () => {
+	test( 'removes Euro immediately when no payment method depends on it', () => {
 		getContainer();
 		expect(
 			screen.queryByRole( 'dialog', { name: /remove euro/i } )
@@ -255,9 +290,15 @@ describe( 'Multi-Currency enabled currencies list', () => {
 		);
 		const modal = screen.queryByRole( 'dialog', { name: /remove euro/i } );
 		expect( modal ).not.toBeInTheDocument();
+		expect( submitEnabledCurrenciesUpdate ).toHaveBeenCalledTimes( 1 );
+		expect( submitEnabledCurrenciesUpdate ).toHaveBeenCalledWith( [
+			'USD',
+			'CAD',
+			'GBP',
+		] );
 	} );
 
-	test( 'Remove currency modal renders correctly', () => {
+	test( 'lists dependent payment methods and requires confirmation before removing Euro', () => {
 		window.multiCurrencyPaymentMethodsMap = {
 			EUR: {
 				giropay: 'giropay',
@@ -274,10 +315,35 @@ describe( 'Multi-Currency enabled currencies list', () => {
 				name: /remove euro as an enabled currency/i,
 			} )
 		);
-		const modal = screen.queryByRole( 'dialog', { name: /remove euro/i } );
-		expect( modal ).toBeInTheDocument();
-		expect( modal ).toMatchSnapshot();
-		window.multiCurrencyPaymentMethodsMap = undefined;
+		const modal = within(
+			screen.getByRole( 'dialog', { name: 'Remove Euro' } )
+		);
+		const currency = modal.getByText( 'Euro (EUR €)', {
+			selector: 'strong',
+		} );
+		expect( currency ).toBeVisible();
+		expect( currency.closest( 'p' ) ).toHaveTextContent(
+			'Are you sure you want to remove Euro (EUR €)? Your customers will no longer be able to pay in this currency ' +
+				'and use payment methods listed below.'
+		);
+		expect(
+			modal.getByText(
+				'You can add Euro (EUR €) again at any time in Multi-Currency settings.'
+			)
+		).toBeVisible();
+		expect(
+			modal.getAllByRole( 'listitem' ).map( ( item ) => item.textContent )
+		).toStrictEqual( [ 'Giropay', 'Sofort', 'SEPA Direct Debit' ] );
+		expect( modal.getByRole( 'button', { name: 'Close' } ) ).toBeEnabled();
+		expect( modal.getByRole( 'button', { name: 'Cancel' } ) ).toBeEnabled();
+		expect( submitEnabledCurrenciesUpdate ).not.toHaveBeenCalled();
+		fireEvent.click( modal.getByRole( 'button', { name: 'Remove' } ) );
+		expect( submitEnabledCurrenciesUpdate ).toHaveBeenCalledTimes( 1 );
+		expect( submitEnabledCurrenciesUpdate ).toHaveBeenCalledWith( [
+			'USD',
+			'CAD',
+			'GBP',
+		] );
 	} );
 
 	test( 'Search input should be focused when modal opens', async () => {
