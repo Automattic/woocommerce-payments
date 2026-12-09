@@ -199,11 +199,19 @@ const getProbeKey = (
 		','
 	) }`;
 
+// What the express checks already warned about stopping waiting for.
+const warnedWaits = new Set< string >();
+
 /**
  * Express buttons that time out just stay hidden, with nothing on the page to
- * say why, so say so where it can be diagnosed.
+ * say why, so say so where it can be diagnosed. Once per page load: every
+ * cart change mounts a new element that times out the same way.
  */
 function warnWaitTimedOut( waitedFor: string, deadline: number ) {
+	if ( warnedWaits.has( waitedFor ) ) {
+		return;
+	}
+	warnedWaits.add( waitedFor );
 	const waitedMs = Date.now() - ( deadline - stripeJsSlowLoadMs );
 	// eslint-disable-next-line no-console
 	console.warn(

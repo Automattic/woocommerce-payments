@@ -762,6 +762,17 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect( console ).toHaveWarned();
 			} );
 
+			it( 'warns once per page load, not again for each cart that times out', async () => {
+				await checkPastWait( createCart( '1000', 'USD' ) );
+				await checkPastWait( createCart( '2000', 'USD' ) );
+				await checkPastWait( createCart( '1000', 'USD' ) );
+
+				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+				expect( console ).toHaveWarned();
+				// eslint-disable-next-line no-console
+				expect( console.warn.mock.calls ).toHaveLength( 1 );
+			} );
+
 			// Blocks starts a new run on a cart change even while the previous
 			// run is still waiting, so the two carts time out one after another.
 			it( 'removes the first timed-out element when an overlapping check for another cart times out', async () => {
