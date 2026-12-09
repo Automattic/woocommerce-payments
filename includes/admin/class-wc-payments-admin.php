@@ -325,7 +325,8 @@ class WC_Payments_Admin {
 			return $title;
 		}
 
-		return LinkDefinition::get_title( $this->wcpay_gateway->get_account_country() );
+		$title = LinkDefinition::get_title( $this->wcpay_gateway->get_account_country() );
+		return LinkDefinition::format_title_with_funding_source( $title, $payment_method_details );
 	}
 
 	/**

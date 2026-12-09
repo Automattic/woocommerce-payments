@@ -15,6 +15,7 @@ use WCPay\Exceptions\Invalid_Webhook_Data_Exception;
 use WCPay\Exceptions\Order_Not_Found_Exception;
 use WCPay\Exceptions\Rest_Request_Exception;
 use WCPay\Logger;
+use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 use WCPay\Constants\Refund_Status;
 use WCPay\Constants\Refund_Failure_Reason;
 
@@ -772,6 +773,14 @@ class WC_Payments_Webhook_Processing_Service {
 				$order->add_order_note( $note );
 			}
 			return;
+		}
+
+		// The processing email can go out before the checkout response reaches the store.
+		$details = $charges_data[0]['payment_method_details'] ?? null;
+		if ( is_array( $details ) && null !== LinkDefinition::get_funding_source( $details ) ) {
+			$this->order_service->store_payment_method_details( $order, $details );
+		} elseif ( null !== $this->order_service->get_payment_method_details( $order ) ) {
+			$this->order_service->remove_payment_method_details_for_new_intent( $order, $intent_id );
 		}
 
 		// Update missing intents because webhook can be delivered before order is processed on the client.
