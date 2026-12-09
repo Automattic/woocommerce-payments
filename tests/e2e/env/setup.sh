@@ -590,9 +590,6 @@ fi
 
 section "WordPress setup"
 
-info "Pulling WordPress CLI image..."
-retry docker pull wordpress:cli > /dev/null
-
 info "Installing WordPress core..."
 cli wp core install \
 	--path=/var/www/html \
