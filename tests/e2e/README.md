@@ -239,7 +239,7 @@ The tests have their own package list in `tests/e2e/package.json`, a pnpm worksp
 
 - Add a package that only the tests use with `pnpm --filter ./tests/e2e add -D <package>`, not at the repo root. A test that imports a package listed only in the root `package.json` still runs locally, because `pnpm install` installs everything there, but fails in PR CI with `Cannot find module`.
 - Import Playwright Test from `@playwright/test`, not from `playwright` or `playwright/test`.
-- When you update Playwright, update `@playwright/test` in `tests/e2e/package.json`, `playwright` in the root `package.json`, and the image tag in `tests/e2e/docker-compose.yml` together.
+- When you update Playwright, update `@playwright/test` in `tests/e2e/package.json` and `playwright` in the root `package.json` together. The Docker image that `pnpm run test:e2e` uses follows the installed `@playwright/test` on its own.
 - Run the `pnpm run test:e2e*` scripts from the repo root. Inside `tests/e2e/`, pnpm finds the E2E package first, and it has no scripts.
 
 ## Debugging tests

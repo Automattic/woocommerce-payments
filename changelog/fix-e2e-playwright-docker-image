@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Run local E2E tests in the Playwright Docker image that matches the installed Playwright version.
