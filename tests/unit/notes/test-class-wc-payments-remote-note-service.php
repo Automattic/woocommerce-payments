@@ -166,6 +166,7 @@ class WC_Payments_Remote_Note_Service_Test extends WCPAY_UnitTestCase {
 			'domain in path'                     => [ 'https://example.com/woocommerce.com' ],
 			'domain in user info'                => [ 'https://woocommerce.com@example.com/security' ],
 			'credentials'                        => [ 'https://user:pass@woocommerce.com/security' ],
+			'username only'                      => [ 'https://user@woocommerce.com/security' ],
 			'trailing dot host'                  => [ 'https://woocommerce.com./security' ],
 			'whitespace'                         => [ "https://woocommerce.com/security\n" ],
 			'relative admin path'                => [ 'admin.php?page=wc-settings' ],
