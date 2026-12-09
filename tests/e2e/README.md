@@ -163,6 +163,20 @@ After the E2E environment is up, you can access the containers on:
 
 Note: Be aware that the server port may change in the `docker-compose.e2e.yml` configuration, so when you can't access the server, try running `docker port transact_platform_server_wordpress_e2e 80` to find out the bound port of the E2E server container.
 
+#### Faster repeat setups with a base store snapshot
+
+Most of the setup time goes into installing WordPress and WooCommerce, the theme, the sample products and the test users. Setup can save that base store as a snapshot and restore it on later runs, as CI does:
+
+```bash
+E2E_BASE_STORE_DIR=$PWD/tests/e2e/.cache/base-store pnpm run test:e2e-setup
+```
+
+- The first run builds the store as usual and saves the snapshot (about 60 MB) to that folder, which git ignores.
+- Later runs restore it and skip the base store steps: about 20 s for the whole setup instead of about 75 s.
+- A snapshot is saved or restored only when the environment starts empty, so run `pnpm run test:e2e-reset` before each setup. Over an existing environment, setup runs the full steps and leaves the snapshot alone.
+- Nothing from your WooPayments checkout is in the snapshot. WooPayments, the dev tools, Subscriptions and the account connection are set up on every run.
+- Locally, nothing checks that the snapshot matches your settings. Delete `tests/e2e/.cache/base-store` after changing `E2E_WP_VERSION`, `E2E_WC_VERSION` or `E2E_PHP_VERSION`, after pulling changes to `tests/e2e/env/`, or to pick up a newer `latest` release.
+
 ### Running tests
 
 There are two modes for running tests:
