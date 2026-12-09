@@ -1,6 +1,6 @@
 # Payment Flow — Detailed Reference
 
-**Last updated:** 2026-11-25
+**Last updated:** 2026-12-07
 
 This documents the exact call chain for payment operations in WooPayments. Read this when working on payment processing, refunds, or API communication.
 
@@ -127,7 +127,7 @@ Key difference from shortcode path: The shortcode path uses `should_show_express
 
 - `WCPayAPI` class wraps Stripe interactions
 - `getStripeForUPE(paymentMethodType)` — gets Stripe instance
-- `confirmIntent(redirectUrl, shouldSavePaymentMethod)` — handles post-payment confirmation
+- `confirmIntent(redirectUrl, shouldSavePaymentMethod, usedIsolatedCart)` — handles post-payment confirmation; `usedIsolatedCart` keeps the shopper's regular cart when a product-page express order used its own cart
 - AJAX calls to `update_order_status` action for server-side status updates
 
 ## Data Transformations

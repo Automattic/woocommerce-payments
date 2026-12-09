@@ -18,9 +18,25 @@ class GetFraudOutcomesTest extends WCPAY_UnitTestCase {
 	public function test_registration_args_is_paginated(): void {
 		$args = GetFraudOutcomes::get_registration_args();
 
-		$this->assertArrayHasKey( 'page', $args['input_schema']['properties'] );
-		$this->assertArrayHasKey( 'per_page', $args['input_schema']['properties'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['per_page']['type'] );
+		$properties = $args['input_schema']['properties'];
+		$this->assertSame( 'string', $properties['status']['type'] );
+		$statuses = $properties['status']['enum'];
+		sort( $statuses, SORT_STRING );
+		$this->assertSame( [ 'allow', 'block', 'review' ], $statuses );
+		$this->assertSame( 'array', $properties['search']['type'] );
+		$this->assertSame( 'string', $properties['search']['items']['type'] );
+		$this->assertSame( 'string', $properties['orderby']['type'] );
+		$this->assertSame( 'string', $properties['order']['type'] );
+		$directions = $properties['order']['enum'];
+		sort( $directions, SORT_STRING );
+		$this->assertSame( [ 'asc', 'desc' ], $directions );
+
 		$this->assertArrayHasKey( 'fraud_outcomes', $args['output_schema']['properties'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['per_page']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['total_pages']['type'] );
 	}
 
 	public function test_execute_returns_error_when_status_missing(): void {

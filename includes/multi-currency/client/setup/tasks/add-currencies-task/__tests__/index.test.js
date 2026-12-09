@@ -3,13 +3,11 @@
  */
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import { useSelect } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import AddCurrenciesTask from '..';
-import { useSettings } from 'multi-currency/interface/data';
 import { WizardTaskContext } from 'multi-currency/interface/functions';
 import {
 	useCurrencies,
@@ -18,21 +16,11 @@ import {
 	useEnabledCurrencies,
 } from 'multi-currency/data';
 
-import { recommendedCurrencyCodes } from '../constants';
-import { __ } from '@wordpress/i18n';
-
 jest.mock( 'multi-currency/data', () => ( {
 	useCurrencies: jest.fn(),
 	useAvailableCurrencies: jest.fn(),
 	useDefaultCurrency: jest.fn(),
 	useEnabledCurrencies: jest.fn(),
-} ) );
-jest.mock( 'multi-currency/interface/data', () => ( {
-	useSettings: jest.fn(),
-} ) );
-
-jest.mock( '@wordpress/data', () => ( {
-	useSelect: jest.fn(),
 } ) );
 
 const availableCurrencies = {
@@ -148,27 +136,9 @@ const availableCurrencies = {
 	},
 };
 
-const enabledCurrencies = {
-	USD: {
-		code: 'USD',
-		rate: 1,
-		name: 'United States (US) dollar',
-		id: 'usd',
-		is_default: true,
-		flag: '🇺🇸',
-		symbol: '$',
-	},
-};
-
-const defaultCurrency = {
-	code: 'USD',
-	rate: 1,
-	name: 'United States (US) dollar',
-	id: 'usd',
-	is_default: true,
-	flag: '🇺🇸',
-	symbol: '$',
-};
+const defaultCurrency = availableCurrencies.USD;
+const enabledCurrencies = { USD: defaultCurrency };
+const submitEnabledCurrenciesUpdate = jest.fn();
 
 useCurrencies.mockReturnValue( {
 	currencies: {
@@ -183,311 +153,267 @@ useAvailableCurrencies.mockReturnValue( availableCurrencies );
 
 useDefaultCurrency.mockReturnValue( defaultCurrency );
 
-useEnabledCurrencies.mockReturnValue( {
-	enabledCurrencies: enabledCurrencies,
-	submitEnabledCurrenciesUpdate: jest.fn(),
-} );
-
-useSelect.mockReturnValue( {} );
-
-useSettings.mockReturnValue( {
-	saveSettings: jest.fn().mockResolvedValue( true ),
-	isSaving: false,
-} );
-
 const setCompletedMock = jest.fn();
 
-const createContainer = () => {
-	const { container } = render(
+const renderTask = () =>
+	render(
 		<WizardTaskContext.Provider
 			value={ { isActive: true, setCompleted: setCompletedMock } }
 		>
 			<AddCurrenciesTask />
 		</WizardTaskContext.Provider>
 	);
-	return container;
-};
+
+const recommendedCurrencyLabels = [
+	/Euro \(€ EUR\)/,
+	/Japanese yen \(¥ JPY\)/,
+	/Pound sterling \(£ GBP\)/,
+	/Australian dollar \(\$ AUD\)/,
+	/Canadian dollar \(\$ CAD\)/,
+	/Indian rupee \(₹ INR\)/,
+];
+
+const getCurrencyCheckbox = ( name ) =>
+	screen.getByRole( 'checkbox', { name } );
+
+const getSearch = () => screen.getByRole( 'searchbox', { name: 'Search' } );
 
 describe( 'Multi-Currency enabled currencies list', () => {
+	let settingsDescriptor;
+
 	beforeEach( () => {
-		global.wcpaySettings = { zeroDecimalCurrencies: [] };
+		jest.clearAllMocks();
+		settingsDescriptor = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpaySettings'
+		);
+		window.wcpaySettings = {
+			...window.wcpaySettings,
+			zeroDecimalCurrencies: [],
+		};
+		useAvailableCurrencies.mockReturnValue( availableCurrencies );
+		useEnabledCurrencies.mockReturnValue( {
+			enabledCurrencies,
+			submitEnabledCurrenciesUpdate,
+		} );
 	} );
 
 	afterEach( () => {
-		jest.clearAllMocks();
+		if ( settingsDescriptor ) {
+			Object.defineProperty(
+				window,
+				'wcpaySettings',
+				settingsDescriptor
+			);
+		} else {
+			delete window.wcpaySettings;
+		}
 	} );
 
-	test( 'add currencies task renders correctly', () => {
-		const container = createContainer();
-		expect( container ).toMatchSnapshot(
-			'snapshot-multi-currency-onboarding'
+	test( 'shows the default currency and the available currency sections', () => {
+		renderTask();
+
+		expect( screen.getByText( 'Add currencies' ) ).toBeVisible();
+		const storeCurrency = screen.getByText(
+			'United States (US) dollar ($ USD)',
+			{ selector: 'strong' }
 		);
+		expect( storeCurrency ).toBeVisible();
+		expect( storeCurrency.closest( 'p' ) ).toHaveTextContent(
+			"Your store's default currency is United States (US) dollar ($ USD)."
+		);
+		const recommendedHeading = screen.getByRole( 'heading', {
+			name: 'Recommended currencies',
+		} );
+		const allCurrenciesHeading = screen.getByRole( 'heading', {
+			name: 'All currencies',
+		} );
+		expect( recommendedHeading ).toBeVisible();
+		expect( allCurrenciesHeading ).toBeVisible();
+
+		const currencyChoices = screen.getAllByRole( 'checkbox' );
+		const recommendedChoices = currencyChoices.filter(
+			( choice ) =>
+				recommendedHeading.compareDocumentPosition( choice ) ===
+					Node.DOCUMENT_POSITION_FOLLOWING &&
+				allCurrenciesHeading.compareDocumentPosition( choice ) ===
+					Node.DOCUMENT_POSITION_PRECEDING
+		);
+		expect( recommendedChoices ).toHaveLength( 6 );
+		for ( const label of recommendedCurrencyLabels ) {
+			expect( recommendedChoices ).toContain(
+				getCurrencyCheckbox( label )
+			);
+		}
+		expect( getSearch() ).toHaveAttribute(
+			'placeholder',
+			'Search currencies'
+		);
+		expect( getSearch() ).toHaveValue( '' );
+		for ( const label of [
+			/United Arab Emirates dirham \(د\.إ AED\)/,
+			/Congolese franc \(Fr CDF\)/,
+			/Danish krone \(DKK\)/,
+			/Burundian franc \(Fr BIF\)/,
+			/Chilean peso \(\$ CLP\)/,
+		] ) {
+			expect( getCurrencyCheckbox( label ) ).not.toBeChecked();
+		}
+		expect( currencyChoices ).toHaveLength( 11 );
+		expect(
+			screen.getByRole( 'button', { name: 'Add 6 currencies' } )
+		).toBeEnabled();
 	} );
 
 	test( 'recommended currencies are checked by default', () => {
-		createContainer();
-		recommendedCurrencyCodes.forEach( ( currencyCode ) => {
-			if ( currencyCode !== defaultCurrency.code ) {
-				expect(
-					screen.getByRole( 'checkbox', {
-						name: new RegExp(
-							availableCurrencies[ currencyCode ].name,
-							'g'
-						),
-					} )
-				).toBeChecked();
-			} else {
-				expect(
-					screen.queryByRole( 'checkbox', {
-						name: new RegExp(
-							availableCurrencies[ currencyCode ].name,
-							'g'
-						),
-					} )
-				).not.toBeInTheDocument();
-			}
-		} );
+		renderTask();
+
+		for ( const label of recommendedCurrencyLabels ) {
+			expect( getCurrencyCheckbox( label ) ).toBeChecked();
+		}
 	} );
 
-	test( "store currency shouldn't be visible", () => {
-		createContainer();
-		expect(
-			screen.queryByRole( 'checkbox', { name: /US Dollar/ } )
-		).not.toBeInTheDocument();
-	} );
-
-	test( 'currency search works with currency name', () => {
-		const container = createContainer();
-
-		fireEvent.change(
-			screen.getByPlaceholderText(
-				__( 'Search currencies', 'woocommerce-payments' )
-			),
-			{ target: { value: 'Danish krone' } }
-		);
-
-		expect( container ).toMatchSnapshot(
-			'snapshot-currency-search-by-name'
-		);
+	test( 'the displayed store currency cannot be selected', () => {
+		renderTask();
 
 		expect(
-			screen.getByRole( 'checkbox', { name: /Danish krone/ } )
-		).toBeVisible();
-		expect(
-			screen.queryByRole( 'checkbox', { name: /Euro/ } )
-		).not.toBeInTheDocument();
-	} );
-
-	test( 'currency search works with currency code', () => {
-		const container = createContainer();
-
-		fireEvent.change(
-			screen.getByPlaceholderText(
-				__( 'Search currencies', 'woocommerce-payments' )
-			),
-			{ target: { value: 'DKK' } }
-		);
-
-		expect( container ).toMatchSnapshot(
-			'snapshot-currency-search-by-code'
-		);
-
-		expect(
-			screen.getByRole( 'checkbox', { name: /Danish krone/ } )
-		).toBeVisible();
-		expect(
-			screen.queryByRole( 'checkbox', { name: /Euro/ } )
-		).not.toBeInTheDocument();
-	} );
-
-	test( 'currency search works with currency symbol', () => {
-		const container = createContainer();
-
-		fireEvent.change(
-			screen.getByPlaceholderText(
-				__( 'Search currencies', 'woocommerce-payments' )
-			),
-			{ target: { value: '€' } }
-		);
-
-		expect( container ).toMatchSnapshot(
-			'snapshot-currency-search-by-symbol'
-		);
-
-		expect(
-			screen.getByRole( 'checkbox', { name: /Euro/ } )
-		).toBeVisible();
-		expect(
-			screen.queryByRole( 'checkbox', { name: /Danish krone/ } )
-		).not.toBeInTheDocument();
-	} );
-
-	test( "shouldn't proceed with no selected currency", () => {
-		createContainer();
-		// uncheck all recommended currencies
-		recommendedCurrencyCodes.forEach( ( code ) => {
-			if ( code !== defaultCurrency.code ) {
-				fireEvent.click(
-					screen.queryByRole( 'checkbox', {
-						name: new RegExp(
-							availableCurrencies[ code ].name,
-							'g'
-						),
-					} )
-				);
-			}
-		} );
-
-		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currencies/,
+			screen.queryByRole( 'checkbox', {
+				name: /United States \(US\) dollar/,
 			} )
-		).toBeDisabled();
+		).not.toBeInTheDocument();
 	} );
 
-	test( 'should proceed with at least one selected currency', () => {
-		createContainer();
-		// uncheck all recommended currencies
-		recommendedCurrencyCodes.forEach( ( code ) => {
-			if ( code !== defaultCurrency.code ) {
-				fireEvent.click(
-					screen.queryByRole( 'checkbox', {
-						name: new RegExp(
-							availableCurrencies[ code ].name,
-							'g'
-						),
-					} )
-				);
-			}
-		} );
+	test.each( [
+		[ 'name', 'Danish krone', /Danish krone \(DKK\)/, /Euro/, false ],
+		[ 'code', 'BIF', /Burundian franc \(Fr BIF\)/, /Euro/, false ],
+		[ 'symbol', '€', /Euro \(€ EUR\)/, /Danish krone/, true ],
+	] )(
+		'currency search works with currency %s',
+		( _field, search, result, excluded, checked ) => {
+			renderTask();
 
+			fireEvent.change( getSearch(), { target: { value: search } } );
+
+			expect( getSearch() ).toHaveValue( search );
+			expect(
+				screen.getByRole( 'button', { name: 'Reset search' } )
+			).toBeEnabled();
+			expect(
+				screen.getByRole( 'heading', {
+					name: 'Search results (1 currencies)',
+				} )
+			).toBeVisible();
+			expect(
+				screen.queryByRole( 'heading', {
+					name: 'Recommended currencies',
+				} )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'heading', { name: 'All currencies' } )
+			).not.toBeInTheDocument();
+			expect( screen.getAllByRole( 'checkbox' ) ).toHaveLength( 1 );
+			expect( getCurrencyCheckbox( result ) ).toBeVisible();
+			expect( getCurrencyCheckbox( result ).checked ).toBe( checked );
+			expect(
+				screen.queryByRole( 'checkbox', { name: excluded } )
+			).not.toBeInTheDocument();
+			expect(
+				screen.getByRole( 'button', { name: 'Add 6 currencies' } )
+			).toBeEnabled();
+		}
+	);
+
+	test( 'requires a selection and shows singular and plural add actions', () => {
+		useAvailableCurrencies.mockReturnValue( {
+			USD: availableCurrencies.USD,
+			EUR: availableCurrencies.EUR,
+			GBP: availableCurrencies.GBP,
+		} );
+		renderTask();
+
+		fireEvent.click( getCurrencyCheckbox( /Euro/ ) );
+		fireEvent.click( getCurrencyCheckbox( /Pound sterling/ ) );
 		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
+			screen.getByRole( 'button', { name: 'Add currencies' } )
 		).toBeDisabled();
 
-		fireEvent.click(
-			screen.queryByRole( 'checkbox', {
-				name: /Euro/,
-			} )
-		);
-
+		fireEvent.click( getCurrencyCheckbox( /Euro/ ) );
 		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
+			screen.getByRole( 'button', { name: 'Add 1 currency' } )
 		).toBeEnabled();
 
+		fireEvent.click( getCurrencyCheckbox( /Pound sterling/ ) );
 		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
-		).toHaveTextContent( 'Add 1 currency' );
-
-		fireEvent.click(
-			screen.queryByRole( 'checkbox', {
-				name: /Pound sterling/,
-			} )
-		);
-
-		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
+			screen.getByRole( 'button', { name: 'Add 2 currencies' } )
 		).toBeEnabled();
-
-		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
-		).toHaveTextContent( 'Add 2 currencies' );
 	} );
 
-	test( 'should hide recommended currencies section, if all recommended currencies are enabled', () => {
+	test( 'shows the enabled currencies and Continue when all currencies are already enabled', () => {
 		useEnabledCurrencies.mockReturnValue( {
 			enabledCurrencies: availableCurrencies,
-			submitEnabledCurrenciesUpdate: jest.fn(),
+			submitEnabledCurrenciesUpdate,
 		} );
+		renderTask();
 
-		const container = createContainer();
-
-		expect( container ).toMatchSnapshot(
-			'snapshot-all-currencies-selected'
+		const storeCurrency = screen.getByText(
+			'United States (US) dollar ($ USD)',
+			{ selector: 'strong' }
 		);
-
-		expect( screen.queryAllByRole( 'checkbox' ).length ).toBe( 0 );
+		expect( storeCurrency ).toBeVisible();
+		expect( storeCurrency.closest( 'p' ) ).toHaveTextContent(
+			"Your store's default currency is United States (US) dollar ($ USD)."
+		);
+		const enabledCurrenciesText =
+			'Canadian dollar ($ CAD), Pound sterling (£ GBP), Euro (€ EUR), United Arab Emirates dirham (د.إ AED), ' +
+			'Congolese franc (Fr CDF), Australian dollar ($ AUD), Japanese yen (¥ JPY), Indian rupee (₹ INR), ' +
+			'Danish krone (DKK), Burundian franc (Fr BIF), and Chilean peso ($ CLP)';
+		const enabledCurrencySummary = screen.getByText(
+			enabledCurrenciesText,
+			{ selector: 'strong' }
+		);
+		expect( enabledCurrencySummary ).toBeVisible();
+		expect( enabledCurrencySummary.closest( 'p' ) ).toHaveTextContent(
+			`You've already added ${ enabledCurrenciesText } to your store.`
+		);
+		expect( getSearch() ).toHaveAttribute(
+			'placeholder',
+			'Search currencies'
+		);
+		expect( getSearch() ).toHaveValue( '' );
+		expect( screen.queryAllByRole( 'checkbox' ) ).toHaveLength( 0 );
 		expect(
-			screen.queryByText( /Recommended currencies/ )
+			screen.queryByRole( 'heading', { name: 'Recommended currencies' } )
 		).not.toBeInTheDocument();
-
+		expect(
+			screen.getByRole( 'heading', { name: 'All currencies' } )
+		).toBeVisible();
 		expect(
 			screen.getByRole( 'button', { name: 'Continue' } )
-		).not.toBeDisabled();
-
-		// Reset mock currencies to original state.
-		useEnabledCurrencies.mockReturnValue( {
-			enabledCurrencies: enabledCurrencies,
-			submitEnabledCurrenciesUpdate: jest.fn(),
-		} );
+		).toBeEnabled();
 	} );
 
-	test( 'should save the checkboxes state on "continue" click', () => {
-		createContainer();
-		// uncheck all recommended currencies
-		recommendedCurrencyCodes.forEach( ( code ) => {
-			if ( code !== defaultCurrency.code ) {
-				fireEvent.click(
-					screen.queryByRole( 'checkbox', {
-						name: new RegExp(
-							availableCurrencies[ code ].name,
-							'g'
-						),
-					} )
-				);
-			}
+	test( 'saves the selected codes in order and passes the original currencies to the next step', () => {
+		useAvailableCurrencies.mockReturnValue( {
+			USD: availableCurrencies.USD,
+			JPY: availableCurrencies.JPY,
+			EUR: availableCurrencies.EUR,
+			GBP: availableCurrencies.GBP,
 		} );
+		renderTask();
 
-		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
-		).toBeDisabled();
-
+		fireEvent.click( getCurrencyCheckbox( /Japanese yen/ ) );
 		fireEvent.click(
-			screen.queryByRole( 'checkbox', {
-				name: /Euro/gi,
-			} )
+			screen.getByRole( 'button', { name: 'Add 2 currencies' } )
 		);
 
-		fireEvent.click(
-			screen.queryByRole( 'checkbox', {
-				name: /Pound sterling/gi,
-			} )
-		);
-
-		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
-		).toBeEnabled();
-
-		expect(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
-		).toHaveTextContent( 'Add 2 currencies' );
-
-		fireEvent.click(
-			screen.getByRole( 'button', {
-				name: /Add ([a-z0-9]+ )?currenc(y|ies)/i,
-			} )
-		);
-
+		expect( submitEnabledCurrenciesUpdate ).toHaveBeenCalledTimes( 1 );
+		expect( submitEnabledCurrenciesUpdate ).toHaveBeenCalledWith( [
+			'EUR',
+			'GBP',
+			'USD',
+		] );
 		expect( setCompletedMock ).toHaveBeenCalledWith(
-			{
-				initialCurrencies: Object.keys( enabledCurrencies ),
-			},
+			{ initialCurrencies: [ 'USD' ] },
 			'multi-currency-settings'
 		);
 	} );

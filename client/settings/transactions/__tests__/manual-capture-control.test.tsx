@@ -97,6 +97,7 @@ describe( 'ManualCaptureControl', () => {
 			expect( mockSetIsManualCaptureEnabled ).toHaveBeenCalledWith(
 				true
 			);
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		} );
 	} );
 
@@ -110,6 +111,7 @@ describe( 'ManualCaptureControl', () => {
 		await user.click( cancelButton );
 
 		expect( mockSetIsManualCaptureEnabled ).not.toHaveBeenCalled();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows "Learn more" link in modal', async () => {
@@ -141,11 +143,7 @@ describe( 'ManualCaptureControl', () => {
 
 		// Should not show modal, directly disable
 		expect( mockSetIsManualCaptureEnabled ).toHaveBeenCalledWith( false );
-		expect(
-			screen.queryByText(
-				/Payments must be captured within 7 days or the authorization will expire/i
-			)
-		).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'shows Stripe Billing conflict notice when Stripe Billing is enabled', () => {

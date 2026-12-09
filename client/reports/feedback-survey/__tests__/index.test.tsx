@@ -2,9 +2,17 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	cleanup,
+	render,
+	screen,
+	waitFor,
+	within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
+import { setup as setupLiveRegions } from '@wordpress/a11y';
 import { useDispatch } from '@wordpress/data';
 import { useUserPreferences } from '@woocommerce/data';
 import { recordEvent } from 'tracks';
@@ -13,6 +21,7 @@ import { recordEvent } from 'tracks';
  * Internal dependencies
  */
 import ReportFeedbackSurvey from '..';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 jest.mock( '@wordpress/api-fetch' );
 jest.mock( '@wordpress/data', () => ( {
@@ -68,25 +77,55 @@ const renderSurveyWithFocusTarget = () => {
 };
 
 describe( 'ReportFeedbackSurvey', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
+	const liveRegionSelector = '.a11y-speak-region, #a11y-speak-intro-text';
+	let restoreSettings: () => void;
+	let restoreLiveRegions: () => void;
 
-		global.wcpaySettings = {
+	beforeEach( () => {
+		restoreSettings = overrideWindowMethod( 'wcpaySettings', {
 			...( global.wcpaySettings ?? {} ),
 			featureFlags: {
 				...( global.wcpaySettings?.featureFlags ?? {} ),
 				reportsArea: true,
 			},
-		};
+		} );
 
-		mockUseUserPreferences.mockReturnValue( {
+		// WordPress renders notices' live regions outside the React tree.
+		const incomingRegions = Array.from(
+			document.querySelectorAll( liveRegionSelector )
+		).map( ( region ) => {
+			const placeholder = document.createComment(
+				'WordPress live region'
+			);
+			region.replaceWith( placeholder );
+			return () => placeholder.replaceWith( region );
+		} );
+		restoreLiveRegions = () => {
+			document
+				.querySelectorAll( liveRegionSelector )
+				.forEach( ( region ) => region.remove() );
+			incomingRegions.forEach( ( restore ) => restore() );
+		};
+		setupLiveRegions();
+
+		mockUpdateUserPreferences.mockReset();
+		mockUseUserPreferences.mockReset().mockReturnValue( {
 			updateUserPreferences: mockUpdateUserPreferences,
 			wc_payments_reports_feedback_dismissed: undefined,
 		} as any );
-		mockApiFetch.mockResolvedValue( {} );
+		mockApiFetch.mockReset().mockResolvedValue( {} );
 		mockUseDispatch.mockReturnValue( {
 			createSuccessNotice: mockCreateSuccessNotice,
 		} as any );
+	} );
+
+	afterEach( () => {
+		try {
+			cleanup();
+		} finally {
+			restoreLiveRegions();
+			restoreSettings();
+		}
 	} );
 
 	it( 'renders collapsed and records the view event once', async () => {
@@ -288,10 +327,12 @@ describe( 'ReportFeedbackSurvey', () => {
 				)
 			).not.toBeInTheDocument();
 		} );
-		expect( mockRecordEvent ).not.toHaveBeenCalledWith(
-			'wcpay_reports_feedback_submit_error',
-			expect.anything()
-		);
+		expect(
+			mockRecordEvent.mock.calls.map( ( [ event ] ) => event )
+		).not.toContain( 'wcpay_reports_feedback_submit_error' );
+		expect( mockUpdateUserPreferences ).toHaveBeenCalledWith( {
+			wc_payments_reports_feedback_dismissed: expect.any( Number ),
+		} );
 		expect(
 			screen.queryByText(
 				'Your feedback could not be sent. Please try again.'
@@ -331,7 +372,7 @@ describe( 'ReportFeedbackSurvey', () => {
 		mockApiFetch
 			.mockRejectedValueOnce( new Error( 'request failed' ) )
 			.mockResolvedValueOnce( {} );
-		renderSurvey();
+		const { container } = renderSurvey();
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'This report was helpful' } )
@@ -343,11 +384,28 @@ describe( 'ReportFeedbackSurvey', () => {
 		} );
 
 		expect(
-			await screen.findByText(
-				'Your feedback could not be sent. Please try again.',
-				{ selector: '.components-notice__content' }
+			await within( container ).findByText(
+				'Your feedback could not be sent. Please try again.'
 			)
-		).toBeInTheDocument();
+		).toBeVisible();
+		expect(
+			screen
+				.getAllByText(
+					'Your feedback could not be sent. Please try again.'
+				)
+				.some( ( message ) => {
+					const region = message.closest(
+						'[aria-live], [role="alert"], [role="status"]'
+					);
+					const politeness = region?.getAttribute( 'aria-live' );
+					return (
+						! message.closest( '[aria-hidden="true"], [hidden]' ) &&
+						( politeness === 'polite' ||
+							politeness === 'assertive' ||
+							politeness === null )
+					);
+				} )
+		).toBe( true );
 		expect(
 			screen.getByLabelText(
 				'What did you use this report for? (optional)'
@@ -371,6 +429,13 @@ describe( 'ReportFeedbackSurvey', () => {
 				wc_payments_reports_feedback_dismissed: expect.any( Number ),
 			} );
 		} );
+		expect( mockCreateSuccessNotice ).toHaveBeenCalledWith(
+			'Thanks for your feedback!',
+			{ id: 'wcpay-reports-feedback-submitted', type: 'snackbar' }
+		);
+		expect(
+			within( container ).queryByRole( 'button', { name: 'Send' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'persists dismissal and hides when closed', async () => {

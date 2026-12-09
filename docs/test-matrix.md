@@ -2,7 +2,7 @@
 
 Structured inventory of every test suite used in the WooPayments plugin — automated, semi-automated, and manual. Covers category, status, trigger, coverage areas, and reliability notes.
 
-**Last updated:** 2026-10-09
+**Last updated:** 2026-11-30
 
 ---
 
@@ -24,7 +24,7 @@ All test suites, CI workflows, and release processes are owned and maintained by
 | 6 | [Playwright E2E (Atomic)](#6-playwright-e2e--atomic) | E2E | WooPayments | Manual | No | No |
 | 7 | [Smoke Tests](#7-smoke-tests) | E2E / Release | WooPayments | Release workflow | No | Yes |
 | 8 | [QIT E2E (PR)](#8-qit-e2e--pr) | E2E | WooPayments (platform: QualityOps) | PR (develop/trunk) | Yes | No |
-| 9 | [QIT E2E (Push)](#9-qit-e2e--push) | E2E | WooPayments (platform: QualityOps) | Push (develop/trunk) | No | No |
+| 9 | [QIT E2E (Push)](#9-qit-e2e--push) | E2E | WooPayments (platform: QualityOps) | Push (develop/trunk) + every 6 h | No | No |
 | 10 | [QIT E2E (Pre-release)](#10-qit-e2e--pre-release) | E2E | WooPayments (platform: QualityOps) | Manual | No | Yes |
 | 11 | [QIT Security & Malware](#11-qit-security--malware) | Security | WooPayments (platform: QualityOps) | PR | Yes | No |
 | 12 | [Performance Tests](#12-performance-tests) | Performance | WooPayments | Manual | No | No |
@@ -263,7 +263,7 @@ Builds the plugin distribution zip, then runs E2E tests against the packaged art
 - **Reporters:** CTRF, JSON, Blob, HTML, Allure
 - **Retries:** 1 on CI only
 - **Base URL:** `QIT_SITE_URL` or `http://localhost:8080`
-- **CI matrix:** WC L-1 + latest x 3 projects (shopper, merchant, subscriptions) = 6 combinations
+- **CI matrix:** WC L-1 + latest on PHP 8.4 x 3 projects (shopper, merchant, subscriptions) = 6 combinations
 
 QIT (Quality Insights Testing) runs tests on a WordPress.com cloud environment, validating the plugin in a more production-like setup.
 
@@ -276,11 +276,11 @@ QIT (Quality Insights Testing) runs tests on a WordPress.com cloud environment, 
 | **Category** | E2E |
 | **Specs** | Same QIT specs |
 | **CI Workflow** | `qit-e2e.yml` |
-| **Trigger** | `push` (develop/trunk), `workflow_dispatch` |
+| **Trigger** | `push` (develop/trunk), `schedule` (every 6 hours), `workflow_dispatch` |
 | **Required** | No |
 | **Status** | Active |
 
-Extended matrix including WC L-1, latest, nightly, beta, RC, plus WP nightly and PHP 8.4. ~20+ combinations.
+Extended matrix: WC L-1, latest, nightly, beta and RC on PHP 8.4, WP nightly on PHP 8.4, plus WC nightly on PHP 8.3. 15 to 21 combinations, depending on whether a beta or RC is out.
 
 ---
 

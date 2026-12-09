@@ -11,22 +11,6 @@ use WCPay\Constants\Country_Code;
  * WC_Payments_Localization_Service_Test unit tests.
  */
 class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
-	/**
-	 * WC_Payments_Localization_Service instance.
-	 *
-	 * @var WC_Payments_Localization_Service
-	 */
-	private $localization_service;
-
-	/**
-	 * Pre-test setup
-	 */
-	public function set_up() {
-		parent::set_up();
-
-		$this->localization_service = new WC_Payments_Localization_Service();
-	}
-
 	public function tear_down() {
 		wp_set_current_user( 0 );
 		remove_all_filters( 'locale' );
@@ -43,7 +27,7 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 				'decimal_sep'  => '.',
 				'num_decimals' => 2,
 			],
-			$this->localization_service->get_currency_format( 'FFF' )
+			( new WC_Payments_Localization_Service() )->get_currency_format( 'FFF' )
 		);
 	}
 
@@ -55,11 +39,13 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 				'decimal_sep'  => ',',
 				'num_decimals' => 2,
 			],
-			$this->localization_service->get_currency_format( 'EUR' )
+			( new WC_Payments_Localization_Service() )->get_currency_format( 'EUR' )
 		);
 	}
 
 	public function test_get_currency_format_returns_specific_locale_format() {
+		$service = new WC_Payments_Localization_Service();
+
 		$this->mock_locale( 'nl_NL' );
 
 		$this->assertSame(
@@ -69,11 +55,13 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 				'decimal_sep'  => ',',
 				'num_decimals' => 2,
 			],
-			$this->localization_service->get_currency_format( 'EUR' )
+			$service->get_currency_format( 'EUR' )
 		);
 	}
 
 	public function test_get_currency_format_returns_filtered_format() {
+		$service = new WC_Payments_Localization_Service();
+
 		$filtered_format = [
 			'currency_pos' => 'right_space',
 			'thousand_sep' => ' ',
@@ -105,19 +93,19 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame(
 			$filtered_format,
-			$this->localization_service->get_currency_format( 'EUR' )
+			$service->get_currency_format( 'EUR' )
 		);
 	}
 
 	public function test_get_user_locale_returns_default_locale() {
 		$en_locale = $this->is_wpcom() ? 'en' : 'en_US';
-		$this->assertSame( $en_locale, $this->localization_service->get_user_locale() );
+		$this->assertSame( $en_locale, WC_Payments::get_localization_service()->get_user_locale() );
 	}
 
 	public function test_get_user_locale_returns_filtered_locale() {
 		$this->mock_locale( 'pt_BR' );
 
-		$this->assertSame( 'pt_BR', $this->localization_service->get_user_locale() );
+		$this->assertSame( 'pt_BR', WC_Payments::get_localization_service()->get_user_locale() );
 	}
 
 	public function test_get_user_locale_returns_user_locale() {
@@ -126,10 +114,11 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 		wp_set_current_user( 1 );
 		wp_get_current_user()->locale = 'en_GB';
 
-		$this->assertSame( 'en_GB', $this->localization_service->get_user_locale() );
+		$this->assertSame( 'en_GB', WC_Payments::get_localization_service()->get_user_locale() );
 	}
 
 	public function test_get_country_locale_data() {
+		$country_data = ( new WC_Payments_Localization_Service() )->get_country_locale_data( Country_Code::BRAZIL );
 		$this->assertSame(
 			[
 				'currency_code'  => 'BRL',
@@ -160,20 +149,49 @@ class WC_Payments_Localization_Service_Test extends WCPAY_UnitTestCase {
 					],
 				],
 			],
-			$this->localization_service->get_country_locale_data( Country_Code::BRAZIL )
+			$country_data
 		);
 	}
 
 	public function test_get_country_locale_data_for_invalid_country() {
 		$this->assertSame(
 			[],
-			$this->localization_service->get_country_locale_data( 'COUNTRY' )
+			( new WC_Payments_Localization_Service() )->get_country_locale_data( 'COUNTRY' )
 		);
 	}
 
 	public function test_transient_data_set() {
-		$this->assertTrue( is_array( get_transient( WC_Payments_Localization_Service::WCPAY_CURRENCY_FORMAT_TRANSIENT ) ) );
-		$this->assertTrue( is_array( get_transient( WC_Payments_Localization_Service::WCPAY_LOCALE_INFO_TRANSIENT ) ) );
+		global $wp_object_cache;
+
+		// Give both transients an empty in-memory backend without evicting the caller's cached maps.
+		$original_cache  = $wp_object_cache;
+		$wp_object_cache = new WP_Object_Cache(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate transient writes in this test.
+		$had_cache_mode  = array_key_exists( '_wp_using_ext_object_cache', $GLOBALS );
+		$using_ext_cache = wp_using_ext_object_cache( true );
+		try {
+			new WC_Payments_Localization_Service();
+
+			$formats = get_transient( WC_Payments_Localization_Service::WCPAY_CURRENCY_FORMAT_TRANSIENT );
+			$locales = get_transient( WC_Payments_Localization_Service::WCPAY_LOCALE_INFO_TRANSIENT );
+			$this->assertSame(
+				[
+					'currency_pos' => 'left_space',
+					'thousand_sep' => '.',
+					'decimal_sep'  => ',',
+					'num_decimals' => 2,
+				],
+				$formats['BRL']['pt_BR'] ?? null
+			);
+			$this->assertSame( 'BRL', $locales['BR']['currency_code'] ?? null );
+			$this->assertSame( 'pt_BR', $locales['BR']['default_locale'] ?? null );
+		} finally {
+			if ( $had_cache_mode ) {
+				$GLOBALS['_wp_using_ext_object_cache'] = $using_ext_cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- The setter treats null as a read.
+			} else {
+				unset( $GLOBALS['_wp_using_ext_object_cache'] );
+			}
+			$wp_object_cache = $original_cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the caller's cache instance.
+		}
 	}
 
 	private function mock_locale( $locale ) {
