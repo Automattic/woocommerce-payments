@@ -272,6 +272,70 @@ function abandonTimedOutProbeUnless( currentKey: string ) {
 }
 
 /**
+ * Runs the hidden element check for this cart, or joins the one already
+ * running, and waits for it until the cart's deadline.
+ *
+ * The hidden element reports neither `ready` nor `loaderror` when Stripe's
+ * frames can't load (a `frame-src` CSP, or the frame pages failing). Stop
+ * waiting for the same reason as for Stripe.js; the checks for one cart
+ * share the wait.
+ */
+async function awaitProbeWithinDeadline(
+	stripe: Stripe,
+	amount: number,
+	currency: string,
+	setupFutureUsage: SetupFutureUsage,
+	paymentMethodTypes: string[],
+	mode: string
+): Promise< Partial< AvailablePaymentMethods > > {
+	const probeKey = getProbeKey(
+		amount,
+		currency,
+		mode,
+		setupFutureUsage,
+		paymentMethodTypes
+	);
+	abandonTimedOutProbeUnless( probeKey );
+
+	let entry = probes.get( probeKey );
+	if ( ! entry ) {
+		entry = {
+			probe: checkAvailablePaymentMethods(
+				stripe,
+				amount,
+				currency,
+				mode,
+				setupFutureUsage,
+				paymentMethodTypes
+			),
+			deadline: Date.now() + stripeJsSlowLoadMs,
+		};
+		probes.set( probeKey, entry );
+	}
+	const { probe, deadline } = entry;
+
+	const availablePaymentMethods = await settleWithin(
+		probe,
+		Math.max( 0, deadline - Date.now() )
+	);
+
+	// An overlapping run for another cart may have timed out meanwhile.
+	abandonTimedOutProbeUnless( probeKey );
+
+	if ( availablePaymentMethods === settleTimeout ) {
+		// The express methods checked after the first find this probe here
+		// already, with its re-check in place.
+		if ( timedOutProbe?.probe !== probe ) {
+			timedOutProbe = { key: probeKey, probe };
+			recheckWhenProbeSettles( probe );
+		}
+		return {};
+	}
+
+	return availablePaymentMethods;
+}
+
+/**
  * Checks which express payment methods are available on the current device/browser.
  */
 async function checkAllExpressMethodsAvailability(
@@ -316,55 +380,14 @@ async function checkAllExpressMethodsAvailability(
 		return {};
 	}
 
-	const probeKey = getProbeKey(
+	return awaitProbeWithinDeadline(
+		stripe,
 		amount,
 		currency,
-		mode,
 		setupFutureUsage,
-		paymentMethodTypes
+		paymentMethodTypes,
+		mode
 	);
-	abandonTimedOutProbeUnless( probeKey );
-
-	let entry = probes.get( probeKey );
-	if ( ! entry ) {
-		entry = {
-			probe: checkAvailablePaymentMethods(
-				stripe,
-				amount,
-				currency,
-				mode,
-				setupFutureUsage,
-				paymentMethodTypes
-			),
-			deadline: Date.now() + stripeJsSlowLoadMs,
-		};
-		probes.set( probeKey, entry );
-	}
-	const { probe, deadline } = entry;
-
-	// The hidden element reports neither `ready` nor `loaderror` when Stripe's
-	// frames can't load (a `frame-src` CSP, or the frame pages failing). Stop
-	// waiting for the same reason as for Stripe.js above; the checks for one
-	// cart share the wait.
-	const availablePaymentMethods = await settleWithin(
-		probe,
-		Math.max( 0, deadline - Date.now() )
-	);
-
-	// An overlapping run for another cart may have timed out meanwhile.
-	abandonTimedOutProbeUnless( probeKey );
-
-	if ( availablePaymentMethods === settleTimeout ) {
-		// The express methods checked after the first find this probe here
-		// already, with its re-check in place.
-		if ( timedOutProbe?.probe !== probe ) {
-			timedOutProbe = { key: probeKey, probe };
-			recheckWhenProbeSettles( probe );
-		}
-		return {};
-	}
-
-	return availablePaymentMethods;
 }
 
 /**
