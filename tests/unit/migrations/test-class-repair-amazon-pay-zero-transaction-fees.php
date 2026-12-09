@@ -195,6 +195,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 				0.65,
 				12.35,
 			],
+			'tax on the fee'         => [ $this->charge( 1600, 1466, [ 'tax' => 22 ] ), 1.12, 14.66 ],
 			'zero-decimal currency'  => [ $this->charge( 1200, 1135, [ 'currency' => 'jpy' ] ), 65.0, 1135.0 ],
 		];
 	}
@@ -442,7 +443,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @param int   $gross       `totals.gross`, the authorized amount.
 	 * @param int   $capture_net `totals.capture_net`.
-	 * @param array $overrides   amount_captured, fee, net, fx_to_amount, currency.
+	 * @param array $overrides   amount_captured, fee, tax, net, fx_to_amount, currency, charge_currency.
 	 * @return array
 	 */
 	private function charge( int $gross, int $capture_net, array $overrides = [] ): array {
@@ -450,7 +451,11 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$breakdown = [
 			'totals' => [
 				'fee'         => [
-					'amount'   => $overrides['fee'] ?? ( $gross - $capture_net ),
+					'amount'   => $overrides['fee'] ?? ( $gross - $capture_net - ( $overrides['tax'] ?? 0 ) ),
+					'currency' => $currency,
+				],
+				'tax'         => [
+					'amount'   => $overrides['tax'] ?? 0,
 					'currency' => $currency,
 				],
 				'net'         => [

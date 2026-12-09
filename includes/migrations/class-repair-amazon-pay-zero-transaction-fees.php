@@ -328,8 +328,8 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * `totals.fee` includes dispute fees added later and `totals.net` falls after refunds,
 	 * so neither holds the value at capture. `totals.capture_net` does. The captured gross
 	 * is `fx.to_amount` on a cross-currency charge, the captured amount on a partial
-	 * capture in the store currency, and `totals.gross` otherwise; the fee is that gross
-	 * minus `capture_net`.
+	 * capture in the store currency, and `totals.gross` otherwise. The fee is that gross
+	 * minus `capture_net` and minus `totals.tax`, which other writers store apart from the fee.
 	 *
 	 * @param array $charge The charge from the platform.
 	 * @return array{fee: int, net: int, currency: string}|null Minor units, or null without a usable envelope.
@@ -341,6 +341,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 
 		$capture_net     = (int) $totals['capture_net']['amount'];
+		$tax             = (int) ( $totals['tax']['amount'] ?? 0 );
 		$currency        = (string) $totals['capture_net']['currency'];
 		$fx_to_amount    = $charge['fee_breakdown_v1']['fx']['to_amount'] ?? null;
 		$amount          = (int) ( $charge['amount'] ?? 0 );
@@ -356,7 +357,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 
 		return [
-			'fee'      => max( 0, $captured_gross - $capture_net ),
+			'fee'      => max( 0, $captured_gross - $capture_net - $tax ),
 			'net'      => $capture_net,
 			'currency' => $currency,
 		];
