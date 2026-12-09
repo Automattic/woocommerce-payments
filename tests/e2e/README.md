@@ -233,6 +233,15 @@ Place new spec files in the appropriate directory under `tests/e2e/specs`. The d
 - **WooPayments Merchant**: `tests/e2e/specs/wcpay/merchant` - Tests for the merchant role in WooPayments.
 - **WooPayments Shopper**: `tests/e2e/specs/wcpay/shopper` - Tests for the shopper role in WooPayments (includes WooCommerce Blocks tests tagged with `@blocks`).
 
+### Dependencies
+
+The tests have their own package list in `tests/e2e/package.json`, a pnpm workspace package. PR E2E jobs install only that list (about 50 packages, not the whole repo toolchain), which is what keeps their setup fast.
+
+- Add a package that only the tests use with `pnpm --filter ./tests/e2e add -D <package>`, not at the repo root. A test that imports a package listed only in the root `package.json` still runs locally, because `pnpm install` installs everything there, but fails in PR CI with `Cannot find module`.
+- Import Playwright Test from `@playwright/test`, not from `playwright` or `playwright/test`.
+- When you update Playwright, update `@playwright/test` in `tests/e2e/package.json`, `playwright` in the root `package.json`, and the image tag in `tests/e2e/docker-compose.yml` together.
+- Run the `pnpm run test:e2e*` scripts from the repo root. Inside `tests/e2e/`, pnpm finds the E2E package first, and it has no scripts.
+
 ## Debugging tests
 
 The best way to debug tests is to use the Playwright UI mode. This mode allows you to see the browser and interact with it after the test runs. You can use the locator functionality to help correctly determine the locator syntax to correctly target the HTML element you need. Lastly, you can also use `console.log()` to assist with debugging tests in UI mode. To run tests in UI mode, use the `pnpm run test:e2e-ui path/to/test.spec` command.
