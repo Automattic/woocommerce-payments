@@ -301,6 +301,58 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'Link (bank) ••• 4242', $without_logo );
 	}
 
+	/**
+	 * @dataProvider provider_express_link_without_funding_source
+	 */
+	public function test_express_link_without_funding_source_keeps_express_title( ?array $payment_method_details ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( 'woocommerce_payments' );
+		$order->set_payment_method_title( 'Link' );
+		$order->update_meta_data( '_wcpay_express_checkout_payment_method', Payment_Method::LINK );
+		$order->update_meta_data( 'last4', '4242' );
+		$order->save();
+		if ( null !== $payment_method_details ) {
+			WC_Payments::get_order_service()->store_payment_method_details( $order, $payment_method_details );
+		}
+
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		try {
+			$title = $this->payments_order_success_page->show_woocommerce_payments_payment_method_name( 'Link', $order );
+		} finally {
+			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		}
+
+		$this->assertStringContainsString( 'alt="Link"', $title );
+		$this->assertSame( '••• 4242', trim( wp_strip_all_tags( $title ) ) );
+	}
+
+	public function provider_express_link_without_funding_source(): array {
+		return [
+			'unknown funding source group' => [
+				[
+					'type' => Payment_Method::LINK,
+					'link' => [ 'funding_source_group' => 'lfsg_004' ],
+				],
+			],
+			'no payment method details'    => [ null ],
+		];
+	}
+
+	public function test_link_funding_filters_accept_one_argument() {
+		$rows    = [
+			'payment_method' => [
+				'label' => 'Payment method:',
+				'value' => 'Link',
+			],
+		];
+		$receipt = [ 'payment_method' => 'Link' ];
+		$args    = [ 'render_callback' => '__return_empty_string' ];
+
+		$this->assertSame( $rows, $this->payments_order_success_page->show_link_funding_source_in_order_totals( $rows ) );
+		$this->assertSame( $receipt, $this->payments_order_success_page->show_link_funding_source_on_receipt( $receipt ) );
+		$this->assertSame( $args, $this->payments_order_success_page->filter_order_confirmation_summary_args( $args ) );
+	}
+
 	public function test_confirmation_summary_shows_funding_without_the_status_block() {
 		global $wp;
 		if ( ! WP_Block_Type_Registry::get_instance()->is_registered( 'woocommerce/order-confirmation-summary' ) ) {

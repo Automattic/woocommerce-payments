@@ -64,7 +64,7 @@ class WC_Payments_Order_Success_Page {
 	 * @param string $name Block name.
 	 * @return array
 	 */
-	public function filter_order_confirmation_summary_args( $args, $name ) {
+	public function filter_order_confirmation_summary_args( $args, $name = '' ) {
 		if ( 'woocommerce/order-confirmation-summary' !== $name || ! is_callable( $args['render_callback'] ?? null ) ) {
 			return $args;
 		}
@@ -656,7 +656,7 @@ class WC_Payments_Order_Success_Page {
 	 *
 	 * @return array|mixed
 	 */
-	public function show_link_funding_source_in_order_totals( $total_rows, $order ) {
+	public function show_link_funding_source_in_order_totals( $total_rows, $order = null ) {
 		if ( ! is_string( $total_rows['payment_method']['value'] ?? null ) ) {
 			return $total_rows;
 		}
@@ -706,7 +706,7 @@ class WC_Payments_Order_Success_Page {
 	 * @param mixed $order Order being printed.
 	 * @return array
 	 */
-	public function show_link_funding_source_on_receipt( $data, $order ) {
+	public function show_link_funding_source_on_receipt( $data, $order = null ) {
 		if ( ! isset( $data['payment_method'] ) ) {
 			return $data;
 		}
