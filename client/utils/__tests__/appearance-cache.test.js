@@ -9,6 +9,30 @@ import {
 	isAppearanceValid,
 } from '../appearance-cache';
 
+const cacheKeys = [
+	'wcpay_appearance_blocks_checkout',
+	'wcpay_appearance_bnpl_product_page',
+];
+
+function withDeniedStorage( method, check ) {
+	const original = Object.getOwnPropertyDescriptor(
+		Storage.prototype,
+		method
+	);
+	Object.defineProperty( Storage.prototype, method, {
+		configurable: true,
+		enumerable: original.enumerable,
+		value: () => {
+			throw new Error( 'Storage unavailable' );
+		},
+	} );
+	try {
+		check();
+	} finally {
+		Object.defineProperty( Storage.prototype, method, original );
+	}
+}
+
 describe( 'Appearance cache', () => {
 	const mockAppearance = {
 		variables: { colorBackground: '#fff' },
@@ -17,8 +41,22 @@ describe( 'Appearance cache', () => {
 		rules: {},
 	};
 
+	let originalCache;
+
 	beforeEach( () => {
-		localStorage.clear();
+		originalCache = cacheKeys.map( ( key ) => localStorage.getItem( key ) );
+		cacheKeys.forEach( ( key ) => localStorage.removeItem( key ) );
+	} );
+
+	afterEach( () => {
+		cacheKeys.forEach( ( key, index ) => {
+			const stored = originalCache[ index ];
+			if ( stored === null ) {
+				localStorage.removeItem( key );
+			} else {
+				localStorage.setItem( key, stored );
+			}
+		} );
 	} );
 
 	describe( 'getCachedAppearance', () => {
@@ -62,14 +100,11 @@ describe( 'Appearance cache', () => {
 		} );
 
 		test( 'returns null when localStorage throws', () => {
-			const original = Storage.prototype.getItem;
-			Storage.prototype.getItem = jest.fn( () => {
-				throw new Error( 'Access denied' );
+			withDeniedStorage( 'getItem', () => {
+				expect(
+					getCachedAppearance( 'blocks_checkout', 'v1' )
+				).toBeNull();
 			} );
-
-			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
-
-			Storage.prototype.getItem = original;
 		} );
 	} );
 
@@ -87,27 +122,61 @@ describe( 'Appearance cache', () => {
 		} );
 
 		test( 'uses location-specific cache keys', () => {
-			setCachedAppearance( 'bnpl_product_page', 'v1', mockAppearance );
+			const productAppearance = {
+				variables: { colorBackground: '#121212' },
+				theme: 'night',
+				labels: 'above',
+				rules: {},
+			};
+			setCachedAppearance(
+				'blocks_checkout',
+				'blocks-v1',
+				mockAppearance
+			);
+			setCachedAppearance(
+				'bnpl_product_page',
+				'product-v2',
+				productAppearance
+			);
 
 			expect(
-				localStorage.getItem( 'wcpay_appearance_bnpl_product_page' )
-			).not.toBeNull();
+				JSON.parse(
+					localStorage.getItem( 'wcpay_appearance_blocks_checkout' )
+				)
+			).toStrictEqual( {
+				version: 'blocks-v1',
+				appearance: {
+					variables: { colorBackground: '#fff' },
+					theme: 'stripe',
+					labels: 'floating',
+					rules: {},
+				},
+			} );
 			expect(
-				localStorage.getItem( 'wcpay_appearance_blocks_checkout' )
-			).toBeNull();
+				JSON.parse(
+					localStorage.getItem( 'wcpay_appearance_bnpl_product_page' )
+				)
+			).toStrictEqual( {
+				version: 'product-v2',
+				appearance: {
+					variables: { colorBackground: '#121212' },
+					theme: 'night',
+					labels: 'above',
+					rules: {},
+				},
+			} );
 		} );
 
 		test( 'does not throw when localStorage is unavailable', () => {
-			const original = Storage.prototype.setItem;
-			Storage.prototype.setItem = jest.fn( () => {
-				throw new Error( 'Quota exceeded' );
+			withDeniedStorage( 'setItem', () => {
+				expect( () => {
+					setCachedAppearance(
+						'blocks_checkout',
+						'v1',
+						mockAppearance
+					);
+				} ).not.toThrow();
 			} );
-
-			expect( () => {
-				setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
-			} ).not.toThrow();
-
-			Storage.prototype.setItem = original;
 		} );
 	} );
 
@@ -119,8 +188,12 @@ describe( 'Appearance cache', () => {
 				labels: 'floating',
 				rules: {},
 			} );
+			setCachedAppearance( 'bnpl_product_page', 'v1', mockAppearance );
 
 			expect( getCachedTheme( 'blocks_checkout', 'v1' ) ).toBe( 'night' );
+			expect( getCachedTheme( 'bnpl_product_page', 'v1' ) ).toBe(
+				'stripe'
+			);
 		} );
 
 		test( 'returns null when no cached value exists', () => {
@@ -140,9 +213,21 @@ describe( 'Appearance cache', () => {
 	} );
 
 	describe( 'dispatchAppearanceEvent', () => {
+		let listeners;
+
+		beforeEach( () => {
+			listeners = new AbortController();
+		} );
+
+		afterEach( () => {
+			listeners.abort();
+		} );
+
 		test( 'dispatches a CustomEvent with appearance and elementsLocation', () => {
 			const handler = jest.fn();
-			document.addEventListener( 'wcpay_elements_appearance', handler );
+			document.addEventListener( 'wcpay_elements_appearance', handler, {
+				signal: listeners.signal,
+			} );
 
 			const appearance = { theme: 'stripe', rules: {} };
 			dispatchAppearanceEvent( appearance, 'blocks_checkout' );
@@ -151,28 +236,20 @@ describe( 'Appearance cache', () => {
 			const event = handler.mock.calls[ 0 ][ 0 ];
 			expect( event.detail.appearance ).toBe( appearance );
 			expect( event.detail.elementsLocation ).toBe( 'blocks_checkout' );
-
-			document.removeEventListener(
-				'wcpay_elements_appearance',
-				handler
-			);
 		} );
 
 		test( 'allows listeners to mutate the appearance object', () => {
 			const handler = ( event ) => {
 				event.detail.appearance.theme = 'night';
 			};
-			document.addEventListener( 'wcpay_elements_appearance', handler );
+			document.addEventListener( 'wcpay_elements_appearance', handler, {
+				signal: listeners.signal,
+			} );
 
 			const appearance = { theme: 'stripe', rules: {} };
 			dispatchAppearanceEvent( appearance, 'blocks_checkout' );
 
 			expect( appearance.theme ).toBe( 'night' );
-
-			document.removeEventListener(
-				'wcpay_elements_appearance',
-				handler
-			);
 		} );
 	} );
 

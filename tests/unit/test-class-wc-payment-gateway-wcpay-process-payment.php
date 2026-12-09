@@ -23,7 +23,10 @@ use WCPay\Duplicates_Detection_Service;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\MultiCurrency\Currency;
 use WCPay\MultiCurrency\MultiCurrency;
+use WCPay\PaymentMethods\Configs\Definitions\AmazonPayDefinition;
+use WCPay\PaymentMethods\Configs\Definitions\ApplePayDefinition;
 use WCPay\PaymentMethods\Configs\Definitions\CardDefinition;
+use WCPay\PaymentMethods\Configs\Definitions\GooglePayDefinition;
 use WCPay\WooPay\WooPay_Session;
 
 // Need to use WC_Mock_Data_Store.
@@ -1255,6 +1258,219 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			'#wcpay-confirm-pi:' . $order_id . ':' . $secret . ':' . wp_create_nonce( 'wcpay_update_order_status_nonce_' . $order_id ),
 			$result['redirect']
 		);
+	}
+
+	/**
+	 * While 3DS is pending there is no charge, and the intent's type is only the first option Stripe lists,
+	 * alphabetically. A wallet order must already carry the title it ends with, so a failed or
+	 * webhook-completed order shows the wallet the shopper paid with. A wallet reaches the gateway either
+	 * from an express button, which posts its type, or from the checkout's payment method list, where its
+	 * own gateway processes it. The card form, and Amazon Pay's own gateway, need no Stripe call. Until a
+	 * charge confirms the wallet, no wallet or card meta is stored: the stored wallet outranks the wallet of
+	 * every later payment of the order, so a failed attempt would label a retry by card. An authorized
+	 * intent has paid, so its wallet and card are stored even when the response carries no charge.
+	 * WOOPMNT-6783.
+	 *
+	 * @dataProvider pending_payment_title_provider
+	 */
+	public function test_wallet_order_title_and_meta_without_a_charge( $express_payment_type, $allowed_types, $confirmed_payment_method, $expected_lookups, $expected_gateway, $expected_title, $gateway_payment_method_definition = null, $intent_status = Intent_Status::REQUIRES_ACTION, $expected_wallet_meta = '', $expected_card_brand = '' ) {
+		$order = WC_Helper_Order::create_order();
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( self::CUSTOMER_ID );
+
+		$option_keys = $allowed_types;
+		sort( $option_keys );
+		$intent = WC_Helper_Intention::create_intention(
+			[
+				'status'                 => $intent_status,
+				'payment_method_types'   => $allowed_types,
+				'payment_method_options' => array_fill_keys( $option_keys, [] ),
+			],
+			false
+		);
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class )
+			->method( 'format_response' )
+			->willReturn( $intent );
+
+		$lookup = $this->mock_api_client->expects( $this->exactly( $expected_lookups ) )->method( 'get_payment_method' );
+		if ( $confirmed_payment_method instanceof \Exception ) {
+			$lookup->willThrowException( $confirmed_payment_method );
+		} else {
+			$lookup->willReturn( $confirmed_payment_method );
+		}
+
+		// The order title comes from the real payment methods, as on a store with the express methods enabled.
+		$original_map = $this->get_payment_method_map();
+		$this->set_payment_method_map(
+			array_merge(
+				$original_map,
+				[
+					Payment_Method::CARD       => new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class ),
+					Payment_Method::AMAZON_PAY => new UPE_Payment_Method( $this->mock_token_service, AmazonPayDefinition::class ),
+					Payment_Method::APPLE_PAY  => new UPE_Payment_Method( $this->mock_token_service, ApplePayDefinition::class ),
+					Payment_Method::GOOGLE_PAY => new UPE_Payment_Method( $this->mock_token_service, GooglePayDefinition::class ),
+				]
+			)
+		);
+		if ( null !== $express_payment_type ) {
+			$_POST['express_payment_type'] = $express_payment_type;
+		}
+
+		// A wallet picked from the payment method list is processed by its own gateway, built like the card one.
+		$gateway = $this->mock_wcpay_gateway;
+		if ( null !== $gateway_payment_method_definition ) {
+			$gateway_payment_method = new UPE_Payment_Method( $this->mock_token_service, $gateway_payment_method_definition );
+			$gateway                = $this->getMockBuilder( 'WC_Payment_Gateway_WCPay' )
+				->setConstructorArgs(
+					[
+						$this->mock_api_client,
+						$this->mock_wcpay_account,
+						$this->mock_customer_service,
+						$this->mock_token_service,
+						$this->mock_action_scheduler_service,
+						$gateway_payment_method,
+						[ $gateway_payment_method->get_id() => $gateway_payment_method ],
+						$this->mock_order_service,
+						$this->mock_dpps,
+						$this->createMock( WC_Payments_Localization_Service::class ),
+						$this->mock_fraud_service,
+						$this->mock_duplicates_detection_service,
+						$this->mock_rate_limiter,
+					]
+				)
+				->setMethods( [ 'get_return_url', 'get_level3_data_from_order', 'get_metadata_from_order' ] )
+				->getMock();
+			$gateway->method( 'get_return_url' )->willReturn( $this->return_url );
+			$gateway->method( 'get_metadata_from_order' )->willReturn( [] );
+		}
+
+		try {
+			$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			$gateway->process_payment_for_order( $this->createMock( 'WC_Cart' ), $payment_information );
+		} finally {
+			unset( $_POST['express_payment_type'] );
+			$this->set_payment_method_map( $original_map );
+		}
+
+		$saved_order = wc_get_order( $order->get_id() );
+		$this->assertSame( $expected_gateway, $saved_order->get_payment_method() );
+		$this->assertSame( $expected_title, $saved_order->get_payment_method_title() );
+		$this->assertSame( $expected_wallet_meta, $saved_order->get_meta( '_wcpay_express_checkout_payment_method' ) );
+		$this->assertSame( $expected_card_brand, $saved_order->get_meta( '_card_brand' ) );
+	}
+
+	public function pending_payment_title_provider() {
+		$wallet_card = static function ( $wallet_type ) {
+			return [
+				'id'   => 'pm_mock',
+				'type' => Payment_Method::CARD,
+				'card' => [
+					'brand'  => 'visa',
+					'last4'  => '4242',
+					'wallet' => [ 'type' => $wallet_type ],
+				],
+			];
+		};
+
+		return [
+			'Google Pay, Amazon Pay also allowed'        => [
+				Payment_Method::GOOGLE_PAY,
+				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				1,
+				'woocommerce_payments',
+				'Google Pay (WooPayments)',
+			],
+			'Apple Pay, only card allowed'               => [
+				Payment_Method::APPLE_PAY,
+				[ Payment_Method::CARD ],
+				$wallet_card( Payment_Method::APPLE_PAY ),
+				1,
+				'woocommerce_payments',
+				'Apple Pay (WooPayments)',
+			],
+			'Amazon Pay express button'                  => [
+				Payment_Method::AMAZON_PAY,
+				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+				[
+					'id'         => 'pm_mock',
+					'type'       => Payment_Method::AMAZON_PAY,
+					'amazon_pay' => [],
+				],
+				1,
+				'woocommerce_payments_amazon_pay',
+				'Amazon Pay (WooPayments)',
+			],
+			'Google Pay from the payment method list'    => [
+				null,
+				[ Payment_Method::CARD ],
+				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				1,
+				'woocommerce_payments',
+				'Google Pay (WooPayments)',
+				GooglePayDefinition::class,
+			],
+			'Amazon Pay from the payment method list'    => [
+				null,
+				[ Payment_Method::AMAZON_PAY ],
+				null,
+				0,
+				'woocommerce_payments_amazon_pay',
+				'Amazon Pay (WooPayments)',
+				AmazonPayDefinition::class,
+			],
+			'Lookup fails, generic title kept'           => [
+				Payment_Method::GOOGLE_PAY,
+				[ Payment_Method::CARD ],
+				new API_Exception( 'Stripe is unreachable.', 'api_connection_error', 500 ),
+				1,
+				'woocommerce_payments',
+				'Card',
+			],
+			'Lookup fails, Amazon Pay also allowed'      => [
+				Payment_Method::GOOGLE_PAY,
+				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+				new API_Exception( 'Stripe is unreachable.', 'api_connection_error', 500 ),
+				1,
+				'woocommerce_payments',
+				'Card',
+			],
+			'Authorized without a charge, wallet stored' => [
+				Payment_Method::GOOGLE_PAY,
+				[ Payment_Method::CARD, Payment_Method::AMAZON_PAY ],
+				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				1,
+				'woocommerce_payments',
+				'Google Pay (WooPayments)',
+				null,
+				Intent_Status::SUCCEEDED,
+				'google_pay',
+				'visa',
+			],
+			'Amazon Pay gateway, authorized, stored'     => [
+				null,
+				[ Payment_Method::AMAZON_PAY ],
+				[
+					'id'         => 'pm_mock',
+					'type'       => Payment_Method::AMAZON_PAY,
+					'amazon_pay' => [],
+				],
+				1,
+				'woocommerce_payments_amazon_pay',
+				'Amazon Pay (WooPayments)',
+				AmazonPayDefinition::class,
+				Intent_Status::SUCCEEDED,
+				'amazon_pay',
+			],
+			'Card form, no lookup'                       => [
+				null,
+				[ Payment_Method::CARD, Payment_Method::LINK ],
+				$wallet_card( Payment_Method::GOOGLE_PAY ),
+				0,
+				'woocommerce_payments',
+				'Card',
+			],
+		];
 	}
 
 	/**

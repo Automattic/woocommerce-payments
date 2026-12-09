@@ -352,10 +352,3 @@ export function clearStripeJsSlowNotice( domElement, components ) {
 			?.focus();
 	}
 }
-
-/**
- * Used only for testing, forgets whether the notice was announced.
- */
-export function __resetStripeJsNoticeAnnouncement() {
-	isBlockageAnnounced = false;
-}
