@@ -20,6 +20,11 @@
 function woocommerce_routes_register_wc_settings_screen_wp_admin_route( $path, $content_module = null, $route_module = null ) {}
 
 /**
+ * Render the wc-settings-screen-wp-admin page.
+ */
+function woocommerce_routes_wc_settings_screen_wp_admin_render_page() {}
+
+/**
  * Registers fields for an entity (WordPress 7.2+).
  *
  * @param string      $origin        Who registers the fields: `core`, or the slug of the plugin or theme.
