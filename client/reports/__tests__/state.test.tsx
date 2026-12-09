@@ -20,7 +20,7 @@ jest.mock( '../balance', () => ( {
 } ) );
 
 describe( 'Reports tab states', () => {
-	it( 'renders an accessible loading status while the Fees report chunk loads', async () => {
+	it( 'shows a loading status while the Fees report chunk loads and renders Fees without a group wrapper', async () => {
 		render( <ReportsTabPanel tab="fees" onReload={ jest.fn() } /> );
 
 		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
@@ -29,36 +29,20 @@ describe( 'Reports tab states', () => {
 		expect(
 			await screen.findByText( 'Fees ledger table' )
 		).toBeInTheDocument();
-	} );
-
-	it( 'renders an accessible loading status while the Balance report chunk loads', async () => {
-		render( <ReportsTabPanel tab="balance" onReload={ jest.fn() } /> );
-
-		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
-			'Loading report'
-		);
-		expect(
-			await screen.findByText( 'Balance summary table' )
-		).toBeInTheDocument();
+		expect( screen.queryByRole( 'status' ) ).not.toBeInTheDocument();
+		expect( screen.queryByRole( 'group' ) ).not.toBeInTheDocument();
 	} );
 
 	it( 'renders the Balance report without wrapping it in a group', async () => {
 		render( <ReportsTabPanel tab="balance" onReload={ jest.fn() } /> );
 
+		expect( screen.getByRole( 'status' ) ).toHaveTextContent(
+			'Loading report'
+		);
 		expect(
 			await screen.findByText( 'Balance summary table' )
 		).toBeInTheDocument();
-		expect( screen.queryByRole( 'group' ) ).not.toBeInTheDocument();
-	} );
-
-	it( 'lets FeesReport surface its own state UI', async () => {
-		// FeesReport surfaces its own error UI internally; the outer panel
-		// must not override or duplicate it.
-		render( <ReportsTabPanel tab="fees" onReload={ jest.fn() } /> );
-
-		expect(
-			await screen.findByText( 'Fees ledger table' )
-		).toBeInTheDocument();
+		expect( screen.queryByRole( 'status' ) ).not.toBeInTheDocument();
 		expect( screen.queryByRole( 'group' ) ).not.toBeInTheDocument();
 	} );
 } );

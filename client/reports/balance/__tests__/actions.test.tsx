@@ -1,7 +1,7 @@
 /** @format */
 
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { downloadCSVFile } from '@woocommerce/csv-export';
 import { recordEvent } from 'tracks';
@@ -9,7 +9,8 @@ import { recordEvent } from 'tracks';
 const mockCreateNotice = jest.fn();
 const mockUseReportsBalanceSummary = jest.fn();
 const mockUseBalanceDateFilter = jest.fn();
-let consoleErrorSpy: jest.SpyInstance | undefined;
+let restoreConsoleError: ( () => void ) | undefined;
+let restorePrint: ( () => void ) | undefined;
 
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( {
@@ -66,8 +67,10 @@ jest.mock( 'wcpay/utils/date-time', () => ( {
  */
 import balanceSummaryFixture from 'wcpay/data/reports/fixtures/balance-summary';
 import { BalanceActions } from '../actions';
-import { getVisibleBalanceRows } from '../rows';
-import { getRangeDays } from '../utils';
+import {
+	captureExpectedConsoleError,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 
 const mockDownloadCSVFile = downloadCSVFile as jest.MockedFunction<
 	typeof downloadCSVFile
@@ -84,12 +87,9 @@ const dateFilterValue = {
 };
 
 const expectedPayload = {
-	currency: balanceSummaryFixture.currency,
-	visible_row_count: getVisibleBalanceRows( balanceSummaryFixture ).length,
-	range_days: getRangeDays(
-		balanceSummaryFixture.period.start,
-		balanceSummaryFixture.period.end
-	),
+	currency: 'usd',
+	visible_row_count: 18,
+	range_days: 31,
 };
 
 const renderBalanceActions = () => render( <BalanceActions /> );
@@ -100,8 +100,6 @@ beforeEach( () => {
 	mockUseReportsBalanceSummary.mockReset();
 	mockUseBalanceDateFilter.mockReset();
 	mockRecordEvent.mockReset();
-	consoleErrorSpy = undefined;
-
 	mockUseBalanceDateFilter.mockReturnValue( {
 		value: dateFilterValue,
 		period,
@@ -116,7 +114,14 @@ beforeEach( () => {
 } );
 
 afterEach( () => {
-	jest.restoreAllMocks();
+	try {
+		cleanup();
+	} finally {
+		restoreConsoleError?.();
+		restoreConsoleError = undefined;
+		restorePrint?.();
+		restorePrint = undefined;
+	}
 } );
 
 describe( 'BalanceActions Tracks', () => {
@@ -150,10 +155,12 @@ describe( 'BalanceActions Tracks', () => {
 	} );
 
 	it( 'records export errors with the failure message and preserves notice behavior', async () => {
-		consoleErrorSpy = jest
-			.spyOn( console, 'error' )
-			.mockImplementation( () => undefined );
 		const error = new Error( 'download failed' );
+		const diagnostic = captureExpectedConsoleError(
+			'Balance CSV export failed:',
+			error
+		);
+		restoreConsoleError = diagnostic.restore;
 		mockDownloadCSVFile.mockImplementationOnce( () => {
 			throw error;
 		} );
@@ -182,20 +189,16 @@ describe( 'BalanceActions Tracks', () => {
 		);
 		expect( mockCreateNotice ).toHaveBeenCalledWith(
 			'error',
-			expect.stringContaining( 'problem generating' )
+			'There was a problem generating your export.'
 		);
-		expect( consoleErrorSpy ).toHaveBeenCalledWith(
-			'Balance CSV export failed:',
-			error
-		);
+		expect( diagnostic.calls ).toStrictEqual( [
+			[ 'Balance CSV export failed:', error ],
+		] );
 	} );
 
 	it( 'records print clicks before invoking the browser print preview', async () => {
 		const print = jest.fn();
-		Object.defineProperty( window, 'print', {
-			configurable: true,
-			value: print,
-		} );
+		restorePrint = overrideWindowMethod( 'print', print );
 
 		renderBalanceActions();
 
@@ -222,10 +225,7 @@ describe( 'BalanceActions Tracks', () => {
 			setValue: jest.fn(),
 		} );
 		const print = jest.fn();
-		Object.defineProperty( window, 'print', {
-			configurable: true,
-			value: print,
-		} );
+		restorePrint = overrideWindowMethod( 'print', print );
 
 		renderBalanceActions();
 

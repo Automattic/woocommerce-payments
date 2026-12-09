@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import { resolveEvidenceStatuses } from '../resolve-evidence-status';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 declare const global: {
 	wcpaySettings: {
@@ -22,11 +23,13 @@ const sharedDuplicateEvidence = {
 };
 
 describe( 'resolveEvidenceStatuses', () => {
+	let restoreSettings: () => void;
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( global, 'wcpaySettings', {
 			featureFlags: { isDisputeAdditionalEvidenceTypesEnabled: true },
-		};
+		} );
 	} );
+	afterEach( () => restoreSettings() );
 
 	it( 'restores a saved refund status', () => {
 		expect(
