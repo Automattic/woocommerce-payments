@@ -10,7 +10,9 @@
  * other global flag is refused, since the process has already started.
  * A failing command (WP_CLI::error) ends the process with an error naming it;
  * a command that ends the process early does too, so no command is skipped
- * silently.
+ * silently. `wp post`, `wp user` and `wp comment` `update` and `delete` always
+ * do: they call exit() after reporting success (CommandWithDBObject), so they
+ * cannot be batched.
  *
  * Plugins must already be active: a plugin's own commands exist only in a
  * process that loaded it. Commands that WP-CLI prepares before loading

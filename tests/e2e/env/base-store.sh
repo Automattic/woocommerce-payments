@@ -119,11 +119,11 @@ run_base_store_setup() {
 		cli wp post create --from-post="$checkout_page_id" --post_type="page" --post_title="Checkout WCB" --post_status="publish" --post_name="checkout-wcb"
 		checkout_wcb_page_id=$(cli_debug wp post url-to-id checkout-wcb)
 
-		wp_batch post update "$cart_page_id" --post_content="<!-- wp:shortcode -->[woocommerce_cart]<!-- /wp:shortcode -->"
-		wp_batch post update "$checkout_page_id" --post_content="<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->"
-		wp_batch post meta update "$checkout_page_id" _wp_page_template "template-fullwidth.php"
-		wp_batch post meta update "$checkout_wcb_page_id" _wp_page_template "template-fullwidth.php"
-		wp_batch_run
+		# Not batched: `wp post update` exits the process even on success (see wp-cli-batch.php).
+		cli wp post update "$cart_page_id" --post_content="<!-- wp:shortcode -->[woocommerce_cart]<!-- /wp:shortcode -->"
+		cli wp post update "$checkout_page_id" --post_content="<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->"
+		cli wp post meta update "$checkout_page_id" _wp_page_template "template-fullwidth.php"
+		cli wp post meta update "$checkout_wcb_page_id" _wp_page_template "template-fullwidth.php"
 	fi
 
 	info "Importing sample data..."
