@@ -853,12 +853,10 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 						const handlers = {};
 						const button = {
 							handlers,
-							container: null,
 							on: jest.fn( ( event, handler ) => {
 								handlers[ event ] = handler;
 							} ),
 							mount: jest.fn( ( container ) => {
-								button.container = container;
 								mountedContainers.push( container );
 							} ),
 							unmount: jest.fn(),
@@ -894,7 +892,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					await expect( changedCartCheck ).resolves.toBe( true );
 
 					expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes( 1 );
-					expect( buttons[ 0 ].container.isConnected ).toBe( false );
+					expect(
+						buttons[ 0 ].mount.mock.calls[ 0 ][ 0 ].isConnected
+					).toBe( false );
 				} );
 
 				it.each( [
