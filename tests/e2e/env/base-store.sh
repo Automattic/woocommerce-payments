@@ -158,10 +158,14 @@ base_store_snapshot_available() {
 		&& [[ -f "$E2E_BASE_STORE_DIR/files.tar.gz" ]]
 }
 
+base_store_tree_is_empty() {
+	[[ ! -d "$BASE_STORE_WP_ROOT" || -z "$(ls -A "$BASE_STORE_WP_ROOT" 2>/dev/null)" ]]
+}
+
 # Must run before the WordPress container starts: the image copies a fresh
 # WordPress into an empty /var/www/html, but leaves an existing one alone.
 restore_base_store_files() {
-	if [[ -d "$BASE_STORE_WP_ROOT" && -n "$(ls -A "$BASE_STORE_WP_ROOT" 2>/dev/null)" ]]; then
+	if ! base_store_tree_is_empty; then
 		warn "Not restoring the base store snapshot: $BASE_STORE_WP_ROOT is not empty. Building the base store instead."
 		return 1
 	fi
@@ -187,6 +191,15 @@ restore_base_store_db() {
 save_base_store_snapshot() {
 	if [[ -z "$E2E_BASE_STORE_DIR" ]]; then
 		return 0
+	fi
+
+	# A store built on top of an existing tree carries that tree's earlier
+	# runs (active WooPayments, orders, options), so it must never become
+	# the snapshot. setup.sh records BASE_STORE_TREE_WAS_EMPTY before the
+	# containers start.
+	if [[ "$BASE_STORE_TREE_WAS_EMPTY" != true ]]; then
+		warn "Not saving a base store snapshot: $BASE_STORE_WP_ROOT held an earlier store when setup started."
+		return 1
 	fi
 
 	info "Saving base store snapshot to $E2E_BASE_STORE_DIR..."

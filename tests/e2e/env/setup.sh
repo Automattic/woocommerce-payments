@@ -558,6 +558,10 @@ fi
 
 section "WordPress client"
 
+BASE_STORE_TREE_WAS_EMPTY=false
+if base_store_tree_is_empty; then
+	BASE_STORE_TREE_WAS_EMPTY=true
+fi
 BASE_STORE_RESTORED=false
 if base_store_snapshot_available && restore_base_store_files; then
 	BASE_STORE_RESTORED=true
