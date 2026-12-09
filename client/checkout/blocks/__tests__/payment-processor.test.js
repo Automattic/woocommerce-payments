@@ -142,7 +142,7 @@ describe( 'PaymentProcessor', () => {
 			</PaymentEvents>
 		);
 
-		expect( committedObserversAtRegistration[ 0 ] ).toBe( 1 );
+		expect( committedObserversAtRegistration ).toEqual( [ 1 ] );
 	} );
 
 	it( 'takes its check back from the Place Order guard when it unmounts', () => {
