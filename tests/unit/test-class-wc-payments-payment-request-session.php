@@ -12,18 +12,6 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 	const CART_HASH = 'existing-cart-hash';
 
-	const ORDER_RECEIVED_ENDPOINT_OPTION = 'woocommerce_checkout_order_received_endpoint';
-
-	const RENAMED_ORDER_RECEIVED_ENDPOINT = 'received';
-
-	const GENERIC_ORDER_RECEIVED_ENDPOINT = 'checkout';
-
-	const SHORT_ORDER_RECEIVED_ENDPOINT = 'r';
-
-	// "получен", as typed and as WooCommerce's settings page stores it (sanitize_title() lowercase percent-encoding).
-	const TRANSLATED_ORDER_RECEIVED_ENDPOINT_RAW     = 'получен';
-	const TRANSLATED_ORDER_RECEIVED_ENDPOINT_ENCODED = '%d0%bf%d0%be%d0%bb%d1%83%d1%87%d0%b5%d0%bd';
-
 	/**
 	 * Previous user ID.
 	 * @var int
@@ -341,8 +329,7 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_restores_cart_data_on_renamed_order_received_endpoint() {
-		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, self::RENAMED_ORDER_RECEIVED_ENDPOINT );
-		$_SERVER['REQUEST_URI'] = '/checkout/received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
+		$_SERVER['REQUEST_URI'] = '/de/kasse/bestellung-erhalten/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
 
 		$session = new WC_Payments_Payment_Request_Session();
 		$session->init();
@@ -360,90 +347,36 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_order_received_page_urls
 	 */
-	public function test_is_custom_session_order_received_page( string $endpoint, string $request_uri, bool $expected ) {
-		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, $endpoint );
-		$_SERVER['REQUEST_URI'] = $request_uri;
+	public function test_keeps_the_regular_cart_unloaded_only_on_marked_receipt_pages( ?string $request_uri, bool $expected ) {
+		// null means the key is absent, as in CLI and cron, where init() also runs.
+		if ( null === $request_uri ) {
+			unset( $_SERVER['REQUEST_URI'] );
+		} else {
+			$_SERVER['REQUEST_URI'] = $request_uri;
+		}
 
-		$this->assertSame( $expected, WC_Payments_Payment_Request_Session::is_custom_session_order_received_page() );
+		( new WC_Payments_Payment_Request_Session() )->init();
+
+		$this->assertSame( $expected, is_int( has_filter( 'woocommerce_cart_session_initialize', '__return_false' ) ) );
+		$this->assertSame( $expected, is_int( has_filter( 'woocommerce_persistent_cart_enabled', '__return_false' ) ) );
 	}
 
 	public function provider_order_received_page_urls(): array {
 		return [
-			'pretty permalinks'                           => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/checkout/received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
-				true,
-			],
-			'plain permalinks'                            => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/?page_id=7&received=1&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
-				true,
-			],
-			'translated slug, URL as generated'           => [
-				self::TRANSLATED_ORDER_RECEIVED_ENDPOINT_ENCODED,
-				'/checkout/%d0%bf%d0%be%d0%bb%d1%83%d1%87%d0%b5%d0%bd/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
-				true,
-			],
-			'translated slug, URL with uppercase escapes' => [
-				self::TRANSLATED_ORDER_RECEIVED_ENDPOINT_ENCODED,
-				'/checkout/%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B5%D0%BD/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
-				true,
-			],
-			'translated slug stored unencoded'            => [
-				self::TRANSLATED_ORDER_RECEIVED_ENDPOINT_RAW,
-				'/checkout/%D0%BF%D0%BE%D0%BB%D1%83%D1%87%D0%B5%D0%BD/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
-				true,
-			],
-			'default slug while the endpoint is renamed'  => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1',
-				true,
-			],
-			'another page'                                => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/cart/?woopayments-custom-session=1',
-				false,
-			],
-			'endpoint named like the checkout page'       => [
-				self::GENERIC_ORDER_RECEIVED_ENDPOINT,
-				'/checkout/?woopayments-custom-session=1',
-				false,
-			],
-			'short endpoint inside another slug'          => [
-				self::SHORT_ORDER_RECEIVED_ENDPOINT,
-				'/product/red-shirt/?woopayments-custom-session=1',
-				false,
-			],
-			'endpoint text in another query value'        => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/cart/?ref=received&woopayments-custom-session=1',
-				false,
-			],
-			'non-numeric order ID in the path'            => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/checkout/received/abc/?woopayments-custom-session=1',
-				false,
-			],
-			'non-numeric order ID in the query arg'       => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/?page_id=7&received=abc&woopayments-custom-session=1',
-				false,
-			],
-			'empty order ID in the query arg'             => [
-				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
-				'/?page_id=7&received=&woopayments-custom-session=1',
-				false,
-			],
+			'default endpoint'                  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'endpoint renamed in settings'      => [ '/checkout/received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'endpoint renamed by a translation' => [ '/de/kasse/bestellung-erhalten/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'plain permalinks'                  => [ '/?page_id=7&received=1&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'receipt without the marker'        => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF', false ],
+			'marker without an order key'       => [ '/checkout/order-received/1/?woopayments-custom-session=1', false ],
+			'empty order key'                   => [ '/checkout/order-received/1/?key=&woopayments-custom-session=1', false ],
+			'order key as an array'             => [ '/checkout/order-received/1/?key[]=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', false ],
+			'marker text in another query arg'  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&ref=woopayments-custom-session', false ],
+			'marker in the path'                => [ '/woopayments-custom-session/1/?key=wc_order_FFFFFFFFFFFFF', false ],
+			'no request URI (CLI, cron)'        => [ null, false ],
 		];
 	}
 
-	public function test_ignores_non_string_endpoint_option() {
-		update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, [ self::RENAMED_ORDER_RECEIVED_ENDPOINT ] );
-		$_SERVER['REQUEST_URI'] = '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
-
-		// falls back to the default endpoint, without an "Array to string conversion" warning.
-		$this->assertTrue( WC_Payments_Payment_Request_Session::is_custom_session_order_received_page() );
-	}
 	public function test_does_not_restore_cart_data_when_missing_query_parameter() {
 		$_SERVER['REQUEST_URI'] = '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF';
 

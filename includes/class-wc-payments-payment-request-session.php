@@ -45,7 +45,7 @@ class WC_Payments_Payment_Request_Session {
 		add_filter( 'woocommerce_session_handler', [ $this, 'add_payment_request_store_api_session_handler' ], 20 );
 
 		// checking to ensure we're not erasing the cart on the "order received" page.
-		if ( self::is_custom_session_order_received_page() ) {
+		if ( $this->is_custom_session_order_received_page() ) {
 			add_filter( 'woocommerce_persistent_cart_enabled', '__return_false' );
 			add_filter( 'woocommerce_cart_session_initialize', '__return_false' );
 			add_action(
@@ -101,41 +101,20 @@ class WC_Payments_Payment_Request_Session {
 	 * Whether this request is the "order received" page of an order placed from the isolated product-page cart.
 	 *
 	 * Reads REQUEST_URI because it runs at `plugins_loaded`, before WordPress parses the URL, so `is_order_received_page()` isn't usable yet.
-	 * WooCommerce builds the receipt URL from the configured endpoint slug, which stores can rename, so the default slug alone isn't enough.
-	 * The slug must be followed by the order ID, as a path segment (`/<slug>/<id>`) or a plain-permalink query arg (`<slug>=<id>`), so a short
-	 * or generic slug doesn't match other pages. Both sides are URL-decoded because a translated slug can be stored percent-encoded (lowercase,
-	 * by sanitize_title()) or as raw UTF-8, while browsers and proxies may send it with uppercase escapes.
+	 * Only `store_api_order_received_return_url()` adds the marker, to receipt URLs, and WooCommerce always puts the order `key` on those.
+	 * Checking both avoids matching the endpoint slug, which stores rename in settings and translation plugins rename through `woocommerce_get_query_vars`.
 	 *
 	 * @return bool
 	 **/
-	public static function is_custom_session_order_received_page() {
+	private function is_custom_session_order_received_page() {
+		$query_args = [];
 		// ignoring because we're not storing the value anywhere, just checking its existence.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-		$request_uri = (string) ( $_SERVER['REQUEST_URI'] ?? '' );
-		if ( false === strpos( $request_uri, self::$prevent_empty_cart_parameter ) ) {
-			return false;
-		}
+		wp_parse_str( (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_QUERY ), $query_args );
 
-		$configured_endpoint = get_option( 'woocommerce_checkout_order_received_endpoint', 'order-received' );
-		$endpoints           = [ 'order-received' ];
-		if ( is_string( $configured_endpoint ) && '' !== $configured_endpoint ) {
-			$endpoints[] = $configured_endpoint;
-		}
-
-		$path       = rawurldecode( (string) wp_parse_url( $request_uri, PHP_URL_PATH ) );
-		$query_args = [];
-		wp_parse_str( (string) wp_parse_url( $request_uri, PHP_URL_QUERY ), $query_args );
-		foreach ( array_unique( $endpoints ) as $endpoint ) {
-			$endpoint = rawurldecode( $endpoint );
-			if ( preg_match( '#/' . preg_quote( $endpoint, '#' ) . '/\d+(/|$)#', $path ) ) {
-				return true;
-			}
-			if ( isset( $query_args[ $endpoint ] ) && is_string( $query_args[ $endpoint ] ) && ctype_digit( $query_args[ $endpoint ] ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return isset( $query_args[ self::$prevent_empty_cart_parameter ], $query_args['key'] )
+			&& is_string( $query_args['key'] )
+			&& '' !== $query_args['key'];
 	}
 
 	/**
