@@ -330,6 +330,15 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
+	public function test_process_batch_finishes_without_a_connection_check_when_no_order_needs_repair() {
+		$account = $this->createMock( WC_Payments_Account::class );
+		$account->expects( $this->never() )->method( 'try_is_stripe_connected' );
+
+		( new Repair_Amazon_Pay_Zero_Transaction_Fees( $account ) )->process_batch();
+
+		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
 	public function test_process_batch_stops_without_moving_the_cursor_when_disconnected() {
 		$account = $this->createMock( WC_Payments_Account::class );
 		$account->method( 'try_is_stripe_connected' )->willReturn( false );

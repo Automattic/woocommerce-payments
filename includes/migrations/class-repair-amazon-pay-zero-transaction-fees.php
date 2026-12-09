@@ -128,6 +128,13 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * Process one batch of candidate orders, then schedule the next.
 	 */
 	public function process_batch(): void {
+		$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
+		if ( empty( $order_ids ) ) {
+			$this->log( 'info', 'Finished: no orders left to repair.' );
+			delete_option( self::LAST_ORDER_ID_OPTION );
+			return;
+		}
+
 		try {
 			$connected = $this->get_account()->try_is_stripe_connected();
 		} catch ( Exception $e ) {
@@ -138,13 +145,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 
 		if ( ! $connected ) {
 			$this->log( 'info', 'Stopped: the store is not connected to WooPayments.' );
-			return;
-		}
-
-		$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
-		if ( empty( $order_ids ) ) {
-			$this->log( 'info', 'Finished: no orders left to repair.' );
-			delete_option( self::LAST_ORDER_ID_OPTION );
 			return;
 		}
 
