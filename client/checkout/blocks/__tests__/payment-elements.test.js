@@ -6,6 +6,7 @@ import { act, render, screen } from '@testing-library/react';
 import { speak } from '@wordpress/a11y';
 import { dispatch, select } from '@wordpress/data';
 import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
+import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 
 /**
  * Internal dependencies
@@ -208,15 +209,40 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		}
 	);
 
-	it( 'tells the Place Order guard once its refusal is in place while Stripe is missing', () => {
-		renderFields();
+	it( 'tells the Place Order guard only once Blocks takes up its refusal', () => {
+		const { PaymentEvents, getCommittedObservers } =
+			createFakePaymentEvents();
+		let committedObserversAtRegistration;
+		registerPlaceOrderCheck.mockImplementation( () => {
+			committedObserversAtRegistration = getCommittedObservers().length;
+			return unregisterCheck;
+		} );
+		const element = getDeferredIntentCreationUPEFields(
+			'card',
+			UPE_METHODS,
+			{},
+			''
+		);
 
+		render(
+			<PaymentEvents>
+				{ ( onBlocksPaymentSetup ) =>
+					cloneElement( element, {
+						activePaymentMethod: GATEWAY_ID,
+						eventRegistration: {
+							onPaymentSetup: onBlocksPaymentSetup,
+						},
+						emitResponse: { responseTypes: { ERROR: 'error' } },
+					} )
+				}
+			</PaymentEvents>
+		);
+
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledTimes( 1 );
 		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith( GATEWAY_ID, {
 			waitsForStripeJs: true,
 		} );
-		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
-			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
-		);
+		expect( committedObserversAtRegistration ).toBe( 1 );
 	} );
 
 	it( 'leaves telling the Place Order guard to PaymentProcessor once Stripe is there', () => {

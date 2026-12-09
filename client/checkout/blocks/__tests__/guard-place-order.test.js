@@ -1,9 +1,18 @@
 /**
  * External dependencies
  */
-import { createReduxStore, dispatch, register, select } from '@wordpress/data';
+import { useEffect } from 'react';
+import { render } from '@testing-library/react';
+import {
+	createReduxStore,
+	dispatch,
+	register,
+	select,
+	subscribe,
+} from '@wordpress/data';
 import { speak } from '@wordpress/a11y';
 import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
+import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 
 /**
  * Internal dependencies
@@ -13,6 +22,7 @@ import {
 	registerPlaceOrderCheck,
 	startPlaceOrderGuardOnCheckoutBlock,
 } from '../guard-place-order';
+import { usePlaceOrderCheck } from '../use-place-order-check';
 
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
@@ -383,6 +393,47 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 			'The payment form has loaded.',
 			'polite'
 		);
+	} );
+
+	it( 'lets Place Order go only once Blocks takes up the observer of a check registered with usePlaceOrderCheck', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/payment' ).setInitialized( true );
+		const { PaymentEvents, getCommittedObservers } =
+			createFakePaymentEvents();
+		let committedObserversAtRelease;
+		const stopWatching = subscribe( () => {
+			const isHeld = select( 'wc/store/validation' ).getValidationError(
+				ERROR_ID
+			);
+			if ( ! isHeld && committedObserversAtRelease === undefined ) {
+				committedObserversAtRelease = getCommittedObservers().length;
+			}
+		} );
+		const Fields = ( { onPaymentSetup } ) => {
+			const markObserverRegistered = usePlaceOrderCheck(
+				'woocommerce_payments'
+			);
+			useEffect( () => {
+				const removeObserver = onPaymentSetup( () => true );
+				markObserverRegistered();
+				return removeObserver;
+			}, [ onPaymentSetup, markObserverRegistered ] );
+			return null;
+		};
+
+		try {
+			render(
+				<PaymentEvents>
+					{ ( onPaymentSetup ) => (
+						<Fields onPaymentSetup={ onPaymentSetup } />
+					) }
+				</PaymentEvents>
+			).unmount();
+		} finally {
+			stopWatching();
+		}
+
+		expect( committedObserversAtRelease ).toBe( 1 );
 	} );
 
 	it( 'announces nothing when only the Stripe.js wait check takes over a held press', () => {
