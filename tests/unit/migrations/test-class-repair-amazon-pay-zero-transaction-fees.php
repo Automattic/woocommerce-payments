@@ -245,6 +245,17 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'USD', wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee_currency' ) );
 	}
 
+	public function test_repair_order_leaves_an_order_whose_fee_is_no_longer_zero() {
+		$order = $this->create_order( [ 'fee' => '0.65' ] );
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+
+		$this->assertSame( 'unchanged', $this->repair->repair_order( $order ) );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( '0.65', $order->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertCount( 0, wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) );
+	}
+
 	public function test_repair_order_leaves_a_genuine_zero_fee_alone() {
 		$order = $this->create_order();
 		$this->mock_charge( $this->charge( 1200, 1200 ) );

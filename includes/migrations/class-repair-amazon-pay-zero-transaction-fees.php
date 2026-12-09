@@ -270,6 +270,11 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 			return self::RESULT_SKIPPED;
 		}
 
+		// The candidate query can match a stale meta row, or another batch got here first.
+		if ( 0.0 !== (float) $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY ) ) {
+			return self::RESULT_UNCHANGED;
+		}
+
 		$charge_id = (string) $order->get_meta( '_charge_id' );
 		try {
 			$request = Get_Charge::create( $charge_id );
@@ -299,6 +304,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY, (string) $new_fee );
 		$order->update_meta_data( '_wcpay_net', (string) $new_net );
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $currency ) );
+		$order->save();
 		$order->add_order_note(
 			sprintf(
 				/* translators: %1$s: old fee, %2$s: new fee, %3$s: old net, %4$s: new net. */
@@ -309,7 +315,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 				WC_Payments_Utils::format_currency( $new_net, $currency )
 			)
 		);
-		$order->save();
 
 		$this->log( 'info', sprintf( 'Repaired order %d: fee %s -> %s, net %s -> %s %s.', $order->get_id(), $old_fee, $new_fee, $old_net, $new_net, strtoupper( $currency ) ) );
 
