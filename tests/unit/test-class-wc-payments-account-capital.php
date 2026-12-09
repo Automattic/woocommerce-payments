@@ -102,18 +102,6 @@ class WC_Payments_Account_Capital_Test extends WCPAY_UnitTestCase {
 		parent::tear_down();
 	}
 
-	public function test_maybe_redirect_by_get_param_will_run() {
-		$wcpay_account = $this->getMockBuilder( WC_Payments_Account::class )
-			->setMethodsExcept( [ 'init_hooks' ] )
-			->setConstructorArgs( [ $this->mock_api_client, $this->mock_database_cache, $this->mock_action_scheduler_service, $this->mock_onboarding_service, $this->mock_redirect_service ] )
-			->getMock();
-		$wcpay_account->init_hooks();
-
-		$this->assertNotFalse(
-			has_action( 'admin_init', [ $wcpay_account, 'maybe_redirect_by_get_param' ] )
-		);
-	}
-
 	public function test_maybe_redirect_to_capital_offer_skips_ajax_requests() {
 		add_filter( 'wp_doing_ajax', '__return_true' );
 

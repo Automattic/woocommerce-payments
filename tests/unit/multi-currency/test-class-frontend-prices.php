@@ -54,7 +54,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 
 		$this->mock_compatibility   = $this->createMock( WCPay\MultiCurrency\Compatibility::class );
 		$this->mock_multi_currency  = $this->createMock( WCPay\MultiCurrency\MultiCurrency::class );
-		$this->localization_service = new WC_Payments_Localization_Service();
+		$this->localization_service = WC_Payments::get_localization_service();
 
 		$this->frontend_prices = new WCPay\MultiCurrency\FrontendPrices( $this->mock_multi_currency, $this->mock_compatibility );
 		$this->frontend_prices->init_hooks();
@@ -1111,117 +1111,147 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Test that maybe_modify_price_ranges_rest_response() does nothing
-	 * if the REST route is not /wc/store/v1/products/collection-data.
+	 * A different route keeps its prices even when the shopper selected a foreign currency.
 	 */
 	public function test_maybe_modify_price_ranges_rest_response_non_target_route() {
-		$response = new \WP_REST_Response(
-			[
-				'price_range' => (object) [
-					'min_price' => '10',
-					'max_price' => '100',
-				],
-			]
-		);
-		$server   = $this->createMock( \WP_REST_Server::class );
-		$request  = $this->createMock( \WP_REST_Request::class );
-
-		// Simulate a route we don't care about.
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/cart' );
-
-		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Response should remain unchanged for non-target routes.' );
+		$this->check_store_api_price_range( '/wc/store/v1/cart', Currency_Code::EURO, '10', '100' );
+		$this->check_store_api_price_range( '/wc/store/v1/cart', Currency_Code::EURO, '10', '100', 409 );
 	}
 
 	/**
-	 * Test that maybe_modify_price_ranges_rest_response() does nothing
-	 * if the price_range key is missing or not an object.
+	 * Missing and malformed ranges remain intact when the shopper selected a foreign currency.
 	 */
 	public function test_maybe_modify_price_ranges_rest_response_missing_or_invalid_price_range() {
-		$server  = $this->createMock( \WP_REST_Server::class );
-		$request = $this->createMock( \WP_REST_Request::class );
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/products/collection-data' );
+		$this->mock_store_api_price_conversion( Currency_Code::EURO );
 
-		// No price_range at all.
-		$response = new \WP_REST_Response( [ 'some_key' => 123 ] );
-		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Response should be unchanged if price_range is missing.' );
+		$server  = new \WP_REST_Server();
+		$request = new \WP_REST_Request( 'GET', '/wc/store/v1/products/collection-data' );
 
-		// price_range is not an object.
-		$response->set_data( [ 'price_range' => 'not-an-object' ] );
+		$response = $this->create_store_api_price_response( [ 'some_key' => 123 ] );
 		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Response should be unchanged if price_range is not an object.' );
+		$this->assertSame( [ 'some_key' => 123 ], $modified->get_data() );
+		$this->assert_store_api_price_response_metadata( $server, $modified );
+
+		$response = $this->create_store_api_price_response( [ 'price_range' => [ '10', '100' ] ] );
+		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
+		$this->assertSame( [ 'price_range' => [ '10', '100' ] ], $modified->get_data() );
+		$this->assert_store_api_price_response_metadata( $server, $modified );
 	}
 
 	/**
-	 * Test that maybe_modify_price_ranges_rest_response() does nothing if
-	 * the store currency equals the selected currency.
+	 * The collection-data route keeps its prices when the shopper uses the store currency.
 	 */
 	public function test_maybe_modify_price_ranges_rest_response_same_currency() {
-		// Store currency = USD, selected currency = USD.
-		$this->mock_multi_currency
-			->method( 'get_default_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
-		$this->mock_multi_currency
-			->method( 'get_selected_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
-
-		$request  = $this->createMock( \WP_REST_Request::class );
-		$server   = $this->createMock( \WP_REST_Server::class );
-		$response = new \WP_REST_Response(
-			[
-				'price_range' => (object) [
-					'min_price' => '10',
-					'max_price' => '100',
-				],
-			]
-		);
-
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/products/collection-data' );
-
-		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
-		$this->assertSame( $response, $modified, 'Expected no changes if currencies are the same.' );
+		$this->check_store_api_price_range( '/wc/store/v1/products/collection-data', Currency_Code::UNITED_STATES_DOLLAR, '10', '100' );
 	}
 
 	/**
-	 * Test that maybe_modify_price_ranges_rest_response() converts
-	 * min_price and max_price when store and selected currencies differ.
+	 * The collection-data route converts both prices for a foreign shopper currency.
 	 */
 	public function test_maybe_modify_price_ranges_rest_response_converts_price_range() {
-		// Store currency = USD, selected currency = EUR.
-		$this->mock_multi_currency
-			->method( 'get_default_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
-		$this->mock_multi_currency
-			->method( 'get_selected_currency' )
-			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'EUR' ) );
+		$this->check_store_api_price_range( '/wc/store/v1/products/collection-data', Currency_Code::EURO, '25', '250' );
+	}
 
-		// Mock the get_price() conversion to always multiply by 2.5 for easy checking.
-		$this->mock_multi_currency
-			->method( 'get_price' )
-			->willReturnCallback(
-				function ( $value ) {
-					return (float) $value * 2.5;
-				}
-			);
+	/**
+	 * Checks the range and surrounding response data for a route and shopper currency.
+	 *
+	 * @param string $route The requested Store API route.
+	 * @param string $selected_currency Shopper currency code.
+	 * @param string $minimum Expected minimum price.
+	 * @param string $maximum Expected maximum price.
+	 * @param int    $status Original HTTP status.
+	 */
+	private function check_store_api_price_range( string $route, string $selected_currency, string $minimum, string $maximum, int $status = 200 ): void {
+		$this->mock_store_api_price_conversion( $selected_currency );
 
-		$request = $this->createMock( \WP_REST_Request::class );
-		$server  = $this->createMock( \WP_REST_Server::class );
-		$request->method( 'get_route' )->willReturn( '/wc/store/v1/products/collection-data' );
-
-		$response = new \WP_REST_Response(
+		$server   = new \WP_REST_Server();
+		$request  = new \WP_REST_Request( 'GET', $route );
+		$response = $this->create_store_api_price_response(
 			[
-				'price_range' => (object) [
+				'price_range'      => (object) [
 					'min_price' => '10',
 					'max_price' => '100',
 				],
-			]
+				'attribute_counts' => [
+					[
+						'term'  => 7,
+						'count' => 3,
+					],
+				],
+			],
+			$status
 		);
 		$modified = $this->frontend_prices->maybe_modify_price_ranges_rest_response( $response, $server, $request );
 		$data     = $modified->get_data();
 
-		$this->assertSame( '25', $data['price_range']->min_price, 'Expected min_price to be 10 * 2.5' );
-		$this->assertSame( '250', $data['price_range']->max_price, 'Expected max_price to be 100 * 2.5' );
+		// Pin the PHP shape and integer types that a JSON comparison alone can lose.
+		$this->assertIsObject( $data['price_range'] ?? null );
+		$counts = $data['attribute_counts'] ?? null;
+		$this->assertSame( [ 0 ], is_array( $counts ) ? array_keys( $counts ) : [] );
+		$term_count = (array) $counts[0];
+		$this->assertIsInt( $term_count['term'] ?? null );
+		$this->assertIsInt( $term_count['count'] ?? null );
+
+		$expected = [
+			'attribute_counts' => [
+				[
+					'term'  => 7,
+					'count' => 3,
+				],
+			],
+			'price_range'      => (object) [
+				'min_price' => $minimum,
+				'max_price' => $maximum,
+			],
+		];
+		$this->assertJsonStringEqualsJsonString( wp_json_encode( $expected ), wp_json_encode( $data ) );
+		$this->assert_store_api_price_response_metadata( $server, $modified, $status );
+	}
+
+	/**
+	 * Provides distinct amounts if a range reaches conversion.
+	 *
+	 * @param string $selected_currency Shopper currency code.
+	 */
+	private function mock_store_api_price_conversion( string $selected_currency ): void {
+		$this->mock_multi_currency->method( 'get_default_currency' )->willReturn(
+			new \WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR )
+		);
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn(
+			new \WCPay\MultiCurrency\Currency( $this->localization_service, $selected_currency )
+		);
+		$this->mock_multi_currency->method( 'get_price' )->willReturnCallback( static fn( $value ) => (float) $value * 2.5 );
+	}
+
+	/**
+	 * Creates a response with metadata WordPress sends to the Store API caller.
+	 *
+	 * @param array $data The response body before conversion.
+	 * @param int   $status Original HTTP status.
+	 * @return \WP_REST_Response
+	 */
+	private function create_store_api_price_response( array $data, int $status = 200 ): \WP_REST_Response {
+		$response = new \WP_REST_Response( $data, $status );
+		$response->header( 'Cache-Control', 'no-store' );
+		$response->add_link( 'self', '/wp-json/wc/store/v1/products/collection-data' );
+		return $response;
+	}
+
+	/**
+	 * Checks HTTP status, header and the link serialized by WordPress.
+	 *
+	 * @param \WP_REST_Server   $server The server serializing the response.
+	 * @param \WP_REST_Response $response The response after applying the callback.
+	 * @param int               $status Expected HTTP status.
+	 */
+	private function assert_store_api_price_response_metadata( \WP_REST_Server $server, \WP_REST_Response $response, int $status = 200 ): void {
+		$this->assertSame( $status, $response->get_status() );
+		$this->assertSame( [ 'cache-control' => 'no-store' ], array_change_key_case( $response->get_headers() ) );
+		$serialized = $server->response_to_data( $response, false );
+		$this->assertSame(
+			[ '_links' => [ 'self' => [ [ 'href' => '/wp-json/wc/store/v1/products/collection-data' ] ] ] ],
+			array_intersect_key( $serialized, [ '_links' => true ] )
+		);
 	}
 
 	/**

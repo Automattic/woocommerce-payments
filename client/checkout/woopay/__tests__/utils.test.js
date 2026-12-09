@@ -14,7 +14,10 @@ jest.mock( 'wcpay/utils/checkout', () => ( {
 } ) );
 
 describe( 'WooPay Utils', () => {
-	const originalDocumentCookie = window.document.cookie;
+	const originalCookieDescriptor = Object.getOwnPropertyDescriptor(
+		document,
+		'cookie'
+	);
 
 	it.each( [
 		[ 'user@example.com', true ],
@@ -47,14 +50,20 @@ describe( 'WooPay Utils', () => {
 	} );
 
 	afterEach( () => {
-		Object.defineProperty( window.document, 'cookie', {
-			writable: true,
-			value: originalDocumentCookie,
-		} );
+		if ( originalCookieDescriptor ) {
+			Object.defineProperty(
+				document,
+				'cookie',
+				originalCookieDescriptor
+			);
+		} else {
+			delete document.cookie;
+		}
 	} );
 
 	test( 'should skip WooPay returns true if cookie is set', () => {
 		Object.defineProperty( window.document, 'cookie', {
+			configurable: true,
 			writable: true,
 			value: 'skip_woopay=1',
 		} );
@@ -66,6 +75,7 @@ describe( 'WooPay Utils', () => {
 
 	test( 'should skip WooPay returns false if cookie is not set', () => {
 		Object.defineProperty( window.document, 'cookie', {
+			configurable: true,
 			writable: true,
 			value: 'something=else',
 		} );
@@ -77,6 +87,7 @@ describe( 'WooPay Utils', () => {
 
 	test( 'should not skip WooPay if skip_woopay cookie is set to 10', () => {
 		Object.defineProperty( window.document, 'cookie', {
+			configurable: true,
 			writable: true,
 			value: 'skip_woopay=10',
 		} );
@@ -88,6 +99,7 @@ describe( 'WooPay Utils', () => {
 
 	test( 'should not skip WooPay if skip_woopay cookie is called something else', () => {
 		Object.defineProperty( window.document, 'cookie', {
+			configurable: true,
 			writable: true,
 			value: 'sskip_woopay=1',
 		} );

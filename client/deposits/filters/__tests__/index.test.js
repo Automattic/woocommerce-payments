@@ -3,34 +3,43 @@
 /**
  * External dependencies
  */
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { userEvent as user } from 'jest-utils/user-event-timers';
-import { getQuery, updateQueryString } from '@woocommerce/navigation';
+import { getHistory, getQuery } from '@woocommerce/navigation';
 
 /**
  * Internal dependencies
  */
 import { DepositsFilters } from '../';
+import { filters } from '../config';
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
 	getSetting: jest.fn( ( key ) => ( key === 'wcVersion' ? 7.8 : '' ) ),
 } ) );
 
-describe( 'Deposits filters', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-		jest.useFakeTimers();
-	} );
+function getOptions( select ) {
+	return within( select )
+		.getAllByRole( 'option' )
+		.map( ( option ) => [ option.value, option.textContent ] );
+}
 
-	afterAll( () => {
-		jest.useRealTimers();
-	} );
+describe( 'Deposits filters', () => {
+	let incomingPath;
+	let incomingState;
+	let incomingCurrencyFilter;
+	let browserClock;
 
 	beforeEach( async () => {
-		// the query string is preserved across tests, so we need to reset it
-		updateQueryString( {}, '/', {} );
+		browserClock = installScopedBrowserClock();
+		incomingPath =
+			window.location.pathname +
+			window.location.search +
+			window.location.hash;
+		incomingState = getHistory().location.state;
+		incomingCurrencyFilter = { ...filters[ 0 ] };
+		getHistory().replace( '/wp-admin/admin.php?page=wc-admin' );
 
 		const { rerender } = render( <DepositsFilters /> );
 
@@ -44,12 +53,12 @@ describe( 'Deposits filters', () => {
 		rerender( <DepositsFilters /> );
 	} );
 
-	// Waiting for the microtask queue to be flushed to prevent "TypeError: Cannot read properties of null (reading 'documentElement')"
-	// See https://github.com/floating-ui/floating-ui/issues/1908 and https://floating-ui.com/docs/react#testing
-	afterEach( async () => {
-		// eslint-disable-next-line @typescript-eslint/no-empty-function, testing-library/no-unnecessary-act
-		await act( async () => {} );
-	} );
+	afterEach( () =>
+		browserClock.finish( () => {
+			Object.assign( filters[ 0 ], incomingCurrencyFilter );
+			getHistory().replace( incomingPath, incomingState );
+		} )
+	);
 
 	describe( 'when filtering by date', () => {
 		let ruleSelector;
@@ -112,14 +121,18 @@ describe( 'Deposits filters', () => {
 			} );
 		} );
 
-		test( 'should render all status', () => {
-			const statusSelect = screen.getByRole( 'combobox', {
+		test( 'should filter by is', async () => {
+			const select = screen.getByRole( 'combobox', {
 				name: /payout status$/i,
 			} );
-			expect( statusSelect.options ).toMatchSnapshot();
-		} );
+			expect( getOptions( select ) ).toStrictEqual( [
+				[ 'paid', 'Completed' ],
+				[ 'pending', 'Pending' ],
+				[ 'in_transit', 'In transit' ],
+				[ 'canceled', 'Canceled' ],
+				[ 'failed', 'Failed' ],
+			] );
 
-		test( 'should filter by is', async () => {
 			await user.selectOptions( ruleSelector, 'is' );
 
 			// need to include $ in name, otherwise "Select a deposit status filter" is also matched.
@@ -190,5 +203,6 @@ describe( 'Deposits filters', () => {
 			screen.getByRole( 'button', { name: /Add a Filter/i } )
 		);
 		await user.click( screen.getByRole( 'button', { name: filter } ) );
+		act( () => browserClock.advanceBy( 0 ) );
 	}
 } );

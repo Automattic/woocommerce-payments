@@ -220,6 +220,15 @@ class WC_Payments_Order_Service {
 	const WCPAY_TRANSACTION_FEE_META_KEY = '_wcpay_transaction_fee';
 
 	/**
+	 * Meta key used to store the currency of the WCPay transaction fee, as an uppercase code.
+	 *
+	 * The fee can be in the account's settlement currency rather than the order's.
+	 *
+	 * @const string
+	 */
+	const WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY = '_wcpay_transaction_fee_currency';
+
+	/**
 	 * Meta key used to store the mode, either 'test', or 'prod' of order.
 	 *
 	 * @see Order_Mode
@@ -1517,6 +1526,7 @@ class WC_Payments_Order_Service {
 
 		$order->delete_meta_data( self::CUSTOMER_ID_META_KEY );
 		$order->delete_meta_data( self::PAYMENT_METHOD_ID_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
 		$order->delete_meta_data( self::INTENT_ID_META_KEY );
 		$order->delete_meta_data( self::INTENTION_STATUS_META_KEY );
 		$order->delete_meta_data( self::WCPAY_MODE_META_KEY );
@@ -2417,6 +2427,8 @@ class WC_Payments_Order_Service {
 		$outcome                = $charge ? $charge->get_outcome() : null;
 		$risk_level             = $outcome ? $outcome['risk_level'] : null;
 
+		$this->remove_payment_method_details_for_new_intent( $order, $intent_id );
+
 		// next, save it in order meta.
 		$this->attach_intent_info_to_order__legacy( $order, $intent_id, $intent_status, $payment_method, $customer_id, $charge_id, $currency, $payment_transaction_id, $risk_level );
 
@@ -2599,6 +2611,7 @@ class WC_Payments_Order_Service {
 
 		// Remove transaction fee since the authorization was canceled and no payment was processed.
 		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 		$order->delete_meta_data( '_wcpay_net' );
 
 		$this->update_order_status( $order, Order_Status::CANCELLED );
@@ -2947,6 +2960,7 @@ class WC_Payments_Order_Service {
 						$fee_breakdown_v1['totals']['fee']['currency']
 					)
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $fee_breakdown_v1['totals']['fee']['currency'] ) );
 				if ( isset( $fee_breakdown_v1['totals']['net']['amount'], $fee_breakdown_v1['totals']['net']['currency'] ) ) {
 					$order->update_meta_data(
 						'_wcpay_net',
@@ -2965,6 +2979,7 @@ class WC_Payments_Order_Service {
 					self::WCPAY_TRANSACTION_FEE_META_KEY,
 					WC_Payments_Utils::interpret_stripe_amount( $charge->get_application_fee_amount(), $charge->get_currency() )
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $charge->get_currency() ) );
 				$order->save_meta_data();
 			}
 		} catch ( Exception $e ) {
@@ -3006,6 +3021,7 @@ class WC_Payments_Order_Service {
 
 							// Remove transaction fee since the authorization was canceled and no payment was processed.
 							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 							$order->delete_meta_data( '_wcpay_net' );
 					}
 
@@ -4639,17 +4655,42 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
+	 * Removes the payment method details when the order moves to another intent, since they describe an earlier attempt.
+	 *
+	 * A charge of the new intent stores its own details afterwards, but a decline or an intent with no charge yet doesn't.
+	 * Call it before storing the new intent ID: it compares against the stored one.
+	 *
+	 * @param  WC_Order $order     The order.
+	 * @param  string   $intent_id The intent the order moves to.
+	 * @return void
+	 */
+	public function remove_payment_method_details_for_new_intent( WC_Order $order, string $intent_id ): void {
+		if ( $intent_id === $this->get_intent_id_for_order( $order ) ) {
+			return;
+		}
+
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		$order->save_meta_data();
+	}
+
+	/**
 	 * Get cached payment method details from the order meta.
 	 *
 	 * @param  WC_Order $order The order.
-	 * @return array           The payment method details.
+	 * @return array|null      The payment method details, or null when missing or not a JSON object.
 	 */
 	public function get_payment_method_details( WC_Order $order ): ?array {
 		$json = $order->get_meta( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		if ( ! is_string( $json ) ) {
+			return null;
+		}
+
 		if ( '' === $json ) {
 			return null;
 		}
-		return json_decode( $json, true );
+
+		$details = json_decode( $json, true );
+		return is_array( $details ) ? $details : null;
 	}
 
 	/**

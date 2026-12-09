@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the WooPayments transaction fee on the order screen in the currency it was charged in, with its currency code when it differs from the order's.

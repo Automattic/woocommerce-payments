@@ -2,8 +2,9 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import React from 'react';
+import type { DateSettings } from '@wordpress/date/build-types';
 
 /**
  * Internal dependencies
@@ -11,13 +12,34 @@ import React from 'react';
 import DisputeNotice from '../dispute-notice';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge } from 'wcpay/types/charges';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 
-// Mock date formatting utility
-jest.mock( 'wcpay/utils/date-time', () => ( {
-	formatDateTimeFromTimestamp: jest.fn(
-		() => '11:59 PM on September 9, 2023'
-	),
-} ) );
+// The repository's declaration for @wordpress/date exposes only dateI18n.
+const { __experimentalGetSettings: getDateSettings, setSettings } =
+	jest.requireActual< typeof import( '@wordpress/date/build-types' ) >(
+		'@wordpress/date'
+	);
+
+let incomingDateSettings: DateSettings;
+let restoreAnnouncements: () => void;
+
+beforeEach( () => {
+	restoreAnnouncements = preserveWordPressAnnouncements();
+	incomingDateSettings = getDateSettings() as DateSettings;
+	setSettings( {
+		...incomingDateSettings,
+		timezone: { string: 'UTC', offset: '0', abbr: 'UTC' },
+	} );
+} );
+
+afterEach( () => {
+	try {
+		cleanup();
+	} finally {
+		setSettings( incomingDateSettings );
+		restoreAnnouncements();
+	}
+} );
 
 const getBaseDispute = (): Dispute => ( {
 	id: 'dp_1',
@@ -49,51 +71,41 @@ const getBaseDispute = (): Dispute => ( {
 } );
 
 describe( 'DisputeNotice - Visa Compliance', () => {
-	test( 'renders Visa compliance notice with bank name', () => {
-		const dispute: Dispute = {
-			...getBaseDispute(),
-			reason: 'noncompliant',
-		};
+	const visaDispute: Dispute = {
+		...getBaseDispute(),
+		reason: 'noncompliant',
+	};
 
-		const { container } = render(
+	test( 'renders Visa compliance notice with bank name', () => {
+		render(
 			<DisputeNotice
-				dispute={ dispute }
+				dispute={ visaDispute }
 				isUrgent={ true }
 				paymentMethod="card"
 				bankName="Chase Bank"
 			/>
 		);
 
-		const notice = container.querySelector( '.dispute-notice' );
-		expect( notice ).toBeInTheDocument();
-
-		// Check for Visa-specific text
-		expect( notice?.textContent ).toMatch(
-			/Your customer.s bank, Chase Bank, claims this payment violates Visa.s rules/i
-		);
-
-		// Check for the $500 fee mention
-		expect( notice?.textContent ).toMatch(
-			/Challenging adds an additional \$500 USD/i
-		);
-
-		// Check for the refund condition
-		expect( notice?.textContent ).toMatch(
-			/that is only returned to you if you win/i
-		);
-
-		expect( container ).toMatchSnapshot();
+		expect( screen.getByText( 'Error notice' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'Your customer’s bank, Chase Bank, claims this payment violates Visa’s rules. If you accept the dispute, you will forfeit the funds and pay the dispute fee. Challenging adds an additional $500 USD dispute fee that is only returned to you if you win.'
+			)
+		).toBeVisible();
+		expect(
+			screen.getByText(
+				'You can challenge the dispute by 11:59 PM on September 9, 2023, or accept it.'
+			)
+		).toBeVisible();
+		expect(
+			screen.queryByRole( 'button', { name: /Dismiss this notice/i } )
+		).not.toBeInTheDocument();
 	} );
 
 	test( 'renders Visa compliance notice without bank name', () => {
-		const dispute: Dispute = {
-			...getBaseDispute(),
-			reason: 'noncompliant',
-		};
-
 		const { container } = render(
 			<DisputeNotice
-				dispute={ dispute }
+				dispute={ visaDispute }
 				isUrgent={ true }
 				paymentMethod="card"
 				bankName={ null }
@@ -119,127 +131,43 @@ describe( 'DisputeNotice - Visa Compliance', () => {
 		expect( container ).toMatchSnapshot();
 	} );
 
-	test( 'renders urgent error status for Visa compliance disputes', () => {
-		const dispute: Dispute = {
-			...getBaseDispute(),
-			reason: 'noncompliant',
-		};
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ true }
-				paymentMethod="card"
-				bankName="Chase Bank"
-			/>
-		);
-
-		// Check that the notice has error status (urgent)
-		const notice = container.querySelector( '.dispute-notice' );
-		expect( notice ).toBeInTheDocument();
-
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders deadline information correctly', () => {
-		const dispute: Dispute = {
-			...getBaseDispute(),
-			reason: 'noncompliant',
-		};
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ true }
-				paymentMethod="card"
-				bankName="Chase Bank"
-			/>
-		);
-
-		const notice = container.querySelector( '.dispute-notice' );
-		expect( notice ).toBeInTheDocument();
-
-		// Check that the deadline is mentioned
-		expect( notice?.textContent ).toMatch(
-			/11:59 PM on September 9, 2023/i
-		);
-	} );
-
 	test( 'does not render Visa compliance text for other dispute reasons', () => {
-		const dispute: Dispute = {
-			...getBaseDispute(),
-			reason: 'fraudulent', // Different reason
-		};
-
-		const { container } = render(
+		render(
 			<DisputeNotice
-				dispute={ dispute }
+				dispute={ getBaseDispute() }
 				isUrgent={ true }
 				paymentMethod="card"
 				bankName="Chase Bank"
 			/>
 		);
 
-		const notice = container.querySelector( '.dispute-notice' );
-		expect( notice ).toBeInTheDocument();
-
-		// Should not show Visa-specific text
-		expect( notice?.textContent ).not.toMatch( /violates Visa.s rules/i );
-
-		expect( notice?.textContent ).not.toMatch( /additional \$500 USD/i );
-
-		// Should show generic dispute text instead
-		expect( notice?.textContent ).toMatch(
-			/The cardholder claims this is an unauthorized transaction/i
-		);
-	} );
-
-	test( 'includes information about accepting the dispute', () => {
-		const dispute: Dispute = {
-			...getBaseDispute(),
-			reason: 'noncompliant',
-		};
-
-		const { container } = render(
-			<DisputeNotice
-				dispute={ dispute }
-				isUrgent={ true }
-				paymentMethod="card"
-				bankName="Chase Bank"
-			/>
-		);
-
-		const notice = container.querySelector( '.dispute-notice' );
-		expect( notice ).toBeInTheDocument();
-
-		// Check for text about accepting
-		expect( notice?.textContent ).toMatch( /or accept it/i );
-
-		expect( notice?.textContent ).toMatch(
-			/you will forfeit the funds and pay the dispute fee/i
-		);
+		expect(
+			screen.getByText(
+				'The cardholder claims this is an unauthorized transaction.'
+			)
+		).toBeVisible();
+		expect(
+			screen.queryByText( /violates Visa.s rules|additional \$500 USD/i )
+		).not.toBeInTheDocument();
 	} );
 
 	test( 'renders with warning status when not urgent', () => {
-		const dispute: Dispute = {
-			...getBaseDispute(),
-			reason: 'noncompliant',
-		};
-
-		const { container } = render(
+		render(
 			<DisputeNotice
-				dispute={ dispute }
+				dispute={ visaDispute }
 				isUrgent={ false }
 				paymentMethod="card"
 				bankName="Chase Bank"
 			/>
 		);
 
-		// Notice should still render with warning status
-		const notice = container.querySelector( '.dispute-notice' );
-		expect( notice ).toBeInTheDocument();
-
-		expect( container ).toMatchSnapshot();
+		expect( screen.getByText( 'Warning notice' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Error notice' ) ).not.toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'You can challenge the dispute by 11:59 PM on September 9, 2023, or accept it.'
+			)
+		).toBeVisible();
 	} );
 } );
 
