@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Update the local E2E Playwright Docker image to 1.65.1, matching the Playwright package.
