@@ -587,6 +587,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				googlePay: false,
 				amazonPay: true,
 			};
+			const CART_CHANGE_DELAY_MS = 2000;
 			let lateReady;
 
 			beforeEach( () => {
@@ -804,7 +805,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			// Blocks starts a new run on a cart change even while the previous
 			// run is still waiting, so the two carts time out one after another.
 			it( 'removes the first timed-out element when an overlapping check for another cart times out', async () => {
-				const CART_CHANGE_DELAY_MS = 2000;
 				const originalCart = createCart( '1000', 'USD' );
 				const originalCartCheck = checkPaymentMethodIsAvailable(
 					'applePay',
@@ -867,7 +867,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				} );
 
 				it( 'removes a timed-out element when an overlapping check for another cart succeeds', async () => {
-					const CART_CHANGE_DELAY_MS = 2000;
 					const originalCartCheck = checkPaymentMethodIsAvailable(
 						'applePay',
 						createCart( '1000', 'USD' ),
