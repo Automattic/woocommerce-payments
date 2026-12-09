@@ -699,7 +699,7 @@ wp_batch db query "DELETE p, m FROM wp_posts p LEFT JOIN wp_postmeta m ON p.ID =
 wp_batch wc --user=admin shop_coupon create --code=free --amount=100 --discount_type=percent --individual_use=true --free_shipping=true
 
 # HPOS replaced the custom order tables (COT) sync in WooCommerce 8.2.
-if [[ "$(printf '%s\n' 8.2 "$INSTALLED_WC_VERSION" | sort -V | head -1)" == 8.2 ]]; then
+if version_gte "$INSTALLED_WC_VERSION" 8.2; then
 	wp_batch wc hpos sync
 else
 	wp_batch wc cot sync
@@ -723,7 +723,7 @@ success "Configuration complete"
 section "Setup complete"
 
 echo -e "  ${DIM}WordPress${NC}      $(cli_debug wp core version)"
-echo -e "  ${DIM}WooCommerce${NC}    $(cli_debug wp plugin get woocommerce --field=version)"
+echo -e "  ${DIM}WooCommerce${NC}    ${INSTALLED_WC_VERSION}"
 if [[ ! ${SKIP_WC_SUBSCRIPTIONS_TESTS} ]]; then
 	echo -e "  ${DIM}Subscriptions${NC}  $(cli_debug wp plugin get woocommerce-subscriptions --field=version)"
 fi

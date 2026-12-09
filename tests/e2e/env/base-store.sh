@@ -91,43 +91,39 @@ run_base_store_setup() {
 	retry cli wp theme install storefront --activate
 	retry cli wp theme install twentytwentyfour
 
-	info "Configuring WooCommerce settings..."
-	cli wp option set woocommerce_store_address "60 29th Street"
-	cli wp option set woocommerce_store_address_2 "#343"
-	cli wp option set woocommerce_store_city "San Francisco"
-	cli wp option set woocommerce_default_country "US:CA"
-	cli wp option set woocommerce_store_postcode "94110"
-	cli wp option set woocommerce_currency "USD"
-	cli wp option set woocommerce_product_type "both"
-	cli wp option set woocommerce_allow_tracking "no"
-	cli wp option set woocommerce_enable_signup_and_login_from_checkout "yes"
-	cli wp option set woocommerce_onboarding_profile --format=json '{"skipped":true}'
-	cli wp option set woocommerce_coming_soon "no"
-	cli wp option set woocommerce_checkout_company_field "optional"
-
-	info "Importing shop pages..."
-	cli wp wc --user=admin tool run install_pages
+	info "Configuring WooCommerce settings and shop pages..."
+	wp_batch option set woocommerce_store_address "60 29th Street"
+	wp_batch option set woocommerce_store_address_2 "#343"
+	wp_batch option set woocommerce_store_city "San Francisco"
+	wp_batch option set woocommerce_default_country "US:CA"
+	wp_batch option set woocommerce_store_postcode "94110"
+	wp_batch option set woocommerce_currency "USD"
+	wp_batch option set woocommerce_product_type "both"
+	wp_batch option set woocommerce_allow_tracking "no"
+	wp_batch option set woocommerce_enable_signup_and_login_from_checkout "yes"
+	wp_batch option set woocommerce_onboarding_profile --format=json '{"skipped":true}'
+	wp_batch option set woocommerce_coming_soon "no"
+	wp_batch option set woocommerce_checkout_company_field "optional"
+	wp_batch wc --user=admin tool run install_pages
+	wp_batch_run
 
 	INSTALLED_WC_VERSION=$(cli_debug wp plugin get woocommerce --field=version)
 
 	# Workaround for WC > 8.3: use shortcode-based cart & checkout pages.
-	IS_WORKAROUND_REQUIRED=$(cli_debug wp eval "echo version_compare(\"$INSTALLED_WC_VERSION\", \"8.3\", \">=\");")
-
-	if [[ "$IS_WORKAROUND_REQUIRED" = "1" ]]; then
+	if version_gte "$INSTALLED_WC_VERSION" 8.3; then
 		info "Setting up shortcode checkout pages (WC > 8.3)..."
-		CART_PAGE_ID=$(cli_debug wp option get woocommerce_cart_page_id)
-		CHECKOUT_PAGE_ID=$(cli_debug wp option get woocommerce_checkout_page_id)
+		local cart_page_id checkout_page_id checkout_wcb_page_id
+		cart_page_id=$(cli_debug wp option get woocommerce_cart_page_id)
+		checkout_page_id=$(cli_debug wp option get woocommerce_checkout_page_id)
 
-		CART_SHORTCODE="<!-- wp:shortcode -->[woocommerce_cart]<!-- /wp:shortcode -->"
-		CHECKOUT_SHORTCODE="<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->"
+		cli wp post create --from-post="$checkout_page_id" --post_type="page" --post_title="Checkout WCB" --post_status="publish" --post_name="checkout-wcb"
+		checkout_wcb_page_id=$(cli_debug wp post url-to-id checkout-wcb)
 
-		cli wp post create --from-post="$CHECKOUT_PAGE_ID" --post_type="page" --post_title="Checkout WCB" --post_status="publish" --post_name="checkout-wcb"
-		CHECKOUT_WCB_PAGE_ID=$(cli_debug wp post url-to-id checkout-wcb)
-
-		cli wp post update "$CART_PAGE_ID" --post_content="$CART_SHORTCODE"
-		cli wp post update "$CHECKOUT_PAGE_ID" --post_content="$CHECKOUT_SHORTCODE"
-		cli wp post meta update "$CHECKOUT_PAGE_ID" _wp_page_template "template-fullwidth.php"
-		cli wp post meta update "$CHECKOUT_WCB_PAGE_ID" _wp_page_template "template-fullwidth.php"
+		wp_batch post update "$cart_page_id" --post_content="<!-- wp:shortcode -->[woocommerce_cart]<!-- /wp:shortcode -->"
+		wp_batch post update "$checkout_page_id" --post_content="<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->"
+		wp_batch post meta update "$checkout_page_id" _wp_page_template "template-fullwidth.php"
+		wp_batch post meta update "$checkout_wcb_page_id" _wp_page_template "template-fullwidth.php"
+		wp_batch_run
 	fi
 
 	info "Importing sample data..."
@@ -162,6 +158,11 @@ base_store_tree_is_empty() {
 	[[ ! -d "$BASE_STORE_WP_ROOT" || -z "$(ls -A "$BASE_STORE_WP_ROOT" 2>/dev/null)" ]]
 }
 
+# base_store_manifest_value <key>: prints a value (wp, wc, php) from the manifest.
+base_store_manifest_value() {
+	sed -n "s/^$1=//p" "$E2E_BASE_STORE_DIR/manifest"
+}
+
 # Must run before the WordPress container starts: the image copies a fresh
 # WordPress into an empty /var/www/html, but leaves an existing one alone.
 restore_base_store_files() {
@@ -183,9 +184,10 @@ restore_base_store_files() {
 
 restore_base_store_db() {
 	info "Importing base store database..."
-	wordpress_cli wp db import - --skip_ssl < "$E2E_BASE_STORE_DIR/db.sql" > /dev/null
-	INSTALLED_WC_VERSION=$(cli_debug wp plugin get woocommerce --field=version)
-	success "Base store restored (WordPress $(cli_debug wp core version), WooCommerce ${INSTALLED_WC_VERSION})"
+	cli wp db import - --skip_ssl < "$E2E_BASE_STORE_DIR/db.sql"
+	# The manifest records the versions installed in this exact tree and database.
+	INSTALLED_WC_VERSION=$(base_store_manifest_value wc)
+	success "Base store restored"
 }
 
 save_base_store_snapshot() {

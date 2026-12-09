@@ -55,6 +55,13 @@ cli_debug()
 	wordpress_cli "$@"
 }
 
+# version_gte <version> <minimum>: true when version >= minimum. Compares on the
+# host with `sort -V`, so it costs no WordPress boot.
+version_gte()
+{
+	[[ "$(printf '%s\n' "$2" "$1" | sort -V | head -1)" == "$2" ]]
+}
+
 # Every `wp` call boots WordPress and its plugins, about half a second each.
 # wp_batch queues a command (the arguments you would pass to `wp`); wp_batch_run
 # runs the queue in one WP-CLI process through wp-cli-batch.php, in order,
