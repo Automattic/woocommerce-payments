@@ -414,6 +414,21 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 				'/cart/?ref=received&woopayments-custom-session=1',
 				false,
 			],
+			'non-numeric order ID in the path'            => [
+				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
+				'/checkout/received/abc/?woopayments-custom-session=1',
+				false,
+			],
+			'non-numeric order ID in the query arg'       => [
+				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
+				'/?page_id=7&received=abc&woopayments-custom-session=1',
+				false,
+			],
+			'empty order ID in the query arg'             => [
+				self::RENAMED_ORDER_RECEIVED_ENDPOINT,
+				'/?page_id=7&received=&woopayments-custom-session=1',
+				false,
+			],
 		];
 	}
 
