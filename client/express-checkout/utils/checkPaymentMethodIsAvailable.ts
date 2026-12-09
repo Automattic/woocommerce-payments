@@ -195,8 +195,6 @@ let probeWaitDeadlines = new Map< string, number >();
 let timedOutProbe: { key: string; probe: AvailabilityProbe } | null = null;
 // The Stripe promise a re-check is already waiting on.
 let recheckPendingFor: Promise< Stripe > | null = null;
-// Hidden element checks a re-check is already waiting on.
-const recheckPendingForProbes = new WeakSet< AvailabilityProbe >();
 
 const getProbeKey = (
 	amount: number,
@@ -257,11 +255,6 @@ function recheckWhenStripeArrives( stripePromise: Promise< Stripe > ) {
  * when its frames load slowly. It is left mounted so it still can.
  */
 function recheckWhenProbeSettles( probe: AvailabilityProbe ) {
-	if ( recheckPendingForProbes.has( probe ) ) {
-		return;
-	}
-	recheckPendingForProbes.add( probe );
-
 	probe.then( ( availablePaymentMethods ) => {
 		if ( timedOutProbe?.probe === probe ) {
 			timedOutProbe = null;
@@ -396,8 +389,12 @@ async function checkAllExpressMethodsAvailability(
 	abandonTimedOutProbeUnless( probeKey );
 
 	if ( availablePaymentMethods === settleTimeout ) {
-		timedOutProbe = { key: probeKey, probe };
-		recheckWhenProbeSettles( probe );
+		// The express methods checked after the first find this probe here
+		// already, with its re-check in place.
+		if ( timedOutProbe?.probe !== probe ) {
+			timedOutProbe = { key: probeKey, probe };
+			recheckWhenProbeSettles( probe );
+		}
 		return {};
 	}
 
