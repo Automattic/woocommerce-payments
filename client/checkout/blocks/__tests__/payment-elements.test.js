@@ -209,17 +209,6 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		}
 	);
 
-	it( 'tells the Place Order guard once its refusal is in place while Stripe is missing', () => {
-		renderFields();
-
-		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith( GATEWAY_ID, {
-			waitsForStripeJs: true,
-		} );
-		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
-			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
-		);
-	} );
-
 	it( 'tells the Place Order guard only once Blocks takes up its refusal', () => {
 		const { PaymentEvents, getCommittedObservers } =
 			createFakePaymentEvents();
@@ -250,6 +239,9 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		);
 
 		expect( registerPlaceOrderCheck ).toHaveBeenCalledTimes( 1 );
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith( GATEWAY_ID, {
+			waitsForStripeJs: true,
+		} );
 		expect( committedObserversAtRegistration ).toBe( 1 );
 	} );
 

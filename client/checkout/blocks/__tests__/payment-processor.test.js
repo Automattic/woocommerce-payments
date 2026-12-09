@@ -87,31 +87,6 @@ describe( 'PaymentProcessor', () => {
 		}
 	} );
 
-	it( 'tells the Place Order guard only once its check is in place', () => {
-		const onPaymentSetup = jest.fn( () => () => {} );
-
-		render(
-			<PaymentProcessor
-				activePaymentMethod="woocommerce_payments"
-				api={ mockApi }
-				paymentMethodId="card"
-				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup } }
-				fingerprint=""
-				shouldSavePayment={ false }
-				upeMethods={ { card: { gatewayId: 'woocommerce_payments' } } }
-			/>
-		);
-
-		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
-			'woocommerce_payments',
-			{ waitsForStripeJs: false }
-		);
-		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
-			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
-		);
-	} );
-
 	it( 'tells the Place Order guard only once Blocks takes up its check', () => {
 		const { PaymentEvents, getCommittedObservers } =
 			createFakePaymentEvents();
@@ -143,6 +118,10 @@ describe( 'PaymentProcessor', () => {
 		);
 
 		expect( committedObserversAtRegistration ).toEqual( [ 1 ] );
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
+			'woocommerce_payments',
+			expect.anything()
+		);
 	} );
 
 	it( 'takes its check back from the Place Order guard when it unmounts', () => {

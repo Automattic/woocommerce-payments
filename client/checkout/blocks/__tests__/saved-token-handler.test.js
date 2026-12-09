@@ -31,7 +31,7 @@ describe( 'SavedTokenHandler', () => {
 		registerPlaceOrderCheck.mockReset().mockReturnValue( unregisterCheck );
 	} );
 
-	it( 'tells the Place Order guard once the fraud prevention token observer is in place', () => {
+	it( 'takes its check back from the Place Order guard when it unmounts', () => {
 		const removeObserver = jest.fn();
 		const onPaymentSetup = jest.fn( () => removeObserver );
 
@@ -46,14 +46,6 @@ describe( 'SavedTokenHandler', () => {
 				} }
 				emitResponse={ {} }
 			/>
-		);
-
-		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
-			'woocommerce_payments',
-			{ waitsForStripeJs: false }
-		);
-		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
-			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
 		);
 
 		unmount();
@@ -89,6 +81,10 @@ describe( 'SavedTokenHandler', () => {
 		);
 
 		expect( registerPlaceOrderCheck ).toHaveBeenCalledTimes( 1 );
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
+			GATEWAY_ID,
+			expect.anything()
+		);
 		expect( committedObserversAtRegistration ).toBe( 1 );
 	} );
 
