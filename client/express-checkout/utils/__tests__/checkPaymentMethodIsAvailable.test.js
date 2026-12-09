@@ -588,16 +588,15 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				amazonPay: true,
 			};
 			const CART_CHANGE_DELAY_MS = 2000;
-			let lateReady;
+			const lateReady = () =>
+				eventHandlers.ready( {
+					availablePaymentMethods: AVAILABLE_METHODS,
+				} );
 
 			beforeEach( () => {
 				jest.useFakeTimers();
-				mockEceButton.mount.mockImplementation( () => {
-					lateReady = () =>
-						eventHandlers.ready( {
-							availablePaymentMethods: AVAILABLE_METHODS,
-						} );
-				} );
+				// The element mounts but never reports.
+				notifyOnMount = jest.fn();
 			} );
 
 			it( 'resolves false after 5 s', async () => {
@@ -734,7 +733,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 						ms
 					);
 				};
-				mockEceButton.mount
+				notifyOnMount
 					.mockImplementationOnce( readyAfter( 0 ) )
 					.mockImplementationOnce( readyAfter( 1000 ) );
 				await Promise.all( [
