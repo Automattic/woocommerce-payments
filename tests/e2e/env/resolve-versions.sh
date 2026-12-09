@@ -13,7 +13,8 @@ is_version() {
 fetch_json_field() {
 	local url=$1
 	local field=$2
-	curl --globoff --silent --show-error --fail --retry 3 --retry-all-errors --max-time 20 "$url" 2> /dev/null | jq -r "$field // empty" 2> /dev/null
+	# The snapshot is only a speed-up: give up quickly rather than hold the job.
+	curl --globoff --silent --show-error --fail --retry 2 --retry-all-errors --connect-timeout 5 --max-time 10 "$url" 2> /dev/null | jq -r "$field // empty" 2> /dev/null
 }
 
 resolve() {
@@ -34,4 +35,5 @@ resolve() {
 }
 
 echo "wp=$(resolve "${E2E_WP_VERSION:-latest}" 'https://api.wordpress.org/core/version-check/1.7/' '.offers[0].version')"
-echo "wc=$(resolve "${E2E_WC_VERSION:-latest}" 'https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request[slug]=woocommerce' '.version')"
+# Without the fields turned off, the response carries every past release (about 115 KB instead of 1 KB).
+echo "wc=$(resolve "${E2E_WC_VERSION:-latest}" 'https://api.wordpress.org/plugins/info/1.2/?action=plugin_information&request[slug]=woocommerce&request[fields][versions]=0&request[fields][sections]=0&request[fields][reviews]=0&request[fields][description]=0&request[fields][screenshots]=0&request[fields][banners]=0&request[fields][contributors]=0' '.version')"
