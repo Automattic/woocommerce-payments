@@ -256,6 +256,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 
 		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY, (string) $new_fee );
 		$order->update_meta_data( '_wcpay_net', (string) $new_net );
+		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $currency ) );
 		$order->add_order_note(
 			sprintf(
 				/* translators: %1$s: old fee, %2$s: new fee, %3$s: old net, %4$s: new net. */

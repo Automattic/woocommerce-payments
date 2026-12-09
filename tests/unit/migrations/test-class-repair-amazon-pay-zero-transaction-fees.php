@@ -165,6 +165,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$order = wc_get_order( $order->get_id() );
 		$this->assertEquals( 0.65, $order->get_meta( '_wcpay_transaction_fee' ) );
 		$this->assertEquals( 11.35, $order->get_meta( '_wcpay_net' ) );
+		$this->assertSame( 'USD', $order->get_meta( '_wcpay_transaction_fee_currency' ) );
 		$notes = wc_get_order_notes( [ 'order_id' => $order->get_id() ] );
 		$this->assertCount( 1, $notes );
 		$this->assertStringContainsString( 'corrected the transaction fee', $notes[0]->content );
@@ -216,6 +217,33 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$order = wc_get_order( $order->get_id() );
 		$this->assertEqualsWithDelta( $expected_fee, (float) $order->get_meta( '_wcpay_transaction_fee' ), 0.0001 );
 		$this->assertEqualsWithDelta( $expected_net, (float) $order->get_meta( '_wcpay_net' ), 0.0001 );
+	}
+
+	public function test_repair_order_stores_the_fee_currency_in_uppercase() {
+		$order = $this->create_order();
+		$this->mock_charge( $this->charge( 1200, 1135, [ 'currency' => 'jpy' ] ) );
+
+		$this->repair->repair_order( $order );
+
+		$this->assertSame( 'JPY', wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee_currency' ) );
+	}
+
+	public function test_repair_order_stores_the_settlement_currency_for_a_cross_currency_charge() {
+		$order = $this->create_order();
+		$this->mock_charge(
+			$this->charge(
+				1200,
+				1040,
+				[
+					'charge_currency' => 'eur',
+					'fx_to_amount'    => 1100,
+				]
+			)
+		);
+
+		$this->repair->repair_order( $order );
+
+		$this->assertSame( 'USD', wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee_currency' ) );
 	}
 
 	public function test_repair_order_leaves_a_genuine_zero_fee_alone() {
