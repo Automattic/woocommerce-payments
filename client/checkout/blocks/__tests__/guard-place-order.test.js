@@ -441,10 +441,12 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 	} );
 
-	it( 'logs a warning when payment methods are still loading 10 s after page load', () => {
+	it( 'logs a warning when payment methods are still loading 15 s after page load', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 14999 );
+		expect( console ).not.toHaveWarned();
+		jest.advanceTimersByTime( 1 );
 
 		expect( console ).toHaveWarnedWith(
 			'WooPayments: Place Order is on hold because WooCommerce has not finished loading the payment methods. ' +
@@ -456,7 +458,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		loadPaymentMethods();
 
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		expect( console ).not.toHaveWarned();
 	} );
@@ -479,7 +481,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 
 		unsubscribe();
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		expect( console ).not.toHaveWarned();
 	} );
@@ -497,13 +499,12 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 				"The payment form couldn't load, which can happen when an ad blocker or privacy extension is active. " +
 				'Please choose another payment method or refresh the page.'
 		);
-		expect( console ).toHaveWarned();
 	} );
 
 	it( 'asks the shopper to refresh when the payment methods never finish loading', () => {
 		window.Stripe = jest.fn();
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
@@ -515,10 +516,10 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		expect( console ).toHaveWarned();
 	} );
 
-	it( 'keeps asking the shopper to wait until 10 s after page load', () => {
+	it( 'keeps asking the shopper to wait until 15 s after page load, while the express checks may still be waiting', () => {
 		window.Stripe = jest.fn();
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
-		jest.advanceTimersByTime( 9999 );
+		jest.advanceTimersByTime( 14999 );
 
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
@@ -529,11 +530,11 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 	} );
 
-	it( 'keeps asking the shopper to wait after 10 s when only the fields are left to mount', () => {
+	it( 'keeps asking the shopper to wait after 15 s when only the fields are left to mount', () => {
 		window.Stripe = jest.fn();
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		dispatch( 'wc/store/payment' ).setInitialized( true );
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
