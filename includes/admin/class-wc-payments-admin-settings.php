@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Admin
  */
 
+use WCPay\Internal\Service\SettingsScreenService;
+
 /**
  * WC_Payments_Admin_Settings class.
  */
@@ -334,6 +336,13 @@ class WC_Payments_Admin_Settings {
 	 * @return string URL of the configuration screen for this gateway
 	 */
 	public static function get_settings_url( $query_args = [] ) {
+		if ( SettingsScreenService::is_screen_available() ) {
+			$method = isset( $query_args['method'] ) && is_string( $query_args['method'] ) ? $query_args['method'] : '';
+			unset( $query_args['method'] );
+			$url = SettingsScreenService::get_url_for_method( $method );
+			return ! empty( $query_args ) ? add_query_arg( $query_args, $url ) : $url; // nosemgrep: audit.php.wp.security.xss.query-arg -- constant base URL is used.
+		}
+
 		return admin_url( add_query_arg( array_merge( self::$settings_url_params, $query_args ), 'admin.php' ) ); // nosemgrep: audit.php.wp.security.xss.query-arg -- constant string is passed in.
 	}
 }
