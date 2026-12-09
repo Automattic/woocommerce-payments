@@ -102,8 +102,8 @@ runs:
       shell: bash
       run: |
         bash tests/e2e/env/resolve-versions.sh | tee -a "$GITHUB_OUTPUT"
-        # Everything that shapes the snapshot. Computed once so the restore and save keys cannot drift apart.
-        echo "inputs=${{ hashFiles('tests/e2e/env/base-store.sh', 'tests/e2e/env/setup.sh', 'tests/e2e/env/shared.sh', 'tests/e2e/config/users.json', 'tests/e2e/env/default.env') }}" | tee -a "$GITHUB_OUTPUT"
+        # Everything else that shapes the snapshot. Computed once so the restore and save keys cannot drift apart.
+        echo "key-prefix=e2e-base-store-v1-${{ runner.os }}-php${E2E_PHP_VERSION:-8.4}-${{ hashFiles('tests/e2e/env/base-store.sh', 'tests/e2e/env/setup.sh', 'tests/e2e/env/shared.sh', 'tests/e2e/config/users.json', 'tests/e2e/env/default.env') }}" | tee -a "$GITHUB_OUTPUT"
 
     - name: Restore base store snapshot
       id: base-store
@@ -111,7 +111,7 @@ runs:
       uses: actions/cache/restore@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
       with:
         path: tests/e2e/.cache/base-store
-        key: e2e-base-store-v1-${{ runner.os }}-php${{ env.E2E_PHP_VERSION || '8.4' }}-wp${{ steps.e2e-versions.outputs.wp }}-wc${{ steps.e2e-versions.outputs.wc }}-${{ steps.e2e-versions.outputs.inputs }}
+        key: ${{ steps.e2e-versions.outputs.key-prefix }}-wp${{ steps.e2e-versions.outputs.wp }}-wc${{ steps.e2e-versions.outputs.wc }}
 
     # Prepare test environment
     - name: Prepare test environment
@@ -140,7 +140,7 @@ runs:
       uses: actions/cache/save@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
       with:
         path: tests/e2e/.cache/base-store
-        key: e2e-base-store-v1-${{ runner.os }}-php${{ steps.base-store-manifest.outputs.php }}-wp${{ steps.base-store-manifest.outputs.wp }}-wc${{ steps.base-store-manifest.outputs.wc }}-${{ steps.e2e-versions.outputs.inputs }}
+        key: ${{ steps.e2e-versions.outputs.key-prefix }}-wp${{ steps.base-store-manifest.outputs.wp }}-wc${{ steps.base-store-manifest.outputs.wc }}
 
     # Cache Playwright browser binaries to avoid re-downloading ~150MB on every job.
     - name: Get Playwright version
