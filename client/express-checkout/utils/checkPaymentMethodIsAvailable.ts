@@ -200,6 +200,19 @@ const getProbeKey = (
 	) }`;
 
 /**
+ * Express buttons that time out just stay hidden, with nothing on the page to
+ * say why, so say so where it can be diagnosed.
+ */
+function warnWaitTimedOut( waitedFor: string, deadline: number ) {
+	const waitedMs = Date.now() - ( deadline - stripeJsSlowLoadMs );
+	// eslint-disable-next-line no-console
+	console.warn(
+		`WooPayments: stopped waiting for ${ waitedFor } after ${ waitedMs } ms (timeout: ${ stripeJsSlowLoadMs } ms). ` +
+			'Express payment methods stay hidden until it responds.'
+	);
+}
+
+/**
  * Asks Blocks to run canMakePayment again. The action is internal to
  * WooCommerce Blocks: without it, express buttons hidden after a wait just
  * stay hidden until the next cart change.
@@ -230,6 +243,7 @@ function recheckWhenStripeArrives( stripePromise: Promise< Stripe > ) {
 		return;
 	}
 	recheckPendingFor = stripePromise;
+	warnWaitTimedOut( 'Stripe.js', stripeWaitDeadline );
 
 	stripePromise.then(
 		( stripe ) => {
@@ -327,6 +341,10 @@ async function awaitProbeWithinDeadline(
 		// already, with its re-check in place.
 		if ( timedOutProbe?.probe !== probe ) {
 			timedOutProbe = { key: probeKey, probe };
+			warnWaitTimedOut(
+				"Stripe's hidden Express Checkout Element",
+				deadline
+			);
 			recheckWhenProbeSettles( probe );
 		}
 		return {};

@@ -462,6 +462,10 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			await jest.advanceTimersByTimeAsync( 1 );
 
 			await expect( result ).resolves.toBe( false );
+			expect( console ).toHaveWarnedWith(
+				'WooPayments: stopped waiting for Stripe.js after 5000 ms (timeout: 5000 ms). ' +
+					'Express payment methods stay hidden until it responds.'
+			);
 		} );
 
 		it( 'shares one 5 s wait across the express methods checked in turn', async () => {
@@ -499,6 +503,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 
 			expect( isDone ).toBe( true );
 			await expect( results ).resolves.toEqual( [ false, false, false ] );
+			expect( console ).toHaveWarned();
+			// eslint-disable-next-line no-console
+			expect( console.warn.mock.calls ).toHaveLength( 1 );
 		} );
 
 		it( 'uses Stripe on a later call once it arrives late', async () => {
@@ -532,6 +539,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect(
 				mockApi.loadStripeForExpressCheckout
 			).toHaveBeenCalledTimes( 1 );
+			expect( console ).toHaveWarned();
 		} );
 
 		it( 'asks block checkout to check the express methods again once Stripe.js arrives late', async () => {
@@ -566,6 +574,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
 				1
 			);
+			expect( console ).toHaveWarned();
 		} );
 
 		it( 'does not ask for another check when Stripe.js loads in time', async () => {
@@ -616,6 +625,10 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				await jest.advanceTimersByTimeAsync( 1 );
 
 				await expect( result ).resolves.toBe( false );
+				expect( console ).toHaveWarnedWith(
+					"WooPayments: stopped waiting for Stripe's hidden Express Checkout Element after 5000 ms (timeout: 5000 ms). " +
+						'Express payment methods stay hidden until it responds.'
+				);
 			} );
 
 			it( 'shares one 5 s wait across the express methods checked in turn', async () => {
@@ -653,6 +666,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					false,
 					false,
 				] );
+				expect( console ).toHaveWarned();
+				// eslint-disable-next-line no-console
+				expect( console.warn.mock.calls ).toHaveLength( 1 );
 			} );
 
 			it( 'asks block checkout to check again once the element becomes ready', async () => {
@@ -684,6 +700,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				).toHaveBeenCalledTimes( 1 );
 				expect( resultAfterReady ).toBe( true );
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+				expect( console ).toHaveWarned();
 			} );
 
 			it( 'asks for one re-check when the express methods all ran out of time on the same element', async () => {
@@ -718,6 +735,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).toHaveBeenCalledTimes( 1 );
+				expect( console ).toHaveWarned();
 			} );
 
 			// A store whose frames load: the first cart's element reported in
@@ -801,6 +819,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
 				] );
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+				expect( console ).toHaveWarned();
 			} );
 
 			// Blocks starts a new run on a cart change even while the previous
@@ -843,6 +862,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
 				] );
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+				expect( console ).toHaveWarned();
 			} );
 
 			describe( 'with a separate element per cart', () => {
@@ -895,6 +915,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					expect(
 						buttons[ 0 ].mount.mock.calls[ 0 ][ 0 ].isConnected
 					).toBe( false );
+					expect( console ).toHaveWarned();
 				} );
 
 				it.each( [ 'ready', 'loaderror' ] )(
@@ -933,6 +954,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 						expect(
 							mockUpdateAvailablePaymentMethods
 						).not.toHaveBeenCalled();
+						expect( console ).toHaveWarned();
 					}
 				);
 			} );
@@ -954,6 +976,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).not.toHaveBeenCalled();
+				expect( console ).toHaveWarned();
 			} );
 		} );
 
@@ -980,6 +1003,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					),
 					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
 				] );
+				expect( console ).toHaveWarned();
 			};
 
 			// Lets the late settlement run, then waits one real tick so that a
