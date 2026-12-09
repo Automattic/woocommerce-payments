@@ -52,13 +52,6 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	private $previous_request_globals;
 
 	/**
-	 * Order-received endpoint slug before the test.
-	 *
-	 * @var string|false
-	 */
-	private $previous_order_received_endpoint;
-
-	/**
 	 * Names of the cookies WooCommerce tried to set, in order.
 	 * @var string[]
 	 */
@@ -70,8 +63,7 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->previous_request_globals         = [ $_SERVER, $_COOKIE, $_REQUEST ];
-		$this->previous_order_received_endpoint = get_option( self::ORDER_RECEIVED_ENDPOINT_OPTION );
+		$this->previous_request_globals = [ $_SERVER, $_COOKIE, $_REQUEST ];
 		unset(
 			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'],
 			$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'],
@@ -100,11 +92,6 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		wp_set_current_user( $this->previous_user_id );
 		[ $_SERVER, $_COOKIE, $_REQUEST ] = $this->previous_request_globals;
-		if ( false === $this->previous_order_received_endpoint ) {
-			delete_option( self::ORDER_RECEIVED_ENDPOINT_OPTION );
-		} else {
-			update_option( self::ORDER_RECEIVED_ENDPOINT_OPTION, $this->previous_order_received_endpoint );
-		}
 
 		WC()->session = $this->previous_session;
 		WC()->cart    = $this->previous_cart;
