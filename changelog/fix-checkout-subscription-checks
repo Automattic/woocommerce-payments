@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Improve checkout and subscription checks for order totals, billing dates and currencies.
