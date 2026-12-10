@@ -1528,11 +1528,9 @@ class WC_Payments_Utils {
 	 *
 	 * Stripe.js is a parser-blocking footer script, so the page's DOMContentLoaded (and, on product
 	 * pages, the gallery WooCommerce reveals then) waits for it to download and run. Our bundles wait
-	 * for `window.Stripe` themselves, so they don't need that. With `async`, Stripe.js runs after the
-	 * page is parsed: code that reads `window.Stripe` as soon as it runs, on DOMContentLoaded or in a
-	 * jQuery ready callback can find it undefined. So the tag only changes when Stripe.js is on the page
-	 * because our bundles depend on it, and stays as it was when anyone enqueues `stripe` by name, when
-	 * its registration carries a loading strategy, or when another script or inline script depends on it.
+	 * for `window.Stripe` themselves, so they don't need that. Code that reads `window.Stripe` as soon as
+	 * it runs, on DOMContentLoaded or in a jQuery ready callback, can find it undefined with `async`, so
+	 * the tag only changes when stripe_js_dependents_wait_for_it() says nothing else relies on it.
 	 *
 	 * WordPress passes enqueued tags through `wp_script_attributes` from version 6.4. On 6.0 to 6.3 the
 	 * filter never sees the tag, so Stripe.js stays parser-blocking there, as before.
@@ -1566,11 +1564,9 @@ class WC_Payments_Utils {
 			return $attributes;
 		}
 
-		if ( ! self::stripe_js_dependents_wait_for_it() ) {
-			return $attributes;
+		if ( self::stripe_js_dependents_wait_for_it() ) {
+			$attributes['async'] = true;
 		}
-
-		$attributes['async'] = true;
 
 		return $attributes;
 	}
