@@ -8,6 +8,8 @@
 		display: grid;
 		grid-template-columns: auto minmax( 0, 1fr ) auto auto;
 		grid-auto-flow: dense;
+		// The classic row paints white; here it sits on the card's surface, like its token colors.
+		background: none;
 		column-gap: var( --wpds-dimension-gap-lg );
 		row-gap: var( --wpds-dimension-gap-sm );
 		align-items: start;
@@ -35,6 +37,7 @@
 	}
 
 	.payment-method-item__label {
+		color: var( --wpds-color-foreground-content-neutral );
 		font-weight: var( --wpds-typography-font-weight-default );
 		font-size: var( --wpds-typography-font-size-md );
 	}
