@@ -111,6 +111,7 @@ describe( 'StoreLogoControl', () => {
 
 	afterEach( () => {
 		jest.clearAllMocks();
+		document.documentElement.lang = '';
 	} );
 
 	it( 'shows the saved logo with its name, type and size', async () => {
@@ -324,10 +325,12 @@ describe( 'StoreLogoControl', () => {
 			screen.getByRole( 'button', { name: 'Add a logo' } )
 		).toHaveFocus();
 
-		const abortError = new Error( 'Aborted' );
-		abortError.name = 'AbortError';
+		// An abort while the response is read arrives as `invalid_json`, not as an `AbortError`.
 		await act( async () => {
-			uploads[ 0 ].reject( abortError );
+			uploads[ 0 ].reject( {
+				code: 'invalid_json',
+				message: 'The response is not a valid JSON response.',
+			} );
 		} );
 
 		expect( onChange ).not.toHaveBeenCalled();
@@ -338,6 +341,71 @@ describe( 'StoreLogoControl', () => {
 			'wcpay_merchant_settings_upload_failed',
 			expect.anything()
 		);
+	} );
+
+	it( 'saves an upload that finishes while the screen is saving', async () => {
+		const onChange = jest.fn();
+		// The screen ignores edits while it saves.
+		const SavingField = ( { isSaving }: { isSaving: boolean } ) => {
+			const [ data, setData ] = useState< Record< string, unknown > >( {
+				woopay_store_logo: '',
+			} );
+			return (
+				<StoreLogoControl
+					data={ data }
+					onChange={ ( edits ) => {
+						if ( ! isSaving ) {
+							onChange( edits );
+							setData( ( current ) => ( {
+								...current,
+								...edits,
+							} ) );
+						}
+					} }
+				/>
+			);
+		};
+		const { container, rerender } = render( <SavingField isSaving /> );
+
+		userEvent.upload(
+			getFileInput( container ),
+			createFile( 'new-logo.png', 'image/png' )
+		);
+		await settleUpload( 0, { id: newLogoId, filename: 'new-logo.png' } );
+
+		expect( onChange ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', { name: /^Replace\s*new-logo\.png/ } )
+		).toBeInTheDocument();
+
+		rerender( <SavingField isSaving={ false } /> );
+
+		expect( onChange ).toHaveBeenCalledWith( {
+			woopay_store_logo: 'file_new',
+		} );
+		expect(
+			screen.getByRole( 'button', { name: /^Replace\s*new-logo\.png/ } )
+		).toBeInTheDocument();
+	} );
+
+	it( 'formats the file size in the admin language', async () => {
+		document.documentElement.lang = 'de-DE';
+		mockApiFetch.mockImplementation( () =>
+			Promise.resolve( {
+				id: savedLogoId,
+				filename: 'saved-logo.png',
+				type: 'png',
+				size: 1536,
+			} )
+		);
+
+		renderControl( savedLogoId );
+
+		expect(
+			await screen.findByRole( 'button', {
+				name: /^Replace\s*saved-logo\.png/,
+			} )
+		).toHaveTextContent( 'PNG · 1,5 KB' );
 	} );
 
 	it( 'removes the logo and moves focus to the picker button', async () => {

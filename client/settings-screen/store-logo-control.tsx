@@ -121,6 +121,21 @@ const isAcceptedType = ( file: File ) =>
  */
 const isolate = ( name: string ) => `\u2068${ name }\u2069`;
 
+/**
+ * Returns the language of the admin page, so numbers match the rest of the screen, or `undefined`
+ * for the browser's language when the page doesn't name a supported one.
+ */
+const getAdminLocale = () => {
+	try {
+		return Intl.NumberFormat.supportedLocalesOf(
+			document.documentElement.lang
+		)[ 0 ];
+	} catch {
+		// An empty or malformed `lang` attribute isn't a language tag.
+		return undefined;
+	}
+};
+
 const kbInBytes = 1024;
 const mbInBytes = 1024 * kbInBytes;
 
@@ -132,7 +147,7 @@ const mbInBytes = 1024 * kbInBytes;
  */
 const formatFileSize = ( bytes: number ) => {
 	const format = ( value: number ) =>
-		value.toLocaleString( undefined, { maximumFractionDigits: 1 } );
+		value.toLocaleString( getAdminLocale(), { maximumFractionDigits: 1 } );
 	if ( bytes >= mbInBytes ) {
 		/* translators: %s: A file size in megabytes. */
 		return sprintf(
@@ -324,11 +339,18 @@ const PendingFile = ( {
  * a drop area that uploads the logo as soon as it is chosen, and shows the upload's status.
  */
 export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
-	const logoId = String( data.woopay_store_logo ?? '' );
+	const savedLogoId = String( data.woopay_store_logo ?? '' );
 	const [ detailsById, setDetailsById ] = useState<
 		Record< string, LogoDetails >
 	>( {} );
 	const [ uploadedId, setUploadedId ] = useState< string >();
+	// An uploaded logo that the form hasn't taken yet. The screen ignores edits while it saves, and an
+	// upload can finish during a save, so the field keeps the ID until the form's value has it.
+	const [ unappliedId, setUnappliedId ] = useState< string >();
+	if ( unappliedId !== undefined && unappliedId === savedLogoId ) {
+		setUnappliedId( undefined );
+	}
+	const logoId = unappliedId ?? savedLogoId;
 	const [ pending, setPending ] = useState< PendingUpload >();
 	const [ error, setError ] = useState( '' );
 	const chooseRef = useRef< HTMLButtonElement >( null );
@@ -376,6 +398,13 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 
 	// Stop a running upload when the field goes away.
 	useEffect( () => () => abortRef.current?.abort(), [] );
+
+	// The screen passes a new `onChange` after each render, so this retries until the form takes it.
+	useEffect( () => {
+		if ( unappliedId !== undefined && unappliedId !== savedLogoId ) {
+			onChange( { woopay_store_logo: unappliedId } );
+		}
+	}, [ unappliedId, savedLogoId, onChange ] );
 
 	const upload = async ( file: File ) => {
 		abortRef.current?.abort();
@@ -441,7 +470,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 					size: file.size,
 				},
 			} ) );
-			onChange( { woopay_store_logo: id } );
+			setUnappliedId( id );
 		} );
 		if ( hadFocus ) {
 			chooseRef.current?.focus();
@@ -549,6 +578,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		// Removing the logo only clears the setting. It doesn't delete the uploaded file.
 		flushSync( () => {
 			setError( '' );
+			setUnappliedId( undefined );
 			onChange( { woopay_store_logo: '' } );
 		} );
 		chooseRef.current?.focus();
