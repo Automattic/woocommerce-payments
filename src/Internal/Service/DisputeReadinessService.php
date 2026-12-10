@@ -218,7 +218,7 @@ class DisputeReadinessService {
 		$is_confirmed  = $needs_review && $this->is_statement_descriptor_confirmed( $descriptor );
 		$status        = ! $is_empty && ( ! $needs_review || $is_confirmed ) ? self::STATUS_COMPLETE : self::STATUS_INCOMPLETE;
 		$action_label  = __( 'Fix it', 'woocommerce-payments' );
-		$settings_url  = admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments' );
+		$settings_url  = \WC_Payments_Admin_Settings::get_settings_url();
 		$review_prompt = null;
 
 		if ( self::STATUS_INCOMPLETE === $status && $needs_review ) {
@@ -265,7 +265,7 @@ class DisputeReadinessService {
 			'label'       => __( 'Customer support contact linked in order emails', 'woocommerce-payments' ),
 			'description' => __( 'Give customers a direct way to reach you from their order emails to handle issues quickly.', 'woocommerce-payments' ),
 			'actionLabel' => __( 'Fix it', 'woocommerce-payments' ),
-			'actionUrl'   => admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments' ),
+			'actionUrl'   => \WC_Payments_Admin_Settings::get_settings_url(),
 		];
 	}
 
