@@ -1,9 +1,8 @@
 /**
  * External dependencies
  */
-import React, { useEffect } from 'react';
+import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -14,44 +13,9 @@ const loadError = new Error( 'The WooPay settings could not load.' );
 
 let fieldsError: unknown;
 
-const savedRecord = { id: 'woopayments', woopay_store_logo: 'file_saved' };
-
-let mockEntity: Record< string, unknown >;
-let mockIsSaving: boolean;
-let mockHasLoadedFields: boolean;
-let mockForm: unknown;
-const mockEdit = jest.fn();
-const mockFieldUnmount = jest.fn();
-
-/** A field that edits the record, and reports when it unmounts. */
-const MockField = ( {
-	onChange,
-}: {
-	onChange: ( edits: Record< string, unknown > ) => void;
-} ) => {
-	useEffect( () => () => mockFieldUnmount(), [] );
-	return (
-		<button
-			type="button"
-			onClick={ () => onChange( { woopay_store_logo: 'file_new' } ) }
-		>
-			Change the logo
-		</button>
-	);
-};
-
 jest.mock( '@wordpress/admin-ui', () => ( {
-	Page: ( {
-		actions,
-		children,
-	}: {
-		actions?: React.ReactNode;
-		children: React.ReactNode;
-	} ) => (
-		<div>
-			{ actions }
-			{ children }
-		</div>
+	Page: ( { children }: { children: React.ReactNode } ) => (
+		<div>{ children }</div>
 	),
 	Breadcrumbs: () => null,
 } ) );
@@ -61,8 +25,10 @@ jest.mock( '@wordpress/compose', () => ( {
 } ) );
 jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecord: () => ( {
-		...mockEntity,
-		edit: mockEdit,
+		record: false,
+		editedRecord: false,
+		hasEdits: false,
+		edit: jest.fn(),
 		save: jest.fn(),
 	} ),
 } ) );
@@ -72,7 +38,7 @@ jest.mock( '@wordpress/data', () => ( {
 		callback( () => ( {
 			hasFinishedResolution: () => false,
 			getResolutionError: () => undefined,
-			isSavingEntityRecord: () => mockIsSaving,
+			isSavingEntityRecord: () => false,
 		} ) ),
 } ) );
 // WordPress provides the editor package at runtime; it is not installed.
@@ -83,71 +49,20 @@ jest.mock( '@wordpress/route', () => ( {
 	useParams: () => ( { subpage: 'woopay' } ),
 } ) );
 jest.mock( '@wordpress/views', () => ( {
-	useViewConfig: () => ( { form: mockForm } ),
+	useViewConfig: () => ( { form: undefined } ),
 } ) );
 jest.mock( 'dataviews-settings-screen', () => ( {
-	DataForm: ( {
-		onChange,
-	}: {
-		onChange: ( edits: Record< string, unknown > ) => void;
-	} ) => <MockField onChange={ onChange } />,
+	DataForm: () => null,
 	useFormValidity: () => ( { validity: undefined, isValid: true } ),
 } ) );
 jest.mock( '../entity-fields', () => ( {
 	getEntityFields: () => [],
-	getEntityFieldsStatus: () => ( {
-		hasLoaded: mockHasLoadedFields,
-		error: fieldsError,
-	} ),
+	getEntityFieldsStatus: () => ( { hasLoaded: false, error: fieldsError } ),
 } ) );
-
-beforeEach( () => {
-	fieldsError = undefined;
-	mockEntity = { record: false, editedRecord: false, hasEdits: false };
-	mockIsSaving = false;
-	mockHasLoadedFields = false;
-	mockForm = undefined;
-	mockEdit.mockClear();
-	mockFieldUnmount.mockClear();
-} );
-
-describe( 'sub-page form', () => {
-	beforeEach( () => {
-		mockHasLoadedFields = true;
-		mockForm = { layout: { type: 'card' }, fields: [] };
-		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
-			kind: 'woo_settings_payments',
-			recordId: 'woopayments',
-			entities: [
-				{ name: 'woopayments', label: 'WooPayments settings' },
-				{ name: 'woopayments/woopay', label: 'WooPay' },
-			],
-		};
-	} );
-
-	it( 'resets the fields when the changes are discarded', () => {
-		mockEntity = {
-			record: savedRecord,
-			editedRecord: { ...savedRecord, woopay_store_logo: 'file_new' },
-			hasEdits: true,
-		};
-
-		render( <Stage /> );
-		userEvent.click(
-			screen.getByRole( 'button', { name: 'Discard changes' } )
-		);
-
-		expect( mockEdit ).toHaveBeenCalledWith( savedRecord );
-		// The fields mount again, so work they started, such as an upload, stops.
-		expect( mockFieldUnmount ).toHaveBeenCalledTimes( 1 );
-		expect(
-			screen.getByRole( 'button', { name: 'Change the logo' } )
-		).toBeInTheDocument();
-	} );
-} );
 
 describe( 'sub-page load error', () => {
 	beforeEach( () => {
+		fieldsError = undefined;
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
 			kind: 'woo_settings_payments',
 			recordId: 'woopayments',

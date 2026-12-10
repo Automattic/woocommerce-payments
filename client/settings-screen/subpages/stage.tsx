@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
 import { Spinner } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
@@ -19,6 +19,13 @@ import type { Field, Form } from 'dataviews-settings-screen';
  * Internal dependencies
  */
 import { getEntityFields, getEntityFieldsStatus } from './entity-fields';
+import {
+	discardDraft,
+	editDraft,
+	getChanges,
+	saveDraft,
+	useDraft,
+} from './draft';
 import { getCrumbs, getSubPage, SubPage } from './pages';
 
 type Settings = Record< string, unknown >;
@@ -59,7 +66,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[]
 	);
-	const { invalidateResolution } = useDispatch( 'core' );
+	const { invalidateResolution, saveEntityRecord } = useDispatch( 'core' );
 	useEffect( () => {
 		if ( wasLoaded ) {
 			invalidateResolution( 'getEntityRecord', [ kind, name, recordId ] );
@@ -68,8 +75,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
 
-	const { record, editedRecord, hasEdits, edit, save } =
-		useEntityRecord< Settings >( kind, name, recordId );
+	const { record } = useEntityRecord< Settings >( kind, name, recordId );
+	const draft = useDraft( name );
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const { form } = useViewConfig( { kind, name } );
 	// Discarding mounts the fields again, so work a field started, such as an upload, stops with it.
@@ -78,7 +85,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		status: 'success' | 'error';
 		message: string;
 	} >();
-	const { fields, hasFields, isSaving, loadError } = useSelect(
+	const { fields, hasFields, loadError } = useSelect(
 		( select ) => {
 			const core = select( 'core' );
 			const editor = select( editorStore );
@@ -86,7 +93,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			return {
 				fields: getEntityFields( editor, kind, name ),
 				hasFields: fieldsStatus.hasLoaded,
-				isSaving: core.isSavingEntityRecord( kind, name, recordId ),
 				loadError:
 					core.getResolutionError( 'getEntityRecord', [
 						kind,
@@ -98,45 +104,34 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		[ kind, name, recordId ]
 	);
 	// The record is `false` until it loads. Validate without fields until then, so their getters never read it.
-	const data = ( editedRecord as Settings | false ) || undefined;
+	const savedRecord = ( record as Settings | false ) || undefined;
+	const data = savedRecord && { ...savedRecord, ...draft.edits };
+	const changes = savedRecord ? getChanges( draft.edits, savedRecord ) : {};
+	const hasEdits = Object.keys( changes ).length > 0;
+	const isBusy = draft.isSaving;
 	const { validity, isValid } = useFormValidity(
 		data ?? {},
 		data ? fields : emptyFields,
 		form ?? emptyForm
 	);
-	// Edits made while the settings save stay unsaved changes. core-data compares an edit with the
-	// values from before the save, so an edit back to one of them would be dropped when the response
-	// arrives. They are applied again once the save settles, against the saved values. The buffer
-	// exists only during a save, and a form that closes drops it: applying its edits afterwards would
-	// overwrite newer edits made on the page after it opened again.
-	const editsWhileSavingRef = useRef< Settings | null >( null );
-	useEffect(
-		() => () => {
-			editsWhileSavingRef.current = null;
-		},
-		[]
-	);
-	// The save is under way from the click. core-data marks it as saving only once its request starts,
-	// which on a page that opened again waits for the record to reload.
-	const [ isSubmitting, setIsSubmitting ] = useState( false );
-	const isBusy = isSaving || isSubmitting;
 	const editSettings = ( edits: Settings ) => {
 		setNotice( undefined );
-		edit( edits );
-		if ( editsWhileSavingRef.current ) {
-			Object.assign( editsWhileSavingRef.current, edits );
-		}
+		editDraft( name, edits );
 	};
 	const saveSettings = async () => {
 		if ( isBusy || ! hasEdits || ! isValid ) {
 			return;
 		}
 		setNotice( undefined );
-		setIsSubmitting( true );
-		const editsWhileSaving: Settings = {};
-		editsWhileSavingRef.current = editsWhileSaving;
 		try {
-			await save();
+			await saveDraft( name, changes, ( savedChanges ) =>
+				saveEntityRecord(
+					kind,
+					name,
+					{ id: recordId, ...savedChanges },
+					{ throwOnError: true }
+				)
+			);
 			invalidateResolution( 'getEntityRecord', [
 				kind,
 				recordId,
@@ -154,15 +149,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					__( 'Unable to save settings.', 'woocommerce-payments' )
 				),
 			} );
-		}
-		// The form closed during the save.
-		if ( editsWhileSavingRef.current !== editsWhileSaving ) {
-			return;
-		}
-		editsWhileSavingRef.current = null;
-		setIsSubmitting( false );
-		if ( Object.keys( editsWhileSaving ).length ) {
-			edit( editsWhileSaving );
 		}
 	};
 	const hasLoadError = !! loadError;
@@ -182,11 +168,9 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				size="compact"
 				disabled={ isBusy || ! hasEdits }
 				onClick={ () => {
-					if ( record ) {
-						edit( record );
-						setNotice( undefined );
-						setFormKey( ( key ) => key + 1 );
-					}
+					discardDraft( name );
+					setNotice( undefined );
+					setFormKey( ( key ) => key + 1 );
 				} }
 			>
 				{ __( 'Discard changes', 'woocommerce-payments' ) }
