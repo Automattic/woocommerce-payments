@@ -3406,6 +3406,41 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider order_note_currency_cases
+	 */
+	public function test_order_note_uses_order_currency_decimals( $order_currency, $shopper_currency, $shopper_decimals, $expected_amount ) {
+		$this->order->set_currency( $order_currency );
+		$this->order->set_total( '15.30' );
+		$currency = static function () use ( $shopper_currency ) {
+			return $shopper_currency;
+		};
+		$decimals = static function () use ( $shopper_decimals ) {
+			return $shopper_decimals;
+		};
+
+		update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+		update_option( 'woocommerce_price_num_decimals', 3 );
+		add_filter( 'woocommerce_currency', $currency, 999 );
+		add_filter( 'wc_get_price_decimals', $decimals, 999 );
+		try {
+			$note = $this->order_service->get_payment_failure_note( $this->order, self::PAYMENT_DETAILS_INTENT_ID, '' );
+			$this->assertStringContainsString( $expected_amount . ' ', wp_strip_all_tags( html_entity_decode( $note ) ) );
+		} finally {
+			remove_filter( 'woocommerce_currency', $currency, 999 );
+			remove_filter( 'wc_get_price_decimals', $decimals, 999 );
+		}
+	}
+
+	public static function order_note_currency_cases() {
+		return [
+			'EUR order with JPY selected'            => [ Currency_Code::EURO, Currency_Code::JAPANESE_YEN, 0, '15.30' ],
+			'JPY order with EUR selected'            => [ Currency_Code::JAPANESE_YEN, Currency_Code::EURO, 2, '15' ],
+			'store currency with JPY selected'       => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::JAPANESE_YEN, 0, '15.300' ],
+			'store currency with filtered precision' => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::UNITED_STATES_DOLLAR, 4, '15.3000' ],
+		];
+	}
+
+	/**
 	 * Provider decline details include escaped error data and an optional documentation link.
 	 */
 	public function test_get_provider_decline_message_with_doc_url() {
