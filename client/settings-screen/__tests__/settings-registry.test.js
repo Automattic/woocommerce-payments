@@ -15,6 +15,7 @@ import {
 } from '../settings-registry';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
 import AppleGooglePayExpressCheckoutItem from '../../settings/express-checkout/apple-google-pay-item';
+import { editDraft, getDraft } from '../subpages/draft';
 
 const entity = [ 'woo_settings_payments', 'woopayments', 'woopayments' ];
 const saved = {
@@ -82,6 +83,47 @@ it( 'reuses the real express component and reacts to the shared Discard operatio
 	expect(
 		screen.getByRole( 'link', { name: /Customize/ } )
 	).toBeInTheDocument();
+} );
+
+it( 'reads and writes a sub-page draft instead of the entity', () => {
+	const subPage = 'woopayments/woopay';
+	const parent = createRegistry();
+	parent.register( coreStore );
+	parent.dispatch( coreStore ).addEntities( [
+		{
+			kind: entity[ 0 ],
+			name: subPage,
+			key: 'id',
+			baseURL: '/test/settings',
+		},
+	] );
+	parent.dispatch( coreStore ).receiveEntityRecords( entity[ 0 ], subPage, {
+		...saved,
+		payment_request_button_theme: 'dark',
+	} );
+	const registry = createSettingsRegistry( parent, subPage );
+	const listener = jest.fn();
+	registry.subscribe( listener );
+
+	// Such as the button preview, while the merchant changes the button theme.
+	editDraft( subPage, { payment_request_button_theme: 'light' }, saved );
+
+	expect( listener ).toHaveBeenCalled();
+	expect(
+		registry.select( SETTINGS_STORE_NAME ).getPaymentRequestButtonTheme()
+	).toBe( 'light' );
+
+	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
+
+	expect( getDraft( subPage ).edits ).toEqual( {
+		payment_request_button_theme: 'light',
+		is_woopay_enabled: false,
+	} );
+	expect(
+		parent
+			.select( coreStore )
+			.getEntityRecordEdits( entity[ 0 ], subPage, 'woopayments' )
+	).toBeUndefined();
 } );
 
 describe( 'getCurrentEntityName', () => {
