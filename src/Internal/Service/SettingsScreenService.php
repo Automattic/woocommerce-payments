@@ -653,7 +653,8 @@ class SettingsScreenService {
 		WC_Payments_Utils::register_style(
 			self::SCRIPT_HANDLE,
 			plugins_url( 'dist/settings-screen.css', WCPAY_PLUGIN_FILE ),
-			[],
+			// The reused classic controls include WooCommerce components, such as the fraud rules' amount inputs.
+			[ 'wc-components' ],
 			WC_Payments::get_file_version( 'dist/settings-screen.css' ),
 			'all'
 		);

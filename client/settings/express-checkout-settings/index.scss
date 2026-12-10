@@ -102,40 +102,6 @@
 		margin-bottom: 1em;
 	}
 
-	&__preview {
-		padding: 24px;
-		border: 1px solid rgba( 25, 23, 17, 0.3 );
-		border-radius: 4px;
-		display: flex;
-		justify-content: center;
-		flex-direction: column;
-		gap: 12px;
-
-		@media screen and ( max-width: 782px ) {
-			flex-wrap: wrap;
-
-			& > * {
-				display: block;
-				margin-top: 14px;
-			}
-
-			& > *:first-child {
-				margin-top: 0;
-			}
-		}
-
-		&[data-theme='light'] {
-			background: #2b2b2b;
-		}
-		&[data-theme='light-outline'] {
-			background: #f0f0f0;
-		}
-
-		& > div {
-			margin: 4px;
-		}
-	}
-
 	&__border-radius {
 		display: flex;
 		gap: $gap;
