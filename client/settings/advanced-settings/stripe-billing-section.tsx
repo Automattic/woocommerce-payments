@@ -148,7 +148,6 @@ const StripeBillingSection: React.FC = () => {
 
 	return (
 		<StripeBillingMigrationNoticeContext.Provider value={ noticeContext }>
-			<h4>{ __( 'Subscriptions', 'woocommerce-payments' ) }</h4>
 			<Notices />
 			<StripeBillingToggle onChange={ stripeBillingSettingToggle } />
 			{ isStripeBillingManualCaptureConflictModalOpen && (
