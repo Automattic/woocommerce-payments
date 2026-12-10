@@ -134,10 +134,25 @@
 		margin: 0;
 	}
 
-	.payment-method-item > .wcpay-inline-notice,
-	.payment-method-item > .components-notice {
+	.payment-method-item > .wcpay-inline-notice {
 		margin-inline-start: 52px;
 		margin-inline-end: 56px;
+	}
+
+	// The row dividers, in the theme's stroke color instead of the classic gray.
+	.payment-method-item:not( :last-child ) {
+		box-shadow: inset 0 calc( -1 * var( --wpds-border-width-xs ) ) 0
+			var( --wpds-color-stroke-surface-neutral );
+	}
+
+	.payment-methods
+		.payment-methods-list
+		.payment-method__list-item:first-child {
+		box-shadow:
+			inset 0 var( --wpds-border-width-xs ) 0
+				var( --wpds-color-stroke-surface-neutral ),
+			inset 0 calc( -1 * var( --wpds-border-width-xs ) ) 0
+				var( --wpds-color-stroke-surface-neutral );
 	}
 }
 
@@ -186,6 +201,7 @@
 
 			p {
 				margin: 0;
+				color: var( --wpds-color-foreground-content-neutral-weak );
 			}
 		}
 
