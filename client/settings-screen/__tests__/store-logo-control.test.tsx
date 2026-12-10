@@ -159,16 +159,22 @@ describe( 'StoreLogoControl', () => {
 	} );
 
 	it( 'names the saved logo generically when its details have an unexpected shape', async () => {
-		mockApiFetch.mockImplementation( () =>
-			Promise.resolve( { id: savedLogoId, filename: 42 } )
+		let resolveDetails: ( details: unknown ) => void = () => undefined;
+		mockApiFetch.mockImplementation(
+			() =>
+				new Promise( ( resolve ) => {
+					resolveDetails = resolve;
+				} )
 		);
 
 		renderControl( savedLogoId );
+		// The field shows the generic name while the details load, so check it after they arrive.
+		await act( async () =>
+			resolveDetails( { id: savedLogoId, filename: 42, size: 'big' } )
+		);
 
 		expect(
-			await screen.findByRole( 'button', {
-				name: /^Replace\s*Current logo/,
-			} )
+			screen.getByRole( 'button', { name: /^Replace\s*Current logo$/ } )
 		).toBeInTheDocument();
 	} );
 
