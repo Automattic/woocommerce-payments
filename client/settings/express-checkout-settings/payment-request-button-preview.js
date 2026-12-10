@@ -20,8 +20,10 @@ import {
 	usePaymentRequestButtonBorderRadius,
 	usePaymentRequestEnabledSettings,
 	useWooPayEnabledSettings,
+	useAmazonPayEnabledSettings,
 } from 'wcpay/data/settings';
 import { ExpressCheckoutPreviewComponent } from 'wcpay/express-checkout/block-buttons/components/express-checkout-preview';
+import AmazonPayPreview from 'wcpay/express-checkout/block-buttons/components/amazon-pay-preview';
 
 const buttonSizeToPxMap = {
 	small: 40,
@@ -81,8 +83,13 @@ const PaymentRequestButtonPreview = () => {
 	const [ radius ] = usePaymentRequestButtonBorderRadius();
 	const [ isWooPayEnabled ] = useWooPayEnabledSettings();
 	const [ isPaymentRequestEnabled ] = usePaymentRequestEnabledSettings();
+	const [ isAmazonPayEnabled ] = useAmazonPayEnabledSettings();
 
-	if ( ! isWooPayEnabled && ! isPaymentRequestEnabled ) {
+	if (
+		! isWooPayEnabled &&
+		! isPaymentRequestEnabled &&
+		! isAmazonPayEnabled
+	) {
 		return (
 			<InlineNotice icon status="info" isDismissible={ false }>
 				{ __(
@@ -125,11 +132,24 @@ const PaymentRequestButtonPreview = () => {
 			) ) || <PreviewRequirementsNotice />
 		: null;
 
-	if ( woopayPreview || expressCheckoutButtonPreview ) {
+	// Stripe's Express Checkout Element has no way to force-render Amazon Pay
+	// outside a shopper context, so it never shows here. We draw the same
+	// placeholder the site editor uses instead.
+	const amazonPayPreview = isAmazonPayEnabled ? (
+		<AmazonPayPreview
+			buttonAttributes={ {
+				height: buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium,
+				borderRadius: radius,
+			} }
+		/>
+	) : null;
+
+	if ( woopayPreview || expressCheckoutButtonPreview || amazonPayPreview ) {
 		return (
 			<ButtonPreviewWrapper theme={ theme }>
 				{ woopayPreview }
 				{ expressCheckoutButtonPreview }
+				{ amazonPayPreview }
 			</ButtonPreviewWrapper>
 		);
 	}
