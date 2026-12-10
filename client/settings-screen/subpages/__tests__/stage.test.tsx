@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React, { useEffect } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -21,6 +21,7 @@ let mockIsSaving: boolean;
 let mockHasLoadedFields: boolean;
 let mockForm: unknown;
 const mockEdit = jest.fn();
+const mockSave = jest.fn();
 const mockFieldUnmount = jest.fn();
 
 /** A field that edits the record, and reports when it unmounts. */
@@ -63,7 +64,7 @@ jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecord: () => ( {
 		...mockEntity,
 		edit: mockEdit,
-		save: jest.fn(),
+		save: mockSave,
 	} ),
 } ) );
 jest.mock( '@wordpress/data', () => ( {
@@ -108,6 +109,7 @@ beforeEach( () => {
 	mockHasLoadedFields = false;
 	mockForm = undefined;
 	mockEdit.mockClear();
+	mockSave.mockReset();
 	mockFieldUnmount.mockClear();
 } );
 
@@ -125,20 +127,40 @@ describe( 'sub-page form', () => {
 		};
 	} );
 
-	it( 'ignores an edit made while the settings save', () => {
+	it( 'keeps an edit made while the settings save as an unsaved change', async () => {
 		mockEntity = {
 			record: savedRecord,
-			editedRecord: savedRecord,
-			hasEdits: false,
+			editedRecord: { ...savedRecord, woopay_store_logo: '' },
+			hasEdits: true,
 		};
-		mockIsSaving = true;
+		let finishSave: ( () => void ) | undefined;
+		mockSave.mockImplementation(
+			() =>
+				new Promise< void >( ( resolve ) => {
+					finishSave = resolve;
+				} )
+		);
 
 		render( <Stage /> );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		);
 		userEvent.click(
 			screen.getByRole( 'button', { name: 'Change the logo' } )
 		);
 
-		expect( mockEdit ).not.toHaveBeenCalled();
+		expect( mockEdit ).toHaveBeenCalledWith( {
+			woopay_store_logo: 'file_new',
+		} );
+
+		await act( async () => finishSave?.() );
+
+		// core-data compared the edit with the values from before the save. Applying it again
+		// compares it with the saved ones, so it stays unsaved even if it matches the old value.
+		expect( mockEdit ).toHaveBeenCalledTimes( 2 );
+		expect( mockEdit ).toHaveBeenLastCalledWith( {
+			woopay_store_logo: 'file_new',
+		} );
 	} );
 
 	it( 'resets the fields when the changes are discarded', () => {
