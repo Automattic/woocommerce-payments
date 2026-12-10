@@ -58,24 +58,32 @@ jest.mock( '@wordpress/route', () => ( {
 jest.mock( '@wordpress/views', () => ( {
 	useViewConfig: () => ( { form: { fields: [] } } ),
 } ) );
-jest.mock( 'dataviews-settings-screen', () => ( {
-	DataForm: ( {
-		data,
-		onChange,
-	}: {
-		data: Record< string, unknown >;
-		onChange: ( edits: Record< string, unknown > ) => void;
-	} ) => (
-		<input
-			aria-label="Message"
-			value={ String( data.message ?? '' ) }
-			onChange={ ( event ) =>
-				onChange( { message: event.target.value } )
-			}
-		/>
-	),
-	useFormValidity: () => ( { validity: undefined, isValid: true } ),
-} ) );
+const mockFieldUnmount = jest.fn();
+jest.mock( 'dataviews-settings-screen', () => {
+	const { useEffect } = jest.requireActual( 'react' );
+	return {
+		DataForm: ( {
+			data,
+			onChange,
+		}: {
+			data: Record< string, unknown >;
+			onChange: ( edits: Record< string, unknown > ) => void;
+		} ) => {
+			// Reports when the fields unmount, which stops work a field started, such as an upload.
+			useEffect( () => () => mockFieldUnmount(), [] );
+			return (
+				<input
+					aria-label="Message"
+					value={ String( data.message ?? '' ) }
+					onChange={ ( event ) =>
+						onChange( { message: event.target.value } )
+					}
+				/>
+			);
+		},
+		useFormValidity: () => ( { validity: undefined, isValid: true } ),
+	};
+} );
 const mockFields: unknown[] = [];
 jest.mock( '../entity-fields', () => ( {
 	getEntityFields: () => mockFields,
@@ -129,6 +137,13 @@ const serveRecord = () => {
 		],
 	};
 	return {
+		/** Delivers a reloaded record, as the request that reloads it does. */
+		receiveReload: ( message: string ) =>
+			act( async () => {
+				dispatch( 'core' ).receiveEntityRecords( kind, name, [
+					{ id: recordId, message },
+				] );
+			} ),
 		// core-data reads the edits once its request starts, so later edits aren't sent.
 		started: () =>
 			act( async () => {
@@ -193,6 +208,10 @@ describe( 'sub-page saving', () => {
 
 		rerender( <Stage key="second" /> );
 		expect( await screen.findByDisplayValue( 'C' ) ).toBeInTheDocument();
+		// The page that opened again knows about the save.
+		expect(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
 		typeMessage( 'D' );
 		await request.finish();
 
@@ -202,5 +221,42 @@ describe( 'sub-page saving', () => {
 			).toHaveAttribute( 'aria-disabled', 'false' )
 		);
 		expect( getMessage() ).toHaveValue( 'D' );
+	} );
+
+	it( 'keeps edits when the settings reload', async () => {
+		const request = serveRecord();
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+
+		// Such as when the page opens again, or another page saves the same settings.
+		typeMessage( 'B' );
+		typeMessage( 'A' );
+		await request.receiveReload( 'C' );
+
+		// The reloaded message differs from the edit, so the edit becomes an unsaved change.
+		await waitFor( () =>
+			expect(
+				screen.getByRole( 'button', { name: 'Save changes' } )
+			).toHaveAttribute( 'aria-disabled', 'false' )
+		);
+		expect( getMessage() ).toHaveValue( 'A' );
+	} );
+
+	it( 'discards the edits and mounts the fields again', async () => {
+		serveRecord();
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+		mockFieldUnmount.mockClear();
+
+		typeMessage( 'B' );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		);
+
+		expect( getMessage() ).toHaveValue( 'A' );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( mockFieldUnmount ).toHaveBeenCalledTimes( 1 );
 	} );
 } );
