@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Keep the express checkout buttons in place on classic checkout when the order review refreshes, instead of reloading them after every address or shipping change.
