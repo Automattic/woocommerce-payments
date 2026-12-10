@@ -1939,21 +1939,24 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @param bool   $is_test_mode   Whether to run the CRON job in test mode.
 	 */
 	public function update_saved_payment_method( $payment_method, $order_id, $is_test_mode = false ) {
+		$order = wc_get_order( $order_id );
+
 		// Since this CRON job may have been created in test_mode, when the CRON job runs, it
 		// may lose the test_mode context. So, instead, we pass that context when creating
 		// the CRON job and apply the context here.
 		$apply_test_mode_context = function () use ( $is_test_mode ) {
 			return $is_test_mode;
 		};
+		// Action Scheduler runs several jobs in one request, so the context must not outlive this job.
 		add_filter( 'wcpay_test_mode', $apply_test_mode_context );
-
-		$order = wc_get_order( $order_id );
 
 		try {
 			$this->customer_service->update_payment_method_with_billing_details_from_order( $payment_method, $order );
 		} catch ( Exception $e ) {
 			// If updating the payment method fails, log the error message.
 			Logger::log( 'Error when updating saved payment method: ' . $e->getMessage() );
+		} finally {
+			remove_filter( 'wcpay_test_mode', $apply_test_mode_context );
 		}
 	}
 

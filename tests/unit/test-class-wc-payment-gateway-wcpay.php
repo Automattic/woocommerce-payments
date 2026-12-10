@@ -9192,6 +9192,37 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		return (array) json_decode( $response, true );
 	}
 
+	/**
+	 * Action Scheduler runs several jobs in one request: a test mode job must not leave the jobs after it in test mode.
+	 */
+	public function test_update_saved_payment_method_restores_test_mode() {
+		$order = WC_Helper_Order::create_order();
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'update_payment_method_with_billing_details_from_order' );
+
+		$this->card_gateway->update_saved_payment_method( 'pm_mock', $order->get_id(), true );
+
+		/** This filter is documented in includes/core/class-mode.php */
+		$this->assertFalse( apply_filters( 'wcpay_test_mode', false ) );
+	}
+
+	/**
+	 * A test mode job whose update fails must not leave the jobs after it in test mode either.
+	 */
+	public function test_update_saved_payment_method_restores_test_mode_after_a_failed_update() {
+		$order = WC_Helper_Order::create_order();
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'update_payment_method_with_billing_details_from_order' )
+			->willThrowException( new API_Exception( 'Update failed', 'wcpay_update_error', 500 ) );
+
+		$this->card_gateway->update_saved_payment_method( 'pm_mock', $order->get_id(), true );
+
+		/** This filter is documented in includes/core/class-mode.php */
+		$this->assertFalse( apply_filters( 'wcpay_test_mode', false ) );
+	}
+
 	public function return_ajax_wp_die_handler() {
 		return [ $this, 'ajax_wp_die_handler' ];
 	}
