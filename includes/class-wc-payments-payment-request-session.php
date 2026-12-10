@@ -179,7 +179,8 @@ class WC_Payments_Payment_Request_Session {
 	 */
 	public function add_payment_request_store_api_session_handler( $default_session_handler ) {
 		$nonce = wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] ?? null ) );
-		if ( ! wp_verify_nonce( $nonce, self::TOKENIZED_CART_SESSION_NONCE_ACTION ) ) {
+		// This runs on every request; most have no header, so skip loading the current user for the nonce check.
+		if ( empty( $nonce ) || ! wp_verify_nonce( $nonce, self::TOKENIZED_CART_SESSION_NONCE_ACTION ) ) {
 			return $default_session_handler;
 		}
 
