@@ -98,7 +98,7 @@
 	},
 	"dependencies": {
 		"@automattic/interpolate-components": "1.2.1",
-		"@fingerprintjs/fingerprintjs": "3.4.1",
+		"@fingerprintjs/fingerprintjs": "5.3.0",
 		"@stripe/connect-js": "3.4.3",
 		"@stripe/react-connect-js": "3.4.2",
 		"@stripe/react-stripe-js": "6.3.0",
