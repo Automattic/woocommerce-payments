@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { useSyncExternalStore } from 'react';
+import { createReduxStore } from '@wordpress/data';
 import isEqual from 'lodash/isEqual';
 
 type Settings = Record< string, unknown >;
@@ -19,48 +19,9 @@ export type Draft = {
 	notice?: DraftNotice;
 };
 
+export const draftStoreName = 'wcpay/settings-screen-drafts';
+
 const emptyDraft: Draft = { edits: {}, isSaving: false };
-
-/*
- * Each sub-page keeps its draft here, apart from the saved record, as the WordPress Design System
- * "Settings Page" pattern does. A save sends a copy, and edits made meanwhile stay in the draft, so
- * they remain unsaved changes, even one back to an earlier value. The drafts last until the screen
- * is closed, so leaving a sub-page and opening it again keeps its edits, its save and its message.
- */
-const drafts = new Map< string, Draft >();
-const listeners = new Set< () => void >();
-
-/**
- * Returns a sub-page's draft.
- *
- * @param page The sub-page's entity name.
- */
-export const getDraft = ( page: string ) => drafts.get( page ) ?? emptyDraft;
-
-const setDraft = ( page: string, changes: Partial< Draft > ) => {
-	drafts.set( page, { ...getDraft( page ), ...changes } );
-	listeners.forEach( ( listener ) => listener() );
-};
-
-/**
- * Calls the listener whenever a draft changes, until the returned function is called.
- *
- * @param listener The listener.
- */
-export const subscribeToDrafts = ( listener: () => void ) => {
-	listeners.add( listener );
-	return () => {
-		listeners.delete( listener );
-	};
-};
-
-/**
- * Returns a sub-page's draft, and renders again when it changes.
- *
- * @param page The sub-page's entity name.
- */
-export const useDraft = ( page: string ) =>
-	useSyncExternalStore( subscribeToDrafts, () => getDraft( page ) );
 
 /**
  * Returns the edits that differ from the saved record.
@@ -75,82 +36,141 @@ export const getChanges = ( edits: Settings, record: Settings ) =>
 		)
 	);
 
-/**
- * Adds edits to a sub-page's draft, and clears its message.
- *
- * An edit back to the saved value leaves the draft, so a later reload or save of that setting
- * isn't overwritten by it. During a save it stays, because the save is about to change the saved
- * value.
- *
- * @param page   The sub-page's entity name.
- * @param edits  The edits.
- * @param record The saved record.
- */
-export const editDraft = (
-	page: string,
-	edits: Settings,
-	record: Settings
-) => {
-	const draft = getDraft( page );
-	const merged = { ...draft.edits, ...edits };
-	setDraft( page, {
-		edits: draft.isSaving ? merged : getChanges( merged, record ),
-		notice: undefined,
-	} );
-};
+type Action =
+	| { type: 'EDIT'; page: string; edits: Settings; record: Settings }
+	| { type: 'RECONCILE'; page: string; record: Settings }
+	| { type: 'DISCARD'; page: string }
+	| { type: 'SET_SAVING'; page: string; isSaving: boolean }
+	| { type: 'SET_NOTICE'; page: string; notice?: DraftNotice };
 
-/**
- * Drops a sub-page's edits and message.
- *
- * @param page The sub-page's entity name.
- */
-export const discardDraft = ( page: string ) => {
-	setDraft( page, { edits: {}, notice: undefined } );
-};
-
-/**
- * Sets the message a sub-page shows.
- *
- * @param page   The sub-page's entity name.
- * @param notice The message, or `undefined` to clear it.
- */
-export const setDraftNotice = ( page: string, notice?: DraftNotice ) => {
-	setDraft( page, { notice } );
-};
-
-/**
- * Saves a copy of a sub-page's changes. When the save succeeds, edits that match the newly saved
- * record leave the draft, and edits made during the save that differ stay. When it fails, the
- * draft keeps everything.
- *
- * @param page    The sub-page's entity name.
- * @param changes The changes to save.
- * @param save    Saves the changes and returns the saved record.
- */
-export const saveDraft = async (
-	page: string,
-	changes: Settings,
-	save: ( changes: Settings ) => Promise< Settings | undefined >
-) => {
-	setDraft( page, { isSaving: true, notice: undefined } );
-	try {
-		const saved = await save( changes );
-		const { edits } = getDraft( page );
-		setDraft( page, {
-			isSaving: false,
-			edits: Object.fromEntries(
-				Object.entries( edits ).filter(
-					( [ key, value ] ) =>
-						! (
-							( key in changes &&
-								isEqual( value, changes[ key ] ) ) ||
-							isEqual( value, saved?.[ key ] )
-						)
-				)
-			),
-		} );
-	} catch ( error ) {
-		setDraft( page, { isSaving: false } );
-		throw error;
+const draftReducer = ( draft: Draft, action: Action ): Draft => {
+	switch ( action.type ) {
+		case 'EDIT': {
+			const edits = { ...draft.edits, ...action.edits };
+			// An edit back to the saved value leaves the draft, so it can't overwrite a newer value
+			// that a reload or save brings later. During a save it stays, as the save is about to
+			// change the saved value. Only the edited settings are compared, with the record as it
+			// is now, so an edit that arrives late, such as an upload, leaves the others alone.
+			if ( ! draft.isSaving ) {
+				Object.keys( action.edits ).forEach( ( key ) => {
+					if ( isEqual( edits[ key ], action.record[ key ] ) ) {
+						delete edits[ key ];
+					}
+				} );
+			}
+			return { ...draft, edits, notice: undefined };
+		}
+		case 'RECONCILE': {
+			const edits = getChanges( draft.edits, action.record );
+			return Object.keys( edits ).length ===
+				Object.keys( draft.edits ).length
+				? draft
+				: { ...draft, edits };
+		}
+		case 'DISCARD':
+			return { ...draft, edits: {}, notice: undefined };
+		case 'SET_SAVING':
+			return {
+				...draft,
+				isSaving: action.isSaving,
+				notice: action.isSaving ? undefined : draft.notice,
+			};
+		case 'SET_NOTICE':
+			return { ...draft, notice: action.notice };
 	}
+	return draft;
 };
+
+const actions = {
+	/**
+	 * Adds edits to a sub-page's draft, and clears its message.
+	 *
+	 * @param page   The sub-page's entity name.
+	 * @param edits  The edits.
+	 * @param record The saved record, as it is now.
+	 */
+	editDraft: ( page: string, edits: Settings, record: Settings ) => ( {
+		type: 'EDIT' as const,
+		page,
+		edits,
+		record,
+	} ),
+	/**
+	 * Drops the draft's edits that match the saved record. Call it while no save is under way.
+	 *
+	 * @param page   The sub-page's entity name.
+	 * @param record The saved record.
+	 */
+	reconcileDraft: ( page: string, record: Settings ) => ( {
+		type: 'RECONCILE' as const,
+		page,
+		record,
+	} ),
+	/**
+	 * Drops a sub-page's edits and message.
+	 *
+	 * @param page The sub-page's entity name.
+	 */
+	discardDraft: ( page: string ) => ( { type: 'DISCARD' as const, page } ),
+	/**
+	 * Marks a save of the draft as under way or done.
+	 *
+	 * @param page     The sub-page's entity name.
+	 * @param isSaving Whether a save is under way.
+	 */
+	setDraftSaving: ( page: string, isSaving: boolean ) => ( {
+		type: 'SET_SAVING' as const,
+		page,
+		isSaving,
+	} ),
+	/**
+	 * Sets the message a sub-page shows.
+	 *
+	 * @param page   The sub-page's entity name.
+	 * @param notice The message, or `undefined` to clear it.
+	 */
+	setDraftNotice: ( page: string, notice?: DraftNotice ) => ( {
+		type: 'SET_NOTICE' as const,
+		page,
+		notice,
+	} ),
+};
+
+/*
+ * Each sub-page keeps its draft here, apart from the saved record, as the WordPress Design System
+ * "Settings Page" pattern does. A save sends a copy, and edits made meanwhile stay in the draft, so
+ * they remain unsaved changes. The drafts last until the screen is closed, so leaving a sub-page and
+ * opening it again keeps its edits, its save and its message.
+ *
+ * The screen's script and the sub-pages' script modules each bundle this file, so the store lives
+ * in the shared `wp-data` registry. The screen's script registers it before the sub-pages load.
+ */
+export const draftStore = createReduxStore( draftStoreName, {
+	reducer: (
+		state: Record< string, Draft > = {},
+		action: { type: string; page?: string }
+	) =>
+		action.page
+			? {
+					...state,
+					[ action.page ]: draftReducer(
+						state[ action.page ] ?? emptyDraft,
+						action as Action
+					),
+				}
+			: state,
+	actions,
+	selectors: {
+		/**
+		 * Returns a sub-page's draft.
+		 *
+		 * @param state The drafts.
+		 * @param page  The sub-page's entity name.
+		 */
+		getDraft: ( state: Record< string, Draft >, page: string ) =>
+			state[ page ] ?? emptyDraft,
+	},
+} );
+
+/** The draft store's actions, for dispatching it by name. */
+export type DraftActions = typeof actions;

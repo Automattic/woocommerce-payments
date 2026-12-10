@@ -16,12 +16,7 @@ import {
 	updateIsWooPayEnabled,
 } from '../data/settings/actions';
 import reducer from '../data/settings/reducer';
-import {
-	editDraft,
-	getChanges,
-	getDraft,
-	subscribeToDrafts,
-} from './subpages/draft';
+import { draftStoreName, getChanges } from './subpages/draft';
 
 /** The entity of the settings page being shown, such as `woopayments` or `woopayments/woopay`. */
 export const getCurrentEntityName = () =>
@@ -58,7 +53,9 @@ export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
 			};
 		}
 		const saved = getSaved();
-		const { edits, isSaving } = getDraft( entityName );
+		const { edits, isSaving } = parent
+			.select( draftStoreName )
+			.getDraft( entityName );
 		return {
 			data: { ...saved, ...edits },
 			isDirty: Object.keys( getChanges( edits, saved ) ).length > 0,
@@ -113,11 +110,9 @@ export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
 								)
 							);
 							if ( hasDraft ) {
-								return editDraft(
-									entityName,
-									edits,
-									getSaved()
-								);
+								return parent
+									.dispatch( draftStoreName )
+									.editDraft( entityName, edits, getSaved() );
 							}
 							return parent
 								.dispatch( 'core' )
@@ -128,7 +123,7 @@ export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
 			subscribe: ( listener ) => {
 				const unsubscribeCore = parent.subscribe( listener, 'core' );
 				const unsubscribeDrafts = hasDraft
-					? subscribeToDrafts( listener )
+					? parent.subscribe( listener, draftStoreName )
 					: () => undefined;
 				return () => {
 					unsubscribeCore();

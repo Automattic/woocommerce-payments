@@ -1,13 +1,14 @@
 /**
  * External dependencies
  */
-import { dispatch } from '@wordpress/data';
+import { dispatch, register } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
 import { getFieldParts, FieldParts } from './field-parts';
+import { draftStore } from './subpages/draft';
 import './style.scss';
 
 declare global {
@@ -28,6 +29,8 @@ declare global {
 }
 
 const { kind, baseURL, entities } = wcpaySettingsScreenConfig;
+// The sub-pages' drafts, which the sub-pages' script modules share with this script's controls.
+register( draftStore );
 const fieldParts = getFieldParts();
 window.wcpaySettingsScreen = { fieldParts };
 

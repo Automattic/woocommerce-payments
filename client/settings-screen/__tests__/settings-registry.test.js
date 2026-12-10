@@ -15,7 +15,7 @@ import {
 } from '../settings-registry';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
 import AppleGooglePayExpressCheckoutItem from '../../settings/express-checkout/apple-google-pay-item';
-import { editDraft, getDraft } from '../subpages/draft';
+import { draftStore } from '../subpages/draft';
 
 const entity = [ 'woo_settings_payments', 'woopayments', 'woopayments' ];
 const saved = {
@@ -89,6 +89,8 @@ it( 'reads and writes a sub-page draft instead of the entity', () => {
 	const subPage = 'woopayments/woopay';
 	const parent = createRegistry();
 	parent.register( coreStore );
+	// The sub-page form and the existing controls come from different bundles, and share this store.
+	parent.register( draftStore );
 	parent.dispatch( coreStore ).addEntities( [
 		{
 			kind: entity[ 0 ],
@@ -106,7 +108,9 @@ it( 'reads and writes a sub-page draft instead of the entity', () => {
 	registry.subscribe( listener );
 
 	// Such as the button preview, while the merchant changes the button theme.
-	editDraft( subPage, { payment_request_button_theme: 'light' }, saved );
+	parent
+		.dispatch( draftStore )
+		.editDraft( subPage, { payment_request_button_theme: 'light' }, saved );
 
 	expect( listener ).toHaveBeenCalled();
 	expect(
@@ -115,7 +119,7 @@ it( 'reads and writes a sub-page draft instead of the entity', () => {
 
 	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
 
-	expect( getDraft( subPage ).edits ).toEqual( {
+	expect( parent.select( draftStore ).getDraft( subPage ).edits ).toEqual( {
 		payment_request_button_theme: 'light',
 		is_woopay_enabled: false,
 	} );
