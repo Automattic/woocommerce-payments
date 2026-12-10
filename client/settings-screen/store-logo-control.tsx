@@ -342,15 +342,7 @@ const PendingFile = ( {
  * a drop area that uploads the logo as soon as it is chosen, and shows the upload's status.
  */
 export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
-	const savedLogoId = String( data.woopay_store_logo ?? '' );
-	// A logo ID, or `''` after a removal, that the form hasn't taken yet. The form ignores edits while
-	// the settings save, and an upload can finish during a save, so the field keeps the value and
-	// shows it until the form's value has it.
-	const [ pendingLogoId, setPendingLogoId ] = useState< string >();
-	if ( pendingLogoId !== undefined && pendingLogoId === savedLogoId ) {
-		setPendingLogoId( undefined );
-	}
-	const logoId = pendingLogoId ?? savedLogoId;
+	const logoId = String( data.woopay_store_logo ?? '' );
 	const [ detailsById, setDetailsById ] = useState<
 		Record< string, LogoDetails >
 	>( {} );
@@ -402,13 +394,6 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 
 	// Stop a running upload when the field goes away.
 	useEffect( () => () => abortRef.current?.abort(), [] );
-
-	// The form passes a new `onChange` after each render, so this tries again until the form takes it.
-	useEffect( () => {
-		if ( pendingLogoId !== undefined && pendingLogoId !== savedLogoId ) {
-			onChange( { woopay_store_logo: pendingLogoId } );
-		}
-	}, [ pendingLogoId, savedLogoId, onChange ] );
 
 	const upload = async ( file: File ) => {
 		abortRef.current?.abort();
@@ -474,7 +459,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 					size: file.size,
 				},
 			} ) );
-			setPendingLogoId( id );
+			onChange( { woopay_store_logo: id } );
 		} );
 		if ( hadFocus ) {
 			chooseRef.current?.focus();
@@ -585,7 +570,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		// Removing the logo only clears the setting. It doesn't delete the uploaded file.
 		flushSync( () => {
 			setError( '' );
-			setPendingLogoId( '' );
+			onChange( { woopay_store_logo: '' } );
 		} );
 		chooseRef.current?.focus();
 		speak(

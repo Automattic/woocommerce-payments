@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
 import { Spinner } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
@@ -104,11 +104,25 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		data ? fields : emptyFields,
 		form ?? emptyForm
 	);
+	// Edits made while the settings save stay unsaved changes. core-data compares an edit with the
+	// values from before the save, so an edit back to one of them would be dropped when the response
+	// arrives. They are applied again once the save settles, against the saved values.
+	const savingRef = useRef( false );
+	const editsWhileSavingRef = useRef< Settings >( {} );
+	const editSettings = ( edits: Settings ) => {
+		setNotice( undefined );
+		edit( edits );
+		if ( savingRef.current ) {
+			Object.assign( editsWhileSavingRef.current, edits );
+		}
+	};
 	const saveSettings = async () => {
 		if ( isSaving || ! hasEdits || ! isValid ) {
 			return;
 		}
 		setNotice( undefined );
+		savingRef.current = true;
+		editsWhileSavingRef.current = {};
 		try {
 			await save();
 			invalidateResolution( 'getEntityRecord', [
@@ -128,6 +142,10 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					__( 'Unable to save settings.', 'woocommerce-payments' )
 				),
 			} );
+		}
+		savingRef.current = false;
+		if ( Object.keys( editsWhileSavingRef.current ).length ) {
+			edit( editsWhileSavingRef.current );
 		}
 	};
 	const hasLoadError = !! loadError;
@@ -234,15 +252,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 								fields={ fields }
 								form={ form }
 								validity={ validity }
-								// While the settings save, core-data still compares edits with the old values, so
-								// an edit back to a saved value would be lost when the response arrives. Edits
-								// wait for the save; a field that finishes work during it applies it afterwards.
-								onChange={ ( edits ) => {
-									if ( ! isSaving ) {
-										setNotice( undefined );
-										edit( edits );
-									}
-								} }
+								onChange={ editSettings }
 							/>
 						) }
 						{ isReady && isNarrow && formActions }
