@@ -382,4 +382,26 @@ describe( 'sub-page saving', () => {
 			screen.getByRole( 'button', { name: 'Save changes' } )
 		).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
+
+	it( 'keeps no hidden edit when a save fails after the page closed', async () => {
+		const request = serveRecord();
+		const { unmount } = render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+
+		typeMessage( 'B' );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		);
+		await request.started();
+		typeMessage( 'A' );
+		unmount();
+		await request.finish( { fail: true } );
+		await request.receiveReload( 'C' );
+
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'C' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+	} );
 } );

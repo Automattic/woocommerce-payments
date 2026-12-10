@@ -17,6 +17,17 @@ import { SETTINGS_STORE_NAME } from '../../data/store-names';
 import AppleGooglePayExpressCheckoutItem from '../../settings/express-checkout/apple-google-pay-item';
 import { createDraftStore, draftStoreName } from '../subpages/draft';
 
+// WordPress loads one `wp-data` script, whose `subscribe` can listen to one store. Resolve the copy
+// that core-data uses, as the project's own copy is older and always listens to every store.
+jest.mock( '@wordpress/data', () => {
+	const { createRequire } = jest.requireActual( 'node:module' );
+	return jest.requireActual(
+		createRequire( require.resolve( '@wordpress/core-data' ) ).resolve(
+			'@wordpress/data'
+		)
+	);
+} );
+
 const entity = [ 'woo_settings_payments', 'woopayments', 'woopayments' ];
 const saved = {
 	id: 'woopayments',
@@ -104,8 +115,9 @@ it( 'reads and writes a sub-page draft instead of the entity', () => {
 		payment_request_button_theme: 'dark',
 	} );
 	const registry = createSettingsRegistry( parent, subPage );
+	// The adapter's own subscription, which the existing controls' hooks listen to.
 	const listener = jest.fn();
-	registry.subscribe( listener );
+	registry.stores[ SETTINGS_STORE_NAME ].subscribe( listener );
 
 	// Such as the button preview, while the merchant changes the button theme.
 	parent
