@@ -24,6 +24,29 @@ export const getCurrentEntityName = () =>
 		.get( 'p' )
 		?.match( /^\/settings\/payments\/(.+?)\/?$/ )?.[ 1 ] ?? 'woopayments';
 
+const registries = new WeakMap();
+
+/**
+ * Returns the adapter for a page, created once per parent registry and page. A registry keeps its
+ * stores' subscriptions for good, so creating one each time the controls mount would add another.
+ *
+ * @param {Object} parent     The registry with the `core` and drafts stores.
+ * @param {string} entityName The page's entity name.
+ */
+export function getSettingsRegistry( parent, entityName = 'woopayments' ) {
+	if ( ! registries.has( parent ) ) {
+		registries.set( parent, new Map() );
+	}
+	const byEntity = registries.get( parent );
+	if ( ! byEntity.has( entityName ) ) {
+		byEntity.set(
+			entityName,
+			createSettingsRegistry( parent, entityName )
+		);
+	}
+	return byEntity.get( entityName );
+}
+
 /** Adapt the existing hooks without copying settings into a second store. */
 export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
 	// Every page edits the same settings record.

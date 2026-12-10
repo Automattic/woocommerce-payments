@@ -2,7 +2,13 @@
  * External dependencies
  */
 import React, { useState } from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
 import { speak } from '@wordpress/a11y';
@@ -152,6 +158,26 @@ describe( 'StoreLogoControl', () => {
 		expect( button.querySelector( 'img' ) ).toHaveAttribute(
 			'src',
 			'https://example.com/wp-json/wc/v3/payments/file/file_saved?_wpnonce=nonce'
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Remove logo' } )
+		).toBeInTheDocument();
+	} );
+
+	it( "shows the saved logo's type and size when its details have no filename", async () => {
+		mockApiFetch.mockImplementation( () =>
+			Promise.resolve( { id: savedLogoId, type: 'png', size: 12288 } )
+		);
+
+		renderControl( savedLogoId );
+
+		// The generic name shows while the details load, so wait for them.
+		await waitFor( () =>
+			expect(
+				screen.getByRole( 'button', {
+					name: /^Replace\s*Current logo/,
+				} )
+			).toHaveTextContent( 'PNG · 12 KB' )
 		);
 		expect(
 			screen.getByRole( 'button', { name: 'Remove logo' } )

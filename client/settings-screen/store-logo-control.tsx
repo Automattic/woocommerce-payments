@@ -38,7 +38,7 @@ import './store-logo-control.scss';
 
 /** What the field shows about the saved logo. */
 type LogoDetails = {
-	name: string;
+	name?: string;
 	/** The file type, such as `png`. */
 	type?: string;
 	/** The size in bytes. */
@@ -387,11 +387,15 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		apiFetch( { path } )
 			.then( ( file ) => {
 				const fileDetails = readFileDetails( file );
-				const { name: fileName } = fileDetails;
-				if ( isCurrent && fileName ) {
+				if (
+					isCurrent &&
+					Object.values( fileDetails ).some(
+						( value ) => value !== undefined
+					)
+				) {
 					setDetailsById( ( current ) => ( {
 						...current,
-						[ logoId ]: { ...fileDetails, name: fileName },
+						[ logoId ]: fileDetails,
 					} ) );
 				}
 			} )
@@ -589,7 +593,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		} );
 		chooseRef.current?.focus();
 		speak(
-			details
+			details?.name
 				? sprintf(
 						/* translators: %s: The name of the removed logo file. */
 						__( '%s removed.', 'woocommerce-payments' ),
@@ -720,7 +724,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 									className="wcpay-store-logo__remove"
 									icon={ closeSmall }
 									label={
-										details
+										details?.name
 											? sprintf(
 													/* translators: %s: The name of the logo file. */
 													__(

@@ -12,6 +12,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import {
 	createSettingsRegistry,
 	getCurrentEntityName,
+	getSettingsRegistry,
 } from '../settings-registry';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
 import AppleGooglePayExpressCheckoutItem from '../../settings/express-checkout/apple-google-pay-item';
@@ -144,6 +145,17 @@ it( 'reads and writes a sub-page draft instead of the entity', () => {
 			.select( coreStore )
 			.getEntityRecordEdits( entity[ 0 ], subPage, 'woopayments' )
 	).toBeUndefined();
+} );
+
+it( 'reuses one adapter per registry and page', () => {
+	const { parent } = setup();
+
+	expect( getSettingsRegistry( parent, 'woopayments/woopay' ) ).toBe(
+		getSettingsRegistry( parent, 'woopayments/woopay' )
+	);
+	expect( getSettingsRegistry( parent, 'woopayments/woopay' ) ).not.toBe(
+		getSettingsRegistry( parent, 'woopayments/amazon-pay' )
+	);
 } );
 
 describe( 'getCurrentEntityName', () => {
