@@ -29,7 +29,8 @@ export const ConnectionStatusBadge = () => {
 	const { kind, recordId } = wcpaySettingsScreenConfig;
 	// The main page's entity is named after the record, as WooCommerce registers it.
 	const { record } = useEntityRecord< Settings >( kind, recordId, recordId );
-	if ( ! record ) {
+	// Nothing to show until the saved settings, with their mode, have loaded.
+	if ( typeof record?.is_test_mode_enabled !== 'boolean' ) {
 		return null;
 	}
 	const isTest = isTestModeActive( record );

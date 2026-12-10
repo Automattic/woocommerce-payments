@@ -116,6 +116,12 @@ describe( 'ConnectionDetails', () => {
 		expect( container ).toBeEmptyDOMElement();
 	} );
 
+	it( 'shows no status when the saved settings have no mode', () => {
+		mockSavedRecord = { id: 'woopayments' };
+		const { container } = render( <ConnectionStatusBadge /> );
+		expect( container ).toBeEmptyDOMElement();
+	} );
+
 	it( 'locks test mode for test accounts and renders Test badge', () => {
 		// The settings endpoint reports the effective mode, which is test for a test account.
 		const item = {
