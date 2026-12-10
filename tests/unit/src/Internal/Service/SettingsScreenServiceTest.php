@@ -80,7 +80,18 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	protected function tearDown(): void {
 		$GLOBALS['wp_rest_server'] = $this->previous_server;
 		delete_option( 'wcpay_settings_screen_test' );
+		wp_dequeue_script( SettingsScreenService::SCRIPT_HANDLE );
+		wp_deregister_script( SettingsScreenService::SCRIPT_HANDLE );
+		wp_dequeue_style( SettingsScreenService::SCRIPT_HANDLE );
+		wp_deregister_style( SettingsScreenService::SCRIPT_HANDLE );
 		parent::tearDown();
+	}
+
+	public function test_screen_script_defines_the_rest_api_settings(): void {
+		$this->sut->enqueue_scripts();
+
+		// The store logo previews read the REST nonce from wpApiSettings, which wp-api-request defines.
+		$this->assertContains( 'wp-api-request', wp_scripts()->registered['wcpay-settings-screen']->deps );
 	}
 
 	public function test_entities_are_the_main_page_and_its_sub_pages(): void {
