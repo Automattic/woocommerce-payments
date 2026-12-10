@@ -22,7 +22,7 @@ export interface UploadedFile {
 /**
  * Uploads a file for the WooPay settings and records the upload's Tracks events.
  *
- * An aborted upload rethrows the `AbortError` without recording a failure.
+ * A canceled upload rethrows its error without recording a failure.
  */
 export const uploadFile = async ( {
 	file,
@@ -58,7 +58,12 @@ export const uploadFile = async ( {
 
 		return uploadedFile;
 	} catch ( error ) {
-		if ( ( error as Error | undefined )?.name !== 'AbortError' ) {
+		// A canceled upload isn't a failure. `apiFetch` rethrows an abort before the response arrives as
+		// an `AbortError`, but reports one while it reads the response as `invalid_json`.
+		if (
+			! signal?.aborted &&
+			( error as Error | undefined )?.name !== 'AbortError'
+		) {
 			recordEvent( 'wcpay_merchant_settings_upload_failed', {
 				message: ( error as Error | undefined )?.message,
 			} );
