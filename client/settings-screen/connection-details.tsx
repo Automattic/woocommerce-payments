@@ -51,7 +51,9 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
 
 	return (
-		<ul className="wcpay-settings-screen__item-group">
+		// `role="list"` keeps the list semantics that Safari drops from unstyled lists.
+		// eslint-disable-next-line jsx-a11y/no-redundant-roles
+		<ul role="list" className="wcpay-settings-screen__item-group">
 			<li className="wcpay-settings-screen__item-group-row">
 				<Stack
 					direction="row"

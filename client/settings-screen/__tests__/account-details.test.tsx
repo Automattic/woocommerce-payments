@@ -2,12 +2,25 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import { speak } from '@wordpress/a11y';
 
 /**
  * Internal dependencies
  */
 import { AccountDetails } from '../account-details';
+
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
+
+// jsdom has no clipboard, so the test reports a successful copy itself.
+let reportCopied: () => void;
+jest.mock( '@wordpress/compose', () => ( {
+	...jest.requireActual( '@wordpress/compose' ),
+	useCopyToClipboard: ( text: string, onSuccess: () => void ) => {
+		reportCopied = onSuccess;
+		return jest.fn();
+	},
+} ) );
 
 describe( 'AccountDetails', () => {
 	const originalWcpaySettings = ( global as Record< string, unknown > )
@@ -46,6 +59,23 @@ describe( 'AccountDetails', () => {
 		expect( screen.getAllByRole( 'link', { name: /Edit/ } ) ).toHaveLength(
 			2
 		);
+	} );
+
+	it( 'announces a copied Account ID and keeps the copy button name', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { accountId: 'acct_123456' },
+		};
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			accountCountryName: '',
+		};
+
+		render( <AccountDetails /> );
+		act( () => reportCopied() );
+
+		expect( speak ).toHaveBeenCalledWith( 'Copied to clipboard' );
+		expect(
+			screen.getByRole( 'button', { name: 'Copy Account ID' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'renders nothing when no account details are available', () => {
