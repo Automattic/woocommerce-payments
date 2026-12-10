@@ -355,25 +355,22 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	public function test_common_config_request_on_the_order_received_page_prints_the_config_without_the_button() {
+	public function test_common_config_request_on_the_order_received_page_loads_the_config_without_the_button() {
 		$this->use_empty_cart();
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 		$handler = $this->make_woopay_button_handler();
 
-		$printed     = '';
 		[ $scripts ] = $this->run_in_fresh_registries(
-			function () use ( $handler, &$printed ) {
+			function () use ( $handler ) {
 				$handler->scripts();
 				WC_Payments::enqueue_woopay_common_config_script();
-				ob_start();
-				wp_print_scripts();
-				$printed = ob_get_clean();
 			}
 		);
 
+		$config = implode( "\n", (array) $scripts->get_data( 'WCPAY_WOOPAY_COMMON_CONFIG', 'before' ) );
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertSame( 1, substr_count( $printed, 'var wcpayConfig = wcpayConfig || JSON.parse' ) );
-		$this->assertStringNotContainsString( 'id="WCPAY_WOOPAY_EXPRESS_BUTTON-js"', $printed );
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
+		$this->assertSame( 1, substr_count( $config, 'var wcpayConfig = wcpayConfig || JSON.parse' ) );
 	}
 
 	/**

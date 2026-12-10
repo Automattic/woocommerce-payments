@@ -253,6 +253,12 @@ trait WCPay_Checkout_Endpoint_Fixture {
 		if ( null !== $this->checkout_endpoint_page_filter ) {
 			remove_filter( 'woocommerce_get_checkout_page_id', $this->checkout_endpoint_page_filter );
 			$this->checkout_endpoint_page_filter = null;
+			// WordPress 6.0's test case resets $wp_query but leaves the main query of the viewed page in place, and
+			// code that reads the main query (the express checkout helper, for a product shortcode) would still see it.
+			// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- ends the test request, as later WordPress test cases do.
+			$GLOBALS['wp_the_query'] = new WP_Query();
+			$GLOBALS['wp_query']     = $GLOBALS['wp_the_query'];
+			// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 		}
 		if ( null !== $this->checkout_endpoint_original_page_types ) {
 			$this->set_cached_page_types( $this->checkout_endpoint_original_page_types );
