@@ -34,11 +34,13 @@ jest.mock( '@wordpress/core-data', () => ( {
 } ) );
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { invalidateResolution: jest.fn() } ),
+	useRegistry: () => ( { select: () => ( {} ) } ),
 	useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
 		callback( () => ( {
 			hasFinishedResolution: () => false,
 			getResolutionError: () => undefined,
 			isSavingEntityRecord: () => false,
+			getDraft: () => ( { edits: {}, isSaving: false } ),
 		} ) ),
 } ) );
 // WordPress provides the editor package at runtime; it is not installed.
