@@ -39,7 +39,6 @@ export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
 export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const isTest = isTestModeActive( data );
 	const isDevMode = data.is_dev_mode_enabled === true;
-	const isLocked = isTestAccount( data ) || isDevMode;
 	const statusDescriptionId = useId();
 	// Says what the selected mode does, which holds before the change is saved. The rows below say whether payments and payouts work.
 	let statusDescription = isTest
@@ -51,12 +50,22 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 				'In live mode, customers are charged for their orders.',
 				'woocommerce-payments'
 			);
+	// The button below is disabled for these accounts, and this says why.
+	let lockReason = '';
 	if ( isDevMode ) {
-		// The button below is disabled in development mode, and this says why.
-		statusDescription = `${ statusDescription } ${ __(
+		lockReason = __(
 			'You can’t switch modes while development mode is on.',
 			'woocommerce-payments'
-		) }`;
+		);
+	} else if ( isTestAccount( data ) ) {
+		lockReason = __(
+			'Test accounts stay in test mode until you activate payments.',
+			'woocommerce-payments'
+		);
+	}
+	const isLocked = lockReason !== '';
+	if ( isLocked ) {
+		statusDescription = `${ statusDescription } ${ lockReason }`;
 	}
 	const accountStatus = wcpaySettings.accountStatus;
 	const paymentsEnabled = accountStatus?.paymentsEnabled === true;

@@ -84,6 +84,9 @@ describe( 'ConnectionDetails', () => {
 			name: 'Switch to live mode',
 		} );
 		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( button ).toHaveAccessibleDescription(
+			'In test mode, orders are simulated and customers aren’t charged. Test accounts stay in test mode until you activate payments.'
+		);
 		fireEvent.click( button );
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
