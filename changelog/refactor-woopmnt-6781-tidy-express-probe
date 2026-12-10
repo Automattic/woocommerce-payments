@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Log a console warning when the express checkout availability check stops waiting for Stripe.js or the hidden Express Checkout Element, and tidy the check's caching.
