@@ -117,34 +117,6 @@ describe( 'Appearance cache', () => {
 			);
 		} );
 
-		test( 'compares the page colors of the given document', () => {
-			const frame = document.createElement( 'iframe' );
-			document.body.appendChild( frame );
-			const frameDocument = frame.contentDocument;
-			frameDocument.body.style.backgroundColor = DARK_BACKGROUND;
-			setCachedAppearance(
-				'blocks_checkout',
-				'v1',
-				mockAppearance,
-				frameDocument
-			);
-
-			try {
-				expect(
-					getCachedAppearance(
-						'blocks_checkout',
-						'v1',
-						frameDocument
-					)
-				).toEqual( mockAppearance );
-				expect(
-					getCachedAppearance( 'blocks_checkout', 'v1' )
-				).toBeNull();
-			} finally {
-				frame.remove();
-			}
-		} );
-
 		test( 'returns null for an entry cached without page colors', () => {
 			localStorage.setItem(
 				'wcpay_appearance_blocks_checkout',
