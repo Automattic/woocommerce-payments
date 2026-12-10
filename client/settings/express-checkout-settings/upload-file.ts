@@ -58,12 +58,9 @@ export const uploadFile = async ( {
 
 		return uploadedFile;
 	} catch ( error ) {
-		// A canceled upload isn't a failure. `apiFetch` rethrows an abort before the response arrives as
-		// an `AbortError`, but reports one while it reads the response as `invalid_json`.
-		if (
-			! signal?.aborted &&
-			( error as Error | undefined )?.name !== 'AbortError'
-		) {
+		// A canceled upload isn't a failure. `apiFetch` can report an abort as an `AbortError` or, while it
+		// reads the response, as `invalid_json`, so check the caller's signal instead.
+		if ( ! signal?.aborted ) {
 			recordEvent( 'wcpay_merchant_settings_upload_failed', {
 				message: ( error as Error | undefined )?.message,
 			} );
