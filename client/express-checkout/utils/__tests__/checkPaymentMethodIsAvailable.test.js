@@ -964,6 +964,33 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				).toHaveBeenCalledTimes( 2 );
 			} );
 
+			it( 'warns about Stripe.js once per page load, not again when a reload times out too', async () => {
+				const cart = createCart( '1000', 'USD' );
+				await timeOutWhileStripeLoads();
+				resolveStripe( { error: STRIPE_LOAD_ERROR } );
+				await flushLateSettlement();
+				// Clears the failed load, so the next check loads Stripe.js again.
+				await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				);
+
+				mockApi.loadStripeForExpressCheckout.mockReturnValueOnce(
+					new Promise( () => undefined )
+				);
+				jest.useFakeTimers();
+				const [ resultFromNewLoad ] = await checkPastWait( cart );
+
+				expect( resultFromNewLoad ).toBe( false );
+				expect(
+					mockApi.loadStripeForExpressCheckout
+				).toHaveBeenCalledTimes( 2 );
+				// eslint-disable-next-line no-console
+				expect( console.warn.mock.calls ).toHaveLength( 1 );
+			} );
+
 			it( 'does not ask for another check when the late load rejects', async () => {
 				await timeOutWhileStripeLoads();
 
