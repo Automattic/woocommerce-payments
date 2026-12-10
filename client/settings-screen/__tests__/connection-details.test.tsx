@@ -186,6 +186,41 @@ describe( 'ConnectionDetails', () => {
 		);
 	} );
 
+	it( 'shows no payment or payout status when they could not be loaded', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { error: true },
+		};
+
+		render(
+			<ConnectionDetails
+				data={ { is_test_mode_enabled: false, deposit_status: '' } }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect( screen.queryByText( 'Restricted' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( 'Active' ) ).not.toBeInTheDocument();
+		expect(
+			screen.getAllByText(
+				'This status couldn’t be loaded. Refresh the page to try again.'
+			)
+		).toHaveLength( 2 );
+	} );
+
+	it( 'falls back to the account’s payout status when the setting is empty', () => {
+		render(
+			<ConnectionDetails
+				data={ { is_test_mode_enabled: false, deposit_status: '' } }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getAllByText( 'Active' ) ).toHaveLength( 2 );
+		expect(
+			screen.getByText( 'Payouts are sent to your bank account.' )
+		).toBeInTheDocument();
+	} );
+
 	it( 'shows Restricted status with overview links when payments and payouts are disabled', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			accountStatus: {

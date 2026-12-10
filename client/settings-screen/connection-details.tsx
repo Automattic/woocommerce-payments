@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React from 'react';
+import React, { ReactNode } from 'react';
 import { useEntityRecord } from '@wordpress/core-data';
 import { Badge, CheckboxControl, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
@@ -43,6 +43,53 @@ export const ConnectionStatusBadge = () => {
 	);
 };
 
+type Status = 'active' | 'restricted' | 'unknown';
+
+/** A status is unknown when it couldn't be loaded, so the card never reports a restriction it can't confirm. */
+const getStatus = ( isActive: boolean | undefined ): Status => {
+	if ( typeof isActive !== 'boolean' ) {
+		return 'unknown';
+	}
+	return isActive ? 'active' : 'restricted';
+};
+
+/** A row with a status badge and a description, or a retry message when the status couldn't be loaded. */
+const StatusRow = ( {
+	label,
+	status,
+	children,
+}: {
+	label: string;
+	status: Status;
+	children: ReactNode;
+} ) => (
+	<li className="wcpay-settings-screen__item-group-row">
+		<Stack direction="column" gap="xs">
+			<Stack direction="row" align="center" gap="sm">
+				<Text variant="heading-md">{ label }</Text>
+				{ status !== 'unknown' && (
+					<Badge intent={ status === 'active' ? 'stable' : 'high' }>
+						{ status === 'active'
+							? __( 'Active', 'woocommerce-payments' )
+							: __( 'Restricted', 'woocommerce-payments' ) }
+					</Badge>
+				) }
+			</Stack>
+			<Text
+				variant="body-sm"
+				className="wcpay-settings-screen__item-muted"
+			>
+				{ status === 'unknown'
+					? __(
+							'This status couldn’t be loaded. Refresh the page to try again.',
+							'woocommerce-payments'
+						)
+					: children }
+			</Text>
+		</Stack>
+	</li>
+);
+
 /**
  * Expanded body of the `WooPayments connection` card: connection mode, accepting payments, and
  * receiving payouts. Uses a semantic list with `@wordpress/ui` primitives until `ItemGroup` ships
@@ -73,14 +120,23 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 		.filter( Boolean )
 		.join( ' ' );
 	const accountStatus = wcpaySettings.accountStatus;
-	const paymentsEnabled = accountStatus?.paymentsEnabled === true;
-	const depositsStatus =
-		typeof data.deposit_status === 'string'
-			? data.deposit_status
-			: accountStatus?.deposits?.status;
-	const payoutsEnabled = depositsStatus === 'enabled';
+	const paymentsStatus = getStatus(
+		accountStatus?.error ? undefined : accountStatus?.paymentsEnabled
+	);
+	// The setting is empty when its request failed, so the account's status is the fallback.
+	const depositStatus =
+		( typeof data.deposit_status === 'string' && data.deposit_status ) ||
+		( accountStatus?.error ? undefined : accountStatus?.deposits?.status );
+	const payoutsStatus = getStatus(
+		depositStatus ? depositStatus === 'enabled' : undefined
+	);
 	const payoutsUrl = wcpaySettingsScreenConfig.payoutsUrl;
 	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
+	const overviewLink = overviewUrl && (
+		<Link href={ overviewUrl }>
+			{ __( 'View overview', 'woocommerce-payments' ) }
+		</Link>
+	);
 
 	return (
 		// `role="list"` keeps the list semantics that Safari drops from unstyled lists.
@@ -113,103 +169,52 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 				</Stack>
 			</li>
 
-			<li className="wcpay-settings-screen__item-group-row">
-				<Stack direction="column" gap="xs">
-					<Stack direction="row" align="center" gap="sm">
-						<Text variant="heading-md">
-							{ __(
-								'Accepting payments',
-								'woocommerce-payments'
-							) }
-						</Text>
-						<Badge intent={ paymentsEnabled ? 'stable' : 'high' }>
-							{ paymentsEnabled
-								? __( 'Active', 'woocommerce-payments' )
-								: __( 'Restricted', 'woocommerce-payments' ) }
-						</Badge>
-					</Stack>
-					<Text
-						variant="body-sm"
-						className="wcpay-settings-screen__item-muted"
-					>
-						{ paymentsEnabled ? (
-							__(
-								'Customers can pay at checkout.',
-								'woocommerce-payments'
-							)
-						) : (
-							<>
-								{ __(
-									'Payments are currently restricted.',
-									'woocommerce-payments'
-								) }{ ' ' }
-								{ overviewUrl && (
-									<Link href={ overviewUrl }>
-										{ __(
-											'View overview',
-											'woocommerce-payments'
-										) }
-									</Link>
-								) }
-							</>
+			<StatusRow
+				label={ __( 'Accepting payments', 'woocommerce-payments' ) }
+				status={ paymentsStatus }
+			>
+				{ paymentsStatus === 'active' &&
+					__(
+						'Customers can pay at checkout.',
+						'woocommerce-payments'
+					) }
+				{ paymentsStatus === 'restricted' && (
+					<>
+						{ __(
+							'Payments are currently restricted.',
+							'woocommerce-payments'
+						) }{ ' ' }
+						{ overviewLink }
+					</>
+				) }
+			</StatusRow>
+			<StatusRow
+				label={ __( 'Receiving payouts', 'woocommerce-payments' ) }
+				status={ payoutsStatus }
+			>
+				{ payoutsStatus === 'active' && (
+					<>
+						{ __(
+							'Payouts are sent to your bank account.',
+							'woocommerce-payments'
+						) }{ ' ' }
+						{ payoutsUrl && (
+							<Link href={ payoutsUrl }>
+								{ __( 'View payouts', 'woocommerce-payments' ) }
+							</Link>
 						) }
-					</Text>
-				</Stack>
-			</li>
-
-			<li className="wcpay-settings-screen__item-group-row">
-				<Stack direction="column" gap="xs">
-					<Stack direction="row" align="center" gap="sm">
-						<Text variant="heading-md">
-							{ __(
-								'Receiving payouts',
-								'woocommerce-payments'
-							) }
-						</Text>
-						<Badge intent={ payoutsEnabled ? 'stable' : 'high' }>
-							{ payoutsEnabled
-								? __( 'Active', 'woocommerce-payments' )
-								: __( 'Restricted', 'woocommerce-payments' ) }
-						</Badge>
-					</Stack>
-					<Text
-						variant="body-sm"
-						className="wcpay-settings-screen__item-muted"
-					>
-						{ payoutsEnabled ? (
-							<>
-								{ __(
-									'Payouts are sent to your bank account.',
-									'woocommerce-payments'
-								) }{ ' ' }
-								{ payoutsUrl && (
-									<Link href={ payoutsUrl }>
-										{ __(
-											'View payouts',
-											'woocommerce-payments'
-										) }
-									</Link>
-								) }
-							</>
-						) : (
-							<>
-								{ __(
-									'Payouts are currently unavailable.',
-									'woocommerce-payments'
-								) }{ ' ' }
-								{ overviewUrl && (
-									<Link href={ overviewUrl }>
-										{ __(
-											'View overview',
-											'woocommerce-payments'
-										) }
-									</Link>
-								) }
-							</>
-						) }
-					</Text>
-				</Stack>
-			</li>
+					</>
+				) }
+				{ payoutsStatus === 'restricted' && (
+					<>
+						{ __(
+							'Payouts are currently unavailable.',
+							'woocommerce-payments'
+						) }{ ' ' }
+						{ overviewLink }
+					</>
+				) }
+			</StatusRow>
 		</ul>
 	);
 };
