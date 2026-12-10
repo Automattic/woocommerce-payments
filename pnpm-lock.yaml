@@ -277,6 +277,9 @@ importers:
       '@wordpress/dataviews':
         specifier: 14.3.0
         version: 14.3.0(@date-fns/tz@1.5.0)(@emotion/is-prop-valid@1.4.0)(@types/react@19.2.18)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(stylelint@13.13.1(supports-color@8.1.1))(supports-color@8.1.1)
+      '@wordpress/ui':
+        specifier: 0.17.0
+        version: 0.17.0(@date-fns/tz@1.5.0)(@types/react@19.2.18)(date-fns@4.4.0)(postcss@8.5.33)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)(stylelint@13.13.1(supports-color@8.1.1))
       canvas-confetti:
         specifier: 1.9.4
         version: 1.9.4

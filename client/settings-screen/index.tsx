@@ -1,0 +1,54 @@
+/**
+ * External dependencies
+ */
+import { dispatch } from '@wordpress/data';
+import { __ } from '@wordpress/i18n';
+
+/**
+ * Internal dependencies
+ */
+import { getFieldParts, FieldParts } from './field-parts';
+import './style.scss';
+
+declare global {
+	const wcpaySettingsScreenConfig: {
+		kind: string;
+		baseURL: string;
+		recordId: string;
+		entities: { name: string; label: string }[];
+		fraudRulesUrl: string;
+		payoutsUrl: string;
+		overviewUrl: string;
+		logsUrl: string;
+		accountCountryName: string;
+	};
+	interface Window {
+		wcpaySettingsScreen?: { fieldParts: Record< string, FieldParts > };
+	}
+}
+
+const { kind, baseURL, entities } = wcpaySettingsScreenConfig;
+const fieldParts = getFieldParts();
+window.wcpaySettingsScreen = { fieldParts };
+
+// WooCommerce shows the main page's entity, so the entities are registered before the screen loads.
+// Sub-pages are named after their path below the main page and shown by WooPayments' own route
+// (`subpages/`). Every page edits the same settings record; their fields come from PHP via the
+// Entity Fields API (`wp_entity_fields_api_init`), merged with `fieldParts` through the fields
+// script module.
+dispatch( 'core' ).addEntities(
+	entities.map( ( { name, label } ) => ( {
+		kind,
+		name,
+		baseURL,
+		key: 'id',
+		label,
+		getTitle: () => label,
+		meta: {
+			section: {
+				label: __( 'Payments', 'woocommerce-payments' ),
+				url: 'admin.php?page=wc-settings&tab=checkout',
+			},
+		},
+	} ) )
+);
