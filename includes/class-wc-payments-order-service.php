@@ -310,6 +310,14 @@ class WC_Payments_Order_Service {
 	const PAYMENT_METHOD_DETAILS_META_KEY = '_wcpay_payment_method_details';
 
 	/**
+	 * Meta key for the ID of the charge whose payment method details are cached. Other writers of the details
+	 * don't set it, and a webhook can switch the order's charge without replacing them.
+	 *
+	 * @const string
+	 */
+	const PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY = '_wcpay_payment_method_details_charge_id';
+
+	/**
 	 * Meta key used to store the IPP channel from Stripe intent metadata.
 	 *
 	 * @const string
@@ -2436,6 +2444,8 @@ class WC_Payments_Order_Service {
 		if ( null !== $charge ) {
 			$payment_method_details = $charge->get_payment_method_details();
 			if ( $payment_method_details ) {
+				// Saved together with the details by store_payment_method_details().
+				$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY, $charge_id );
 				$this->store_payment_method_details( $order, $payment_method_details );
 			}
 		}
@@ -4691,6 +4701,22 @@ class WC_Payments_Order_Service {
 
 		$details = json_decode( $json, true );
 		return is_array( $details ) ? $details : null;
+	}
+
+	/**
+	 * Get the cached payment method details only when they were recorded from the order's current charge.
+	 *
+	 * @param  WC_Order $order The order.
+	 * @return array|null      The payment method details, or null when missing or not recorded from the current charge.
+	 */
+	public function get_payment_method_details_for_current_charge( WC_Order $order ): ?array {
+		$charge_id         = $order->get_meta( self::CHARGE_ID_META_KEY );
+		$details_charge_id = $order->get_meta( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
+		if ( ! is_string( $charge_id ) || '' === $charge_id || $charge_id !== $details_charge_id ) {
+			return null;
+		}
+
+		return $this->get_payment_method_details( $order );
 	}
 
 	/**

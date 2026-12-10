@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Make refunds from the order screen faster: an online card payment's refund no longer fetches the payment method first.
