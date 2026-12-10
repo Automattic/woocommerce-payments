@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { React } from 'react';
+import { React, useMemo } from 'react';
 import { __ } from '@wordpress/i18n';
 import { useStripe } from '@stripe/react-stripe-js';
 
@@ -31,8 +31,12 @@ const buttonSizeToPxMap = {
 	large: 55,
 };
 
+const getButtonHeight = ( size ) =>
+	buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium;
+
 const WooPayButtonPreview = ( { size, buttonType, theme, radius } ) => {
 	const preferredCard = usePreferredCard();
+	const buttonHeight = getButtonHeight( size );
 
 	return (
 		<WoopayExpressCheckoutButton
@@ -41,13 +45,11 @@ const WooPayButtonPreview = ( { size, buttonType, theme, radius } ) => {
 				type: buttonType,
 				text: 'Buy',
 				theme: theme,
-				height: `${
-					buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium
-				}px`,
+				height: `${ buttonHeight }px`,
 				size,
 			} }
 			buttonAttributes={ {
-				height: buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium,
+				height: buttonHeight,
 				borderRadius: radius,
 			} }
 			preferredCard={ preferredCard }
@@ -84,6 +86,11 @@ const PaymentRequestButtonPreview = () => {
 	const [ isWooPayEnabled ] = useWooPayEnabledSettings();
 	const [ isPaymentRequestEnabled ] = usePaymentRequestEnabledSettings();
 	const [ isAmazonPayEnabled ] = useAmazonPayEnabledSettings();
+	const buttonHeight = getButtonHeight( size );
+	const amazonPayButtonAttributes = useMemo(
+		() => ( { height: buttonHeight, borderRadius: radius } ),
+		[ buttonHeight, radius ]
+	);
 
 	if (
 		! isWooPayEnabled &&
@@ -124,9 +131,7 @@ const PaymentRequestButtonPreview = () => {
 					stripe={ stripe }
 					buttonType={ buttonType }
 					theme={ theme }
-					height={
-						buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium
-					}
+					height={ buttonHeight }
 					radius={ radius }
 				/>
 			) ) || <PreviewRequirementsNotice />
@@ -136,25 +141,18 @@ const PaymentRequestButtonPreview = () => {
 	// outside a shopper context, so it never shows here. We draw the same
 	// placeholder the site editor uses instead.
 	const amazonPayPreview = isAmazonPayEnabled ? (
-		<AmazonPayPreview
-			buttonAttributes={ {
-				height: buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium,
-				borderRadius: radius,
-			} }
-		/>
+		<AmazonPayPreview buttonAttributes={ amazonPayButtonAttributes } />
 	) : null;
 
-	if ( woopayPreview || expressCheckoutButtonPreview || amazonPayPreview ) {
-		return (
-			<ButtonPreviewWrapper theme={ theme }>
-				{ woopayPreview }
-				{ expressCheckoutButtonPreview }
-				{ amazonPayPreview }
-			</ButtonPreviewWrapper>
-		);
-	}
-
-	return <PreviewRequirementsNotice />;
+	// At least one method is enabled past the early return, so there is always
+	// something to show here.
+	return (
+		<ButtonPreviewWrapper theme={ theme }>
+			{ woopayPreview }
+			{ expressCheckoutButtonPreview }
+			{ amazonPayPreview }
+		</ButtonPreviewWrapper>
+	);
 };
 
 export default PaymentRequestButtonPreview;
