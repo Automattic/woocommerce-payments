@@ -100,6 +100,14 @@ class FrontendPrices {
 	private $price_filter_get_params_query = null;
 
 	/**
+	 * The classic price filter widget's lowest end, as WooCommerce gave it (`store`) and as converted
+	 * (`converted`), from the minimum filter until the maximum filter that follows it reads it; null otherwise.
+	 *
+	 * @var array|null
+	 */
+	private $price_filter_widget_min = null;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param MultiCurrency $multi_currency The MultiCurrency instance.
@@ -656,7 +664,13 @@ class FrontendPrices {
 	 * @return mixed The minimum in the selected currency, floored to the step grid, or `$amount` unchanged.
 	 */
 	public function convert_price_filter_widget_min_amount( $amount ) {
-		return $this->convert_price_filter_widget_amount( $amount, false );
+		$converted                     = $this->convert_price_filter_widget_amount( $amount, false );
+		$this->price_filter_widget_min = [
+			'store'     => $amount,
+			'converted' => $converted,
+		];
+
+		return $converted;
 	}
 
 	/**
@@ -664,11 +678,22 @@ class FrontendPrices {
 	 *
 	 * Hooked to `woocommerce_price_filter_widget_max_amount`. See convert_price_filter_widget_min_amount().
 	 *
+	 * The widget hides itself when its two ends are identical. Snapped outwards separately, equal ends would come
+	 * apart ($10 is £7.50 at 0.75, which snaps to 0 and 10), so the maximum then returns the converted minimum.
+	 *
 	 * @param mixed $amount The store-currency maximum, already on the widget's step grid.
 	 *
-	 * @return mixed The maximum in the selected currency, ceiled to the step grid, or `$amount` unchanged.
+	 * @return mixed The maximum in the selected currency, ceiled to the step grid, the converted minimum when the
+	 *               store-currency ends were equal, or `$amount` unchanged.
 	 */
 	public function convert_price_filter_widget_max_amount( $amount ) {
+		$min                           = $this->price_filter_widget_min;
+		$this->price_filter_widget_min = null;
+
+		if ( null !== $min && is_numeric( $amount ) && is_numeric( $min['store'] ) && (float) $amount === (float) $min['store'] ) {
+			return $min['converted'];
+		}
+
 		return $this->convert_price_filter_widget_amount( $amount, true );
 	}
 

@@ -2110,6 +2110,21 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 
+	/**
+	 * WooCommerce hides the widget when its two ends are identical, such as for a single $10 product. Snapped outwards
+	 * separately, £7.50 would become 0 and 10, and a pointless slider would show.
+	 */
+	public function test_convert_price_filter_widget_amounts_keep_equal_ends_equal() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$min = $this->frontend_prices->convert_price_filter_widget_min_amount( 10.0 );
+		$max = $this->frontend_prices->convert_price_filter_widget_max_amount( 10.0 );
+
+		$this->assertSame( 0.0, $min );
+		$this->assertSame( 0.0, $max );
+	}
+
 	public function test_convert_price_filter_widget_amounts_same_currency_is_a_no_op() {
 		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
