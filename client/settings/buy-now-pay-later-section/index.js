@@ -40,22 +40,15 @@ export const useBuyNowPayLaterMethodIds = () =>
 		( id ) => methodsConfiguration[ id ]?.allows_pay_later
 	);
 
-export const BuyNowPayLaterControl = ( { children } ) => {
-	const availableBuyNowPayLaterMethodIds = useBuyNowPayLaterMethodIds();
-
-	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
-		return null;
-	}
-
+/** The buy now, pay later methods, after `children`. Callers render it only when there are methods. */
+export const BuyNowPayLaterControl = ( { methodIds, children } ) => {
 	return (
 		<>
 			{ children }
 			<LoadableSettingsSection numLines={ 30 }>
 				<ErrorBoundary>
 					<div className="payment-methods">
-						<PaymentMethodsList
-							methodIds={ availableBuyNowPayLaterMethodIds }
-						/>
+						<PaymentMethodsList methodIds={ methodIds } />
 					</div>
 				</ErrorBoundary>
 			</LoadableSettingsSection>
@@ -64,7 +57,8 @@ export const BuyNowPayLaterControl = ( { children } ) => {
 };
 
 const BuyNowPayLaterSection = () => {
-	if ( useBuyNowPayLaterMethodIds().length === 0 ) {
+	const methodIds = useBuyNowPayLaterMethodIds();
+	if ( methodIds.length === 0 ) {
 		return null;
 	}
 	return (
@@ -74,7 +68,7 @@ const BuyNowPayLaterSection = () => {
 		>
 			<Card className="payment-methods">
 				<CardBody size={ null }>
-					<BuyNowPayLaterControl />
+					<BuyNowPayLaterControl methodIds={ methodIds } />
 				</CardBody>
 			</Card>
 		</SettingsSection>

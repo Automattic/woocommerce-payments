@@ -119,7 +119,8 @@ const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
 
 /** The method lists, in tabs. The buy now, pay later tab shows only when one of those methods is available. */
 const MethodTabs = () => {
-	const hasBuyNowPayLater = useBuyNowPayLaterMethodIds().length > 0;
+	const buyNowPayLaterMethodIds = useBuyNowPayLaterMethodIds();
+	const hasBuyNowPayLater = buyNowPayLaterMethodIds.length > 0;
 	return (
 		<Tabs.Root
 			defaultValue="checkout"
@@ -159,7 +160,9 @@ const MethodTabs = () => {
 			{ hasBuyNowPayLater && (
 				<Tabs.Panel value="buy-now-pay-later">
 					<Stack direction="column" gap="sm">
-						<BuyNowPayLaterControl>
+						<BuyNowPayLaterControl
+							methodIds={ buyNowPayLaterMethodIds }
+						>
 							<TabDescription
 								text={ __(
 									'Boost sales by offering customers additional buying power and flexible payment options.',
