@@ -302,19 +302,29 @@ class WC_Payments_Express_Checkout_Button_Handler {
 			]
 		);
 
-		WC_Payments_Utils::enqueue_style(
+		// The order-received page is a checkout endpoint with no checkout form, so no button renders there, and the
+		// script would only load Stripe.js. The assets stay registered, as before, for code that depends on them. A
+		// product shortcode on the checkout page still gets its button.
+		$is_order_received = WC_Payments_Utils::is_order_receipt_page() && ! $this->express_checkout_helper->is_product();
+
+		WC_Payments_Utils::register_style(
 			'WCPAY_EXPRESS_CHECKOUT_ECE',
 			plugins_url( 'dist/express-checkout.css', WCPAY_PLUGIN_FILE ),
 			[],
 			WC_Payments::get_file_version( 'dist/express-checkout.css' )
 		);
+		if ( ! $is_order_received ) {
+			wp_enqueue_style( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		}
 
 		wp_localize_script( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'wcpayExpressCheckoutParams', $express_checkout_params );
 		wp_localize_script( 'WCPAY_BLOCKS_CHECKOUT', 'wcpayExpressCheckoutParams', $express_checkout_params );
 
 		wp_set_script_translations( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'woocommerce-payments' );
 
-		wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		if ( ! $is_order_received ) {
+			wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		}
 
 		Fraud_Prevention_Service::maybe_append_fraud_prevention_token();
 

@@ -88,6 +88,21 @@ class WC_Payments_WooPay_Button_Handler {
 	private $is_woopay_express_button_enabled;
 
 	/**
+	 * Whether this request has printed the WooPay button placeholder.
+	 *
+	 * @var bool
+	 */
+	private $has_printed_button = false;
+
+	/**
+	 * Whether scripts() registered the button assets without loading them, because this request is an order receipt.
+	 * Only then does a button rendered later load them: elsewhere, an unqueued button was someone's decision.
+	 *
+	 * @var bool
+	 */
+	private $has_deferred_receipt_assets = false;
+
+	/**
 	 * Indicates whether WooPay and WooPay express checkout are enabled.
 	 *
 	 * @return bool
@@ -183,15 +198,25 @@ class WC_Payments_WooPay_Button_Handler {
 
 		wp_set_script_translations( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'woocommerce-payments' );
 
-		wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
-
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',
 			plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE ),
 			[],
 			WCPAY_VERSION_NUMBER,
 			'all'
 		);
+
+		// The order-received page is a checkout endpoint with no checkout form, so no button renders there, and the
+		// script would only open the WooPay connection to look up a saved card. The assets stay registered, as before,
+		// for code that depends on them. A product shortcode on the checkout page still gets its button, and so does a
+		// product offer a block theme has already rendered: it renders the template before the head.
+		if ( WC_Payments_Utils::is_order_receipt_page() && ! $this->express_checkout_helper->is_product() && ! $this->has_printed_button ) {
+			$this->has_deferred_receipt_assets = true;
+			return;
+		}
+
+		wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
+		wp_enqueue_style( 'WCPAY_WOOPAY' );
 	}
 
 	/**
@@ -344,6 +369,17 @@ class WC_Payments_WooPay_Button_Handler {
 	public function display_woopay_button_html() {
 		if ( ! $this->should_show_woopay_button() ) {
 			return;
+		}
+
+		// scripts() registers the button without loading it on the order receipt. A product offer can still render there
+		// after that decision, such as a [product_page] shortcode run from a thank-you hook or a purchase note: its
+		// button loads now, and WordPress prints the script and style in the footer. The style loads even when another
+		// plugin already queued the script alone. On any other page the assets stay as scripts() and other plugins left
+		// them. A block theme renders the offer before scripts() runs, so scripts() checks the printed flag instead.
+		$this->has_printed_button = true;
+		if ( $this->has_deferred_receipt_assets ) {
+			wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
+			wp_enqueue_style( 'WCPAY_WOOPAY' );
 		}
 
 		$settings = $this->get_button_settings();

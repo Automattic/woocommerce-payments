@@ -7,10 +7,14 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 
+require_once __DIR__ . '/../helpers/trait-wcpay-checkout-endpoint-fixture.php';
+
 /**
  * WC_Payments_Express_Checkout_Button_Handler unit tests.
  */
 class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCase {
+	use WCPay_Checkout_Endpoint_Fixture;
+
 	/**
 	 * System under test.
 	 *
@@ -64,6 +68,121 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 			$this->mock_ece_button_helper,
 			$this->mock_express_checkout_ajax_handler
 		);
+	}
+
+	/**
+	 * Post-test teardown.
+	 */
+	public function tear_down() {
+		$this->tear_down_checkout_endpoint_fixture();
+
+		parent::tear_down();
+	}
+
+	public function test_scripts_register_express_checkout_but_do_not_load_it_on_the_order_received_page() {
+		$this->use_empty_cart();
+		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertNotFalse( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'registered' ) );
+		$this->assertFalse( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertNotEmpty( $scripts->get_data( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'data' ) );
+		$this->assertNotFalse( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'registered' ) );
+		$this->assertFalse( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_express_checkout_on_the_order_pay_page() {
+		$this->use_empty_cart();
+		$this->view_checkout_endpoint( [ 'order-pay' => '7727' ] );
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_express_checkout_on_the_order_pay_page_with_an_empty_order_received_argument() {
+		$this->use_empty_cart();
+		// WooCommerce renders the payment form when both endpoints are in the request.
+		$this->view_checkout_endpoint(
+			[
+				'order-pay'      => '7727',
+				'order-received' => '',
+			]
+		);
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_express_checkout_for_a_product_shortcode_on_the_order_received_page() {
+		$this->use_empty_cart();
+		$product_id = $this->create_offer_product();
+		$this->view_checkout_endpoint( [ 'order-received' => '7725' ], '[product_page id="' . $product_id . '"]' . self::checkout_block_content() );
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertStringContainsString( '"button_context":"product"', $scripts->get_data( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'data' ) );
+	}
+
+	/**
+	 * The express checkout button handler as WooPayments builds it, with Google Pay on at checkout and on product pages:
+	 * the real gateway, express checkout helper and account service, with the account in a seeded cache.
+	 *
+	 * @return WC_Payments_Express_Checkout_Button_Handler
+	 */
+	private function make_express_checkout_button_handler() {
+		$account = $this->connect_test_mode_account();
+		$gateway = WC_Payments::get_gateway();
+		$this->preserve_gateway_settings( $gateway );
+		$gateway->update_option( 'express_checkout_checkout_methods', [ 'payment_request' ] );
+		$gateway->update_option( 'express_checkout_product_methods', [ 'payment_request' ] );
+		// Google Pay on, the way the merchant turns it on.
+		$google_pay = WC_Payments::get_payment_gateway_by_id( \WCPay\PaymentMethods\Configs\Definitions\GooglePayDefinition::get_id() );
+		$this->preserve_gateway_settings( $google_pay );
+		$google_pay->update_option( 'enabled', 'yes' );
+
+		$helper = new WC_Payments_Express_Checkout_Button_Helper( $gateway, $account );
+
+		return new WC_Payments_Express_Checkout_Button_Handler( $account, $gateway, $helper, new WC_Payments_Express_Checkout_Ajax_Handler( $helper ) );
+	}
+
+	/**
+	 * Runs an enqueue callback against fresh script and style registries, restoring the originals afterwards.
+	 *
+	 * @param callable $enqueue Enqueue callback.
+	 * @return array{0: WP_Scripts, 1: WP_Styles}
+	 */
+	private function run_in_fresh_registries( callable $enqueue ) {
+		$registry_names      = [ 'wp_scripts', 'wp_styles' ];
+		$previous_registries = array_intersect_key( $GLOBALS, array_flip( $registry_names ) );
+
+		try {
+			foreach ( $registry_names as $name ) {
+				unset( $GLOBALS[ $name ] );
+			}
+
+			$enqueue();
+
+			return [ wp_scripts(), wp_styles() ];
+		} finally {
+			foreach ( $registry_names as $name ) {
+				if ( array_key_exists( $name, $previous_registries ) ) {
+					$GLOBALS[ $name ] = $previous_registries[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+		}
 	}
 
 	public function test_filter_cart_needs_shipping_address_regular_products() {

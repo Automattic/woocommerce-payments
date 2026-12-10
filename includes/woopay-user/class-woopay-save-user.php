@@ -56,15 +56,23 @@ class WooPay_Save_User {
 			return;
 		}
 
+		// The order-received page is a checkout endpoint, but it shows a receipt: there is no checkout form for the
+		// "save my info" section, and the WooPay sign-up already went with the payment. The assets stay registered
+		// there, as before, for code that depends on them; they are just not loaded for the receipt itself.
+		$is_order_received = WC_Payments_Utils::is_order_receipt_page();
+
 		$style_url = plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE );
 
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',
 			$style_url,
 			[],
 			\WC_Payments::get_file_version( 'dist/woopay.css' ),
 			'all'
 		);
+		if ( ! $is_order_received ) {
+			wp_enqueue_style( 'WCPAY_WOOPAY' );
+		}
 		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', 'dist/woopay' );
 
 		$account_data = WC_Payments::get_account_service()->get_cached_account_data();
@@ -77,7 +85,9 @@ class WooPay_Save_User {
 			]
 		);
 
-		wp_enqueue_script( 'WCPAY_WOOPAY' );
+		if ( ! $is_order_received ) {
+			wp_enqueue_script( 'WCPAY_WOOPAY' );
+		}
 	}
 
 	/**

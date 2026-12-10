@@ -7,10 +7,13 @@
 
 use Automattic\WooCommerce\Blocks\Payments\PaymentMethodRegistry;
 
+require_once __DIR__ . '/helpers/trait-wcpay-checkout-endpoint-fixture.php';
+
 /**
  * WC_Payments_Blocks_Payment_Method unit tests.
  */
 class WC_Payments_Blocks_Payment_Method_Test extends WCPAY_UnitTestCase {
+	use WCPay_Checkout_Endpoint_Fixture;
 
 	/**
 	 * @var WC_Payments_Blocks_Payment_Method
@@ -26,11 +29,38 @@ class WC_Payments_Blocks_Payment_Method_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
+		$this->tear_down_checkout_endpoint_fixture();
 		wp_deregister_script( 'stripe' );
 		wp_deregister_script( 'WCPAY_BLOCKS_CHECKOUT' );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
 
 		parent::tear_down();
+	}
+
+	public function test_order_received_page_loads_the_checkout_style() {
+		// A product offer on the receipt shows the WooPay and express checkout buttons, whose rules ship in this style.
+		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
+
+		$styles = $this->with_fresh_styles( [ $this->system_under_test, 'get_payment_method_script_handles' ] );
+
+		$this->assertTrue( $styles->query( 'wc-blocks-checkout-style', 'enqueued' ) );
+	}
+
+	/**
+	 * Runs a callback against a fresh style registry, so styles other tests enqueued don't count.
+	 *
+	 * @param callable $callback Callback.
+	 * @return WP_Styles The registry the callback used.
+	 */
+	private function with_fresh_styles( callable $callback ) {
+		$original             = $GLOBALS['wp_styles'] ?? null;
+		$GLOBALS['wp_styles'] = new WP_Styles(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored below.
+		try {
+			$callback();
+			return $GLOBALS['wp_styles'];
+		} finally {
+			$GLOBALS['wp_styles'] = $original; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the original.
+		}
 	}
 
 	public function test_registers_under_gateway_id_before_initialize() {

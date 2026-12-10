@@ -1661,6 +1661,24 @@ class WC_Payments_Utils {
 	}
 
 	/**
+	 * Asset decision: whether WooPayments may hold back the checkout scripts and styles that only serve a payment form.
+	 *
+	 * True when WooCommerce's filtered order-received predicate, is_order_received_page(), is true and its
+	 * is_checkout_pay_page() is false: order-pay takes precedence because WooCommerce's shortcode checkout renders the
+	 * payment form when both endpoints are in the request. It is only these two WooCommerce conditionals, so it does
+	 * not guarantee what the page renders: a `woocommerce_is_order_received_page` filter can make it true on a page
+	 * with a payment form, and a block theme can show order confirmation where it is false.
+	 *
+	 * Internal to WooPayments: not a page-type check for other code, and it may change with the assets it gates.
+	 * (Not tagged `@internal`: for a class in the global namespace, PHPStan then rejects every caller outside it.)
+	 *
+	 * @return bool
+	 */
+	public static function is_order_receipt_page(): bool {
+		return is_order_received_page() && ! is_checkout_pay_page();
+	}
+
+	/**
 	 * Determine if the request that's currently being processed is a Store API request.
 	 *
 	 * @return bool True if request is a Store API request, false otherwise.
