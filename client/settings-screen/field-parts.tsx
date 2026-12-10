@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { Button, ExternalLink } from '@wordpress/components';
-import { Link } from '@wordpress/ui';
+import { Link, Stack, Text } from '@wordpress/ui';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 
@@ -23,6 +23,8 @@ import {
 	WooPayGlobalThemeSupportControl,
 } from './express-checkout-controls';
 import TestAccountNotice from './test-account-notice';
+// Shown by read-only fields, since DataForm card descriptions can only be text.
+import { CardDescription } from './card-description';
 import { getCurrentEntityName } from './settings-registry';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError } from './fraud-rules';
@@ -131,25 +133,6 @@ const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
 	</InlineNotice>
 );
 
-/** A card's description, shown by a read-only field since DataForm card descriptions can only be text. */
-const CardDescription = ( {
-	text,
-	link,
-}: {
-	text: string;
-	link?: { href: string; label: string };
-} ) => (
-	<p className="wcpay-settings-screen__card-description">
-		{ text }
-		{ link && (
-			<>
-				{ ' ' }
-				<ExternalLink href={ link.href }>{ link.label }</ExternalLink>
-			</>
-		) }
-	</p>
-);
-
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
 	fraud_protection_description: {
 		render: () => (
@@ -189,21 +172,21 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 					} }
 				/>
 				{ getPayoutIntervalNote( item.deposit_schedule_interval ) && (
-					<p className="wcpay-settings-screen__card-description">
-						{ getPayoutIntervalNote(
+					<CardDescription
+						text={ getPayoutIntervalNote(
 							item.deposit_schedule_interval
 						) }
-					</p>
+					/>
 				) }
 			</>
 		),
 	},
 	payout_bank_account: {
 		render: () => (
-			<div className="wcpay-settings-screen__bank-account">
-				<p className="wcpay-settings-screen__bank-account-title">
+			<Stack direction="column" gap="xs">
+				<Text variant="body-md" render={ <p /> }>
 					{ __( 'Manage your bank account', 'woocommerce-payments' ) }
-				</p>
+				</Text>
 				<CardDescription
 					text={ __(
 						'Manage and update your bank account information to receive payouts.',
@@ -222,7 +205,7 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 							: undefined
 					}
 				/>
-			</div>
+			</Stack>
 		),
 	},
 	transactions_description: {
@@ -412,11 +395,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	...getExpressCheckoutParts(),
 	...getExpressCheckoutLocations(),
 	is_test_mode_enabled: {
-		// Test accounts and development mode can only take test payments, so test mode stays on.
-		getValue: ( { item } ) =>
-			isTestAccount( item ) ||
-			item.is_dev_mode_enabled === true ||
-			item.is_test_mode_enabled === true,
+		// Test accounts and development mode set the mode, so merchants can't switch it.
 		isDisabled: ( { item } ) =>
 			isTestAccount( item ) || item.is_dev_mode_enabled === true,
 		render: ConnectionStatusBadge,
@@ -487,7 +466,6 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		render: () => (
 			<Button
 				variant="secondary"
-				className="wcpay-settings-screen__fraud-rules-link"
 				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
 			>
 				{ __( 'Configure', 'woocommerce-payments' ) }

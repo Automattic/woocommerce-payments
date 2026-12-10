@@ -1,0 +1,31 @@
+// The WooPay logo upload, imported by `file-upload.tsx` so every page that shows the upload gets its styles.
+.woopay-settings__update-store-logo {
+	display: flex;
+	justify-content: space-between;
+
+	.components-base-control__field {
+		margin-bottom: 0;
+	}
+
+	.components-button.is-link {
+		color: #007cba;
+		text-decoration: none;
+	}
+
+	.delete-uploaded-file-button {
+		color: #757575;
+	}
+
+	&.has-file {
+		border: 1px solid #f0f0f0;
+		padding: 8px;
+
+		.components-form-file-upload {
+			display: none;
+		}
+	}
+
+	img {
+		margin-top: 0 !important;
+	}
+}

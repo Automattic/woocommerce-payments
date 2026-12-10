@@ -244,7 +244,11 @@ const PaymentMethod = ( {
 									) }
 								</span>
 								{ isSettingsScreen && (
-									<WPIcon icon={ info } size={ 20 } />
+									<WPIcon
+										icon={ info }
+										size={ 20 }
+										fill="currentColor"
+									/>
 								) }
 							</Pill>
 						</HoverTooltip>

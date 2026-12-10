@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Align the new payment settings screen with the WordPress Design System: design tokens and layout components instead of style overrides, checkboxes for settings saved with the page, and no classic settings stylesheet.
