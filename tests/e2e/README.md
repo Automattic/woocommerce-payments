@@ -239,7 +239,7 @@ The tests have their own package list in `tests/e2e/package.json`, a pnpm worksp
 
 - Add a package that only the tests use with `pnpm --filter ./tests/e2e add -D <package>`, not at the repo root. A test that imports a package listed only in the root `package.json` still runs locally, because `pnpm install` installs everything there, but fails in PR CI with `Cannot find module`.
 - Import Playwright Test from `@playwright/test`, not from `playwright` or `playwright/test`.
-- When you update Playwright, update `@playwright/test` in `tests/e2e/package.json` and `playwright` in the root `package.json` together. The Docker image that `pnpm run test:e2e` uses follows the installed `@playwright/test` on its own.
+- Playwright is declared once, as `@playwright/test` in `tests/e2e/package.json`. Run its CLI from the repo root as `tests/e2e/node_modules/.bin/playwright`, as the `test:e2e*` scripts do. The Docker image that `pnpm run test:e2e` uses follows the installed `@playwright/test` on its own.
 - Run the `pnpm run test:e2e*` scripts from the repo root. Inside `tests/e2e/`, pnpm finds the E2E package first, and it has no scripts.
 
 ## Debugging tests
@@ -385,8 +385,8 @@ This ensures comprehensive test coverage while optimizing CI execution time and 
   - Click on the details link to the right of the failed job to see the summary
   - In the job summary, click on the "Run tests, upload screenshots & logs" section
   - Click on the artifact download link at the end of the section, then extract and copy the `playwright-report` directory to the root of the WooPayments repository
-  - Run `pnpm exec playwright show-report` to open the report in a browser
+  - Run `tests/e2e/node_modules/.bin/playwright show-report` to open the report in a browser
   - Alternatively, after extracting the artifact you can open the `playwright-report/index.html` file in a browser
 - Local test runs
   - Local test reports will output in the `playwright-report` directory
-  - Run `pnpm exec playwright show-report` to open the report in a browser
+  - Run `tests/e2e/node_modules/.bin/playwright show-report` to open the report in a browser
