@@ -108,7 +108,7 @@
 		"@woocommerce/onboarding": "4.0.0",
 		"@wordpress/admin-ui": "2.5.0",
 		"@wordpress/dataviews": "14.3.0",
-		"@wordpress/ui": "0.17.0",
+		"@wordpress/ui": "0.28.0",
 		"@wordpress/views": "2.0.0",
 		"canvas-confetti": "1.9.4",
 		"dataviews-settings-screen": "npm:@wordpress/dataviews@20.0.0",

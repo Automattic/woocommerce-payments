@@ -12,6 +12,7 @@ Before working in an area below, read its linked reference and follow the applic
 | Setup, builds, tests, dependencies, commits, PRs, Docker or tunnels | [Development and delivery](.claude/docs/agent-development.md) |
 | Public signatures, hooks, subclass overrides, REST/Abilities, asset handles, options/meta, migrations, upstream contracts, multisite or install paths | [Compatibility and migrations](.claude/docs/agent-compatibility.md) |
 | Writing or reviewing tests, PHPCS method-ordering scope, styles cache, Abilities, ExPlat/Tracks, query encoding or agent documentation | [Feature rules and documentation](.claude/docs/agent-feature-rules.md) |
+| Building or reviewing UI with `@wordpress/ui`, `@wordpress/components` or `@wordpress/theme` | [WordPress Design System](.claude/docs/agent-design-system.md) |
 | E2E execution, setup or debugging | [E2E skill](.claude/skills/e2e-testing/SKILL.md) and [test overview](tests/README.md) |
 | Checking a change by hand in a browser on the dev site | [Browse skill](.claude/skills/browse/SKILL.md) |
 | Code review | [.claude/review-rules.md](.claude/review-rules.md), plus the references for the affected areas |

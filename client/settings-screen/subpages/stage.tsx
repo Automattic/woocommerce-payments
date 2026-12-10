@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
 import { Spinner } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
@@ -130,6 +130,14 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	};
 	const hasLoadError = !! loadError;
 	const isReady = ! hasLoadError && !! data && !! form && hasFields;
+	// Notice.List announces only the notices added after it mounts, so notices wait for the list.
+	// A load error that is already cached when the page opens is then announced too.
+	const [ hasNoticeList, setHasNoticeList ] = useState( false );
+	const noticeListRef = useCallback( ( list: HTMLDivElement | null ) => {
+		setHasNoticeList( !! list );
+	}, [] );
+	const showLoadError = hasNoticeList && hasLoadError;
+	const showNotice = hasNoticeList && !! notice;
 	const formActions = (
 		<Stack direction="row" gap="sm" justify="end">
 			<Button
@@ -171,54 +179,68 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		>
 			<Stack
 				direction="column"
-				gap="lg"
+				// The list stays mounted to announce notices, so the gap only applies while one shows.
+				gap={ showLoadError || showNotice ? 'lg' : undefined }
 				className="wcpay-settings-screen__subpage"
 			>
-				{ hasLoadError && (
-					<Notice.Root intent="error">
-						<Notice.Description>
-							{ getErrorMessage(
-								loadError,
-								__(
-									'Unable to load settings.',
-									'woocommerce-payments'
-								)
-							) }
-						</Notice.Description>
-					</Notice.Root>
-				) }
-				{ ! hasLoadError && ! isReady && (
-					<Stack direction="row" justify="center">
-						<Spinner />
+				<Notice.List ref={ noticeListRef }>
+					{ showLoadError && (
+						<Notice.Root intent="error" politeness="assertive">
+							<Notice.Description>
+								{ getErrorMessage(
+									loadError,
+									__(
+										'Unable to load settings.',
+										'woocommerce-payments'
+									)
+								) }
+							</Notice.Description>
+						</Notice.Root>
+					) }
+					{ showNotice && (
+						<Notice.Root
+							intent={ notice.status }
+							politeness={
+								notice.status === 'error'
+									? 'assertive'
+									: 'polite'
+							}
+						>
+							<Notice.Description>
+								{ notice.message }
+							</Notice.Description>
+							<Notice.CloseIconButton
+								onClick={ () => {
+									setNotice( undefined );
+								} }
+							/>
+						</Notice.Root>
+					) }
+				</Notice.List>
+				{ ! hasLoadError && (
+					<Stack direction="column" gap="lg">
+						{ ! isReady && (
+							<Stack direction="row" justify="center">
+								<Spinner />
+							</Stack>
+						) }
+						{ isReady && (
+							<DataForm
+								data={ data }
+								fields={ fields }
+								form={ form }
+								validity={ validity }
+								onChange={ ( edits ) => {
+									if ( ! isSaving ) {
+										setNotice( undefined );
+										edit( edits );
+									}
+								} }
+							/>
+						) }
+						{ isReady && isNarrow && formActions }
 					</Stack>
 				) }
-				{ notice && (
-					<Notice.Root intent={ notice.status }>
-						<Notice.Description>
-							{ notice.message }
-						</Notice.Description>
-						<Notice.CloseIcon
-							onClick={ () => {
-								setNotice( undefined );
-							} }
-						/>
-					</Notice.Root>
-				) }
-				{ isReady && (
-					<DataForm
-						data={ data }
-						fields={ fields }
-						form={ form }
-						validity={ validity }
-						onChange={ ( edits ) => {
-							if ( ! isSaving ) {
-								setNotice( undefined );
-								edit( edits );
-							}
-						} }
-					/>
-				) }
-				{ isReady && isNarrow && formActions }
 			</Stack>
 		</Page>
 	);
