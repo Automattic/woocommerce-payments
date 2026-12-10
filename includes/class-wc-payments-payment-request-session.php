@@ -107,10 +107,17 @@ class WC_Payments_Payment_Request_Session {
 	 * @return bool
 	 **/
 	private function is_custom_session_order_received_page() {
-		$query_args = [];
 		// ignoring because we're not storing the value anywhere, just checking its existence.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-		wp_parse_str( (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_QUERY ), $query_args );
+		$query = (string) wp_parse_url( (string) ( $_SERVER['REQUEST_URI'] ?? '' ), PHP_URL_QUERY );
+
+		// This runs on every request, so skip parsing (and the `wp_parse_str` filter) when the marker can't be there.
+		if ( false === strpos( $query, self::$prevent_empty_cart_parameter ) ) {
+			return false;
+		}
+
+		$query_args = [];
+		wp_parse_str( $query, $query_args );
 
 		return isset( $query_args[ self::$prevent_empty_cart_parameter ], $query_args['key'] )
 			&& is_string( $query_args['key'] )
