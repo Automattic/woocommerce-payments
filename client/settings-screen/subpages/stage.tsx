@@ -106,26 +106,24 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	);
 	// Edits made while the settings save stay unsaved changes. core-data compares an edit with the
 	// values from before the save, so an edit back to one of them would be dropped when the response
-	// arrives. They are applied again once the save settles, against the saved values.
-	const savingRef = useRef( false );
-	const editsWhileSavingRef = useRef< Settings >( {} );
+	// arrives. They are applied again once the save settles, against the saved values. The buffer
+	// exists only during a save, and a form that closes drops it: applying its edits afterwards would
+	// overwrite newer edits made on the page after it opened again.
+	const editsWhileSavingRef = useRef< Settings | null >( null );
+	useEffect(
+		() => () => {
+			editsWhileSavingRef.current = null;
+		},
+		[]
+	);
 	// The save is under way from the click. core-data marks it as saving only once its request starts,
 	// which on a page that opened again waits for the record to reload.
 	const [ isSubmitting, setIsSubmitting ] = useState( false );
 	const isBusy = isSaving || isSubmitting;
-	// A form that closes during a save leaves the edits to the form that replaces it: applying them
-	// afterwards would overwrite newer edits made there.
-	const isMountedRef = useRef( true );
-	useEffect( () => {
-		isMountedRef.current = true;
-		return () => {
-			isMountedRef.current = false;
-		};
-	}, [] );
 	const editSettings = ( edits: Settings ) => {
 		setNotice( undefined );
 		edit( edits );
-		if ( savingRef.current ) {
+		if ( editsWhileSavingRef.current ) {
 			Object.assign( editsWhileSavingRef.current, edits );
 		}
 	};
@@ -135,8 +133,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		}
 		setNotice( undefined );
 		setIsSubmitting( true );
-		savingRef.current = true;
-		editsWhileSavingRef.current = {};
+		const editsWhileSaving: Settings = {};
+		editsWhileSavingRef.current = editsWhileSaving;
 		try {
 			await save();
 			invalidateResolution( 'getEntityRecord', [
@@ -157,13 +155,14 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				),
 			} );
 		}
-		savingRef.current = false;
-		if ( ! isMountedRef.current ) {
+		// The form closed during the save.
+		if ( editsWhileSavingRef.current !== editsWhileSaving ) {
 			return;
 		}
+		editsWhileSavingRef.current = null;
 		setIsSubmitting( false );
-		if ( Object.keys( editsWhileSavingRef.current ).length ) {
-			edit( editsWhileSavingRef.current );
+		if ( Object.keys( editsWhileSaving ).length ) {
+			edit( editsWhileSaving );
 		}
 	};
 	const hasLoadError = !! loadError;
