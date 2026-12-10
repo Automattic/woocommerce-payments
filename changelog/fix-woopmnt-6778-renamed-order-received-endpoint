@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the shopper's cart after product-page express checkout on stores with a renamed order-received endpoint.
