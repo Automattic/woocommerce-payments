@@ -107,9 +107,10 @@ class WC_Payments_Status {
 					),
 					'button'   => __( 'Clear', 'woocommerce-payments' ),
 					'desc'     => sprintf(
-						/* translators: %s: WooPayments */
-						__( 'This tool will clear the cached account values used in %s.', 'woocommerce-payments' ),
-						'WooPayments'
+						/* translators: %1$s: WooPayments, %2$s: the name of the tool that clears all cached data */
+						__( 'This tool will refresh the account data that %1$s has cached. To clear all of the data %1$s has cached, use "%2$s".', 'woocommerce-payments' ),
+						'WooPayments',
+						$this->get_clear_cached_data_tool_name()
 					),
 					'callback' => [ $this->account, 'refresh_account_data' ],
 				],

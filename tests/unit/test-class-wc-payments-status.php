@@ -108,6 +108,20 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * The account cache tool only refreshes the account data, so its description must not
+	 * promise to clear WooPayments' cached values in general.
+	 */
+	public function test_clear_account_cache_tool_description_only_promises_an_account_refresh() {
+		$tools = $this->status->debug_tools( [] );
+
+		$this->assertSame(
+			'This tool will refresh the account data that WooPayments has cached. To clear all of the data WooPayments has cached, use "Clear all WooPayments cached data".',
+			$tools['clear_wcpay_account_cache']['desc']
+		);
+		$this->assertSame( [ $this->mock_account, 'refresh_account_data' ], $tools['clear_wcpay_account_cache']['callback'] );
+	}
+
+	/**
 	 * Test that the clear all cached data tool is registered with its copy.
 	 */
 	public function test_clear_all_cached_data_tool_structure() {
