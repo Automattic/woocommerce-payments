@@ -23,6 +23,8 @@ import {
 	WooPayGlobalThemeSupportControl,
 } from './express-checkout-controls';
 import TestAccountNotice from './test-account-notice';
+// Shown by read-only fields, since DataForm card descriptions can only be text.
+import { CardDescription } from './card-description';
 import { getCurrentEntityName } from './settings-registry';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError } from './fraud-rules';
@@ -252,29 +254,6 @@ const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
 			) }
 		</ExternalLink>
 	</InlineNotice>
-);
-
-/** A card's description, shown by a read-only field since DataForm card descriptions can only be text. */
-const CardDescription = ( {
-	text,
-	link,
-}: {
-	text: string;
-	link?: { href: string; label: string };
-} ) => (
-	<Text
-		variant="body-md"
-		render={ <p /> }
-		className="wcpay-settings-screen__card-description"
-	>
-		{ text }
-		{ link && (
-			<>
-				{ ' ' }
-				<ExternalLink href={ link.href }>{ link.label }</ExternalLink>
-			</>
-		) }
-	</Text>
 );
 
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
