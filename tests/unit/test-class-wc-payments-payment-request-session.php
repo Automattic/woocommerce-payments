@@ -310,8 +310,11 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 0, WC()->cart->cart_contents );
 	}
 
-	public function test_restores_cart_data_on_order_received_page() {
-		$_SERVER['REQUEST_URI'] = '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
+	/**
+	 * @dataProvider provider_marked_receipt_urls
+	 */
+	public function test_restores_cart_data_on_order_received_page( string $request_uri ) {
+		$_SERVER['REQUEST_URI'] = $request_uri;
 
 		$session = new WC_Payments_Payment_Request_Session();
 		$session->init();
@@ -328,20 +331,11 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 1, WC()->cart->cart_contents );
 	}
 
-	public function test_restores_cart_data_on_renamed_order_received_endpoint() {
-		$_SERVER['REQUEST_URI'] = '/de/kasse/bestellung-erhalten/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
-
-		$session = new WC_Payments_Payment_Request_Session();
-		$session->init();
-
-		WC()->session->init();
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
-		WC()->cart->calculate_totals();
-
-		WC()->cart->empty_cart();
-
-		// cart is not cleared.
-		$this->assertCount( 1, WC()->cart->cart_contents );
+	public function provider_marked_receipt_urls(): array {
+		return [
+			'default endpoint'                  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
+			'endpoint renamed by a translation' => [ '/de/kasse/bestellung-erhalten/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
+		];
 	}
 
 	/**
