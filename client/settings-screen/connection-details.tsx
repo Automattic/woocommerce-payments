@@ -1,7 +1,11 @@
 /**
  * External dependencies
  */
+<<<<<<< HEAD
 import React, { useState } from 'react';
+=======
+import React, { useId } from 'react';
+>>>>>>> 85f1a7a19 (fix(settings): explain the locked live mode switch and use an informational test badge)
 import { Badge, Button, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
@@ -30,7 +34,7 @@ const isTestModeActive = ( item: Settings ) =>
 export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
 	const isTest = isTestModeActive( item );
 	return (
-		<Badge intent={ isTest ? 'medium' : 'stable' }>
+		<Badge intent={ isTest ? 'informational' : 'stable' }>
 			{ isTest
 				? __( 'Test', 'woocommerce-payments' )
 				: __( 'Live', 'woocommerce-payments' ) }
@@ -46,7 +50,28 @@ export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
 export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const [ isTestModeModalOpen, setTestModeModalOpen ] = useState( false );
 	const isTest = isTestModeActive( data );
-	const isLocked = isTestAccount( data ) || data.is_dev_mode_enabled === true;
+	const isDevMode = data.is_dev_mode_enabled === true;
+	const isLocked = isTestAccount( data ) || isDevMode;
+	const statusDescriptionId = useId();
+	let statusDescription = __(
+		'WooPayments is accepting real payments.',
+		'woocommerce-payments'
+	);
+	if ( isDevMode ) {
+		// The button below is disabled in development mode, and this says why.
+		statusDescription = `${ __(
+			'Your store is in development mode, so payments are simulated.',
+			'woocommerce-payments'
+		) } ${ __(
+			'Turn off development mode to switch to live mode.',
+			'woocommerce-payments'
+		) }`;
+	} else if ( isTest ) {
+		statusDescription = __(
+			'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
+			'woocommerce-payments'
+		);
+	}
 	const accountStatus = wcpaySettings.accountStatus;
 	const paymentsEnabled = accountStatus?.paymentsEnabled === true;
 	const depositsStatus =
@@ -77,25 +102,22 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 										'woocommerce-payments'
 									) }
 								</Text>
-								<Badge intent={ isTest ? 'medium' : 'stable' }>
+								<Badge
+									intent={
+										isTest ? 'informational' : 'stable'
+									}
+								>
 									{ isTest
 										? __( 'Test', 'woocommerce-payments' )
 										: __( 'Live', 'woocommerce-payments' ) }
 								</Badge>
 							</Stack>
 							<Text
+								id={ statusDescriptionId }
 								variant="body-sm"
 								className="wcpay-settings-screen__item-muted"
 							>
-								{ isTest
-									? __(
-											'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
-											'woocommerce-payments'
-										)
-									: __(
-											'WooPayments is accepting real payments.',
-											'woocommerce-payments'
-										) }
+								{ statusDescription }
 							</Text>
 						</Stack>
 						<Button
@@ -103,6 +125,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 							variant="outline"
 							size="compact"
 							disabled={ isLocked }
+							aria-describedby={ statusDescriptionId }
 							onClick={ () => {
 								if ( isTest ) {
 									onChange( { is_test_mode_enabled: false } );
