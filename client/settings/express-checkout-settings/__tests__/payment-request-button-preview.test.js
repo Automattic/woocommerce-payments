@@ -32,11 +32,12 @@ jest.mock( '@stripe/react-stripe-js', () => ( {
 	useStripe: jest.fn(),
 } ) );
 
-const mockIsWooPayEnabled = jest.fn( () => false );
-const mockIsPaymentRequestEnabled = jest.fn( () => true );
-const mockIsAmazonPayEnabled = jest.fn( () => false );
-const mockButtonSize = jest.fn( () => 'medium' );
-const mockButtonRadius = jest.fn( () => 4 );
+// Defaults are set in `beforeEach`.
+const mockIsWooPayEnabled = jest.fn();
+const mockIsPaymentRequestEnabled = jest.fn();
+const mockIsAmazonPayEnabled = jest.fn();
+const mockButtonSize = jest.fn();
+const mockButtonRadius = jest.fn();
 
 jest.mock( 'wcpay/data/settings', () => {
 	const actual = jest.requireActual( 'wcpay/data/settings' );

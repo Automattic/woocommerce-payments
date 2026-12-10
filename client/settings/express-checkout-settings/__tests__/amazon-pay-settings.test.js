@@ -16,20 +16,7 @@ import {
 } from 'wcpay/data/settings';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
 
-jest.mock( '@stripe/stripe-js/pure', () => ( {
-	loadStripe: jest.fn().mockReturnValue( null ),
-} ) );
-jest.mock( '@stripe/react-stripe-js', () => ( {
-	Elements: ( { children } ) => children,
-} ) );
-jest.mock( 'utils/express-checkout', () => ( {
-	getExpressCheckoutConfig: jest.fn().mockReturnValue( {
-		publishableKey: 'pk_test_123',
-		accountId: 'acct_123',
-		locale: 'en',
-	} ),
-} ) );
-jest.mock( '../payment-request-button-preview', () => () => (
+jest.mock( '../express-checkout-buttons-preview', () => () => (
 	<div>Express checkout buttons preview</div>
 ) );
 
@@ -245,7 +232,6 @@ describe( 'AmazonPaySettings', () => {
 	it( 'renders the express checkout buttons preview in the general settings section', () => {
 		renderWithSettingsProvider( <AmazonPaySettings section="general" /> );
 
-		expect( screen.getByText( 'Preview' ) ).toBeInTheDocument();
 		expect(
 			screen.getByText( 'Express checkout buttons preview' )
 		).toBeInTheDocument();
