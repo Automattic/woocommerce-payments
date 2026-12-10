@@ -4,6 +4,7 @@
  */
 import { render, screen, act } from '@testing-library/react';
 import { useEffect } from 'react';
+import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 /**
  * Internal dependencies
  */
@@ -27,10 +28,12 @@ jest.mock( '../hooks', () => ( {
 jest.mock( '../guard-place-order', () => ( {
 	registerPlaceOrderCheck: jest.fn( () => () => {} ),
 } ) );
+// Like the real registry, the same registered methods on every call.
+const mockPaymentMethods = {
+	woocommerce_payments: { supports: { showSaveOption: false } },
+};
 jest.mock( '@woocommerce/blocks-registry', () => ( {
-	getPaymentMethods: () => ( {
-		woocommerce_payments: { supports: { showSaveOption: false } },
-	} ),
+	getPaymentMethods: () => mockPaymentMethods,
 } ) );
 jest.mock( '@stripe/react-stripe-js', () => ( {
 	PaymentElement: jest.fn(),
@@ -84,27 +87,40 @@ describe( 'PaymentProcessor', () => {
 		}
 	} );
 
-	it( 'tells the Place Order guard only once its check is in place', () => {
-		const onPaymentSetup = jest.fn( () => () => {} );
+	it( 'tells the Place Order guard only once Blocks takes up its check', () => {
+		const { PaymentEvents, getCommittedObservers } =
+			createFakePaymentEvents();
+		const committedObserversAtRegistration = [];
+		registerPlaceOrderCheck.mockImplementation( () => {
+			committedObserversAtRegistration.push(
+				getCommittedObservers().length
+			);
+			return () => {};
+		} );
 
 		render(
-			<PaymentProcessor
-				activePaymentMethod="woocommerce_payments"
-				api={ mockApi }
-				paymentMethodId="card"
-				emitResponse={ {} }
-				eventRegistration={ { onPaymentSetup } }
-				fingerprint=""
-				shouldSavePayment={ false }
-				upeMethods={ { card: { gatewayId: 'woocommerce_payments' } } }
-			/>
+			<PaymentEvents>
+				{ ( onPaymentSetup ) => (
+					<PaymentProcessor
+						activePaymentMethod="woocommerce_payments"
+						api={ mockApi }
+						paymentMethodId="card"
+						emitResponse={ {} }
+						eventRegistration={ { onPaymentSetup } }
+						fingerprint=""
+						shouldSavePayment={ false }
+						upeMethods={ {
+							card: { gatewayId: 'woocommerce_payments' },
+						} }
+					/>
+				) }
+			</PaymentEvents>
 		);
 
+		expect( committedObserversAtRegistration ).toEqual( [ 1 ] );
 		expect( registerPlaceOrderCheck ).toHaveBeenCalledWith(
-			'woocommerce_payments'
-		);
-		expect( onPaymentSetup.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
-			registerPlaceOrderCheck.mock.invocationCallOrder[ 0 ]
+			'woocommerce_payments',
+			{ waitsForStripeJs: false }
 		);
 	} );
 
@@ -127,11 +143,9 @@ describe( 'PaymentProcessor', () => {
 
 		unmount();
 
-		// The effect re-runs as the props settle, so count every registration.
-		const registrations = registerPlaceOrderCheck.mock.calls.length;
-		expect( registrations ).toBeGreaterThan( 0 );
-		expect( unregisterCheck ).toHaveBeenCalledTimes( registrations );
-		expect( removeObserver ).toHaveBeenCalledTimes( registrations );
+		expect( registerPlaceOrderCheck ).toHaveBeenCalledTimes( 1 );
+		expect( unregisterCheck ).toHaveBeenCalledTimes( 1 );
+		expect( removeObserver ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'should render the test mode instructions while in test mode', () => {
