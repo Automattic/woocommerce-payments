@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Make checkout faster for returning customers: their payment profile is now updated by a background job after the order is placed, instead of while the shopper waits.
