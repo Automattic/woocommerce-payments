@@ -5711,16 +5711,16 @@
         },
         {
             "name": "woocommerce/php-stubs",
-            "version": "v2026.11.19",
+            "version": "v2026.12.03",
             "source": {
                 "type": "git",
                 "url": "https://github.com/woocommerce/php-stubs.git",
-                "reference": "4d46852a3678f7f7a738ef2b0f9b54728901d4c3"
+                "reference": "fbf440b965bc40b3cee8e639aaae695549fdda7f"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/woocommerce/php-stubs/zipball/4d46852a3678f7f7a738ef2b0f9b54728901d4c3",
-                "reference": "4d46852a3678f7f7a738ef2b0f9b54728901d4c3",
+                "url": "https://api.github.com/repos/woocommerce/php-stubs/zipball/fbf440b965bc40b3cee8e639aaae695549fdda7f",
+                "reference": "fbf440b965bc40b3cee8e639aaae695549fdda7f",
                 "shasum": ""
             },
             "type": "library",
@@ -5739,9 +5739,9 @@
             ],
             "support": {
                 "issues": "https://github.com/woocommerce/php-stubs/issues",
-                "source": "https://github.com/woocommerce/php-stubs/tree/v2026.11.19"
+                "source": "https://github.com/woocommerce/php-stubs/tree/v2026.12.03"
             },
-            "time": "2026-11-19T03:05:39+00:00"
+            "time": "2026-12-03T03:07:55+00:00"
         },
         {
             "name": "woocommerce/qit-cli",
