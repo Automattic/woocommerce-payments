@@ -160,18 +160,17 @@ const MethodTabs = () => {
 			{ hasBuyNowPayLater && (
 				<Tabs.Panel value="buy-now-pay-later">
 					<Stack direction="column" gap="sm">
+						<TabDescription
+							text={ __(
+								'Boost sales by offering customers additional buying power and flexible payment options.',
+								'woocommerce-payments'
+							) }
+							link="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/"
+							linkLabel={ learnMore() }
+						/>
 						<BuyNowPayLaterControl
 							methodIds={ buyNowPayLaterMethodIds }
-						>
-							<TabDescription
-								text={ __(
-									'Boost sales by offering customers additional buying power and flexible payment options.',
-									'woocommerce-payments'
-								) }
-								link="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/"
-								linkLabel={ learnMore() }
-							/>
-						</BuyNowPayLaterControl>
+						/>
 					</Stack>
 				</Tabs.Panel>
 			) }
