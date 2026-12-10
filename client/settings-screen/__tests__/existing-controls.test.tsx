@@ -13,9 +13,7 @@ import { PaymentMethods } from '../existing-controls';
 let mockBuyNowPayLaterMethodIds: string[] = [];
 jest.mock( '../../settings/buy-now-pay-later-section', () => ( {
 	useBuyNowPayLaterMethodIds: () => mockBuyNowPayLaterMethodIds,
-	BuyNowPayLaterControl: ( { children }: React.PropsWithChildren ) => (
-		<>{ children }</>
-	),
+	BuyNowPayLaterControl: () => null,
 } ) );
 jest.mock( '../../settings/payment-methods-section', () => ( {
 	PaymentMethodsControl: () => null,
