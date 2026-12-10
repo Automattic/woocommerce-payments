@@ -12,11 +12,8 @@ describe( 'is_test_mode_enabled', () => {
 
 	const parts = () => getFieldParts().is_test_mode_enabled;
 
-	it( 'is locked on for a test account', () => {
-		const item = {
-			is_test_mode_onboarding: true,
-			is_test_mode_enabled: true,
-		};
+	it( 'is disabled and shows the test account notice for a test account', () => {
+		const item = { is_test_mode_onboarding: true };
 
 		expect( parts().isDisabled?.( { item } ) ).toBe( true );
 		expect( getFieldParts().test_account_notice.isVisible?.( item ) ).toBe(
@@ -24,11 +21,8 @@ describe( 'is_test_mode_enabled', () => {
 		);
 	} );
 
-	it( 'follows the saved setting for other accounts', () => {
-		const item = {
-			is_test_mode_onboarding: false,
-			is_test_mode_enabled: false,
-		};
+	it( 'is enabled without the test account notice for other accounts', () => {
+		const item = { is_test_mode_onboarding: false };
 
 		expect( parts().isDisabled?.( { item } ) ).toBe( false );
 		expect( getFieldParts().test_account_notice.isVisible?.( item ) ).toBe(
