@@ -23,11 +23,11 @@ trait WCPay_Checkout_Endpoint_Fixture {
 	private $checkout_endpoint_page_filter;
 
 	/**
-	 * The WooPayments database cache before the fixture replaced it.
+	 * The WooPayments database cache and account service before the fixture replaced them.
 	 *
-	 * @var Database_Cache|null
+	 * @var array|null
 	 */
-	private $checkout_endpoint_original_cache;
+	private $checkout_endpoint_original_cache_and_account;
 
 	/**
 	 * WooCommerce's cached cart and checkout page types before the fixture first cleared them.
@@ -73,6 +73,12 @@ trait WCPay_Checkout_Endpoint_Fixture {
 		add_filter( 'woocommerce_get_checkout_page_id', $this->checkout_endpoint_page_filter );
 		// A test request has already sent its output, so the session cookie WooCommerce sets on checkout endpoints can't go.
 		add_filter( 'woocommerce_set_cookie_enabled', '__return_false' );
+		// On an order-pay request WooCommerce's session marks itself as having a cookie. The session the tests share
+		// would keep that mark, so every later test would see a shopper with an active session.
+		$shared_session = $this->checkout_endpoint_original_cart_and_session[1] ?? WC()->session;
+		if ( is_object( $shared_session ) ) {
+			remove_action( 'wp', [ $shared_session, 'maybe_set_customer_session_cookie' ], 99 );
+		}
 		$this->go_to( add_query_arg( $endpoint_args, get_permalink( $page_id ) ) );
 		// WooCommerce works out once per request whether the page is the cart or checkout; this is a new request.
 		$this->set_cached_page_types( [] );
@@ -142,7 +148,7 @@ trait WCPay_Checkout_Endpoint_Fixture {
 			new WC_Payments_Redirect_Service( $api_client )
 		);
 
-		$this->checkout_endpoint_original_cache = $this->checkout_endpoint_original_cache ?? WC_Payments::get_database_cache();
+		$this->checkout_endpoint_original_cache_and_account = $this->checkout_endpoint_original_cache_and_account ?? [ WC_Payments::get_database_cache(), WC_Payments::get_account_service() ];
 		WC_Payments::set_database_cache( $cache );
 		WC_Payments::set_account_service( $account );
 
@@ -216,9 +222,11 @@ trait WCPay_Checkout_Endpoint_Fixture {
 		if ( isset( $GLOBALS['wp'] ) ) {
 			unset( $GLOBALS['wp']->query_vars['order-received'], $GLOBALS['wp']->query_vars['order-pay'] );
 		}
-		if ( null !== $this->checkout_endpoint_original_cache ) {
-			WC_Payments::set_database_cache( $this->checkout_endpoint_original_cache );
-			$this->checkout_endpoint_original_cache = null;
+		if ( null !== $this->checkout_endpoint_original_cache_and_account ) {
+			[ $cache, $account ] = $this->checkout_endpoint_original_cache_and_account;
+			WC_Payments::set_database_cache( $cache );
+			WC_Payments::set_account_service( $account );
+			$this->checkout_endpoint_original_cache_and_account = null;
 		}
 		if ( null !== $this->checkout_endpoint_original_cart_and_session ) {
 			[ WC()->cart, WC()->session ]                      = $this->checkout_endpoint_original_cart_and_session;
