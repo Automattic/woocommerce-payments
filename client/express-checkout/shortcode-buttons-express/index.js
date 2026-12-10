@@ -182,10 +182,20 @@ const updateMountedAmount = ( button, amount ) => {
 	let timeoutId;
 	button.pendingUpdate = new Promise( ( resolve, reject ) => {
 		timeoutId = setTimeout( reject, AMOUNT_UPDATE_TIMEOUT_MS );
-		// Stripe.js v3 returns nothing and reports `update-end` on the group
-		// (subscribed when the group was built); `dahlia` returns a promise.
-		button.onUpdateEnd = resolve;
-		button.elements.update( { amount } )?.then?.( resolve, reject );
+		const update = button.elements.update( { amount } );
+		if ( typeof update?.then !== 'function' ) {
+			// Stripe.js v3 returns nothing and reports `update-end` on the
+			// group (subscribed when the group was built).
+			button.onUpdateEnd = resolve;
+			return;
+		}
+		// `dahlia` returns a promise, and resolves it with the error when the
+		// update fails. It reports `update-end` too, which is left out: the
+		// event of one update could arrive during the next.
+		update.then(
+			( result ) => ( result?.error ? reject() : resolve() ),
+			reject
+		);
 	} )
 		.then(
 			() => {

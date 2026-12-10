@@ -1324,6 +1324,39 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				expect( click().resolve ).toHaveBeenCalled();
 			} );
 
+			// Stripe.js `dahlia` reports each update twice, through its promise
+			// and through `update-end`. The event of the update before must
+			// not count for the one in flight.
+			it( 'should wait for the promise of the update in flight, not for an earlier update-end', async () => {
+				let applyUpdate;
+				firstElements().update.mockImplementation(
+					() =>
+						new Promise( ( resolve ) => {
+							applyUpdate = resolve;
+						} )
+				);
+				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
+				$.fn.unblock.mockClear();
+
+				$( document.body ).trigger( 'updated_checkout' );
+				await waitFor( () =>
+					expect( firstElements().update ).toHaveBeenCalledWith( {
+						amount: 5000,
+					} )
+				);
+				firstElements().__emit( 'update-end' );
+				await flushPromises();
+
+				expect( click().reject ).toHaveBeenCalledTimes( 1 );
+				expect( $.fn.unblock ).not.toHaveBeenCalled();
+
+				applyUpdate( {} );
+				await waitFor( () =>
+					expect( $.fn.unblock ).toHaveBeenCalled()
+				);
+				expect( click().resolve ).toHaveBeenCalled();
+			} );
+
 			it( 'should hold the next refresh until the amount in flight is applied', async () => {
 				useStripeJsV3Updates();
 				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
@@ -1475,9 +1508,10 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			} );
 		} );
 
+		// Stripe.js `dahlia`: a failed update resolves with the error.
 		it( 'should build a new button when the in-place update fails', async () => {
 			firstElements().update.mockImplementation( () =>
-				Promise.reject( new Error( 'update failed' ) )
+				Promise.resolve( { error: { message: 'update failed' } } )
 			);
 			serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
 
