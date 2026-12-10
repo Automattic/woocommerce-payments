@@ -9,6 +9,7 @@ namespace WCPay\MultiCurrency;
 
 use WC_Order;
 use WC_Shipping_Method;
+use WC_Tax;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -480,6 +481,8 @@ class FrontendPrices {
 	 *   to one step less. Without one, they are rounded to the nearest minor unit, either way.
 	 * - Charm pricing is added after rounding. A negative charm lowers shown prices, so a product shown at the
 	 *   maximum can cost up to |charm| more; a positive one raises them, which widens the minimum instead.
+	 * - When prices are entered without tax and shown with it, WooCommerce adds tax to the rounded price, so both
+	 *   gaps grow by the tax rate, plus the tax's own rounding to the minor unit.
 	 *
 	 * The filter then never excludes a product shown inside the shopper's range, and may include a few shown
 	 * just outside it.
@@ -506,9 +509,12 @@ class FrontendPrices {
 		$rounding   = (float) $selected->get_rounding();
 		$charm      = $selected->get_charm();
 		$minor_unit = $selected->get_is_zero_decimal() ? 1.0 : 0.01;
-		$amount     = $is_max
-			? (float) $value + ( $rounding > 0 ? 0.0 : $minor_unit ) + max( 0.0, -$charm )
-			: max( 0.0, (float) $value - ( $rounding > 0 ? $rounding : $minor_unit ) - max( 0.0, $charm ) );
+		$tax_factor = $this->get_highest_added_tax_factor();
+		// The tax WooCommerce adds is rounded to the minor unit too.
+		$tax_rounding = $tax_factor > 1.0 ? $minor_unit : 0.0;
+		$amount       = $is_max
+			? (float) $value + ( ( $rounding > 0 ? 0.0 : $minor_unit ) + max( 0.0, -$charm ) ) * $tax_factor + $tax_rounding
+			: max( 0.0, (float) $value - ( ( $rounding > 0 ? $rounding : $minor_unit ) + max( 0.0, $charm ) ) * $tax_factor - $tax_rounding );
 
 		try {
 			$converted = $this->multi_currency->get_raw_conversion( $amount, $store_currency, $selected_currency );
@@ -517,6 +523,30 @@ class FrontendPrices {
 		}
 
 		return (string) ( $is_max ? ceil( $converted ) : floor( $converted ) );
+	}
+
+	/**
+	 * The most that adding tax multiplies a shown price by, when prices are entered without tax and shown with it.
+	 *
+	 * WooCommerce takes tax off a price filter bound at a rate that depends on the reader: the shop page uses the
+	 * standard class at the customer's location, and the Product Filters clauses use each product's own class, at
+	 * the store's base by default. So this is the highest rate of any tax class, at either location.
+	 *
+	 * @return float The factor, or 1 when shown prices do not add tax.
+	 */
+	private function get_highest_added_tax_factor(): float {
+		if ( ! wc_tax_enabled() || wc_prices_include_tax() || 'incl' !== get_option( 'woocommerce_tax_display_shop' ) ) {
+			return 1.0;
+		}
+
+		$factor = 1.0;
+		foreach ( array_merge( [ '' ], WC_Tax::get_tax_class_slugs() ) as $tax_class ) {
+			foreach ( [ WC_Tax::get_rates( $tax_class ), WC_Tax::get_base_tax_rates( $tax_class ) ] as $rates ) {
+				$factor = max( $factor, 1.0 + array_sum( WC_Tax::calc_tax( 1.0, $rates ) ) );
+			}
+		}
+
+		return $factor;
 	}
 
 	/**

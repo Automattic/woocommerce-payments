@@ -61,6 +61,13 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	private $original_main_query;
 
 	/**
+	 * Slugs of the tax classes a test created.
+	 *
+	 * @var string[]
+	 */
+	private $created_tax_classes = [];
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -80,6 +87,9 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		remove_all_filters( 'wc_tax_enabled' );
 		remove_all_filters( 'woocommerce_find_rates' );
+		foreach ( $this->created_tax_classes as $tax_class ) {
+			WC_Tax::delete_tax_class_by( 'slug', $tax_class );
+		}
 		if ( $this->reported_currency_filter ) {
 			remove_filter( 'woocommerce_currency', $this->reported_currency_filter, 5 );
 		}
@@ -1652,6 +1662,63 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * With prices entered without tax and shown with it, WooCommerce adds tax after Multi-Currency rounds, so a shown
+	 * price can sit (rounding + charm) × (1 + tax) from its raw conversion. WooCommerce then takes tax off the store
+	 * bound, at a rate that depends on the reader, so the widening uses the highest rate of any tax class.
+	 *
+	 * @dataProvider price_filter_bound_tax_widening_provider
+	 *
+	 * @param string $tax_display How the shop shows prices: incl or excl.
+	 * @param array  $tax_rates   Percent rates by tax class slug, '' being the standard class.
+	 * @param float  $rate        The selected currency's rate.
+	 * @param float  $charm       Its charm pricing.
+	 * @param string $min         The shopper's minimum.
+	 * @param string $max         The shopper's maximum.
+	 * @param string $store_min   The minimum in the store currency.
+	 * @param string $store_max   The maximum in the store currency.
+	 */
+	public function test_convert_price_filter_query_vars_widens_each_bound_by_the_tax_shown_prices_add( string $tax_display, array $tax_rates, float $rate, float $charm, string $min, string $max, string $store_min, string $store_max ) {
+		$this->use_price_filter_currencies( Currency_Code::EURO, '1.00', $rate, $charm );
+		$this->convert_price_filters_at_rate( $rate );
+		$this->use_tax_rates( $tax_rates );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_tax_display_shop', $tax_display );
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => $min,
+				'max_price' => $max,
+			]
+		);
+
+		$this->assertSame( [ $store_min, $store_max ], [ $vars['min_price'], $vars['max_price'] ] );
+	}
+
+	public function price_filter_bound_tax_widening_provider() {
+		return [
+			// A $53.30 product shows as €50.00 + 20% = €60.00. $63 less 20% tax is $52.50, so it stays.
+			'shown with tax'                     => [ 'incl', [ '' => 20.0 ], 0.92, 0.0, '60', '60', '63', '66' ],
+			// The Product Filters block takes off each product's own class rate.
+			'highest rate of any tax class'      => [
+				'incl',
+				[
+					''       => 10.0,
+					'luxury' => 20.0,
+				],
+				0.92,
+				0.0,
+				'60',
+				'60',
+				'63',
+				'66',
+			],
+			// The max widens by |charm| × 1.2 plus the tax's rounding: 59.45 + 0.61, at 0.5.
+			'negative charm widens the max more' => [ 'incl', [ '' => 20.0 ], 0.5, -0.5, '60', '59.45', '117', '121' ],
+			'shown without tax'                  => [ 'excl', [ '' => 20.0 ], 0.92, 0.0, '60', '60', '64', '66' ],
+		];
+	}
+
+	/**
 	 * `1e400` is numeric but converts to INF, which WooCommerce would read as 0 and show only free products.
 	 */
 	public function test_convert_price_filter_query_vars_leaves_non_finite_values() {
@@ -2094,6 +2161,39 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	private function convert_price_filters_at_rate( float $rate = 0.75 ) {
 		$this->mock_multi_currency->method( 'get_price' )->willReturnCallback( static fn( $value ) => (float) $value * $rate );
 		$this->mock_multi_currency->method( 'get_raw_conversion' )->willReturnCallback( static fn( $amount ) => (float) $amount / $rate );
+	}
+
+	/**
+	 * Turns taxes on, with one rate per tax class at every location. Classes other than the standard one are created,
+	 * and tear_down() removes them.
+	 *
+	 * @param array $rates Percent rates by tax class slug, '' being the standard class.
+	 */
+	private function use_tax_rates( array $rates ) {
+		add_filter( 'wc_tax_enabled', '__return_true' );
+		foreach ( array_keys( $rates ) as $tax_class ) {
+			if ( '' !== $tax_class ) {
+				WC_Tax::create_tax_class( ucfirst( $tax_class ), $tax_class );
+				$this->created_tax_classes[] = $tax_class;
+			}
+		}
+		add_filter(
+			'woocommerce_find_rates',
+			static function ( $matched, $args ) use ( $rates ) {
+				return isset( $rates[ $args['tax_class'] ] )
+					? [
+						1 => [
+							'rate'     => $rates[ $args['tax_class'] ],
+							'label'    => 'Tax',
+							'shipping' => 'yes',
+							'compound' => 'no',
+						],
+					]
+					: [];
+			},
+			50,
+			2
+		);
 	}
 
 	/**
