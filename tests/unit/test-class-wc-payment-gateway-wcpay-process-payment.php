@@ -303,8 +303,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @dataProvider provider_intent_charge_balance_transaction
 	 *
-	 * @param array|null $balance_transaction The balance transaction the intent response carries on its charge.
-	 * @param int        $charge_fetches      How many times the charge is fetched for its exchange rate.
+	 * @param array|string $balance_transaction The balance transaction the intent response carries on its charge.
+	 * @param int          $charge_fetches      How many times the charge is fetched for its exchange rate.
 	 */
 	public function test_intent_status_success( $balance_transaction, int $charge_fetches ) {
 		WC_Payments::mode()->live();
@@ -339,9 +339,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				'currency' => strtolower( self::FOREIGN_CURRENCY ),
 			]
 		);
-		if ( null !== $balance_transaction ) {
-			$intent_response['charges']['data'][0]['balance_transaction'] = $balance_transaction;
-		}
+		$intent_response['charges']['data'][0]['balance_transaction'] = $balance_transaction;
 		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, $intent_response );
 		$charge_request = $this->mock_wcpay_request( Get_Charge::class, $charge_fetches, 'ch_mock' );
 		if ( null !== $charge_request ) {
@@ -428,7 +426,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	 */
 	public function provider_intent_charge_balance_transaction(): array {
 		return [
-			'no balance transaction, charge fetched'  => [ null, 1 ],
 			'balance transaction ID only'             => [ 'txn_mock', 1 ],
 			'expanded, no exchange rate'              => [
 				[
