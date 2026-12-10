@@ -15,9 +15,8 @@ export type EditProps = {
 const isTestAccount = ( item: Settings ) =>
 	item.is_test_mode_onboarding === true;
 
+// The settings endpoint reports the mode payments use, after test accounts, development mode and filters.
 const isTestModeActive = ( item: Settings ) =>
-	isTestAccount( item ) ||
-	item.is_dev_mode_enabled === true ||
 	item.is_test_mode_enabled === true;
 
 /** Badge rendered in the collapsed `WooPayments connection` card header via DataForm `summary`. */
@@ -46,20 +45,23 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 		'WooPayments is accepting real payments.',
 		'woocommerce-payments'
 	);
+	if ( isTest ) {
+		statusDescription = isDevMode
+			? __(
+					'Your store is in development mode, so payments are simulated.',
+					'woocommerce-payments'
+				)
+			: __(
+					'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
+					'woocommerce-payments'
+				);
+	}
 	if ( isDevMode ) {
 		// The button below is disabled in development mode, and this says why.
-		statusDescription = `${ __(
-			'Your store is in development mode, so payments are simulated.',
-			'woocommerce-payments'
-		) } ${ __(
-			'Turn off development mode to switch to live mode.',
+		statusDescription = `${ statusDescription } ${ __(
+			'You can’t switch modes while development mode is on.',
 			'woocommerce-payments'
 		) }`;
-	} else if ( isTest ) {
-		statusDescription = __(
-			'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
-			'woocommerce-payments'
-		);
 	}
 	const accountStatus = wcpaySettings.accountStatus;
 	const paymentsEnabled = accountStatus?.paymentsEnabled === true;

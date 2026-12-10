@@ -412,11 +412,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	...getExpressCheckoutParts(),
 	...getExpressCheckoutLocations(),
 	is_test_mode_enabled: {
-		// Test accounts and development mode can only take test payments, so test mode stays on.
-		getValue: ( { item } ) =>
-			isTestAccount( item ) ||
-			item.is_dev_mode_enabled === true ||
-			item.is_test_mode_enabled === true,
+		// Test accounts and development mode set the mode, so merchants can't switch it.
 		isDisabled: ( { item } ) =>
 			isTestAccount( item ) || item.is_dev_mode_enabled === true,
 		render: ConnectionStatusBadge,

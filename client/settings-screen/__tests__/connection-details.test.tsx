@@ -67,9 +67,10 @@ describe( 'ConnectionDetails', () => {
 	} );
 
 	it( 'locks switching for test accounts and renders Test badge', () => {
+		// The settings endpoint reports the effective mode, which is test for a test account.
 		const item = {
 			is_test_mode_onboarding: true,
-			is_test_mode_enabled: false,
+			is_test_mode_enabled: true,
 		};
 
 		const { rerender } = render( <ConnectionStatusBadge item={ item } /> );
@@ -85,10 +86,13 @@ describe( 'ConnectionDetails', () => {
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
-	it( 'explains why live mode is unavailable in development mode', () => {
+	it( 'explains why the mode is locked in development mode', () => {
 		render(
 			<ConnectionDetails
-				data={ { is_dev_mode_enabled: true } }
+				data={ {
+					is_dev_mode_enabled: true,
+					is_test_mode_enabled: true,
+				} }
 				onChange={ jest.fn() }
 			/>
 		);
@@ -96,7 +100,26 @@ describe( 'ConnectionDetails', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Switch to live mode' } )
 		).toHaveAccessibleDescription(
-			'Your store is in development mode, so payments are simulated. Turn off development mode to switch to live mode.'
+			'Your store is in development mode, so payments are simulated. You can’t switch modes while development mode is on.'
+		);
+	} );
+
+	it( 'shows live mode when a filter turns test mode off in development mode', () => {
+		render(
+			<ConnectionDetails
+				data={ {
+					is_dev_mode_enabled: true,
+					is_test_mode_enabled: false,
+				} }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Switch to test mode' } )
+		).toHaveAccessibleDescription(
+			'WooPayments is accepting real payments. You can’t switch modes while development mode is on.'
 		);
 	} );
 
