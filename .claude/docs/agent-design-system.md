@@ -8,11 +8,22 @@ Read this before you build or review UI with `@wordpress/ui`, `@wordpress/compon
 
 ### Design System MCP server
 
-The `wordpress-design-system` MCP server (`@wordpress/design-system-mcp`) returns the recommended components, patterns and design tokens. Set it up as its [README](https://github.com/WordPress/gutenberg/blob/trunk/packages/design-system-mcp/README.md) describes:
+The `wordpress-design-system` MCP server (`@wordpress/design-system-mcp`) returns the recommended components, patterns and design tokens. Add it to your agent's MCP configuration. Its [README](https://github.com/WordPress/gutenberg/blob/trunk/packages/design-system-mcp/README.md) gives the setup command or file for each client it supports. Clients that read an `mcpServers` JSON object take this entry:
 
-```bash
-claude mcp add wordpress-design-system -- npx -y --ignore-scripts --min-release-age=2 @wordpress/design-system-mcp@latest
-codex mcp add wordpress-design-system -- npx -y --ignore-scripts --min-release-age=2 @wordpress/design-system-mcp@latest
+```json
+{
+	"mcpServers": {
+		"wordpress-design-system": {
+			"command": "npx",
+			"args": [
+				"-y",
+				"--ignore-scripts",
+				"--min-release-age=2",
+				"@wordpress/design-system-mcp@latest"
+			]
+		}
+	}
+}
 ```
 
 When you build a flow, call `get_patterns` first, then `get_pattern_details` for the pattern that fits. Then use `get_components`, `get_component_details` and `get_design_tokens`.
@@ -37,7 +48,7 @@ The skills use relative links. Resolve them against the same trunk tree. For exa
 gh api repos/WordPress/gutenberg/contents/docs/contributors/design/design-system-packages.md -H 'Accept: application/vnd.github.raw'
 ```
 
-Codex's default sandbox blocks network access, so `gh api` can need approval there. The MCP server still works.
+In an agent sandbox that blocks network access, `gh api` can need approval.
 
 ## Which source answers what
 
