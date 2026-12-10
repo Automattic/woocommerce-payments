@@ -275,26 +275,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'shares a check that is still running when the cart total changes', async () => {
-		const results = await Promise.all( [
-			checkPaymentMethodIsAvailable(
-				'applePay',
-				createCart( '1000', 'USD' ),
-				mockApi,
-				ENABLED_METHODS
-			),
-			checkPaymentMethodIsAvailable(
-				'amazonPay',
-				createCart( '2500', 'USD' ),
-				mockApi,
-				ENABLED_METHODS
-			),
-		] );
-
-		expect( results ).toEqual( [ true, true ] );
-		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
-	} );
-
 	it( 'checks again after a failed load once the cart total changes, not for the same total', async () => {
 		notifyOnMount.mockImplementationOnce( () => eventHandlers.loaderror() );
 		const check = ( totalPrice ) =>

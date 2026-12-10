@@ -199,13 +199,11 @@ let timedOutProbe: { key: string; probe: AvailabilityProbe } | null = null;
 let recheckPendingFor: Promise< Stripe > | null = null;
 
 /**
- * Which wallets a device offers depends on the currency, the mode, the
- * setup-future-usage and the method types, not on the cart total: the check
- * already raises it to at least 1. Blocks asks again after every quantity,
- * coupon or shipping change, and a key holding the total would mount a new
- * hidden element, with its own elements session and wallet scripts, each
- * time. An empty cart keeps its own key, so a cart that gets its first
- * product is checked again.
+ * The wallets a device offers don't depend on the cart total, so the key
+ * leaves it out: Blocks asks again after every quantity, coupon or shipping
+ * change, and each new total would otherwise mount another hidden element.
+ * An empty cart keeps its own key, so a cart that gets its first product is
+ * checked again.
  */
 const getProbeKey = (
 	amount: number,
@@ -341,8 +339,8 @@ async function awaitProbeWithinDeadline(
 	);
 	let entry = probes.get( probeKey );
 	// An element that failed to load or ran out of time says nothing about
-	// the device, so a new total tries again. The express methods checked for
-	// one cart share it.
+	// the device, so a new total tries again. The other express methods
+	// checked for the same total still share it.
 	if (
 		entry &&
 		entry.amount !== amount &&
