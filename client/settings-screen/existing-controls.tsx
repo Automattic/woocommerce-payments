@@ -7,7 +7,7 @@ import {
 	ExternalLink,
 	SlotFillProvider,
 } from '@wordpress/components';
-import { Tabs } from '@wordpress/ui';
+import { Stack, Tabs, Text } from '@wordpress/ui';
 import { Elements } from '@stripe/react-stripe-js';
 import { loadStripe } from '@stripe/stripe-js';
 import { __ } from '@wordpress/i18n';
@@ -99,9 +99,13 @@ const TabDescription = ( {
 	link: string;
 	linkLabel: string;
 } ) => (
-	<p className="wcpay-settings-screen__card-description wcpay-settings-screen__tab-description">
+	<Text
+		variant="body-md"
+		render={ <p /> }
+		className="wcpay-settings-screen__card-description"
+	>
 		{ text } <ExternalLink href={ link }>{ linkLabel }</ExternalLink>
-	</p>
+	</Text>
 );
 
 const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
@@ -111,7 +115,7 @@ export const PaymentMethods = () => (
 	<ExistingSettings>
 		<Tabs.Root
 			defaultValue="checkout"
-			className="wcpay-settings-screen__method-tabs"
+			render={ <Stack direction="column" gap="lg" /> }
 		>
 			<Tabs.List>
 				{ getMethodTabs().map( ( tab ) => (
@@ -121,7 +125,11 @@ export const PaymentMethods = () => (
 				) ) }
 			</Tabs.List>
 			<Tabs.Panel value="checkout">
-				<div className="wcpay-settings-screen__payment-methods-tab">
+				<Stack
+					direction="column"
+					gap="sm"
+					className="wcpay-settings-screen__payment-methods-tab"
+				>
 					<TabDescription
 						text={ __(
 							'Add and edit payments available to customers at checkout. ' +
@@ -136,31 +144,35 @@ export const PaymentMethods = () => (
 						) }
 					/>
 					<PaymentMethodsControl />
-				</div>
+				</Stack>
 			</Tabs.Panel>
 			<Tabs.Panel value="buy-now-pay-later">
-				<BuyNowPayLaterControl>
-					<TabDescription
-						text={ __(
-							'Boost sales by offering customers additional buying power and flexible payment options.',
-							'woocommerce-payments'
-						) }
-						link="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/"
-						linkLabel={ learnMore() }
-					/>
-				</BuyNowPayLaterControl>
+				<Stack direction="column" gap="sm">
+					<BuyNowPayLaterControl>
+						<TabDescription
+							text={ __(
+								'Boost sales by offering customers additional buying power and flexible payment options.',
+								'woocommerce-payments'
+							) }
+							link="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/"
+							linkLabel={ learnMore() }
+						/>
+					</BuyNowPayLaterControl>
+				</Stack>
 			</Tabs.Panel>
 			<Tabs.Panel value="express-checkouts">
-				<TabDescription
-					text={ __(
-						'Let your customers use their favorite express payment methods and digital wallets ' +
-							'for faster, more secure checkouts across different parts of your store.',
-						'woocommerce-payments'
-					) }
-					link="https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts"
-					linkLabel={ learnMore() }
-				/>
-				<ExpressCheckoutControl />
+				<Stack direction="column" gap="sm">
+					<TabDescription
+						text={ __(
+							'Let your customers use their favorite express payment methods and digital wallets ' +
+								'for faster, more secure checkouts across different parts of your store.',
+							'woocommerce-payments'
+						) }
+						link="https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts"
+						linkLabel={ learnMore() }
+					/>
+					<ExpressCheckoutControl />
+				</Stack>
 			</Tabs.Panel>
 		</Tabs.Root>
 	</ExistingSettings>

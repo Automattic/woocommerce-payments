@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { Button, ExternalLink } from '@wordpress/components';
-import { Link } from '@wordpress/ui';
+import { Link, Stack, Text } from '@wordpress/ui';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 
@@ -262,7 +262,11 @@ const CardDescription = ( {
 	text: string;
 	link?: { href: string; label: string };
 } ) => (
-	<p className="wcpay-settings-screen__card-description">
+	<Text
+		variant="body-md"
+		render={ <p /> }
+		className="wcpay-settings-screen__card-description"
+	>
 		{ text }
 		{ link && (
 			<>
@@ -270,7 +274,7 @@ const CardDescription = ( {
 				<ExternalLink href={ link.href }>{ link.label }</ExternalLink>
 			</>
 		) }
-	</p>
+	</Text>
 );
 
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
@@ -310,10 +314,10 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 	},
 	payout_bank_account: {
 		render: () => (
-			<div className="wcpay-settings-screen__bank-account">
-				<p className="wcpay-settings-screen__bank-account-title">
+			<Stack direction="column" gap="xs">
+				<Text variant="body-md" render={ <p /> }>
 					{ __( 'Manage your bank account', 'woocommerce-payments' ) }
-				</p>
+				</Text>
 				<CardDescription
 					text={ __(
 						'Manage and update your bank account information to receive payouts.',
@@ -332,7 +336,7 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 							: undefined
 					}
 				/>
-			</div>
+			</Stack>
 		),
 	},
 	transactions_description: {
@@ -599,7 +603,6 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		render: () => (
 			<Button
 				variant="secondary"
-				className="wcpay-settings-screen__fraud-rules-link"
 				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
 			>
 				{ __( 'Configure', 'woocommerce-payments' ) }
