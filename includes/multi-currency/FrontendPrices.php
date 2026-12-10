@@ -621,11 +621,21 @@ class FrontendPrices {
 				->with( $container->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
 				->get_filtered_price( $query_vars );
 		} catch ( \Throwable $e ) {
-			// A changed internal API: leave the range to WooCommerce, unconverted. Every page with the price block
-			// would fail the same way, so it is logged once per WooCommerce version.
+			// Most likely a changed internal API: leave the range to WooCommerce, unconverted. Every page with the
+			// price block would fail the same way, so it is logged once per WooCommerce version. Another plugin's
+			// filter callback runs inside this call too, so the log says where the error came from.
 			$wc_version = defined( 'WC_VERSION' ) ? WC_VERSION : '';
 			if ( get_transient( self::PRICE_RANGE_ERROR_LOGGED_TRANSIENT ) !== $wc_version ) {
-				Logger::error( 'Could not get the Product Filters price range from WooCommerce ' . $wc_version . ', so it was not converted: ' . $e->getMessage() );
+				Logger::error(
+					sprintf(
+						'Could not get the Product Filters price range from WooCommerce %s, so it was not converted. %s in %s:%d: %s',
+						$wc_version,
+						get_class( $e ),
+						$e->getFile(),
+						$e->getLine(),
+						$e->getMessage()
+					)
+				);
 				set_transient( self::PRICE_RANGE_ERROR_LOGGED_TRANSIENT, $wc_version, WEEK_IN_SECONDS );
 			}
 			return null;

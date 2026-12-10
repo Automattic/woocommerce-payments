@@ -1546,11 +1546,13 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			'post__in'    => [ PHP_INT_MAX ],
 		];
 		$logged_failures = [];
+		$logged_message  = '';
 		$logger          = $this->createMock( WC_Logger_Interface::class );
 		$logger->method( 'log' )->willReturnCallback(
-			static function ( $level, $message ) use ( &$logged_failures ) {
+			static function ( $level, $message ) use ( &$logged_failures, &$logged_message ) {
 				if ( false !== strpos( $message, 'Product Filters price range' ) ) {
 					$logged_failures[] = $level;
+					$logged_message    = $message;
 				}
 			}
 		);
@@ -1562,6 +1564,9 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', $query_vars, [] ) );
 		remove_filter( 'woocommerce_logging_class', $use_logger );
 		$this->assertSame( [ 'error' ], $logged_failures );
+		// Another plugin's filter callback can throw here too, so the log says whose code it was.
+		$this->assertStringContainsString( 'Error in ' . __FILE__ . ':', $logged_message );
+		$this->assertStringContainsString( 'Call to undefined method FilterData::get_filtered_price()', $logged_message );
 
 		// The recursion guard is reset, so the next call reaches WooCommerce again.
 		remove_all_actions( 'pre_get_posts' );
