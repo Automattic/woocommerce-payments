@@ -64,7 +64,7 @@ export const AccountDetails = () => {
 						align="center"
 						gap="md"
 					>
-						<Text className="wcpay-settings-screen__item-label">
+						<Text variant="heading-md">
 							{ __( 'Account ID', 'woocommerce-payments' ) }
 						</Text>
 						<Stack direction="row" align="center" gap="xs">
@@ -97,7 +97,7 @@ export const AccountDetails = () => {
 						align="center"
 						gap="md"
 					>
-						<Text className="wcpay-settings-screen__item-label">
+						<Text variant="heading-md">
 							{ __( 'Business name', 'woocommerce-payments' ) }
 						</Text>
 						<Stack direction="row" align="center" gap="sm">
@@ -124,7 +124,7 @@ export const AccountDetails = () => {
 						align="center"
 						gap="md"
 					>
-						<Text className="wcpay-settings-screen__item-label">
+						<Text variant="heading-md">
 							{ __( 'Country', 'woocommerce-payments' ) }
 						</Text>
 						<Stack direction="row" align="center" gap="sm">

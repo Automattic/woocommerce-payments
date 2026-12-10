@@ -95,13 +95,13 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 				<li className="wcpay-settings-screen__item-group-row">
 					<Stack direction="column" gap="sm">
 						<Stack direction="row" align="center" gap="sm">
-							<Text className="wcpay-settings-screen__item-label">
+							<Text variant="heading-md">
 								{ __(
 									'Connection status',
 									'woocommerce-payments'
 								) }
 							</Text>
-							<ConnectionStatusBadge item={ data } />
+							<ConnectionStatusBadge />
 						</Stack>
 						{ /* A checkbox, not a button or switch: the change applies when the page is saved. */ }
 						<CheckboxControl
@@ -109,7 +109,6 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 								'Enable test mode',
 								'woocommerce-payments'
 							) }
-<<<<<<< HEAD
 							description={ testModeDescription }
 							checked={ isTest }
 							disabled={ lockReason !== '' }
@@ -121,17 +120,13 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 								}
 							} }
 						/>
-=======
-						</Text>
-						<ConnectionStatusBadge />
->>>>>>> 8b04ab017 (refactor(settings): read the connection badge from the main page's saved record)
 					</Stack>
 				</li>
 
 				<li className="wcpay-settings-screen__item-group-row">
 					<Stack direction="column" gap="xs">
 						<Stack direction="row" align="center" gap="sm">
-							<Text className="wcpay-settings-screen__item-label">
+							<Text variant="heading-md">
 								{ __(
 									'Accepting payments',
 									'woocommerce-payments'
@@ -180,7 +175,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 				<li className="wcpay-settings-screen__item-group-row">
 					<Stack direction="column" gap="xs">
 						<Stack direction="row" align="center" gap="sm">
-							<Text className="wcpay-settings-screen__item-label">
+							<Text variant="heading-md">
 								{ __(
 									'Receiving payouts',
 									'woocommerce-payments'

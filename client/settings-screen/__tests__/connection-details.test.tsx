@@ -14,8 +14,16 @@ import {
 
 // The saved settings record, which the status badge reads. Undefined until it loads.
 let mockSavedRecord: Record< string, unknown > | undefined;
+// Only the main page's entity, as WooCommerce registers it, has the saved record.
 jest.mock( '@wordpress/core-data', () => ( {
-	useEntityRecord: () => ( { record: mockSavedRecord } ),
+	useEntityRecord: ( kind: string, name: string, id: string ) => ( {
+		record:
+			kind === 'woo_settings_payments' &&
+			name === 'woopayments' &&
+			id === 'woopayments'
+				? mockSavedRecord
+				: undefined,
+	} ),
 } ) );
 
 describe( 'ConnectionDetails', () => {
@@ -41,6 +49,8 @@ describe( 'ConnectionDetails', () => {
 			},
 		};
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
 			payoutsUrl: 'https://example.com/payouts',
 			overviewUrl: 'https://example.com/overview',
 		};
