@@ -40,7 +40,6 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 	const PAYMENT_METHOD_ID = 'pm_m05_method';
 
 	/** An earlier attempt on the same order. */
-	const EARLIER_INTENT_ID         = 'pi_m05_earlier';
 	const EARLIER_CHARGE_ID         = 'ch_m05_earlier';
 	const EARLIER_PAYMENT_METHOD_ID = 'pm_m05_earlier';
 
@@ -1092,13 +1091,14 @@ class WC_Payment_Gateway_WCPay_Process_Refund_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * An earlier card attempt left its details; the success webhook then recorded an Interac Present charge without
-	 * replacing them. The refund must be found among the reader's refunds, not created online.
+	 * An earlier card attempt on the same intent left its details; the success webhook then recorded the intent's
+	 * Interac Present charge without replacing them. The refund must be found among the reader's refunds, not created
+	 * online. Details of another intent can't stay behind: the webhook removes them.
 	 */
 	public function test_process_refund_looks_up_the_payment_method_when_card_details_belong_to_an_earlier_charge() {
 		$gateway = $this->create_gateway( new WC_Payments_Order_Service( $this->mock_api_client ) );
 		$order   = $this->create_order();
-		$this->attach_payment( $order, self::EARLIER_INTENT_ID, self::EARLIER_CHARGE_ID, self::EARLIER_PAYMENT_METHOD_ID, Intent_Status::REQUIRES_PAYMENT_METHOD, self::CARD_DETAILS );
+		$this->attach_payment( $order, self::INTENT_ID, self::EARLIER_CHARGE_ID, self::EARLIER_PAYMENT_METHOD_ID, Intent_Status::REQUIRES_PAYMENT_METHOD, self::CARD_DETAILS );
 		$this->record_success_webhook( $order );
 		$this->create_pending_wc_refund( $order );
 
