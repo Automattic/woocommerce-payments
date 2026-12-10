@@ -1,10 +1,10 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { speak } from '@wordpress/a11y';
 import { ExternalLink } from '@wordpress/components';
-import { useCopyToClipboard } from '@wordpress/compose';
+import { useCopyToClipboard, useDebounce } from '@wordpress/compose';
 import { IconButton, Stack, Text } from '@wordpress/ui';
 import { check, copy } from '@wordpress/icons';
 import { __ } from '@wordpress/i18n';
@@ -16,15 +16,9 @@ import { __ } from '@wordpress/i18n';
  * because `@wordpress/ui` `Link` has no external-link indicator.
  */
 export const AccountDetails = () => {
-	// A new object for every copy, so a repeated copy restarts the time the check icon shows.
-	const [ copied, setCopied ] = useState< object | null >( null );
-	useEffect( () => {
-		if ( ! copied ) {
-			return;
-		}
-		const timeout = window.setTimeout( () => setCopied( null ), 2000 );
-		return () => window.clearTimeout( timeout );
-	}, [ copied ] );
+	const [ copied, setCopied ] = useState( false );
+	// Each copy restarts the time the check icon shows.
+	const resetCopied = useDebounce( setCopied, 2000 );
 	const accountStatus = wcpaySettings.accountStatus as
 		| ( typeof wcpaySettings.accountStatus & {
 				accountId?: string;
@@ -46,7 +40,8 @@ export const AccountDetails = () => {
 
 	// Follows the WordPress Design System copy to clipboard pattern: the name stays the same and the result is announced.
 	const copyRef = useCopyToClipboard< HTMLButtonElement >( accountId, () => {
-		setCopied( {} );
+		setCopied( true );
+		resetCopied( false );
 		speak( __( 'Copied to clipboard', 'woocommerce-payments' ) );
 	} );
 
