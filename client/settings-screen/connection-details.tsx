@@ -41,21 +41,16 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const isDevMode = data.is_dev_mode_enabled === true;
 	const isLocked = isTestAccount( data ) || isDevMode;
 	const statusDescriptionId = useId();
-	let statusDescription = __(
-		'WooPayments is accepting real payments.',
-		'woocommerce-payments'
-	);
-	if ( isTest ) {
-		statusDescription = isDevMode
-			? __(
-					'Your store is in development mode, so payments are simulated.',
-					'woocommerce-payments'
-				)
-			: __(
-					'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
-					'woocommerce-payments'
-				);
-	}
+	// Says what the selected mode does, which holds before the change is saved. The rows below say whether payments and payouts work.
+	let statusDescription = isTest
+		? __(
+				'In test mode, orders are simulated and customers aren’t charged.',
+				'woocommerce-payments'
+			)
+		: __(
+				'In live mode, customers are charged for their orders.',
+				'woocommerce-payments'
+			);
 	if ( isDevMode ) {
 		// The button below is disabled in development mode, and this says why.
 		statusDescription = `${ statusDescription } ${ __(
@@ -92,13 +87,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 									'woocommerce-payments'
 								) }
 							</Text>
-							<Badge
-								intent={ isTest ? 'informational' : 'stable' }
-							>
-								{ isTest
-									? __( 'Test', 'woocommerce-payments' )
-									: __( 'Live', 'woocommerce-payments' ) }
-							</Badge>
+							<ConnectionStatusBadge item={ data } />
 						</Stack>
 						<Text
 							id={ statusDescriptionId }

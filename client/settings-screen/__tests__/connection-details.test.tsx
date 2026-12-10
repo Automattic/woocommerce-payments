@@ -52,7 +52,9 @@ describe( 'ConnectionDetails', () => {
 
 		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
 		expect(
-			screen.getByText( 'WooPayments is accepting real payments.' )
+			screen.getByText(
+				'In live mode, customers are charged for their orders.'
+			)
 		).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'link', { name: 'View payouts' } )
@@ -100,7 +102,7 @@ describe( 'ConnectionDetails', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Switch to live mode' } )
 		).toHaveAccessibleDescription(
-			'Your store is in development mode, so payments are simulated. You can’t switch modes while development mode is on.'
+			'In test mode, orders are simulated and customers aren’t charged. You can’t switch modes while development mode is on.'
 		);
 	} );
 
@@ -119,7 +121,7 @@ describe( 'ConnectionDetails', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Switch to test mode' } )
 		).toHaveAccessibleDescription(
-			'WooPayments is accepting real payments. You can’t switch modes while development mode is on.'
+			'In live mode, customers are charged for their orders. You can’t switch modes while development mode is on.'
 		);
 	} );
 
