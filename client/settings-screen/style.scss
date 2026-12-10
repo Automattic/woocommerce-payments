@@ -111,7 +111,7 @@
 		margin: 0;
 		white-space: normal;
 
-		.woocommerce-pill {
+		.wcpay-pill {
 			display: inline-flex;
 			align-items: center;
 			gap: var( --wpds-dimension-gap-xs );
@@ -120,10 +120,6 @@
 			background: none;
 			color: var( --wpds-color-foreground-content-neutral-weak );
 			font-size: var( --wpds-typography-font-size-md );
-
-			svg {
-				fill: currentColor;
-			}
 		}
 	}
 
@@ -191,6 +187,7 @@
 		> h4 {
 			order: -2;
 			margin-block-end: var( --wpds-dimension-gap-sm );
+			font-family: var( --wpds-typography-font-family-heading );
 			font-size: var( --wpds-typography-font-size-lg );
 			font-weight: var( --wpds-typography-font-weight-emphasis );
 			line-height: var( --wpds-typography-line-height-sm );
