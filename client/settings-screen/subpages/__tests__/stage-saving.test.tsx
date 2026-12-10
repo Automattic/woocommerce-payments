@@ -118,6 +118,7 @@ const serveRecord = ( {
 	let saved: Record< string, unknown > = { id: recordId, message: 'A' };
 	let finishSave: () => void = () => undefined;
 	let shouldFail = false;
+	const sentEdits: Record< string, unknown >[] = [];
 	let onSaveRequest: () => void = () => undefined;
 	const saveRequest = new Promise< void >( ( resolve ) => {
 		onSaveRequest = resolve;
@@ -130,6 +131,7 @@ const serveRecord = ( {
 			`*/wc/v3/test-settings/${ recordId }`,
 			async ( req, res, ctx ) => {
 				const edits = ( await req.json() ) as Record< string, unknown >;
+				sentEdits.push( edits );
 				const finished = new Promise< void >( ( resolve ) => {
 					finishSave = resolve;
 				} );
@@ -162,6 +164,8 @@ const serveRecord = ( {
 		],
 	};
 	return {
+		/** What each save sent. */
+		sentEdits,
 		/** Delivers a reloaded record, as the request that reloads it does. */
 		receiveReload: ( message: string ) =>
 			act( async () => {
@@ -342,9 +346,18 @@ describe( 'sub-page saving', () => {
 		);
 
 		expect( getMessage() ).toHaveValue( 'A' );
-		expect(
+		// Saving again sends both edits.
+		userEvent.click(
 			screen.getByRole( 'button', { name: 'Save changes' } )
-		).toHaveAttribute( 'aria-disabled', 'false' );
+		);
+		await waitFor( () => expect( request.sentEdits ).toHaveLength( 2 ) );
+		expect( request.sentEdits[ 1 ] ).toEqual(
+			expect.objectContaining( {
+				message: 'A',
+				woopay_store_logo: 'file_new',
+			} )
+		);
+		await request.finish();
 	} );
 
 	it( 'keeps no hidden edit after a failed save', async () => {
