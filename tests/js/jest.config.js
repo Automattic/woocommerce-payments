@@ -89,7 +89,7 @@ module.exports = {
 		'<rootDir>/tests/qit',
 	],
 	transform: {
-		'^.+\\.jsx?$': 'babel-jest',
+		'^.+\\.m?jsx?$': 'babel-jest',
 		'^.+\\.tsx?$': 'ts-jest',
 		'^.+\\.(jpg|svg|png|gif)(\\?.*)?$': '<rootDir>/tests/js/fileMock.js',
 	},
@@ -102,6 +102,8 @@ module.exports = {
 			'(',
 			'(@woocommerce/.+)',
 			'|@wordpress/dataviews/',
+			// From 1.0.0, @wordpress/theme ships only ES modules (`.mjs`). @wordpress/ui requires it.
+			'|@wordpress/theme/',
 			'|gridicons',
 			'|@automattic/components/',
 			'|@automattic/material-design-icons/',

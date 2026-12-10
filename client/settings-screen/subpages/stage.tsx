@@ -174,35 +174,45 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				gap="lg"
 				className="wcpay-settings-screen__subpage"
 			>
-				{ hasLoadError && (
-					<Notice.Root intent="error">
-						<Notice.Description>
-							{ getErrorMessage(
-								loadError,
-								__(
-									'Unable to load settings.',
-									'woocommerce-payments'
-								)
-							) }
-						</Notice.Description>
-					</Notice.Root>
-				) }
+				{ /* The list announces the notices, so it stays mounted while they come and go. */ }
+				<Notice.List className="wcpay-settings-screen__notices">
+					{ hasLoadError && (
+						<Notice.Root intent="error" politeness="assertive">
+							<Notice.Description>
+								{ getErrorMessage(
+									loadError,
+									__(
+										'Unable to load settings.',
+										'woocommerce-payments'
+									)
+								) }
+							</Notice.Description>
+						</Notice.Root>
+					) }
+					{ notice && (
+						<Notice.Root
+							intent={ notice.status }
+							politeness={
+								notice.status === 'error'
+									? 'assertive'
+									: 'polite'
+							}
+						>
+							<Notice.Description>
+								{ notice.message }
+							</Notice.Description>
+							<Notice.CloseIconButton
+								onClick={ () => {
+									setNotice( undefined );
+								} }
+							/>
+						</Notice.Root>
+					) }
+				</Notice.List>
 				{ ! hasLoadError && ! isReady && (
 					<Stack direction="row" justify="center">
 						<Spinner />
 					</Stack>
-				) }
-				{ notice && (
-					<Notice.Root intent={ notice.status }>
-						<Notice.Description>
-							{ notice.message }
-						</Notice.Description>
-						<Notice.CloseIcon
-							onClick={ () => {
-								setNotice( undefined );
-							} }
-						/>
-					</Notice.Root>
 				) }
 				{ isReady && (
 					<DataForm

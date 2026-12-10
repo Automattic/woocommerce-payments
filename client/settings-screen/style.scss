@@ -235,6 +235,12 @@
 	width: 100%;
 }
 
+// The notice list stays mounted, so it lays its notices out in the sub-page's stack and adds no gap while empty.
+// Its live regions are visually hidden and absolutely positioned, so they take no gap either.
+.wcpay-settings-screen__notices {
+	display: contents;
+}
+
 // Placeholder for `@wordpress/ui` `ItemGroup` (pending WordPress/gutenberg#86676).
 .wcpay-settings-screen__item-group {
 	list-style: none;
