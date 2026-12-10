@@ -307,13 +307,12 @@ async function awaitProbeWithinDeadline(
 	amount: number,
 	currency: string,
 	setupFutureUsage: SetupFutureUsage,
-	paymentMethodTypes: string[],
-	mode: string
+	paymentMethodTypes: string[]
 ): Promise< Partial< AvailablePaymentMethods > > {
 	const probeKey = getProbeKey(
 		amount,
 		currency,
-		mode,
+		'payment',
 		setupFutureUsage,
 		paymentMethodTypes
 	);
@@ -326,7 +325,7 @@ async function awaitProbeWithinDeadline(
 				stripe,
 				amount,
 				currency,
-				mode,
+				'payment',
 				setupFutureUsage,
 				paymentMethodTypes
 			),
@@ -369,8 +368,7 @@ async function checkAllExpressMethodsAvailability(
 	amount: number,
 	currency: string,
 	setupFutureUsage: SetupFutureUsage,
-	paymentMethodTypes: string[],
-	mode = 'payment'
+	paymentMethodTypes: string[]
 ): Promise< Partial< AvailablePaymentMethods > > {
 	if ( ! cachedStripePromise ) {
 		cachedStripePromise = api.loadStripeForExpressCheckout();
@@ -411,8 +409,7 @@ async function checkAllExpressMethodsAvailability(
 		amount,
 		currency,
 		setupFutureUsage,
-		paymentMethodTypes,
-		mode
+		paymentMethodTypes
 	);
 }
 
