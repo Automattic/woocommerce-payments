@@ -1,0 +1,206 @@
+/**
+ * External dependencies
+ */
+import React from 'react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { dispatch } from '@wordpress/data';
+import { rest } from 'msw';
+
+/**
+ * Internal dependencies
+ */
+import { stage as Stage } from '../stage';
+import { server } from '../../../../tests/js/utilities/msw-server';
+
+// WordPress loads one `wp-data` script, so the form and core-data share a registry. Resolve the
+// copy that core-data uses, as the project's own copy is older.
+jest.mock( '@wordpress/data', () => {
+	const { createRequire } = jest.requireActual( 'node:module' );
+	return jest.requireActual(
+		createRequire( require.resolve( '@wordpress/core-data' ) ).resolve(
+			'@wordpress/data'
+		)
+	);
+} );
+jest.mock( '@wordpress/admin-ui', () => ( {
+	Page: ( {
+		actions,
+		children,
+	}: {
+		actions?: React.ReactNode;
+		children: React.ReactNode;
+	} ) => (
+		<div>
+			{ actions }
+			{ children }
+		</div>
+	),
+	Breadcrumbs: () => null,
+} ) );
+jest.mock( '@wordpress/compose', () => ( {
+	...jest.requireActual( '@wordpress/compose' ),
+	useViewportMatch: () => false,
+} ) );
+// WordPress provides the editor package at runtime; it is not installed.
+jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ), {
+	virtual: true,
+} );
+jest.mock( '@wordpress/route', () => ( {
+	useParams: () => ( { subpage: 'woopay' } ),
+} ) );
+jest.mock( '@wordpress/views', () => ( {
+	useViewConfig: () => ( { form: { fields: [] } } ),
+} ) );
+jest.mock( 'dataviews-settings-screen', () => ( {
+	DataForm: ( {
+		data,
+		onChange,
+	}: {
+		data: Record< string, unknown >;
+		onChange: ( edits: Record< string, unknown > ) => void;
+	} ) => (
+		<input
+			aria-label="Message"
+			value={ String( data.message ?? '' ) }
+			onChange={ ( event ) =>
+				onChange( { message: event.target.value } )
+			}
+		/>
+	),
+	useFormValidity: () => ( { validity: undefined, isValid: true } ),
+} ) );
+const mockFields: unknown[] = [];
+jest.mock( '../entity-fields', () => ( {
+	getEntityFields: () => mockFields,
+	getEntityFieldsStatus: () => ( { hasLoaded: true, error: undefined } ),
+} ) );
+
+const kind = 'woo_settings_payments';
+let recordCount = 0;
+
+/**
+ * Serves one settings record. A save waits until the test calls `finish`.
+ */
+const serveRecord = () => {
+	recordCount += 1;
+	// A new record and entity for each test, so no state carries over between tests.
+	const recordId = `record-${ recordCount }`;
+	const name = `${ recordId }/woopay`;
+	dispatch( 'core' ).addEntities( [
+		{ kind, name, baseURL: '/wc/v3/test-settings', key: 'id' },
+	] );
+	let saved: Record< string, unknown > = { id: recordId, message: 'A' };
+	let finishSave: () => void = () => undefined;
+	let onSaveRequest: () => void = () => undefined;
+	const saveRequest = new Promise< void >( ( resolve ) => {
+		onSaveRequest = resolve;
+	} );
+	server.use(
+		rest.get( `*/wc/v3/test-settings/${ recordId }`, ( req, res, ctx ) =>
+			res( ctx.json( saved ) )
+		),
+		rest.all(
+			`*/wc/v3/test-settings/${ recordId }`,
+			async ( req, res, ctx ) => {
+				const edits = ( await req.json() ) as Record< string, unknown >;
+				const finished = new Promise< void >( ( resolve ) => {
+					finishSave = resolve;
+				} );
+				onSaveRequest();
+				await finished;
+				saved = { ...saved, ...edits };
+				return res( ctx.json( saved ) );
+			}
+		)
+	);
+	( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+		kind,
+		recordId,
+		entities: [
+			{ name: recordId, label: 'WooPayments settings' },
+			{ name, label: 'WooPay' },
+		],
+	};
+	return {
+		// core-data reads the edits once its request starts, so later edits aren't sent.
+		started: () =>
+			act( async () => {
+				await saveRequest;
+			} ),
+		// The response passes through `fetch` and core-data before the form settles.
+		finish: () =>
+			act( async () => {
+				await saveRequest;
+				finishSave();
+				await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
+			} ),
+	};
+};
+
+const getMessage = () => screen.getByRole( 'textbox', { name: 'Message' } );
+const typeMessage = ( value: string ) =>
+	fireEvent.change( getMessage(), { target: { value } } );
+
+describe( 'sub-page saving', () => {
+	it( 'keeps a change back to the saved value made while the settings save', async () => {
+		const request = serveRecord();
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+
+		typeMessage( 'B' );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		);
+
+		// The buttons wait for the save from the click, before its request starts.
+		expect(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+
+		await request.started();
+		typeMessage( 'A' );
+		await request.finish();
+
+		// The notice list also copies the message into its live region.
+		expect(
+			await screen.findAllByText( 'Settings saved.' )
+		).not.toHaveLength( 0 );
+		expect( getMessage() ).toHaveValue( 'A' );
+		await waitFor( () =>
+			expect(
+				screen.getByRole( 'button', { name: 'Save changes' } )
+			).toHaveAttribute( 'aria-disabled', 'false' )
+		);
+	} );
+
+	it( 'keeps the newest edit when the page opens again during a save', async () => {
+		const request = serveRecord();
+		const { rerender } = render( <Stage key="first" /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+
+		typeMessage( 'B' );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		);
+		typeMessage( 'C' );
+
+		rerender( <Stage key="second" /> );
+		expect( await screen.findByDisplayValue( 'C' ) ).toBeInTheDocument();
+		typeMessage( 'D' );
+		await request.finish();
+
+		await waitFor( () =>
+			expect(
+				screen.getByRole( 'button', { name: 'Save changes' } )
+			).toHaveAttribute( 'aria-disabled', 'false' )
+		);
+		expect( getMessage() ).toHaveValue( 'D' );
+	} );
+} );

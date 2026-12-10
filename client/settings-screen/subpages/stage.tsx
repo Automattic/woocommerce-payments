@@ -109,6 +109,19 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	// arrives. They are applied again once the save settles, against the saved values.
 	const savingRef = useRef( false );
 	const editsWhileSavingRef = useRef< Settings >( {} );
+	// The save is under way from the click. core-data marks it as saving only once its request starts,
+	// which on a page that opened again waits for the record to reload.
+	const [ isSubmitting, setIsSubmitting ] = useState( false );
+	const isBusy = isSaving || isSubmitting;
+	// A form that closes during a save leaves the edits to the form that replaces it: applying them
+	// afterwards would overwrite newer edits made there.
+	const isMountedRef = useRef( true );
+	useEffect( () => {
+		isMountedRef.current = true;
+		return () => {
+			isMountedRef.current = false;
+		};
+	}, [] );
 	const editSettings = ( edits: Settings ) => {
 		setNotice( undefined );
 		edit( edits );
@@ -117,10 +130,11 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		}
 	};
 	const saveSettings = async () => {
-		if ( isSaving || ! hasEdits || ! isValid ) {
+		if ( isBusy || ! hasEdits || ! isValid ) {
 			return;
 		}
 		setNotice( undefined );
+		setIsSubmitting( true );
 		savingRef.current = true;
 		editsWhileSavingRef.current = {};
 		try {
@@ -144,6 +158,10 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			} );
 		}
 		savingRef.current = false;
+		if ( ! isMountedRef.current ) {
+			return;
+		}
+		setIsSubmitting( false );
 		if ( Object.keys( editsWhileSavingRef.current ).length ) {
 			edit( editsWhileSavingRef.current );
 		}
@@ -163,7 +181,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			<Button
 				variant="outline"
 				size="compact"
-				disabled={ isSaving || ! hasEdits }
+				disabled={ isBusy || ! hasEdits }
 				onClick={ () => {
 					if ( record ) {
 						edit( record );
@@ -177,8 +195,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			<Button
 				variant="solid"
 				size="compact"
-				loading={ isSaving }
-				disabled={ isSaving || ! hasEdits || ! isValid }
+				loading={ isBusy }
+				disabled={ isBusy || ! hasEdits || ! isValid }
 				onClick={ () => void saveSettings() }
 			>
 				{ __( 'Save changes', 'woocommerce-payments' ) }
