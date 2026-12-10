@@ -17,7 +17,10 @@ import { RegistryProvider, useRegistry } from '@wordpress/data';
  * Internal dependencies
  */
 import { PaymentMethodsControl } from '../settings/payment-methods-section';
-import { BuyNowPayLaterControl } from '../settings/buy-now-pay-later-section';
+import {
+	BuyNowPayLaterControl,
+	useBuyNowPayLaterMethodIds,
+} from '../settings/buy-now-pay-later-section';
 import { ExpressCheckoutControl } from '../settings/express-checkout';
 import WCPaySettingsContext from '../settings/wcpay-settings-context';
 import DuplicatedPaymentMethodsContext from '../settings/settings-manager/duplicated-payment-methods-context';
@@ -74,15 +77,19 @@ const ExistingSettings = ( { children }: React.PropsWithChildren ) => {
 	);
 };
 
-const getMethodTabs = () => [
+const getMethodTabs = ( hasBuyNowPayLater: boolean ) => [
 	{
 		name: 'checkout',
 		title: __( 'Payments accepted on checkout', 'woocommerce-payments' ),
 	},
-	{
-		name: 'buy-now-pay-later',
-		title: __( 'Buy now, pay later', 'woocommerce-payments' ),
-	},
+	...( hasBuyNowPayLater
+		? [
+				{
+					name: 'buy-now-pay-later',
+					title: __( 'Buy now, pay later', 'woocommerce-payments' ),
+				},
+			]
+		: [] ),
 	{
 		name: 'express-checkouts',
 		title: __( 'Express checkouts', 'woocommerce-payments' ),
@@ -110,15 +117,18 @@ const TabDescription = ( {
 
 const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
 
-/** The payment method, buy now pay later and express checkout lists, in tabs inside the Payment methods card. */
-export const PaymentMethods = () => (
-	<ExistingSettings>
+/** The method lists, in tabs. The buy now, pay later tab shows only when one of those methods is available. */
+const MethodTabs = () => {
+	const hasBuyNowPayLater = useBuyNowPayLaterMethodIds().length > 0;
+	return (
 		<Tabs.Root
 			defaultValue="checkout"
 			render={ <Stack direction="column" gap="lg" /> }
 		>
-			<Tabs.List>
-				{ getMethodTabs().map( ( tab ) => (
+			<Tabs.List
+				aria-label={ __( 'Payment methods', 'woocommerce-payments' ) }
+			>
+				{ getMethodTabs( hasBuyNowPayLater ).map( ( tab ) => (
 					<Tabs.Tab key={ tab.name } value={ tab.name }>
 						{ tab.title }
 					</Tabs.Tab>
@@ -146,20 +156,22 @@ export const PaymentMethods = () => (
 					<PaymentMethodsControl />
 				</Stack>
 			</Tabs.Panel>
-			<Tabs.Panel value="buy-now-pay-later">
-				<Stack direction="column" gap="sm">
-					<BuyNowPayLaterControl>
-						<TabDescription
-							text={ __(
-								'Boost sales by offering customers additional buying power and flexible payment options.',
-								'woocommerce-payments'
-							) }
-							link="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/"
-							linkLabel={ learnMore() }
-						/>
-					</BuyNowPayLaterControl>
-				</Stack>
-			</Tabs.Panel>
+			{ hasBuyNowPayLater && (
+				<Tabs.Panel value="buy-now-pay-later">
+					<Stack direction="column" gap="sm">
+						<BuyNowPayLaterControl>
+							<TabDescription
+								text={ __(
+									'Boost sales by offering customers additional buying power and flexible payment options.',
+									'woocommerce-payments'
+								) }
+								link="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/"
+								linkLabel={ learnMore() }
+							/>
+						</BuyNowPayLaterControl>
+					</Stack>
+				</Tabs.Panel>
+			) }
 			<Tabs.Panel value="express-checkouts">
 				<Stack direction="column" gap="sm">
 					<TabDescription
@@ -175,6 +187,13 @@ export const PaymentMethods = () => (
 				</Stack>
 			</Tabs.Panel>
 		</Tabs.Root>
+	);
+};
+
+/** The payment method, buy now pay later and express checkout lists, in tabs inside the Payment methods card. */
+export const PaymentMethods = () => (
+	<ExistingSettings>
+		<MethodTabs />
 	</ExistingSettings>
 );
 

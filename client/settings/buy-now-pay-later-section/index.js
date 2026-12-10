@@ -34,14 +34,14 @@ export const BuyNowPayLaterMethodsDescription = () => (
 	</>
 );
 
-export const BuyNowPayLaterControl = ( { children } ) => {
-	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
-
-	const availableBuyNowPayLaterMethodIds = availablePaymentMethodIds.filter(
-		( id ) =>
-			methodsConfiguration[ id ] &&
-			methodsConfiguration[ id ].allows_pay_later
+/** The IDs of the available buy now, pay later payment methods. */
+export const useBuyNowPayLaterMethodIds = () =>
+	useGetAvailablePaymentMethodIds().filter(
+		( id ) => methodsConfiguration[ id ]?.allows_pay_later
 	);
+
+export const BuyNowPayLaterControl = ( { children } ) => {
+	const availableBuyNowPayLaterMethodIds = useBuyNowPayLaterMethodIds();
 
 	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
 		return null;
@@ -64,12 +64,7 @@ export const BuyNowPayLaterControl = ( { children } ) => {
 };
 
 const BuyNowPayLaterSection = () => {
-	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
-	if (
-		! availablePaymentMethodIds.some(
-			( id ) => methodsConfiguration[ id ]?.allows_pay_later
-		)
-	) {
+	if ( useBuyNowPayLaterMethodIds().length === 0 ) {
 		return null;
 	}
 	return (
