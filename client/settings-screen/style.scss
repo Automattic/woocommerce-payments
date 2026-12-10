@@ -1,40 +1,15 @@
-.wcpay-settings-screen__method-tabs {
-	[role='tabpanel'] {
-		margin-block-start: 16px;
-	}
-}
-
-.wcpay-settings-screen__card-description {
-	margin: 0;
-	color: $gray-700;
-}
-
-// Sits under the Advanced option, in line with its label.
-.components-button.wcpay-settings-screen__fraud-rules-link {
-	margin-inline-start: 24px;
-}
-
-.wcpay-settings-screen__bank-account {
-	margin-block-start: 8px;
-}
-
-.wcpay-settings-screen__bank-account-title {
-	margin: 0 0 4px;
-	color: $gray-900;
-}
-
 // The payment method lists, laid out as the designs show them: toggle, text, fees, then the logo.
 .wcpay-settings-screen__controls {
 	.payment-method-item {
-		padding: 16px 0;
+		padding: var( --wpds-dimension-padding-lg ) 0;
 	}
 
 	.payment-method-item__row {
 		display: grid;
 		grid-template-columns: auto minmax( 0, 1fr ) auto auto;
 		grid-auto-flow: dense;
-		column-gap: 16px;
-		row-gap: 8px;
+		column-gap: var( --wpds-dimension-gap-lg );
+		row-gap: var( --wpds-dimension-gap-sm );
 		align-items: start;
 	}
 
@@ -60,20 +35,20 @@
 	}
 
 	.payment-method-item__label {
-		font-weight: 400;
-		font-size: 13px;
+		font-weight: var( --wpds-typography-font-weight-default );
+		font-size: var( --wpds-typography-font-size-md );
 	}
 
 	.payment-method-item__description {
-		color: $gray-700;
-		line-height: 20px;
+		color: var( --wpds-color-foreground-content-neutral-weak );
+		line-height: var( --wpds-typography-line-height-sm );
 	}
 
 	// The designs use smaller descriptions in the longer payment methods list.
 	.wcpay-settings-screen__payment-methods-tab
 		.payment-method-item__description {
-		font-size: 12px;
-		line-height: 16px;
+		font-size: var( --wpds-typography-font-size-sm );
+		line-height: var( --wpds-typography-line-height-xs );
 	}
 
 	// A payment method's description runs under its fees, as far as the logo.
@@ -102,7 +77,8 @@
 	.payment-method-item__icon {
 		grid-column: 4;
 		box-sizing: border-box;
-		border: 1px solid $gray-200;
+		border: var( --wpds-border-width-xs ) solid
+			var( --wpds-color-stroke-surface-neutral );
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -128,12 +104,12 @@
 		.woocommerce-pill {
 			display: inline-flex;
 			align-items: center;
-			gap: 4px;
+			gap: var( --wpds-dimension-gap-xs );
 			padding: 0;
 			border: 0;
 			background: none;
-			color: $gray-700;
-			font-size: 13px;
+			color: var( --wpds-color-foreground-content-neutral-weak );
+			font-size: var( --wpds-typography-font-size-md );
 
 			svg {
 				fill: currentColor;
@@ -153,10 +129,6 @@
 		margin-inline-start: 52px;
 		margin-inline-end: 56px;
 	}
-}
-
-.wcpay-settings-screen__tab-description {
-	margin-block-end: 8px;
 }
 
 .wcpay-settings-screen__border-radius {
@@ -183,18 +155,20 @@
 	.fraud-protection-rule-card .wcpay-card-body {
 		display: flex;
 		flex-direction: column;
-		gap: 16px;
+		gap: var( --wpds-dimension-gap-lg );
 
 		// The gap spaces the children, so drop the card body's margins.
 		> * {
 			margin-block: 0;
 		}
 
-		// Sized and spaced like the screen's other card titles.
+		// Styled like the screen's other card titles, which use `Text` `heading-lg`.
 		> h4 {
 			order: -2;
-			margin-block-end: 10px;
-			font-size: 15px;
+			margin-block-end: var( --wpds-dimension-gap-sm );
+			font-size: var( --wpds-typography-font-size-lg );
+			font-weight: var( --wpds-typography-font-weight-emphasis );
+			line-height: var( --wpds-typography-line-height-sm );
 		}
 
 		> .fraud-protection-rule-description {
@@ -262,7 +236,8 @@
 	font-weight: var( --wpds-typography-font-weight-emphasis );
 }
 
-// `Text` has no tone prop, so its color comes from a token, as in the design system's settings page pattern.
+// `Text` has no tone prop, so muted text takes its color from a token, as in the design system's settings page pattern.
+.wcpay-settings-screen__card-description,
 .wcpay-settings-screen__item-muted {
 	color: var( --wpds-color-foreground-content-neutral-weak );
 }
