@@ -632,7 +632,12 @@ class SettingsScreenService {
 		$countries            = WC()->countries->get_countries();
 		$account_country_name = $countries[ $account_country ] ?? $account_country;
 
-		WC_Payments::register_script_with_dependencies( self::SCRIPT_HANDLE, 'dist/settings-screen', $this->register_subpage_route() );
+		// wp-api-request defines wpApiSettings, whose REST nonce the store logo previews need.
+		WC_Payments::register_script_with_dependencies(
+			self::SCRIPT_HANDLE,
+			'dist/settings-screen',
+			array_merge( [ 'wp-api-request' ], $this->register_subpage_route() )
+		);
 		wp_localize_script(
 			self::SCRIPT_HANDLE,
 			'wcpaySettingsScreenConfig',
