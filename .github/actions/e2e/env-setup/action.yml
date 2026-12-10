@@ -43,7 +43,7 @@ runs:
 
     # Install composer dependencies if not present on cache
     - name: Install composer dependencies
-      if: ${{ steps.composer-cache.outputs.cache-hit == false }}
+      if: ${{ steps.composer-cache.outputs.cache-hit != 'true' }}
       shell: bash
       run: composer install --no-progress --no-dev
 
