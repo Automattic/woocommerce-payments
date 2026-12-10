@@ -80,6 +80,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		reconcileDraft,
 		discardDraft,
 		setDraftSaving,
+		finishDraftSave,
 		setDraftNotice,
 	} = useDispatch( draftStoreName ) as unknown as DraftActions;
 	const isNarrow = useViewportMatch( 'medium', '<' );
@@ -157,6 +158,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				status: 'success',
 				message: __( 'Settings saved.', 'woocommerce-payments' ),
 			} );
+			finishDraftSave( name, changes );
 		} catch ( error ) {
 			setDraftNotice( name, {
 				status: 'error',
@@ -165,8 +167,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					__( 'Unable to save settings.', 'woocommerce-payments' )
 				),
 			} );
+			setDraftSaving( name, false );
 		}
-		setDraftSaving( name, false );
 	};
 	const hasLoadError = !! loadError;
 	const isReady = ! hasLoadError && !! data && !! form && hasFields;

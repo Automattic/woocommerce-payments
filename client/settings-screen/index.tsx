@@ -8,7 +8,7 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { getFieldParts, FieldParts } from './field-parts';
-import { draftStore } from './subpages/draft';
+import { createDraftStore } from './subpages/draft';
 import './style.scss';
 
 declare global {
@@ -30,7 +30,7 @@ declare global {
 
 const { kind, baseURL, entities } = wcpaySettingsScreenConfig;
 // The sub-pages' drafts, which the sub-pages' script modules share with this script's controls.
-register( draftStore );
+register( createDraftStore() );
 const fieldParts = getFieldParts();
 window.wcpaySettingsScreen = { fieldParts };
 

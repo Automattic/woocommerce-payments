@@ -17,7 +17,7 @@ import { rest } from 'msw';
  * Internal dependencies
  */
 import { stage as Stage } from '../stage';
-import { draftStore } from '../draft';
+import { createDraftStore } from '../draft';
 import { server } from '../../../../tests/js/utilities/msw-server';
 
 // WordPress loads one `wp-data` script, so the form and core-data share a registry. Resolve the
@@ -100,7 +100,12 @@ let recordCount = 0;
 /**
  * Serves one settings record. A save waits until the test calls `finish`.
  */
-const serveRecord = () => {
+const serveRecord = ( {
+	normalize = ( value: unknown ) => value,
+}: {
+	/** Changes a saved message, as the server does with some settings. */
+	normalize?: ( value: unknown ) => unknown;
+} = {} ) => {
 	recordCount += 1;
 	// A new record and entity for each test, so no state carries over between tests.
 	const recordId = `record-${ recordCount }`;
@@ -137,7 +142,11 @@ const serveRecord = () => {
 						} )
 					);
 				}
-				saved = { ...saved, ...edits };
+				saved = {
+					...saved,
+					...edits,
+					message: normalize( edits.message ?? saved.message ),
+				};
 				return res( ctx.json( saved ) );
 			}
 		)
@@ -181,7 +190,7 @@ const typeMessage = ( value: string ) =>
 describe( 'sub-page saving', () => {
 	beforeAll( () => {
 		// The screen's script registers the drafts store before the sub-pages load.
-		register( draftStore );
+		register( createDraftStore() );
 	} );
 
 	beforeEach( () => {
@@ -314,6 +323,10 @@ describe( 'sub-page saving', () => {
 		await request.started();
 		typeMessage( 'A' );
 		await request.finish();
+		// The form has the save's result before the earlier edit arrives.
+		expect(
+			await screen.findAllByText( 'Settings saved.' )
+		).not.toHaveLength( 0 );
 		await act( async () =>
 			onChangeWhenUploadStarted( { woopay_store_logo: 'file_new' } )
 		);
@@ -345,5 +358,28 @@ describe( 'sub-page saving', () => {
 		// Nothing is left to save, so a reload shows the newer setting.
 		await request.receiveReload( 'C' );
 		expect( getMessage() ).toHaveValue( 'C' );
+	} );
+
+	it( 'shows the saved value when the server changes it', async () => {
+		// Such as the checkout policies, where the server rewrites some shortcodes.
+		const request = serveRecord( {
+			normalize: ( value ) => String( value ).toLowerCase(),
+		} );
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+
+		typeMessage( 'B' );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		);
+		await request.finish();
+
+		expect(
+			await screen.findAllByText( 'Settings saved.' )
+		).not.toHaveLength( 0 );
+		expect( getMessage() ).toHaveValue( 'b' );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 } );

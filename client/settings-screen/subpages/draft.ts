@@ -41,6 +41,7 @@ type Action =
 	| { type: 'RECONCILE'; page: string; record: Settings }
 	| { type: 'DISCARD'; page: string }
 	| { type: 'SET_SAVING'; page: string; isSaving: boolean }
+	| { type: 'FINISH_SAVE'; page: string; saved: Settings }
 	| { type: 'SET_NOTICE'; page: string; notice?: DraftNotice };
 
 const draftReducer = ( draft: Draft, action: Action ): Draft => {
@@ -75,6 +76,18 @@ const draftReducer = ( draft: Draft, action: Action ): Draft => {
 				isSaving: action.isSaving,
 				notice: action.isSaving ? undefined : draft.notice,
 			};
+		case 'FINISH_SAVE': {
+			// What the save sent is saved, even if the server changed it, such as a shortcode it
+			// rewrites. Edits made since then stay.
+			const edits = Object.fromEntries(
+				Object.entries( draft.edits ).filter(
+					( [ key, value ] ) =>
+						! ( key in action.saved ) ||
+						! isEqual( value, action.saved[ key ] )
+				)
+			);
+			return { ...draft, edits, isSaving: false };
+		}
 		case 'SET_NOTICE':
 			return { ...draft, notice: action.notice };
 	}
@@ -124,6 +137,17 @@ const actions = {
 		isSaving,
 	} ),
 	/**
+	 * Ends a save that succeeded. The edits it sent leave the draft, unless they changed since.
+	 *
+	 * @param page  The sub-page's entity name.
+	 * @param saved The changes the save sent.
+	 */
+	finishDraftSave: ( page: string, saved: Settings ) => ( {
+		type: 'FINISH_SAVE' as const,
+		page,
+		saved,
+	} ),
+	/**
 	 * Sets the message a sub-page shows.
 	 *
 	 * @param page   The sub-page's entity name.
@@ -142,35 +166,37 @@ const actions = {
  * they remain unsaved changes. The drafts last until the screen is closed, so leaving a sub-page and
  * opening it again keeps its edits, its save and its message.
  *
- * The screen's script and the sub-pages' script modules each bundle this file, so the store lives
- * in the shared `wp-data` registry. The screen's script registers it before the sub-pages load.
+ * The store lives in the `wp-data` registry, which the screen's script and the sub-pages' script
+ * modules share. The screen's script creates and registers it before the sub-pages load, and the
+ * sub-pages reach it by name, so their bundle can leave the store out.
  */
-export const draftStore = createReduxStore( draftStoreName, {
-	reducer: (
-		state: Record< string, Draft > = {},
-		action: { type: string; page?: string }
-	) =>
-		action.page
-			? {
-					...state,
-					[ action.page ]: draftReducer(
-						state[ action.page ] ?? emptyDraft,
-						action as Action
-					),
-				}
-			: state,
-	actions,
-	selectors: {
-		/**
-		 * Returns a sub-page's draft.
-		 *
-		 * @param state The drafts.
-		 * @param page  The sub-page's entity name.
-		 */
-		getDraft: ( state: Record< string, Draft >, page: string ) =>
-			state[ page ] ?? emptyDraft,
-	},
-} );
+export const createDraftStore = () =>
+	createReduxStore( draftStoreName, {
+		reducer: (
+			state: Record< string, Draft > = {},
+			action: { type: string; page?: string }
+		) =>
+			action.page
+				? {
+						...state,
+						[ action.page ]: draftReducer(
+							state[ action.page ] ?? emptyDraft,
+							action as Action
+						),
+					}
+				: state,
+		actions,
+		selectors: {
+			/**
+			 * Returns a sub-page's draft.
+			 *
+			 * @param state The drafts.
+			 * @param page  The sub-page's entity name.
+			 */
+			getDraft: ( state: Record< string, Draft >, page: string ) =>
+				state[ page ] ?? emptyDraft,
+		},
+	} );
 
 /** The draft store's actions, for dispatching it by name. */
 export type DraftActions = typeof actions;
