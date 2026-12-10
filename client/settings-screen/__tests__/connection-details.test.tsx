@@ -12,6 +12,12 @@ import {
 	ConnectionStatusBadge,
 } from '../connection-details';
 
+// The saved settings record. Without one, the components fall back to the item they get.
+let mockSavedRecord: Record< string, unknown > | undefined;
+jest.mock( '@wordpress/core-data', () => ( {
+	useEntityRecord: () => ( { record: mockSavedRecord } ),
+} ) );
+
 describe( 'ConnectionDetails', () => {
 	// jsdom has no PointerEvent, which the checkbox creates on click.
 	const originalPointerEvent = window.PointerEvent;
@@ -41,6 +47,7 @@ describe( 'ConnectionDetails', () => {
 	} );
 
 	afterEach( () => {
+		mockSavedRecord = undefined;
 		( global as Record< string, unknown > ).wcpaySettings =
 			originalWcpaySettings;
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
@@ -69,12 +76,28 @@ describe( 'ConnectionDetails', () => {
 		} );
 		expect( testMode ).not.toBeChecked();
 		expect( testMode ).toHaveAccessibleDescription(
-			'Orders are simulated and customers aren’t charged.'
+			'In test mode, orders are simulated and customers aren’t charged.'
 		);
 		fireEvent.click( testMode );
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_test_mode_enabled: true,
 		} );
+	} );
+
+	it( 'keeps the badge on the saved mode until the change is saved', () => {
+		mockSavedRecord = { is_test_mode_enabled: false };
+		const draft = { is_test_mode_enabled: true };
+
+		const { rerender } = render(
+			<ConnectionDetails data={ draft } onChange={ jest.fn() } />
+		);
+		expect(
+			screen.getByRole( 'checkbox', { name: 'Enable test mode' } )
+		).toBeChecked();
+		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
+
+		rerender( <ConnectionStatusBadge item={ draft } /> );
+		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
 	} );
 
 	it( 'locks test mode for test accounts and renders Test badge', () => {
@@ -95,7 +118,7 @@ describe( 'ConnectionDetails', () => {
 		expect( testMode ).toBeChecked();
 		expect( testMode ).toHaveAttribute( 'aria-disabled', 'true' );
 		expect( testMode ).toHaveAccessibleDescription(
-			'Orders are simulated and customers aren’t charged. You can’t change this while using a test account.'
+			'In test mode, orders are simulated and customers aren’t charged. You can’t change this while using a test account.'
 		);
 		fireEvent.click( testMode );
 		expect( onChange ).not.toHaveBeenCalled();
@@ -118,7 +141,7 @@ describe( 'ConnectionDetails', () => {
 		} );
 		expect( testMode ).not.toBeChecked();
 		expect( testMode ).toHaveAccessibleDescription(
-			'Orders are simulated and customers aren’t charged. You can’t change this while using a test account.'
+			'In test mode, orders are simulated and customers aren’t charged. You can’t change this while using a test account.'
 		);
 	} );
 
@@ -139,7 +162,7 @@ describe( 'ConnectionDetails', () => {
 		} );
 		expect( testMode ).toHaveAttribute( 'aria-disabled', 'true' );
 		expect( testMode ).toHaveAccessibleDescription(
-			'Orders are simulated and customers aren’t charged. You can’t change this while development mode is on.'
+			'In test mode, orders are simulated and customers aren’t charged. You can’t change this while development mode is on.'
 		);
 	} );
 
