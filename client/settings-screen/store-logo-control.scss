@@ -146,7 +146,9 @@
 		object-fit: contain;
 	}
 
-	// A hairline inside the image's edge, so a white logo stays visible on a light row.
+	// A hairline inside the image's edge, so a logo the color of the row stays visible. It is
+	// translucent, so it only shades the image's own edge. No token covers this, so it mixes the
+	// content color, which follows the theme (https://github.com/WordPress/gutenberg/issues/88457).
 	&:has( img ) {
 		position: relative;
 
@@ -156,7 +158,11 @@
 			inset: 0;
 			border-radius: inherit;
 			box-shadow: inset 0 0 0 var( --wpds-border-width-xs )
-				rgba( 0, 0, 0, 0.1 );
+				color-mix(
+					in srgb,
+					var( --wpds-color-foreground-content-neutral ) 10%,
+					transparent
+				);
 		}
 	}
 }
