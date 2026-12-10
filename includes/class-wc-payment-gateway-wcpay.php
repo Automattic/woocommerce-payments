@@ -1821,9 +1821,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @param string    $customer_id  The customer id to update details for.
 	 * @param bool      $is_test_mode Whether to run the CRON job in test mode.
 	 * @param bool      $is_woopay    Whether CRON job was queued from WooPay.
-	 * @param bool      $recreate_if_missing Whether to create and map a new customer when this one no longer exists.
 	 */
-	public function update_customer_with_order_data( $order, $customer_id, $is_test_mode = false, $is_woopay = false, $recreate_if_missing = true ) {
+	public function update_customer_with_order_data( $order, $customer_id, $is_test_mode = false, $is_woopay = false ) {
 		// Since this CRON job may have been created in test_mode, when the CRON job runs, it
 		// may lose the test_mode context. So, instead, we pass that context when creating
 		// the CRON job and apply the context here.
@@ -1851,7 +1850,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 		// Update the existing customer with the current order details.
 		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user->ID ) );
-		$this->customer_service->update_customer_for_user( $customer_id, $user, $customer_data, (bool) $recreate_if_missing );
+		$this->customer_service->update_customer_for_user( $customer_id, $user, $customer_data );
 	}
 
 	/**
@@ -1966,35 +1965,22 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return;
 		}
 
-		// A deleted account has no profile to refresh.
-		if ( 0 < $user_id && ! get_user_by( 'id', $user_id ) instanceof WP_User ) {
-			return;
-		}
-
-		// The user's customer was replaced after checkout (for example, recreated because it went missing on the server).
+		// The user was deleted, or their customer was replaced after checkout (for example, recreated because it
+		// went missing on the server).
 		if ( 0 < $user_id && $this->customer_service->get_customer_id_by_user_id( $user_id ) !== $customer_id ) {
-			Logger::info( "Skipped the customer update for order {$order_id}: the user's customer changed after checkout." );
+			Logger::info( "Skipped the customer update for order {$order_id}: the user or their customer changed after checkout." );
 			return;
 		}
 
-		// For an order without a user, `update_customer_with_order_data()` reads the shopper from the current
-		// user: the logged-in shopper of a pay-for-order page, or nobody for a guest. A job runner can be logged in.
-		$previous_user_id = get_current_user_id();
-		$switch_user      = false === $order->get_user() && $previous_user_id !== $user_id;
-		if ( $switch_user ) {
-			wp_set_current_user( $user_id );
-		}
+		// Describe the shopper checkout resolved (nobody for a guest), not whoever the job runner is logged in as.
+		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user_id ) );
 
 		try {
-			// Never recreate a missing customer here: checkout already recovered, and a late recovery would
-			// replace a newer customer mapping (or, for a guest, create a customer nobody uses).
-			$this->update_customer_with_order_data( $order, $customer_id, (bool) $is_test_mode, false, false );
+			// Never recreate a missing customer here (the only use of the user argument): checkout already recovered,
+			// and a late recovery would replace a newer customer mapping (or, for a guest, create a customer nobody uses).
+			$this->customer_service->update_customer_for_user( $customer_id, null, $customer_data, false );
 		} catch ( \Exception $e ) {
 			Logger::error( 'Failed to update customer with order data: ' . $e->getMessage() );
-		} finally {
-			if ( $switch_user ) {
-				wp_set_current_user( $previous_user_id );
-			}
 		}
 	}
 
