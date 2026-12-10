@@ -16,7 +16,6 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import WooPayFileUpload from '../settings/express-checkout-settings/file-upload';
 import WooPayPreview from '../settings/express-checkout-settings/woopay-preview';
 
 export type Settings = Record< string, unknown >;
@@ -138,24 +137,6 @@ export const BorderRadiusControl = ( { data, onChange }: EditProps ) => {
 		</BaseControl>
 	);
 };
-
-/** The WooPay checkout logo upload. */
-export const StoreLogoControl = ( { data, onChange }: EditProps ) => (
-	<WooPayFileUpload
-		fieldKey="woopay-store-logo"
-		label={ __( 'Checkout logo', 'woocommerce-payments' ) }
-		accept="image/png, image/jpeg"
-		help={ __(
-			'Upload a custom logo. Upload a horizontal image with a white' +
-				' or transparent background for best results. Use a PNG or JPG' +
-				' image format. Recommended width: 512 pixels minimum.',
-			'woocommerce-payments'
-		) }
-		purpose="business_logo"
-		fileID={ String( data.woopay_store_logo ?? '' ) }
-		updateFileID={ ( id ) => onChange( { woopay_store_logo: id } ) }
-	/>
-);
 
 /** A preview of WooPay checkout with the logo, policies and theme being edited. */
 export const WooPayCheckoutPreview = ( { item }: { item: Settings } ) => {

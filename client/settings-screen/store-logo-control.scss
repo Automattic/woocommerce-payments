@@ -1,0 +1,218 @@
+// The WooPay checkout logo field. It follows the styles of the WordPress Design System
+// "Selecting local files" pattern (`file-picker.module.css` in Gutenberg's Storybook).
+
+// The `DropZone` overlay covers the nearest positioned ancestor.
+.wcpay-store-logo {
+	position: relative;
+}
+
+// The drop area and the row of a pending upload share one shape. The drop area is a control, so it
+// uses the same neutral interactive colors as an outline `Button`, with a dashed border.
+.wcpay-store-logo__surface {
+	--wcpay-store-logo-padding-block: calc(
+		var( --wpds-dimension-padding-sm ) - var( --wpds-border-width-xs )
+	);
+	--wcpay-store-logo-row-padding: calc(
+		var( --wpds-dimension-padding-md ) - var( --wpds-border-width-xs )
+	);
+
+	position: relative;
+	box-sizing: border-box;
+	min-block-size: var( --wpds-dimension-size-lg );
+	min-inline-size: 0;
+	border: var( --wpds-border-width-xs ) dashed
+		var( --wpds-color-stroke-interactive-neutral );
+	border-radius: var( --wpds-border-radius-sm );
+	background: var( --wpds-color-background-interactive-neutral-weak );
+	color: var( --wpds-color-foreground-interactive-neutral );
+}
+
+// A pending upload isn't a control, so its row uses surface colors and a solid border. Its padding
+// matches a picker button that shows a logo, so the two line up.
+.wcpay-store-logo__row {
+	border-style: solid;
+	border-color: var( --wpds-color-stroke-surface-neutral );
+	background: var( --wpds-color-background-surface-neutral-strong );
+	color: var( --wpds-color-foreground-content-neutral );
+	padding-block: var( --wcpay-store-logo-row-padding );
+	padding-inline-start: var( --wcpay-store-logo-row-padding );
+}
+
+// The picker button fills the drop area, apart from the remove button's column, so all of it is
+// clickable.
+.wcpay-store-logo__choose {
+	flex: 1;
+	align-self: stretch;
+	min-inline-size: 0;
+	padding-block: var( --wcpay-store-logo-padding-block );
+	padding-inline: var( --wpds-dimension-padding-sm );
+	color: inherit;
+	text-align: start;
+	cursor: var( --wpds-cursor-control );
+
+	// A picker button that shows a logo has the same padding as a row.
+	&:has( > .wcpay-store-logo__summary ) {
+		padding-block: var( --wcpay-store-logo-row-padding );
+		padding-inline-start: var( --wcpay-store-logo-row-padding );
+	}
+
+	// The drop area draws the button's focus ring, so it spans the whole area, like the hover
+	// background. `Button` shows its ring on any focus that isn't a press, so this does too.
+	&:focus {
+		outline: none;
+	}
+
+	&:is( :hover, :active, :focus ) {
+		color: var( --wpds-color-foreground-interactive-neutral-active );
+	}
+}
+
+// The picker button's focus ring and states, drawn on the drop area, as on an outline `Button`.
+.wcpay-store-logo__surface {
+	&:has( > .wcpay-store-logo__choose:focus:not( :active ) ) {
+		outline: var( --wpds-border-width-focus ) solid
+			var( --wpds-color-stroke-focus );
+		outline-offset: var( --wpds-border-width-focus );
+	}
+
+	&:has( > .wcpay-store-logo__choose:is( :hover, :active, :focus ) ) {
+		border-color: var( --wpds-color-stroke-interactive-neutral-active );
+		background: var(
+			--wpds-color-background-interactive-neutral-weak-active
+		);
+	}
+}
+
+// Leave room for the remove button at the end, with the same spacing as a button in an input's
+// suffix.
+.wcpay-store-logo__surface:has( > .wcpay-store-logo__remove ),
+.wcpay-store-logo__row {
+	padding-inline-end: calc(
+		var( --wpds-dimension-padding-md ) - var( --wpds-dimension-padding-xs )
+	);
+}
+
+// Center the remove button on the first line of the name.
+.wcpay-store-logo__row > .wcpay-store-logo__remove {
+	margin-block-start: calc(
+		(
+				var( --wpds-typography-line-height-sm ) - var(
+						--wpds-dimension-size-sm
+					)
+			) /
+			2
+	);
+}
+
+// In the drop area, the picker button holds the padding, so add it here.
+.wcpay-store-logo__surface:has( > .wcpay-store-logo__choose )
+	> .wcpay-store-logo__remove {
+	margin-block-start: calc(
+		var( --wcpay-store-logo-row-padding ) +
+			(
+				var( --wpds-typography-line-height-sm ) - var(
+						--wpds-dimension-size-sm
+					)
+			) /
+			2
+	);
+}
+
+.wcpay-store-logo__prompt-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: var( --wpds-dimension-size-sm );
+	block-size: var( --wpds-dimension-size-sm );
+}
+
+// The thumbnail is as tall as the name and the type and size below it.
+.wcpay-store-logo__thumbnail {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex: none;
+	inline-size: var( --wpds-dimension-size-lg );
+	block-size: var( --wpds-dimension-size-lg );
+	overflow: hidden;
+	// One step smaller than the row's radius, so it nests inside it.
+	border-radius: var( --wpds-border-radius-xs );
+	background: var( --wpds-color-background-surface-neutral-weak );
+
+	img {
+		inline-size: 100%;
+		block-size: 100%;
+		object-fit: contain;
+	}
+
+	// A hairline inside the image's edge, so a white logo stays visible on a light row.
+	&:has( img ) {
+		position: relative;
+
+		&::after {
+			content: '';
+			position: absolute;
+			inset: 0;
+			border-radius: inherit;
+			box-shadow: inset 0 0 0 var( --wpds-border-width-xs )
+				rgba( 0, 0, 0, 0.1 );
+		}
+	}
+}
+
+.wcpay-store-logo__summary {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+// The filename, and the type and size, progress bar, or status on the line below. A filename often
+// has no spaces, so let it break anywhere rather than cut it.
+.wcpay-store-logo__text {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	gap: var( --wpds-dimension-gap-xs );
+	min-inline-size: 0;
+	overflow-wrap: anywhere;
+}
+
+.wcpay-store-logo__trailing {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var( --wpds-dimension-gap-xs ) var( --wpds-dimension-gap-sm );
+	min-block-size: var( --wpds-typography-line-height-xs );
+}
+
+// Text in the picker button is emphasized, as on other buttons.
+.wcpay-store-logo__choose .wcpay-store-logo__name,
+.wcpay-store-logo__prompt {
+	font-weight: var( --wpds-typography-font-weight-emphasis );
+}
+
+.wcpay-store-logo__weak {
+	color: var( --wpds-color-foreground-content-neutral-weak );
+}
+
+// Inside the picker button, weaker text follows the button's own colors.
+.wcpay-store-logo__choose .wcpay-store-logo__weak {
+	color: var( --wpds-color-foreground-interactive-neutral-weak );
+}
+
+.wcpay-store-logo__choose:is( :hover, :active, :focus )
+	.wcpay-store-logo__weak {
+	color: var( --wpds-color-foreground-interactive-neutral-weak-active );
+}
+
+// While the logo uploads, the progress bar takes the place of its type and size, across the width
+// of the name. A whole-pixel box keeps the 1.5px bar on the pixel grid.
+.wcpay-store-logo__progress {
+	flex: 1;
+	block-size: 2px;
+}
+
+// An error names the file, so let a long name break instead of making the page scroll sideways.
+.wcpay-store-logo__error {
+	overflow-wrap: anywhere;
+}
