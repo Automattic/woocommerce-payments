@@ -66,6 +66,17 @@ export default class WCPayAPI {
 	}
 
 	async getStripe( forceAccountRequest = false ) {
+		await this.waitForStripe();
+		return this.__getStripe( forceAccountRequest );
+	}
+
+	/**
+	 * Resolves once Stripe.js has defined `window.Stripe`. The Stripe.js tag can be `async`
+	 * (or delayed by an optimizer), so this bundle may run before it.
+	 *
+	 * @return {Promise<void>} Resolves when `window.Stripe` can be used.
+	 */
+	async waitForStripe() {
 		try {
 			// Fail now on a foreign `src` rather than wait for a `window.Stripe` that may
 			// never load. A missing `src` is waited for: an optimizer may restore it.
@@ -87,7 +98,6 @@ export default class WCPayAPI {
 		} catch ( error ) {
 			throw markStripeJsWaitError( error );
 		}
-		return this.__getStripe( forceAccountRequest );
 	}
 
 	/**
@@ -219,6 +229,8 @@ export default class WCPayAPI {
 			// For woopay we need the capability to switch up the account ID specifically for
 			// the intent confirmation step, that's why we create a new instance of the Stripe JS here.
 			if ( accountIdForIntentConfirmation ) {
+				// This instance skips getStripe(), so wait for Stripe.js here.
+				await this.waitForStripe();
 				return this.createStripe(
 					publishableKey,
 					locale,
