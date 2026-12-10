@@ -38,10 +38,12 @@ type PaymentMethod = keyof AvailablePaymentMethods;
 
 /**
  * A hidden element check. `abandon()` removes the element when its answer is
- * no longer wanted.
+ * no longer wanted. `hasFailedToLoad()` tells an element that could not load
+ * from a device that offers no wallet: both report no payment method.
  */
 type AvailabilityProbe = Promise< Partial< AvailablePaymentMethods > > & {
 	abandon: () => void;
+	hasFailedToLoad: () => boolean;
 };
 
 /**
@@ -98,6 +100,7 @@ function checkAvailablePaymentMethods(
 	let eceButton: StripeExpressCheckoutElement | null = null;
 	// Stripe can still deliver an event queued before the element was removed.
 	let isAbandoned = false;
+	let hasFailedToLoad = false;
 
 	const probe = new Promise< Partial< AvailablePaymentMethods > >(
 		( resolve ) => {
@@ -149,11 +152,15 @@ function checkAvailablePaymentMethods(
 				eceButton.on( 'ready', ( { availablePaymentMethods } ) =>
 					settle( availablePaymentMethods || {} )
 				);
-				eceButton.on( 'loaderror', () => settle( {} ) );
+				eceButton.on( 'loaderror', () => {
+					hasFailedToLoad = true;
+					settle( {} );
+				} );
 
 				eceButton.mount( container );
 			} catch {
 				container?.remove();
+				hasFailedToLoad = true;
 				resolve( {} );
 			}
 		}
@@ -170,24 +177,36 @@ function checkAvailablePaymentMethods(
 		container?.remove();
 	};
 
-	return Object.assign( probe, { abandon } );
+	return Object.assign( probe, {
+		abandon,
+		hasFailedToLoad: () => hasFailedToLoad,
+	} );
 }
 
 // Module-level cache for the Stripe promise and the hidden element checks.
 let cachedStripePromise: Promise< Stripe > | null = null;
 // When the express checks stop waiting for `cachedStripePromise`.
 let stripeWaitDeadline = 0;
-// Each cart's hidden element check, by probe key, with when the express
-// checks stop waiting for it.
+// Each hidden element check, by probe key, with the cart total it ran for
+// and when the express checks stop waiting for it.
 let probes = new Map<
 	string,
-	{ probe: AvailabilityProbe; deadline: number }
+	{ probe: AvailabilityProbe; amount: number; deadline: number }
 >();
 // The last check that ran out of time and is still waiting for its element.
 let timedOutProbe: { key: string; probe: AvailabilityProbe } | null = null;
 // The Stripe promise a re-check is already waiting on.
 let recheckPendingFor: Promise< Stripe > | null = null;
 
+/**
+ * Which wallets a device offers depends on the currency, the mode, the
+ * setup-future-usage and the method types, not on the cart total: the check
+ * already raises it to at least 1. Blocks asks again after every quantity,
+ * coupon or shipping change, and a key holding the total would mount a new
+ * hidden element, with its own elements session and wallet scripts, each
+ * time. An empty cart keeps its own key, so a cart that gets its first
+ * product is checked again.
+ */
 const getProbeKey = (
 	amount: number,
 	currency: string,
@@ -195,7 +214,9 @@ const getProbeKey = (
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
 ): string =>
-	`${ amount }-${ currency }-${ mode }-${ setupFutureUsage }-${ paymentMethodTypes.join(
+	`${
+		amount > 0 ? 'priced' : 'empty'
+	}-${ currency }-${ mode }-${ setupFutureUsage }-${ paymentMethodTypes.join(
 		','
 	) }`;
 
@@ -284,12 +305,14 @@ function recheckWhenProbeSettles( probe: AvailabilityProbe ) {
  * remove its element instead of keeping one per cart change. Forgetting the
  * check means going back to that cart checks again.
  */
-function abandonTimedOutProbeUnless( currentKey: string ) {
-	if ( ! timedOutProbe || timedOutProbe.key === currentKey ) {
+function abandonTimedOutProbeUnless( currentProbe?: AvailabilityProbe ) {
+	if ( ! timedOutProbe || timedOutProbe.probe === currentProbe ) {
 		return;
 	}
 	timedOutProbe.probe.abandon();
-	probes.delete( timedOutProbe.key );
+	if ( probes.get( timedOutProbe.key )?.probe === timedOutProbe.probe ) {
+		probes.delete( timedOutProbe.key );
+	}
 	timedOutProbe = null;
 }
 
@@ -316,9 +339,20 @@ async function awaitProbeWithinDeadline(
 		setupFutureUsage,
 		paymentMethodTypes
 	);
-	abandonTimedOutProbeUnless( probeKey );
-
 	let entry = probes.get( probeKey );
+	// An element that failed to load or ran out of time says nothing about
+	// the device, so a new total tries again. The express methods checked for
+	// one cart share it.
+	if (
+		entry &&
+		entry.amount !== amount &&
+		( entry.probe.hasFailedToLoad() ||
+			timedOutProbe?.probe === entry.probe )
+	) {
+		entry = undefined;
+	}
+	abandonTimedOutProbeUnless( entry?.probe );
+
 	if ( ! entry ) {
 		entry = {
 			probe: checkAvailablePaymentMethods(
@@ -329,6 +363,7 @@ async function awaitProbeWithinDeadline(
 				setupFutureUsage,
 				paymentMethodTypes
 			),
+			amount,
 			deadline: Date.now() + stripeJsSlowLoadMs,
 		};
 		probes.set( probeKey, entry );
@@ -341,7 +376,7 @@ async function awaitProbeWithinDeadline(
 	);
 
 	// An overlapping run for another cart may have timed out meanwhile.
-	abandonTimedOutProbeUnless( probeKey );
+	abandonTimedOutProbeUnless( probe );
 
 	if ( availablePaymentMethods === settleTimeout ) {
 		// The express methods checked after the first find this probe here

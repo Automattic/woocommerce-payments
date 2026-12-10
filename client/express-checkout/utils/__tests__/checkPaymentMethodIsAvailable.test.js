@@ -255,6 +255,67 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
 	} );
 
+	// Blocks asks again after every quantity, coupon or shipping change, and
+	// the wallets a device offers don't depend on the total.
+	it( 'reuses the check when only the cart total changes', async () => {
+		await checkPaymentMethodIsAvailable(
+			'applePay',
+			createCart( '1000', 'USD' ),
+			mockApi,
+			ENABLED_METHODS
+		);
+		const result = await checkPaymentMethodIsAvailable(
+			'applePay',
+			createCart( '2500', 'USD' ),
+			mockApi,
+			ENABLED_METHODS
+		);
+
+		expect( result ).toBe( true );
+		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'shares a check that is still running when the cart total changes', async () => {
+		const results = await Promise.all( [
+			checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( '1000', 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			),
+			checkPaymentMethodIsAvailable(
+				'amazonPay',
+				createCart( '2500', 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			),
+		] );
+
+		expect( results ).toEqual( [ true, true ] );
+		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'checks again after a failed load once the cart total changes, not for the same total', async () => {
+		notifyOnMount.mockImplementationOnce( () => eventHandlers.loaderror() );
+		const check = ( totalPrice ) =>
+			checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( totalPrice, 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+
+		expect( await check( '1000' ) ).toBe( false );
+		expect( await check( '1000' ) ).toBe( false );
+		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+
+		expect( await check( '2000' ) ).toBe( true );
+		expect( mockStripe.elements ).toHaveBeenCalledTimes( 2 );
+		expect( mockStripe.elements ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { amount: 2000 } )
+		);
+	} );
+
 	it( 'different cart currencies trigger separate checks at the same amount', async () => {
 		await checkPaymentMethodIsAvailable(
 			'applePay',
@@ -751,7 +812,8 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			} );
 
 			// Blocks starts a new run on a cart change even while the previous
-			// run is still waiting, so the two carts time out one after another.
+			// run is still waiting. A cart in another currency needs its own
+			// element, so the two time out one after another.
 			it( 'removes the first timed-out element when an overlapping check for another cart times out', async () => {
 				const originalCart = createCart( '1000', 'USD' );
 				const originalCartCheck = checkPaymentMethodIsAvailable(
@@ -763,7 +825,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				await jest.advanceTimersByTimeAsync( CART_CHANGE_DELAY_MS );
 				const changedCartCheck = checkPaymentMethodIsAvailable(
 					'applePay',
-					createCart( '2000', 'USD' ),
+					createCart( '2000', 'EUR' ),
 					mockApi,
 					ENABLED_METHODS
 				);
@@ -817,7 +879,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					await jest.advanceTimersByTimeAsync( CART_CHANGE_DELAY_MS );
 					const changedCartCheck = checkPaymentMethodIsAvailable(
 						'applePay',
-						createCart( '2000', 'USD' ),
+						createCart( '2000', 'EUR' ),
 						mockApi,
 						ENABLED_METHODS
 					);
