@@ -60,8 +60,8 @@ const renderControl = ( initialLogoId = '' ) => {
 			/>
 		);
 	};
-	const { container } = render( <Field /> );
-	return { container, onChange };
+	const { container, unmount } = render( <Field /> );
+	return { container, onChange, unmount };
 };
 
 /** A field in a form that ignores edits while the settings save, as the sub-page form does. */
@@ -320,6 +320,13 @@ describe( 'StoreLogoControl', () => {
 			{ message: 'The file is <strong>not</strong> a valid image.' }
 		);
 
+		// The saved logo keeps its own remove button, so the failed upload's one says what it does.
+		expect(
+			screen.getByRole( 'button', {
+				name: 'Dismiss failed upload of \u2068new-logo.png\u2069',
+			} )
+		).toBeInTheDocument();
+
 		userEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
 
 		expect( uploads ).toHaveLength( 2 );
@@ -478,6 +485,57 @@ describe( 'StoreLogoControl', () => {
 			screen.getByRole( 'button', { name: 'Add a logo' } )
 		).toHaveFocus();
 		expect( speak ).toHaveBeenLastCalledWith( 'saved-logo.png removed.' );
+	} );
+
+	it( 'stops the upload when the field goes away', async () => {
+		const { container, unmount } = renderControl();
+		userEvent.upload(
+			getFileInput( container ),
+			createFile( 'new-logo.png', 'image/png' )
+		);
+
+		unmount();
+		await settleUpload( 0, { id: newLogoId, filename: 'new-logo.png' } );
+
+		expect( uploads[ 0 ].signal?.aborted ).toBe( true );
+		expect( speak ).not.toHaveBeenCalledWith( 'new-logo.png uploaded.' );
+	} );
+
+	it( 'uploads a file dropped on the drop area once', () => {
+		const { container } = renderControl();
+
+		fireEvent.drop(
+			container.querySelector( '[data-is-drop-zone]' ) as HTMLElement,
+			{
+				dataTransfer: {
+					files: [ createFile( 'new-logo.png', 'image/png' ) ],
+					items: [],
+					types: [ 'Files' ],
+					getData: () => '',
+				},
+			}
+		);
+
+		expect( uploads ).toHaveLength( 1 );
+	} );
+
+	it( 'uploads a file dropped beside the hidden drop area', () => {
+		renderControl();
+
+		// A drag that also carries HTML, such as an image from a web page, leaves `DropZone` hidden.
+		fireEvent.drop(
+			screen.getByRole( 'group', { name: 'Checkout logo' } ),
+			{
+				dataTransfer: {
+					files: [ createFile( 'new-logo.png', 'image/png' ) ],
+					items: [],
+					types: [ 'Files', 'text/html' ],
+					getData: () => '<img src="new-logo.png">',
+				},
+			}
+		);
+
+		expect( uploads ).toHaveLength( 1 );
 	} );
 
 	it( 'checks a dropped file like a chosen one', () => {
