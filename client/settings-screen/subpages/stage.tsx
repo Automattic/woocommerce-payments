@@ -21,9 +21,11 @@ import type { Field, Form } from 'dataviews-settings-screen';
 import { getEntityFields, getEntityFieldsStatus } from './entity-fields';
 import {
 	discardDraft,
+	DraftNotice,
 	editDraft,
 	getChanges,
 	saveDraft,
+	setDraftNotice,
 	useDraft,
 } from './draft';
 import { getCrumbs, getSubPage, SubPage } from './pages';
@@ -81,10 +83,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const { form } = useViewConfig( { kind, name } );
 	// Discarding mounts the fields again, so work a field started, such as an upload, stops with it.
 	const [ formKey, setFormKey ] = useState( 0 );
-	const [ notice, setNotice ] = useState< {
-		status: 'success' | 'error';
-		message: string;
-	} >();
 	const { fields, hasFields, loadError } = useSelect(
 		( select ) => {
 			const core = select( 'core' );
@@ -109,20 +107,23 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const changes = savedRecord ? getChanges( draft.edits, savedRecord ) : {};
 	const hasEdits = Object.keys( changes ).length > 0;
 	const isBusy = draft.isSaving;
+	// The message belongs to the page, so one that arrives after the page closed shows when it opens again.
+	const { notice } = draft;
+	const setNotice = ( next?: DraftNotice ) => setDraftNotice( name, next );
 	const { validity, isValid } = useFormValidity(
 		data ?? {},
 		data ? fields : emptyFields,
 		form ?? emptyForm
 	);
 	const editSettings = ( edits: Settings ) => {
-		setNotice( undefined );
-		editDraft( name, edits );
+		if ( savedRecord ) {
+			editDraft( name, edits, savedRecord );
+		}
 	};
 	const saveSettings = async () => {
 		if ( isBusy || ! hasEdits || ! isValid ) {
 			return;
 		}
-		setNotice( undefined );
 		try {
 			await saveDraft( name, changes, ( savedChanges ) =>
 				saveEntityRecord(
@@ -169,7 +170,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				disabled={ isBusy || ! hasEdits }
 				onClick={ () => {
 					discardDraft( name );
-					setNotice( undefined );
 					setFormKey( ( key ) => key + 1 );
 				} }
 			>

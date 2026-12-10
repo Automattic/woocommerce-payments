@@ -221,25 +221,41 @@ describe( 'sub-page saving', () => {
 			).toHaveAttribute( 'aria-disabled', 'false' )
 		);
 		expect( getMessage() ).toHaveValue( 'D' );
+		// The save's message shows on the page that opened again.
+		expect(
+			await screen.findAllByText( 'Settings saved.' )
+		).not.toHaveLength( 0 );
 	} );
 
-	it( 'keeps edits when the settings reload', async () => {
+	it( 'keeps unsaved edits when the settings reload', async () => {
 		const request = serveRecord();
 		render( <Stage /> );
 		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
 
 		// Such as when the page opens again, or another page saves the same settings.
 		typeMessage( 'B' );
+		await request.receiveReload( 'C' );
+
+		expect( getMessage() ).toHaveValue( 'B' );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'false' );
+	} );
+
+	it( 'shows a reloaded setting that was changed back to its saved value', async () => {
+		const request = serveRecord();
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+
+		typeMessage( 'B' );
 		typeMessage( 'A' );
 		await request.receiveReload( 'C' );
 
-		// The reloaded message differs from the edit, so the edit becomes an unsaved change.
-		await waitFor( () =>
-			expect(
-				screen.getByRole( 'button', { name: 'Save changes' } )
-			).toHaveAttribute( 'aria-disabled', 'false' )
-		);
-		expect( getMessage() ).toHaveValue( 'A' );
+		// Nothing was left to save, so the newer setting shows and a later save can't overwrite it.
+		expect( getMessage() ).toHaveValue( 'C' );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
 	} );
 
 	it( 'discards the edits and mounts the fields again', async () => {
