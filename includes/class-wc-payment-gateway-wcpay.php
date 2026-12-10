@@ -417,6 +417,15 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	protected $stripe_id;
 
 	/**
+	 * The charge of the intent this gateway handled last, so that attach_exchange_info_to_order() can read the
+	 * exchange rate from the balance transaction the intent response already carries instead of fetching the
+	 * same charge again.
+	 *
+	 * @var WC_Payments_API_Charge|null
+	 */
+	private $intent_charge = null;
+
+	/**
 	 * WC_Payment_Gateway_WCPay constructor.
 	 *
 	 * @param WC_Payments_API_Client               $payments_api_client                  - WooCommerce Payments API client.
@@ -2498,6 +2507,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 		$allow_update_on_success = $this->is_changing_payment_method_for_subscription() || $this->is_subscription_item_in_cart();
 		$this->order_service->attach_intent_info_to_order( $order, $intent, $allow_update_on_success );
+		$this->remember_intent_charge( $charge );
 		$this->attach_exchange_info_to_order( $order, $charge_id );
 		if ( Intent_Status::SUCCEEDED === $status || ( Intent_Status::REQUIRES_ACTION === $status && $is_offline_payment_method ) ) {
 			$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
@@ -2800,6 +2810,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				}
 
 				$this->order_service->attach_intent_info_to_order( $order, $intent );
+				$this->remember_intent_charge( $charge );
 				$this->attach_exchange_info_to_order( $order, $charge_id );
 				if ( Intent_Status::SUCCEEDED === $status ) {
 					$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
@@ -3271,13 +3282,18 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 		if ( $currency_order !== $currency_account ) {
 			try {
-				// We check that the currency used in the order is different than the one set in the WC Payments account
-				// to avoid requesting the charge if not needed.
-				$request = Get_Charge::create( $charge_id );
-				$request->set_hook_args( $charge_id );
-				$charge = $request->send();
+				// The intent response carries the charge's balance transaction when the charge has one, so the charge
+				// is fetched only when that response had no exchange rate to give.
+				$exchange_rate = $this->get_exchange_rate_from_intent_charge( $charge_id );
+				if ( null === $exchange_rate ) {
+					// We check that the currency used in the order is different than the one set in the WC Payments account
+					// to avoid requesting the charge if not needed.
+					$request = Get_Charge::create( $charge_id );
+					$request->set_hook_args( $charge_id );
+					$charge = $request->send();
 
-				$exchange_rate = $charge['balance_transaction']['exchange_rate'] ?? null;
+					$exchange_rate = $charge['balance_transaction']['exchange_rate'] ?? null;
+				}
 				if ( isset( $exchange_rate ) ) {
 					$exchange_rate = WC_Payments_Utils::interpret_string_exchange_rate( $exchange_rate, $currency_order, $currency_account );
 					$order->update_meta_data( '_wcpay_multi_currency_stripe_exchange_rate', $exchange_rate );
@@ -3288,6 +3304,38 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				Logger::log( 'Error attaching the Stripe exchange rate to the order ' . $order->get_id() . ': ' . $e->getMessage() );
 			}
 		}
+	}
+
+	/**
+	 * Remembers the charge of an intent response, for attach_exchange_info_to_order().
+	 *
+	 * @param WC_Payments_API_Charge|null $charge The intent's charge, or null when it has none.
+	 */
+	private function remember_intent_charge( $charge ) {
+		$this->intent_charge = $charge instanceof WC_Payments_API_Charge ? $charge : null;
+	}
+
+	/**
+	 * Reads the exchange rate from the balance transaction of the remembered intent charge.
+	 *
+	 * @param string $charge_id ID of the charge the exchange rate is needed for.
+	 *
+	 * @return mixed The exchange rate, or null when the remembered charge is another one or carries no usable rate.
+	 */
+	private function get_exchange_rate_from_intent_charge( $charge_id ) {
+		if ( null === $this->intent_charge || $this->intent_charge->get_id() !== $charge_id ) {
+			return null;
+		}
+
+		// An unexpanded balance transaction is only its ID, which has no exchange_rate offset.
+		$exchange_rate = $this->intent_charge->get_balance_transaction()['exchange_rate'] ?? null;
+
+		// Anything but a positive finite number (blank, zero, malformed) falls back to fetching the charge.
+		if ( ! is_numeric( $exchange_rate ) || ! is_finite( (float) $exchange_rate ) || (float) $exchange_rate <= 0 ) {
+			return null;
+		}
+
+		return $exchange_rate;
 	}
 
 	/**
@@ -4525,6 +4573,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$charge    = ! empty( $intent ) ? $intent->get_charge() : null;
 		$charge_id = ! empty( $charge ) ? $charge->get_id() : $this->order_service->get_charge_id_for_order( $order );
 
+		$this->remember_intent_charge( $charge );
 		$this->attach_exchange_info_to_order( $order, $charge_id );
 
 		if ( Intent_Status::SUCCEEDED === $status ) {
@@ -4782,6 +4831,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					$payment_method_details = $charge->get_payment_method_details();
 				}
 
+				$this->remember_intent_charge( $charge );
 				$this->attach_exchange_info_to_order( $order, $charge_id );
 
 				// A new payment for the order stops the order naming an attempt left waiting, then cancels it.
