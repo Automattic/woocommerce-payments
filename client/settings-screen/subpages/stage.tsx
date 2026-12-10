@@ -234,11 +234,14 @@ function SubPageForm( { page }: { page: SubPage } ) {
 								fields={ fields }
 								form={ form }
 								validity={ validity }
-								// An edit made while the settings save stays an edit after the save, so a
-								// field that finishes work during a save, such as an upload, keeps it.
+								// While the settings save, core-data still compares edits with the old values, so
+								// an edit back to a saved value would be lost when the response arrives. Edits
+								// wait for the save; a field that finishes work during it applies it afterwards.
 								onChange={ ( edits ) => {
-									setNotice( undefined );
-									edit( edits );
+									if ( ! isSaving ) {
+										setNotice( undefined );
+										edit( edits );
+									}
 								} }
 							/>
 						) }

@@ -125,7 +125,7 @@ describe( 'sub-page form', () => {
 		};
 	} );
 
-	it( 'keeps an edit made while the settings save', () => {
+	it( 'ignores an edit made while the settings save', () => {
 		mockEntity = {
 			record: savedRecord,
 			editedRecord: savedRecord,
@@ -138,9 +138,7 @@ describe( 'sub-page form', () => {
 			screen.getByRole( 'button', { name: 'Change the logo' } )
 		);
 
-		expect( mockEdit ).toHaveBeenCalledWith( {
-			woopay_store_logo: 'file_new',
-		} );
+		expect( mockEdit ).not.toHaveBeenCalled();
 	} );
 
 	it( 'resets the fields when the changes are discarded', () => {

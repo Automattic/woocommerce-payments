@@ -64,6 +64,32 @@ const renderControl = ( initialLogoId = '' ) => {
 	return { container, onChange };
 };
 
+/** A field in a form that ignores edits while the settings save, as the sub-page form does. */
+const SavingField = ( {
+	initialLogoId,
+	isSaving,
+	onChange,
+}: {
+	initialLogoId: string;
+	isSaving: boolean;
+	onChange: jest.Mock;
+} ) => {
+	const [ data, setData ] = useState< Record< string, unknown > >( {
+		woopay_store_logo: initialLogoId,
+	} );
+	return (
+		<StoreLogoControl
+			data={ data }
+			onChange={ ( edits ) => {
+				if ( ! isSaving ) {
+					onChange( edits );
+					setData( ( current ) => ( { ...current, ...edits } ) );
+				}
+			} }
+		/>
+	);
+};
+
 const settleUpload = async ( index: number, value: unknown ) => {
 	await act( async () => {
 		uploads[ index ].resolve( value );
@@ -124,6 +150,10 @@ describe( 'StoreLogoControl', () => {
 		} );
 
 		expect( button ).toHaveTextContent( 'PNG · 12 KB' );
+		expect( button.querySelector( 'img' ) ).toHaveAttribute(
+			'src',
+			'https://example.com/wp-json/wc/v3/payments/file/file_saved?_wpnonce=nonce'
+		);
 		expect( mockApiFetch ).toHaveBeenCalledWith( {
 			path: '/wc/v3/payments/file/file_saved/details',
 		} );
@@ -141,11 +171,14 @@ describe( 'StoreLogoControl', () => {
 
 		renderControl( savedLogoId );
 
-		expect(
-			await screen.findByRole( 'button', {
-				name: /^Replace\s*Current logo/,
-			} )
-		).toBeInTheDocument();
+		const button = await screen.findByRole( 'button', {
+			name: /^Replace\s*Current logo/,
+		} );
+		// The thumbnail doesn't need the details.
+		expect( button.querySelector( 'img' ) ).toHaveAttribute(
+			'src',
+			'https://example.com/wp-json/wc/v3/payments/file/file_saved?_wpnonce=nonce'
+		);
 		expect(
 			screen.getByRole( 'button', { name: 'Remove logo' } )
 		).toBeInTheDocument();
@@ -364,6 +397,71 @@ describe( 'StoreLogoControl', () => {
 				name: /^Replace\s*saved-logo\.png/,
 			} )
 		).toHaveTextContent( 'PNG · 1,5 KB' );
+	} );
+
+	it( 'saves an upload that finishes while the settings save', async () => {
+		const onChange = jest.fn();
+		const { container, rerender } = render(
+			<SavingField initialLogoId="" isSaving onChange={ onChange } />
+		);
+
+		userEvent.upload(
+			getFileInput( container ),
+			createFile( 'new-logo.png', 'image/png' )
+		);
+		await settleUpload( 0, { id: newLogoId, filename: 'new-logo.png' } );
+
+		expect( onChange ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', { name: /^Replace\s*new-logo\.png/ } )
+		).toBeInTheDocument();
+
+		rerender(
+			<SavingField
+				initialLogoId=""
+				isSaving={ false }
+				onChange={ onChange }
+			/>
+		);
+
+		expect( onChange ).toHaveBeenCalledWith( {
+			woopay_store_logo: 'file_new',
+		} );
+	} );
+
+	it( 'removes the logo once the running save finishes', async () => {
+		const onChange = jest.fn();
+		const { rerender } = render(
+			<SavingField
+				initialLogoId={ savedLogoId }
+				isSaving
+				onChange={ onChange }
+			/>
+		);
+
+		userEvent.click(
+			await screen.findByRole( 'button', {
+				name: 'Remove \u2068saved-logo.png\u2069',
+			} )
+		);
+
+		expect( onChange ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', { name: 'Add a logo' } )
+		).toHaveFocus();
+
+		rerender(
+			<SavingField
+				initialLogoId={ savedLogoId }
+				isSaving={ false }
+				onChange={ onChange }
+			/>
+		);
+
+		expect( onChange ).toHaveBeenCalledWith( { woopay_store_logo: '' } );
+		expect(
+			screen.getByRole( 'button', { name: 'Add a logo' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'removes the logo and moves focus to the picker button', async () => {
