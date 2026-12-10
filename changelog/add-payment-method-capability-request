@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Send payment method capability requests through a typed server request that accepts a request source, and add a background job that requests a capability and reports the outcome.
