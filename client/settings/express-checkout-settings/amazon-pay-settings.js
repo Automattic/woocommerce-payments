@@ -22,6 +22,7 @@ import {
 } from 'wcpay/data/settings';
 import interpolateComponents from '@automattic/interpolate-components';
 import ExpressCheckoutSettingsNotices from './express-checkout-settings-notices';
+import ExpressCheckoutButtonsPreview from './express-checkout-buttons-preview';
 
 const makeButtonSizeText = ( string ) =>
 	interpolateComponents( {
@@ -75,6 +76,7 @@ const GeneralSettings = () => {
 				options={ buttonSizeOptions }
 				onChange={ setSize }
 			/>
+			<ExpressCheckoutButtonsPreview />
 		</CardBody>
 	);
 };

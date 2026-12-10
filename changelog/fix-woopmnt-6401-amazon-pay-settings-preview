@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show an Amazon Pay button in the express checkout settings preview when Amazon Pay is enabled.
+Show an Amazon Pay button in the express checkout settings preview when Amazon Pay is enabled, and add the preview to the Amazon Pay settings page.
