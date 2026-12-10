@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Hide the store's save card checkbox at checkout when Stripe Link is shown, so shoppers only see Link's save prompt. The wc_payments_display_save_payment_method_checkbox filter can no longer show it for cards then; use the new wcpay_link_replaces_card_save_prompt filter to keep it.
