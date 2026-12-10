@@ -374,13 +374,15 @@ async function checkAllExpressMethodsAvailability(
 		cachedStripePromise = api.loadStripeForExpressCheckout();
 		stripeWaitDeadline = Date.now() + stripeJsSlowLoadMs;
 	}
+	// Another check may clear the cache while this one waits.
+	const stripePromise = cachedStripePromise;
 
 	let stripe: Stripe | typeof settleTimeout;
 	try {
 		// Blocks checks the express methods one after another, so they share
 		// a single wait rather than each adding their own.
 		stripe = await settleWithin(
-			cachedStripePromise,
+			stripePromise,
 			Math.max( 0, stripeWaitDeadline - Date.now() )
 		);
 	} catch {
@@ -394,7 +396,7 @@ async function checkAllExpressMethodsAvailability(
 	// kept: a later check (with no wait left) still picks up a Stripe that
 	// has arrived since.
 	if ( stripe === settleTimeout ) {
-		recheckWhenStripeArrives( cachedStripePromise );
+		recheckWhenStripeArrives( stripePromise );
 		return {};
 	}
 
