@@ -73,7 +73,8 @@ const PaymentElements = ( { api, ...props } ) => {
 				setCachedAppearance(
 					'blocks_checkout',
 					getUPEConfig( 'stylesCacheVersion' ),
-					upeAppearance
+					upeAppearance,
+					containerRef.current.ownerDocument
 				);
 			}
 			setAppearance( upeAppearance );
