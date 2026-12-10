@@ -230,7 +230,12 @@ const FileDetails = ( {
 		<Text variant="body-sm" className="wcpay-store-logo__weak">
 			{ parts.map( ( part, index ) => (
 				<React.Fragment key={ index }>
-					{ index > 0 && <span aria-hidden="true"> · </span> }
+					{ /* The space stays outside the hidden separator, so the accessible name keeps it. */ }
+					{ index > 0 && (
+						<>
+							<span aria-hidden="true"> ·</span>{ ' ' }
+						</>
+					) }
 					{ part }
 				</React.Fragment>
 			) ) }
