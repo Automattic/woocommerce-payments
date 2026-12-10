@@ -354,18 +354,18 @@ class SettingsScreenService {
 	 * @return array[]
 	 */
 	public function get_fields(): array {
-		$toggle   = static function ( string $id, string $label, string $description = '' ): array {
+		// Checkboxes, not toggles: the screen saves manually, and a toggle reads as a change that applies at once.
+		$checkbox = static function ( string $id, string $label, string $description = '' ): array {
 			return array_filter(
 				[
 					'id'          => $id,
 					'type'        => 'boolean',
 					'label'       => $label,
 					'description' => $description,
-					'Edit'        => 'toggle',
+					'Edit'        => 'checkbox',
 				]
 			);
 		};
-		$checkbox = static fn( string $id, string $label, string $description = '' ): array => array_merge( $toggle( $id, $label, $description ), [ 'Edit' => 'checkbox' ] );
 		$text     = static function ( string $id, string $label, string $type = 'text' ): array {
 			return [
 				'id'    => $id,
@@ -438,12 +438,12 @@ class SettingsScreenService {
 					'id'    => 'is_payment_request_enabled',
 					'label' => __( 'Express checkouts', 'woocommerce-payments' ),
 				],
-				$toggle(
+				$checkbox(
 					'is_saved_cards_enabled',
 					__( 'Enable payments via saved cards', 'woocommerce-payments' ),
 					__( 'When enabled, users will be able to pay with a saved card during checkout. Card details are stored in our platform, not on your store.', 'woocommerce-payments' )
 				),
-				$toggle( 'is_manual_capture_enabled', __( 'Enable manual capture', 'woocommerce-payments' ) ),
+				$checkbox( 'is_manual_capture_enabled', __( 'Enable manual capture', 'woocommerce-payments' ) ),
 				$text( 'account_statement_descriptor', __( 'Customer bank statement', 'woocommerce-payments' ) ),
 				$text( 'account_statement_descriptor_kanji', __( 'Full bank statement (Kanji)', 'woocommerce-payments' ) ),
 				$text( 'account_statement_descriptor_kana', __( 'Full bank statement (Kana)', 'woocommerce-payments' ) ),
@@ -476,8 +476,8 @@ class SettingsScreenService {
 					'label' => __( 'Date', 'woocommerce-payments' ),
 					'Edit'  => 'select',
 				],
-				$toggle( 'is_multi_currency_enabled', __( 'Enable Multi-Currency', 'woocommerce-payments' ) ),
-				$toggle( 'is_stripe_billing_enabled', __( 'Enable Stripe Billing for future subscriptions', 'woocommerce-payments' ) ),
+				$checkbox( 'is_multi_currency_enabled', __( 'Enable Multi-Currency', 'woocommerce-payments' ) ),
+				$checkbox( 'is_stripe_billing_enabled', __( 'Enable Stripe Billing for future subscriptions', 'woocommerce-payments' ) ),
 				$checkbox(
 					'is_debug_log_enabled',
 					__( 'Log error messages', 'woocommerce-payments' ),
@@ -674,7 +674,7 @@ class SettingsScreenService {
 	 * Gets the fields of an express checkout's customisation sub-page.
 	 *
 	 * Each method's placement is stored as the method's ID in the express checkout location lists, so the
-	 * script module maps the `{method}_on_{location}` toggles to those lists. The button style is shared by
+	 * script module maps the `{method}_on_{location}` checkboxes to those lists. The button style is shared by
 	 * all express checkout buttons, as on the classic page.
 	 *
 	 * @param string $method The express checkout method, a key of `EXPRESS_SUBPAGES`.
@@ -715,7 +715,7 @@ class SettingsScreenService {
 				'id'    => "{$method}_on_{$location}",
 				'type'  => 'boolean',
 				'label' => $label,
-				'Edit'  => 'toggle',
+				'Edit'  => 'checkbox',
 			];
 		}
 
