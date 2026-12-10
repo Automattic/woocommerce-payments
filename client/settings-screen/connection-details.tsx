@@ -11,8 +11,6 @@ import { __ } from '@wordpress/i18n';
  */
 import TestModeConfirmationModal from '../settings/general-settings/test-mode-confirm-modal';
 import { recordEvent } from 'wcpay/tracks';
-import { getCurrentEntityName } from './settings-registry';
-
 type Settings = Record< string, unknown >;
 
 export type EditProps = {
@@ -32,14 +30,14 @@ const isTestModeActive = ( item: Settings ) =>
  * It shows the saved mode, as the design system's settings page pattern asks for statuses, so an
  * unsaved change to the test mode checkbox doesn't claim that payments already changed.
  */
-export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
+export const ConnectionStatusBadge = () => {
 	const { kind, recordId } = wcpaySettingsScreenConfig;
-	const { record } = useEntityRecord< Settings >(
-		kind,
-		getCurrentEntityName(),
-		recordId
-	);
-	const isTest = isTestModeActive( record || item );
+	// The main page's entity is named after the record, as WooCommerce registers it.
+	const { record } = useEntityRecord< Settings >( kind, recordId, recordId );
+	if ( ! record ) {
+		return null;
+	}
+	const isTest = isTestModeActive( record );
 	return (
 		<Badge intent={ isTest ? 'informational' : 'stable' }>
 			{ isTest
@@ -111,6 +109,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 								'Enable test mode',
 								'woocommerce-payments'
 							) }
+<<<<<<< HEAD
 							description={ testModeDescription }
 							checked={ isTest }
 							disabled={ lockReason !== '' }
@@ -122,6 +121,10 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 								}
 							} }
 						/>
+=======
+						</Text>
+						<ConnectionStatusBadge />
+>>>>>>> 8b04ab017 (refactor(settings): read the connection badge from the main page's saved record)
 					</Stack>
 				</li>
 
