@@ -1827,7 +1827,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$apply_test_mode_context = function () use ( $is_test_mode ) {
 			return $is_test_mode;
 		};
-		add_filter( 'wcpay_test_mode', $apply_test_mode_context );
 
 		$user = $order->get_user();
 		if ( false === $user ) {
@@ -1844,11 +1843,20 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			return $params;
 		};
+
+		add_filter( 'wcpay_test_mode', $apply_test_mode_context );
 		add_filter( 'wcpay_api_request_params', $apply_order_user_email, 20, 1 );
 
-		// Update the existing customer with the current order details.
-		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user->ID ) );
-		$this->customer_service->update_customer_for_user( $customer_id, $user, $customer_data );
+		try {
+			// Update the existing customer with the current order details.
+			$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user->ID ) );
+			$this->customer_service->update_customer_for_user( $customer_id, $user, $customer_data );
+		} finally {
+			// This runs on shutdown, so other shutdown callbacks and later orders in the same
+			// request must not inherit the forced mode or the order user's email.
+			remove_filter( 'wcpay_test_mode', $apply_test_mode_context );
+			remove_filter( 'wcpay_api_request_params', $apply_order_user_email, 20 );
+		}
 	}
 
 	/**

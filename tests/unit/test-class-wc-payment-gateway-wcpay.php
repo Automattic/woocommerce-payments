@@ -77,6 +77,11 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	const CONFIRMATION_TOKEN = 'ctoken_express_retry';
 
 	/**
+	 * A WCPay customer ID for the customer update filter tests.
+	 */
+	const CUSTOMER_ID_FOR_FILTER_LEAK = 'cus_filter_leak';
+
+	/**
 	 * System under test.
 	 *
 	 * The card gateway is predominantly used for testing compared to other gateways,
@@ -9190,6 +9195,44 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		}
 
 		return (array) json_decode( $response, true );
+	}
+
+	public function test_update_customer_with_order_data_removes_its_filters_afterwards() {
+		$order = WC_Helper_Order::create_order();
+
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'update_customer_for_user' );
+
+		$this->card_gateway->update_customer_with_order_data( $order, self::CUSTOMER_ID_FOR_FILTER_LEAK, true, true );
+
+		/** This filter is documented in includes/core/class-mode.php */
+		$this->assertFalse( apply_filters( 'wcpay_test_mode', false ) );
+		/** This filter is documented in includes/wc-payment-api/class-wc-payments-api-client.php */
+		$request_params = apply_filters( 'wcpay_api_request_params', [ 'email' => 'someone@example.com' ], 'customers', 'POST' );
+		$this->assertSame( [ 'email' => 'someone@example.com' ], $request_params );
+	}
+
+	public function test_update_customer_with_order_data_removes_its_filters_when_update_fails() {
+		$order = WC_Helper_Order::create_order();
+
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'update_customer_for_user' )
+			->willThrowException( new API_Exception( 'Customer update failed', 'wcpay_error', 500 ) );
+
+		try {
+			$this->card_gateway->update_customer_with_order_data( $order, self::CUSTOMER_ID_FOR_FILTER_LEAK, true, true );
+			$this->fail( 'Expected the customer update to throw.' );
+		} catch ( API_Exception $e ) {
+			$this->assertSame( 'Customer update failed', $e->getMessage() );
+		}
+
+		/** This filter is documented in includes/core/class-mode.php */
+		$this->assertFalse( apply_filters( 'wcpay_test_mode', false ) );
+		/** This filter is documented in includes/wc-payment-api/class-wc-payments-api-client.php */
+		$request_params = apply_filters( 'wcpay_api_request_params', [ 'email' => 'someone@example.com' ], 'customers', 'POST' );
+		$this->assertSame( [ 'email' => 'someone@example.com' ], $request_params );
 	}
 
 	public function return_ajax_wp_die_handler() {
