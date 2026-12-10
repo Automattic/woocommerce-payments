@@ -2,12 +2,8 @@
  * External dependencies
  */
 import React, { useMemo, useState } from 'react';
-import {
-	BaseControl,
-	ExternalLink,
-	SlotFillProvider,
-} from '@wordpress/components';
-import { Stack, Tabs, Text } from '@wordpress/ui';
+import { BaseControl, SlotFillProvider } from '@wordpress/components';
+import { Stack, Tabs } from '@wordpress/ui';
 import { Elements } from '@stripe/react-stripe-js';
 import { loadStripe } from '@stripe/stripe-js';
 import { __ } from '@wordpress/i18n';
@@ -34,6 +30,7 @@ import {
 	createSettingsRegistry,
 	getCurrentEntityName,
 } from './settings-registry';
+import { CardDescription } from './card-description';
 import PaymentRequestButtonPreview from '../settings/express-checkout-settings/payment-request-button-preview';
 import { getExpressCheckoutConfig } from 'utils/express-checkout';
 
@@ -96,25 +93,6 @@ const getMethodTabs = ( hasBuyNowPayLater: boolean ) => [
 	},
 ];
 
-/** A tab's description, with a link to its documentation. */
-const TabDescription = ( {
-	text,
-	link,
-	linkLabel,
-}: {
-	text: string;
-	link: string;
-	linkLabel: string;
-} ) => (
-	<Text
-		variant="body-md"
-		render={ <p /> }
-		className="wcpay-settings-screen__card-description"
-	>
-		{ text } <ExternalLink href={ link }>{ linkLabel }</ExternalLink>
-	</Text>
-);
-
 const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
 
 /** The method lists, in tabs. The buy now, pay later tab shows only when one of those methods is available. */
@@ -141,18 +119,20 @@ const MethodTabs = () => {
 					gap="sm"
 					className="wcpay-settings-screen__payment-methods-tab"
 				>
-					<TabDescription
+					<CardDescription
 						text={ __(
 							'Add and edit payments available to customers at checkout. ' +
 								'Based on their device type, location, and purchase history, ' +
 								'your customers will only see the most relevant payment methods.',
 							'woocommerce-payments'
 						) }
-						link="https://woocommerce.com/document/woopayments/fees/"
-						linkLabel={ __(
-							'Learn about WooPayments fees in your country',
-							'woocommerce-payments'
-						) }
+						link={ {
+							href: 'https://woocommerce.com/document/woopayments/fees/',
+							label: __(
+								'Learn about WooPayments fees in your country',
+								'woocommerce-payments'
+							),
+						} }
 					/>
 					<PaymentMethodsControl />
 				</Stack>
@@ -160,13 +140,15 @@ const MethodTabs = () => {
 			{ hasBuyNowPayLater && (
 				<Tabs.Panel value="buy-now-pay-later">
 					<Stack direction="column" gap="sm">
-						<TabDescription
+						<CardDescription
 							text={ __(
 								'Boost sales by offering customers additional buying power and flexible payment options.',
 								'woocommerce-payments'
 							) }
-							link="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/"
-							linkLabel={ learnMore() }
+							link={ {
+								href: 'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/',
+								label: learnMore(),
+							} }
 						/>
 						<BuyNowPayLaterControl
 							methodIds={ buyNowPayLaterMethodIds }
@@ -176,14 +158,16 @@ const MethodTabs = () => {
 			) }
 			<Tabs.Panel value="express-checkouts">
 				<Stack direction="column" gap="sm">
-					<TabDescription
+					<CardDescription
 						text={ __(
 							'Let your customers use their favorite express payment methods and digital wallets ' +
 								'for faster, more secure checkouts across different parts of your store.',
 							'woocommerce-payments'
 						) }
-						link="https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts"
-						linkLabel={ learnMore() }
+						link={ {
+							href: 'https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts',
+							label: learnMore(),
+						} }
 					/>
 					<ExpressCheckoutControl />
 				</Stack>
