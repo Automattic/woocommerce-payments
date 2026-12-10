@@ -54,7 +54,9 @@ export const getExpressCheckoutButtonStyleSettings = () => {
 			paypal: 'never',
 			klarna: 'never',
 		},
-		layout: { overflow: 'never' },
+		// One button per row: with auto columns, a wallet that wraps onto its
+		// own row keeps the column width instead of filling the row.
+		layout: { maxColumns: 1, overflow: 'never' },
 		buttonTheme: {
 			googlePay: mapWooPaymentsThemeToButtonTheme(
 				'googlePay',
