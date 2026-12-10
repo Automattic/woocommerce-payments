@@ -2134,21 +2134,30 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * The widget localizes the store currency's symbol on widgets_init, before the shopper's currency is known.
+	 * The widget localizes the store currency's symbol on widgets_init, before the shopper's currency is known. Only
+	 * the currency's keys are replaced, after every localization, so keys a theme localized, such as the number of
+	 * decimals, survive.
 	 */
-	public function test_localize_price_filter_widget_currency_uses_the_selected_currency() {
+	public function test_localize_price_filter_widget_currency_merges_the_selected_currency_into_the_params() {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->report_woocommerce_currency( Currency_Code::POUND_STERLING );
 		// WooCommerce's widget registered the script, with the store currency's params, when widgets were set up.
-		$original_data = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+		$original_data   = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+		$original_before = wp_scripts()->get_data( 'wc-price-slider', 'before' );
 
 		$this->frontend_prices->localize_price_filter_widget_currency();
-		$data = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+		$data   = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+		$before = wp_scripts()->get_data( 'wc-price-slider', 'before' );
 		wp_scripts()->add_data( 'wc-price-slider', 'data', $original_data );
+		wp_scripts()->add_data( 'wc-price-slider', 'before', $original_before );
 
-		// Each localization adds a declaration on its own line; the last one is the one the slider reads.
-		$declarations = explode( "\n", $data );
-		$this->assertStringContainsString( '"currency_format_symbol":' . wp_json_encode( '£' ), end( $declarations ) );
+		// A second declaration of the object would replace a theme's whole localization.
+		$this->assertSame( $original_data, $data );
+		// WordPress prints `before` scripts after every localization of the handle.
+		$merge = end( $before );
+		$this->assertStringStartsWith( 'window.woocommerce_price_slider_params = Object.assign( window.woocommerce_price_slider_params || {}, ', $merge );
+		$this->assertStringContainsString( '"currency_format_symbol":' . wp_json_encode( '£' ), $merge );
+		$this->assertStringNotContainsString( 'currency_format_num_decimals', $merge );
 	}
 
 	/**

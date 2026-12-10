@@ -702,7 +702,11 @@ class FrontendPrices {
 	 *
 	 * Hooked to `wp_enqueue_scripts`. The widget localizes `woocommerce_price_slider_params` when it is
 	 * registered, on `widgets_init`, before Multi-Currency selects the shopper's currency, so the slider would
-	 * label converted amounts with the store currency's symbol. A later localization of the same object wins.
+	 * label converted amounts with the store currency's symbol.
+	 *
+	 * Only the currency's keys are replaced, merged into the object by an inline script that WordPress prints after
+	 * every localization of the handle. Localizing the object again would declare it anew, dropping keys a theme
+	 * localized, such as the number of decimals.
 	 *
 	 * @return void
 	 */
@@ -711,17 +715,22 @@ class FrontendPrices {
 			return;
 		}
 
-		// The same values WC_Widget_Price_Filter::__construct() localizes, read now.
-		wp_localize_script(
-			'wc-price-slider',
-			'woocommerce_price_slider_params',
+		// The currency's values WC_Widget_Price_Filter::__construct() localizes, read now and decoded as
+		// wp_localize_script() decodes them.
+		$params = array_map(
+			static fn( $value ) => html_entity_decode( (string) $value, ENT_QUOTES, 'UTF-8' ),
 			[
-				'currency_format_num_decimals' => 0,
 				'currency_format_symbol'       => get_woocommerce_currency_symbol(),
-				'currency_format_decimal_sep'  => esc_attr( wc_get_price_decimal_separator() ),
-				'currency_format_thousand_sep' => esc_attr( wc_get_price_thousand_separator() ),
-				'currency_format'              => esc_attr( str_replace( [ '%1$s', '%2$s' ], [ '%s', '%v' ], get_woocommerce_price_format() ) ),
+				'currency_format_decimal_sep'  => wc_get_price_decimal_separator(),
+				'currency_format_thousand_sep' => wc_get_price_thousand_separator(),
+				'currency_format'              => str_replace( [ '%1$s', '%2$s' ], [ '%s', '%v' ], get_woocommerce_price_format() ),
 			]
+		);
+
+		wp_add_inline_script(
+			'wc-price-slider',
+			'window.woocommerce_price_slider_params = Object.assign( window.woocommerce_price_slider_params || {}, ' . wp_json_encode( $params ) . ' );',
+			'before'
 		);
 	}
 
