@@ -4712,7 +4712,7 @@ class WC_Payments_Order_Service {
 	public function get_payment_method_details_for_current_charge( WC_Order $order ): ?array {
 		$charge_id         = $order->get_meta( self::CHARGE_ID_META_KEY );
 		$details_charge_id = $order->get_meta( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
-		if ( ! is_string( $charge_id ) || '' === $charge_id || $charge_id !== $details_charge_id ) {
+		if ( '' === $charge_id || $charge_id !== $details_charge_id ) {
 			return null;
 		}
 
