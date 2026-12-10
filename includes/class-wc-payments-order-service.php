@@ -1151,57 +1151,62 @@ class WC_Payments_Order_Service {
 		$apply_test_mode_context = function () use ( $is_test_mode ) {
 			return $is_test_mode;
 		};
+		// Action Scheduler runs several jobs in one request, so the context must not outlive this job.
 		add_filter( 'wcpay_test_mode', $apply_test_mode_context );
 
-		$order = wc_get_order( $order_id );
-		if ( ! $order ) {
-			return;
-		}
-		// Early exit if the note has already been added for this payment.
-		if ( $intent_id === $order->get_meta( self::FEE_BREAKDOWN_NOTE_INTENT_META_KEY ) ) {
-			return;
-		}
-
 		try {
-			$events = $this->api_client->get_timeline( $intent_id );
-
-			if ( ! isset( $events['data'] ) || ! is_array( $events['data'] ) ) {
-				Logger::log( sprintf( 'Timeline data missing or malformed for intent_id %s.', $intent_id ) );
+			$order = wc_get_order( $order_id );
+			if ( ! $order ) {
+				return;
+			}
+			// Early exit if the note has already been added for this payment.
+			if ( $intent_id === $order->get_meta( self::FEE_BREAKDOWN_NOTE_INTENT_META_KEY ) ) {
 				return;
 			}
 
-			$captured_event = current(
-				array_filter(
-					$events['data'],
-					function ( array $event ) {
-						return 'captured' === $event['type'];
-					}
-				)
-			);
+			try {
+				$events = $this->api_client->get_timeline( $intent_id );
 
-			if ( ! is_array( $captured_event ) ) {
-				Logger::log( sprintf( 'No captured event found in timeline for intent_id %s.', $intent_id ) );
-				return;
+				if ( ! isset( $events['data'] ) || ! is_array( $events['data'] ) ) {
+					Logger::log( sprintf( 'Timeline data missing or malformed for intent_id %s.', $intent_id ) );
+					return;
+				}
+
+				$captured_event = current(
+					array_filter(
+						$events['data'],
+						function ( array $event ) {
+							return 'captured' === $event['type'];
+						}
+					)
+				);
+
+				if ( ! is_array( $captured_event ) ) {
+					Logger::log( sprintf( 'No captured event found in timeline for intent_id %s.', $intent_id ) );
+					return;
+				}
+
+				$details = ( new WC_Payments_Captured_Event_Note( $captured_event ) )->generate_html_note();
+
+				// Add fee breakdown details to the note.
+				$title = WC_Payments_Utils::esc_interpolated_html(
+					// phpcs:ignore WordPress.WP.I18n.NoHtmlWrappedStrings
+					__( '<strong>Fee details:</strong>', 'woocommerce-payments' ),
+					[
+						'strong' => '<strong>',
+					]
+				);
+				$note = $title . $details;
+				// Update the order with the new note.
+				$order->add_order_note( $note );
+				$order->update_meta_data( self::FEE_BREAKDOWN_NOTE_INTENT_META_KEY, $intent_id );
+				$order->save();
+
+			} catch ( Exception $e ) {
+				Logger::log( sprintf( 'Can not generate the detailed note for intent_id %1$s. Reason: %2$s', $intent_id, $e->getMessage() ) );
 			}
-
-			$details = ( new WC_Payments_Captured_Event_Note( $captured_event ) )->generate_html_note();
-
-			// Add fee breakdown details to the note.
-			$title = WC_Payments_Utils::esc_interpolated_html(
-				// phpcs:ignore WordPress.WP.I18n.NoHtmlWrappedStrings
-				__( '<strong>Fee details:</strong>', 'woocommerce-payments' ),
-				[
-					'strong' => '<strong>',
-				]
-			);
-			$note = $title . $details;
-			// Update the order with the new note.
-			$order->add_order_note( $note );
-			$order->update_meta_data( self::FEE_BREAKDOWN_NOTE_INTENT_META_KEY, $intent_id );
-			$order->save();
-
-		} catch ( Exception $e ) {
-			Logger::log( sprintf( 'Can not generate the detailed note for intent_id %1$s. Reason: %2$s', $intent_id, $e->getMessage() ) );
+		} finally {
+			remove_filter( 'wcpay_test_mode', $apply_test_mode_context );
 		}
 	}
 

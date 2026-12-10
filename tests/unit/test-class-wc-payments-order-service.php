@@ -6797,6 +6797,37 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Action Scheduler runs several jobs in one request: a test mode job that returns early must not leave
+	 * the jobs after it in test mode.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_restores_test_mode_after_an_early_return() {
+		$missing_order_id = PHP_INT_MAX;
+		$order_service    = new WC_Payments_Order_Service( $this->createMock( WC_Payments_API_Client::class ) );
+
+		$order_service->add_fee_breakdown_to_order_notes( $missing_order_id, self::FEE_NOTE_INTENT_ID, true );
+
+		/** This filter is documented in includes/core/class-mode.php */
+		$this->assertFalse( apply_filters( 'wcpay_test_mode', false ) );
+	}
+
+	/**
+	 * A test mode job that writes its note must not leave the jobs after it in test mode either.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_restores_test_mode_after_writing_the_note() {
+		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
+		$mock_api_client
+			->method( 'get_timeline' )
+			->willReturn( [ 'data' => [ self::FEE_NOTE_CAPTURED_EVENT ] ] );
+		$order_service = new WC_Payments_Order_Service( $mock_api_client );
+
+		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), self::FEE_NOTE_INTENT_ID, true );
+
+		$this->assertCount( 1, $this->get_fee_notes( $this->order ) );
+		/** This filter is documented in includes/core/class-mode.php */
+		$this->assertFalse( apply_filters( 'wcpay_test_mode', false ) );
+	}
+
+	/**
 	 * When the Fee details note job for an order's payment runs next, or false when none is scheduled.
 	 *
 	 * @param string   $hook      The job's hook.
