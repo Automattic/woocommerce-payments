@@ -553,14 +553,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			);
 			const cart = createCart( '1000', 'USD' );
 
-			const firstCall = checkPaymentMethodIsAvailable(
-				'applePay',
-				cart,
-				mockApi,
-				ENABLED_METHODS
-			);
-			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
-			await firstCall;
+			const [ firstResult ] = await checkPastWait( cart );
 			resolveStripe( mockStripe );
 			const secondResult = await checkPaymentMethodIsAvailable(
 				'applePay',
@@ -569,7 +562,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				ENABLED_METHODS
 			);
 
-			await expect( firstCall ).resolves.toBe( false );
+			expect( firstResult ).toBe( false );
 			expect( secondResult ).toBe( true );
 			expect(
 				mockApi.loadStripeForExpressCheckout
