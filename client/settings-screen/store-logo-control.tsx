@@ -322,7 +322,10 @@ const PendingFile = ( {
 						? /* translators: %s: The name of the file being uploaded. */
 							__( 'Cancel upload of %s', 'woocommerce-payments' )
 						: /* translators: %s: The name of the file that couldn't be uploaded. */
-							__( 'Remove %s', 'woocommerce-payments' ),
+							__(
+								'Dismiss failed upload of %s',
+								'woocommerce-payments'
+							),
 					isolate( file.name )
 				) }
 				variant="minimal"
@@ -568,8 +571,11 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 				status === 'uploading'
 					? /* translators: %s: The name of the file whose upload was canceled. */
 						__( 'Upload of %s canceled.', 'woocommerce-payments' )
-					: /* translators: %s: The name of the removed file. */
-						__( '%s removed.', 'woocommerce-payments' ),
+					: /* translators: %s: The name of the file that couldn't be uploaded. */
+						__(
+							'Failed upload of %s dismissed.',
+							'woocommerce-payments'
+						),
 				file.name
 			)
 		);
@@ -602,7 +608,17 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 			// label, and a file dropped on the legend or description doesn't open in the tab.
 			className="wcpay-store-logo"
 			onDragOver={ preventFileNavigation }
-			onDrop={ preventFileNavigation }
+			onDrop={ ( event ) => {
+				// `DropZone` stays hidden while a drag also carries HTML, such as an image dragged from a
+				// web page, so the drop lands here. A drop on its overlay is already handled.
+				if (
+					event.dataTransfer.types.includes( 'Files' ) &&
+					! event.nativeEvent.defaultPrevented
+				) {
+					chooseFiles( Array.from( event.dataTransfer.files ) );
+				}
+				preventFileNavigation( event );
+			} }
 		>
 			<Fieldset.Legend>
 				{ __( 'Checkout logo', 'woocommerce-payments' ) }
