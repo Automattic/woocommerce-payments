@@ -208,6 +208,45 @@ trait WCPay_Checkout_Endpoint_Fixture {
 	}
 
 	/**
+	 * Runs an enqueue callback against fresh script and style registries, so assets other tests enqueued don't count,
+	 * and restores the originals afterwards.
+	 *
+	 * @param callable(): void $enqueue The enqueue action to run.
+	 * @return array{0: WP_Scripts, 1: WP_Styles} The registries the callback used.
+	 */
+	private function run_in_fresh_registries( callable $enqueue ): array {
+		$registry_names      = [
+			'wp_scripts',
+			'wp_styles',
+			'wp_script_modules',
+			'wp_interactivity',
+		];
+		$previous_registries = array_intersect_key( $GLOBALS, array_flip( $registry_names ) );
+
+		try {
+			foreach ( $registry_names as $name ) {
+				unset( $GLOBALS[ $name ] );
+			}
+
+			// WordPress can register default modules and their navigation support while initializing scripts.
+			wp_scripts();
+			wp_styles();
+
+			$enqueue();
+
+			return [ wp_scripts(), wp_styles() ];
+		} finally {
+			foreach ( $registry_names as $name ) {
+				if ( array_key_exists( $name, $previous_registries ) ) {
+					$GLOBALS[ $name ] = $previous_registries[ $name ];
+				} else {
+					unset( $GLOBALS[ $name ] );
+				}
+			}
+		}
+	}
+
+	/**
 	 * Undoes what the fixture changed outside the database and the hooks, which WordPress restores itself.
 	 */
 	private function tear_down_checkout_endpoint_fixture() {

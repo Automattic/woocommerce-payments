@@ -40,7 +40,7 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 	public function test_order_received_page_registers_the_save_user_assets_without_loading_them() {
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 
-		[ $scripts, $styles ] = $this->register_checkout_page_scripts();
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
 
 		$this->assertNotFalse( $scripts->query( 'WCPAY_WOOPAY', 'registered' ) );
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
@@ -58,30 +58,9 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 			]
 		);
 
-		[ $scripts, $styles ] = $this->register_checkout_page_scripts();
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
 
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
-	}
-
-	/**
-	 * Runs the save-user asset registration against fresh registries, so assets other tests enqueued don't count.
-	 *
-	 * @return array The script and style registries it used.
-	 */
-	private function register_checkout_page_scripts(): array {
-		$original_scripts = $GLOBALS['wp_scripts'] ?? null;
-		$original_styles  = $GLOBALS['wp_styles'] ?? null;
-		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored below.
-		$GLOBALS['wp_scripts'] = new WP_Scripts();
-		$GLOBALS['wp_styles']  = new WP_Styles();
-		try {
-			$this->save_user->register_checkout_page_scripts();
-			return [ $GLOBALS['wp_scripts'], $GLOBALS['wp_styles'] ];
-		} finally {
-			$GLOBALS['wp_scripts'] = $original_scripts;
-			$GLOBALS['wp_styles']  = $original_styles;
-			// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
-		}
 	}
 }

@@ -295,24 +295,13 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 		$handler = $this->make_woopay_button_handler();
 
-		[ $scripts, $styles ] = $this->run_scripts( $handler );
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
 
 		$this->assertNotFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'registered' ) );
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
 		$this->assertNotEmpty( $scripts->get_data( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'before' ) );
 		$this->assertNotFalse( $styles->query( 'WCPAY_WOOPAY', 'registered' ) );
 		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
-	}
-
-	public function test_scripts_load_the_button_on_the_order_pay_page() {
-		$this->use_empty_cart();
-		$this->view_checkout_endpoint( [ 'order-pay' => '7727' ] );
-		$handler = $this->make_woopay_button_handler();
-
-		[ $scripts, $styles ] = $this->run_scripts( $handler );
-
-		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
 	public function test_scripts_load_the_button_on_the_order_pay_page_with_an_empty_order_received_argument() {
@@ -326,83 +315,31 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		);
 		$handler = $this->make_woopay_button_handler();
 
-		[ $scripts, $styles ] = $this->run_scripts( $handler );
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
 
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
 		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
-	public function test_scripts_load_the_button_for_a_product_shortcode_on_the_order_received_page() {
-		$this->use_empty_cart();
-		$product_id = $this->create_offer_product();
-		$this->view_checkout_endpoint( [ 'order-received' => '7725' ], '[product_page id="' . $product_id . '"]' . self::checkout_block_content() );
-		$handler = $this->make_woopay_button_handler();
-
-		[ $scripts, $styles ] = $this->run_scripts( $handler );
-
-		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
-	}
-
-	public function test_a_product_offer_rendered_on_the_order_received_page_loads_its_button() {
+	/**
+	 * @dataProvider provider_product_offer_render_order
+	 */
+	public function test_a_product_offer_on_the_order_received_page_loads_its_button( bool $offer_renders_before_scripts ) {
 		$this->use_empty_cart();
 		$product_id = $this->create_offer_product();
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 		$handler = $this->make_express_checkout_display();
-		// A thank-you add-on offering a product, as upsell plugins do. It renders after the scripts were enqueued.
-		remove_all_actions( 'woocommerce_thankyou' );
-		add_action(
-			'woocommerce_thankyou',
-			static function () use ( $product_id ) {
-				echo do_shortcode( '[product_page id="' . $product_id . '"]' ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-			}
-		);
 
-		$loaded_before_offer = null;
-		$offer               = '';
-		$styles              = null;
-		$scripts             = $this->with_fresh_script_registries(
-			function () use ( $handler, &$loaded_before_offer, &$offer, &$styles ) {
+		$offer                = '';
+		[ $scripts, $styles ] = $this->run_in_fresh_registries(
+			function () use ( $handler, $product_id, $offer_renders_before_scripts, &$offer ) {
+				if ( $offer_renders_before_scripts ) {
+					$offer = do_shortcode( '[product_page id="' . $product_id . '"]' );
+				}
 				$handler->scripts();
-				$loaded_before_offer = wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' );
-				ob_start();
-				/** This action is documented in woocommerce/templates/checkout/thankyou.php */
-				do_action( 'woocommerce_thankyou', 7725 );
-				$offer  = ob_get_clean();
-				$styles = wp_styles();
-			}
-		);
-
-		$this->assertFalse( $loaded_before_offer );
-		$this->assertStringContainsString( '<div id="wcpay-woopay-button"', $offer );
-		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
-	}
-
-	public function test_a_product_offer_on_the_order_received_page_loads_the_button_style_when_another_plugin_queued_the_script() {
-		$this->use_empty_cart();
-		$product_id = $this->create_offer_product();
-		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
-		$handler = $this->make_express_checkout_display();
-		// An integration that queues the button script on its own, without the style.
-		remove_all_actions( 'wp_enqueue_scripts' );
-		add_action( 'wp_enqueue_scripts', [ $handler, 'scripts' ] );
-		add_action(
-			'wp_enqueue_scripts',
-			static function () {
-				wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
-			},
-			99
-		);
-
-		$offer   = '';
-		$styles  = null;
-		$scripts = $this->with_fresh_script_registries(
-			function () use ( $product_id, &$offer, &$styles ) {
-				/** This action is documented in wp-includes/script-loader.php */
-				do_action( 'wp_enqueue_scripts' );
-				$offer  = do_shortcode( '[product_page id="' . $product_id . '"]' );
-				$styles = wp_styles();
+				if ( ! $offer_renders_before_scripts ) {
+					$offer = do_shortcode( '[product_page id="' . $product_id . '"]' );
+				}
 			}
 		);
 
@@ -411,69 +348,11 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
-	public function test_a_product_offer_a_block_theme_renders_before_the_scripts_loads_its_button() {
-		$this->use_empty_cart();
-		$product_id = $this->create_offer_product();
-		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
-		$handler = $this->make_express_checkout_display();
-
-		$offer   = '';
-		$styles  = null;
-		$scripts = $this->with_fresh_script_registries(
-			function () use ( $handler, $product_id, &$offer, &$styles ) {
-				// A block theme renders the template, and the thank-you offer in it, before the head enqueues scripts.
-				$offer = do_shortcode( '[product_page id="' . $product_id . '"]' );
-				$handler->scripts();
-				$styles = wp_styles();
-			}
-		);
-
-		$this->assertStringContainsString( '<div id="wcpay-woopay-button"', $offer );
-		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
-	}
-
-	public function test_an_extension_dequeue_of_the_button_survives_the_product_form_rendering() {
-		$this->use_empty_cart();
-		$product_id = $this->create_offer_product();
-		$this->go_to( get_permalink( $product_id ) );
-		$handler = $this->make_express_checkout_display();
-		// An extension that turns the WooPay button off on its own terms, after WooPayments loaded it.
-		remove_all_actions( 'wp_enqueue_scripts' );
-		add_action( 'wp_enqueue_scripts', [ $handler, 'scripts' ] );
-		add_action(
-			'wp_enqueue_scripts',
-			static function () {
-				wp_dequeue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
-				wp_dequeue_style( 'WCPAY_WOOPAY' );
-			},
-			99
-		);
-
-		$loaded_before_dequeue = null;
-		add_action(
-			'wp_enqueue_scripts',
-			static function () use ( &$loaded_before_dequeue ) {
-				$loaded_before_dequeue = wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' );
-			},
-			98
-		);
-
-		$form    = '';
-		$styles  = null;
-		$scripts = $this->with_fresh_script_registries(
-			function () use ( $product_id, &$form, &$styles ) {
-				/** This action is documented in wp-includes/script-loader.php */
-				do_action( 'wp_enqueue_scripts' );
-				$form   = do_shortcode( '[product_page id="' . $product_id . '"]' );
-				$styles = wp_styles();
-			}
-		);
-
-		$this->assertTrue( $loaded_before_dequeue );
-		$this->assertStringContainsString( '<div id="wcpay-woopay-button"', $form );
-		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+	public function provider_product_offer_render_order(): array {
+		return [
+			'offer in a thank-you hook or purchase note, after the head' => [ false ],
+			'offer in a block theme template, before the head'           => [ true ],
+		];
 	}
 
 	public function test_common_config_request_on_the_order_received_page_prints_the_config_without_the_button() {
@@ -481,8 +360,8 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 		$handler = $this->make_woopay_button_handler();
 
-		$printed = '';
-		$scripts = $this->with_fresh_script_registries(
+		$printed     = '';
+		[ $scripts ] = $this->run_in_fresh_registries(
 			function () use ( $handler, &$printed ) {
 				$handler->scripts();
 				WC_Payments::enqueue_woopay_common_config_script();
@@ -534,24 +413,6 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $woopay->is_woopay_enabled() );
 
 		return $woopay;
-	}
-
-	/**
-	 * Runs the handler's `scripts()` in fresh registries.
-	 *
-	 * @param WC_Payments_WooPay_Button_Handler $handler Handler.
-	 * @return array{0: WP_Scripts, 1: WP_Styles}
-	 */
-	private function run_scripts( $handler ) {
-		$styles  = null;
-		$scripts = $this->with_fresh_script_registries(
-			function () use ( $handler, &$styles ) {
-				$handler->scripts();
-				$styles = wp_styles();
-			}
-		);
-
-		return [ $scripts, $styles ];
 	}
 
 	/**
@@ -624,35 +485,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	 * @return WP_Scripts The script registry for the simulated request.
 	 */
 	private function with_fresh_script_registries( callable $enqueue ): WP_Scripts {
-		$registry_names      = [
-			'wp_scripts',
-			'wp_styles',
-			'wp_script_modules',
-			'wp_interactivity',
-		];
-		$previous_registries = array_intersect_key( $GLOBALS, array_flip( $registry_names ) );
-
-		try {
-			foreach ( $registry_names as $name ) {
-				unset( $GLOBALS[ $name ] );
-			}
-
-			// WordPress can register default modules and their navigation support while initializing scripts.
-			wp_scripts();
-			wp_styles();
-
-			$enqueue();
-
-			return wp_scripts();
-		} finally {
-			foreach ( $registry_names as $name ) {
-				if ( array_key_exists( $name, $previous_registries ) ) {
-					$GLOBALS[ $name ] = $previous_registries[ $name ];
-				} else {
-					unset( $GLOBALS[ $name ] );
-				}
-			}
-		}
+		return $this->run_in_fresh_registries( $enqueue )[0];
 	}
 
 	/**

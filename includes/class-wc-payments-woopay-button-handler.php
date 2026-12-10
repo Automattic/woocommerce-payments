@@ -96,7 +96,9 @@ class WC_Payments_WooPay_Button_Handler {
 
 	/**
 	 * Whether scripts() registered the button assets without loading them, because this request is an order receipt.
-	 * Only then does a button rendered later load them: elsewhere, an unqueued button was someone's decision.
+	 * Only then does a button rendered later load them: elsewhere, an unqueued button was someone's decision. The
+	 * button can't ask the page itself: a [product_page] shortcode swaps the main query while it renders, so the
+	 * request no longer reads as the order receipt there.
 	 *
 	 * @var bool
 	 */
