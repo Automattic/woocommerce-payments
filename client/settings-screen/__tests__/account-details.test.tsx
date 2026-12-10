@@ -29,6 +29,7 @@ describe( 'AccountDetails', () => {
 	const originalConfig = ( global as Record< string, unknown > )
 		.wcpaySettingsScreenConfig;
 	const originalExecCommand = document.execCommand;
+	const originalClipboard = navigator.clipboard;
 
 	afterEach( () => {
 		( global as Record< string, unknown > ).wcpaySettings =
@@ -36,6 +37,10 @@ describe( 'AccountDetails', () => {
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
 			originalConfig;
 		document.execCommand = originalExecCommand;
+		Object.defineProperty( navigator, 'clipboard', {
+			value: originalClipboard,
+			configurable: true,
+		} );
 		jest.useRealTimers();
 		jest.clearAllMocks();
 	} );
@@ -66,10 +71,14 @@ describe( 'AccountDetails', () => {
 		);
 	} );
 
-	it( 'announces a copy and shows the check until 2 seconds after the latest copy', () => {
+	it( 'announces a copy and shows the check until 2 seconds after the latest copy', async () => {
 		jest.useFakeTimers();
-		// jsdom has no clipboard, so the browser's copy command reports success.
+		// jsdom has no clipboard, so both browser copy routes report success.
 		document.execCommand = jest.fn( () => true );
+		Object.defineProperty( navigator, 'clipboard', {
+			value: { writeText: jest.fn( () => Promise.resolve() ) },
+			configurable: true,
+		} );
 		( global as Record< string, unknown > ).wcpaySettings = {
 			accountStatus: { accountId: accountId },
 		};
@@ -83,13 +92,18 @@ describe( 'AccountDetails', () => {
 		} );
 		expect( shownIconPath( button ) ).toBe( iconPath( copy ) );
 
-		fireEvent.click( button );
-		expect( document.execCommand ).toHaveBeenCalledWith( 'copy' );
+		// The copy can finish asynchronously, as it does in WordPress 7.2.
+		const copyWith = async ( target: HTMLElement ) =>
+			act( async () => {
+				fireEvent.click( target );
+			} );
+
+		await copyWith( button );
 		expect( speak ).toHaveBeenCalledWith( 'Copied to clipboard' );
 		expect( shownIconPath( button ) ).toBe( iconPath( check ) );
 
 		act( () => jest.advanceTimersByTime( 1000 ) );
-		fireEvent.click( button );
+		await copyWith( button );
 		act( () => jest.advanceTimersByTime( 1500 ) );
 		expect( shownIconPath( button ) ).toBe( iconPath( check ) );
 		expect( button ).toHaveAccessibleName( 'Copy Account ID' );
