@@ -180,17 +180,12 @@ const AMOUNT_UPDATE_TIMEOUT_MS = 10000;
  */
 const updateMountedAmount = ( button, amount ) => {
 	let timeoutId;
-	const pending = new Promise( ( resolve, reject ) => {
+	button.pendingUpdate = new Promise( ( resolve, reject ) => {
 		timeoutId = setTimeout( reject, AMOUNT_UPDATE_TIMEOUT_MS );
 		// Stripe.js v3 returns nothing and reports `update-end` on the group
 		// (subscribed when the group was built); `dahlia` returns a promise.
 		button.onUpdateEnd = resolve;
-		const result = button.elements.update( { amount } );
-		if ( typeof result?.then === 'function' ) {
-			result.then( resolve, reject );
-		} else if ( typeof button.elements.on !== 'function' ) {
-			resolve();
-		}
+		button.elements.update( { amount } )?.then?.( resolve, reject );
 	} )
 		.then(
 			() => {
@@ -199,22 +194,20 @@ const updateMountedAmount = ( button, amount ) => {
 			},
 			() => {
 				// Its late completion could carry any amount asked of the group,
-				// so no refresh may reuse it, including those already waiting.
-				button.hasFailedUpdate = true;
+				// so no later refresh may reuse it.
+				if ( mountedButton === button ) {
+					mountedButton = null;
+				}
 				return false;
 			}
 		)
-		.then( ( isApplied ) => {
+		.finally( () => {
 			clearTimeout( timeoutId );
 			button.onUpdateEnd = null;
-			if ( button.pendingUpdate === pending ) {
-				button.pendingUpdate = null;
-			}
-			return isApplied;
+			button.pendingUpdate = null;
 		} );
 
-	button.pendingUpdate = pending;
-	return pending;
+	return button.pendingUpdate;
 };
 
 jQuery( ( $ ) => {
@@ -410,11 +403,6 @@ jQuery( ( $ ) => {
 				container: expressCheckoutButtonUi.getContainer(),
 				// The amount Stripe last applied from a cart refresh.
 				amount: creationOptions.total,
-				// A wallet sheet's address or rate callback writes to the group,
-				// possibly after a later refresh: only a new group is safe then.
-				isDirty: false,
-				// An amount update failed or timed out.
-				hasFailedUpdate: false,
 				pendingUpdate: null,
 				onUpdateEnd: null,
 				// Unknown until `ready` reports the wallets this browser can use.
@@ -511,6 +499,7 @@ jQuery( ( $ ) => {
 							// We'll keep them here for the browsers they work with, but the fallback mechanism is on the `confirm` handler.
 							eceButton.unmount();
 							elements = null;
+							forgetThisButton();
 							wcpayECE.abortPayment( addToCartErrorMessage );
 							expressCheckoutButtonUi.hideContainer();
 							expressCheckoutButtonUi.getButtonSeparator().hide();
@@ -578,7 +567,7 @@ jQuery( ( $ ) => {
 				// The handler writes the sheet's amount to the group, which the
 				// order review doesn't follow if the shopper cancels.
 				// Its response can arrive after a refresh, so the next one rebuilds.
-				thisButton.isDirty = true;
+				forgetThisButton();
 
 				return shippingAddressChangeHandler(
 					event,
@@ -593,7 +582,7 @@ jQuery( ( $ ) => {
 					return event.reject();
 				}
 
-				thisButton.isDirty = true;
+				forgetThisButton();
 
 				return shippingRateChangeHandler(
 					event,
@@ -690,60 +679,44 @@ jQuery( ( $ ) => {
 		 * @param {string}   elementsKey  The options the button would be built from, except the amount.
 		 * @param {number}   total        The new amount.
 		 * @param {Function} isSuperseded Whether a newer refresh has started.
-		 * @return {Promise<boolean>} Whether the mounted button was kept; false means build a new one.
+		 * @return {Promise<boolean>} Whether the mounted button was kept or a newer refresh took over; false means build a new one.
 		 */
 		updateMountedButton: async ( elementsKey, total, isSuperseded ) => {
+			// Anything else that leaves the button unusable (`loaderror`, a
+			// wallet callback writing its own amount, a failed update, a
+			// failed add to cart) forgets it.
 			const button = mountedButton;
 			const canKeepButton = () =>
 				button &&
 				mountedButton === button &&
 				button.key === elementsKey &&
-				// The Element was taken down (e.g. after a failed add to cart).
-				button.elements === elements &&
 				// Replacing the button is what ends a wallet sheet left open on it.
 				! button.isWalletOpen() &&
-				// A wallet callback may still write its own amount to the group.
-				! button.isDirty &&
-				! button.hasFailedUpdate &&
 				// WooCommerce re-rendered the container (classic cart totals).
-				button.container?.isConnected &&
-				button.container === expressCheckoutButtonUi.getContainer();
+				button.container?.isConnected;
 
 			if ( ! canKeepButton() ) {
 				return false;
 			}
 
-			// Wait for an update still in flight, so the amount compared below
-			// is one Stripe applied. The caller's overlay stays up meanwhile.
-			while ( button.pendingUpdate ) {
-				await button.pendingUpdate;
+			// Wait for an update still in flight before comparing, so the amount
+			// compared is one Stripe applied. The caller's overlay stays up
+			// meanwhile.
+			while ( button.pendingUpdate || button.amount !== total ) {
+				const isApplied = await ( button.pendingUpdate ??
+					updateMountedAmount( button, total ) );
 
 				if ( isSuperseded() ) {
 					return true;
 				}
 
-				if ( ! canKeepButton() ) {
-					return false;
-				}
-			}
-
-			if ( isSuperseded() ) {
-				return true;
-			}
-
-			if ( button.amount !== total ) {
-				if ( ! ( await updateMountedAmount( button, total ) ) ) {
-					return false;
-				}
-
-				// The container can be replaced while Stripe applies the amount.
-				if ( ! isSuperseded() && ! canKeepButton() ) {
+				if ( ! isApplied || ! canKeepButton() ) {
 					return false;
 				}
 			}
 
 			// A free cart hid the button without taking it down.
-			if ( button.hasPaymentMethods && ! isSuperseded() ) {
+			if ( button.hasPaymentMethods ) {
 				expressCheckoutButtonUi.showContainer();
 				expressCheckoutButtonUi.getButtonSeparator().show();
 			}

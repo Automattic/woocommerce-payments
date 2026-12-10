@@ -1104,6 +1104,17 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			} );
 		const firstElements = () =>
 			stripeInstance.elements.mock.results[ 0 ].value;
+		const elementsAmount = () =>
+			firstElements().update.mock.calls.at( -1 )?.[ 0 ].amount;
+		const click = () => {
+			const event = {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'google_pay',
+			};
+			stripeElementMock.getRegisteredEvent( 'click' )( event );
+			return event;
+		};
 
 		beforeEach( async () => {
 			await initialize();
@@ -1135,32 +1146,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect( stripeElementMock.destroy ).not.toHaveBeenCalled();
 		} );
 
-		it( 'should give the wallet sheet the new cart after an in-place update', async () => {
-			serveCart( cartWithItemsAndCouponMock );
-			await refreshAndSettle();
-			serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
-			await refreshAndSettle();
-			const resolve = jest.fn();
-
-			stripeElementMock.getRegisteredEvent( 'click' )( {
-				resolve,
-				reject: jest.fn(),
-				expressPaymentType: 'google_pay',
-			} );
-
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
-			expect( resolve ).toHaveBeenCalledWith(
-				expect.objectContaining( {
-					lineItems: [
-						{ amount: 2399, name: 'Beanie' },
-						{ amount: 1100, name: 'Shipping' },
-						{ amount: 198, name: 'Tax' },
-					],
-				} )
-			);
-		} );
-
-		it( 'should show the kept button again once a free cart has a total again', async () => {
+		it( 'should show the kept button again, with the new cart, once a free cart has a total again', async () => {
 			serveCart( cartWithItemsAndCouponMock );
 			await refreshAndSettle();
 			expect(
@@ -1177,59 +1163,57 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect( firstElements().update ).toHaveBeenCalledWith( {
 				amount: 5000,
 			} );
-		} );
-
-		it( 'should build a new button when the currency changes', async () => {
-			serveCart( cartWith( { totals: { currency_code: 'EUR' } } ) );
-
-			await refreshAndSettle();
-
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-			expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-				expect.objectContaining( { currency: 'eur' } )
-			);
-			expect( stripeElementMock.destroy ).toHaveBeenCalledTimes( 1 );
-		} );
-
-		it( 'should build a new button when the available express methods change', async () => {
-			// The cart's currency or country left no card wallet available.
-			serveCart(
-				cartWith( {
-					extensions: { wcpay: { express_checkout_methods: [] } },
+			expect( click().resolve ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					lineItems: [
+						{ amount: 2399, name: 'Beanie' },
+						{ amount: 1100, name: 'Shipping' },
+						{ amount: 198, name: 'Tax' },
+					],
 				} )
 			);
-
-			await refreshAndSettle();
-
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-			expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-				expect.objectContaining( { paymentMethodTypes: [] } )
-			);
 		} );
 
-		it( 'should build a new button when the cart starts or stops needing a saved payment method', async () => {
-			serveCart(
+		it.each( [
+			[
+				'the currency changes',
+				cartWith( { totals: { currency_code: 'EUR' } } ),
+				{ currency: 'eur' },
+			],
+			[
+				// The cart's currency or country left no card wallet available.
+				'the available express methods change',
+				cartWith( {
+					extensions: { wcpay: { express_checkout_methods: [] } },
+				} ),
+				{ paymentMethodTypes: [] },
+			],
+			[
+				'the cart starts or stops needing a saved payment method',
 				cartWith( {
 					extensions: {
 						wcpay: { setup_future_usage: 'off_session' },
 					},
-				} )
-			);
+				} ),
+				{ setupFutureUsage: 'off_session' },
+			],
+		] )(
+			'should build a new button when %s',
+			async ( _, cart, expectedOptions ) => {
+				serveCart( cart );
 
-			await refreshAndSettle();
+				await refreshAndSettle();
 
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-			expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-				expect.objectContaining( { setupFutureUsage: 'off_session' } )
-			);
-		} );
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
+				expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
+					expect.objectContaining( expectedOptions )
+				);
+				expect( stripeElementMock.destroy ).toHaveBeenCalledTimes( 1 );
+			}
+		);
 
 		it( 'should build a new button while a wallet sheet is open on the mounted one', async () => {
-			stripeElementMock.getRegisteredEvent( 'click' )( {
-				resolve: jest.fn(),
-				reject: jest.fn(),
-				expressPaymentType: 'google_pay',
-			} );
+			click();
 
 			await refreshAndSettle();
 
@@ -1258,103 +1242,62 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
 		} );
 
+		it( 'should build a new button after a wallet sheet changed the amount, and keep its late response off the new one', async () => {
+			// $18 + $3 Standard; the sheet offers $8 Express.
+			const standardCart = cartWith( {
+				totals: { total_price: '2100' },
+			} );
+			serveCart( standardCart );
+			await refreshAndSettle();
+
+			click();
+			let releaseRate;
+			apiFetch.mockImplementationOnce(
+				() =>
+					new Promise( ( resolve ) => {
+						releaseRate = () =>
+							resolve( {
+								json: () =>
+									Promise.resolve(
+										cartWith( {
+											totals: { total_price: '2600' },
+										} )
+									),
+								headers: new Map(),
+							} );
+					} )
+			);
+			const lateRateChange = stripeElementMock.getRegisteredEvent(
+				'shippingratechange'
+			)( {
+				shippingRate: { id: 'flat_rate:5' },
+				resolve: jest.fn(),
+				reject: jest.fn(),
+			} );
+			await waitFor( () => expect( releaseRate ).toBeDefined() );
+			stripeElementMock.getRegisteredEvent( 'cancel' )();
+
+			// WooCommerce refreshes the order review with Standard selected.
+			serveCart( standardCart );
+			await refreshAndSettle();
+			releaseRate();
+			await lateRateChange;
+
+			const currentElements =
+				stripeInstance.elements.mock.results.at( -1 ).value;
+			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
+			expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
+				expect.objectContaining( { amount: 2100 } )
+			);
+			expect( currentElements.update ).not.toHaveBeenCalled();
+			expect( elementsAmount() ).toBe( 2600 );
+		} );
+
 		describe( 'while Stripe applies an amount', () => {
-			const elementsAmount = () =>
-				firstElements().update.mock.calls.at( -1 )?.[ 0 ].amount;
-			const click = () => {
-				const event = {
-					resolve: jest.fn(),
-					reject: jest.fn(),
-					expressPaymentType: 'google_pay',
-				};
-				stripeElementMock.getRegisteredEvent( 'click' )( event );
-				return event;
-			};
 			// Stripe.js v3: `update()` returns nothing, and the group reports
 			// `update-end` once the amount is applied.
 			const useStripeJsV3Updates = () =>
 				firstElements().update.mockImplementation( () => undefined );
-
-			it( 'should restore the order review amount after a cancelled wallet sheet changed it', async () => {
-				// $18 + $3 Standard; the sheet offers $8 Express.
-				const standardCart = cartWith( {
-					totals: { total_price: '2100' },
-				} );
-				serveCart( standardCart );
-				await refreshAndSettle();
-				expect( elementsAmount() ).toBe( 2100 );
-
-				click();
-				serveCart( cartWith( { totals: { total_price: '2600' } } ) );
-				await stripeElementMock.getRegisteredEvent(
-					'shippingratechange'
-				)( {
-					shippingRate: { id: 'flat_rate:5' },
-					resolve: jest.fn(),
-					reject: jest.fn(),
-				} );
-				expect( elementsAmount() ).toBe( 2600 );
-				stripeElementMock.getRegisteredEvent( 'cancel' )();
-
-				// WooCommerce refreshes the order review with Standard selected.
-				serveCart( standardCart );
-				await refreshAndSettle();
-
-				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-				expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-					expect.objectContaining( { amount: 2100 } )
-				);
-				expect( click().resolve ).toHaveBeenCalled();
-			} );
-
-			it( 'should keep a wallet rate response that arrives after cancel and a refresh off the current button', async () => {
-				const standardCart = cartWith( {
-					totals: { total_price: '2100' },
-				} );
-				serveCart( standardCart );
-				await refreshAndSettle();
-
-				click();
-				let releaseRate;
-				apiFetch.mockImplementationOnce(
-					() =>
-						new Promise( ( resolve ) => {
-							releaseRate = () =>
-								resolve( {
-									json: () =>
-										Promise.resolve(
-											cartWith( {
-												totals: { total_price: '2600' },
-											} )
-										),
-									headers: new Map(),
-								} );
-						} )
-				);
-				const lateRateChange = stripeElementMock.getRegisteredEvent(
-					'shippingratechange'
-				)( {
-					shippingRate: { id: 'flat_rate:5' },
-					resolve: jest.fn(),
-					reject: jest.fn(),
-				} );
-				await waitFor( () => expect( releaseRate ).toBeDefined() );
-				stripeElementMock.getRegisteredEvent( 'cancel' )();
-
-				serveCart( standardCart );
-				await refreshAndSettle();
-				releaseRate();
-				await lateRateChange;
-
-				const currentElements =
-					stripeInstance.elements.mock.results.at( -1 ).value;
-				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-				expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-					expect.objectContaining( { amount: 2100 } )
-				);
-				expect( currentElements.update ).not.toHaveBeenCalled();
-				expect( elementsAmount() ).toBe( 2600 );
-			} );
 
 			it( 'should reject clicks until Stripe applied a new amount', async () => {
 				useStripeJsV3Updates();
@@ -1381,7 +1324,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				expect( click().resolve ).toHaveBeenCalled();
 			} );
 
-			it( 'should hold a duplicate refresh until the amount in flight is applied', async () => {
+			it( 'should hold the next refresh until the amount in flight is applied', async () => {
 				useStripeJsV3Updates();
 				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
 				const cartRequests = apiFetch.mock.calls.length;
@@ -1390,7 +1333,9 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				await waitFor( () =>
 					expect( firstElements().update ).toHaveBeenCalledTimes( 1 )
 				);
-				// A second order review with the same total, before `update-end`.
+				// The shopper restores the address before `update-end`: the order
+				// review is back at the amount the group had before the update.
+				serveCart( cartWithItemsMock );
 				$.fn.unblock.mockClear();
 				$( document.body ).trigger( 'updated_checkout' );
 				await waitFor( () =>
@@ -1402,12 +1347,20 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				expect( earlyClick.reject ).toHaveBeenCalledTimes( 1 );
 				expect( earlyClick.resolve ).not.toHaveBeenCalled();
 				expect( $.fn.unblock ).not.toHaveBeenCalled();
+				expect( firstElements().update ).toHaveBeenCalledTimes( 1 );
 
+				firstElements().__emit( 'update-end' );
+				await waitFor( () =>
+					expect( firstElements().update ).toHaveBeenLastCalledWith( {
+						amount: 3697,
+					} )
+				);
 				firstElements().__emit( 'update-end' );
 				await waitFor( () =>
 					expect( $.fn.unblock ).toHaveBeenCalled()
 				);
-				expect( firstElements().update ).toHaveBeenCalledTimes( 1 );
+				expect( firstElements().update ).toHaveBeenCalledTimes( 2 );
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
 				expect( click().resolve ).toHaveBeenCalled();
 			} );
 
