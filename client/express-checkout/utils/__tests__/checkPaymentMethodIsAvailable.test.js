@@ -447,6 +447,28 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
 			] );
 
+		// Checks the express methods for one cart one after another, as Blocks does.
+		const checkMethodsInTurn = async ( cart ) => [
+			await checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			),
+			await checkPaymentMethodIsAvailable(
+				'googlePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			),
+			await checkPaymentMethodIsAvailable(
+				'amazonPay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			),
+		];
+
 		afterEach( () => {
 			jest.useRealTimers();
 		} );
@@ -506,26 +528,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				const cart = createCart( '1000', 'USD' );
 				let isDone = false;
 
-				const results = ( async () => [
-					await checkPaymentMethodIsAvailable(
-						'applePay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					await checkPaymentMethodIsAvailable(
-						'googlePay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					await checkPaymentMethodIsAvailable(
-						'amazonPay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-				] )();
+				const results = checkMethodsInTurn( cart );
 				results.then( () => {
 					isDone = true;
 				} );
@@ -655,26 +658,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			it( 'asks for one re-check when the express methods all ran out of time on the same element', async () => {
 				const cart = createCart( '1000', 'USD' );
 				await Promise.all( [
-					( async () => {
-						await checkPaymentMethodIsAvailable(
-							'applePay',
-							cart,
-							mockApi,
-							ENABLED_METHODS
-						);
-						await checkPaymentMethodIsAvailable(
-							'googlePay',
-							cart,
-							mockApi,
-							ENABLED_METHODS
-						);
-						await checkPaymentMethodIsAvailable(
-							'amazonPay',
-							cart,
-							mockApi,
-							ENABLED_METHODS
-						);
-					} )(),
+					checkMethodsInTurn( cart ),
 					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
 				] );
 
