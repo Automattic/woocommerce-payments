@@ -990,6 +990,106 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$this->assertSame( 'EUR', $this->frontend_currencies->get_order_currency() );
 	}
 
+	public function test_admin_formats_an_order_currency_price_with_that_currency_decimals() {
+		$this->with_admin_frontend_currencies(
+			function () {
+				$price = wc_price( 4400, [ 'currency' => Currency_Code::JAPANESE_YEN ] );
+
+				$this->assertSame( '¥4,400', $this->get_plain_price( $price ) );
+			}
+		);
+	}
+
+	public function test_admin_formats_a_three_decimal_order_currency_price_with_three_decimals() {
+		$this->with_admin_frontend_currencies(
+			function () {
+				$price = wc_price( 12.345, [ 'currency' => 'KWD' ] );
+
+				$this->assertStringContainsString( '12.345', $this->get_plain_price( $price ) );
+			}
+		);
+	}
+
+	public function test_admin_keeps_the_store_decimals_for_a_store_currency_price() {
+		update_option( 'woocommerce_price_num_decimals', 3 );
+
+		$this->with_admin_frontend_currencies(
+			function () {
+				$price = wc_price( 10, [ 'currency' => Currency_Code::UNITED_STATES_DOLLAR ] );
+
+				$this->assertSame( '$10.000', $this->get_plain_price( $price ) );
+			}
+		);
+	}
+
+	public function test_admin_keeps_the_decimals_a_caller_passes_with_the_currency() {
+		$this->with_admin_frontend_currencies(
+			function () {
+				$price = wc_price(
+					4400.5,
+					[
+						'currency' => Currency_Code::JAPANESE_YEN,
+						'decimals' => 1,
+					]
+				);
+
+				$this->assertSame( '¥4,400.5', $this->get_plain_price( $price ) );
+			}
+		);
+	}
+
+	public function test_admin_keeps_the_store_decimals_for_a_price_without_a_currency() {
+		$this->with_admin_frontend_currencies(
+			function () {
+				$this->assertSame( '$4,400.00', $this->get_plain_price( wc_price( 4400 ) ) );
+			}
+		);
+	}
+
+	public function test_frontend_does_not_register_the_order_currency_price_args_filter() {
+		$this->assertFalse( has_filter( 'wc_price_args', [ $this->frontend_currencies, 'apply_currency_decimals_to_price_args' ] ) );
+	}
+
+	/**
+	 * Runs a test with FrontendCurrencies hooked as it is on an admin screen, then restores the screen.
+	 *
+	 * @param callable $callback The test actions.
+	 * @return void
+	 */
+	private function with_admin_frontend_currencies( callable $callback ): void {
+		$keys     = [ 'current_screen', 'typenow', 'taxnow' ];
+		$original = array_intersect_key( $GLOBALS, array_fill_keys( $keys, true ) );
+		try {
+			// set_up() hooked an instance as on the storefront; drop it so only the admin hooks apply.
+			foreach ( [ 'wc_get_price_decimals', 'wc_get_price_decimal_separator', 'wc_get_price_thousand_separator', 'woocommerce_price_format', 'option_woocommerce_currency_pos', 'woocommerce_currency' ] as $hook ) {
+				remove_all_filters( $hook );
+			}
+			set_current_screen( 'woocommerce_page_wc-orders' );
+			$admin_currencies = new FrontendCurrencies( $this->mock_multi_currency, $this->localization_service, $this->mock_utils, $this->mock_compatibility );
+			$admin_currencies->init_hooks();
+
+			$callback();
+		} finally {
+			foreach ( $keys as $key ) {
+				if ( array_key_exists( $key, $original ) ) {
+					$GLOBALS[ $key ] = $original[ $key ];
+				} else {
+					unset( $GLOBALS[ $key ] );
+				}
+			}
+		}
+	}
+
+	/**
+	 * Returns a wc_price() result as plain text.
+	 *
+	 * @param string $price The wc_price() HTML.
+	 * @return string
+	 */
+	private function get_plain_price( string $price ): string {
+		return html_entity_decode( wp_strip_all_tags( $price ), ENT_QUOTES, 'UTF-8' );
+	}
+
 	public function test_registers_order_load_and_calculate_hooks() {
 		// The order currency is pushed before calculate_totals() reads the decimals (priority 10) and
 		// cleared after everything else has read them (priority 900); the design relies on this ordering.

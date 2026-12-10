@@ -182,6 +182,8 @@ class FrontendCurrencies {
 			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
 			add_action( 'woocommerce_order_before_calculate_totals', [ $this, 'init_calculated_order_currency' ], 10, 2 );
 			add_action( 'woocommerce_order_after_calculate_totals', [ $this, 'clear_calculated_order_currency' ], 900 );
+		} else {
+			add_filter( 'wc_price_args', [ $this, 'apply_currency_decimals_to_price_args' ], 900 );
 		}
 
 		add_filter( 'woocommerce_thankyou_order_id', [ $this, 'init_order_currency' ] );
@@ -317,6 +319,38 @@ class FrontendCurrencies {
 			return absint( $this->localization_service->get_currency_format( $currency_code )['num_decimals'] );
 		}
 		return $decimals;
+	}
+
+	/**
+	 * Formats a price passed with another currency using that currency's decimals.
+	 *
+	 * Runs where the storefront decimal filter is not hooked (admin, cron, admin API). WooCommerce
+	 * passes the order currency to wc_price() on the order screens and in emails, but fills `decimals`
+	 * from the store setting, so a JPY order on a USD store would show ¥4,400.00. Store currency
+	 * prices keep the merchant's setting, and decimals a caller chose itself are left alone.
+	 *
+	 * @param mixed $args The wc_price() arguments.
+	 *
+	 * @return mixed The arguments, with `decimals` set for the price's currency.
+	 */
+	public function apply_currency_decimals_to_price_args( $args ) {
+		if ( ! is_array( $args ) || empty( $args['currency'] ) || ! is_string( $args['currency'] ) ) {
+			return $args;
+		}
+
+		$currency_code = strtoupper( $args['currency'] );
+		if ( $currency_code === $this->get_store_currency()->get_code() ) {
+			return $args;
+		}
+
+		// wc_price() fills a missing `decimals` with the store setting before this filter runs.
+		if ( ! isset( $args['decimals'] ) || wc_get_price_decimals() !== (int) $args['decimals'] ) {
+			return $args;
+		}
+
+		$args['decimals'] = absint( $this->localization_service->get_currency_format( $currency_code )['num_decimals'] );
+
+		return $args;
 	}
 
 	/**
