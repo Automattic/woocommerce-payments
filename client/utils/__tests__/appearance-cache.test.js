@@ -14,6 +14,17 @@ const cacheKeys = [
 	'wcpay_appearance_bnpl_product_page',
 ];
 
+const DARK_BACKGROUND = '#121212';
+const LIGHT_BACKGROUND = '#ffffff';
+const TRANSPARENT_BACKGROUND = 'transparent';
+const LIGHT_TEXT = '#f0f0f0';
+const DARK_TEXT = '#1e1e1e';
+
+function setPageColors( backgroundColor, color ) {
+	document.body.style.backgroundColor = backgroundColor;
+	document.body.style.color = color;
+}
+
 function withDeniedStorage( method, check ) {
 	const original = Object.getOwnPropertyDescriptor(
 		Storage.prototype,
@@ -49,6 +60,7 @@ describe( 'Appearance cache', () => {
 	} );
 
 	afterEach( () => {
+		setPageColors( '', '' );
 		cacheKeys.forEach( ( key, index ) => {
 			const stored = originalCache[ index ];
 			if ( stored === null ) {
@@ -65,13 +77,7 @@ describe( 'Appearance cache', () => {
 		} );
 
 		test( 'returns appearance when version matches', () => {
-			localStorage.setItem(
-				'wcpay_appearance_blocks_checkout',
-				JSON.stringify( {
-					version: 'v1',
-					appearance: mockAppearance,
-				} )
-			);
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
 
 			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toEqual(
 				mockAppearance
@@ -79,6 +85,67 @@ describe( 'Appearance cache', () => {
 		} );
 
 		test( 'returns null when version does not match', () => {
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+
+			expect( getCachedAppearance( 'blocks_checkout', 'v2' ) ).toBeNull();
+		} );
+
+		test( 'returns null when the page colors changed since caching', () => {
+			setPageColors( DARK_BACKGROUND, LIGHT_TEXT );
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+
+			setPageColors( LIGHT_BACKGROUND, DARK_TEXT );
+
+			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
+		} );
+
+		test( 'returns null when only the page text color changed', () => {
+			setPageColors( TRANSPARENT_BACKGROUND, LIGHT_TEXT );
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+
+			setPageColors( TRANSPARENT_BACKGROUND, DARK_TEXT );
+
+			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
+		} );
+
+		test( 'returns appearance when the page colors are unchanged', () => {
+			setPageColors( DARK_BACKGROUND, LIGHT_TEXT );
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+
+			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toEqual(
+				mockAppearance
+			);
+		} );
+
+		test( 'compares the page colors of the given document', () => {
+			const frame = document.createElement( 'iframe' );
+			document.body.appendChild( frame );
+			const frameDocument = frame.contentDocument;
+			frameDocument.body.style.backgroundColor = DARK_BACKGROUND;
+			setCachedAppearance(
+				'blocks_checkout',
+				'v1',
+				mockAppearance,
+				frameDocument
+			);
+
+			try {
+				expect(
+					getCachedAppearance(
+						'blocks_checkout',
+						'v1',
+						frameDocument
+					)
+				).toEqual( mockAppearance );
+				expect(
+					getCachedAppearance( 'blocks_checkout', 'v1' )
+				).toBeNull();
+			} finally {
+				frame.remove();
+			}
+		} );
+
+		test( 'returns null for an entry cached without page colors', () => {
 			localStorage.setItem(
 				'wcpay_appearance_blocks_checkout',
 				JSON.stringify( {
@@ -87,7 +154,17 @@ describe( 'Appearance cache', () => {
 				} )
 			);
 
-			expect( getCachedAppearance( 'blocks_checkout', 'v2' ) ).toBeNull();
+			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
+		} );
+
+		test( 'ignores appearance changes made by event listeners', () => {
+			const appearance = { ...mockAppearance, variables: {} };
+			setCachedAppearance( 'blocks_checkout', 'v1', appearance );
+			appearance.variables.colorBackground = '#000';
+
+			expect(
+				getCachedAppearance( 'blocks_checkout', 'v1' )
+			).not.toBeNull();
 		} );
 
 		test( 'returns null when stored data is corrupt', () => {
@@ -109,7 +186,8 @@ describe( 'Appearance cache', () => {
 	} );
 
 	describe( 'setCachedAppearance', () => {
-		test( 'stores appearance with version in localStorage', () => {
+		test( 'stores appearance with version and page colors in localStorage', () => {
+			setPageColors( DARK_BACKGROUND, LIGHT_TEXT );
 			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
 
 			const stored = JSON.parse(
@@ -117,6 +195,7 @@ describe( 'Appearance cache', () => {
 			);
 			expect( stored ).toEqual( {
 				version: 'v1',
+				pageColors: 'rgb(18, 18, 18)|rgb(240, 240, 240)',
 				appearance: mockAppearance,
 			} );
 		} );
@@ -145,6 +224,7 @@ describe( 'Appearance cache', () => {
 				)
 			).toStrictEqual( {
 				version: 'blocks-v1',
+				pageColors: expect.any( String ),
 				appearance: {
 					variables: { colorBackground: '#fff' },
 					theme: 'stripe',
@@ -158,6 +238,7 @@ describe( 'Appearance cache', () => {
 				)
 			).toStrictEqual( {
 				version: 'product-v2',
+				pageColors: expect.any( String ),
 				appearance: {
 					variables: { colorBackground: '#121212' },
 					theme: 'night',
