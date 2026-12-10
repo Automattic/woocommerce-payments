@@ -10,13 +10,14 @@ import {
 	waitFor,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { dispatch } from '@wordpress/data';
+import { dispatch, register } from '@wordpress/data';
 import { rest } from 'msw';
 
 /**
  * Internal dependencies
  */
 import { stage as Stage } from '../stage';
+import { draftStore } from '../draft';
 import { server } from '../../../../tests/js/utilities/msw-server';
 
 // WordPress loads one `wp-data` script, so the form and core-data share a registry. Resolve the
@@ -59,6 +60,8 @@ jest.mock( '@wordpress/views', () => ( {
 	useViewConfig: () => ( { form: { fields: [] } } ),
 } ) );
 const mockFieldUnmount = jest.fn();
+// Every `onChange` the form passed, so a test can call one from an earlier render, as an upload does.
+const mockOnChanges: Array< ( edits: Record< string, unknown > ) => void > = [];
 jest.mock( 'dataviews-settings-screen', () => {
 	const { useEffect } = jest.requireActual( 'react' );
 	return {
@@ -71,6 +74,7 @@ jest.mock( 'dataviews-settings-screen', () => {
 		} ) => {
 			// Reports when the fields unmount, which stops work a field started, such as an upload.
 			useEffect( () => () => mockFieldUnmount(), [] );
+			mockOnChanges.push( onChange );
 			return (
 				<input
 					aria-label="Message"
@@ -106,6 +110,7 @@ const serveRecord = () => {
 	] );
 	let saved: Record< string, unknown > = { id: recordId, message: 'A' };
 	let finishSave: () => void = () => undefined;
+	let shouldFail = false;
 	let onSaveRequest: () => void = () => undefined;
 	const saveRequest = new Promise< void >( ( resolve ) => {
 		onSaveRequest = resolve;
@@ -123,6 +128,15 @@ const serveRecord = () => {
 				} );
 				onSaveRequest();
 				await finished;
+				if ( shouldFail ) {
+					return res(
+						ctx.status( 500 ),
+						ctx.json( {
+							code: 'test_error',
+							message: 'The settings could not be saved.',
+						} )
+					);
+				}
 				saved = { ...saved, ...edits };
 				return res( ctx.json( saved ) );
 			}
@@ -150,9 +164,10 @@ const serveRecord = () => {
 				await saveRequest;
 			} ),
 		// The response passes through `fetch` and core-data before the form settles.
-		finish: () =>
+		finish: ( { fail = false } = {} ) =>
 			act( async () => {
 				await saveRequest;
+				shouldFail = fail;
 				finishSave();
 				await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
 			} ),
@@ -164,6 +179,15 @@ const typeMessage = ( value: string ) =>
 	fireEvent.change( getMessage(), { target: { value } } );
 
 describe( 'sub-page saving', () => {
+	beforeAll( () => {
+		// The screen's script registers the drafts store before the sub-pages load.
+		register( draftStore );
+	} );
+
+	beforeEach( () => {
+		mockOnChanges.length = 0;
+	} );
+
 	it( 'keeps a change back to the saved value made while the settings save', async () => {
 		const request = serveRecord();
 		render( <Stage /> );
@@ -274,5 +298,52 @@ describe( 'sub-page saving', () => {
 			screen.getByRole( 'button', { name: 'Save changes' } )
 		).toHaveAttribute( 'aria-disabled', 'true' );
 		expect( mockFieldUnmount ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'keeps a newer edit when an edit started earlier arrives', async () => {
+		const request = serveRecord();
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+		// Such as the logo field's `onChange`, kept by an upload that started now.
+		const [ onChangeWhenUploadStarted ] = mockOnChanges;
+
+		typeMessage( 'B' );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		);
+		await request.started();
+		typeMessage( 'A' );
+		await request.finish();
+		await act( async () =>
+			onChangeWhenUploadStarted( { woopay_store_logo: 'file_new' } )
+		);
+
+		expect( getMessage() ).toHaveValue( 'A' );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'false' );
+	} );
+
+	it( 'keeps no hidden edit after a failed save', async () => {
+		const request = serveRecord();
+		render( <Stage /> );
+		expect( await screen.findByDisplayValue( 'A' ) ).toBeInTheDocument();
+
+		typeMessage( 'B' );
+		userEvent.click(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		);
+		await request.started();
+		typeMessage( 'A' );
+		await request.finish( { fail: true } );
+
+		expect(
+			await screen.findAllByText( 'The settings could not be saved.' )
+		).not.toHaveLength( 0 );
+		expect( getMessage() ).toHaveValue( 'A' );
+
+		// Nothing is left to save, so a reload shows the newer setting.
+		await request.receiveReload( 'C' );
+		expect( getMessage() ).toHaveValue( 'C' );
 	} );
 } );
