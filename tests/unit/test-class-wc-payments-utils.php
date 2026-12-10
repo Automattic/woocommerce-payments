@@ -1705,6 +1705,15 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		$this->assert_printed_stripe_js_tag_is_blocking();
 	}
 
+	public function test_stripe_js_stays_blocking_when_another_plugin_prints_its_dependent_directly() {
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+		wp_register_script( 'another-stripe-integration', 'https://example.org/other.js', [ 'stripe' ], '1.0', true );
+
+		$printed = get_echo( 'wp_print_scripts', [ [ 'another-stripe-integration' ] ] );
+
+		$this->assert_script_tag_is_blocking( $this->get_script_tag( $printed, 'stripe-js' ) );
+	}
+
 	public function test_stripe_js_stays_blocking_when_printed_with_nothing_depending_on_it() {
 		$this->register_stripe_js_with_dependents( [] );
 
@@ -1719,14 +1728,15 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
 
 		// WordPress prints it blocking, because our bundle is blocking, and marks the strategy it set aside.
-		// phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript -- Expected markup.
-		$this->assertSame( '<script data-wp-strategy="defer" id="stripe-js" src="https://js.stripe.com/v3/">', $this->get_printed_stripe_js_tag() );
+		$tag = $this->get_printed_stripe_js_tag();
+		$this->assert_script_tag_is_blocking( $tag );
+		$this->assertStringContainsString( ' data-wp-strategy="defer"', $tag );
 	}
 
 	/**
 	 * @dataProvider loading_attribute_provider
 	 */
-	public function test_stripe_js_keeps_a_loading_attribute_another_filter_set( string $attribute, $value, string $expected_tag ) {
+	public function test_stripe_js_keeps_a_loading_attribute_another_filter_set( string $attribute, $value, string $expected_attribute ) {
 		add_filter(
 			'wp_script_attributes',
 			function ( $attributes ) use ( $attribute, $value ) {
@@ -1739,16 +1749,16 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		);
 		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
 
-		$this->assertSame( $expected_tag, $this->get_printed_stripe_js_tag() );
+		// The order WordPress writes attributes in changed between versions, so read the loading attributes alone.
+		preg_match_all( '/\s((?:async|defer)(?:="[^"]*")?)(?=[\s>])/', $this->get_printed_stripe_js_tag(), $loading_attributes );
+		$this->assertSame( [ $expected_attribute ], $loading_attributes[1] );
 	}
 
 	public function loading_attribute_provider(): array {
-		// phpcs:disable WordPress.WP.EnqueuedResources.NonEnqueuedScript -- Expected markup.
 		return [
-			'defer' => [ 'defer', true, '<script defer id="stripe-js" src="https://js.stripe.com/v3/?ver=3.0">' ],
-			'async' => [ 'async', 'async', '<script async="async" id="stripe-js" src="https://js.stripe.com/v3/?ver=3.0">' ],
+			'defer' => [ 'defer', true, 'defer' ],
+			'async' => [ 'async', 'async', 'async="async"' ],
 		];
-		// phpcs:enable WordPress.WP.EnqueuedResources.NonEnqueuedScript
 	}
 
 	/**

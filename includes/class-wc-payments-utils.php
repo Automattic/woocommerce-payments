@@ -1614,7 +1614,12 @@ class WC_Payments_Utils {
 		while ( $pending ) {
 			$handle = array_shift( $pending );
 			foreach ( $scripts->registered as $dependent => $script ) {
-				if ( isset( $waiting[ $dependent ] ) || ! in_array( $handle, (array) $script->deps, true ) || ! $scripts->query( $dependent, 'enqueued' ) ) {
+				if ( isset( $waiting[ $dependent ] ) || ! in_array( $handle, (array) $script->deps, true ) ) {
+					continue;
+				}
+
+				// A script printed by handle (`wp_print_scripts( 'handle' )`) is never enqueued, only due to print.
+				if ( ! $scripts->query( $dependent, 'enqueued' ) && ! in_array( $dependent, $scripts->to_do, true ) ) {
 					continue;
 				}
 
