@@ -197,6 +197,8 @@ let probes = new Map<
 let timedOutProbe: { key: string; probe: AvailabilityProbe } | null = null;
 // The Stripe promise a re-check is already waiting on.
 let recheckPendingFor: Promise< Stripe > | null = null;
+// The hidden elements a re-check is already waiting on.
+const probesWithRecheck = new WeakSet< AvailabilityProbe >();
 
 /**
  * The wallets a device offers don't depend on the cart total, so the key
@@ -288,6 +290,11 @@ function recheckWhenStripeArrives( stripePromise: Promise< Stripe > ) {
  * when its frames load slowly. It is left mounted so it still can.
  */
 function recheckWhenProbeSettles( probe: AvailabilityProbe ) {
+	if ( probesWithRecheck.has( probe ) ) {
+		return;
+	}
+	probesWithRecheck.add( probe );
+
 	probe.then( ( availablePaymentMethods ) => {
 		if ( timedOutProbe?.probe === probe ) {
 			timedOutProbe = null;
@@ -341,12 +348,12 @@ async function awaitProbeWithinDeadline(
 	// An element that failed to load or ran out of time says nothing about
 	// the device, so a new total tries again. The other express methods
 	// checked for the same total still share it.
-	if (
-		entry &&
+	const isReplacingProbe =
+		!! entry &&
 		entry.amount !== amount &&
 		( entry.probe.hasFailedToLoad() ||
-			timedOutProbe?.probe === entry.probe )
-	) {
+			timedOutProbe?.probe === entry.probe );
+	if ( isReplacingProbe ) {
 		entry = undefined;
 	}
 	abandonTimedOutProbeUnless( entry?.probe );
@@ -365,6 +372,12 @@ async function awaitProbeWithinDeadline(
 			deadline: Date.now() + stripeJsSlowLoadMs,
 		};
 		probes.set( probeKey, entry );
+		// The replaced element may have answered the express methods
+		// checked earlier in this run, which now stay hidden; Blocks won't
+		// ask about them again on its own.
+		if ( isReplacingProbe ) {
+			recheckWhenProbeSettles( entry.probe );
+		}
 	}
 	const { probe, deadline } = entry;
 

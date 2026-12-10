@@ -713,8 +713,8 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			} );
 
 			// A store whose frames load: the first cart's element reported in
-			// time, and the shopper changes the cart after its wait would
-			// have ended.
+			// time, and the shopper changes the currency after its wait would
+			// have ended, so the cart needs a new element.
 			it( 'gives a changed cart its own wait', async () => {
 				const readyAfter = ( ms ) => () => {
 					setTimeout(
@@ -741,7 +741,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 
 				const changedCartResult = checkPaymentMethodIsAvailable(
 					'applePay',
-					createCart( '2000', 'USD' ),
+					createCart( '2000', 'EUR' ),
 					mockApi,
 					ENABLED_METHODS
 				);
@@ -824,6 +824,57 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 
 				await checkPastWait( originalCart );
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+				expect( console ).toHaveWarned();
+			} );
+
+			// A cart change joins the element still loading for the earlier
+			// total. Once that element runs out of time, the methods already
+			// checked got no answer from it, and the rest get a new element.
+			it( 'asks for another check when a new element replaces a slow one part-way through a run', async () => {
+				notifyOnMount
+					.mockImplementationOnce( () => undefined )
+					.mockImplementationOnce( lateReady );
+				const originalCartCheck = checkPaymentMethodIsAvailable(
+					'applePay',
+					createCart( '1000', 'USD' ),
+					mockApi,
+					ENABLED_METHODS
+				);
+				await jest.advanceTimersByTimeAsync( CART_CHANGE_DELAY_MS );
+				const changedCart = createCart( '2000', 'USD' );
+				const applePayCheck = checkPaymentMethodIsAvailable(
+					'applePay',
+					changedCart,
+					mockApi,
+					ENABLED_METHODS
+				);
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+				expect( await applePayCheck ).toBe( false );
+				await originalCartCheck;
+
+				const [ amazonPayResult ] = await Promise.all( [
+					checkPaymentMethodIsAvailable(
+						'amazonPay',
+						changedCart,
+						mockApi,
+						ENABLED_METHODS
+					),
+					jest.advanceTimersByTimeAsync( 0 ),
+				] );
+
+				expect( amazonPayResult ).toBe( true );
+				expect( mockStripe.elements ).toHaveBeenCalledTimes( 2 );
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).toHaveBeenCalledTimes( 1 );
+				expect(
+					await checkPaymentMethodIsAvailable(
+						'applePay',
+						changedCart,
+						mockApi,
+						ENABLED_METHODS
+					)
+				).toBe( true );
 				expect( console ).toHaveWarned();
 			} );
 
