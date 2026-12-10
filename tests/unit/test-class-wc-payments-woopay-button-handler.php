@@ -355,24 +355,6 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	public function test_common_config_request_on_the_order_received_page_loads_the_config_without_the_button() {
-		$this->use_empty_cart();
-		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
-		$handler = $this->make_woopay_button_handler();
-
-		[ $scripts ] = $this->run_in_fresh_registries(
-			function () use ( $handler ) {
-				$handler->scripts();
-				WC_Payments::enqueue_woopay_common_config_script();
-			}
-		);
-
-		$config = implode( "\n", (array) $scripts->get_data( 'WCPAY_WOOPAY_COMMON_CONFIG', 'before' ) );
-		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
-		$this->assertSame( 1, substr_count( $config, 'var wcpayConfig = wcpayConfig || JSON.parse' ) );
-	}
-
 	/**
 	 * The WooPay button handler as WooPayments builds it, on a store with WooPay on: the real gateway, WooPay
 	 * utilities, express checkout helper and account service, with the account in a seeded cache.

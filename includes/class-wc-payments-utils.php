@@ -1670,7 +1670,13 @@ class WC_Payments_Utils {
 	 * @return bool
 	 */
 	public static function is_order_receipt_page(): bool {
-		return is_order_received_page() && ! is_checkout_pay_page();
+		global $wp;
+
+		// WooCommerce's own test, without its `woocommerce_is_order_received_page` filter: plugins that show the
+		// checkout form elsewhere return true from it on that form, which needs these assets.
+		$checkout_page_id = wc_get_page_id( 'checkout' );
+
+		return $checkout_page_id > 0 && is_page( $checkout_page_id ) && isset( $wp->query_vars['order-received'] ) && ! is_checkout_pay_page();
 	}
 
 	/**

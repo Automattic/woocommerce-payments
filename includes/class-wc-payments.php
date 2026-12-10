@@ -1781,17 +1781,7 @@ class WC_Payments {
 	 */
 	public static function enqueue_woopay_common_config_script() {
 		// Skip if the express button script is already enqueued/registered, as it includes the full config.
-		if ( wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) ) {
-			return;
-		}
-		if ( wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'registered' ) ) {
-			// On the order receipt the button is registered with the full config but not loaded, so nothing would
-			// print the config: print it on its own, for the caller that asked for `wcpayConfig`.
-			if ( WC_Payments_Utils::is_order_receipt_page() && ! wp_script_is( 'WCPAY_WOOPAY_COMMON_CONFIG', 'registered' ) ) {
-				wp_register_script( 'WCPAY_WOOPAY_COMMON_CONFIG', false, [], WCPAY_VERSION_NUMBER, false );
-				wp_add_inline_script( 'WCPAY_WOOPAY_COMMON_CONFIG', implode( "\n", (array) wp_scripts()->get_data( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'before' ) ), 'before' );
-				wp_enqueue_script( 'WCPAY_WOOPAY_COMMON_CONFIG' );
-			}
+		if ( wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) || wp_script_is( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'registered' ) ) {
 			return;
 		}
 

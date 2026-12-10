@@ -63,4 +63,18 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
+
+	/**
+	 * Some plugins that show the checkout form elsewhere (a community profile tab, for one) filter WooCommerce's
+	 * order-received check to true on that form.
+	 */
+	public function test_checkout_form_another_plugin_reports_as_order_received_loads_the_save_user_assets() {
+		$this->view_checkout_endpoint( [] );
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+	}
 }
