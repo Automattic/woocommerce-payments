@@ -324,10 +324,13 @@ describe( 'StoreLogoControl', () => {
 		expect( onChange ).toHaveBeenCalledWith( {
 			woopay_store_logo: 'file_new',
 		} );
-		// The row that had focus goes away, so focus moves to the picker button.
-		expect(
-			screen.getByRole( 'button', { name: /^Replace\s*new-logo\.png/ } )
-		).toHaveFocus();
+		// The row that had focus goes away, so focus moves to the picker button. The response has
+		// no type or size, so the chosen file fills them in.
+		const picker = screen.getByRole( 'button', {
+			name: /^Replace\s*new-logo\.png/,
+		} );
+		expect( picker ).toHaveFocus();
+		expect( picker ).toHaveTextContent( 'PNG · 2 KB · Uploaded' );
 	} );
 
 	it( 'cancels an upload without changing the logo', async () => {

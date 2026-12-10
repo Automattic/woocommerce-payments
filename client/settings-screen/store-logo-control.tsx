@@ -453,15 +453,17 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		);
 		// The row goes away. When it had focus, move focus to the picker button, after it shows
 		// the new logo.
+		const uploadedDetails = toLogoDetails( uploaded );
 		flushSync( () => {
 			setPending( undefined );
 			setUploadedId( id );
 			setDetailsById( ( current ) => ( {
 				...current,
-				[ id ]: toLogoDetails( uploaded ) ?? {
-					name: file.name,
-					type: getExtension( file.name ),
-					size: file.size,
+				// The response may leave out a detail, so the chosen file fills it in.
+				[ id ]: {
+					name: uploadedDetails?.name ?? file.name,
+					type: uploadedDetails?.type ?? getExtension( file.name ),
+					size: uploadedDetails?.size ?? file.size,
 				},
 			} ) );
 			onChange( { woopay_store_logo: id } );

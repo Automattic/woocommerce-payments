@@ -169,6 +169,14 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			} );
 			setDraftSaving( name, false );
 		}
+		// The page may have closed during the save, so apply the draft's rule here too, with the
+		// saved record as it is now.
+		const current = registry
+			.select( 'core' )
+			.getEntityRecord( kind, name, recordId ) as Settings | undefined;
+		if ( current ) {
+			reconcileDraft( name, current );
+		}
 	};
 	const hasLoadError = !! loadError;
 	const isReady = ! hasLoadError && !! data && !! form && hasFields;
