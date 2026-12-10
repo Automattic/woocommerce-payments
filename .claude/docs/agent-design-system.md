@@ -56,8 +56,8 @@ This follows "Check the target version" in Gutenberg's `design-system-packages.m
 
 | Question | Source |
 |---|---|
-| Which component or pattern is recommended now | The MCP server and the [Storybook](https://wordpress.github.io/gutenberg/). They describe the latest release, not what our installed version exports. |
-| What a bundled package exports in our version | The installed package in `node_modules`: its types, README and `CHANGELOG.md`. |
+| Which component or pattern is recommended now | The MCP server and the [Storybook](https://wordpress.github.io/gutenberg/). They give current guidance. The Storybook is built from Gutenberg `trunk`, which can be ahead of the latest release. Neither shows what our installed version exports. |
+| What a bundled package exports in our version | The installed package in `node_modules`: its types and README. For its changelog, use its `CHANGELOG.md`. If the package ships none, as `@wordpress/ui` does not, read `https://github.com/WordPress/gutenberg/blob/<gitHead>/packages/<name>/CHANGELOG.md`, with `gitHead` from the installed `package.json`. |
 | What an externalized package provides at runtime | The WordPress version that loads the screen. The installed package proves only the types. |
 | Fallback | The public READMEs of [`@wordpress/ui`](https://github.com/WordPress/gutenberg/blob/trunk/packages/ui/README.md), [`@wordpress/components`](https://github.com/WordPress/gutenberg/blob/trunk/packages/components/README.md) and [`@wordpress/theme`](https://github.com/WordPress/gutenberg/blob/trunk/packages/theme/README.md), and [`packages/theme/docs/tokens.md`](https://github.com/WordPress/gutenberg/blob/trunk/packages/theme/docs/tokens.md). |
 
