@@ -9099,6 +9099,55 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_update_order_status_leaves_zero_amount_order_put_on_hold_after_completion_on_hold() {
+		$order     = WC_Helper_Order::create_order();
+		$intent_id = 'seti_mock_free_trial';
+		$order->set_total( 0 );
+		$order->save();
+		$this->order_service->set_intent_id_for_order( $order, $intent_id );
+		$this->mock_succeeded_setup_intent( $intent_id, $order );
+		$this->call_update_order_status( $order, $intent_id );
+		$order = wc_get_order( $order->get_id() );
+		$this->assertTrue( $order->is_paid() );
+		$this->assertSame( 'seti_mock_free_trial', $order->get_meta( '_wcpay_completed_intent_id' ) );
+		$order->set_status( Order_Status::ON_HOLD );
+		$order->save();
+		$this->mock_succeeded_setup_intent( $intent_id, $order );
+
+		$this->call_update_order_status( $order, $intent_id );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'on-hold', $order->get_status() );
+		$this->assertCount( 1, preg_grep( '/successfully charged/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) ) );
+	}
+
+	public function test_update_order_status_leaves_zero_amount_order_completed_before_the_completed_intent_was_stored_on_hold() {
+		$order     = WC_Helper_Order::create_order();
+		$intent_id = 'seti_mock_free_trial';
+		$order->set_total( 0 );
+		$order->save();
+		$this->order_service->set_intent_id_for_order( $order, $intent_id );
+		$this->mock_succeeded_setup_intent( $intent_id, $order );
+		$this->call_update_order_status( $order, $intent_id );
+		$order = wc_get_order( $order->get_id() );
+		$order->delete_meta_data( WC_Payments_Order_Service::COMPLETED_INTENT_ID_META_KEY );
+		$order->set_status( Order_Status::ON_HOLD );
+		$order->save();
+		$this->mock_succeeded_setup_intent( $intent_id, $order );
+		add_filter(
+			'wc_price_args',
+			function ( $args ) {
+				return array_merge( $args, [ 'decimal_separator' => ',' ] );
+			}
+		);
+
+		$this->call_update_order_status( $order, $intent_id );
+
+		$order = wc_get_order( $order->get_id() );
+		$this->assertSame( 'on-hold', $order->get_status() );
+		$this->assertCount( 1, preg_grep( '/successfully charged/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) ) );
+	}
+
 	public function test_update_order_status_completes_order_with_woopay_intent_for_its_order_number() {
 		$order     = WC_Helper_Order::create_order();
 		$intent_id = 'pi_paid_on_woopay';
@@ -9156,6 +9205,27 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		} finally {
 			WC()->cart->empty_cart();
 		}
+	}
+
+	/**
+	 * Expects one fetch of a succeeded SetupIntent for the order.
+	 *
+	 * @param string   $intent_id The SetupIntent ID.
+	 * @param WC_Order $order     The order it belongs to.
+	 */
+	private function mock_succeeded_setup_intent( string $intent_id, WC_Order $order ): void {
+		$this->mock_wcpay_request( Get_Setup_Intention::class, 1, $intent_id )
+			->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn(
+				WC_Helper_Intention::create_setup_intention(
+					[
+						'id'       => $intent_id,
+						'status'   => Intent_Status::SUCCEEDED,
+						'metadata' => [ 'order_id' => $order->get_id() ],
+					]
+				)
+			);
 	}
 
 	/**
