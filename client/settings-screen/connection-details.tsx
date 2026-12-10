@@ -6,11 +6,6 @@ import { useEntityRecord } from '@wordpress/core-data';
 import { Badge, CheckboxControl, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
-/**
- * Internal dependencies
- */
-import { getCurrentEntityName } from './settings-registry';
-
 type Settings = Record< string, unknown >;
 
 export type EditProps = {
@@ -30,14 +25,14 @@ const isTestModeActive = ( item: Settings ) =>
  * It shows the saved mode, as the design system's settings page pattern asks for statuses, so an
  * unsaved change to the test mode checkbox doesn't claim that payments already changed.
  */
-export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
+export const ConnectionStatusBadge = () => {
 	const { kind, recordId } = wcpaySettingsScreenConfig;
-	const { record } = useEntityRecord< Settings >(
-		kind,
-		getCurrentEntityName(),
-		recordId
-	);
-	const isTest = isTestModeActive( record || item );
+	// The main page's entity is named after the record, as WooCommerce registers it.
+	const { record } = useEntityRecord< Settings >( kind, recordId, recordId );
+	if ( ! record ) {
+		return null;
+	}
+	const isTest = isTestModeActive( record );
 	return (
 		<Badge intent={ isTest ? 'informational' : 'stable' }>
 			{ isTest
@@ -99,7 +94,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 								'woocommerce-payments'
 							) }
 						</Text>
-						<ConnectionStatusBadge item={ data } />
+						<ConnectionStatusBadge />
 					</Stack>
 					{ /* A checkbox, not a button or switch: the change applies when the page is saved. */ }
 					<CheckboxControl

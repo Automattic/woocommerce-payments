@@ -12,7 +12,7 @@ import {
 	ConnectionStatusBadge,
 } from '../connection-details';
 
-// The saved settings record. Without one, the components fall back to the item they get.
+// The saved settings record, which the status badge reads. Undefined until it loads.
 let mockSavedRecord: Record< string, unknown > | undefined;
 jest.mock( '@wordpress/core-data', () => ( {
 	useEntityRecord: () => ( { record: mockSavedRecord } ),
@@ -55,6 +55,7 @@ describe( 'ConnectionDetails', () => {
 	} );
 
 	it( 'shows Live status and enables test mode in the draft when ticked', () => {
+		mockSavedRecord = { is_test_mode_enabled: false };
 		const onChange = jest.fn();
 		render(
 			<ConnectionDetails
@@ -96,8 +97,13 @@ describe( 'ConnectionDetails', () => {
 		).toBeChecked();
 		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
 
-		rerender( <ConnectionStatusBadge item={ draft } /> );
+		rerender( <ConnectionStatusBadge /> );
 		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
+	} );
+
+	it( 'shows no status before the saved settings load', () => {
+		const { container } = render( <ConnectionStatusBadge /> );
+		expect( container ).toBeEmptyDOMElement();
 	} );
 
 	it( 'locks test mode for test accounts and renders Test badge', () => {
@@ -106,8 +112,9 @@ describe( 'ConnectionDetails', () => {
 			is_test_mode_onboarding: true,
 			is_test_mode_enabled: true,
 		};
+		mockSavedRecord = item;
 
-		const { rerender } = render( <ConnectionStatusBadge item={ item } /> );
+		const { rerender } = render( <ConnectionStatusBadge /> );
 		expect( screen.getByText( 'Test' ) ).toBeInTheDocument();
 
 		const onChange = jest.fn();
@@ -125,15 +132,12 @@ describe( 'ConnectionDetails', () => {
 	} );
 
 	it( 'shows live mode without contradicting the lock when a filter turns test mode off for a test account', () => {
-		render(
-			<ConnectionDetails
-				data={ {
-					is_test_mode_onboarding: true,
-					is_test_mode_enabled: false,
-				} }
-				onChange={ jest.fn() }
-			/>
-		);
+		const item = {
+			is_test_mode_onboarding: true,
+			is_test_mode_enabled: false,
+		};
+		mockSavedRecord = item;
+		render( <ConnectionDetails data={ item } onChange={ jest.fn() } /> );
 
 		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
 		const testMode = screen.getByRole( 'checkbox', {
