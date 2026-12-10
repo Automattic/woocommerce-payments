@@ -204,6 +204,16 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const FEE_NOTE_OTHER_INTENT_ID = 'pi_test_fee_note_other';
 
 	/**
+	 * Intent ID of a $0 order completed from a SetupIntent.
+	 */
+	const FEE_NOTE_SETUP_INTENT_ID = 'seti_test_fee_note';
+
+	/**
+	 * Option holding the gateway settings, whose `enable_logging` turns on WooPayments' log.
+	 */
+	const GATEWAY_SETTINGS_OPTION = 'woocommerce_woocommerce_payments_settings';
+
+	/**
 	 * Payment method details of a card-funded Amazon Pay charge, whose fee the platform never refunds.
 	 */
 	const CARD_FUNDED_AMAZON_PAY_DETAILS = [
@@ -288,6 +298,21 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	private $taxed_order_state;
 
 	/**
+	 * Messages written to the WooCommerce log since `capture_log()`.
+	 *
+	 * @var string[]
+	 */
+	private $logged = [];
+
+	/**
+	 * Gateway settings from before `capture_log()` turned logging on, restored in tear_down: null when the log
+	 * isn't captured, false when the option didn't exist.
+	 *
+	 * @var array|false|null
+	 */
+	private $settings_before_log_capture = null;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -321,6 +346,16 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			update_option( 'woocommerce_calc_taxes', $this->taxed_order_state['calc_taxes'] );
 			update_option( 'woocommerce_tax_round_at_subtotal', $this->taxed_order_state['round_at_subtotal'] );
 			$this->taxed_order_state = null;
+		}
+		if ( null !== $this->settings_before_log_capture ) {
+			remove_filter( 'woocommerce_logger_log_message', [ $this, 'capture_log_message' ], 100 );
+			if ( false === $this->settings_before_log_capture ) {
+				delete_option( self::GATEWAY_SETTINGS_OPTION );
+			} else {
+				update_option( self::GATEWAY_SETTINGS_OPTION, $this->settings_before_log_capture );
+			}
+			$this->settings_before_log_capture = null;
+			$this->logged                      = [];
 		}
 		wcpay_get_test_container()->reset_all_replacements();
 		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes' );
@@ -6725,6 +6760,60 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A $0 order (e.g. a WooCommerce Subscriptions resubscribe) completes from a SetupIntent. It has no charge
+	 * and no fee, and the timeline endpoint rejects SetupIntent IDs, so no Fee details job is scheduled.
+	 */
+	public function test_completed_setup_intent_does_not_schedule_the_fee_details_note() {
+		$intent = WC_Helper_Intention::create_setup_intention( [ 'id' => self::FEE_NOTE_SETUP_INTENT_ID ] );
+		$this->capture_log();
+
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+
+		$this->assertTrue( wc_get_order( $this->order->get_id() )->is_paid() );
+		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order, self::FEE_NOTE_SETUP_INTENT_ID ) );
+		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $this->order, self::FEE_NOTE_SETUP_INTENT_ID ) );
+		$this->assertContains(
+			sprintf( 'Skipping the fee breakdown note for order %d: seti_test_fee_note is not a payment intent.', $this->order->get_id() ),
+			$this->logged
+		);
+	}
+
+	/**
+	 * The webhook only forwards `payment_intent.succeeded`, but it skips a SetupIntent ID like the other paths.
+	 */
+	public function test_setup_intent_fee_details_note_is_not_added_from_the_webhook() {
+		$this->order->set_payment_method( self::AMAZON_PAY_GATEWAY_ID );
+		$this->order->save();
+		$this->capture_log();
+
+		$this->order_service->enqueue_add_fee_breakdown_to_order_notes_from_webhook( $this->order, self::FEE_NOTE_SETUP_INTENT_ID );
+
+		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order, self::FEE_NOTE_SETUP_INTENT_ID ) );
+		$this->assertContains(
+			sprintf( 'Skipping the fee breakdown note for order %d: seti_test_fee_note is not a payment intent.', $this->order->get_id() ),
+			$this->logged
+		);
+	}
+
+	/**
+	 * A Fee details job already scheduled for a SetupIntent, by a version without the guard, skips the timeline request.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_skips_setup_intents() {
+		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
+		$mock_api_client->expects( $this->never() )->method( 'get_timeline' );
+		$order_service = new WC_Payments_Order_Service( $mock_api_client );
+		$this->capture_log();
+
+		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), self::FEE_NOTE_SETUP_INTENT_ID );
+
+		$this->assertSame( '', wc_get_order( $this->order->get_id() )->get_meta( '_wcpay_fee_breakdown_note_intent_id' ) );
+		$this->assertContains(
+			sprintf( 'Skipping the fee breakdown note for order %d: seti_test_fee_note is not a payment intent.', $this->order->get_id() ),
+			$this->logged
+		);
+	}
+
+	/**
 	 * Both jobs can run, and Stripe can deliver the event again: a payment gets one Fee details note.
 	 */
 	public function test_add_fee_breakdown_to_order_notes_adds_the_note_once_per_payment() {
@@ -6815,6 +6904,30 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			],
 			'woocommerce_payments'
 		);
+	}
+
+	/**
+	 * Turns WooPayments' log on and collects its messages in `$this->logged` instead of writing them, until tear_down.
+	 */
+	private function capture_log(): void {
+		$settings                          = get_option( self::GATEWAY_SETTINGS_OPTION );
+		$this->settings_before_log_capture = $settings;
+		update_option( self::GATEWAY_SETTINGS_OPTION, array_merge( is_array( $settings ) ? $settings : [], [ 'enable_logging' => 'yes' ] ) );
+		add_filter( 'woocommerce_logger_log_message', [ $this, 'capture_log_message' ], 100 );
+	}
+
+	/**
+	 * Records a log message once, since the logger runs this filter for each handler, and drops it so no file is written.
+	 *
+	 * @param string $message The message.
+	 *
+	 * @return null
+	 */
+	public function capture_log_message( $message ) {
+		if ( ! in_array( $message, $this->logged, true ) ) {
+			$this->logged[] = $message;
+		}
+		return null;
 	}
 
 	/**
