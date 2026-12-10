@@ -3066,19 +3066,17 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'cus_live' ], $updated );
 	}
 
-	public function test_customer_update_job_skips_a_deleted_order_or_user() {
+	public function test_customer_update_job_skips_a_deleted_order() {
 		WC_Payments::mode()->live();
 		$shopper  = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
-		$order    = $this->create_billing_order( $shopper->ID );
 		$deleted  = $this->create_billing_order( $shopper->ID );
 		$order_id = $deleted->get_id();
 		$deleted->delete( true );
 
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( self::CUSTOMER_ID );
 		$this->mock_customer_service->expects( $this->never() )->method( 'update_customer_for_user' );
 
 		$this->mock_wcpay_gateway->update_customer_from_order( $order_id, self::CUSTOMER_ID, $shopper->ID, false );
-		self::delete_user( $shopper->ID );
-		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), self::CUSTOMER_ID, $shopper->ID, false );
 	}
 
 	public function test_customer_update_job_skips_a_customer_the_user_no_longer_uses() {

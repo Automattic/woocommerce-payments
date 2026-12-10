@@ -1976,8 +1976,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user_id ) );
 
 		try {
-			// Never recreate a missing customer here (the only use of the user argument): checkout already recovered,
-			// and a late recovery would replace a newer customer mapping (or, for a guest, create a customer nobody uses).
+			// Never recreate a missing customer here (the only use of the user argument): checkout recovers one when it
+			// sends an intent, and a late recovery would replace a newer customer mapping (or, for a guest, create a
+			// customer nobody uses). After an order with no intent, the next paid checkout recovers it.
 			$this->customer_service->update_customer_for_user( $customer_id, null, $customer_data, false );
 		} catch ( \Exception $e ) {
 			Logger::error( 'Failed to update customer with order data: ' . $e->getMessage() );
