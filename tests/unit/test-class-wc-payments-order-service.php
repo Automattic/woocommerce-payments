@@ -338,6 +338,21 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( count( $notes ), wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] ) );
 	}
 
+	public function test_order_is_held_when_order_total_in_cents_exceeds_the_integer_range() {
+		$this->order->set_total( self::TOTAL_BEYOND_INT_RANGE );
+		$this->order->save();
+		$intent = WC_Helper_Intention::create_intention(
+			[
+				'amount' => 4096,
+				'status' => Intent_Status::SUCCEEDED,
+			]
+		);
+
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+
+		$this->assertSame( 'on-hold', $this->order->get_status() );
+	}
+
 	public function test_order_is_held_when_intent_currency_does_not_match_order_currency() {
 		$this->order->set_currency( 'CAD' );
 		$this->order->set_total( 25.19 );

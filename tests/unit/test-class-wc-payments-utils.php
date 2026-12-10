@@ -849,6 +849,21 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 500, WC_Payments_Utils::prepare_amount( 500, 'jpy' ) );
 	}
 
+	public function test_prepare_amount_saturates_amounts_beyond_the_integer_range() {
+		$huge_total = self::TOTAL_BEYOND_INT_RANGE;
+
+		$this->assertSame( PHP_INT_MAX, WC_Payments_Utils::prepare_amount( $huge_total ) );
+		$this->assertSame( -PHP_INT_MAX, WC_Payments_Utils::prepare_amount( -$huge_total ) );
+		$this->assertSame( PHP_INT_MAX, WC_Payments_Utils::prepare_amount( $huge_total * 100, 'JPY' ) );
+
+		// The largest value that still fits once converted to cents stays exact.
+		$this->assertSame( 9223372036854774784, WC_Payments_Utils::prepare_amount( 92233720368547747.84 ) );
+
+		// Exactly 2^63 cents is already out of range.
+		$this->assertSame( PHP_INT_MAX, WC_Payments_Utils::prepare_amount( 92233720368547758.08 ) );
+		$this->assertSame( -PHP_INT_MAX, WC_Payments_Utils::prepare_amount( -92233720368547758.08 ) );
+	}
+
 	public function test_interpret_stripe_amount() {
 		$this->assertEquals( 1, WC_Payments_Utils::interpret_stripe_amount( 100 ) );
 		$this->assertEquals( 1, WC_Payments_Utils::interpret_stripe_amount( 100, 'usd' ) );

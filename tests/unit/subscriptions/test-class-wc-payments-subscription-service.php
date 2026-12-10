@@ -31,6 +31,13 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	const SUBSCRIPTION_ITEM_ID_META_KEY = '_wcpay_subscription_item_id';
 
 	/**
+	 * A date that stays in the future: 2100-01-01 00:00:00 UTC.
+	 *
+	 * @const int
+	 */
+	const FUTURE_DATE = 4102444800;
+
+	/**
 	 * Mock WC_Payments_API_Client.
 	 *
 	 * @var WC_Payments_API_Client|MockObject
@@ -149,6 +156,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_subscription  = new WC_Subscription();
 		$mock_subscription->set_parent( $mock_order );
 		$mock_subscription->set_props( [ 'payment_method' => WC_Payment_Gateway_WCPay::GATEWAY_ID ] );
+		$mock_subscription->next_payment = self::FUTURE_DATE;
 		$mock_wcpay_product_id           = 'wcpay_prod_test123';
 		$mock_wcpay_subscription_id      = 'wcpay_subscription_test12345';
 		$mock_wcpay_subscription_item_id = 'wcpay_subscription_item_test12345';
@@ -243,6 +251,45 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		foreach ( $mock_order->get_items( 'line_item', 'shipping' ) as $item ) {
 			$this->assertEquals( $item->get_meta( self::SUBSCRIPTION_ITEM_ID_META_KEY ), $mock_wcpay_subscription_item_id );
 		}
+	}
+
+	public function test_create_subscription_sends_prepaid_term_end_as_trial_end_for_resubscribe() {
+		$checkout_order = new WC_Order();
+		$checkout_order->save();
+		$subscription = new WC_Subscription();
+		$subscription->set_parent( $checkout_order );
+		$subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$subscription->next_payment = self::FUTURE_DATE;
+
+		$resubscribed_subscription = new WC_Subscription();
+		$resubscribed_subscription->update_status( 'pending-cancel' );
+		$resubscribed_subscription->end = self::FUTURE_DATE;
+
+		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
+			function ( $order, $args = [] ) use ( $checkout_order, $resubscribed_subscription ) {
+				return $checkout_order->get_id() === $order && [ 'order_type' => 'resubscribe' ] === $args ? [ $resubscribed_subscription ] : [];
+			}
+		);
+
+		$this->mock_customer_service->method( 'get_customer_id_for_order' )->willReturn( 'cus_test' );
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'create_subscription' )
+			->with(
+				$this->callback(
+					function ( $data ) {
+						return 4102444800 === ( $data['trial_end'] ?? null );
+					}
+				)
+			)
+			->willReturn(
+				[
+					'id'    => 'sub_test',
+					'items' => [ 'data' => [] ],
+				]
+			);
+
+		$this->subscription_service->create_subscription( $subscription );
 	}
 
 	/**

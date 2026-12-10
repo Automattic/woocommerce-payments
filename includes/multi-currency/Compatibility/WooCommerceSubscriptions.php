@@ -12,6 +12,7 @@ use WC_Subscription;
 use WCPay\MultiCurrency\Logger;
 use WCPay\MultiCurrency\FrontendCurrencies;
 use WCPay\MultiCurrency\MultiCurrency;
+use WCPay\MultiCurrency\Utils;
 
 /**
  * Class that controls Multi Currency Compatibility with WooCommerce Subscriptions Plugin and WCPay Subscriptions.
@@ -77,6 +78,14 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	private $initial_payment_order_currencies = [];
 
 	/**
+	 * The currency the last override_selected_currency() call supplied from a subscription or order, or null if it
+	 * supplied none.
+	 *
+	 * @var string|null
+	 */
+	private $overridden_currency = null;
+
+	/**
 	 * Init the class.
 	 *
 	 * @return  void
@@ -84,7 +93,7 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	public function init() {
 		// Add needed actions and filters if WC Subscriptions or WCPay Subscriptions are active.
 		if ( class_exists( 'WC_Subscriptions' ) || class_exists( 'WC_Payments_Subscriptions' ) ) {
-			if ( ! is_admin() && ! defined( 'DOING_CRON' ) ) {
+			if ( ! Utils::is_admin_request() && ! defined( 'DOING_CRON' ) ) {
 				$this->frontend_currencies = $this->multi_currency->get_frontend_currencies();
 
 				add_filter( 'woocommerce_subscriptions_product_price', [ $this, 'get_subscription_product_price' ], 50, 2 );
@@ -179,18 +188,24 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	/**
 	 * Disables the mixed cart if needed.
 	 *
+	 * With a subscription switch in the cart, the cart is priced in that subscription's currency, so other items can't
+	 * be added to it. With only the store currency enabled, that applies only while a switched subscription is in
+	 * another currency (one the merchant has since disabled); otherwise the merchant's setting is kept.
+	 *
 	 * @param string|bool $value Option from the database, or false.
 	 *
 	 * @return mixed False, yes, or no.
 	 */
 	public function maybe_disable_mixed_cart( $value ) {
-		// If there's a subscription switch in the cart, disable multiple items in the cart.
-		// This is so that subscriptions with different currencies cannot be added to the cart.
-		if ( $this->get_subscription_type_from_cart( 'switch' ) ) {
-			return 'no';
+		if ( ! $this->get_subscription_type_from_cart( 'switch' ) ) {
+			return $value;
 		}
 
-		return $value;
+		if ( 1 === count( $this->multi_currency->get_enabled_currencies() ) && ! $this->cart_switches_a_subscription_in_another_currency() ) {
+			return $value;
+		}
+
+		return 'no';
 	}
 
 	/**
@@ -203,6 +218,9 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	 * @return mixed Three letter currency code or false if not.
 	 */
 	public function override_selected_currency( $selected_currency ) {
+		// Only a currency this call supplies is recorded, so a code passed in by an earlier callback never is.
+		$this->overridden_currency = null;
+
 		// If it's not false, or we are already running filters, exit.
 		if ( $selected_currency || $this->running_override_selected_currency_filters ) {
 			return $selected_currency;
@@ -210,30 +228,56 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 
 		// If we have a subscription in $current_my_account_subscription, we want to use the currency from that subscription.
 		if ( $this->is_current_my_account_subscription_set() ) {
-			return $this->current_my_account_subscription->get_currency();
+			return $this->record_overridden_currency( $this->current_my_account_subscription->get_currency() );
 		}
 
 		// Loop through subscription types and check for cart items.
+		$cart_items = $this->get_subscription_cart_items();
 		foreach ( self::SUBSCRIPTION_TYPES as $type ) {
-			$cart_item = $this->get_subscription_type_from_cart( $type );
+			$cart_item = $cart_items[ $type ] ?? false;
 			if ( $cart_item ) {
 				// If we have a cart item, then we can get the order or subscription to pull the currency from.
 				$subscription_type = 'subscription_' . $type;
 				$subscription      = $this->get_subscription_without_override( $cart_item[ $subscription_type ]['subscription_id'] );
 
-				return $subscription ? $subscription->get_currency() : $selected_currency;
+				return $subscription ? $this->record_overridden_currency( $subscription->get_currency() ) : $selected_currency;
 			}
 		}
 
 		// A failed or pending signup order is paid again through a cart rebuilt from it, in the order's currency.
-		$initial_payment_currency = $this->get_initial_payment_order_currency();
+		$initial_payment_currency = $this->get_initial_payment_order_currency( $cart_items['initial_payment'] ?? false );
 		if ( $initial_payment_currency ) {
-			return $initial_payment_currency;
+			return $this->record_overridden_currency( $initial_payment_currency );
 		}
 
 		// This instance is for when the customer lands on the product page to choose a new subscription tier.
 		$switch_subscription = $this->get_subscription_from_superglobal_switch_id();
-		return $switch_subscription ? $switch_subscription->get_currency() : $selected_currency;
+		return $switch_subscription ? $this->record_overridden_currency( $switch_subscription->get_currency() ) : $selected_currency;
+	}
+
+	/**
+	 * Checks whether the code is the currency the last override_selected_currency() call supplied from a subscription
+	 * or order, as opposed to a code it passed through from an earlier callback.
+	 *
+	 * @param mixed $currency_code The currency code to check.
+	 *
+	 * @return bool
+	 */
+	public function is_overridden_currency( $currency_code ): bool {
+		return null !== $this->overridden_currency && $currency_code === $this->overridden_currency;
+	}
+
+	/**
+	 * Records the currency override_selected_currency() is about to supply, and returns it unchanged.
+	 *
+	 * @param mixed $currency The currency code.
+	 *
+	 * @return mixed The currency code.
+	 */
+	private function record_overridden_currency( $currency ) {
+		$this->overridden_currency = is_string( $currency ) && '' !== $currency ? $currency : null;
+
+		return $currency;
 	}
 
 	/**
@@ -472,6 +516,66 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	}
 
 	/**
+	 * Gets the first cart item of each subscription and order payment type, from the cart or else from the session cart.
+	 * This runs on every price read, so the cart and the session cart, which each read unserializes, are read once for
+	 * all types.
+	 *
+	 * @return array Cart items keyed by type, such as `renewal`.
+	 */
+	private function get_subscription_cart_items(): array {
+		$types = array_merge( self::SUBSCRIPTION_TYPES, self::ORDER_PAYMENT_TYPES );
+		$items = [];
+
+		foreach ( $this->get_cart_sources() as $source ) {
+			foreach ( $source as $cart_item ) {
+				foreach ( $types as $type ) {
+					if ( ! isset( $items[ $type ] ) && isset( $cart_item[ 'subscription_' . $type ] ) ) {
+						$items[ $type ] = $cart_item;
+					}
+				}
+			}
+		}
+
+		return $items;
+	}
+
+	/**
+	 * Checks whether a subscription switch in the cart or the session cart is for a subscription in another currency
+	 * than the store's.
+	 *
+	 * @return bool
+	 */
+	private function cart_switches_a_subscription_in_another_currency(): bool {
+		$store_currency = $this->multi_currency->get_default_currency()->get_code();
+
+		foreach ( $this->get_cart_sources() as $source ) {
+			foreach ( $source as $cart_item ) {
+				if ( ! isset( $cart_item['subscription_switch']['subscription_id'] ) ) {
+					continue;
+				}
+
+				$subscription = $this->get_subscription_without_override( $cart_item['subscription_switch']['subscription_id'] );
+				if ( $subscription && $subscription->get_currency() !== $store_currency ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Returns the cart's items and the session cart's items, in that order. An item may be in either one.
+	 *
+	 * @return array[] The two lists of cart items.
+	 */
+	private function get_cart_sources(): array {
+		$session_cart = isset( WC()->session ) ? WC()->session->get( 'cart' ) : null;
+
+		return [ $this->get_cart_contents(), is_array( $session_cart ) ? $session_cart : [] ];
+	}
+
+	/**
 	 * Checks the cart values to see if there are subscriptions with specific types present.
 	 *
 	 * This checks both the cart itself and the session. This is due to there are times when an item may be present in
@@ -491,29 +595,17 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 			return false;
 		}
 
+		if ( ! $product ) {
+			return $this->get_subscription_cart_items()[ $type ] ?? false;
+		}
+
 		// Set the sub type cart key.
 		$subscription_type = 'subscription_' . $type;
 
-		// Go through each cart item and if it matches the type, return that item.
-		if ( isset( WC()->cart ) && is_array( WC()->cart->cart_contents ) && ! empty( WC()->cart->cart_contents ) ) {
-			foreach ( WC()->cart->cart_contents as $cart_item ) {
-				if ( isset( $cart_item[ $subscription_type ] ) && ( ! $product || ( $cart_item['data'] ?? null ) === $product ) ) {
-					return $cart_item;
-				}
-			}
-		}
-
-		// The session cart items do not hold product objects, so there is nothing to match the product against.
-		if ( $product ) {
-			return false;
-		}
-
-		// Go through each session cart item and if it matches the type, return that item.
-		if ( isset( WC()->session ) && is_array( WC()->session->get( 'cart' ) ) && ! empty( WC()->session->get( 'cart' ) ) ) {
-			foreach ( WC()->session->get( 'cart' ) as $cart_item ) {
-				if ( isset( $cart_item[ $subscription_type ] ) ) {
-					return $cart_item;
-				}
+		// The session cart items do not hold product objects, so only the cart can hold a match for the product.
+		foreach ( $this->get_cart_contents() as $cart_item ) {
+			if ( isset( $cart_item[ $subscription_type ] ) && ( $cart_item['data'] ?? null ) === $product ) {
+				return $cart_item;
 			}
 		}
 
@@ -521,15 +613,25 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	}
 
 	/**
+	 * Gets the cart items, or none when there is no cart, as outside the storefront.
+	 *
+	 * @return array The cart items.
+	 */
+	private function get_cart_contents(): array {
+		return isset( WC()->cart ) && is_array( WC()->cart->cart_contents ) ? WC()->cart->cart_contents : [];
+	}
+
+	/**
 	 * Gets the currency of the signup order being paid through the cart, if there is one.
 	 *
 	 * The currency is kept per order, because this runs on every price read.
 	 *
+	 * @param array|false $cart_item The cart's initial payment item, if any.
+	 *
 	 * @return string|false Three letter currency code, or false if the cart is not paying for a signup order.
 	 */
-	private function get_initial_payment_order_currency() {
-		$cart_item = $this->get_subscription_type_from_cart( 'initial_payment' );
-		$order_id  = absint( $cart_item['subscription_initial_payment']['order_id'] ?? 0 );
+	private function get_initial_payment_order_currency( $cart_item ) {
+		$order_id = absint( $cart_item['subscription_initial_payment']['order_id'] ?? 0 );
 		if ( ! $order_id ) {
 			return false;
 		}
@@ -619,12 +721,17 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 		// Get the sub, preventing an infinite loop with running_override_selected_currency_filters.
 		$switch_subscription = $this->get_subscription_without_override( $switch_id );
 
-		// Confirm the sub user matches current user, and return the sub.
-		if ( $switch_subscription && $switch_subscription->get_customer_id() === get_current_user_id() ) {
-			return $switch_subscription;
-		} else {
-			Logger::notice( 'User (' . get_current_user_id() . ') attempted to switch a subscription (' . $switch_subscription->get_id() . ') not assigned to them.' );
+		if ( ! $switch_subscription ) {
+			Logger::notice( 'User (' . get_current_user_id() . ') attempted to switch a subscription (' . $switch_id . ') that was not found.' );
+			return false;
 		}
+
+		// Confirm the sub user matches current user, and return the sub.
+		if ( $switch_subscription->get_customer_id() === get_current_user_id() ) {
+			return $switch_subscription;
+		}
+
+		Logger::notice( 'User (' . get_current_user_id() . ') attempted to switch a subscription (' . $switch_subscription->get_id() . ') not assigned to them.' );
 
 		return false;
 	}

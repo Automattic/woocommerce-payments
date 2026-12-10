@@ -13,11 +13,16 @@ function wcs_order_contains_subscription( $order ) {
 	return ( WC_Subscriptions::$wcs_order_contains_subscription )( $order );
 }
 
-function wcs_get_subscriptions_for_order( $order ) {
+function wcs_get_subscriptions_for_order( $order, $args = [] ) {
 	if ( ! WC_Subscriptions::$wcs_get_subscriptions_for_order ) {
 		return [];
 	}
-	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order );
+	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order, $args );
+}
+
+// Same as subscriptions-core: the 'resubscribe' relation lookup.
+function wcs_get_subscriptions_for_resubscribe_order( $order ) {
+	return wcs_get_subscriptions_for_order( $order, [ 'order_type' => 'resubscribe' ] );
 }
 
 function wcs_get_subscriptions_for_renewal_order( $order ) {

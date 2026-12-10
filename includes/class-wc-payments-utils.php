@@ -191,7 +191,7 @@ class WC_Payments_Utils {
 	 * @param float  $amount   The base amount.
 	 * @param string $currency The currency for the amount.
 	 *
-	 * @return int The amount in cents.
+	 * @return int The amount in cents, or ±PHP_INT_MAX when it does not fit in an int.
 	 */
 	public static function prepare_amount( $amount, $currency = Currency_Code::UNITED_STATES_DOLLAR ): int {
 		$conversion_rate = 100;
@@ -200,7 +200,14 @@ class WC_Payments_Utils {
 			$conversion_rate = 1;
 		}
 
-		return (int) round( (float) $amount * $conversion_rate );
+		$converted_amount = round( (float) $amount * $conversion_rate );
+
+		// Casting a float outside the int range yields an arbitrary int. (float) PHP_INT_MAX is 2^63, hence >=.
+		if ( abs( $converted_amount ) >= PHP_INT_MAX ) {
+			return $converted_amount > 0 ? PHP_INT_MAX : -PHP_INT_MAX;
+		}
+
+		return (int) $converted_amount;
 	}
 
 	/**

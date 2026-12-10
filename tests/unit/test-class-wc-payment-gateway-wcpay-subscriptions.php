@@ -801,6 +801,27 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'failed', $renewal_order->get_status() );
 	}
 
+	public function test_scheduled_subscription_payment_fails_when_total_is_beyond_the_integer_range() {
+		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
+		$renewal_order->set_total( self::TOTAL_BEYOND_INT_RANGE );
+		$renewal_order->save();
+
+		$token = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
+		$renewal_order->add_payment_token( $token );
+
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ '1' => new WC_Subscription() ] );
+
+		$this->mock_customer_service
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CUSTOMER_ID );
+
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
+
+		$this->assertSame( 'failed', $renewal_order->get_status() );
+	}
+
 	public function test_scheduled_subscription_payment_fails_when_payment_processing_fails_non_usd() {
 		$renewal_order = WC_Helper_Order::create_order( self::USER_ID );
 

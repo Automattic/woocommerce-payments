@@ -37,6 +37,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	const FAILING_FEE_MESSAGE           = 'Fee service unavailable';
 	const STORE_API_CART_ROUTE          = '/wc/store/v1/cart';
 	const STOREFRONT_REQUEST_URI        = '/shop/';
+	const RENEWAL_SUBSCRIPTION_ID       = 404;
 
 	/**
 	 * Mock enabled currencies.
@@ -294,6 +295,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		unset( $_SERVER['HTTP_REFERER'] );
 		delete_option( 'wcpay_multi_currency_store_currency' );
 		Utils::set_matched_store_api_route( false );
+		WC()->cart->empty_cart();
+		WC_Subscriptions::set_wcs_get_subscription( null );
 
 		parent::tear_down();
 	}
@@ -623,6 +626,35 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( 'USD', $this->multi_currency->get_explicit_selected_currency()->get_code() );
 	}
 
+	/**
+	 * Only the Subscriptions compatibility's own override keeps a currency the merchant has disabled. A disabled code
+	 * from any other source (another plugin, the REST `?currency=` parameter) still counts for nothing.
+	 *
+	 * @dataProvider provider_disabled_currency_override_sources
+	 */
+	public function test_get_explicit_selected_currency_keeps_a_disabled_currency_only_for_a_subscription_cart( bool $from_subscription_cart, $expected ) {
+		remove_all_filters( 'wcpay_multi_currency_override_selected_currency' );
+		$this->assertArrayNotHasKey( 'EUR', $this->multi_currency->get_enabled_currencies() );
+
+		if ( $from_subscription_cart ) {
+			$this->put_subscription_renewal_in_cart( Currency_Code::EURO );
+		} else {
+			$this->multi_currency->get_compatibility()->init_compatibility_classes();
+			add_filter( 'wcpay_multi_currency_override_selected_currency', fn() => Currency_Code::EURO );
+		}
+
+		$currency = $this->multi_currency->get_explicit_selected_currency();
+
+		$this->assertSame( $expected, $currency ? $currency->get_code() : null );
+	}
+
+	public function provider_disabled_currency_override_sources(): array {
+		return [
+			'subscription cart'       => [ true, 'EUR' ],
+			'another override source' => [ false, null ],
+		];
+	}
+
 	public function test_get_selected_currency_does_not_trigger_null_offset_deprecation_without_stored_currency() {
 		// Regression test for WOOPMNT-6238. With no currency stored for the user or
 		// session, the resolved currency code is null. Subscripting the enabled
@@ -908,6 +940,35 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			// Only the recalculation is gated out of admin; the stamp hook stays registered everywhere.
 			$this->assertNotFalse( has_action( 'woocommerce_after_calculate_totals', [ $this->multi_currency, 'record_cart_totals_currency' ] ) );
 		} finally {
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
+	 * A checkout posted to admin-ajax.php is a storefront checkout: the renewal keeps the subscription's currency, and
+	 * other products are priced in it.
+	 */
+	public function test_a_renewal_checkout_posted_to_admin_ajax_keeps_the_subscription_currency() {
+		// Hooks left by the set_up() instance and by other suites would answer for the gates under test.
+		remove_all_filters( 'woocommerce_currency' );
+		remove_all_filters( 'woocommerce_product_get_price' );
+		remove_all_filters( 'wcpay_multi_currency_override_selected_currency' );
+		$other_product = WC_Helper_Product::create_simple_product();
+
+		set_current_screen( 'dashboard' );
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		$_REQUEST['action'] = 'woocommerce_checkout';
+
+		try {
+			$this->init_multi_currency();
+			$this->put_subscription_renewal_in_cart( Currency_Code::CANADIAN_DOLLAR );
+
+			$this->assertSame( 'CAD', get_woocommerce_currency() );
+			// 10 USD at 1.206823, ceiled to CAD's default 1.00 rounding.
+			$this->assertEquals( 13, wc_get_product( $other_product->get_id() )->get_price() );
+		} finally {
+			unset( $_REQUEST['action'] );
+			remove_filter( 'wp_doing_ajax', '__return_true' );
 			set_current_screen( 'front' );
 		}
 	}
@@ -2948,6 +3009,33 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 
+	/**
+	 * @dataProvider provider_selected_disabled_currency_operands
+	 */
+	public function test_get_raw_conversion_accepts_the_selected_currency_when_it_is_not_enabled( string $to_currency, string $from_currency, float $expected ) {
+		$this->put_subscription_renewal_in_cart( Currency_Code::EURO );
+
+		$converted = $this->multi_currency->get_raw_conversion( 10.0, $to_currency, $from_currency );
+
+		$this->assertEqualsWithDelta( $expected, $converted, 0.000001 );
+	}
+
+	public function provider_selected_disabled_currency_operands(): array {
+		return [
+			'to the selected currency'   => [ Currency_Code::EURO, '', 8.26381 ],
+			'from the selected currency' => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO, 12.100956 ],
+		];
+	}
+
+	public function test_get_raw_conversion_throws_for_a_disabled_currency_that_is_not_selected() {
+		$this->put_subscription_renewal_in_cart( Currency_Code::EURO );
+
+		$this->expectException( InvalidCurrencyException::class );
+		$this->expectExceptionMessage( 'Invalid currency passed to get_raw_conversion: CLP' );
+
+		$this->multi_currency->get_raw_conversion( 10.0, Currency_Code::CHILEAN_PESO );
+	}
+
 	public function test_get_raw_conversion_throws_exception_on_invalid_from_rate() {
 		// Arrange: Update a valid currency to be enabled and have a zero conversion rate.
 		$this->mock_enabled_currencies[]        = 'BAM';
@@ -3986,6 +4074,37 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		foreach ( $settings as $setting ) {
 			delete_option( 'wcpay_multi_currency_' . $setting . '_' . strtolower( $currency_code ) );
 		}
+	}
+
+	/**
+	 * Loads the compatibility classes and fills the cart with the renewal of a subscription in the given currency,
+	 * the way Subscriptions rebuilds the cart from a renewal order.
+	 *
+	 * @param string $currency_code The subscription's currency.
+	 */
+	private function put_subscription_renewal_in_cart( string $currency_code ) {
+		remove_all_filters( 'wcpay_multi_currency_override_selected_currency' );
+		$this->multi_currency->get_compatibility()->init_compatibility_classes();
+
+		$subscription = new WC_Subscription( self::RENEWAL_SUBSCRIPTION_ID );
+		$subscription->set_currency( $currency_code );
+		WC_Subscriptions::set_wcs_get_subscription(
+			function () use ( $subscription ) {
+				return $subscription;
+			}
+		);
+
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->set_cart_contents(
+			[
+				'renewal' => [
+					'subscription_renewal' => [ 'subscription_id' => self::RENEWAL_SUBSCRIPTION_ID ],
+					'product_id'           => $product->get_id(),
+					'key'                  => 'renewal',
+					'data'                 => $product,
+				],
+			]
+		);
 	}
 
 	private function init_multi_currency( $mock_api_client = null, $wcpay_account_connected = true, $mock_account = null, $mock_cache = null, $mock_caching_environment = null, $run_init = true ) {
