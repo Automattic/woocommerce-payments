@@ -1,8 +1,8 @@
 /**
  * External dependencies
  */
-import React, { useId } from 'react';
-import { Badge, Button, Link, Stack, Text } from '@wordpress/ui';
+import React from 'react';
+import { Badge, CheckboxControl, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
 type Settings = Record< string, unknown >;
@@ -38,35 +38,28 @@ export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
  */
 export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const isTest = isTestModeActive( data );
-	const isDevMode = data.is_dev_mode_enabled === true;
-	const statusDescriptionId = useId();
-	// Says what the selected mode does, which holds before the change is saved. The rows below say whether payments and payouts work.
-	let statusDescription = isTest
-		? __(
-				'In test mode, orders are simulated and customers aren’t charged.',
-				'woocommerce-payments'
-			)
-		: __(
-				'In live mode, customers are charged for their orders.',
-				'woocommerce-payments'
-			);
-	// The button below is disabled for these accounts, and this says why.
+	// The checkbox is disabled for these accounts, and its description says why.
 	let lockReason = '';
-	if ( isDevMode ) {
+	if ( data.is_dev_mode_enabled === true ) {
 		lockReason = __(
-			'You can’t switch modes while development mode is on.',
+			'You can’t change this while development mode is on.',
 			'woocommerce-payments'
 		);
 	} else if ( isTestAccount( data ) ) {
 		lockReason = __(
-			'Test accounts stay in test mode until you activate payments.',
+			'You can’t change this while using a test account.',
 			'woocommerce-payments'
 		);
 	}
-	const isLocked = lockReason !== '';
-	if ( isLocked ) {
-		statusDescription = `${ statusDescription } ${ lockReason }`;
-	}
+	const testModeDescription = [
+		__(
+			'Orders are simulated and customers aren’t charged.',
+			'woocommerce-payments'
+		),
+		lockReason,
+	]
+		.filter( Boolean )
+		.join( ' ' );
 	const accountStatus = wcpaySettings.accountStatus;
 	const paymentsEnabled = accountStatus?.paymentsEnabled === true;
 	const depositsStatus =
@@ -82,50 +75,29 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 		// eslint-disable-next-line jsx-a11y/no-redundant-roles
 		<ul role="list" className="wcpay-settings-screen__item-group">
 			<li className="wcpay-settings-screen__item-group-row">
-				<Stack
-					direction="row"
-					justify="space-between"
-					align="center"
-					gap="md"
-				>
-					<Stack direction="column" gap="xs">
-						<Stack direction="row" align="center" gap="sm">
-							<Text className="wcpay-settings-screen__item-label">
-								{ __(
-									'Connection status',
-									'woocommerce-payments'
-								) }
-							</Text>
-							<ConnectionStatusBadge item={ data } />
-						</Stack>
-						<Text
-							id={ statusDescriptionId }
-							variant="body-sm"
-							className="wcpay-settings-screen__item-muted"
-						>
-							{ statusDescription }
+				<Stack direction="column" gap="sm">
+					<Stack direction="row" align="center" gap="sm">
+						<Text className="wcpay-settings-screen__item-label">
+							{ __(
+								'Connection status',
+								'woocommerce-payments'
+							) }
 						</Text>
+						<ConnectionStatusBadge item={ data } />
 					</Stack>
-					<Button
-						className="wcpay-settings-screen__connection-action"
-						variant="outline"
-						size="compact"
-						disabled={ isLocked }
-						aria-describedby={ statusDescriptionId }
-						onClick={ () =>
-							onChange( { is_test_mode_enabled: ! isTest } )
+					{ /* A checkbox, not a button or switch: the change applies when the page is saved. */ }
+					<CheckboxControl
+						label={ __(
+							'Enable test mode',
+							'woocommerce-payments'
+						) }
+						description={ testModeDescription }
+						checked={ isTest }
+						disabled={ lockReason !== '' }
+						onCheckedChange={ ( checked ) =>
+							onChange( { is_test_mode_enabled: checked } )
 						}
-					>
-						{ isTest
-							? __(
-									'Switch to live mode',
-									'woocommerce-payments'
-								)
-							: __(
-									'Switch to test mode',
-									'woocommerce-payments'
-								) }
-					</Button>
+					/>
 				</Stack>
 			</li>
 

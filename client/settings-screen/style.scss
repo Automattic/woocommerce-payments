@@ -262,11 +262,6 @@
 	}
 }
 
-// The row's text wraps first, so the button keeps its width.
-.wcpay-settings-screen__connection-action {
-	flex-shrink: 0;
-}
-
 .wcpay-settings-screen__item-label {
 	font-weight: var( --wpds-typography-font-weight-emphasis );
 }

@@ -13,6 +13,15 @@ import {
 } from '../connection-details';
 
 describe( 'ConnectionDetails', () => {
+	// jsdom has no PointerEvent, which the checkbox creates on click.
+	const originalPointerEvent = window.PointerEvent;
+	beforeAll( () => {
+		window.PointerEvent ??= MouseEvent as typeof PointerEvent;
+	} );
+	afterAll( () => {
+		window.PointerEvent = originalPointerEvent;
+	} );
+
 	const originalWcpaySettings = ( global as Record< string, unknown > )
 		.wcpaySettings;
 	const originalConfig = ( global as Record< string, unknown > )
@@ -38,7 +47,7 @@ describe( 'ConnectionDetails', () => {
 			originalConfig;
 	} );
 
-	it( 'shows Live status and switches to test mode when clicked', () => {
+	it( 'shows Live status and enables test mode in the draft when ticked', () => {
 		const onChange = jest.fn();
 		render(
 			<ConnectionDetails
@@ -52,23 +61,23 @@ describe( 'ConnectionDetails', () => {
 
 		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
 		expect(
-			screen.getByText(
-				'In live mode, customers are charged for their orders.'
-			)
-		).toBeInTheDocument();
-		expect(
 			screen.getByRole( 'link', { name: 'View payouts' } )
 		).toHaveAttribute( 'href', 'https://example.com/payouts' );
 
-		fireEvent.click(
-			screen.getByRole( 'button', { name: 'Switch to test mode' } )
+		const testMode = screen.getByRole( 'checkbox', {
+			name: 'Enable test mode',
+		} );
+		expect( testMode ).not.toBeChecked();
+		expect( testMode ).toHaveAccessibleDescription(
+			'Orders are simulated and customers aren’t charged.'
 		);
+		fireEvent.click( testMode );
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_test_mode_enabled: true,
 		} );
 	} );
 
-	it( 'locks switching for test accounts and renders Test badge', () => {
+	it( 'locks test mode for test accounts and renders Test badge', () => {
 		// The settings endpoint reports the effective mode, which is test for a test account.
 		const item = {
 			is_test_mode_onboarding: true,
@@ -80,40 +89,23 @@ describe( 'ConnectionDetails', () => {
 
 		const onChange = jest.fn();
 		rerender( <ConnectionDetails data={ item } onChange={ onChange } /> );
-		const button = screen.getByRole( 'button', {
-			name: 'Switch to live mode',
+		const testMode = screen.getByRole( 'checkbox', {
+			name: 'Enable test mode',
 		} );
-		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
-		expect( button ).toHaveAccessibleDescription(
-			'In test mode, orders are simulated and customers aren’t charged. Test accounts stay in test mode until you activate payments.'
+		expect( testMode ).toBeChecked();
+		expect( testMode ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( testMode ).toHaveAccessibleDescription(
+			'Orders are simulated and customers aren’t charged. You can’t change this while using a test account.'
 		);
-		fireEvent.click( button );
+		fireEvent.click( testMode );
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
-	it( 'explains why the mode is locked in development mode', () => {
+	it( 'shows live mode without contradicting the lock when a filter turns test mode off for a test account', () => {
 		render(
 			<ConnectionDetails
 				data={ {
-					is_dev_mode_enabled: true,
-					is_test_mode_enabled: true,
-				} }
-				onChange={ jest.fn() }
-			/>
-		);
-
-		expect(
-			screen.getByRole( 'button', { name: 'Switch to live mode' } )
-		).toHaveAccessibleDescription(
-			'In test mode, orders are simulated and customers aren’t charged. You can’t switch modes while development mode is on.'
-		);
-	} );
-
-	it( 'shows live mode when a filter turns test mode off in development mode', () => {
-		render(
-			<ConnectionDetails
-				data={ {
-					is_dev_mode_enabled: true,
+					is_test_mode_onboarding: true,
 					is_test_mode_enabled: false,
 				} }
 				onChange={ jest.fn() }
@@ -121,10 +113,33 @@ describe( 'ConnectionDetails', () => {
 		);
 
 		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
-		expect(
-			screen.getByRole( 'button', { name: 'Switch to test mode' } )
-		).toHaveAccessibleDescription(
-			'In live mode, customers are charged for their orders. You can’t switch modes while development mode is on.'
+		const testMode = screen.getByRole( 'checkbox', {
+			name: 'Enable test mode',
+		} );
+		expect( testMode ).not.toBeChecked();
+		expect( testMode ).toHaveAccessibleDescription(
+			'Orders are simulated and customers aren’t charged. You can’t change this while using a test account.'
+		);
+	} );
+
+	it( 'explains why test mode is locked in development mode', () => {
+		render(
+			<ConnectionDetails
+				data={ {
+					is_dev_mode_enabled: true,
+					is_test_mode_onboarding: true,
+					is_test_mode_enabled: true,
+				} }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		const testMode = screen.getByRole( 'checkbox', {
+			name: 'Enable test mode',
+		} );
+		expect( testMode ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( testMode ).toHaveAccessibleDescription(
+			'Orders are simulated and customers aren’t charged. You can’t change this while development mode is on.'
 		);
 	} );
 
