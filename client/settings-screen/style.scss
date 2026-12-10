@@ -6,7 +6,8 @@
 
 	.payment-method-item__row {
 		display: grid;
-		grid-template-columns: auto minmax( 0, 1fr ) auto auto;
+		// The name column keeps its longest word, so on narrow screens the fees wrap instead of overlapping it.
+		grid-template-columns: auto minmax( min-content, 1fr ) auto auto;
 		grid-auto-flow: dense;
 		// The classic row paints white; here it sits on the card's surface, like its token colors.
 		background: none;
@@ -28,8 +29,13 @@
 		display: contents;
 	}
 
+	// The rows keep their desktop layout at every width, so the desktop label shows instead of the mobile one.
 	.payment-method-item__label--mobile {
 		display: none;
+	}
+
+	.payment-method-item__label--desktop {
+		display: inline-block;
 	}
 
 	.payment-method-item__label-container {
@@ -103,6 +109,7 @@
 		grid-row: 1;
 		align-self: start;
 		margin: 0;
+		white-space: normal;
 
 		.woocommerce-pill {
 			display: inline-flex;
@@ -188,16 +195,6 @@
 	}
 }
 
-.wcpay-settings-screen__test-account-notice {
-	p {
-		margin-block: 4px 12px;
-	}
-
-	.components-external-link {
-		margin-inline-start: 12px;
-	}
-}
-
 // The column WooCommerce's settings screen uses for its pages, so the sub-pages line up with the main page.
 // Positioned so visually hidden text stays inside the Page's scroll area.
 .wcpay-settings-screen__subpage {
@@ -233,10 +230,6 @@
 		padding-block-end: 0;
 		border-block-end: 0;
 	}
-}
-
-.wcpay-settings-screen__item-label {
-	font-weight: var( --wpds-typography-font-weight-emphasis );
 }
 
 // `Text` has no tone prop, so muted text takes its color from a token, as in the design system's settings page pattern.

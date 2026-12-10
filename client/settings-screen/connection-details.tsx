@@ -88,7 +88,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 			<li className="wcpay-settings-screen__item-group-row">
 				<Stack direction="column" gap="sm">
 					<Stack direction="row" align="center" gap="sm">
-						<Text className="wcpay-settings-screen__item-label">
+						<Text variant="heading-md">
 							{ __(
 								'Connection status',
 								'woocommerce-payments'
@@ -115,7 +115,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 			<li className="wcpay-settings-screen__item-group-row">
 				<Stack direction="column" gap="xs">
 					<Stack direction="row" align="center" gap="sm">
-						<Text className="wcpay-settings-screen__item-label">
+						<Text variant="heading-md">
 							{ __(
 								'Accepting payments',
 								'woocommerce-payments'
@@ -159,7 +159,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 			<li className="wcpay-settings-screen__item-group-row">
 				<Stack direction="column" gap="xs">
 					<Stack direction="row" align="center" gap="sm">
-						<Text className="wcpay-settings-screen__item-label">
+						<Text variant="heading-md">
 							{ __(
 								'Receiving payouts',
 								'woocommerce-payments'
