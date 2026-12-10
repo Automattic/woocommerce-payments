@@ -85,6 +85,21 @@ describe( 'ConnectionDetails', () => {
 		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
+	it( 'explains why live mode is unavailable in development mode', () => {
+		render(
+			<ConnectionDetails
+				data={ { is_dev_mode_enabled: true } }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect(
+			screen.getByRole( 'button', { name: 'Switch to live mode' } )
+		).toHaveAccessibleDescription(
+			'Your store is in development mode, so payments are simulated. Turn off development mode to switch to live mode.'
+		);
+	} );
+
 	it( 'shows Restricted status with overview links when payments and payouts are disabled', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			accountStatus: {
