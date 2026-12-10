@@ -336,7 +336,10 @@ class FrontendPrices {
 			]
 		);
 		foreach ( $this->convert_price_filter_query_vars( $bounds ) as $key => $value ) {
-			$query->set( $key, $value );
+			// A bound left as it was stays untouched, so a callback that changed it before this one keeps its change.
+			if ( $value !== $bounds[ $key ] ) {
+				$query->set( $key, $value );
+			}
 		}
 	}
 

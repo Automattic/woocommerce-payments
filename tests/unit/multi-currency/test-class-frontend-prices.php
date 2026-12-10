@@ -1776,6 +1776,27 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A `pre_get_posts` callback that ran first keeps its change when there is nothing to convert, as on develop.
+	 */
+	public function test_convert_main_query_price_filter_vars_keeps_earlier_changes_when_nothing_converts() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$query = $this->main_product_query(
+			'product_query',
+			[
+				'min_price' => '30',
+				'max_price' => '40',
+			]
+		);
+		$query->set( 'min_price', '25' );
+		unset( $query->query_vars['max_price'] );
+
+		$this->frontend_prices->convert_main_query_price_filter_vars( $query );
+
+		$this->assertSame( '25', $query->get( 'min_price' ) );
+		$this->assertArrayNotHasKey( 'max_price', $query->query_vars );
+	}
+
+	/**
 	 * Secondary queries build their own vars: a Product Collection's are converted where WooCommerce builds them.
 	 */
 	public function test_convert_main_query_price_filter_vars_leaves_other_queries() {
