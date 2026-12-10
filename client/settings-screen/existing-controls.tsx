@@ -27,10 +27,7 @@ import {
 } from '../data/settings';
 import FormBusyState from '../components/form-busy-state';
 import { PaymentMethodItemToggleContext } from '../components/payment-method-item';
-import {
-	createSettingsRegistry,
-	getCurrentEntityName,
-} from './settings-registry';
+import { getSettingsRegistry, getCurrentEntityName } from './settings-registry';
 import PaymentRequestButtonPreview from '../settings/express-checkout-settings/payment-request-button-preview';
 import { getExpressCheckoutConfig } from 'utils/express-checkout';
 
@@ -58,7 +55,7 @@ const ExistingSettings = ( { children }: React.PropsWithChildren ) => {
 	const parent = useRegistry();
 	const name = getCurrentEntityName();
 	const registry = useMemo(
-		() => createSettingsRegistry( parent, name ),
+		() => getSettingsRegistry( parent, name ),
 		[ parent, name ]
 	);
 	return (
