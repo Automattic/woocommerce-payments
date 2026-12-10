@@ -54,23 +54,27 @@ type PendingUpload = {
 };
 
 /**
- * Reads a file object from the REST API, which this code didn't create, so each field is checked.
+ * Reads a file object from the REST API, which this code didn't create, so each field is checked
+ * on its own and a missing or malformed one is left out.
  *
  * @param file The response of `POST /file` or `GET /file/{id}/details`.
  */
-const toLogoDetails = ( file: unknown ): LogoDetails | undefined => {
+const readFileDetails = ( file: unknown ): Partial< LogoDetails > => {
 	const { filename, type, size } = ( file ?? {} ) as Record<
 		string,
 		unknown
 	>;
-	if ( typeof filename !== 'string' || ! filename ) {
-		return undefined;
-	}
 	return {
-		name: filename,
+		name: typeof filename === 'string' && filename ? filename : undefined,
 		type: typeof type === 'string' && type ? type : undefined,
 		size: Number.isFinite( size ) ? ( size as number ) : undefined,
 	};
+};
+
+/** The file type of an accepted image, from its MIME type, such as `png`. */
+const typesByMime: Record< string, string > = {
+	'image/png': 'png',
+	'image/jpeg': 'jpg',
 };
 
 /**
@@ -382,11 +386,12 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		}
 		apiFetch( { path } )
 			.then( ( file ) => {
-				const fileDetails = toLogoDetails( file );
-				if ( isCurrent && fileDetails ) {
+				const fileDetails = readFileDetails( file );
+				const { name: fileName } = fileDetails;
+				if ( isCurrent && fileName ) {
 					setDetailsById( ( current ) => ( {
 						...current,
-						[ logoId ]: fileDetails,
+						[ logoId ]: { ...fileDetails, name: fileName },
 					} ) );
 				}
 			} )
@@ -453,7 +458,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		);
 		// The row goes away. When it had focus, move focus to the picker button, after it shows
 		// the new logo.
-		const uploadedDetails = toLogoDetails( uploaded );
+		const uploadedDetails = readFileDetails( uploaded );
 		flushSync( () => {
 			setPending( undefined );
 			setUploadedId( id );
@@ -461,9 +466,12 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 				...current,
 				// The response may leave out a detail, so the chosen file fills it in.
 				[ id ]: {
-					name: uploadedDetails?.name ?? file.name,
-					type: uploadedDetails?.type ?? getExtension( file.name ),
-					size: uploadedDetails?.size ?? file.size,
+					name: uploadedDetails.name ?? file.name,
+					type:
+						uploadedDetails.type ??
+						typesByMime[ file.type ] ??
+						getExtension( file.name ),
+					size: uploadedDetails.size ?? file.size,
 				},
 			} ) );
 			onChange( { woopay_store_logo: id } );

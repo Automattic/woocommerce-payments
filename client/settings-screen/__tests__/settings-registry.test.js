@@ -129,6 +129,8 @@ it( 'reads and writes a sub-page draft instead of the entity', () => {
 		registry.select( SETTINGS_STORE_NAME ).getPaymentRequestButtonTheme()
 	).toBe( 'light' );
 
+	// A sub-page keeps edits made during a save as unsaved changes.
+	parent.dispatch( draftStoreName ).setDraftSaving( subPage, true );
 	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
 
 	expect( parent.select( draftStoreName ).getDraft( subPage ).edits ).toEqual(

@@ -10,15 +10,17 @@ import {
 	waitFor,
 } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { dispatch, register } from '@wordpress/data';
+import { dispatch, register, select } from '@wordpress/data';
 import { rest } from 'msw';
 
 /**
  * Internal dependencies
  */
 import { stage as Stage } from '../stage';
-import { createDraftStore } from '../draft';
+import { createDraftStore, Draft, draftStoreName } from '../draft';
 import { server } from '../../../../tests/js/utilities/msw-server';
+
+type DraftSelectors = { getDraft: ( page: string ) => Draft };
 
 // WordPress loads one `wp-data` script, so the form and core-data share a registry. Resolve the
 // copy that core-data uses, as the project's own copy is older.
@@ -173,13 +175,21 @@ const serveRecord = ( {
 				await saveRequest;
 			} ),
 		// The response passes through `fetch` and core-data before the form settles.
-		finish: ( { fail = false } = {} ) =>
-			act( async () => {
+		finish: async ( { fail = false } = {} ) => {
+			await act( async () => {
 				await saveRequest;
 				shouldFail = fail;
 				finishSave();
-				await new Promise( ( resolve ) => setTimeout( resolve, 50 ) );
-			} ),
+			} );
+			// The save has settled once the page's draft says so, even if the page closed.
+			await waitFor( () =>
+				expect(
+					( select( draftStoreName ) as DraftSelectors ).getDraft(
+						name
+					).isSaving
+				).toBe( false )
+			);
+		},
 	};
 };
 

@@ -223,6 +223,20 @@ describe( 'StoreLogoControl', () => {
 		expect( speak ).toHaveBeenLastCalledWith( 'new-logo.png uploaded.' );
 	} );
 
+	it( 'shows the type of an uploaded image whose name has no extension', async () => {
+		const { container } = renderControl();
+
+		userEvent.upload(
+			getFileInput( container ),
+			createFile( 'logo', 'image/png' )
+		);
+		await settleUpload( 0, { id: newLogoId, filename: 'logo' } );
+
+		expect(
+			screen.getByRole( 'button', { name: /^Replace\s*logo/ } )
+		).toHaveTextContent( 'PNG · 2 KB · Uploaded' );
+	} );
+
 	it( 'rejects a file that is not a PNG or JPG image and keeps the saved logo', async () => {
 		const { container, onChange } = renderControl( savedLogoId );
 		await screen.findByRole( 'button', {

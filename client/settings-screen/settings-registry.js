@@ -96,7 +96,9 @@ export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
 						name,
 						( ...args ) => {
 							const state = getState();
-							if ( state.isSaving ) {
+							// The main page ignores edits while it saves, as WooCommerce's form does. A
+							// sub-page's draft keeps them as unsaved changes.
+							if ( ! hasDraft && state.isSaving ) {
 								return;
 							}
 							const next = reducer(
