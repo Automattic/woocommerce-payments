@@ -2968,9 +2968,9 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 			->willReturn( 'usd' );
 
 		// A reused gateway (CLI, cron, renewals) still remembers the previous intent's charge, with its own rate.
-		$remember_intent_charge = new ReflectionMethod( $this->card_gateway, 'remember_intent_charge' );
-		$remember_intent_charge->setAccessible( true );
-		$remember_intent_charge->invoke(
+		$intent_charge = new ReflectionProperty( $this->card_gateway, 'intent_charge' );
+		$intent_charge->setAccessible( true );
+		$intent_charge->setValue(
 			$this->card_gateway,
 			new WC_Payments_API_Charge(
 				'ch_previous',

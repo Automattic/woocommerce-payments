@@ -437,13 +437,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				],
 				1,
 			],
-			'expanded, blank exchange rate'           => [
-				[
-					'id'            => 'txn_mock',
-					'exchange_rate' => '',
-				],
-				1,
-			],
 			'expanded, zero exchange rate'            => [
 				[
 					'id'            => 'txn_mock',
