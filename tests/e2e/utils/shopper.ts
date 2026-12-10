@@ -695,7 +695,11 @@ export const addSavedCard = async (
 	const zip = stripeFrame.getByLabel( 'ZIP Code' );
 	if ( zip ) await zip.fill( zipCode ?? '90210' );
 
-	await page.getByRole( 'button', { name: 'Add payment method' } ).click();
+	// A click can land in the Stripe iframe while it still moves; Playwright
+	// can't see events in cross-origin frames, so it reports the click as done.
+	await page
+		.getByRole( 'button', { name: 'Add payment method' } )
+		.press( 'Enter' );
 
 	// Wait for one of the expected outcomes:
 	//  - 3DS modal appears (Stripe iframe)
