@@ -7,6 +7,7 @@
 
 namespace WCPay\MultiCurrency;
 
+use WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyException;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyRateException;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
@@ -356,7 +357,7 @@ class MultiCurrency {
 		add_action( 'woocommerce_after_calculate_totals', [ $this, 'record_cart_totals_currency' ], PHP_INT_MAX );
 		add_action( 'woocommerce_cart_emptied', [ $this, 'clear_cart_totals_currency' ] );
 
-		$is_frontend_request = ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
+		$is_frontend_request = ! Utils::is_admin_request() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
 
 		if ( $is_frontend_request || Utils::is_store_api_request() ) {
 			// Make sure that this runs after the main init function.
@@ -1044,10 +1045,14 @@ class MultiCurrency {
 	 * Multi-Currency has nothing of its own to assert, so a third-party `woocommerce_currency`
 	 * filter should be left alone.
 	 *
-	 * A compatibility override always counts. A stored session or user-meta code only counts when
-	 * more than one currency is enabled: with a single currency nothing could have been selected,
-	 * so a stored code is stale state (an old `?currency=` link, meta from a time the store had more
-	 * currencies), not a choice to assert over other plugins' filters.
+	 * A compatibility override always counts while its currency is enabled. The Subscriptions compatibility's own
+	 * override also counts after the merchant disables that currency, as long as it is still available: a cart
+	 * rebuilt from a subscription or order keeps that order's amounts, so it keeps the order's currency too.
+	 *
+	 * A stored session or user-meta code only counts when more than one currency is enabled: with a
+	 * single currency nothing could have been selected, so a stored code is stale state (an old
+	 * `?currency=` link, meta from a time the store had more currencies), not a choice to assert over
+	 * other plugins' filters.
 	 *
 	 * @return Currency|null
 	 */
@@ -1056,7 +1061,7 @@ class MultiCurrency {
 		$override_code      = $this->compatibility->override_selected_currency();
 
 		if ( $override_code ) {
-			return $enabled_currencies[ $override_code ] ?? null;
+			return $enabled_currencies[ $override_code ] ?? $this->get_disabled_subscription_currency( $override_code );
 		}
 
 		if ( count( $enabled_currencies ) < 2 ) {
@@ -1079,6 +1084,23 @@ class MultiCurrency {
 	 */
 	public function get_selected_currency(): Currency {
 		return $this->get_explicit_selected_currency() ?? $this->get_default_currency();
+	}
+
+	/**
+	 * Gets the available currency for an override code the Subscriptions compatibility supplied, enabled or not.
+	 *
+	 * @param mixed $code The override code, which is not an enabled currency.
+	 *
+	 * @return Currency|null Null if another source supplied the code, or the currency isn't available.
+	 */
+	private function get_disabled_subscription_currency( $code ): ?Currency {
+		foreach ( $this->compatibility->get_compatibility_classes() as $compatibility_class ) {
+			if ( $compatibility_class instanceof WooCommerceSubscriptions && $compatibility_class->is_overridden_currency( $code ) ) {
+				return $this->get_available_currencies()[ $code ] ?? null;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -1271,13 +1293,21 @@ class MultiCurrency {
 			$from_currency = $this->get_default_currency()->get_code();
 		}
 
-		// We throw an exception if either of the currencies are not enabled.
+		// We throw an exception if either of the currencies is not enabled, unless it is the selected currency: a cart
+		// rebuilt from a subscription keeps the subscription's currency selected after the merchant disables it.
 		$to_currency   = strtoupper( $to_currency );
 		$from_currency = strtoupper( $from_currency );
 		foreach ( [ $to_currency, $from_currency ] as $code ) {
-			if ( ! isset( $enabled_currencies[ $code ] ) ) {
+			if ( isset( $enabled_currencies[ $code ] ) ) {
+				continue;
+			}
+
+			$selected_currency = $this->get_explicit_selected_currency();
+			if ( null === $selected_currency || $selected_currency->get_code() !== $code ) {
 				$this->log_and_throw_invalid_currency_exception( __FUNCTION__, $code );
 			}
+
+			$enabled_currencies[ $code ] = $selected_currency;
 		}
 
 		// Get the rates.

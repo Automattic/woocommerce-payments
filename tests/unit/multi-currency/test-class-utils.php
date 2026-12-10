@@ -24,20 +24,41 @@ class WCPay_Multi_Currency_Utils_Tests extends WCPAY_UnitTestCase {
 	private $original_server;
 
 	/**
+	 * $_REQUEST values the is_admin_request() test overwrites.
+	 *
+	 * @var array
+	 */
+	private $original_request;
+
+	/**
+	 * $_POST values the is_admin_request() test overwrites.
+	 *
+	 * @var array
+	 */
+	private $original_post;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
 
-		$this->utils           = new WCPay\MultiCurrency\Utils();
-		$this->original_server = $_SERVER;
+		$this->utils            = new WCPay\MultiCurrency\Utils();
+		$this->original_server  = $_SERVER;
+		$this->original_request = $_REQUEST;
+		$this->original_post    = $_POST;
 	}
 
 	/**
-	 * Restores $_SERVER so a leftover wp-admin referer does not make later suites look like admin requests.
+	 * Restores the request globals and the admin state, so a leftover wp-admin referer, admin screen or
+	 * checkout field does not make later suites look like admin or checkout requests.
 	 */
 	public function tear_down() {
-		$_SERVER = $this->original_server;
+		$_SERVER  = $this->original_server;
+		$_REQUEST = $this->original_request;
+		$_POST    = $this->original_post;
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+		set_current_screen( 'front' );
 
 		parent::tear_down();
 	}
@@ -99,5 +120,31 @@ class WCPay_Multi_Currency_Utils_Tests extends WCPAY_UnitTestCase {
 		} finally {
 			$this->utils->set_matched_store_api_route( false );
 		}
+	}
+
+	/**
+	 * A wp-admin request (is_admin() is true, as on admin-ajax.php) with the given request data.
+	 *
+	 * @dataProvider provider_is_admin_request
+	 */
+	public function test_is_admin_request( bool $doing_ajax, array $request, array $post, bool $expected ) {
+		set_current_screen( 'dashboard' );
+		if ( $doing_ajax ) {
+			add_filter( 'wp_doing_ajax', '__return_true' );
+		}
+		$_REQUEST = array_merge( $_REQUEST, $request, $post );
+		$_POST    = array_merge( $_POST, $post );
+
+		$this->assertSame( $expected, $this->utils->is_admin_request() );
+	}
+
+	public function provider_is_admin_request(): array {
+		return [
+			'checkout action without checkout fields' => [ true, [ 'action' => 'woocommerce_checkout' ], [], false ],
+			'place order posted to another action'    => [ true, [ 'action' => 'heartbeat' ], [ 'woocommerce_checkout_place_order' => '1' ], false ],
+			'update totals posted without an action'  => [ true, [], [ 'woocommerce_checkout_update_totals' => '1' ], false ],
+			'wp-admin add order item AJAX'            => [ true, [ 'action' => 'woocommerce_add_order_item' ], [], true ],
+			'checkout fields posted outside AJAX'     => [ false, [], [ 'woocommerce_checkout_place_order' => '1' ], true ],
+		];
 	}
 }

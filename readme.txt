@@ -2,9 +2,9 @@
 Contributors: woocommerce, automattic
 Tags: woocommerce payments, apple pay, credit card, google pay, payment gateway
 Requires at least: 6.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 11.3.0
+Stable tag: 11.3.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -94,6 +94,11 @@ You can read our Terms of Service and other policies [here](https://woocommerce.
 4. Manage Disputes
 
 == Changelog ==
+
+= 11.3.1 - 2026-12-10 =
+* Fix - Fix compatibility of multi-currency tests with WooCommerce 11.3.1 and later.
+* Fix - Improve checkout and subscription checks for order totals, billing dates and currencies.
+* Dev - Bump WP tested up to version to 7.2
 
 = 11.3.0 - 2026-11-11 =
 * Add - Add a Payments Overview task for payments flagged by an early fraud warning

@@ -115,6 +115,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		WC()->session->set( 'wcs_renewal_coupons', null );
 		WC()->session->set( 'wcpay_multi_currency_unconverted_session_coupons', null );
 		unset( $_GET['switch-subscription'], $_GET['_wcsnonce'] );
+		WC_Subscriptions::set_wcs_get_subscription( null );
 
 		parent::tear_down();
 	}
@@ -372,6 +373,34 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		$this->assertSame( 'yes', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
 	}
 
+	public function test_maybe_disable_mixed_cart_keeps_the_setting_for_a_store_currency_switch_on_a_single_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 401 ) ] );
+
+		$this->assertSame( 'yes', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
+	public function test_maybe_disable_mixed_cart_returns_no_for_a_switch_in_a_disabled_currency_on_a_single_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 402 ) ] );
+
+		$this->assertSame( 'no', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
+	public function test_maybe_disable_mixed_cart_checks_every_switch_on_a_single_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 401 ), $this->switch_cart_item( 402 ) ] );
+
+		$this->assertSame( 'no', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
+	public function test_maybe_disable_mixed_cart_returns_no_for_a_store_currency_switch_on_a_multi_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::POUND_STERLING );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 401 ) ] );
+
+		$this->assertSame( 'no', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
 	// Returns currency code due to code was passed.
 	public function test_override_selected_currency_return_currency_code_when_code_passed() {
 		// Arrange: Create a subscription and cart_items to be used.
@@ -417,6 +446,31 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 
 		// Act/Assert: Confirm the currency is what we set.
 		$this->assertSame( 'EUR', $this->woocommerce_subscriptions->override_selected_currency( false ) );
+	}
+
+	public function test_override_selected_currency_uses_the_first_cart_item_before_the_session_cart() {
+		$currencies = [
+			401 => Currency_Code::JAPANESE_YEN,
+			402 => Currency_Code::POUND_STERLING,
+			403 => Currency_Code::CANADIAN_DOLLAR,
+		];
+		WC_Subscriptions::set_wcs_get_subscription(
+			function ( $id ) use ( $currencies ) {
+				$subscription = new WC_Subscription( $id );
+				$subscription->set_currency( $currencies[ $id ] );
+				return $subscription;
+			}
+		);
+		$renewal = function ( $id ) {
+			return [
+				'subscription_renewal' => [ 'subscription_id' => $id ],
+				'product_id'           => $this->mock_product->get_id(),
+			];
+		};
+		WC()->session->set( 'cart', [ $renewal( 403 ) ] );
+		WC()->cart->set_cart_contents( [ $renewal( 401 ), $renewal( 402 ) ] );
+
+		$this->assertSame( 'JPY', $this->woocommerce_subscriptions->override_selected_currency( false ) );
 	}
 
 	/**
@@ -570,6 +624,17 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		$_GET['_wcsnonce']           = wp_create_nonce( 'wcs_switch_request' );
 
 		// Act/Assert: Confirm that false is returned.
+		$this->assertFalse( $this->woocommerce_subscriptions->override_selected_currency( false ) );
+	}
+
+	// Return false if the switching subscription no longer exists.
+	public function test_override_selected_currency_return_false_for_switch_request_when_subscription_missing() {
+		// Arrange: Point the switch request at a subscription id that does not exist.
+		$missing_subscription_id     = 999999;
+		$_GET['switch-subscription'] = $missing_subscription_id;
+		$_GET['_wcsnonce']           = wp_create_nonce( 'wcs_switch_request' );
+
+		// Act/Assert: Confirm that false is returned instead of an error.
 		$this->assertFalse( $this->woocommerce_subscriptions->override_selected_currency( false ) );
 	}
 
@@ -1555,6 +1620,48 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		return [
 			$mock_subscription,
 			$cart_items,
+		];
+	}
+
+	/**
+	 * Enables the given currencies, the first being the store currency. Subscription 401 is in USD, and 402 in GBP.
+	 *
+	 * @param string ...$codes The enabled currency codes.
+	 */
+	private function mock_enabled_currencies( string ...$codes ) {
+		$mock_localization = $this->createMock( MultiCurrencyLocalizationInterface::class );
+		$mock_localization->method( 'get_currency_format' )->willReturn( [ 'num_decimals' => 2 ] );
+		$enabled = [];
+		foreach ( $codes as $code ) {
+			$enabled[ $code ] = new Currency( $mock_localization, $code );
+		}
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( $enabled );
+		$this->mock_multi_currency->method( 'get_default_currency' )->willReturn( reset( $enabled ) );
+
+		$currencies = [
+			401 => Currency_Code::UNITED_STATES_DOLLAR,
+			402 => Currency_Code::POUND_STERLING,
+		];
+		WC_Subscriptions::set_wcs_get_subscription(
+			function ( $id ) use ( $currencies ) {
+				$subscription = new WC_Subscription( $id );
+				$subscription->set_currency( $currencies[ $id ] );
+				return $subscription;
+			}
+		);
+	}
+
+	/**
+	 * Returns a cart item switching the subscription.
+	 *
+	 * @param int $subscription_id The subscription id.
+	 *
+	 * @return array
+	 */
+	private function switch_cart_item( int $subscription_id ): array {
+		return [
+			'subscription_switch' => [ 'subscription_id' => $subscription_id ],
+			'product_id'          => $this->mock_product->get_id(),
 		];
 	}
 }

@@ -207,6 +207,42 @@ class WC_Payments_Subscription_Service {
 	}
 
 	/**
+	 * Checks if the WC subscription was bought to replace one that is pending cancellation and still paid for.
+	 *
+	 * Resubscribing during a prepaid term costs nothing at checkout, and subscriptions core sets the new
+	 * subscription's next payment to the end of that term. Subscriptions core records the resubscribe on the
+	 * checkout order on `woocommerce_checkout_subscription_created`, from a callback registered before WooPayments
+	 * registers `create_subscription()` on the same hook, so the relation is available when this runs.
+	 *
+	 * @param WC_Subscription $subscription WC subscription created at checkout.
+	 *
+	 * @return bool Whether the first payment is due when the replaced subscription's prepaid term ends.
+	 */
+	private function is_resubscribe_within_prepaid_term( WC_Subscription $subscription ): bool {
+		// Synced subscriptions keep the first payment date rules in has_delayed_payment().
+		if ( class_exists( 'WC_Subscriptions_Synchroniser' ) && WC_Subscriptions_Synchroniser::is_syncing_enabled() && WC_Subscriptions_Synchroniser::subscription_contains_synced_product( $subscription ) ) {
+			return false;
+		}
+
+		$next_payment = $subscription->get_time( 'next_payment' );
+
+		foreach ( wcs_get_subscriptions_for_resubscribe_order( $subscription->get_parent_id() ) as $resubscribed_subscription ) {
+			// The lookup returns false for a related subscription that can't be loaded.
+			if ( ! $resubscribed_subscription instanceof WC_Subscription ) {
+				continue;
+			}
+
+			$prepaid_term_end = $resubscribed_subscription->get_time( 'end' );
+
+			if ( $resubscribed_subscription->has_status( 'pending-cancel' ) && $prepaid_term_end > time() && $prepaid_term_end === $next_payment ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
 	 * Gets the WC subscription associated with a WCPay subscription ID.
 	 *
 	 * @param string $wcpay_subscription_id WCPay subscription ID.
@@ -842,6 +878,8 @@ class WC_Payments_Subscription_Service {
 
 		if ( self::has_delayed_payment( $subscription ) ) {
 			$data['trial_end'] = max( $subscription->get_time( 'trial_end' ), $subscription->get_time( 'next_payment' ) );
+		} elseif ( ! $this->is_creating_subscription_from_update_payment_method && $this->is_resubscribe_within_prepaid_term( $subscription ) ) {
+			$data['trial_end'] = $subscription->get_time( 'next_payment' );
 		}
 
 		if ( ! empty( $one_time_items ) ) {

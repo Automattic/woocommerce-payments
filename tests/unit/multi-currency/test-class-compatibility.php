@@ -60,13 +60,16 @@ class WCPay_Multi_Currency_Compatibility_Tests extends WCPAY_UnitTestCase {
 		$this->compatibility = new Compatibility( $this->mock_multi_currency, $this->mock_utils );
 	}
 
-	public function test_init_compatibility_classes_does_not_add_classes_if_one_enabled_currencies() {
+	public function test_init_compatibility_classes_adds_only_the_subscriptions_class_if_one_enabled_currency() {
 		$this->mock_multi_currency
 			->method( 'get_enabled_currencies' )
 			->willReturn( [ 'USD' ] );
 
 		$this->compatibility->init_compatibility_classes();
-		$this->assertEquals( 0, count( $this->compatibility->get_compatibility_classes() ) );
+		$classes = $this->compatibility->get_compatibility_classes();
+
+		$this->assertCount( 1, $classes );
+		$this->assertInstanceOf( 'WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions', $classes[0] );
 	}
 
 	public function test_init_compatibility_classes_adds_classes_if_enabled_currencies() {

@@ -53,6 +53,13 @@ class Compatibility extends BaseCompatibility {
 	 * @return void
 	 */
 	public function init_compatibility_classes() {
+		// A cart rebuilt from a subscription keeps the subscription's amounts, so it keeps its currency too, even when
+		// only the store currency is enabled. No currency is enabled while Multi-Currency is off, so nothing loads then.
+		if ( 1 === count( $this->multi_currency->get_enabled_currencies() ) ) {
+			$this->compatibility_classes[] = new WooCommerceSubscriptions( $this->multi_currency, $this->utils );
+			return;
+		}
+
 		if ( 1 < count( $this->multi_currency->get_enabled_currencies() ) ) {
 			$this->compatibility_classes[] = new WooCommerceBookings( $this->multi_currency, $this->utils, $this->multi_currency->get_frontend_currencies() );
 			$this->compatibility_classes[] = new WooCommerceFedEx( $this->multi_currency, $this->utils );

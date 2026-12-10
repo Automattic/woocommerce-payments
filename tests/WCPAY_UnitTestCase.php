@@ -17,6 +17,11 @@ use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
  */
 class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	/**
+	 * Order total that is beyond the int range once converted to cents.
+	 */
+	const TOTAL_BEYOND_INT_RANGE = 184467440737095540;
+
+	/**
 	 * Copy of the shared `WC_Payments::mode()` state, restored after each test.
 	 *
 	 * @var \WCPay\Core\Mode|null

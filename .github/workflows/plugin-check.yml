@@ -34,17 +34,22 @@ jobs:
         run: unzip -q "${{ steps.build_plugin.outputs.release-filename }}" -d "$RUNNER_TEMP/plugin-check"
 
       # Pinned so a new release can't turn this check red on unrelated PRs.
+      # WP-CLI 3 runs commands in the admin context by default, where WooCommerce's
+      # first-activation redirect exits the next command with status 0 before it runs.
+      # --context=cli keeps every `wp` call out of admin_init, as WP-CLI 2 did.
+      # WP-CLI 3 also stopped lifting PHP's 128M memory_limit, which Plugin Check
+      # exceeds on this plugin; WordPress raises the limit to WP_MEMORY_LIMIT.
       - name: "Start WordPress"
         working-directory: ${{ runner.temp }}/plugin-check
         run: |
-          echo '{ "core": null, "mappings": { "wp-content/plugins/woocommerce-payments": "./woocommerce-payments" } }' > .wp-env.json
+          echo '{ "core": null, "config": { "WP_MEMORY_LIMIT": "1G" }, "mappings": { "wp-content/plugins/woocommerce-payments": "./woocommerce-payments" } }' > .wp-env.json
           npm install -g --no-fund @wordpress/env@11.16.0
           for attempt in 1 2 3; do wp-env start && break; [ "$attempt" = 3 ] && exit 1; sleep 10; done
-          wp-env run cli wp plugin install woocommerce --activate
+          wp-env run cli wp plugin install woocommerce --activate --context=cli
           # Install the release zip: `wp-env run` treats --version as its own flag and drops it,
           # so `--version=2.1.0` never reached WP-CLI and CI always got the latest Plugin Check.
-          wp-env run cli wp plugin install https://downloads.wordpress.org/plugin/plugin-check.2.1.0.zip --activate
-          wp-env run cli wp plugin activate woocommerce-payments
+          wp-env run cli wp plugin install https://downloads.wordpress.org/plugin/plugin-check.2.1.0.zip --activate --context=cli
+          wp-env run cli wp plugin activate woocommerce-payments --context=cli
 
       - name: "Run Plugin Check"
         working-directory: ${{ runner.temp }}/plugin-check
@@ -90,7 +95,7 @@ jobs:
             --format=strict-json --fields=file,line,type,code,message \
             --exclude-files="$(to_list "$EXCLUDE_FILES")" \
             --ignore-codes="$(to_list "$IGNORE_CODES")" \
-            --require=./wp-content/plugins/plugin-check/cli.php > results.txt
+            --require=./wp-content/plugins/plugin-check/cli.php --context=cli > results.txt
           cat results.txt
           # The CLI exits 0 even when it finds problems, so fail on any result
           # (warnings included) ourselves.
