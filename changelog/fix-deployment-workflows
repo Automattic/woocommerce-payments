@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Update the WordPress.org deploy action so its QIT activation tests run again instead of timing out after an hour.
