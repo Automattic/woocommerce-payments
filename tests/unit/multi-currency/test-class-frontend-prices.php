@@ -1732,6 +1732,30 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
 	}
 
+	/**
+	 * A bound of 1e14 or more must not come back as `1.0E+14`, which WooCommerce reads as 1.014, and one that
+	 * overflows to INF must not come back as `INF`, which it reads as 0.
+	 */
+	public function test_convert_price_filter_query_vars_keeps_large_bounds_readable() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING, '1.00', 0.5 );
+		$this->convert_price_filters_at_rate( 0.5 );
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => '50000000000001',
+				'max_price' => '1e308',
+			]
+		);
+
+		$this->assertSame(
+			[
+				'min_price' => '100000000000000',
+				'max_price' => '1e308',
+			],
+			$vars
+		);
+	}
+
 	public function test_convert_main_query_price_filter_vars_converts_the_main_query_once() {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->convert_price_filters_at_rate();

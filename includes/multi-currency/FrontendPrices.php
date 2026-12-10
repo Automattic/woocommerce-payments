@@ -491,7 +491,7 @@ class FrontendPrices {
 	 * @param bool  $is_max Whether the bound is the maximum.
 	 *
 	 * @return mixed The bound in the store currency as a string, or `$value` unchanged when it is not a
-	 *               finite, non-negative number, the currencies match, or the conversion fails.
+	 *               finite, non-negative number, the currencies match, or the conversion fails or overflows.
 	 */
 	private function convert_price_filter_bound( $value, bool $is_max ) {
 		if ( ! is_numeric( $value ) || (float) $value < 0 || ! is_finite( (float) $value ) ) {
@@ -522,7 +522,13 @@ class FrontendPrices {
 			return $value;
 		}
 
-		return (string) ( $is_max ? ceil( $converted ) : floor( $converted ) );
+		// A huge bound can overflow, and WooCommerce would read INF as 0.
+		if ( ! is_finite( $converted ) ) {
+			return $value;
+		}
+
+		// Not (string), which gives `1.0E+14` from 1e14 on, and WooCommerce reads that as 1.014.
+		return sprintf( '%.0f', $is_max ? ceil( $converted ) : floor( $converted ) );
 	}
 
 	/**
