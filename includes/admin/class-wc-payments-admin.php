@@ -952,7 +952,7 @@ class WC_Payments_Admin {
 
 
 	/**
-	 * Adds the account data and styles the existing settings controls need to the settings screen's script.
+	 * Adds the account data the existing settings controls need to the settings screen's script.
 	 *
 	 * @param mixed $handle The settings screen's script handle.
 	 */
@@ -963,7 +963,6 @@ class WC_Payments_Admin {
 		wp_add_inline_script( $handle, new Woo_Payments_Payment_Method_Definitions(), 'before' );
 		wp_localize_script( $handle, 'wcpaySettings', $this->get_js_settings() );
 		wp_localize_script( $handle, 'wcpayExpressCheckoutParams', $this->get_express_checkout_preview_params() );
-		wp_enqueue_style( 'WCPAY_ADMIN_SETTINGS' );
 	}
 
 	/**
