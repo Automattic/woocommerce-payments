@@ -49,6 +49,45 @@ type LogoDetails = {
 type PendingUpload = {
 	file: File;
 	status: 'uploading' | 'failed';
+	/** Why the upload failed, when the request says. */
+	error?: string;
+};
+
+/**
+ * Reads a file object from the REST API, which this code didn't create, so each field is checked.
+ *
+ * @param file The response of `POST /file` or `GET /file/{id}/details`.
+ */
+const toLogoDetails = ( file: unknown ): LogoDetails | undefined => {
+	const { filename, type, size } = ( file ?? {} ) as Record<
+		string,
+		unknown
+	>;
+	if ( typeof filename !== 'string' || ! filename ) {
+		return undefined;
+	}
+	return {
+		name: filename,
+		type: typeof type === 'string' && type ? type : undefined,
+		size: Number.isFinite( size ) ? ( size as number ) : undefined,
+	};
+};
+
+/**
+ * Returns the reason a request failed, or an empty string when it gives none. A rejected `apiFetch`
+ * can be an `Error`, a REST error object or something else, and its message can contain HTML.
+ *
+ * @param error The rejection.
+ */
+const getErrorMessage = ( error: unknown ) => {
+	const message = ( error as { message?: unknown } | null )?.message;
+	if ( typeof message !== 'string' ) {
+		return '';
+	}
+	return (
+		new DOMParser().parseFromString( message, 'text/html' ).body
+			.textContent ?? ''
+	).trim();
 };
 
 const acceptedTypes = [ 'image/png', 'image/jpeg' ];
@@ -80,7 +119,7 @@ const isAcceptedType = ( file: File ) =>
  *
  * @param name The filename.
  */
-const isolate = ( name: string ) => `⁨${ name }⁩`;
+const isolate = ( name: string ) => `\u2068${ name }\u2069`;
 
 const kbInBytes = 1024;
 const mbInBytes = 1024 * kbInBytes;
@@ -189,7 +228,7 @@ const FileDetails = ( {
  * the place of its type and size, and its remove button cancels the upload.
  */
 const PendingFile = ( {
-	pending: { file, status },
+	pending: { file, status, error },
 	rowRef,
 	removeRef,
 	onRetry,
@@ -257,6 +296,7 @@ const PendingFile = ( {
 						</>
 					) }
 				</div>
+				{ error && <Text variant="body-sm">{ error }</Text> }
 			</div>
 			<IconButton
 				ref={ removeRef }
@@ -313,22 +353,21 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 				logoId
 			) }/details`;
 		} catch {
+			// An ID that can't be a path segment has no details to ask for. The field shows the
+			// thumbnail with a generic name, as it does while the details load.
 			return;
 		}
-		apiFetch< UploadedFile >( { path } )
+		apiFetch( { path } )
 			.then( ( file ) => {
-				if ( isCurrent && file?.filename ) {
+				const fileDetails = toLogoDetails( file );
+				if ( isCurrent && fileDetails ) {
 					setDetailsById( ( current ) => ( {
 						...current,
-						[ logoId ]: {
-							name: file.filename as string,
-							type: file.type,
-							size: file.size,
-						},
+						[ logoId ]: fileDetails,
 					} ) );
 				}
 			} )
-			// The field still shows the thumbnail, with a generic name.
+			// The details only name the logo. Without them, the field keeps the generic name.
 			.catch( () => undefined );
 		return () => {
 			isCurrent = false;
@@ -345,6 +384,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		setPending( { file, status: 'uploading' } );
 
 		let uploaded: UploadedFile | undefined;
+		let uploadError = '';
 		try {
 			uploaded = await uploadFile( {
 				file,
@@ -352,31 +392,38 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 				trackingKey: 'woopay-store-logo',
 				signal: controller.signal,
 			} );
-		} catch {
-			uploaded = undefined;
+		} catch ( requestError ) {
+			uploadError = getErrorMessage( requestError );
 		}
 		if ( controller.signal.aborted ) {
 			return;
 		}
 		abortRef.current = undefined;
 
-		if ( ! uploaded?.id ) {
+		const id = uploaded?.id;
+		if ( typeof id !== 'string' || ! id ) {
 			// Keep the previous logo, so a failed upload loses nothing.
-			setPending( { file, status: 'failed' } );
+			setPending( { file, status: 'failed', error: uploadError } );
+			const failure = sprintf(
+				/* translators: %s: The name of the file that couldn't be uploaded. */
+				__( 'Couldn’t upload %s.', 'woocommerce-payments' ),
+				file.name
+			);
 			speak(
-				sprintf(
-					/* translators: %s: The name of the file that couldn't be uploaded. */
+				[
+					failure,
+					uploadError,
 					__(
-						'Couldn’t upload %s. Select “Retry” to try again.',
+						'Select “Retry” to try again.',
 						'woocommerce-payments'
 					),
-					file.name
-				)
+				]
+					.filter( Boolean )
+					.join( ' ' )
 			);
 			return;
 		}
 
-		const { id } = uploaded;
 		const ownerDocument = pendingRowRef.current?.ownerDocument;
 		const hadFocus = !! pendingRowRef.current?.contains(
 			ownerDocument?.activeElement ?? null
@@ -388,10 +435,10 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 			setUploadedId( id );
 			setDetailsById( ( current ) => ( {
 				...current,
-				[ id ]: {
-					name: uploaded?.filename || file.name,
-					type: uploaded?.type || getExtension( file.name ),
-					size: uploaded?.size ?? file.size,
+				[ id ]: toLogoDetails( uploaded ) ?? {
+					name: file.name,
+					type: getExtension( file.name ),
+					size: file.size,
 				},
 			} ) );
 			onChange( { woopay_store_logo: id } );

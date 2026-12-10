@@ -69,9 +69,9 @@ const settleUpload = async ( index: number, value: unknown ) => {
 	} );
 };
 
-const failUpload = async ( index: number ) => {
+const failUpload = async ( index: number, error: unknown ) => {
 	await act( async () => {
-		uploads[ index ].reject( new Error( 'Upload failed.' ) );
+		uploads[ index ].reject( error );
 	} );
 };
 
@@ -148,6 +148,20 @@ describe( 'StoreLogoControl', () => {
 		).toBeInTheDocument();
 	} );
 
+	it( 'names the saved logo generically when its details have an unexpected shape', async () => {
+		mockApiFetch.mockImplementation( () =>
+			Promise.resolve( { id: savedLogoId, filename: 42 } )
+		);
+
+		renderControl( savedLogoId );
+
+		expect(
+			await screen.findByRole( 'button', {
+				name: /^Replace\s*Current logo/,
+			} )
+		).toBeInTheDocument();
+	} );
+
 	it( 'uploads a chosen image and saves its ID', async () => {
 		const { container, onChange } = renderControl();
 
@@ -205,7 +219,7 @@ describe( 'StoreLogoControl', () => {
 
 		expect(
 			screen.getByText(
-				'Couldn’t use ⁨logo.gif⁩. Choose a PNG or JPG image.'
+				'Couldn’t use \u2068logo.gif\u2069. Choose a PNG or JPG image.'
 			)
 		).toBeInTheDocument();
 		expect( uploads ).toHaveLength( 0 );
@@ -230,7 +244,7 @@ describe( 'StoreLogoControl', () => {
 
 		expect(
 			screen.getByText(
-				'Couldn’t use ⁨big-logo.png⁩. Choose an image of 498 KB or less.'
+				'Couldn’t use \u2068big-logo.png\u2069. Choose an image of 498 KB or less.'
 			)
 		).toBeInTheDocument();
 		expect( uploads ).toHaveLength( 0 );
@@ -247,24 +261,37 @@ describe( 'StoreLogoControl', () => {
 			getFileInput( container ),
 			createFile( 'new-logo.png', 'image/png' )
 		);
-		await failUpload( 0 );
+		// A REST error arrives as a plain object, and its message can contain HTML.
+		await failUpload( 0, {
+			code: 'wcpay_file_upload_failed',
+			message: 'The file is <strong>not</strong> a valid image.',
+		} );
 
 		expect( screen.getByText( 'Couldn’t upload' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'The file is not a valid image.' )
+		).toBeInTheDocument();
+		expect( speak ).toHaveBeenLastCalledWith(
+			'Couldn’t upload new-logo.png. The file is not a valid image. Select “Retry” to try again.'
+		);
 		expect( onChange ).not.toHaveBeenCalled();
 		expect(
 			screen.getByRole( 'button', { name: /^Replace\s*saved-logo\.png/ } )
 		).toBeInTheDocument();
 		expect( recordEvent ).toHaveBeenCalledWith(
 			'wcpay_merchant_settings_upload_failed',
-			{ message: 'Upload failed.' }
+			{ message: 'The file is <strong>not</strong> a valid image.' }
 		);
 
 		userEvent.click( screen.getByRole( 'button', { name: 'Retry' } ) );
 
 		expect( uploads ).toHaveLength( 2 );
 		expect(
+			screen.queryByText( 'The file is not a valid image.' )
+		).not.toBeInTheDocument();
+		expect(
 			screen.getByRole( 'button', {
-				name: 'Cancel upload of ⁨new-logo.png⁩',
+				name: 'Cancel upload of \u2068new-logo.png\u2069',
 			} )
 		).toHaveFocus();
 
@@ -288,7 +315,7 @@ describe( 'StoreLogoControl', () => {
 		);
 		userEvent.click(
 			screen.getByRole( 'button', {
-				name: 'Cancel upload of ⁨new-logo.png⁩',
+				name: 'Cancel upload of \u2068new-logo.png\u2069',
 			} )
 		);
 
@@ -347,7 +374,7 @@ describe( 'StoreLogoControl', () => {
 
 		expect(
 			screen.getByText(
-				'Couldn’t use ⁨logo.pdf⁩. Choose a PNG or JPG image.'
+				'Couldn’t use \u2068logo.pdf\u2069. Choose a PNG or JPG image.'
 			)
 		).toBeInTheDocument();
 		expect( uploads ).toHaveLength( 0 );
