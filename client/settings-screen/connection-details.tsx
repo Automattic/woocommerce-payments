@@ -2,6 +2,7 @@
  * External dependencies
  */
 import React, { useState } from 'react';
+import { useEntityRecord } from '@wordpress/core-data';
 import { Badge, CheckboxControl, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
@@ -10,6 +11,7 @@ import { __ } from '@wordpress/i18n';
  */
 import TestModeConfirmationModal from '../settings/general-settings/test-mode-confirm-modal';
 import { recordEvent } from 'wcpay/tracks';
+import { getCurrentEntityName } from './settings-registry';
 
 type Settings = Record< string, unknown >;
 
@@ -25,9 +27,19 @@ const isTestAccount = ( item: Settings ) =>
 const isTestModeActive = ( item: Settings ) =>
 	item.is_test_mode_enabled === true;
 
-/** Badge rendered in the collapsed `WooPayments connection` card header via DataForm `summary`. */
+/**
+ * Badge rendered in the collapsed `WooPayments connection` card header via DataForm `summary`.
+ * It shows the saved mode, as the design system's settings page pattern asks for statuses, so an
+ * unsaved change to the test mode checkbox doesn't claim that payments already changed.
+ */
 export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
-	const isTest = isTestModeActive( item );
+	const { kind, recordId } = wcpaySettingsScreenConfig;
+	const { record } = useEntityRecord< Settings >(
+		kind,
+		getCurrentEntityName(),
+		recordId
+	);
+	const isTest = isTestModeActive( record || item );
 	return (
 		<Badge intent={ isTest ? 'informational' : 'stable' }>
 			{ isTest
@@ -60,7 +72,7 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	}
 	const testModeDescription = [
 		__(
-			'Orders are simulated and customers aren’t charged.',
+			'In test mode, orders are simulated and customers aren’t charged.',
 			'woocommerce-payments'
 		),
 		lockReason,
