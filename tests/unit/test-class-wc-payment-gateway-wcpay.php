@@ -4928,6 +4928,67 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->card_gateway->process_payment_for_order( WC()->cart, $payment_information );
 	}
 
+	public function test_process_payment_for_order_ignores_a_woopay_intent_that_is_not_a_string() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( 100 );
+		$order->save();
+
+		$_POST['platform-checkout-intent'] = [ 'pi_mock' ];
+
+		$pi = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', 'card' );
+
+		$this->mock_wcpay_request( Get_Intention::class, 0 );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention( [ 'status' => 'success' ] ) );
+
+		try {
+			$result = $this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+		} finally {
+			unset( $_POST['platform-checkout-intent'] );
+		}
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
+	public function test_process_payment_for_order_ignores_a_woopay_setup_intent_that_is_not_a_string() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( 0 );
+		$order->save();
+
+		$this->mock_customer_service
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( 'cus_12345' );
+
+		$_POST['platform-checkout-intent'] = [ 'seti_mock' ];
+
+		$pi = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', 'card' );
+		$pi->must_save_payment_method_to_store();
+
+		$this->mock_wcpay_request( Get_Setup_Intention::class, 0 );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_setup_intention( [ 'id' => 'seti_mock_123' ] ) );
+
+		$this->mock_token_service
+			->method( 'add_payment_method_to_user' )
+			->willReturn( new WC_Payment_Token_CC() );
+
+		try {
+			$result = $this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+		} finally {
+			unset( $_POST['platform-checkout-intent'] );
+		}
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
 	public function test_set_mandate_data_to_payment_intent_if_not_required() {
 		$payment_method = 'woocommerce_payments_sepa_debit';
 		$order          = WC_Helper_Order::create_order();

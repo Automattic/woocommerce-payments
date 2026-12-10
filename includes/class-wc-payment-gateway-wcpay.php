@@ -1958,6 +1958,18 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
+	 * The WooPay intent the checkout request posts, if any.
+	 *
+	 * @return string The intent ID, or an empty string when the request posts none, or posts something other than a string.
+	 */
+	private function get_posted_woopay_intent_id(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$posted_intent = wp_unslash( $_POST['platform-checkout-intent'] ?? '' );
+
+		return is_string( $posted_intent ) ? WooPay_Utilities::sanitize_intent_id( $posted_intent ) : '';
+	}
+
+	/**
 	 * Process the payment for a given order.
 	 *
 	 * @param WC_Cart|null              $cart Cart.
@@ -2139,8 +2151,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				throw new Exception( WC_Payments_Utils::get_filtered_error_message( $e ) );
 			}
 
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$woopay_intent_id = WooPay_Utilities::sanitize_intent_id( wp_unslash( $_POST['platform-checkout-intent'] ?? '' ) );
+			$woopay_intent_id = $this->get_posted_woopay_intent_id();
 
 			// Initializing the intent variable here to ensure we don't try to use an undeclared
 			// variable later.
@@ -2273,8 +2284,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$this->order_service->mark_payment_failed( $order, $intent_id, $status, $charge_id );
 			}
 		} else {
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$woopay_intent_id = WooPay_Utilities::sanitize_intent_id( wp_unslash( $_POST['platform-checkout-intent'] ?? '' ) );
+			$woopay_intent_id = $this->get_posted_woopay_intent_id();
 
 			if ( ! empty( $woopay_intent_id ) ) {
 				// If the setup intent is included in the request use that intent.
