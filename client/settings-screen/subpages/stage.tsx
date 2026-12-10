@@ -72,6 +72,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		useEntityRecord< Settings >( kind, name, recordId );
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const { form } = useViewConfig( { kind, name } );
+	// Discarding mounts the fields again, so work a field started, such as an upload, stops with it.
+	const [ formKey, setFormKey ] = useState( 0 );
 	const [ notice, setNotice ] = useState< {
 		status: 'success' | 'error';
 		message: string;
@@ -148,6 +150,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					if ( record ) {
 						edit( record );
 						setNotice( undefined );
+						setFormKey( ( key ) => key + 1 );
 					}
 				} }
 			>
@@ -226,15 +229,16 @@ function SubPageForm( { page }: { page: SubPage } ) {
 						) }
 						{ isReady && (
 							<DataForm
+								key={ formKey }
 								data={ data }
 								fields={ fields }
 								form={ form }
 								validity={ validity }
+								// An edit made while the settings save stays an edit after the save, so a
+								// field that finishes work during a save, such as an upload, keeps it.
 								onChange={ ( edits ) => {
-									if ( ! isSaving ) {
-										setNotice( undefined );
-										edit( edits );
-									}
+									setNotice( undefined );
+									edit( edits );
 								} }
 							/>
 						) }

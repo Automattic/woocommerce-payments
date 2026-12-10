@@ -339,18 +339,11 @@ const PendingFile = ( {
  * a drop area that uploads the logo as soon as it is chosen, and shows the upload's status.
  */
 export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
-	const savedLogoId = String( data.woopay_store_logo ?? '' );
+	const logoId = String( data.woopay_store_logo ?? '' );
 	const [ detailsById, setDetailsById ] = useState<
 		Record< string, LogoDetails >
 	>( {} );
 	const [ uploadedId, setUploadedId ] = useState< string >();
-	// An uploaded logo that the form hasn't taken yet. The screen ignores edits while it saves, and an
-	// upload can finish during a save, so the field keeps the ID until the form's value has it.
-	const [ unappliedId, setUnappliedId ] = useState< string >();
-	if ( unappliedId !== undefined && unappliedId === savedLogoId ) {
-		setUnappliedId( undefined );
-	}
-	const logoId = unappliedId ?? savedLogoId;
 	const [ pending, setPending ] = useState< PendingUpload >();
 	const [ error, setError ] = useState( '' );
 	const chooseRef = useRef< HTMLButtonElement >( null );
@@ -398,13 +391,6 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 
 	// Stop a running upload when the field goes away.
 	useEffect( () => () => abortRef.current?.abort(), [] );
-
-	// The screen passes a new `onChange` after each render, so this retries until the form takes it.
-	useEffect( () => {
-		if ( unappliedId !== undefined && unappliedId !== savedLogoId ) {
-			onChange( { woopay_store_logo: unappliedId } );
-		}
-	}, [ unappliedId, savedLogoId, onChange ] );
 
 	const upload = async ( file: File ) => {
 		abortRef.current?.abort();
@@ -470,7 +456,7 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 					size: file.size,
 				},
 			} ) );
-			setUnappliedId( id );
+			onChange( { woopay_store_logo: id } );
 		} );
 		if ( hadFocus ) {
 			chooseRef.current?.focus();
@@ -578,7 +564,6 @@ export const StoreLogoControl = ( { data, onChange }: EditProps ) => {
 		// Removing the logo only clears the setting. It doesn't delete the uploaded file.
 		flushSync( () => {
 			setError( '' );
-			setUnappliedId( undefined );
 			onChange( { woopay_store_logo: '' } );
 		} );
 		chooseRef.current?.focus();

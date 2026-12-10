@@ -31,6 +31,7 @@ type Request = {
 
 /** Holds each upload request open until the test settles it. */
 const uploads: {
+	path: string;
 	body?: FormData;
 	signal?: AbortSignal;
 	resolve: ( value: unknown ) => void;
@@ -90,6 +91,7 @@ describe( 'StoreLogoControl', () => {
 			if ( request.method === 'post' ) {
 				return new Promise< unknown >( ( resolve, reject ) => {
 					uploads.push( {
+						path: request.path,
 						body: request.body,
 						signal: request.signal,
 						resolve,
@@ -172,6 +174,7 @@ describe( 'StoreLogoControl', () => {
 		);
 
 		expect( uploads ).toHaveLength( 1 );
+		expect( uploads[ 0 ].path ).toBe( '/wc/v3/payments/file' );
 		expect( uploads[ 0 ].body?.get( 'purpose' ) ).toBe( 'business_logo' );
 		expect( ( uploads[ 0 ].body?.get( 'file' ) as File ).name ).toBe(
 			'new-logo.png'
@@ -341,51 +344,6 @@ describe( 'StoreLogoControl', () => {
 			'wcpay_merchant_settings_upload_failed',
 			expect.anything()
 		);
-	} );
-
-	it( 'saves an upload that finishes while the screen is saving', async () => {
-		const onChange = jest.fn();
-		// The screen ignores edits while it saves.
-		const SavingField = ( { isSaving }: { isSaving: boolean } ) => {
-			const [ data, setData ] = useState< Record< string, unknown > >( {
-				woopay_store_logo: '',
-			} );
-			return (
-				<StoreLogoControl
-					data={ data }
-					onChange={ ( edits ) => {
-						if ( ! isSaving ) {
-							onChange( edits );
-							setData( ( current ) => ( {
-								...current,
-								...edits,
-							} ) );
-						}
-					} }
-				/>
-			);
-		};
-		const { container, rerender } = render( <SavingField isSaving /> );
-
-		userEvent.upload(
-			getFileInput( container ),
-			createFile( 'new-logo.png', 'image/png' )
-		);
-		await settleUpload( 0, { id: newLogoId, filename: 'new-logo.png' } );
-
-		expect( onChange ).not.toHaveBeenCalled();
-		expect(
-			screen.getByRole( 'button', { name: /^Replace\s*new-logo\.png/ } )
-		).toBeInTheDocument();
-
-		rerender( <SavingField isSaving={ false } /> );
-
-		expect( onChange ).toHaveBeenCalledWith( {
-			woopay_store_logo: 'file_new',
-		} );
-		expect(
-			screen.getByRole( 'button', { name: /^Replace\s*new-logo\.png/ } )
-		).toBeInTheDocument();
 	} );
 
 	it( 'formats the file size in the admin language', async () => {
