@@ -26,7 +26,10 @@ describe( 'WooPayGlobalThemeSupportControl', () => {
 		const onChange = jest.fn();
 		render(
 			<WooPayGlobalThemeSupportControl
-				data={ { is_woopay_global_theme_support_enabled: false } }
+				data={ {
+					is_woopay_enabled: true,
+					is_woopay_global_theme_support_enabled: false,
+				} }
 				onChange={ onChange }
 			/>
 		);
@@ -40,6 +43,27 @@ describe( 'WooPayGlobalThemeSupportControl', () => {
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_woopay_global_theme_support_enabled: true,
 		} );
+	} );
+
+	it( 'cannot be changed while WooPay is off', async () => {
+		const onChange = jest.fn();
+		render(
+			<WooPayGlobalThemeSupportControl
+				data={ {
+					is_woopay_enabled: false,
+					is_woopay_global_theme_support_enabled: false,
+				} }
+				onChange={ onChange }
+			/>
+		);
+		const checkbox = screen.getByRole( 'checkbox', {
+			name: 'Enable global theme support',
+		} );
+
+		await userEvent.click( checkbox );
+
+		expect( checkbox ).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( onChange ).not.toHaveBeenCalled();
 	} );
 
 	it( 'describes the setting, marks it as beta and links to the docs', () => {
