@@ -61,6 +61,7 @@ tests/cli/vendor
 /tests/e2e/docker
 /tests/e2e/deps
 /tests/e2e/.cache/
+/tests/e2e/node_modules/
 phpcs.xml
 phpunit.xml
 .phpunit.result.cache
