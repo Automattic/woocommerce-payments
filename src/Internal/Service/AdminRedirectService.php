@@ -432,17 +432,13 @@ class AdminRedirectService {
 	}
 
 	/**
-	 * Reads a Jetpack option, or null when Jetpack's options class is not loaded.
+	 * Reads a Jetpack option. The Jetpack connection package is a required dependency, so the class is always loaded.
 	 *
 	 * @param string $name Option name.
 	 *
 	 * @return mixed
 	 */
 	private function get_jetpack_option( string $name ) {
-		if ( ! class_exists( 'Jetpack_Options' ) ) {
-			return null;
-		}
-
 		return $this->legacy_proxy->call_static( 'Jetpack_Options', 'get_option', $name );
 	}
 }
