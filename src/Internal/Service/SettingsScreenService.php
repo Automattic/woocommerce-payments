@@ -93,6 +93,15 @@ class SettingsScreenService {
 	];
 
 	/**
+	 * Settings that DataForm registers as integers. The gateway can store them as numeric strings, such
+	 * as `'4'`, and DataForm's integer validation rejects a string, which would block saving the page.
+	 */
+	private const INTEGER_FIELDS = [
+		'deposit_schedule_monthly_anchor',
+		'payment_request_button_border_radius',
+	];
+
+	/**
 	 * Whether the experimental payment settings screen is available (WooCommerce's feature flag is on
 	 * and WordPress 7.2's Entity Fields API is present).
 	 *
@@ -957,7 +966,13 @@ class SettingsScreenService {
 			return $response;
 		}
 		$data = $response->get_data();
-		return new WP_REST_Response( array_merge( is_array( $data ) ? $data : [], [ 'id' => $id ] ) );
+		$data = is_array( $data ) ? $data : [];
+		foreach ( self::INTEGER_FIELDS as $key ) {
+			if ( isset( $data[ $key ] ) && is_numeric( $data[ $key ] ) ) {
+				$data[ $key ] = (int) $data[ $key ];
+			}
+		}
+		return new WP_REST_Response( array_merge( $data, [ 'id' => $id ] ) );
 	}
 
 	/**
