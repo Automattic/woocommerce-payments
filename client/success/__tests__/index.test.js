@@ -1,3 +1,8 @@
+/**
+ * Internal dependencies
+ */
+import '../index';
+
 const TEXT_COLOR = 'rgb(10, 20, 30)';
 const PAGE_BACKGROUND = 'rgb(1, 2, 3)';
 
@@ -13,11 +18,8 @@ const renderReceipt = () => {
 	);
 };
 
-// Loads the script as the page does.
-const loadSuccessScript = () => {
-	jest.isolateModules( () => {
-		require( '../index' );
-	} );
+// Runs the script as the page does. It was imported once, so one listener runs.
+const runSuccessScript = () => {
 	document.dispatchEvent( new Event( 'DOMContentLoaded' ) );
 };
 
@@ -40,7 +42,7 @@ describe( 'Multibanco instructions on the order received page', () => {
 	test( 'are tinted with the text color, on the first solid background behind them', () => {
 		const container = renderReceipt();
 
-		loadSuccessScript();
+		runSuccessScript();
 
 		expect( colorVariables( container ) ).toEqual( {
 			text: 'rgb(10, 20, 30)',
@@ -60,7 +62,7 @@ describe( 'Multibanco instructions on the order received page', () => {
 					: getComputedStyle( element )
 		);
 
-		loadSuccessScript();
+		runSuccessScript();
 
 		expect( colorVariables( container ) ).toEqual( {
 			text: 'oklch(0.4 0.1 250)',
