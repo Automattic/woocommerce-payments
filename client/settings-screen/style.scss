@@ -267,13 +267,18 @@
 }
 
 // `Popover.Popup`'s surface passes no height limit to its content, so the content caps itself at
-// the room inside the surface's padding and border, and scrolls on short screens.
+// the room inside the surface's padding and border, and scrolls on short screens. As a scroll
+// container it clips what it holds, so it pads itself and pulls back out by the same amount to
+// keep the link's focus ring visible.
 .wcpay-settings-screen__fee-details-content {
 	max-block-size: calc(
 		var( --available-height ) - 2 *
 			var( --wpds-dimension-padding-lg, 16px ) - 2 *
-			var( --wpds-border-width-xs, 1px )
+			var( --wpds-border-width-xs, 1px ) + 2 *
+			var( --wpds-dimension-padding-xs, 4px )
 	);
+	margin: calc( -1 * var( --wpds-dimension-padding-xs, 4px ) );
+	padding: var( --wpds-dimension-padding-xs, 4px );
 	overflow-y: auto;
 }
 
