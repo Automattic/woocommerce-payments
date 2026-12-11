@@ -61,6 +61,7 @@ describe( 'Appearance cache', () => {
 
 	afterEach( () => {
 		setPageColors( '', '' );
+		document.documentElement.style.backgroundColor = '';
 		cacheKeys.forEach( ( key, index ) => {
 			const stored = originalCache[ index ];
 			if ( stored === null ) {
@@ -105,6 +106,16 @@ describe( 'Appearance cache', () => {
 			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
 
 			setPageColors( TRANSPARENT_BACKGROUND, DARK_TEXT );
+
+			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
+		} );
+
+		test( 'returns null when only the root background changed behind a transparent body', () => {
+			setPageColors( TRANSPARENT_BACKGROUND, LIGHT_TEXT );
+			document.documentElement.style.backgroundColor = DARK_BACKGROUND;
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+
+			document.documentElement.style.backgroundColor = LIGHT_BACKGROUND;
 
 			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
 		} );
