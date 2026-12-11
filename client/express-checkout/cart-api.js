@@ -21,8 +21,7 @@ import {
 // Kept at module level because product pages use more than one cart API instance.
 let refreshedNonces = {};
 
-// `omitBy( object, isNil )` without lodash: importing it makes this bundle depend on the `lodash` script, which
-// nothing else on a product page needs.
+// `omitBy( object, isNil )` without importing lodash, which would make this bundle depend on the `lodash` script.
 const omitNullish = ( object ) =>
 	Object.fromEntries(
 		Object.entries( object ).filter(
