@@ -83,6 +83,8 @@ What to mention:
 Ideally, all merged PRs should be reflected in the changelog. A special case is functionality hidden behind feature flags: such features should be mentioned when released.
 The entry should clarify which project or which core component is affected and a brief summary of changes.
 
+Leave the entry empty, with a comment that says what changed, when no one using or extending the plugin could notice the change: CI workflows and actions, dev-only dependency bumps (`require-dev`, `devDependencies`, the QIT test package), agent instructions and contributor docs, the REST API docs site, and fixes or reverts of changes that have not shipped yet. Choose `patch`, leave the entry empty and add the comment when asked; non-interactively, run `pnpm run changelog:add --type=dev --entry="" --comment="<what changed>"`. Test-only changes (PHPUnit, Jest, E2E) still get a visible `Dev` entry.
+
 ## Docker Local Setup
 
 Docker can be used to setup a local development environment:

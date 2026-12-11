@@ -7,13 +7,15 @@
 #   ./bin/changelog-add.sh --type=fix --entry="Fixed a bug"
 #   ./bin/changelog-add.sh -t add -e "Added new feature" -s minor
 #   ./bin/changelog-add.sh patch fix "Fixed a bug"  # positional: significance type entry
+#   ./bin/changelog-add.sh --type=dev --entry="" --comment="CI only: ..."  # kept out of changelog.txt
 #
 # Options:
 #   -t, --type         Type of change: add, fix, update, dev (required)
 #   -s, --significance Significance: patch, minor, major (default: patch)
-#   -e, --entry        Changelog entry text (required)
+#   -e, --entry        Changelog entry text (required; may be empty for a
+#                      patch with a --comment, to keep it out of changelog.txt)
 #   -f, --filename     Custom filename (default: auto-generated from branch)
-#   -c, --comment      Optional comment
+#   -c, --comment      Comment for reviewers; required when the entry is empty
 #   -h, --help         Show this help message
 #
 
@@ -35,9 +37,10 @@ Non-interactive changelog entry creation.
 Options:
   -t, --type         Type of change: add, fix, update, dev (required)
   -s, --significance Significance: patch, minor, major (default: patch)
-  -e, --entry        Changelog entry text (required)
+  -e, --entry        Changelog entry text (required; may be empty for a
+                     patch with a --comment, to keep it out of changelog.txt)
   -f, --filename     Custom filename (default: auto-generated from branch)
-  -c, --comment      Optional comment
+  -c, --comment      Comment for reviewers; required when the entry is empty
   -h, --help         Show this help message
 
 Positional Arguments (alternative to options):
@@ -48,6 +51,7 @@ Examples:
   $0 -t add -e "Added new payment method" -s minor
   $0 patch fix "Fixed a bug"
   $0 minor add "Added new feature"
+  $0 --type=dev --entry="" --comment="CI only: run QIT E2E every six hours."
 
 Valid types: add, fix, update, dev
 Valid significances: patch, minor, major
@@ -122,8 +126,10 @@ if [[ -z "$TYPE" ]]; then
     exit 1
 fi
 
-if [[ -z "$ENTRY" ]]; then
-    echo "Error: --entry is required" >&2
+# An empty entry keeps the change out of changelog.txt. The changelogger
+# allows it only for a patch, and the comment tells reviewers what changed.
+if [[ -z "$ENTRY" && -z "$COMMENT" ]]; then
+    echo "Error: --entry is required. For a change no one using the plugin would notice, pass --entry=\"\" with a --comment." >&2
     exit 1
 fi
 
@@ -136,6 +142,11 @@ fi
 # Validate significance
 if [[ ! "$SIGNIFICANCE" =~ ^(patch|minor|major)$ ]]; then
     echo "Error: Invalid significance '$SIGNIFICANCE'. Must be one of: patch, minor, major" >&2
+    exit 1
+fi
+
+if [[ -z "$ENTRY" && "$SIGNIFICANCE" != "patch" ]]; then
+    echo "Error: An empty entry is only allowed when the significance is patch" >&2
     exit 1
 fi
 
