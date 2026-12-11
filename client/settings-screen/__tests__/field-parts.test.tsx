@@ -131,29 +131,70 @@ it( 'explains that the fraud protection settings failed to load', () => {
 	).toBeInTheDocument();
 } );
 
+// wp_localize_script passes the page's top-level flags as strings: `true` as '1' and `false` as ''.
+const localizedSettings = wcpaySettings as unknown as Record< string, unknown >;
+const originalLocalizedSettings = { ...localizedSettings };
+const setLocalized = ( flags: Record< string, string > ) =>
+	Object.assign( localizedSettings, flags );
+const restoreLocalized = () => {
+	for ( const key of Object.keys( localizedSettings ) ) {
+		if ( ! ( key in originalLocalizedSettings ) ) {
+			delete localizedSettings[ key ];
+		}
+	}
+	Object.assign( localizedSettings, originalLocalizedSettings );
+};
+
 describe( 'global theme support checkbox', () => {
-	const settings = wcpaySettings as typeof wcpaySettings & {
-		isWooPayGlobalThemeSupportEligible?: unknown;
-	};
-	const originalEligibility = settings.isWooPayGlobalThemeSupportEligible;
 	const isVisible = () =>
 		getFieldParts().is_woopay_global_theme_support_enabled.isVisible?.(
 			{}
 		);
 
-	afterEach( () => {
-		settings.isWooPayGlobalThemeSupportEligible = originalEligibility;
-	} );
+	afterEach( restoreLocalized );
 
 	it( 'shows for an eligible account', () => {
-		// wp_localize_script passes `true` to the page as '1'.
-		settings.isWooPayGlobalThemeSupportEligible = '1';
+		setLocalized( { isWooPayGlobalThemeSupportEligible: '1' } );
 
 		expect( isVisible() ).toBe( true );
 	} );
 
 	it( 'does not show for other accounts', () => {
-		settings.isWooPayGlobalThemeSupportEligible = '';
+		setLocalized( { isWooPayGlobalThemeSupportEligible: '' } );
+
+		expect( isVisible() ).toBe( false );
+	} );
+} );
+
+describe( 'Stripe Billing checkbox', () => {
+	const isVisible = () =>
+		getFieldParts().is_stripe_billing_enabled.isVisible?.( {} );
+
+	afterEach( restoreLocalized );
+
+	it( 'shows for an eligible store with WooCommerce Subscriptions', () => {
+		setLocalized( {
+			isSubscriptionsActive: '1',
+			isStripeBillingEligible: '1',
+		} );
+
+		expect( isVisible() ).toBe( true );
+	} );
+
+	it( 'does not show without WooCommerce Subscriptions', () => {
+		setLocalized( {
+			isSubscriptionsActive: '',
+			isStripeBillingEligible: '1',
+		} );
+
+		expect( isVisible() ).toBe( false );
+	} );
+
+	it( 'does not show for a store that is not eligible', () => {
+		setLocalized( {
+			isSubscriptionsActive: '1',
+			isStripeBillingEligible: '',
+		} );
 
 		expect( isVisible() ).toBe( false );
 	} );
