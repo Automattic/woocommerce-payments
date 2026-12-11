@@ -568,7 +568,6 @@ class WC_Payments_Order_Success_Page {
 		);
 
 		WC_Payments::register_script_with_dependencies( 'WCPAY_SUCCESS_PAGE', 'dist/success', [] );
-		wp_set_script_translations( 'WCPAY_SUCCESS_PAGE', 'woocommerce-payments' );
 		wp_enqueue_script( 'WCPAY_SUCCESS_PAGE' );
 	}
 

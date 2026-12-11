@@ -145,6 +145,21 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_enqueue_scripts_loads_the_receipt_script_without_the_translation_scripts() {
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+
+		try {
+			$this->payments_order_success_page->enqueue_scripts();
+
+			$this->assertTrue( wp_script_is( 'WCPAY_SUCCESS_PAGE', 'enqueued' ) );
+			$this->assertNotContains( 'wp-i18n', wp_scripts()->registered['WCPAY_SUCCESS_PAGE']->deps );
+		} finally {
+			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+			wp_deregister_script( 'WCPAY_SUCCESS_PAGE' );
+			wp_deregister_style( 'wcpay-success-css' );
+		}
+	}
+
 	public function test_show_card_payment_method_name_without_card_brand() {
 		$order = new WC_Order();
 		$order->set_payment_method( 'woocommerce_payments' );

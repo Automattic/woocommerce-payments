@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Stop making the order-received page's script depend on the translation scripts, which it does not use.
