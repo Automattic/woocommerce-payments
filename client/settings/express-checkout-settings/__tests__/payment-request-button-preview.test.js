@@ -149,4 +149,30 @@ describe( 'PaymentRequestButtonPreview', () => {
 			} )
 		).not.toBeInTheDocument();
 	} );
+
+	it( 'asks to activate an express checkout when all of them are disabled', async () => {
+		mockIsPaymentRequestEnabled.mockReturnValue( false );
+
+		render( <PaymentRequestButtonPreview /> );
+
+		expect(
+			await screen.findByText( /activate at least one express checkout/, {
+				ignore: '.a11y-speak-region',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Amazon Pay' } )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'renders square Amazon Pay corners when the border radius is 0', async () => {
+		mockIsAmazonPayEnabled.mockReturnValue( true );
+		mockButtonRadius.mockReturnValue( 0 );
+
+		render( <PaymentRequestButtonPreview /> );
+
+		expect(
+			await screen.findByRole( 'button', { name: 'Amazon Pay' } )
+		).toHaveStyle( { borderRadius: '0px' } );
+	} );
 } );
