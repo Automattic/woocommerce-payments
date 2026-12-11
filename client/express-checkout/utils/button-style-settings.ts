@@ -9,6 +9,9 @@ import { getExpressCheckoutData } from './express-checkout-data';
  * One button per row: with auto columns, a wallet that wraps onto its own
  * row keeps the column width instead of filling the row. Shared with the
  * settings preview so it shows what the store renders.
+ *
+ * Callers spread it into a new object: the options go to Stripe, so a change
+ * Stripe makes to them can't leak into this shared constant.
  */
 export const expressCheckoutButtonLayout = {
 	maxColumns: 1,
