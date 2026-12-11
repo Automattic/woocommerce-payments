@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Load the color code for the Multibanco payment instructions only on receipts that show them, instead of on every order-received and view-order page.
