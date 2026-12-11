@@ -83,8 +83,8 @@ export default defineConfig( {
 	use: {
 		baseURL: getBaseUrl(),
 		screenshot: 'only-on-failure',
-		// Keep the first failure's trace even when the retry passes.
-		trace: 'retain-on-first-failure',
+		// Atomic uses persistent credentials that traces can capture.
+		trace: NODE_ENV === 'atomic' ? 'off' : 'retain-on-first-failure',
 		video: 'on-first-retry',
 		viewport: { width: 1280, height: 720 },
 	},

@@ -62,6 +62,17 @@ runs:
           | select( any(.tests[]?; .status == "unexpected") )
           | .file ] | unique | .[]' "$RESULTS_JSON" )
 
+        # Keep attachment paths relative to the root of the downloaded artifact.
+        results_dir=tests/e2e/test-results
+        first_run_dir=tests/e2e/test-results-first-run
+        jq --arg from "$PWD/$results_dir/" --arg to "$first_run_dir/" '
+          (.. | objects | .attachments[]?.path | strings | select(startswith($from)))
+            |= ($to + ltrimstr($from))
+        ' "$RESULTS_JSON" > tests/e2e/results-first-run.json
+        if [[ -d "$results_dir" ]]; then
+          mv "$results_dir" "$first_run_dir"
+        fi
+
         if [[ ${#FAILED_SPECS[@]} -eq 0 ]]; then
           echo "::notice::No failed specs found in results file. Re-running full suite instead."
           if [[ -n "${E2E_SHARD_INDEX:-}" && -n "${E2E_SHARD_TOTAL:-}" ]]; then
@@ -76,12 +87,6 @@ runs:
         for f in "${FAILED_SPECS[@]}"; do
           echo " - $f"
         done
-
-        # Save the first run's results before the re-run overwrites them.
-        cp "$RESULTS_JSON" tests/e2e/results-first-run.json
-        if [[ -d tests/e2e/test-results ]]; then
-          mv tests/e2e/test-results tests/e2e/test-results-first-run
-        fi
 
         # Include the setup file so Playwright runs auth setup before retrying.
         # Without this, passing spec files as positional args bypasses project
