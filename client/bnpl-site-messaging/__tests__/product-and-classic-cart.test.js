@@ -19,7 +19,6 @@ describe( 'BNPL messaging on the product page', () => {
 	const PRODUCT_AMOUNT = 1800;
 	const VARIATION_ID = '30';
 	const VARIATION_AMOUNT = 4500;
-	const SAME_PRICE_VARIATION_ID = '29';
 	const AFFIRM_RANGE = { min: 3500, max: 3000000 };
 
 	let paymentMessageElement;
@@ -39,10 +38,6 @@ describe( 'BNPL messaging on the product page', () => {
 			productVariations: {
 				base_product: { amount: PRODUCT_AMOUNT, currency: 'USD' },
 				[ VARIATION_ID ]: { amount: VARIATION_AMOUNT, currency: 'USD' },
-				[ SAME_PRICE_VARIATION_ID ]: {
-					amount: VARIATION_AMOUNT,
-					currency: 'USD',
-				},
 			},
 			productId: 'base_product',
 			isCart: false,

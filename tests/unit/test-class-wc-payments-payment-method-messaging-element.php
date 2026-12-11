@@ -231,9 +231,6 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 	}
 
 	/**
-	 * Pages without a product (the cart) don't carry the ranges.
-	 */
-	/**
 	 * Test that init handles null WC()->cart gracefully.
 	 */
 	public function test_init_handles_null_cart() {
