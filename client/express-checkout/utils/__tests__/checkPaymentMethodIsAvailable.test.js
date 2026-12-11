@@ -435,70 +435,115 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 	describe( 'when Stripe.js is slow or missing', () => {
 		const SLOW_LOAD_MS = 5000;
 
-		afterEach( () => {
-			jest.useRealTimers();
-		} );
-
-		it( 'resolves false after 5 s when Stripe.js never loads', async () => {
-			jest.useFakeTimers();
-			mockApi.loadStripeForExpressCheckout.mockReturnValue(
-				new Promise( () => {} )
-			);
-
-			const result = checkPaymentMethodIsAvailable(
-				'applePay',
-				createCart( '1000', 'USD' ),
-				mockApi,
-				ENABLED_METHODS
-			);
-			let isSettled = false;
-			result.then( () => {
-				isSettled = true;
-			} );
-
-			// Still waiting just before the deadline, so it doesn't give up early.
-			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
-			expect( isSettled ).toBe( false );
-			await jest.advanceTimersByTimeAsync( 1 );
-
-			await expect( result ).resolves.toBe( false );
-		} );
-
-		it( 'shares one 5 s wait across the express methods checked in turn', async () => {
-			jest.useFakeTimers();
-			mockApi.loadStripeForExpressCheckout.mockReturnValue(
-				new Promise( () => undefined )
-			);
-			const cart = createCart( '1000', 'USD' );
-			let isDone = false;
-
-			const results = ( async () => [
-				await checkPaymentMethodIsAvailable(
+		// Runs one express check while the wait runs out.
+		const checkPastWait = ( cart ) =>
+			Promise.all( [
+				checkPaymentMethodIsAvailable(
 					'applePay',
 					cart,
 					mockApi,
 					ENABLED_METHODS
 				),
-				await checkPaymentMethodIsAvailable(
-					'googlePay',
-					cart,
-					mockApi,
-					ENABLED_METHODS
-				),
-				await checkPaymentMethodIsAvailable(
-					'amazonPay',
-					cart,
-					mockApi,
-					ENABLED_METHODS
-				),
-			] )();
-			results.then( () => {
-				isDone = true;
-			} );
-			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+				jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
+			] );
 
-			expect( isDone ).toBe( true );
-			await expect( results ).resolves.toEqual( [ false, false, false ] );
+		// Checks the express methods for one cart one after another, as Blocks does.
+		const checkMethodsInTurn = async ( cart ) => [
+			await checkPaymentMethodIsAvailable(
+				'applePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			),
+			await checkPaymentMethodIsAvailable(
+				'googlePay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			),
+			await checkPaymentMethodIsAvailable(
+				'amazonPay',
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			),
+		];
+
+		afterEach( () => {
+			jest.useRealTimers();
+		} );
+
+		// Blocks lists no payment method until every express check settles,
+		// whichever of the two waits runs out.
+		describe.each( [
+			{
+				hang: 'Stripe.js never loads',
+				setUp: () => {
+					mockApi.loadStripeForExpressCheckout.mockReturnValue(
+						new Promise( () => undefined )
+					);
+				},
+				warning:
+					'WooPayments: stopped waiting for Stripe.js after 5000 ms (timeout: 5000 ms). ' +
+					'Express payment methods stay hidden until it responds.',
+			},
+			{
+				// Stripe.js loads, but the hidden element never reports.
+				hang: "Stripe's frames never load",
+				setUp: () => {
+					notifyOnMount = jest.fn();
+				},
+				warning:
+					"WooPayments: stopped waiting for Stripe's hidden Express Checkout Element after 5000 ms (timeout: 5000 ms). " +
+					'Express payment methods stay hidden until it responds.',
+			},
+		] )( 'when $hang', ( { setUp, warning } ) => {
+			beforeEach( () => {
+				jest.useFakeTimers();
+				setUp();
+			} );
+
+			it( 'resolves false after 5 s', async () => {
+				const result = checkPaymentMethodIsAvailable(
+					'applePay',
+					createCart( '1000', 'USD' ),
+					mockApi,
+					ENABLED_METHODS
+				);
+				let isSettled = false;
+				result.then( () => {
+					isSettled = true;
+				} );
+
+				// Still waiting just before the deadline, so it doesn't give up early.
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
+				expect( isSettled ).toBe( false );
+				await jest.advanceTimersByTimeAsync( 1 );
+
+				await expect( result ).resolves.toBe( false );
+				expect( console ).toHaveWarnedWith( warning );
+			} );
+
+			it( 'shares one 5 s wait across the express methods checked in turn', async () => {
+				const cart = createCart( '1000', 'USD' );
+				let isDone = false;
+
+				const results = checkMethodsInTurn( cart );
+				results.then( () => {
+					isDone = true;
+				} );
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+				expect( isDone ).toBe( true );
+				await expect( results ).resolves.toEqual( [
+					false,
+					false,
+					false,
+				] );
+				expect( console ).toHaveWarned();
+				// eslint-disable-next-line no-console
+				expect( console.warn.mock.calls ).toHaveLength( 1 );
+			} );
 		} );
 
 		it( 'uses Stripe on a later call once it arrives late', async () => {
@@ -511,14 +556,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			);
 			const cart = createCart( '1000', 'USD' );
 
-			const firstCall = checkPaymentMethodIsAvailable(
-				'applePay',
-				cart,
-				mockApi,
-				ENABLED_METHODS
-			);
-			await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
-			await firstCall;
+			const [ firstResult ] = await checkPastWait( cart );
 			resolveStripe( mockStripe );
 			const secondResult = await checkPaymentMethodIsAvailable(
 				'applePay',
@@ -527,11 +565,12 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				ENABLED_METHODS
 			);
 
-			await expect( firstCall ).resolves.toBe( false );
+			expect( firstResult ).toBe( false );
 			expect( secondResult ).toBe( true );
 			expect(
 				mockApi.loadStripeForExpressCheckout
 			).toHaveBeenCalledTimes( 1 );
+			expect( console ).toHaveWarned();
 		} );
 
 		it( 'asks block checkout to check the express methods again once Stripe.js arrives late', async () => {
@@ -544,15 +583,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			);
 			const cart = createCart( '1000', 'USD' );
 
-			await Promise.all( [
-				checkPaymentMethodIsAvailable(
-					'applePay',
-					cart,
-					mockApi,
-					ENABLED_METHODS
-				),
-				jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-			] );
+			await checkPastWait( cart );
 			await checkPaymentMethodIsAvailable(
 				'googlePay',
 				cart,
@@ -566,6 +597,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
 				1
 			);
+			expect( console ).toHaveWarned();
 		} );
 
 		it( 'does not ask for another check when Stripe.js loads in time', async () => {
@@ -599,73 +631,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				notifyOnMount = jest.fn();
 			} );
 
-			it( 'resolves false after 5 s', async () => {
-				const result = checkPaymentMethodIsAvailable(
-					'applePay',
-					createCart( '1000', 'USD' ),
-					mockApi,
-					ENABLED_METHODS
-				);
-				let isSettled = false;
-				result.then( () => {
-					isSettled = true;
-				} );
-
-				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS - 1 );
-				expect( isSettled ).toBe( false );
-				await jest.advanceTimersByTimeAsync( 1 );
-
-				await expect( result ).resolves.toBe( false );
-			} );
-
-			it( 'shares one 5 s wait across the express methods checked in turn', async () => {
-				const cart = createCart( '1000', 'USD' );
-				let isDone = false;
-
-				const results = ( async () => [
-					await checkPaymentMethodIsAvailable(
-						'applePay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					await checkPaymentMethodIsAvailable(
-						'googlePay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					await checkPaymentMethodIsAvailable(
-						'amazonPay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-				] )();
-				results.then( () => {
-					isDone = true;
-				} );
-				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
-
-				expect( isDone ).toBe( true );
-				await expect( results ).resolves.toEqual( [
-					false,
-					false,
-					false,
-				] );
-			} );
-
 			it( 'asks block checkout to check again once the element becomes ready', async () => {
 				const cart = createCart( '1000', 'USD' );
-				await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'applePay',
-						cart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-				] );
+				await checkPastWait( cart );
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).not.toHaveBeenCalled();
@@ -684,31 +652,13 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				).toHaveBeenCalledTimes( 1 );
 				expect( resultAfterReady ).toBe( true );
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+				expect( console ).toHaveWarned();
 			} );
 
 			it( 'asks for one re-check when the express methods all ran out of time on the same element', async () => {
 				const cart = createCart( '1000', 'USD' );
 				await Promise.all( [
-					( async () => {
-						await checkPaymentMethodIsAvailable(
-							'applePay',
-							cart,
-							mockApi,
-							ENABLED_METHODS
-						);
-						await checkPaymentMethodIsAvailable(
-							'googlePay',
-							cart,
-							mockApi,
-							ENABLED_METHODS
-						);
-						await checkPaymentMethodIsAvailable(
-							'amazonPay',
-							cart,
-							mockApi,
-							ENABLED_METHODS
-						);
-					} )(),
+					checkMethodsInTurn( cart ),
 					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
 				] );
 
@@ -718,6 +668,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).toHaveBeenCalledTimes( 1 );
+				expect( console ).toHaveWarned();
 			} );
 
 			// A store whose frames load: the first cart's element reported in
@@ -760,15 +711,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 
 			it( 'removes the timed-out element once the cart changes, and checks again on going back to that cart', async () => {
 				const originalCart = createCart( '1000', 'USD' );
-				await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'applePay',
-						originalCart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-				] );
+				await checkPastWait( originalCart );
 				const timedOutContainer =
 					mockEceButton.mount.mock.calls[ 0 ][ 0 ];
 				expect( mockEceButton.unmount ).not.toHaveBeenCalled();
@@ -791,16 +734,20 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					mockEceButton.mount.mock.calls[ 1 ][ 0 ].isConnected
 				).toBe( true );
 
-				await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'applePay',
-						originalCart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-				] );
+				await checkPastWait( originalCart );
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+				expect( console ).toHaveWarned();
+			} );
+
+			it( 'warns once per page load, not again for each cart that times out', async () => {
+				await checkPastWait( createCart( '1000', 'USD' ) );
+				await checkPastWait( createCart( '2000', 'USD' ) );
+				await checkPastWait( createCart( '1000', 'USD' ) );
+
+				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+				expect( console ).toHaveWarned();
+				// eslint-disable-next-line no-console
+				expect( console.warn.mock.calls ).toHaveLength( 1 );
 			} );
 
 			// Blocks starts a new run on a cart change even while the previous
@@ -833,16 +780,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					mockEceButton.mount.mock.calls[ 1 ][ 0 ].isConnected
 				).toBe( true );
 
-				await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'applePay',
-						originalCart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-				] );
+				await checkPastWait( originalCart );
 				expect( mockStripe.elements ).toHaveBeenCalledTimes( 3 );
+				expect( console ).toHaveWarned();
 			} );
 
 			describe( 'with a separate element per cart', () => {
@@ -895,29 +835,14 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					expect(
 						buttons[ 0 ].mount.mock.calls[ 0 ][ 0 ].isConnected
 					).toBe( false );
+					expect( console ).toHaveWarned();
 				} );
 
 				it.each( [ 'ready', 'loaderror' ] )(
 					'ignores a %s event from an element it removed',
 					async ( event ) => {
-						await Promise.all( [
-							checkPaymentMethodIsAvailable(
-								'applePay',
-								createCart( '1000', 'USD' ),
-								mockApi,
-								ENABLED_METHODS
-							),
-							jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-						] );
-						await Promise.all( [
-							checkPaymentMethodIsAvailable(
-								'applePay',
-								createCart( '2000', 'USD' ),
-								mockApi,
-								ENABLED_METHODS
-							),
-							jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-						] );
+						await checkPastWait( createCart( '1000', 'USD' ) );
+						await checkPastWait( createCart( '2000', 'USD' ) );
 						expect( buttons[ 0 ].unmount ).toHaveBeenCalledTimes(
 							1
 						);
@@ -933,20 +858,13 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 						expect(
 							mockUpdateAvailablePaymentMethods
 						).not.toHaveBeenCalled();
+						expect( console ).toHaveWarned();
 					}
 				);
 			} );
 
 			it( 'does not ask for another check when the element fails to load late', async () => {
-				await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'applePay',
-						createCart( '1000', 'USD' ),
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-				] );
+				await checkPastWait( createCart( '1000', 'USD' ) );
 
 				eventHandlers.loaderror();
 				await jest.advanceTimersByTimeAsync( 0 );
@@ -954,6 +872,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).not.toHaveBeenCalled();
+				expect( console ).toHaveWarned();
 			} );
 		} );
 
@@ -971,15 +890,8 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					} )
 				);
 				jest.useFakeTimers();
-				await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'applePay',
-						createCart( '1000', 'USD' ),
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( SLOW_LOAD_MS ),
-				] );
+				await checkPastWait( createCart( '1000', 'USD' ) );
+				expect( console ).toHaveWarned();
 			};
 
 			// Lets the late settlement run, then waits one real tick so that a
@@ -1027,6 +939,33 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect(
 					mockApi.loadStripeForExpressCheckout
 				).toHaveBeenCalledTimes( 2 );
+			} );
+
+			it( 'warns about Stripe.js once per page load, not again when a reload times out too', async () => {
+				const cart = createCart( '1000', 'USD' );
+				await timeOutWhileStripeLoads();
+				resolveStripe( { error: STRIPE_LOAD_ERROR } );
+				await flushLateSettlement();
+				// Clears the failed load, so the next check loads Stripe.js again.
+				await checkPaymentMethodIsAvailable(
+					'applePay',
+					cart,
+					mockApi,
+					ENABLED_METHODS
+				);
+
+				mockApi.loadStripeForExpressCheckout.mockReturnValueOnce(
+					new Promise( () => undefined )
+				);
+				jest.useFakeTimers();
+				const [ resultFromNewLoad ] = await checkPastWait( cart );
+
+				expect( resultFromNewLoad ).toBe( false );
+				expect(
+					mockApi.loadStripeForExpressCheckout
+				).toHaveBeenCalledTimes( 2 );
+				// eslint-disable-next-line no-console
+				expect( console.warn.mock.calls ).toHaveLength( 1 );
 			} );
 
 			it( 'does not ask for another check when the late load rejects', async () => {
