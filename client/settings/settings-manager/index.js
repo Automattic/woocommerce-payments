@@ -36,6 +36,7 @@ import FraudProtection from '../fraud-protection';
 import DuplicatedPaymentMethodsContext from './duplicated-payment-methods-context';
 import VatFormModal from '../../vat/form-modal';
 import SpotlightPromotion from 'promotions/spotlight';
+import KlarnaAutoEnablementNotice from 'promotions/klarna-auto-enablement/page-notice';
 import './style.scss';
 
 const ExpressCheckoutDescription = () => (
@@ -246,6 +247,9 @@ const SettingsManager = () => {
 
 	return (
 		<SettingsLayout>
+			<ErrorBoundary>
+				<KlarnaAutoEnablementNotice />
+			</ErrorBoundary>
 			<FormBusyState isBusy={ isSaving }>
 				<SettingsSection
 					description={ GeneralSettingsDescription }

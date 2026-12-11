@@ -1,0 +1,777 @@
+<?php
+/**
+ * Class KlarnaAutoEnablementServiceTest
+ *
+ * @package WooCommerce\Payments\Tests
+ */
+
+namespace WCPay\Tests\Internal\Service;
+
+use Automattic\WooCommerce\Admin\Notes\Notes;
+use PHPUnit\Framework\MockObject\MockObject;
+use WC_Payment_Gateway_WCPay;
+use WC_Payments;
+use WC_Payments_Account;
+use WC_Payments_Notes_Klarna_Auto_Enabled;
+use WCPay\Core\Mode;
+use WCPay\Internal\Logger;
+use WCPay\Internal\Proxy\LegacyProxy;
+use WCPay\Internal\Service\KlarnaAutoEnablementService;
+use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
+use WCPAY_UnitTestCase;
+
+/**
+ * KlarnaAutoEnablementService unit tests.
+ */
+class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
+	const ACCOUNT_FLAG    = 'klarna_auto_enablement_promo';
+	const OPTION_NAME     = 'wcpay_klarna_auto_enablement_promo';
+	const DISMISSED_NAME  = 'wcpay_klarna_auto_enablement_promo_dismissed';
+	const PLUGIN_VERSION  = '11.4.0';
+	const PAYMENT_METHOD  = 'klarna';
+	const SETTINGS_KEY    = 'woocommerce_test_gateway_settings';
+	const DUE_RETRY_STATE = [
+		'status'   => 'requested',
+		'attempts' => 1,
+		'retry_at' => 1,
+	];
+	const LIVE_ACCOUNT    = [
+		'is_live'          => true,
+		'is_test_drive'    => false,
+		self::ACCOUNT_FLAG => true,
+	];
+
+	/**
+	 * Service under test.
+	 *
+	 * @var KlarnaAutoEnablementService
+	 */
+	private $sut;
+
+	/**
+	 * @var PaymentMethodCapabilityRequestService|MockObject
+	 */
+	private $mock_capability_request_service;
+
+	/**
+	 * Whether the plugin is in live mode.
+	 *
+	 * @var bool
+	 */
+	private $live_mode;
+
+	/**
+	 * Payment methods the account offers.
+	 *
+	 * @var string[]
+	 */
+	private $available_payment_methods;
+
+	/**
+	 * Enabled payment method IDs, shared by every gateway mock like the synced gateway settings.
+	 *
+	 * @var string[]
+	 */
+	private $enabled_payment_method_ids;
+
+	/**
+	 * Whether the payment method's gateway is enabled.
+	 *
+	 * @var bool
+	 */
+	private $payment_method_gateway_enabled;
+
+	/**
+	 * Whether the legacy proxy returns a gateway for the payment method.
+	 *
+	 * @var bool
+	 */
+	private $payment_method_gateway_available;
+
+	/**
+	 * Cached account data, read when a capability request completes.
+	 *
+	 * @var array|bool
+	 */
+	private $account_data;
+
+	/**
+	 * Whether enabling the payment method's gateway throws.
+	 *
+	 * @var bool
+	 */
+	private $payment_method_gateway_enable_throws;
+
+	/**
+	 * @var Logger|MockObject
+	 */
+	private $mock_logger;
+
+	public function set_up() {
+		parent::set_up();
+		// The plugin's own instance of the service reacts to the same actions.
+		remove_all_actions( PaymentMethodCapabilityRequestService::COMPLETED_ACTION );
+		remove_all_actions( 'woocommerce_payments_account_refreshed' );
+
+		$this->available_payment_methods            = [ 'card', self::PAYMENT_METHOD ];
+		$this->enabled_payment_method_ids           = [ 'card' ];
+		$this->payment_method_gateway_enabled       = false;
+		$this->payment_method_gateway_available     = true;
+		$this->payment_method_gateway_enable_throws = false;
+		$this->account_data                         = self::LIVE_ACCOUNT;
+
+		$this->mock_capability_request_service = $this->createMock( PaymentMethodCapabilityRequestService::class );
+		$this->live_mode                       = true;
+		$mock_mode                             = $this->createMock( Mode::class );
+		$mock_mode->method( 'is_live' )->willReturnCallback(
+			function () {
+				return $this->live_mode;
+			}
+		);
+
+		$card_gateway = $this->create_gateway_mock();
+		$card_gateway->method( 'get_upe_available_payment_methods' )->willReturnCallback(
+			function () {
+				return $this->available_payment_methods;
+			}
+		);
+
+		$payment_method_gateway = $this->create_gateway_mock();
+		$payment_method_gateway->method( 'enable' )->willReturnCallback(
+			function () {
+				if ( $this->payment_method_gateway_enable_throws ) {
+					throw new \Exception( 'Enabling failed.' );
+				}
+				$this->payment_method_gateway_enabled = true;
+			}
+		);
+
+		$mock_legacy_proxy = $this->createMock( LegacyProxy::class );
+		$mock_legacy_proxy->method( 'call_static' )->willReturnCallback(
+			function ( $class_name, $method_name ) use ( $card_gateway, $payment_method_gateway ) {
+				$this->assertSame( WC_Payments::class, $class_name );
+				if ( 'get_payment_gateway_by_id' === $method_name ) {
+					return $this->payment_method_gateway_available ? $payment_method_gateway : null;
+				}
+
+				return [
+					'card'               => $card_gateway,
+					self::PAYMENT_METHOD => $payment_method_gateway,
+				];
+			}
+		);
+
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'get_cached_account_data' )->willReturnCallback(
+			function () {
+				return $this->account_data;
+			}
+		);
+
+		$this->mock_logger = $this->createMock( Logger::class );
+
+		$this->sut = new KlarnaAutoEnablementService(
+			$this->mock_capability_request_service,
+			$card_gateway,
+			$mock_account,
+			$mock_mode,
+			$mock_legacy_proxy,
+			$this->mock_logger
+		);
+	}
+
+	public function tear_down() {
+		delete_option( self::OPTION_NAME );
+		delete_option( self::DISMISSED_NAME );
+		delete_option( self::SETTINGS_KEY );
+		if ( class_exists( WC_Payments_Notes_Klarna_Auto_Enabled::class ) ) {
+			WC_Payments_Notes_Klarna_Auto_Enabled::possibly_delete_note();
+		}
+		remove_all_actions( 'update_option_' . self::SETTINGS_KEY );
+		remove_all_filters( 'wcpay_klarna_auto_enablement_requires_live_mode' );
+		remove_all_actions( 'woocommerce_payments_account_refreshed' );
+		remove_all_actions( PaymentMethodCapabilityRequestService::COMPLETED_ACTION );
+		remove_all_actions( 'woocommerce_note_created' );
+
+		parent::tear_down();
+	}
+
+	public function test_refresh_with_flag_requests_capability() {
+		$this->mock_capability_request_service
+			->expects( $this->once() )
+			->method( 'schedule_request' )
+			->with( 'klarna', 'klarna_auto_enablement_promo' )
+			->willReturn( true );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+
+		$this->assertSame( [ 'status' => 'requested' ], get_option( self::OPTION_NAME ) );
+	}
+
+	/**
+	 * @dataProvider provider_accounts_without_flag
+	 *
+	 * @param mixed $account Account data.
+	 */
+	public function test_refresh_without_flag_does_nothing( $account ) {
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		$this->sut->maybe_start( $account );
+
+		$this->assertFalse( get_option( self::OPTION_NAME ) );
+	}
+
+	public function provider_accounts_without_flag(): array {
+		return [
+			'refresh failed' => [ false ],
+			'flag missing'   => [ [ 'is_live' => true ] ],
+			'flag false'     => [ array_merge( self::LIVE_ACCOUNT, [ self::ACCOUNT_FLAG => false ] ) ],
+			'flag not bool'  => [ array_merge( self::LIVE_ACCOUNT, [ self::ACCOUNT_FLAG => '1' ] ) ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_non_live_environments
+	 *
+	 * @param array $account Account data.
+	 * @param bool  $live_mode Whether the plugin is in live mode.
+	 */
+	public function test_refresh_outside_live_environment_leaves_state_untouched( array $account, bool $live_mode ) {
+		$this->live_mode = $live_mode;
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		$this->sut->maybe_start( $account );
+
+		$this->assertFalse( get_option( self::OPTION_NAME ) );
+	}
+
+	public function provider_non_live_environments(): array {
+		return [
+			'sandbox account' => [ array_merge( self::LIVE_ACCOUNT, [ 'is_live' => false ] ), true ],
+			'test drive'      => [ array_merge( self::LIVE_ACCOUNT, [ 'is_test_drive' => true ] ), true ],
+			'test mode'       => [ self::LIVE_ACCOUNT, false ],
+		];
+	}
+
+	public function test_filter_lets_auto_enablement_run_with_sandbox_account_in_test_mode() {
+		$this->live_mode = false;
+		$filter_args     = null;
+		add_filter(
+			'wcpay_klarna_auto_enablement_requires_live_mode',
+			function ( $requires_live_mode ) use ( &$filter_args ) {
+				$filter_args = [ $requires_live_mode ];
+				return false;
+			}
+		);
+		$this->mock_capability_request_service
+			->expects( $this->once() )
+			->method( 'schedule_request' )
+			->with( 'klarna', 'klarna_auto_enablement_promo' )
+			->willReturn( true );
+
+		$this->sut->maybe_start( array_merge( self::LIVE_ACCOUNT, [ 'is_live' => false ] ) );
+
+		$this->assertSame( [ true ], $filter_args );
+		$this->assertSame( 'requested', get_option( self::OPTION_NAME )['status'] );
+	}
+
+	/**
+	 * @dataProvider provider_skip_reasons
+	 *
+	 * @param string     $reason       Expected reason.
+	 * @param array|bool $stored_state Stored state.
+	 */
+	public function test_refresh_skips_when_klarna_cannot_be_enabled( string $reason, $stored_state ) {
+		update_option( self::OPTION_NAME, $stored_state );
+		switch ( $reason ) {
+			case 'already_enabled':
+				$this->enabled_payment_method_ids[] = self::PAYMENT_METHOD;
+				break;
+			case 'not_available':
+				$this->available_payment_methods = [ 'card' ];
+				break;
+		}
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'skipped', $state['status'] );
+		$this->assertSame( $reason, $state['reason'] );
+	}
+
+	public function provider_skip_reasons(): array {
+		return [
+			'already enabled'           => [ 'already_enabled', false ],
+			'not available'             => [ 'not_available', false ],
+			'already enabled, on retry' => [ 'already_enabled', self::DUE_RETRY_STATE ],
+			'not available, on retry'   => [ 'not_available', self::DUE_RETRY_STATE ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_final_statuses
+	 *
+	 * @param string $status Stored final status.
+	 */
+	public function test_refresh_never_revisits_ended_state( string $status ) {
+		$stored_state = [ 'status' => $status ];
+		update_option( self::OPTION_NAME, $stored_state );
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+
+		$this->assertSame( $stored_state, get_option( self::OPTION_NAME ) );
+	}
+
+	public function provider_final_statuses(): array {
+		return [
+			'activated' => [ 'activated' ],
+			'skipped'   => [ 'skipped' ],
+			'failed'    => [ 'failed' ],
+		];
+	}
+
+	public function test_refresh_leaves_state_untouched_when_request_throws() {
+		$this->mock_capability_request_service->method( 'schedule_request' )->willThrowException( new \Exception( 'Scheduling failed.' ) );
+		$this->mock_logger->expects( $this->once() )->method( 'warning' )->with( 'Klarna auto-enablement: starting failed: Scheduling failed.' );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+
+		$this->assertFalse( get_option( self::OPTION_NAME ) );
+	}
+
+	public function test_refresh_keeps_requested_state_alive() {
+		$stored_state = [ 'status' => 'requested' ];
+		update_option( self::OPTION_NAME, $stored_state );
+		$this->mock_capability_request_service
+			->expects( $this->once() )
+			->method( 'schedule_request' )
+			->with( 'klarna', 'klarna_auto_enablement_promo' )
+			->willReturn( true );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+
+		$this->assertSame( $stored_state, get_option( self::OPTION_NAME ) );
+	}
+
+	public function test_refresh_waits_before_trying_requested_state_again() {
+		update_option(
+			self::OPTION_NAME,
+			[
+				'status'   => 'requested',
+				'attempts' => 1,
+				'retry_at' => time() + HOUR_IN_SECONDS,
+			]
+		);
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+	}
+
+	public function test_refresh_tries_requested_state_again_once_retry_is_due() {
+		update_option(
+			self::OPTION_NAME,
+			[
+				'status'   => 'requested',
+				'attempts' => 1,
+				'retry_at' => time() - 1,
+			]
+		);
+		$this->mock_capability_request_service
+			->expects( $this->once() )
+			->method( 'schedule_request' )
+			->with( 'klarna', 'klarna_auto_enablement_promo' )
+			->willReturn( true );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+	}
+
+	public function test_active_capability_enables_payment_method() {
+		$this->set_requested_state();
+		$this->sut->init_hooks();
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the capability service does.
+		do_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertTrue( $this->payment_method_gateway_enabled );
+		$this->assertSame( [ 'card', 'klarna' ], $this->enabled_payment_method_ids );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'activated', $state['status'] );
+		$this->assertSame( WCPAY_VERSION_NUMBER, $state['plugin_version'] );
+		$this->assertArrayNotHasKey( 'reason', $state );
+	}
+
+	public function test_activation_adds_inbox_note_once() {
+		$this->set_requested_state();
+		$this->sut->init_hooks();
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the capability service does.
+		do_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+		// A repeated completion must not add it again.
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the capability service does.
+		do_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$note_ids = $this->get_inbox_note_ids();
+		$this->assertCount( 1, $note_ids );
+		$note = Notes::get_note( $note_ids[0] );
+		$this->assertStringContainsString( 'WooPayments ' . WCPAY_VERSION_NUMBER, $note->get_content() );
+		$this->assertSame( 'http://example.org/wp-admin/admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-klarna', $note->get_actions()[0]->query );
+	}
+
+	public function test_failed_inbox_note_keeps_activation() {
+		$this->set_requested_state();
+		add_action(
+			'woocommerce_note_created',
+			function () {
+				throw new \Exception( 'Note failed.' );
+			}
+		);
+		$this->mock_logger->expects( $this->once() )->method( 'warning' )->with( 'Klarna auto-enablement: adding the Inbox note failed: Note failed.' );
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertTrue( $this->payment_method_gateway_enabled );
+		$this->assertSame( 'activated', get_option( self::OPTION_NAME )['status'] );
+	}
+
+	/**
+	 * @dataProvider provider_ineligible_accounts_on_completion
+	 *
+	 * @param array|bool $account_data Account data when the request completes.
+	 * @param bool       $live_mode    Whether the plugin is in live mode when the request completes.
+	 */
+	public function test_active_capability_waits_while_store_is_ineligible( $account_data, bool $live_mode ) {
+		$stored_state = [
+			'status'   => 'requested',
+			'attempts' => 1,
+		];
+		update_option( self::OPTION_NAME, $stored_state );
+		$this->account_data = $account_data;
+		$this->live_mode    = $live_mode;
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertSame( [ 'card' ], $this->enabled_payment_method_ids );
+		$this->assertSame( $stored_state, get_option( self::OPTION_NAME ) );
+		$this->assertSame( [], $this->get_inbox_note_ids() );
+	}
+
+	public function provider_ineligible_accounts_on_completion(): array {
+		return [
+			'switched to test mode' => [ self::LIVE_ACCOUNT, false ],
+			'sandbox account'       => [ array_merge( self::LIVE_ACCOUNT, [ 'is_live' => false ] ), true ],
+			'test drive'            => [ array_merge( self::LIVE_ACCOUNT, [ 'is_test_drive' => true ] ), true ],
+			'flag removed'          => [ array_merge( self::LIVE_ACCOUNT, [ self::ACCOUNT_FLAG => false ] ), true ],
+			'no account data'       => [ false, true ],
+		];
+	}
+
+	public function test_filter_lets_active_capability_enable_payment_method_in_test_mode() {
+		$this->set_requested_state();
+		$this->account_data = array_merge( self::LIVE_ACCOUNT, [ 'is_live' => false ] );
+		$this->live_mode    = false;
+		add_filter( 'wcpay_klarna_auto_enablement_requires_live_mode', '__return_false' );
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertTrue( $this->payment_method_gateway_enabled );
+		$this->assertSame( 'activated', get_option( self::OPTION_NAME )['status'] );
+	}
+
+	/**
+	 * @dataProvider provider_not_activating_completions
+	 */
+	public function test_no_inbox_note_without_activation( string $status, array $enabled_payment_method_ids ) {
+		$this->set_requested_state();
+		$this->enabled_payment_method_ids = $enabled_payment_method_ids;
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, $status, self::ACCOUNT_FLAG );
+
+		$this->assertSame( [], $this->get_inbox_note_ids() );
+	}
+
+	public function provider_not_activating_completions(): array {
+		return [
+			'inactive capability'           => [ 'inactive', [ 'card' ] ],
+			'merchant enabled it meanwhile' => [ 'active', [ 'card', 'klarna' ] ],
+		];
+	}
+
+	public function test_capability_not_active_leaves_state_requested_to_try_again() {
+		$this->set_requested_state();
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'pending', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertSame( [ 'card' ], $this->enabled_payment_method_ids );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'requested', $state['status'] );
+		$this->assertSame( 1, $state['attempts'] );
+		$this->assertEqualsWithDelta( time() + DAY_IN_SECONDS, $state['retry_at'], 5 );
+	}
+
+	public function test_capability_not_active_fails_after_last_attempt() {
+		update_option(
+			self::OPTION_NAME,
+			[
+				'status'   => 'requested',
+				'attempts' => 2,
+			]
+		);
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'pending', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'failed', $state['status'] );
+		$this->assertSame( 'capability_pending', $state['reason'] );
+		$this->assertSame( 3, $state['attempts'] );
+	}
+
+	public function test_active_capability_skips_when_merchant_enabled_klarna_meanwhile() {
+		$this->set_requested_state();
+		$this->enabled_payment_method_ids[] = self::PAYMENT_METHOD;
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'skipped', $state['status'] );
+		$this->assertSame( 'already_enabled', $state['reason'] );
+	}
+
+	public function test_disabling_payment_method_while_requested_skips_for_good() {
+		$this->set_requested_state();
+		$this->sut->init_hooks();
+		add_option( self::SETTINGS_KEY, [ 'upe_enabled_payment_method_ids' => [ 'card', self::PAYMENT_METHOD ] ] );
+
+		update_option( self::SETTINGS_KEY, [ 'upe_enabled_payment_method_ids' => [ 'card' ] ] );
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'skipped', $state['status'] );
+		$this->assertSame( 'disabled_by_merchant', $state['reason'] );
+	}
+
+	public function test_active_capability_fails_when_payment_method_cannot_be_enabled() {
+		$this->set_requested_state();
+		$this->payment_method_gateway_available = false;
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'failed', $state['status'] );
+		$this->assertSame( 'enable_failed', $state['reason'] );
+	}
+
+	public function test_active_capability_fails_when_enabling_throws() {
+		$this->set_requested_state();
+		$this->payment_method_gateway_enable_throws = true;
+		$this->mock_logger->expects( $this->once() )->method( 'warning' )->with( 'Klarna auto-enablement: completing failed: Enabling failed.' );
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'failed', $state['status'] );
+		$this->assertSame( 'error', $state['reason'] );
+	}
+
+	/**
+	 * @dataProvider provider_unrelated_completions
+	 *
+	 * @param string $payment_method_id Completed payment method.
+	 * @param string $source            Completed request source.
+	 */
+	public function test_unrelated_completion_is_ignored( string $payment_method_id, string $source ) {
+		$this->set_requested_state();
+
+		$this->sut->handle_capability_request_completed( $payment_method_id, 'active', $source );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertSame( 'requested', get_option( self::OPTION_NAME )['status'] );
+	}
+
+	public function provider_unrelated_completions(): array {
+		return [
+			'other source'         => [ self::PAYMENT_METHOD, 'other_source' ],
+			'no source'            => [ self::PAYMENT_METHOD, '' ],
+			'other payment method' => [ 'card', self::ACCOUNT_FLAG ],
+		];
+	}
+
+	public function test_completion_without_requested_state_is_ignored() {
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertFalse( get_option( self::OPTION_NAME ) );
+	}
+
+	public function test_notice_data_after_activation() {
+		$this->set_activated_state();
+
+		$this->assertSame(
+			[
+				'pluginVersion' => '11.4.0',
+			],
+			$this->sut->get_notice_data()
+		);
+	}
+
+	public function test_no_notice_data_once_dismissed() {
+		$this->set_activated_state();
+		// The settings option endpoint stores `true` as '1'.
+		update_option( self::DISMISSED_NAME, '1' );
+
+		$this->assertNull( $this->sut->get_notice_data() );
+	}
+
+	public function test_no_notice_data_once_payment_method_disabled() {
+		$this->set_activated_state();
+		$this->enabled_payment_method_ids = [ 'card' ];
+
+		$this->assertNull( $this->sut->get_notice_data() );
+	}
+
+	public function test_disabling_payment_method_dismisses_notices_for_good() {
+		$this->set_activated_state();
+		$this->sut->init_hooks();
+		add_option( self::SETTINGS_KEY, [ 'upe_enabled_payment_method_ids' => [ 'card', self::PAYMENT_METHOD ] ] );
+
+		update_option( self::SETTINGS_KEY, [ 'upe_enabled_payment_method_ids' => [ 'card' ] ] );
+		$this->enabled_payment_method_ids = [ 'card', self::PAYMENT_METHOD ];
+
+		$this->assertSame( '1', get_option( self::DISMISSED_NAME ) );
+		$this->assertNull( $this->sut->get_notice_data() );
+	}
+
+	/**
+	 * @dataProvider provider_settings_changes_keeping_notices
+	 */
+	public function test_settings_change_keeps_notices( array $old_enabled_ids, array $enabled_ids ) {
+		$this->set_activated_state();
+
+		$this->sut->handle_gateway_settings_updated(
+			[ 'upe_enabled_payment_method_ids' => $old_enabled_ids ],
+			[ 'upe_enabled_payment_method_ids' => $enabled_ids ]
+		);
+
+		$this->assertFalse( get_option( self::DISMISSED_NAME ) );
+	}
+
+	public function provider_settings_changes_keeping_notices(): array {
+		return [
+			'payment method stays enabled'    => [ [ 'card', 'klarna' ], [ 'card', 'klarna', 'affirm' ] ],
+			'another payment method disabled' => [ [ 'card', 'affirm', 'klarna' ], [ 'card', 'klarna' ] ],
+			'payment method enabled'          => [ [ 'card' ], [ 'card', 'klarna' ] ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_not_activated_states
+	 */
+	public function test_disabling_payment_method_leaves_state_that_did_not_enable_it( $state ) {
+		update_option( self::OPTION_NAME, $state );
+
+		$this->sut->handle_gateway_settings_updated(
+			[ 'upe_enabled_payment_method_ids' => [ 'card', self::PAYMENT_METHOD ] ],
+			[ 'upe_enabled_payment_method_ids' => [ 'card' ] ]
+		);
+
+		$this->assertFalse( get_option( self::DISMISSED_NAME ) );
+	}
+
+	public function test_disabling_payment_method_ignores_malformed_settings() {
+		$this->set_activated_state();
+
+		$this->sut->handle_gateway_settings_updated( false, [ 'upe_enabled_payment_method_ids' => 'klarna' ] );
+
+		$this->assertFalse( get_option( self::DISMISSED_NAME ) );
+	}
+
+	/**
+	 * @dataProvider provider_not_activated_states
+	 */
+	public function test_no_notice_data_unless_activated( $state ) {
+		$this->enabled_payment_method_ids = [ 'card', self::PAYMENT_METHOD ];
+		update_option( self::OPTION_NAME, $state );
+
+		$this->assertNull( $this->sut->get_notice_data() );
+	}
+
+	public function provider_not_activated_states(): array {
+		return [
+			'never started'   => [ [] ],
+			'requested'       => [ [ 'status' => 'requested' ] ],
+			'skipped'         => [
+				[
+					'status' => 'skipped',
+					'reason' => 'already_enabled',
+				],
+			],
+			'failed'          => [
+				[
+					'status' => 'failed',
+					'reason' => 'capability_inactive',
+				],
+			],
+			'corrupted value' => [ 'activated' ],
+		];
+	}
+
+	/**
+	 * Returns the IDs of the Inbox notes telling the merchant that Klarna was turned on.
+	 *
+	 * @return array
+	 */
+	private function get_inbox_note_ids(): array {
+		return Notes::load_data_store()->get_notes_with_name( 'wc-payments-notes-klarna-auto-enabled' );
+	}
+
+	/**
+	 * Stores an activated state with Klarna still enabled.
+	 */
+	private function set_activated_state(): void {
+		$this->enabled_payment_method_ids = [ 'card', self::PAYMENT_METHOD ];
+		update_option(
+			self::OPTION_NAME,
+			[
+				'status'         => 'activated',
+				'plugin_version' => self::PLUGIN_VERSION,
+			]
+		);
+	}
+
+	/**
+	 * Stores a requested state.
+	 */
+	private function set_requested_state(): void {
+		update_option( self::OPTION_NAME, [ 'status' => 'requested' ] );
+	}
+
+	/**
+	 * Creates a gateway mock sharing the enabled payment method IDs.
+	 *
+	 * @return WC_Payment_Gateway_WCPay|MockObject
+	 */
+	private function create_gateway_mock() {
+		$gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
+		$gateway->method( 'get_option_key' )->willReturn( self::SETTINGS_KEY );
+		$gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturnCallback(
+			function () {
+				return $this->enabled_payment_method_ids;
+			}
+		);
+		$gateway->method( 'update_option' )->willReturnCallback(
+			function ( $key, $value ) {
+				if ( 'upe_enabled_payment_method_ids' === $key ) {
+					$this->enabled_payment_method_ids = $value;
+				}
+				return true;
+			}
+		);
+		return $gateway;
+	}
+}

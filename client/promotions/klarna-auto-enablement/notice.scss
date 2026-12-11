@@ -1,0 +1,147 @@
+// Values come from the info `Notice` of the WordPress design system, which the Klarna default-on design uses.
+.wcpay-klarna-auto-enablement-notice {
+	display: flex;
+	align-items: flex-start;
+	gap: 4px;
+	margin: 0 0 $gap-large;
+	padding: 12px;
+	background-color: #f3f9ff;
+	border: 1px solid #adc6e2;
+	border-radius: 8px;
+	color: #001b4f;
+	font-size: 13px;
+	line-height: 20px;
+	letter-spacing: -0.078px;
+
+	&__icon {
+		flex-shrink: 0;
+		fill: #006bd7;
+	}
+
+	&__content {
+		flex-grow: 1;
+		min-width: 0;
+	}
+
+	&__title,
+	&__text {
+		margin: 0;
+		padding: 2px 0;
+		font-size: inherit;
+		line-height: inherit;
+		color: inherit;
+	}
+
+	&__title {
+		font-weight: 600;
+	}
+
+	&__actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 12px;
+		margin-top: 8px;
+
+		.components-button {
+			height: 32px;
+			padding: 0 12px;
+			// wp-admin adds a theme-coloured border to link buttons; the outline comes from the box-shadow.
+			border: 0;
+			border-radius: 2px;
+			font-size: 13px;
+			line-height: 20px;
+			letter-spacing: 0;
+		}
+
+		.components-button.is-primary {
+			background-color: #2d2d2d;
+			color: #f0f0f0;
+
+			&:hover:not( :disabled ) {
+				background-color: $gray-900;
+				color: $white;
+			}
+		}
+
+		.components-button.is-secondary {
+			background-color: transparent;
+			box-shadow: inset 0 0 0 1px #8d8d8d;
+			color: $gray-900;
+
+			&:hover:not( :disabled ) {
+				background-color: rgba( 0, 0, 0, 0.05 );
+				color: $gray-900;
+			}
+		}
+	}
+
+	&__dismiss.components-button.has-icon {
+		flex-shrink: 0;
+		width: 24px;
+		min-width: 24px;
+		height: 24px;
+		padding: 0;
+		color: $gray-900;
+	}
+}
+
+// Below Klarna's settings row, the notice lines up with the method's logo and runs to the right edge. The indent is
+// the width of the row's checkbox column.
+.payment-method__list-item .wcpay-klarna-auto-enablement-notice {
+	margin: 8px 0 0 28px;
+	border-color: #a9c6e7;
+}
+
+// At the top of the settings page, the notice lines up with the sections' cards, past their description column
+// (see `settings-section.scss`), and the design leaves more room before the first section.
+.wcpay-settings-layout > .wcpay-klarna-auto-enablement-notice {
+	margin-bottom: 32px;
+
+	@include breakpoint( '>800px' ) {
+		margin-left: calc( min( 33%, 328px ) + 24px );
+	}
+}
+
+// WooCommerce renders snackbars with its own copy of the WordPress `Snackbar`, whose action is a tertiary button.
+// Recent WordPress versions (7.2 when this was written) dropped the styles that made that action an underlined
+// link, because their own snackbar uses a link button, so the action grew into a 36px bold button. These rules
+// restore the WordPress design system's snackbar, which the dismissal confirmation follows. WordPress' own
+// snackbars have no tertiary action, so they are left alone.
+.components-snackbar:has( .components-snackbar__action.is-tertiary ) {
+	padding: 10px 20px;
+	line-height: 20px;
+
+	.components-snackbar__content {
+		align-items: center;
+		line-height: 20px;
+	}
+
+	.components-snackbar__action.components-button.is-tertiary {
+		height: auto;
+		min-height: 0;
+		margin-left: 32px;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		box-shadow: none;
+		color: $white;
+		font-weight: 400;
+		line-height: 20px;
+		text-decoration: underline;
+
+		&:hover:not( :disabled ) {
+			background: transparent;
+			color: $white;
+			text-decoration: none;
+		}
+
+		&:focus-visible {
+			box-shadow: none;
+			outline: 1px dotted $white;
+		}
+	}
+
+	.components-snackbar__dismiss-button {
+		margin-left: 24px;
+	}
+}

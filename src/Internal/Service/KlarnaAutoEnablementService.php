@@ -1,0 +1,469 @@
+<?php
+/**
+ * Class KlarnaAutoEnablementService
+ *
+ * @package WooCommerce\Payments
+ */
+
+declare( strict_types=1 );
+
+namespace WCPay\Internal\Service;
+
+use WC_Payment_Gateway_WCPay;
+use WC_Payments;
+use WC_Payments_Account;
+use WC_Payments_Notes_Klarna_Auto_Enabled;
+use WCPay\Constants\Payment_Method;
+use WCPay\Core\Mode;
+use WCPay\Internal\Logger;
+use WCPay\Internal\Proxy\LegacyProxy;
+
+/**
+ * Turns Klarna on for the live accounts the server flags in account data, and tells merchants about it.
+ *
+ * When refreshed account data carries the flag, the service requests the Klarna capability in the background.
+ * Once the capability is active, it enables Klarna at checkout and adds an Inbox note; wp-admin shows notices
+ * until the merchant dismisses them. A request that ends without an active capability (it failed, is still under
+ * review or was refused) is tried again on a later refresh, up to `MAX_ATTEMPTS` in all.
+ *
+ * Klarna is enabled at most once: only a requested state can activate, and every outcome other than a retry is
+ * stored and never revisited. A merchant who disables Klarna, before or after the service enabled it, keeps it
+ * disabled; disabling it also dismisses the notices. When Klarna is already enabled, nothing happens.
+ */
+class KlarnaAutoEnablementService {
+	/**
+	 * Account data flag the server sets, also the source of the capability requests this service sends.
+	 */
+	private const ACCOUNT_FLAG = 'klarna_auto_enablement_promo';
+
+	/**
+	 * Option holding the progress: `status`, `reason`, `attempts`, `retry_at` and `plugin_version`.
+	 */
+	private const STATE_OPTION = 'wcpay_klarna_auto_enablement_promo';
+
+	/**
+	 * Option set once the merchant dismissed the notices, through the settings option endpoint or by disabling Klarna.
+	 */
+	private const DISMISSED_OPTION = 'wcpay_klarna_auto_enablement_promo_dismissed';
+
+	private const STATUS_REQUESTED = 'requested';
+	private const STATUS_ACTIVATED = 'activated';
+	private const STATUS_SKIPPED   = 'skipped';
+	private const STATUS_FAILED    = 'failed';
+
+	/**
+	 * Capability request chains to run before giving up.
+	 */
+	private const MAX_ATTEMPTS = 3;
+
+	/**
+	 * Delay before trying again after a request ended without an active capability.
+	 */
+	private const RETRY_DELAY = DAY_IN_SECONDS;
+
+	/**
+	 * Filter allowing the auto-enablement to run outside live mode, for testing with sandbox accounts.
+	 */
+	private const REQUIRES_LIVE_MODE_FILTER = 'wcpay_klarna_auto_enablement_requires_live_mode';
+
+	/**
+	 * Capability request service.
+	 *
+	 * @var PaymentMethodCapabilityRequestService
+	 */
+	private $capability_request_service;
+
+	/**
+	 * Main (card) gateway.
+	 *
+	 * @var WC_Payment_Gateway_WCPay
+	 */
+	private $gateway;
+
+	/**
+	 * Plugin mode.
+	 *
+	 * @var Mode
+	 */
+	private $mode;
+
+	/**
+	 * Legacy proxy.
+	 *
+	 * @var LegacyProxy
+	 */
+	private $legacy_proxy;
+
+	/**
+	 * Account service, whose cached account data is fresh when an `active` capability request completes.
+	 *
+	 * @var WC_Payments_Account
+	 */
+	private $account;
+
+	/**
+	 * Logger.
+	 *
+	 * @var Logger
+	 */
+	private $logger;
+
+	/**
+	 * KlarnaAutoEnablementService constructor.
+	 *
+	 * @param PaymentMethodCapabilityRequestService $capability_request_service Capability request service.
+	 * @param WC_Payment_Gateway_WCPay              $gateway                    Main (card) gateway.
+	 * @param WC_Payments_Account                   $account                    Account service.
+	 * @param Mode                                  $mode                       Plugin mode.
+	 * @param LegacyProxy                           $legacy_proxy               Legacy proxy.
+	 * @param Logger                                $logger                     Logger.
+	 */
+	public function __construct(
+		PaymentMethodCapabilityRequestService $capability_request_service,
+		WC_Payment_Gateway_WCPay $gateway,
+		WC_Payments_Account $account,
+		Mode $mode,
+		LegacyProxy $legacy_proxy,
+		Logger $logger
+	) {
+		$this->capability_request_service = $capability_request_service;
+		$this->gateway                    = $gateway;
+		$this->account                    = $account;
+		$this->mode                       = $mode;
+		$this->legacy_proxy               = $legacy_proxy;
+		$this->logger                     = $logger;
+	}
+
+	/**
+	 * Initializes hooks.
+	 *
+	 * @return void
+	 */
+	public function init_hooks(): void {
+		add_action( 'woocommerce_payments_account_refreshed', [ $this, 'maybe_start' ] );
+		add_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, [ $this, 'handle_capability_request_completed' ], 10, 3 );
+		add_action( 'update_option_' . $this->gateway->get_option_key(), [ $this, 'handle_gateway_settings_updated' ], 10, 2 );
+	}
+
+	/**
+	 * Action callback: requests the Klarna capability when refreshed account data carries the flag.
+	 *
+	 * Runs on every account refresh, so it only reads local state and schedules work; it never calls the server.
+	 *
+	 * @param mixed $account Refreshed account data, or false when the refresh failed.
+	 *
+	 * @return void
+	 */
+	public function maybe_start( $account ): void {
+		if ( ! is_array( $account ) || true !== ( $account[ self::ACCOUNT_FLAG ] ?? false ) ) {
+			return;
+		}
+
+		try {
+			$this->start( $account );
+		} catch ( \Throwable $e ) {
+			$this->logger->warning( 'Klarna auto-enablement: starting failed: ' . $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Action callback: enables Klarna once the capability request this service sent completed with an active capability.
+	 *
+	 * @param mixed $payment_method_id Payment method ID.
+	 * @param mixed $status            Capability status.
+	 * @param mixed $source            Request source, `ACCOUNT_FLAG` for requests sent by this service.
+	 *
+	 * @return void
+	 */
+	public function handle_capability_request_completed( $payment_method_id, $status, $source ): void {
+		if ( self::ACCOUNT_FLAG !== $source || Payment_Method::KLARNA !== $payment_method_id ) {
+			return;
+		}
+
+		$state = $this->get_state();
+		if ( self::STATUS_REQUESTED !== ( $state['status'] ?? null ) ) {
+			return;
+		}
+
+		try {
+			$this->complete( $state, is_string( $status ) ? $status : '' );
+		} catch ( \Throwable $e ) {
+			$this->logger->warning( 'Klarna auto-enablement: completing failed: ' . $e->getMessage() );
+			$this->end( $state, self::STATUS_FAILED, 'error' );
+		}
+	}
+
+	/**
+	 * Action callback: respects the merchant disabling Klarna.
+	 *
+	 * A requested state is skipped, so Klarna is never enabled, and an activated one has its notices dismissed.
+	 * Runs on every save of the main gateway's settings, which hold the enabled payment methods whichever way they
+	 * change (settings page, REST API, CLI), so it only compares the two lists and reads options.
+	 *
+	 * @param mixed $old_settings Previous gateway settings.
+	 * @param mixed $settings     New gateway settings.
+	 *
+	 * @return void
+	 */
+	public function handle_gateway_settings_updated( $old_settings, $settings ): void {
+		if ( ! in_array( Payment_Method::KLARNA, $this->get_enabled_ids_from_settings( $old_settings ), true )
+			|| in_array( Payment_Method::KLARNA, $this->get_enabled_ids_from_settings( $settings ), true ) ) {
+			return;
+		}
+
+		$state  = $this->get_state();
+		$status = $state['status'] ?? null;
+		if ( self::STATUS_REQUESTED === $status ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'disabled_by_merchant' );
+		} elseif ( self::STATUS_ACTIVATED === $status ) {
+			// Same value the notices' dismiss buttons store through the settings option endpoint.
+			update_option( self::DISMISSED_OPTION, '1' );
+		}
+	}
+
+	/**
+	 * Returns what wp-admin needs to show the notices, which show after the service enabled Klarna, until the
+	 * merchant dismisses them or disables Klarna.
+	 *
+	 * @return array|null `pluginVersion` (the WooPayments version that enabled Klarna), or null when no notice
+	 *                    should show.
+	 */
+	public function get_notice_data(): ?array {
+		// Checked first: the dismissal option is autoloaded once set, the state option never is.
+		if ( ! empty( get_option( self::DISMISSED_OPTION, false ) ) ) {
+			return null;
+		}
+
+		$state = $this->get_state();
+		if ( self::STATUS_ACTIVATED !== ( $state['status'] ?? null ) || ! $this->is_klarna_enabled() ) {
+			return null;
+		}
+
+		return [
+			'pluginVersion' => $state['plugin_version'],
+		];
+	}
+
+	/**
+	 * Requests the Klarna capability unless it was already done or cannot be done.
+	 *
+	 * @param array $account Account data.
+	 *
+	 * @return void
+	 */
+	private function start( array $account ): void {
+		$state  = $this->get_state();
+		$status = $state['status'] ?? null;
+
+		if ( null !== $status && self::STATUS_REQUESTED !== $status ) {
+			return;
+		}
+
+		// The account or store may still go live, so a non-live environment leaves the state untouched.
+		if ( ! $this->is_live_environment( $account ) ) {
+			return;
+		}
+
+		// Requested before: wait for the retry, then check the store again like the first time.
+		if ( self::STATUS_REQUESTED === $status && time() < ( $state['retry_at'] ?? 0 ) ) {
+			return;
+		}
+
+		if ( $this->is_klarna_enabled() ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'already_enabled' );
+			return;
+		}
+
+		if ( ! in_array( Payment_Method::KLARNA, $this->gateway->get_upe_available_payment_methods(), true ) ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'not_available' );
+			return;
+		}
+
+		// A no-op while a capability request chain runs.
+		$this->capability_request_service->schedule_request( Payment_Method::KLARNA, self::ACCOUNT_FLAG );
+		if ( self::STATUS_REQUESTED !== $status ) {
+			$state['status'] = self::STATUS_REQUESTED;
+			$this->save_state( $state );
+		}
+	}
+
+	/**
+	 * Enables Klarna if the capability is active, or leaves the state requested to try again.
+	 *
+	 * @param array  $state  Stored state.
+	 * @param string $status Capability status.
+	 *
+	 * @return void
+	 */
+	private function complete( array $state, string $status ): void {
+		if ( 'active' !== $status ) {
+			$reason            = 'capability_' . ( '' === $status ? 'unknown' : $status );
+			$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
+			if ( $state['attempts'] >= self::MAX_ATTEMPTS ) {
+				$this->end( $state, self::STATUS_FAILED, $reason );
+				return;
+			}
+
+			$state['retry_at'] = time() + self::RETRY_DELAY;
+			$this->save_state( $state );
+			$this->logger->info( 'Klarna auto-enablement: will try again (' . $reason . ').' );
+			return;
+		}
+
+		// The store may have left the live environment, or the account the promotion, while the capability was reviewed.
+		// The state stays requested, without using an attempt, so a later refresh in a live environment requests it again.
+		$account = $this->account->get_cached_account_data();
+		if ( ! is_array( $account ) || true !== ( $account[ self::ACCOUNT_FLAG ] ?? false ) || ! $this->is_live_environment( $account ) ) {
+			$this->logger->info( 'Klarna auto-enablement: will try again once the store is eligible.' );
+			return;
+		}
+
+		// The merchant may have enabled Klarna while the capability was reviewed.
+		if ( $this->is_klarna_enabled() ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'already_enabled' );
+			return;
+		}
+
+		if ( ! $this->enable_klarna() ) {
+			$this->end( $state, self::STATUS_FAILED, 'enable_failed' );
+			return;
+		}
+
+		// Shown in the notices, which tell merchants which update turned Klarna on.
+		$state['plugin_version'] = WCPAY_VERSION_NUMBER;
+		$this->end( $state, self::STATUS_ACTIVATED );
+
+		try {
+			$this->add_inbox_note();
+		} catch ( \Throwable $e ) {
+			$this->logger->warning( 'Klarna auto-enablement: adding the Inbox note failed: ' . $e->getMessage() );
+		}
+	}
+
+	/**
+	 * Whether the store runs live: a live account, outside test drive, in live mode.
+	 *
+	 * @param array $account Account data.
+	 *
+	 * @return bool
+	 */
+	private function is_live_environment( array $account ): bool {
+		/**
+		 * Filters whether the Klarna auto-enablement only runs for live accounts in live mode.
+		 *
+		 * Meant for testing with sandbox accounts; return false to lift the restriction.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool $requires_live_mode Whether a live account in live mode is required. Default true.
+		 */
+		if ( false === apply_filters( self::REQUIRES_LIVE_MODE_FILTER, true ) ) {
+			return true;
+		}
+
+		return true === ( $account['is_live'] ?? false )
+			&& empty( $account['is_test_drive'] )
+			&& $this->mode->is_live();
+	}
+
+	/**
+	 * Whether Klarna is enabled at checkout.
+	 *
+	 * @return bool
+	 */
+	private function is_klarna_enabled(): bool {
+		return in_array( Payment_Method::KLARNA, (array) $this->gateway->get_upe_enabled_payment_method_ids(), true );
+	}
+
+	/**
+	 * Enables Klarna's gateway and adds Klarna to the enabled list of every gateway instance.
+	 *
+	 * Mirrors the settings controller, which keeps the per-gateway copies of the list in sync.
+	 *
+	 * @return bool False when there is no Klarna gateway.
+	 */
+	private function enable_klarna(): bool {
+		$klarna_gateway = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_by_id', Payment_Method::KLARNA );
+		if ( ! $klarna_gateway instanceof WC_Payment_Gateway_WCPay ) {
+			$this->logger->warning( 'Klarna auto-enablement: no Klarna gateway.' );
+			return false;
+		}
+
+		$klarna_gateway->enable();
+
+		$gateway_map = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_map' );
+		foreach ( (array) $gateway_map as $payment_gateway ) {
+			$enabled_ids = (array) $payment_gateway->get_upe_enabled_payment_method_ids();
+			if ( in_array( Payment_Method::KLARNA, $enabled_ids, true ) ) {
+				continue;
+			}
+
+			$enabled_ids[] = Payment_Method::KLARNA;
+			$payment_gateway->update_option( 'upe_enabled_payment_method_ids', $enabled_ids );
+		}
+
+		return true;
+	}
+
+	/**
+	 * Adds the Inbox note telling the merchant that Klarna was turned on.
+	 *
+	 * @return void
+	 */
+	private function add_inbox_note(): void {
+		require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-klarna-auto-enabled.php';
+		WC_Payments_Notes_Klarna_Auto_Enabled::possibly_add_note();
+	}
+
+	/**
+	 * Returns the enabled payment method IDs stored in gateway settings.
+	 *
+	 * @param mixed $settings Gateway settings.
+	 *
+	 * @return string[]
+	 */
+	private function get_enabled_ids_from_settings( $settings ): array {
+		$ids = is_array( $settings ) ? ( $settings['upe_enabled_payment_method_ids'] ?? [] ) : [];
+		return is_array( $ids ) ? $ids : [];
+	}
+
+	/**
+	 * Stores the final state.
+	 *
+	 * @param array  $state  Stored state.
+	 * @param string $status Final status.
+	 * @param string $reason Why it ended, for skipped and failed states.
+	 *
+	 * @return void
+	 */
+	private function end( array $state, string $status, string $reason = '' ): void {
+		$state['status'] = $status;
+		if ( '' !== $reason ) {
+			$state['reason'] = $reason;
+		}
+		$this->save_state( $state );
+
+		$this->logger->info( 'Klarna auto-enablement: ' . $status . ( '' !== $reason ? ' (' . $reason . ')' : '' ) . '.' );
+	}
+
+	/**
+	 * Returns the stored state.
+	 *
+	 * @return array
+	 */
+	private function get_state(): array {
+		$state = get_option( self::STATE_OPTION, [] );
+		return is_array( $state ) ? $state : [];
+	}
+
+	/**
+	 * Stores the state. Not autoloaded: it is only read on account refreshes, in background jobs and in wp-admin.
+	 *
+	 * @param array $state State.
+	 *
+	 * @return void
+	 */
+	private function save_state( array $state ): void {
+		update_option( self::STATE_OPTION, $state, false );
+	}
+}

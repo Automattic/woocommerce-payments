@@ -1,6 +1,6 @@
 # Payment Method Lifecycle — Reference
 
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-15
 
 This documents how a payment method comes to be offered at checkout: the two independent pieces of state involved, where each lives, and what mutates them. Read this when working on the settings payment-methods list, `upe_enabled_payment_method_ids`, capability statuses, onboarding payment-method selection, or any "why isn't this method showing up?" investigation.
 
@@ -115,6 +115,17 @@ Stripe account capabilities
 **What Transact does with step 3.** It validates the capability against its own whitelist (an unknown capability is a 400, never forwarded), then checks availability for the account. If Transact reports the method as unavailable there, it synthesizes a refusal **without contacting Stripe at all**, which the plugin renders exactly as it renders a Stripe-side refusal. Otherwise it requests the capability on the connected Express account and invalidates its own account cache so the next read is fresh.
 
 A newly requested capability usually returns `pending`, not `active` — enabling in settings frequently does **not** make the method live immediately.
+
+## Write Path — Klarna Auto-Enablement
+
+`WCPay\Internal\Service\KlarnaAutoEnablementService` enables Klarna without merchant action when the server sets `klarna_auto_enablement_promo` to `true` in the account payload. The flag is also the capability request `source` and names the `wcpay_klarna_auto_enablement_promo` state option.
+
+- **Trigger.** `woocommerce_payments_account_refreshed` only reads local state and calls `PaymentMethodCapabilityRequestService::schedule_request()`; the job does the server work. Requires a live account outside test drive in live mode, unless `wcpay_klarna_auto_enablement_requires_live_mode` returns false (for testing with sandbox accounts).
+- **Skipped without contacting the server** when Klarna is already enabled or the account has no fees for it. Klarna can capture later, so manual capture doesn't block it. Only fully automated enablements count as activations.
+- **Completion.** On `wcpay_payment_method_capability_request_completed` for Klarna with the flag as source: `active` first re-checks the flag and the live environment against the cached account data, which the capability service has just refreshed; if they no longer hold, the state stays `requested` without using an attempt. It then skips (`already_enabled`) if the merchant turned Klarna on meanwhile, otherwise enables the split gateway and syncs `upe_enabled_payment_method_ids` like step 6 above. Any other status (including a chain that gave up on failing requests) leaves the state `requested` with `retry_at` a day later; the third such outcome fails it (`MAX_ATTEMPTS`).
+- **Enables once.** `skipped`, `failed` and `activated` are final, and only `requested` can activate, so a merchant who disables Klarna keeps it disabled. `requested` is re-checked on each refresh once `retry_at` has passed, with the same checks as the first request, which restarts a lost or finished request chain. Disabling Klarna while `requested` (the merchant turned it on and off again) skips it (`disabled_by_merchant`).
+- **After activation.** The `WC_Payments_Notes_Klarna_Auto_Enabled` Inbox note is added once, after the state is saved; failures are logged and don't undo the activation. Dismissing that note is independent of the notices below.
+- **Notices.** `get_notice_data()` feeds `wcpaySettings.klarnaAutoEnablementNotice`; the Overview and settings pages show it at the top (`promotions/klarna-auto-enablement/page-notice`) and the settings page also below Klarna's row (`method-notice`), while the state is `activated`, Klarna is still enabled and `wcpay_klarna_auto_enablement_promo_dismissed` is unset. Dismissing any of them sets that option through the settings option endpoint, which must list it, hides every notice and shows a snackbar. Activation stores `plugin_version`, which the notices name as the update that turned Klarna on. "Turn off in settings" only links to Klarna's row (`klarnaSettingsUrl`, built on the client; the Inbox note builds the same URL with `WC_Payments_Admin_Settings::get_settings_url()`); disabling Klarna dismisses the notices for good: `handle_gateway_settings_updated()` sets the option when a save of the main gateway settings drops Klarna from `upe_enabled_payment_method_ids`. On the settings page, unticking Klarna already sets it, without a snackbar and before the form is saved (`dismissKlarnaAutoEnablementNotices()`, called from `PaymentMethod`), which hides every mounted notice.
 
 ## Write Path — Disabling
 
