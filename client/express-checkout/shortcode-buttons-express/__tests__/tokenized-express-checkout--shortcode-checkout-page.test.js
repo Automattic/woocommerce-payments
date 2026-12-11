@@ -6,6 +6,7 @@ import $ from 'jquery';
 import { recordUserEvent } from 'tracks';
 import apiFetch from '@wordpress/api-fetch';
 import { speak } from '@wordpress/a11y';
+import { setImmediate as nodeSetImmediate } from 'timers';
 
 /**
  * Internal dependencies
@@ -26,6 +27,10 @@ import {
 
 const flushPromises = () =>
 	new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+// Settles every promise chain that waits on no timer, also under fake timers:
+// Node's own `setImmediate` runs after the microtask queue is empty.
+const flushMicrotasks = () =>
+	new Promise( ( resolve ) => nodeSetImmediate( resolve ) );
 
 jest.mock( 'tracks', () => ( {
 	recordUserEvent: jest.fn(),
@@ -1463,11 +1468,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 						)
 					);
 					// Let the 6000 refresh reach the update in flight.
-					await act( async () => {
-						for ( let i = 0; i < 20; i++ ) {
-							await Promise.resolve();
-						}
-					} );
+					await act( flushMicrotasks );
 					$.fn.unblock.mockClear();
 					jest.advanceTimersByTime( 10000 );
 
