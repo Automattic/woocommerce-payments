@@ -21,6 +21,9 @@ import {
 } from '../data/settings';
 import FormBusyState from '../components/form-busy-state';
 import { PaymentMethodItemToggleContext } from '../components/payment-method-item';
+import PaymentMethodFeesContext from '../settings/payment-methods-list/payment-method-fees-context';
+import FeeDetailsPopover from './fee-details-popover';
+import type { PaymentMethodFeesProps } from '../settings/payment-methods-list/payment-method-fees-context';
 import {
 	createSettingsRegistry,
 	getCurrentEntityName,
@@ -55,6 +58,10 @@ const AccountContext = ( { children }: React.PropsWithChildren ) => {
 	);
 };
 
+const renderFeeDetails = ( props: PaymentMethodFeesProps ) => (
+	<FeeDetailsPopover { ...props } />
+);
+
 const ExistingSettings = ( {
 	children,
 	onChange,
@@ -78,9 +85,13 @@ const ExistingSettings = ( {
 		<RegistryProvider value={ registry }>
 			<SlotFillProvider>
 				<PaymentMethodItemToggleContext.Provider value={ true }>
-					<div className="wcpay-settings-screen__controls">
-						<AccountContext>{ children }</AccountContext>
-					</div>
+					<PaymentMethodFeesContext.Provider
+						value={ renderFeeDetails }
+					>
+						<div className="wcpay-settings-screen__controls">
+							<AccountContext>{ children }</AccountContext>
+						</div>
+					</PaymentMethodFeesContext.Provider>
 				</PaymentMethodItemToggleContext.Provider>
 			</SlotFillProvider>
 		</RegistryProvider>
