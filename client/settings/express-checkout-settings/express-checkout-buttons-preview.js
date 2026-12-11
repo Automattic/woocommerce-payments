@@ -2,7 +2,7 @@
 /**
  * External dependencies
  */
-import React, { lazy, Suspense, useMemo } from 'react';
+import React from 'react';
 import { __ } from '@wordpress/i18n';
 import { BaseControl } from '@wordpress/components';
 
@@ -21,16 +21,8 @@ import {
 	useWooPayEnabledSettings,
 	useAmazonPayEnabledSettings,
 } from 'wcpay/data/settings';
+import LazyAmazonPayPreview from 'wcpay/express-checkout/block-buttons/components/lazy-amazon-pay-preview';
 import StripeButtonsPreview from './stripe-buttons-preview';
-
-// Loaded on demand, like the site editor does, so merchants without Amazon Pay
-// don't download its logo with the settings bundle.
-const AmazonPayPreview = lazy(
-	() =>
-		import(
-			/* webpackChunkName: "express-checkout-previews" */ 'wcpay/express-checkout/block-buttons/components/amazon-pay-preview'
-		)
-);
 
 const buttonSizeToPxMap = {
 	small: 40,
@@ -87,10 +79,6 @@ const PreviewButtons = () => {
 	const [ isPaymentRequestEnabled ] = usePaymentRequestEnabledSettings();
 	const [ isAmazonPayEnabled ] = useAmazonPayEnabledSettings();
 	const buttonHeight = buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium;
-	const amazonPayButtonAttributes = useMemo(
-		() => ( { height: buttonHeight, borderRadius: radius } ),
-		[ buttonHeight, radius ]
-	);
 
 	if (
 		! isWooPayEnabled &&
@@ -138,15 +126,13 @@ const PreviewButtons = () => {
 			Amazon Pay outside a shopper context, so we draw the same placeholder
 			the site editor uses instead. */ }
 			{ isAmazonPayEnabled && (
-				<Suspense
-					fallback={
-						<div style={ { minHeight: `${ buttonHeight }px` } } />
-					}
-				>
-					<AmazonPayPreview
-						buttonAttributes={ amazonPayButtonAttributes }
-					/>
-				</Suspense>
+				<LazyAmazonPayPreview
+					fallbackHeight={ buttonHeight }
+					buttonAttributes={ {
+						height: buttonHeight,
+						borderRadius: radius,
+					} }
+				/>
 			) }
 		</div>
 	);
