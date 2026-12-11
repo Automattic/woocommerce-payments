@@ -5,7 +5,6 @@
  */
 import './style.scss';
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import { isLinkEnabled } from '../utils/upe';
 import {
 	generateCheckoutEventNames,
 	getSelectedUPEGatewayPaymentMethod,
@@ -61,9 +60,6 @@ jQuery( function ( $ ) {
 			accountId: getUPEConfig( 'accountId' ),
 			forceNetworkSavedCards: getUPEConfig( 'forceNetworkSavedCards' ),
 			locale: getUPEConfig( 'locale' ),
-			isStripeLinkEnabled: isLinkEnabled(
-				getUPEConfig( 'paymentMethodsConfig' )
-			),
 		},
 		apiRequest
 	);

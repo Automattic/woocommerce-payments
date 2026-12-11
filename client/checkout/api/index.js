@@ -98,13 +98,8 @@ export default class WCPayAPI {
 	 * @return {Object} The Stripe Object.
 	 */
 	__getStripe( forceAccountRequest = false ) {
-		const {
-			publishableKey,
-			accountId,
-			forceNetworkSavedCards,
-			locale,
-			isStripeLinkEnabled,
-		} = this.options;
+		const { publishableKey, accountId, forceNetworkSavedCards, locale } =
+			this.options;
 
 		if ( forceNetworkSavedCards && ! forceAccountRequest ) {
 			if ( ! this.stripePlatform ) {
@@ -117,22 +112,11 @@ export default class WCPayAPI {
 		}
 
 		if ( ! this.stripe ) {
-			let betas = [ 'card_country_event_beta_1' ];
-			// Nothing calls `linkAutofillModal()`, so the beta does nothing. On a dated
-			// release (Dahlia, or Clover from WC Stripe), Stripe.js would send it as an
-			// extra version header we haven't tested. Read the loaded release rather than
-			// our flag: WC Stripe can register the `stripe` handle first and load its own.
-			const isStripeJsV3 = window.Stripe.version === 3;
-			if ( isStripeLinkEnabled && isStripeJsV3 ) {
-				// https://stripe.com/docs/payments/link/autofill-modal
-				betas = betas.concat( [ 'link_autofill_modal_beta_1' ] );
-			}
-
 			this.stripe = this.getSharedStripe(
 				publishableKey,
 				locale,
 				accountId,
-				betas
+				[ 'card_country_event_beta_1' ]
 			);
 		}
 		return this.stripe;
