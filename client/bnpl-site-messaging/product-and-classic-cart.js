@@ -72,6 +72,10 @@ jQuery( async function ( $ ) {
 		return isNaN( result ) ? 0 : result;
 	};
 
+	// The last amount and currency sent to the message. WooCommerce reports a variation change twice (the
+	// quantity `change` and `show_variation`), and each update makes Stripe fetch the message again.
+	let lastMessageUpdate = null;
+
 	/**
 	 * Updates the BNPL payment message displayed on the page.
 	 * The function takes an amount, a currency, and an optional quantity.
@@ -82,10 +86,6 @@ jQuery( async function ( $ ) {
 	 * @param {string} currency     - The currency code (e.g., 'USD', 'EUR') for the BNPL message.
 	 * @param {number} [quantity=1] - The quantity of the product being purchased. Defaults to 1.
 	 */
-	// The last amount and currency sent to the message. WooCommerce reports a variation change twice (the
-	// quantity `change` and `show_variation`), and each update makes Stripe fetch the message again.
-	let lastMessageUpdate = null;
-
 	const updateBnplPaymentMessage = async (
 		amount,
 		currency,
@@ -148,10 +148,8 @@ jQuery( async function ( $ ) {
 			return null;
 		}
 
-		// The server reads the posted price with `floatval()`, which makes anything non-numeric 0.
-		const amount = Number.isFinite( price ) ? price : 0;
 		return bnplAmountRanges.some(
-			( { min, max } ) => amount >= min && amount <= max
+			( { min, max } ) => price >= min && price <= max
 		);
 	};
 

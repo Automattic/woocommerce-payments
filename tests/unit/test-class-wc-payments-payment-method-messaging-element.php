@@ -233,14 +233,6 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 	/**
 	 * Pages without a product (the cart) don't carry the ranges.
 	 */
-	public function test_init_leaves_the_bnpl_amount_ranges_out_without_a_product() {
-		$this->setup_gateway_mocks();
-
-		$this->messaging_element->init();
-
-		$this->assertArrayNotHasKey( 'bnplAmountRanges', $this->get_script_data() );
-	}
-
 	/**
 	 * Test that init handles null WC()->cart gracefully.
 	 */

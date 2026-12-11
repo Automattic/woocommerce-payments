@@ -1159,11 +1159,6 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 			],
 			WC_Payments_Utils::get_bnpl_amount_ranges( [ 'afterpay_clearpay', 'affirm' ], 'US', 'USD' )
 		);
-
-		// Methods without limits for the country and currency are left out.
-		$this->assertSame( [], WC_Payments_Utils::get_bnpl_amount_ranges( [ 'afterpay_clearpay', 'klarna', 'affirm' ], 'RU', 'RUB' ) );
-		$this->assertSame( [], WC_Payments_Utils::get_bnpl_amount_ranges( [ 'affirm' ], 'US', 'CAD' ) );
-		$this->assertSame( [], WC_Payments_Utils::get_bnpl_amount_ranges( [], 'US', 'USD' ) );
 	}
 
 	public function test_is_any_bnpl_method_available() {

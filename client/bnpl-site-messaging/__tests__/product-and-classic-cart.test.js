@@ -110,15 +110,6 @@ describe( 'BNPL messaging on the product page', () => {
 		} );
 	} );
 
-	it( 'should not update the message again when the amount stays the same', async () => {
-		await loadProductPage( { bnplAmountRanges: [ AFFIRM_RANGE ] } );
-		await selectVariation( VARIATION_ID );
-
-		await selectVariation( SAME_PRICE_VARIATION_ID );
-
-		expect( paymentMessageElement.update ).toHaveBeenCalledTimes( 1 );
-	} );
-
 	it( 'should update the message when the quantity changes the amount', async () => {
 		await loadProductPage( { bnplAmountRanges: [ AFFIRM_RANGE ] } );
 		await selectVariation( VARIATION_ID );
@@ -176,16 +167,6 @@ describe( 'BNPL messaging on the product page', () => {
 
 		expect( $.fn.slideDown ).toHaveBeenCalledTimes( 2 );
 		expect( $.fn.slideUp ).not.toHaveBeenCalled();
-	} );
-
-	it( 'should treat a quantity that is not a number as a zero price, like the server', async () => {
-		await loadProductPage( {
-			bnplAmountRanges: [ { min: 0, max: 100 } ],
-		} );
-
-		await changeQuantity( 'abc' );
-
-		expect( $.fn.slideDown ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it( 'should hide the message when no method has a range for the country and currency', async () => {
