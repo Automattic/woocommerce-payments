@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { Component } from 'react';
+import React, { Component, type ReactNode } from 'react';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -12,6 +12,8 @@ import InlineNotice from 'wcpay/components/inline-notice';
 interface ErrorBoundaryProps {
 	children: any;
 	onError?: ( error: Error, errorInfo: any ) => void;
+	/** Shown instead of the default error notice when the children fail to render. */
+	fallback?: ReactNode;
 }
 
 interface ErrorBoundaryState {
@@ -43,6 +45,10 @@ export default class ErrorBoundary extends Component<
 	render(): any {
 		if ( ! this.state.error ) {
 			return this.props.children;
+		}
+
+		if ( this.props.fallback !== undefined ) {
+			return this.props.fallback;
 		}
 
 		return (

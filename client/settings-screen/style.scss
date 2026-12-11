@@ -124,21 +124,6 @@
 		grid-row: 1;
 		align-self: start;
 		margin: 0;
-
-		.woocommerce-pill {
-			display: inline-flex;
-			align-items: center;
-			gap: 4px;
-			padding: 0;
-			border: 0;
-			background: none;
-			color: $gray-700;
-			font-size: 13px;
-
-			svg {
-				fill: currentColor;
-			}
-		}
 	}
 
 	// The express checkouts' Customize and Read more buttons sit under their description.
@@ -272,6 +257,12 @@
 
 .wcpay-settings-screen__item-muted {
 	color: $gray-700;
+}
+
+// `--available-width` comes from the popover's positioner: the space left beside the trigger.
+.wcpay-settings-screen__fee-details {
+	inline-size: var( --wpds-dimension-surface-width-sm );
+	max-inline-size: var( --available-width );
 }
 
 .wcpay-settings-screen__beta-checkbox .components-checkbox-control__label {
