@@ -271,7 +271,8 @@ describe( 'WCPayAPI', () => {
 			const expressCheckoutApi = new WCPayAPI( { ...options }, request );
 
 			const first = await checkoutApi.getStripe();
-			const second = await expressCheckoutApi.getStripe( true );
+			const second =
+				await expressCheckoutApi.loadStripeForExpressCheckout();
 
 			expect( second ).toBe( first );
 			expect( window.Stripe ).toHaveBeenCalledTimes( 1 );
