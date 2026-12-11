@@ -38,6 +38,20 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	private $original_get;
 
 	/**
+	 * `home` option before the test.
+	 *
+	 * @var string
+	 */
+	private $original_home;
+
+	/**
+	 * `siteurl` option before the test.
+	 *
+	 * @var string
+	 */
+	private $original_siteurl;
+
+	/**
 	 * Location passed to `wp_redirect`, if any.
 	 *
 	 * @var string|null
@@ -68,8 +82,10 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->original_get    = $_GET;
-		$this->jetpack_options = [
+		$this->original_get     = $_GET;
+		$this->original_home    = get_option( 'home' );
+		$this->original_siteurl = get_option( 'siteurl' );
+		$this->jetpack_options  = [
 			'id'         => self::BLOG_ID,
 			'blog_token' => self::BLOG_TOKEN,
 		];
@@ -100,6 +116,8 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		remove_filter( 'wp_redirect', [ $this, 'capture_redirect' ] );
 		$_GET = $this->original_get;
 		wp_set_current_user( 0 );
+		update_option( 'home', $this->original_home );
+		update_option( 'siteurl', $this->original_siteurl );
 
 		parent::tear_down();
 	}
@@ -472,6 +490,42 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		$this->run_redirect();
 
 		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Foverview' ), $this->redirect_location );
+	}
+
+	public function test_redirect_reaches_wp_admin_on_another_host() {
+		update_option( 'home', 'http://shop.example.com' );
+		update_option( 'siteurl', 'http://admin.example.net' );
+		$_GET = $this->signed_query( 'payout', [ 'id' => 'po_123' ] );
+
+		$this->run_redirect();
+
+		$this->assertSame( 'http://admin.example.net/wp-admin/admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=po_123', $this->redirect_location );
+	}
+
+	public function test_redirect_reaches_wp_admin_in_a_subdirectory() {
+		update_option( 'home', 'http://shop.example.com' );
+		update_option( 'siteurl', 'http://shop.example.com/shop' );
+		$_GET = $this->signed_query(
+			'dispute',
+			[
+				'id'             => 'pi_123',
+				'transaction_id' => 'txn_456',
+			]
+		);
+
+		$this->run_redirect();
+
+		$this->assertSame( 'http://shop.example.com/shop/wp-admin/admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_123&transaction_id=txn_456&type=dispute', $this->redirect_location );
+	}
+
+	public function test_redirect_allows_the_admin_host_only_for_its_own_redirect() {
+		update_option( 'home', 'http://shop.example.com' );
+		update_option( 'siteurl', 'http://admin.example.net' );
+		$_GET = $this->signed_query( 'overview' );
+
+		$this->run_redirect();
+
+		$this->assertSame( 'http://fallback.example.org', wp_validate_redirect( 'http://admin.example.net/wp-admin/', 'http://fallback.example.org' ) );
 	}
 
 	public function test_redirect_continues_the_request_when_the_redirect_is_not_sent() {

@@ -156,10 +156,39 @@ class AdminRedirectService {
 			$url = $this->get_wc_admin_url( '/payments/overview' );
 		}
 
-		$this->legacy_proxy->call_function( 'nocache_headers' );
-		if ( wp_safe_redirect( $url ) ) {
+		if ( $this->redirect_to_admin( $url ) ) {
 			// Ending the request would end the test run; the redirect itself is tested through the `wp_redirect` filter.
 			exit; // @codeCoverageIgnore
+		}
+	}
+
+	/**
+	 * Redirects to a URL built with `admin_url()`, also when wp-admin is on another host than the storefront.
+	 *
+	 * `wp_safe_redirect()` only allows the home host, so it would send those stores to the bare dashboard.
+	 * The admin host is allowed for this one redirect. Only pass URLs built with `admin_url()`, never from
+	 * request input, or this becomes an open redirect.
+	 *
+	 * @param string $url Admin URL.
+	 *
+	 * @return bool Whether the redirect was sent.
+	 */
+	public function redirect_to_admin( string $url ): bool {
+		$admin_host  = wp_parse_url( admin_url(), PHP_URL_HOST );
+		$allow_admin = static function ( $hosts ) use ( $admin_host ) {
+			$hosts = is_array( $hosts ) ? $hosts : [];
+			if ( is_string( $admin_host ) && '' !== $admin_host ) {
+				$hosts[] = $admin_host;
+			}
+			return $hosts;
+		};
+
+		$this->legacy_proxy->call_function( 'nocache_headers' );
+		add_filter( 'allowed_redirect_hosts', $allow_admin );
+		try {
+			return wp_safe_redirect( $url );
+		} finally {
+			remove_filter( 'allowed_redirect_hosts', $allow_admin );
 		}
 	}
 

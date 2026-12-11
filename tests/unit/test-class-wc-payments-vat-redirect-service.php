@@ -98,6 +98,29 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_redirect_reaches_wp_admin_on_another_host() {
+		$original_home    = get_option( 'home' );
+		$original_siteurl = get_option( 'siteurl' );
+		update_option( 'home', 'http://shop.example.com' );
+		update_option( 'siteurl', 'http://admin.example.net' );
+		$_GET = [
+			'woopayments-vat-details-redirect' => '',
+			'woopayments-sig'                  => $this->sign( 'vat-details' ),
+		];
+
+		try {
+			$this->run_redirect();
+		} finally {
+			update_option( 'home', $original_home );
+			update_option( 'siteurl', $original_siteurl );
+		}
+
+		$this->assertSame(
+			'http://admin.example.net/wp-admin/admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true',
+			$this->redirect_location
+		);
+	}
+
 	public function test_unsigned_link_does_not_redirect_a_visitor() {
 		$_GET = [ 'woopayments-vat-details-redirect' => '' ];
 

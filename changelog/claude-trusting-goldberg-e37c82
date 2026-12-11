@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Open admin links from WooPayments emails through the store's address, so they work when wp-admin is in a subdirectory or renamed.
+Open admin links from WooPayments emails through the store's address, so they work when wp-admin is on another address, in a subdirectory or renamed.

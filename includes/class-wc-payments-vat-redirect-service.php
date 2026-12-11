@@ -89,8 +89,7 @@ class WC_Payments_VAT_Redirect_Service {
 			return;
 		}
 
-		nocache_headers();
-		if ( wp_safe_redirect( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ) ) ) {
+		if ( $admin_redirect_service->redirect_to_admin( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ) ) ) {
 			// Ending the request would end the test run; the redirect itself is tested through the `wp_redirect` filter.
 			exit; // @codeCoverageIgnore
 		}
