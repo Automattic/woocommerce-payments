@@ -171,34 +171,89 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		);
 	}
 
-	public function test_signature_is_null_without_a_blog_token() {
+	public function test_signature_without_params_matches_the_reference_vector() {
+		$this->assertSame(
+			'9ef1b87b799285e899a52e07c96d0cb34e725e150a3243f4639b4e473502e12a',
+			$this->sut->get_signature( 'overview', [] )
+		);
+	}
+
+	public function test_signature_for_another_blog_matches_the_reference_vector() {
+		$this->jetpack_options['id'] = 4321;
+
+		$this->assertSame(
+			'b2d00c19b14f85023cab4d4441a7be7b12db974a5df8803ed0c36896183a6b61',
+			$this->sut->get_signature( 'overview', [] )
+		);
+	}
+
+	/**
+	 * @dataProvider provider_missing_jetpack_options
+	 */
+	public function test_signature_is_null_without_a_jetpack_connection( string $name, $value ) {
+		$this->jetpack_options[ $name ] = $value;
+
+		$this->assertNull( $this->sut->get_signature( 'overview', [] ) );
+	}
+
+	public function provider_missing_jetpack_options(): array {
+		return [
+			'no blog token'    => [ 'blog_token', false ],
+			'empty blog token' => [ 'blog_token', '' ],
+			'no blog ID'       => [ 'id', false ],
+			'empty blog ID'    => [ 'id', '' ],
+		];
+	}
+
+	public function test_signature_does_not_redirect_a_visitor_without_a_jetpack_connection() {
+		$_GET                                = $this->signed_query( 'overview' );
 		$this->jetpack_options['blog_token'] = false;
 
-		$this->assertNull( $this->sut->get_signature( 'overview', [] ) );
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
 	}
 
-	public function test_signature_is_null_without_a_blog_id() {
-		$this->jetpack_options['id'] = false;
-
-		$this->assertNull( $this->sut->get_signature( 'overview', [] ) );
-	}
-
-	public function test_signed_link_redirects_a_visitor() {
+	public function test_signed_link_sends_a_visitor_to_log_in_first() {
 		$_GET = $this->signed_query( 'payout', [ 'id' => 'po_123' ] );
 
 		$this->run_redirect();
 
-		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=po_123' ), $this->redirect_location );
+		$this->assertSame(
+			'http://example.org/wp-login.php?redirect_to=http%3A%2F%2Fexample.org%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Fpayouts%252Fdetails%26id%3Dpo_123',
+			$this->redirect_location
+		);
 	}
 
-	public function test_redirect_sends_nocache_headers() {
-		$_GET = $this->signed_query( 'overview' );
+	public function test_signed_link_sends_a_visitor_to_a_hidden_login_page() {
+		$hide_login = static function ( $login_url, $redirect ) {
+			return add_query_arg( 'redirect_to', rawurlencode( $redirect ), home_url( '/hidden-login/' ) );
+		};
+		add_filter( 'login_url', $hide_login, 10, 2 );
+		$_GET = $this->signed_query( 'payout', [ 'id' => 'po_123' ] );
+
+		try {
+			$this->run_redirect();
+		} finally {
+			remove_filter( 'login_url', $hide_login );
+		}
+
+		$this->assertSame(
+			'http://example.org/hidden-login/?redirect_to=http%3A%2F%2Fexample.org%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Fpayouts%252Fdetails%26id%3Dpo_123',
+			$this->redirect_location
+		);
+	}
+
+	public function test_link_sends_nocache_headers_also_when_it_does_not_redirect() {
+		$_GET = [ AdminRedirectService::REDIRECT_QUERY_ARG => 'overview' ];
 
 		$this->mock_legacy_proxy->expects( $this->once() )
 			->method( 'call_function' )
 			->with( 'nocache_headers' );
 
-		$this->run_redirect();
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
 	}
 
 	public function test_unsigned_link_does_not_redirect_a_visitor() {
@@ -327,6 +382,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_signed_link_redirects_to_the_type_target( string $type, array $params, string $expected_path ) {
 		$_GET = $this->signed_query( $type, $params );
+		$this->log_in_customer();
 
 		$this->run_redirect();
 
@@ -390,6 +446,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_signed_link_drops_unknown_and_invalid_optional_params( string $type, array $params, string $expected_path ) {
 		$_GET = $this->signed_query( $type, $params );
+		$this->log_in_customer();
 
 		$this->run_redirect();
 
@@ -492,7 +549,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Foverview' ), $this->redirect_location );
 	}
 
-	public function test_redirect_reaches_wp_admin_on_another_host() {
+	public function test_redirect_sends_a_visitor_straight_to_wp_admin_on_another_host() {
 		update_option( 'home', 'http://shop.example.com' );
 		update_option( 'siteurl', 'http://admin.example.net' );
 		$_GET = $this->signed_query( 'payout', [ 'id' => 'po_123' ] );
@@ -515,7 +572,10 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 		$this->run_redirect();
 
-		$this->assertSame( 'http://shop.example.com/shop/wp-admin/admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_123&transaction_id=txn_456&type=dispute', $this->redirect_location );
+		$this->assertSame(
+			'http://shop.example.com/shop/wp-login.php?redirect_to=http%3A%2F%2Fshop.example.com%2Fshop%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Ftransactions%252Fdetails%26id%3Dpi_123%26transaction_id%3Dtxn_456%26type%3Ddispute',
+			$this->redirect_location
+		);
 	}
 
 	public function test_redirect_allows_the_admin_host_only_for_its_own_redirect() {
@@ -537,6 +597,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		};
 		add_filter( 'wp_redirect', $record_and_cancel );
 		$_GET = $this->signed_query( 'overview' );
+		$this->log_in_customer();
 
 		try {
 			$this->sut->maybe_redirect();
@@ -595,6 +656,13 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 */
 	private function log_in_store_manager(): void {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+	}
+
+	/**
+	 * Logs in a user who can't manage WooCommerce, so only a valid signature lets the link through.
+	 */
+	private function log_in_customer(): void {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
 	}
 
 	/**

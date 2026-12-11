@@ -129,7 +129,20 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertNull( $this->redirect_location );
 	}
 
-	public function test_signed_link_redirects_a_visitor() {
+	public function test_unsigned_link_redirects_a_store_manager_through_the_container_service() {
+		$_GET = [ 'woopayments-vat-details-redirect' => '' ];
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+		$this->sut = new WC_Payments_VAT_Redirect_Service();
+
+		$this->run_redirect();
+
+		$this->assertSame(
+			admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ),
+			$this->redirect_location
+		);
+	}
+
+	public function test_signed_link_sends_a_visitor_to_log_in_first() {
 		$_GET = [
 			'woopayments-vat-details-redirect' => '',
 			'woopayments-sig'                  => $this->sign( 'vat-details' ),
@@ -138,7 +151,7 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		$this->run_redirect();
 
 		$this->assertSame(
-			admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ),
+			wp_login_url( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ) ),
 			$this->redirect_location
 		);
 	}

@@ -79,6 +79,9 @@ class WC_Payments_VAT_Redirect_Service {
 			return;
 		}
 
+		// The answer depends on who asks, so a page cache must not hand a visitor's storefront to a store manager.
+		nocache_headers();
+
 		$admin_redirect_service = $this->admin_redirect_service ?? wcpay_get_container()->get( AdminRedirectService::class );
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect, authorized by signature or capability.

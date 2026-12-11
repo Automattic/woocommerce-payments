@@ -20,10 +20,11 @@ use WCPay\Internal\Proxy\LegacyProxy;
  *
  * The link lives on the storefront, so it does not depend on where wp-admin is, and the target is
  * always built with `admin_url()`. Each type maps to one admin page; params are checked against a
- * strict format and anything else is dropped. The redirect only selects a page and never changes
- * state.
+ * strict format and anything else is dropped. The redirect itself changes nothing; the target page
+ * then does what it does when opened from wp-admin (the Capital offer page, for example, asks the
+ * server for a link).
  *
- * A link signed for this site redirects anyone, so a logged-out merchant reaches the login page.
+ * A link signed for this site redirects anyone, so a logged-out merchant is sent to log in first.
  * An unsigned link, or one whose signature no longer matches (for example after the site was
  * reconnected), only redirects users who can manage WooCommerce.
  */
@@ -139,6 +140,9 @@ class AdminRedirectService {
 			return;
 		}
 
+		// The answer depends on who asks, so a page cache must not hand a visitor's storefront to a store manager.
+		$this->legacy_proxy->call_function( 'nocache_headers' );
+
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect; params are validated below.
 		$query = wp_unslash( $_GET );
 		$type  = is_string( $query[ self::REDIRECT_QUERY_ARG ] ) ? $query[ self::REDIRECT_QUERY_ARG ] : '';
@@ -165,9 +169,12 @@ class AdminRedirectService {
 	/**
 	 * Redirects to a URL built with `admin_url()`, also when wp-admin is on another host than the storefront.
 	 *
-	 * `wp_safe_redirect()` only allows the home host, so it would send those stores to the bare dashboard.
-	 * The admin host is allowed for this one redirect. Only pass URLs built with `admin_url()`, never from
-	 * request input, or this becomes an open redirect.
+	 * Logged-out visitors go through `wp_login_url()`, which login-hiding plugins rewrite, while they block
+	 * wp-admin itself. Not when wp-admin is on another host: the storefront can't see that host's login cookie,
+	 * and the login page would send a merchant who is already logged in there to the dashboard.
+	 *
+	 * `wp_safe_redirect()` only allows the home host, so the admin host is allowed for this one redirect.
+	 * Only pass URLs built with `admin_url()`, never from request input, or this becomes an open redirect.
 	 *
 	 * @param string $url Admin URL.
 	 *
@@ -183,7 +190,11 @@ class AdminRedirectService {
 			return $hosts;
 		};
 
-		$this->legacy_proxy->call_function( 'nocache_headers' );
+		$home_host = wp_parse_url( home_url(), PHP_URL_HOST );
+		if ( ! is_user_logged_in() && is_string( $admin_host ) && is_string( $home_host ) && strtolower( $admin_host ) === strtolower( $home_host ) ) {
+			$url = wp_login_url( $url );
+		}
+
 		add_filter( 'allowed_redirect_hosts', $allow_admin );
 		try {
 			return wp_safe_redirect( $url );
