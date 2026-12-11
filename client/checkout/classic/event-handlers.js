@@ -136,15 +136,21 @@ jQuery( function ( $ ) {
 		}
 	} );
 
-	if ( $addPaymentMethodForm.length ) {
-		maybeMountStripePaymentElement( 'add_payment_method' );
-		swapDarkIcons();
-	}
+	// These pages mount the payment fields at page load. The timer lets the ready callbacks of scripts registered
+	// after this one run first, as they did while the mount waited for the fingerprint: a store script that
+	// subscribes to `wcpay_elements_appearance` there, for example. jQuery runs each ready callback in a task of
+	// its own, so the microtask in mountStripePaymentElement() does not cover them.
+	setTimeout( () => {
+		if ( $addPaymentMethodForm.length ) {
+			maybeMountStripePaymentElement( 'add_payment_method' );
+			swapDarkIcons();
+		}
 
-	if ( $payForOrderForm.length ) {
-		maybeMountStripePaymentElement( 'shortcode_checkout' );
-		swapDarkIcons();
-	}
+		if ( $payForOrderForm.length ) {
+			maybeMountStripePaymentElement( 'shortcode_checkout' );
+			swapDarkIcons();
+		}
+	} );
 
 	$addPaymentMethodForm.on( 'submit', function () {
 		if (

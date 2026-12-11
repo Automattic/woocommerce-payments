@@ -364,9 +364,7 @@ function collectFingerprint() {
 		} )();
 		fingerprintRun = run;
 		run.catch( () => {
-			if ( fingerprintRun === run ) {
-				fingerprintRun = null;
-			}
+			fingerprintRun = null;
 		} );
 	}
 	return fingerprintRun;
@@ -406,7 +404,8 @@ export async function mountStripePaymentElement(
 ) {
 	// The mount used to wait here for the fingerprint, which let `updated_checkout` listeners registered after
 	// ours run first: a store script that subscribes to `wcpay_elements_appearance` there, for example. The
-	// fingerprint is now collected in the background, so the mount yields once to keep that order.
+	// fingerprint is now collected in the background, so the mount yields once to keep that order. The mounts
+	// at page load need more than this: see the timer in event-handlers.js.
 	await Promise.resolve();
 
 	/*

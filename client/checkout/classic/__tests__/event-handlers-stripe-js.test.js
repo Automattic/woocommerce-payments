@@ -135,9 +135,17 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 					require( '../payment-processing' ).mountStripePaymentElements;
 				require( '../event-handlers' );
 			} );
-			// jQuery runs ready callbacks asynchronously.
+			// A store script registered after ours: its ready callback runs before the fields are mounted.
+			let wasMountedBeforeLaterReadyCallback;
+			isolatedJQuery( () => {
+				wasMountedBeforeLaterReadyCallback =
+					isolatedMount.mock.calls.length > 0;
+			} );
+			// jQuery runs each ready callback in a task of its own, and the mount takes one more.
 			await new Promise( ( resolve ) => isolatedJQuery( resolve ) );
+			await new Promise( ( resolve ) => setTimeout( resolve ) );
 
+			expect( wasMountedBeforeLaterReadyCallback ).toBe( false );
 			expect( isolatedMount ).toHaveBeenCalledWith(
 				expect.anything(),
 				[ document.querySelector( '.wcpay-upe-element' ) ],

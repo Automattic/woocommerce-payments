@@ -239,16 +239,6 @@ describe( 'Stripe Payment Element mounting', () => {
 		} );
 	} );
 
-	test( 'mounts the element before the fingerprint is collected', async () => {
-		mockDomElement.dataset.paymentMethodType = 'card';
-
-		await mountStripePaymentElement( apiMock, mockDomElement );
-
-		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
-		expect( mockMountFunction.mock.lastCall[ 0 ] ).toBe( mockDomElement );
-		expect( getFingerprint ).not.toHaveBeenCalled();
-	} );
-
 	test( 'collects the fingerprint once the fields are ready and the page has loaded', async () => {
 		const readyState = jest
 			.spyOn( document, 'readyState', 'get' )
@@ -303,10 +293,12 @@ describe( 'Stripe Payment Element mounting', () => {
 		] );
 	} );
 
-	test( 'upeElement is created and mounted when fingerprint is available', async () => {
+	test( 'upeElement is created and mounted before the fingerprint is collected', async () => {
 		mockDomElement.dataset.paymentMethodType = 'card';
 
 		await mountStripePaymentElement( apiMock, mockDomElement );
+
+		expect( getFingerprint ).not.toHaveBeenCalled();
 
 		expect( apiMock.getStripeForUPE ).toHaveBeenCalled();
 		expect( mockElements ).toHaveBeenCalled();
@@ -869,7 +861,8 @@ describe( 'Setup intent creation and confirmation', () => {
 			'add_payment_method'
 		);
 		firePaymentElementReady();
-		await waitFor( () => expect( getFingerprint ).toHaveBeenCalled() );
+		// Let the fingerprint be stored.
+		await new Promise( ( resolve ) => setTimeout( resolve ) );
 		apiMock.setupIntent.mockResolvedValueOnce( {
 			id: 'seti_test_saved_card',
 		} );
