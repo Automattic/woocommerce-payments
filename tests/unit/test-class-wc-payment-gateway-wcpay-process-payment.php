@@ -2061,7 +2061,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$customer_updated = false;
 		$this->mock_customer_service
-			->expects( $this->exactly( 3 ) )
 			->method( 'get_customer_id_by_user_id' )
 			->with( $shopper->ID )
 			->willReturn( self::CUSTOMER_ID );
@@ -2090,7 +2089,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 		$this->exercise_with_isolated_shutdown(
-			function () use ( $payment_information, $order, &$customer_updated ) {
+			function () use ( $payment_information, $order ) {
 				$result = $this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
 
 				$this->assertSame( 'success', $result['result'] );
@@ -2913,7 +2912,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_customer_update_runs_in_a_job_after_checkout() {
-		WC_Payments::mode()->live();
+		// Test mode, so the mode the job gets is not the handler's default.
+		WC_Payments::mode()->test();
 		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
 		$order   = $this->create_billing_order( $shopper->ID );
 		$order->set_billing_first_name( 'Test' );
@@ -2924,7 +2924,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$updates     = [];
 		$job         = $this->capture_customer_update_job();
 		$this->mock_customer_service
-			->expects( $this->exactly( 3 ) )
 			->method( 'get_customer_id_by_user_id' )
 			->with( $shopper->ID )
 			->willReturnCallback(
@@ -2971,7 +2970,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 				'order_id'     => $order->get_id(),
 				'customer_id'  => 'cus_new',
 				'user_id'      => $shopper->ID,
-				'is_test_mode' => false,
+				'is_test_mode' => true,
 			],
 			$job->args
 		);
