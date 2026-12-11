@@ -91,7 +91,8 @@ export default class WCPayAPI {
 	}
 
 	/**
-	 * Generates a new instance of Stripe.
+	 * Returns the Stripe instance for the current options, shared with the other
+	 * WooPayments scripts on the page (see getSharedStripe()).
 	 *
 	 * @param {boolean} forceAccountRequest True to instantiate the Stripe object with the merchant's account key.
 	 * @return {Object} The Stripe Object.
