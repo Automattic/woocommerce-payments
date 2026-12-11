@@ -533,6 +533,10 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			value: anchor,
 			label: getDepositMonthlyAnchorLabel( { monthlyAnchor: anchor } ),
 		} ) ),
+		// The select returns the chosen day as a string, which the integer field would reject.
+		setValue: ( { value } ) => ( {
+			deposit_schedule_monthly_anchor: Number( value ),
+		} ),
 		isVisible: ( item ) => item.deposit_schedule_interval === 'monthly',
 		isDisabled: isPayoutScheduleLocked,
 	},

@@ -131,17 +131,26 @@ it( 'explains that the fraud protection settings failed to load', () => {
 	).toBeInTheDocument();
 } );
 
-it( 'links Configure to the advanced fraud protection sub-page', () => {
-	global.wcpaySettingsScreenConfig = {
-		fraudRulesUrl: '/wp-admin/admin.php?page=fraud-protection',
-	} as typeof wcpaySettingsScreenConfig;
-	const Link = getFieldParts().fraud_rules_link.render as RenderedPart;
-	render( <Link item={ {} } /> );
+describe( 'fraud protection link', () => {
+	const originalConfig = global.wcpaySettingsScreenConfig;
+	afterEach( () => {
+		global.wcpaySettingsScreenConfig = originalConfig;
+	} );
 
-	expect( screen.getByRole( 'link', { name: 'Configure' } ) ).toHaveAttribute(
-		'href',
-		'/wp-admin/admin.php?page=fraud-protection'
-	);
+	it( 'links Configure to the advanced fraud protection sub-page', () => {
+		global.wcpaySettingsScreenConfig = {
+			fraudRulesUrl: '/wp-admin/admin.php?page=fraud-protection',
+		} as typeof wcpaySettingsScreenConfig;
+		const Link = getFieldParts().fraud_rules_link.render as RenderedPart;
+		render( <Link item={ {} } /> );
+
+		expect(
+			screen.getByRole( 'link', { name: 'Configure' } )
+		).toHaveAttribute(
+			'href',
+			'/wp-admin/admin.php?page=fraud-protection'
+		);
+	} );
 } );
 
 describe( 'test account notice', () => {
@@ -173,5 +182,13 @@ describe( 'test account notice', () => {
 		expect(
 			screen.getByRole( 'dialog', { name: 'Set up live payments' } )
 		).toBeInTheDocument();
+	} );
+} );
+
+it( 'saves the chosen monthly payout day as a number', () => {
+	const { deposit_schedule_monthly_anchor: anchor } = getFieldParts();
+
+	expect( anchor.setValue?.( { item: {}, value: '16' } ) ).toEqual( {
+		deposit_schedule_monthly_anchor: 16,
 	} );
 } );
