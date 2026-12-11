@@ -114,12 +114,27 @@ it( 'tells assistive technology that the settings are loading', () => {
 		entities: [ { name: 'woopayments/woopay', label: 'WooPay' } ],
 	};
 
-	render( <Stage /> );
+	// Screen readers announce changes to a status region, not the content it mounts with, so record
+	// whether the loading text is added to a region that is already in the page.
+	const container = document.body.appendChild(
+		document.createElement( 'div' )
+	);
+	const observer = new MutationObserver( () => undefined );
+	observer.observe( container, { childList: true, subtree: true } );
+
+	render( <Stage />, { container } );
+	const mutations = observer.takeRecords();
+	observer.disconnect();
 
 	// The notice list is a status region too, so look for the one with the loading text.
+	const loadingRegion = screen
+		.getAllByRole( 'status' )
+		.find( ( region ) => region.textContent === 'Loading settings…' );
+	expect( loadingRegion ).toBeDefined();
 	expect(
-		screen
-			.getAllByRole( 'status' )
-			.some( ( region ) => region.textContent === 'Loading settings…' )
+		mutations.some(
+			( { target, addedNodes } ) =>
+				target === loadingRegion && addedNodes.length > 0
+		)
 	).toBe( true );
 } );
