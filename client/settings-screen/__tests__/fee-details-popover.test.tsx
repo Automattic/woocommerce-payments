@@ -15,22 +15,39 @@ import { overrideProperty } from 'jest-utils/browser-state';
 // DataViews 20 loads `@wordpress/components` 42, which cannot unlock the older
 // `@wordpress/rich-text` that the Jest config maps every import to. On the page,
 // WordPress provides one copy of each. This stand-in renders the columns the view
-// asks for, so the tests still check the rows the popover passes in.
+// asks for through `DataViews.Layout`, and only for a layout the view enables, as
+// DataViews does, so the tests still check the table the popover configures.
 let mockTableFailsToLoad = false;
 jest.mock( 'dataviews-settings-screen', () => {
-	const MockDataViews = ( {
-		data,
-		fields,
-		view,
-	}: {
+	const { createContext, useContext } = jest.requireActual( 'react' );
+	type Props = {
 		data: Record< string, string >[];
 		fields: { id: string; label: string }[];
-		view: { fields: string[] };
-	} ) => {
+		view: { type: string; fields: string[] };
+		defaultLayouts: Record< string, unknown >;
+		children: React.ReactNode;
+	};
+	const Context = createContext( null );
+
+	const MockDataViews = ( props: Props ) => {
 		if ( mockTableFailsToLoad ) {
 			throw new Error(
 				'Loading chunk settings-screen-fee-details failed.'
 			);
+		}
+		return (
+			<Context.Provider value={ props }>
+				{ props.children }
+			</Context.Provider>
+		);
+	};
+
+	const MockLayout = () => {
+		const { data, fields, view, defaultLayouts } = useContext(
+			Context
+		) as Props;
+		if ( view.type !== 'table' || ! ( view.type in defaultLayouts ) ) {
+			return null;
 		}
 		return (
 			<table>
@@ -58,7 +75,7 @@ jest.mock( 'dataviews-settings-screen', () => {
 			</table>
 		);
 	};
-	MockDataViews.Layout = () => null;
+	MockDataViews.Layout = MockLayout;
 	return { DataViews: MockDataViews };
 } );
 
@@ -237,6 +254,8 @@ describe( 'FeeDetailsPopover', () => {
 		await user.click( getTrigger() );
 
 		const popover = await screen.findByRole( 'dialog' );
+		// The same text shows while the table loads, so wait for the failure first.
+		await waitFor( () => expect( console ).toHaveErrored() );
 		expect(
 			within( popover ).getByText(
 				'International payment method fee: 1.5%'
@@ -245,7 +264,9 @@ describe( 'FeeDetailsPopover', () => {
 		expect(
 			within( popover ).getByText( 'Currency conversion fee: 1%' )
 		).toBeInTheDocument();
-		expect( console ).toHaveErrored();
+		expect(
+			within( popover ).queryByRole( 'table' )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'leaves out the additional fees section when only the base fee applies', async () => {
