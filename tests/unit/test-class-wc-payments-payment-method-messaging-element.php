@@ -103,11 +103,12 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 	public function test_init_puts_the_cart_total_on_the_classic_cart_container() {
 		$this->setup_gateway_mocks();
 		add_filter( 'woocommerce_is_cart', '__return_true' );
-		WC()->cart->empty_cart();
-		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 2 );
-		WC()->cart->calculate_totals();
 
 		try {
+			WC()->cart->empty_cart();
+			WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 2 );
+			WC()->cart->calculate_totals();
+
 			$result = $this->messaging_element->init();
 
 			// Two of the helper's 10.00 product, in cents.
