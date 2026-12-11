@@ -108,7 +108,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: woocommerce/woo-product-deploy
-          ref: 0ef871021cdf6c4183a6b0470ee6a7be844d748a # reuse tested checkout and pin nested actions
+          ref: 742e2f7e92b387608510ccdb3f0ba0d9a7f41e46 # reuse tested checkout and pin nested actions
           path: ./.github/actions/woo-product-deploy
           token: ${{ secrets.WOO_DEPLOY_SECRET }}
           persist-credentials: false
