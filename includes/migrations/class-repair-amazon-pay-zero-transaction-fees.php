@@ -106,18 +106,18 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	private $batch_started = 0.0;
 
 	/**
-	 * Account service; looked up on first use when not injected.
+	 * Account service.
 	 *
-	 * @var WC_Payments_Account|null
+	 * @var WC_Payments_Account
 	 */
 	private $account;
 
 	/**
 	 * Constructor.
 	 *
-	 * @param WC_Payments_Account|null $account Account service.
+	 * @param WC_Payments_Account $account Account service.
 	 */
-	public function __construct( ?WC_Payments_Account $account = null ) {
+	public function __construct( WC_Payments_Account $account ) {
 		$this->account = $account;
 	}
 
@@ -154,7 +154,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 
 		try {
-			$connected = $this->get_account()->try_is_stripe_connected();
+			$connected = $this->account->try_is_stripe_connected();
 		} catch ( Exception $e ) {
 			$this->log( 'warning', sprintf( 'Could not check the WooPayments connection; retrying in an hour: %s', $e->getMessage() ) );
 			$this->schedule( HOUR_IN_SECONDS );
@@ -272,7 +272,8 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 
 		// The candidate query can match a stale meta row, or another batch got here first.
-		if ( 0.0 !== (float) $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY ) ) {
+		$old_fee = (float) $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY );
+		if ( 0.0 !== $old_fee ) {
 			return self::RESULT_UNCHANGED;
 		}
 
@@ -297,7 +298,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 
 		$currency = $values['currency'];
-		$old_fee  = (float) $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY );
 		$old_net  = (float) $order->get_meta( '_wcpay_net' );
 		$new_fee  = WC_Payments_Utils::interpret_stripe_amount( $values['fee'], $currency );
 		$new_net  = WC_Payments_Utils::interpret_stripe_amount( $values['net'], $currency );
@@ -370,18 +370,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 */
 	private function schedule( int $delay ): void {
 		as_schedule_single_action( time() + $delay, self::ACTION_HOOK, [], 'woocommerce-payments' );
-	}
-
-	/**
-	 * Get the account service.
-	 *
-	 * @return WC_Payments_Account
-	 */
-	private function get_account(): WC_Payments_Account {
-		if ( null === $this->account ) {
-			$this->account = WC_Payments::get_account_service();
-		}
-		return $this->account;
 	}
 
 	/**
