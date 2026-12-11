@@ -22,7 +22,7 @@ describe( 'ExpressCheckoutPreviewComponent', () => {
 				stripe={ {} }
 				buttonType="default"
 				theme="dark"
-				height="48"
+				height={ 48 }
 			/>
 		);
 
