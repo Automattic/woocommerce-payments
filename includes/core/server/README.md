@@ -161,6 +161,7 @@ Currently the WooCommerce Payments API client contains around 100 requests. The 
 	- [Prepare_Terminal_Payment](request/class-prepare-terminal-payment.md)
 	- [Update_Intention](request/class-update-intention.md)
 - [Get_Charge](request/class-get-charge.md)
+- [Request_Account_Capability](request/class-request-account-capability.md)
 - Paginated lists (mainly used for the REST API):
 	- [List_Authorizations](request/class-list-authorizations.md)
 	- [List_Deposits](request/class-list-deposits.md)

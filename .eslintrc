@@ -201,6 +201,18 @@
 				"jsdoc/require-returns-type": 0,
 				"valid-jsdoc": "off"
 			}
+		},
+		// PR E2E jobs install only tests/e2e/package.json, so an import of a
+		// package listed only in the root package.json fails there with
+		// "Cannot find module". Catch it at lint time instead.
+		{
+			"files": [ "tests/e2e/**" ],
+			"rules": {
+				"import/no-extraneous-dependencies": [
+					"error",
+					{ "packageDir": [ "./tests/e2e" ], "devDependencies": true }
+				]
+			}
 		}
 	]
 }

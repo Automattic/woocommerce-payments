@@ -305,11 +305,11 @@ else
 	PREFLIGHT_OK=false
 fi
 
-# node_modules
-if [[ -d "node_modules" ]]; then
-	success "node_modules exists"
+# E2E dependencies (tests/e2e is a workspace package; CI may install only it)
+if [[ -x "tests/e2e/node_modules/.bin/playwright" ]]; then
+	success "E2E dependencies are installed"
 else
-	fail "node_modules is missing"
+	fail "E2E dependencies are missing (tests/e2e/node_modules)"
 	info "Run: pnpm install"
 	PREFLIGHT_OK=false
 fi

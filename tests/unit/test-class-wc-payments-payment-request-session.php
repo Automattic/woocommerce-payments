@@ -310,8 +310,11 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 0, WC()->cart->cart_contents );
 	}
 
-	public function test_restores_cart_data_on_order_received_page() {
-		$_SERVER['REQUEST_URI'] = '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
+	/**
+	 * @dataProvider provider_marked_receipt_urls
+	 */
+	public function test_restores_cart_data_on_order_received_page( string $request_uri ) {
+		$_SERVER['REQUEST_URI'] = $request_uri;
 
 		$session = new WC_Payments_Payment_Request_Session();
 		$session->init();
@@ -326,6 +329,46 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 
 		// cart is not cleared.
 		$this->assertCount( 1, WC()->cart->cart_contents );
+	}
+
+	public function provider_marked_receipt_urls(): array {
+		return [
+			'default endpoint'                  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
+			'endpoint renamed by a translation' => [ '/de/kasse/bestellung-erhalten/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_order_received_page_urls
+	 */
+	public function test_keeps_the_regular_cart_unloaded_only_on_marked_receipt_pages( ?string $request_uri, bool $expected ) {
+		// null means the key is absent, as in CLI and cron, where init() also runs.
+		if ( null === $request_uri ) {
+			unset( $_SERVER['REQUEST_URI'] );
+		} else {
+			$_SERVER['REQUEST_URI'] = $request_uri;
+		}
+
+		( new WC_Payments_Payment_Request_Session() )->init();
+
+		$this->assertSame( $expected, is_int( has_filter( 'woocommerce_cart_session_initialize', '__return_false' ) ) );
+		$this->assertSame( $expected, is_int( has_filter( 'woocommerce_persistent_cart_enabled', '__return_false' ) ) );
+	}
+
+	public function provider_order_received_page_urls(): array {
+		return [
+			'default endpoint'                  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'endpoint renamed in settings'      => [ '/checkout/received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'endpoint renamed by a translation' => [ '/de/kasse/bestellung-erhalten/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'plain permalinks'                  => [ '/?page_id=7&received=1&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', true ],
+			'receipt without the marker'        => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF', false ],
+			'marker without an order key'       => [ '/checkout/order-received/1/?woopayments-custom-session=1', false ],
+			'empty order key'                   => [ '/checkout/order-received/1/?key=&woopayments-custom-session=1', false ],
+			'order key as an array'             => [ '/checkout/order-received/1/?key[]=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', false ],
+			'marker text in another query arg'  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&ref=woopayments-custom-session', false ],
+			'marker in the path'                => [ '/woopayments-custom-session/1/?key=wc_order_FFFFFFFFFFFFF', false ],
+			'no request URI (CLI, cron)'        => [ null, false ],
+		];
 	}
 
 	public function test_does_not_restore_cart_data_when_missing_query_parameter() {

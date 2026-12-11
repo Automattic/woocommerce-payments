@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { Page, expect } from 'playwright/test';
+import { Page, expect } from '@playwright/test';
 
 /**
  * Internal dependencies

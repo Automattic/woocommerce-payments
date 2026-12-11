@@ -19,7 +19,7 @@ runs:
     - name: Get Playwright version
       id: playwright-version
       shell: bash
-      run: echo "version=$(node -e "console.log(require('./package.json').devDependencies['@playwright/test'])")" >> $GITHUB_OUTPUT
+      run: echo "version=$(node -e "console.log(require('./tests/e2e/package.json').devDependencies['@playwright/test'])")" >> $GITHUB_OUTPUT
 
     - name: Cache Playwright browsers
       id: playwright-cache
@@ -34,7 +34,7 @@ runs:
     # present, and it fills in anything a partial cache entry is missing.
     - name: Install Playwright browsers
       shell: bash
-      run: pnpm exec playwright install chromium
+      run: tests/e2e/node_modules/.bin/playwright install chromium
 
     - name: "Run tests, upload screenshots & logs"
       uses: ./.github/actions/e2e/run-log-tests
