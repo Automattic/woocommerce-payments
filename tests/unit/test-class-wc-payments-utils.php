@@ -44,7 +44,6 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		}
 		unset( $_REQUEST['rest_route'] );
 		remove_all_filters( 'wcpay_enforce_stripe_js_origin' );
-		remove_all_filters( 'wcpay_stripe_js_async' );
 		wp_deregister_script( 'stripe' );
 		$GLOBALS['wp_scripts'] = $this->original_wp_scripts; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original registry.
 
