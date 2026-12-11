@@ -38,6 +38,7 @@ import {
 } from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
 import {
+	announceWhenFieldsLoad,
 	clearStripeJsSlowNotice,
 	getBlockedMethodMessage,
 	restoreStripeJsSlowNotices as restoreNotices,
@@ -575,6 +576,7 @@ export const processPayment = (
 			const { elements } = components;
 			// The fields don't exist yet: Stripe.js or the order review is still loading.
 			if ( ! elements ) {
+				announceWhenFieldsLoad();
 				throw new Error( getPaymentDetailsLoadingMessage() );
 			}
 
