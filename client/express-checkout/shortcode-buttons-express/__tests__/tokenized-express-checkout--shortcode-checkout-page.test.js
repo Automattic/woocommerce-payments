@@ -1104,8 +1104,6 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			} );
 		const firstElements = () =>
 			stripeInstance.elements.mock.results[ 0 ].value;
-		const elementsAmount = () =>
-			firstElements().update.mock.calls.at( -1 )?.[ 0 ].amount;
 		const click = () => {
 			const event = {
 				resolve: jest.fn(),
@@ -1242,56 +1240,74 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
 		} );
 
-		it( 'should build a new button after a wallet sheet changed the amount, and keep its late response off the new one', async () => {
-			// $18 + $3 Standard; the sheet offers $8 Express.
-			const standardCart = cartWith( {
-				totals: { total_price: '2100' },
-			} );
-			serveCart( standardCart );
-			await refreshAndSettle();
+		// Each sheet callback writes the sheet's amount to the group, which the
+		// order review doesn't follow once the shopper cancels.
+		it.each( [
+			[
+				'shippingaddresschange',
+				{
+					name: 'Jane Doe',
+					address: { country: 'US', postal_code: '94110' },
+				},
+			],
+			[ 'shippingratechange', { shippingRate: { id: 'flat_rate:5' } } ],
+		] )(
+			'should build a new button after %s in a wallet sheet changed the amount, and keep its late response off the new one',
+			async ( eventName, eventData ) => {
+				// $18 + $3 Standard; in the sheet, the total becomes $26.
+				const standardCart = cartWith( {
+					totals: { total_price: '2100' },
+				} );
+				serveCart( standardCart );
+				await refreshAndSettle();
 
-			click();
-			let releaseRate;
-			apiFetch.mockImplementationOnce(
-				() =>
-					new Promise( ( resolve ) => {
-						releaseRate = () =>
-							resolve( {
-								json: () =>
-									Promise.resolve(
-										cartWith( {
-											totals: { total_price: '2600' },
-										} )
-									),
-								headers: new Map(),
-							} );
-					} )
-			);
-			const lateRateChange = stripeElementMock.getRegisteredEvent(
-				'shippingratechange'
-			)( {
-				shippingRate: { id: 'flat_rate:5' },
-				resolve: jest.fn(),
-				reject: jest.fn(),
-			} );
-			await waitFor( () => expect( releaseRate ).toBeDefined() );
-			stripeElementMock.getRegisteredEvent( 'cancel' )();
+				click();
+				let releaseSheetResponse;
+				apiFetch.mockImplementationOnce(
+					() =>
+						new Promise( ( resolve ) => {
+							releaseSheetResponse = () =>
+								resolve( {
+									json: () =>
+										Promise.resolve(
+											cartWith( {
+												totals: { total_price: '2600' },
+											} )
+										),
+									headers: new Map(),
+								} );
+						} )
+				);
+				const lateSheetChange = stripeElementMock.getRegisteredEvent(
+					eventName
+				)( {
+					...eventData,
+					resolve: jest.fn(),
+					reject: jest.fn(),
+				} );
+				await waitFor( () =>
+					expect( releaseSheetResponse ).toBeDefined()
+				);
+				stripeElementMock.getRegisteredEvent( 'cancel' )();
 
-			// WooCommerce refreshes the order review with Standard selected.
-			serveCart( standardCart );
-			await refreshAndSettle();
-			releaseRate();
-			await lateRateChange;
+				// WooCommerce refreshes the order review at the old total.
+				serveCart( standardCart );
+				await refreshAndSettle();
+				releaseSheetResponse();
+				await lateSheetChange;
 
-			const currentElements =
-				stripeInstance.elements.mock.results.at( -1 ).value;
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-			expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-				expect.objectContaining( { amount: 2100 } )
-			);
-			expect( currentElements.update ).not.toHaveBeenCalled();
-			expect( elementsAmount() ).toBe( 2600 );
-		} );
+				const currentElements =
+					stripeInstance.elements.mock.results.at( -1 ).value;
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
+				expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
+					expect.objectContaining( { amount: 2100 } )
+				);
+				expect( currentElements.update ).not.toHaveBeenCalled();
+				expect(
+					firstElements().update.mock.calls.at( -1 )?.[ 0 ].amount
+				).toBe( 2600 );
+			}
+		);
 
 		describe( 'while Stripe applies an amount', () => {
 			// Stripe.js v3: `update()` returns nothing, and the group reports
