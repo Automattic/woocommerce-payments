@@ -9,7 +9,7 @@ import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
 import { useParams } from '@wordpress/route';
-import { Button, Notice, Spinner, Stack } from '@wordpress/ui';
+import { Button, Notice, Spinner, Stack, VisuallyHidden } from '@wordpress/ui';
 import { useViewConfig } from '@wordpress/views';
 import { DataForm, useFormValidity } from 'dataviews-settings-screen';
 import type { Field, Form } from 'dataviews-settings-screen';
@@ -137,6 +137,9 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	}, [] );
 	const showLoadError = hasNoticeList && hasLoadError;
 	const showNotice = hasNoticeList && !! notice;
+	// The spinner is decorative. Like the notices, the loading text waits for its status region to mount, so it's announced.
+	// Only the start of loading is announced; the form that replaces the spinner isn't, and a failure shows the error notice.
+	const showLoading = hasNoticeList && ! hasLoadError && ! isReady;
 	const formActions = (
 		<Stack direction="row" gap="sm" justify="end">
 			<Button
@@ -216,6 +219,10 @@ function SubPageForm( { page }: { page: SubPage } ) {
 						</Notice.Root>
 					) }
 				</Notice.List>
+				<VisuallyHidden role="status">
+					{ showLoading &&
+						__( 'Loading settings…', 'woocommerce-payments' ) }
+				</VisuallyHidden>
 				{ ! hasLoadError && (
 					<Stack direction="column" gap="lg">
 						{ ! isReady && (
