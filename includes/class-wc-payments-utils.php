@@ -1345,6 +1345,9 @@ class WC_Payments_Utils {
 	 * released before 2022 lack. Up to WordPress 6.3, `wp-polyfill` adds them to those browsers. From 6.4 it holds
 	 * nothing the bundles use, so they don't depend on it.
 	 *
+	 * Once WooPayments requires WordPress 6.4 or newer, this always returns an empty array: deprecate it then, and
+	 * drop its calls from the two `register_script_with_dependencies()` methods.
+	 *
 	 * @return string[] Script handles.
 	 */
 	public static function get_bundle_polyfill_dependencies(): array {
