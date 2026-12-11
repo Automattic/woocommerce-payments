@@ -100,6 +100,25 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 		return json_decode( $json_substring, true );
 	}
 
+	public function test_init_puts_the_cart_total_on_the_classic_cart_container() {
+		$this->setup_gateway_mocks();
+		add_filter( 'woocommerce_is_cart', '__return_true' );
+		WC()->cart->empty_cart();
+		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 2 );
+		WC()->cart->calculate_totals();
+
+		try {
+			$result = $this->messaging_element->init();
+
+			// Two of the helper's 10.00 product, in cents.
+			$this->assertSame( '<div id="payment-method-message" data-cart-total="2000"></div>', $result );
+			$this->assertStringContainsString( 'data-cart-total="2000"', wp_kses( $result, 'post' ), 'The attribute must survive the escaping the container is printed with.' );
+		} finally {
+			remove_filter( 'woocommerce_is_cart', '__return_true' );
+			WC()->cart->empty_cart();
+		}
+	}
+
 	/**
 	 * Test that only active BNPL payment methods are returned in the script data.
 	 */

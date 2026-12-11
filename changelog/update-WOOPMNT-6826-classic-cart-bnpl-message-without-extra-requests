@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the buy now, pay later message on the classic cart while a quantity is edited, and update it after a cart change without extra requests.
