@@ -493,6 +493,18 @@ describe( 'Account fees utility functions', () => {
 			).toBe( '2.9% + $0.30' );
 		} );
 
+		it( 'applies a discount whose entry repeats the base fee', () => {
+			const fees = mockMethodFees( { additional: internationalFee }, [
+				{ ...baseFee, discount: 0.5 },
+			] );
+
+			const details = getMethodFeeDetails( fees );
+			expect( details.baseFee ).toBe( '1.45% + $0.15' );
+			expect( details.additionalFees.map( ( { fee } ) => fee ) ).toEqual(
+				[ '0.75%' ]
+			);
+		} );
+
 		it( 'leaves out an international fee that a full discount waives', () => {
 			const fees = mockMethodFees(
 				{ additional: internationalFee, fx: fxFee },

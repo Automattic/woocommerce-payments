@@ -193,8 +193,8 @@ describe( 'FeeDetailsPopover', () => {
 				base: baseFee,
 				discount: [ { ...baseFee, discount: 0.5 } ],
 			},
-			'From 2.9% + $0.30',
-			'Base fee: 2.9% + $0.30 per transaction',
+			'From 1.45% + $0.15',
+			'Base fee: 1.45% + $0.15 per transaction',
 		],
 	] )(
 		'shows the same base fee as the fee text for %s',
