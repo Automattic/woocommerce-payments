@@ -32,7 +32,10 @@ import {
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
+import {
+	getPaymentDetailsLoadingMessage,
+	isStripeJsWaitError,
+} from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
 import {
 	clearStripeJsSlowNotice,
@@ -570,6 +573,10 @@ export const processPayment = (
 				throw new Error( blockedMessage );
 			}
 			const { elements } = components;
+			// Nothing covers the form while the page loads, so a shopper can submit before the fields exist.
+			if ( ! elements ) {
+				throw new Error( getPaymentDetailsLoadingMessage() );
+			}
 
 			await validateElements( elements );
 			const paymentMethodObject = await createStripePaymentMethod(

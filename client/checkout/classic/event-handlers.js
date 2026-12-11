@@ -68,10 +68,14 @@ jQuery( function ( $ ) {
 		apiRequest
 	);
 
-	blockUI( $forms );
-	showAuthenticationModalIfRequired( api ).finally( () => {
-		unblockUI( $forms );
-	} );
+	// Only a payment to confirm needs the forms blocked. Blocking them on every load left blockUI's fading overlay
+	// over the forms, where it took the shopper's first clicks.
+	if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
+		blockUI( $forms );
+		showAuthenticationModalIfRequired( api ).finally( () => {
+			unblockUI( $forms );
+		} );
+	}
 
 	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
 
