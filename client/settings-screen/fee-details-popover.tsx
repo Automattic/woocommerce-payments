@@ -63,10 +63,9 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 
 	return (
 		<Stack direction="row" align="center" gap="xs">
-			<Text
-				variant="body-md"
-				className="wcpay-settings-screen__item-muted"
-			>
+			{ /* The info button's colour at rest. `IconButton` has no muted tone to match the
+			     design's grey for both (G10 in #12654). */ }
+			<Text variant="body-md">
 				{ formatEffectiveMethodFeesDescription( fees ) }
 			</Text>
 			<Popover.Root>
