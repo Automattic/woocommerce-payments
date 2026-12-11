@@ -12,73 +12,6 @@ import FeeDetailsPopover from '../fee-details-popover';
 import type { BaseFee, FeeStructure } from 'wcpay/types/fees';
 import { overrideProperty } from 'jest-utils/browser-state';
 
-// DataViews 20 loads `@wordpress/components` 42, which cannot unlock the older
-// `@wordpress/rich-text` that the Jest config maps every import to. On the page,
-// WordPress provides one copy of each. This stand-in renders the columns the view
-// asks for through `DataViews.Layout`, and only for a layout the view enables, as
-// DataViews does, so the tests still check the table the popover configures.
-let mockTableFailsToLoad = false;
-jest.mock( 'dataviews-settings-screen', () => {
-	const { createContext, useContext } = jest.requireActual( 'react' );
-	type Props = {
-		data: Record< string, string >[];
-		fields: { id: string; label: string }[];
-		view: { type: string; fields: string[] };
-		defaultLayouts: Record< string, unknown >;
-		children: React.ReactNode;
-	};
-	const Context = createContext( null );
-
-	const MockDataViews = ( props: Props ) => {
-		if ( mockTableFailsToLoad ) {
-			throw new Error(
-				'Loading chunk settings-screen-fee-details failed.'
-			);
-		}
-		return (
-			<Context.Provider value={ props }>
-				{ props.children }
-			</Context.Provider>
-		);
-	};
-
-	const MockLayout = () => {
-		const { data, fields, view, defaultLayouts } = useContext(
-			Context
-		) as Props;
-		if ( view.type !== 'table' || ! ( view.type in defaultLayouts ) ) {
-			return null;
-		}
-		return (
-			<table>
-				<thead>
-					<tr>
-						{ view.fields.map( ( id ) => (
-							<th key={ id }>
-								{
-									fields.find( ( field ) => field.id === id )
-										?.label
-								}
-							</th>
-						) ) }
-					</tr>
-				</thead>
-				<tbody>
-					{ data.map( ( item ) => (
-						<tr key={ item.id }>
-							{ view.fields.map( ( id ) => (
-								<td key={ id }>{ item[ id ] }</td>
-							) ) }
-						</tr>
-					) ) }
-				</tbody>
-			</table>
-		);
-	};
-	MockDataViews.Layout = MockLayout;
-	return { DataViews: MockDataViews };
-} );
-
 const baseFee: BaseFee = {
 	percentage_rate: 0.029,
 	fixed_rate: 30,
@@ -112,6 +45,17 @@ const renderPopover = ( fees: FeeStructure ) =>
 const getTrigger = () =>
 	screen.getByRole( 'button', { name: 'Fee details for Bancontact' } );
 
+/** Each fee in the popover as "name: amount", in order. */
+const getFeeRows = ( popover: HTMLElement ) => {
+	const amounts = within( popover ).getAllByRole( 'definition' );
+	return within( popover )
+		.getAllByRole( 'term' )
+		.map(
+			( term, index ) =>
+				`${ term.textContent }: ${ amounts[ index ].textContent }`
+		);
+};
+
 describe( 'FeeDetailsPopover', () => {
 	let restoreSettings: () => void;
 
@@ -141,10 +85,7 @@ describe( 'FeeDetailsPopover', () => {
 		} );
 	} );
 
-	afterEach( () => {
-		restoreSettings();
-		mockTableFailsToLoad = false;
-	} );
+	afterEach( () => restoreSettings() );
 
 	it( 'shows the base fee next to a button that names the payment method', () => {
 		renderPopover( mockFees() );
@@ -164,18 +105,10 @@ describe( 'FeeDetailsPopover', () => {
 		const popover = await screen.findByRole( 'dialog', {
 			name: 'Bancontact fees',
 		} );
-		expect( popover ).toHaveAccessibleDescription(
-			'Base fee: 2.9% + $0.30 per transaction'
-		);
-		const table = await within( popover ).findByRole( 'table' );
-		expect(
-			within( table )
-				.getAllByRole( 'row' )
-				.map( ( row ) => row.textContent )
-		).toEqual( [
-			'FeeRate',
-			'International payment method fee1.5%',
-			'Currency conversion fee1%',
+		expect( getFeeRows( popover ) ).toEqual( [
+			'Base fee: 2.9% + $0.30',
+			'International payment method fee: 1.5%',
+			'Currency conversion fee: 1%',
 		] );
 		expect(
 			within( popover ).getByRole( 'heading', {
@@ -202,7 +135,7 @@ describe( 'FeeDetailsPopover', () => {
 				discount: [ { percentage_rate: 0.007, fixed_rate: 10 } ],
 			},
 			'From 0.7% + £0.10',
-			'Base fee: 0.7% + £0.10 per transaction',
+			'Base fee: 0.7% + £0.10',
 		],
 		[
 			'a discount entry that repeats the base fee',
@@ -211,11 +144,11 @@ describe( 'FeeDetailsPopover', () => {
 				discount: [ { ...baseFee, discount: 0.5 } ],
 			},
 			'From 1.45% + $0.15',
-			'Base fee: 1.45% + $0.15 per transaction',
+			'Base fee: 1.45% + $0.15',
 		],
 	] )(
 		'shows the same base fee as the fee text for %s',
-		async ( scenario, fees, feeText, description ) => {
+		async ( scenario, fees, feeText, baseFeeRow ) => {
 			renderPopover( {
 				...mockFees(),
 				...( fees as Partial< FeeStructure > ),
@@ -226,8 +159,12 @@ describe( 'FeeDetailsPopover', () => {
 			await user.click( getTrigger() );
 
 			expect(
-				await screen.findByRole( 'dialog', { name: 'Bancontact fees' } )
-			).toHaveAccessibleDescription( description );
+				getFeeRows(
+					await screen.findByRole( 'dialog', {
+						name: 'Bancontact fees',
+					} )
+				)[ 0 ]
+			).toBe( baseFeeRow );
 		}
 	);
 
@@ -236,37 +173,10 @@ describe( 'FeeDetailsPopover', () => {
 
 		await user.click( getTrigger() );
 
-		const rows = within( await screen.findByRole( 'table' ) ).getAllByRole(
-			'row'
-		);
-		expect( rows.map( ( row ) => row.textContent ) ).toEqual( [
-			'FeeRate',
-			'Currency conversion fee1%',
+		expect( getFeeRows( await screen.findByRole( 'dialog' ) ) ).toEqual( [
+			'Base fee: 2.9% + $0.30',
+			'Currency conversion fee: 1%',
 		] );
-	} );
-
-	it( 'lists the additional fees as text when the table fails to load', async () => {
-		mockTableFailsToLoad = true;
-		renderPopover(
-			mockFees( { additional: internationalFee, fx: fxFee } )
-		);
-
-		await user.click( getTrigger() );
-
-		const popover = await screen.findByRole( 'dialog' );
-		// The same text shows while the table loads, so wait for the failure first.
-		await waitFor( () => expect( console ).toHaveErrored() );
-		expect(
-			within( popover ).getByText(
-				'International payment method fee: 1.5%'
-			)
-		).toBeInTheDocument();
-		expect(
-			within( popover ).getByText( 'Currency conversion fee: 1%' )
-		).toBeInTheDocument();
-		expect(
-			within( popover ).queryByRole( 'table' )
-		).not.toBeInTheDocument();
 	} );
 
 	it( 'leaves out the additional fees section when only the base fee applies', async () => {
@@ -278,9 +188,7 @@ describe( 'FeeDetailsPopover', () => {
 		expect(
 			within( popover ).queryByText( 'Additional fees that may apply' )
 		).not.toBeInTheDocument();
-		expect(
-			within( popover ).queryByRole( 'table' )
-		).not.toBeInTheDocument();
+		expect( getFeeRows( popover ) ).toEqual( [ 'Base fee: 2.9% + $0.30' ] );
 	} );
 
 	// Where focus lands on open is checked in a browser, not here: jsdom never finishes Base UI's

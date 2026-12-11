@@ -1,42 +1,53 @@
 /**
  * External dependencies
  */
-import React, { Suspense, cloneElement, useRef } from 'react';
+import React, { cloneElement, useRef } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import { info } from '@wordpress/icons';
-import { IconButton, Link, Popover, Stack, Text } from '@wordpress/ui';
+import {
+	IconButton,
+	Link,
+	Popover,
+	Stack,
+	Text,
+	VisuallyHidden,
+} from '@wordpress/ui';
 
 /**
  * Internal dependencies
  */
-import ErrorBoundary from 'wcpay/components/error-boundary';
 import {
 	formatEffectiveMethodFeesDescription,
 	formatFeeDocsLink,
 	getMethodFeeDetails,
 } from 'wcpay/utils/account-fees';
-import type { AdditionalMethodFee } from 'wcpay/utils/account-fees';
 import type { PaymentMethodFeesProps } from '../settings/payment-methods-list/payment-method-fees-context';
-import { LazyFeeDetailsTable } from './lazy-fee-details-table';
 
 // `IconButton` colours icons through `currentColor`, which `@wordpress/icons` adds only from 15.0.
 // This screen bundles 10.x, so set it on the icon here.
 const infoIcon = cloneElement( info, { fill: 'currentColor' } );
 
-/** The additional fees as plain text, while the table's code loads or if it fails to load. */
-const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
-	<>
-		{ fees.map( ( { id, label, fee } ) => (
-			<Text key={ id } variant="body-md" render={ <p /> }>
-				{ sprintf(
-					/* translators: %1$s: name of a fee, %2$s: the fee, for example "1.5%" */
-					__( '%1$s: %2$s', 'woocommerce-payments' ),
-					label,
-					fee
-				) }
-			</Text>
-		) ) }
-	</>
+/** A fee's name and amount, as a row of a description list. */
+const FeeRow = ( { label, fee }: { label: string; fee: string } ) => (
+	<Stack
+		render={ <div /> }
+		direction="row"
+		justify="space-between"
+		align="baseline"
+		gap="md"
+		className="wcpay-settings-screen__fee-row"
+	>
+		<Text variant="heading-md" render={ <dt /> }>
+			{ label }
+		</Text>
+		<Text
+			variant="body-md"
+			render={ <dd /> }
+			className="wcpay-settings-screen__item-muted"
+		>
+			{ fee }
+		</Text>
+	</Stack>
 );
 
 /**
@@ -48,8 +59,7 @@ const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
  */
 const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 	const details = getMethodFeeDetails( fees );
-	const titleRef = useRef< HTMLHeadingElement >( null );
-	const feeList = <FeeList fees={ details.additionalFees } />;
+	const baseFeeRef = useRef< HTMLDListElement >( null );
 
 	return (
 		<Stack direction="row" align="center" gap="xs">
@@ -78,11 +88,11 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 						/>
 					}
 				/>
-				{ /* Focus the title, not the first link, so a screen reader starts from the top
-				     instead of skipping the fees above "Learn more". The popup itself shows no
-				     focus outline, so it cannot take focus instead. */ }
+				{ /* Focus the base fee, not the first link, so a screen reader starts from the top
+				     instead of skipping the fees above "Learn more". The title is visually hidden and
+				     the popup shows no focus outline, so neither can take focus instead. */ }
 				<Popover.Popup
-					initialFocus={ titleRef }
+					initialFocus={ baseFeeRef }
 					className="wcpay-settings-screen__fee-details"
 				>
 					<Stack
@@ -90,42 +100,50 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 						gap="md"
 						className="wcpay-settings-screen__fee-details-content"
 					>
-						<Popover.Title ref={ titleRef } tabIndex={ -1 }>
+						<VisuallyHidden render={ <Popover.Title /> }>
 							{ sprintf(
 								/* translators: %s: payment method name, for example "Card" */
 								__( '%s fees', 'woocommerce-payments' ),
 								methodLabel
 							) }
-						</Popover.Title>
-						<Popover.Description>
-							{ sprintf(
-								/* translators: %s: a fee, for example "2.9% + $0.30" */
-								__(
-									'Base fee: %s per transaction',
+						</VisuallyHidden>
+						<dl
+							ref={ baseFeeRef }
+							tabIndex={ -1 }
+							className="wcpay-settings-screen__fee-list wcpay-settings-screen__fee-list--base"
+						>
+							<FeeRow
+								label={ __(
+									'Base fee',
 									'woocommerce-payments'
-								),
-								details.baseFee
-							) }
-						</Popover.Description>
+								) }
+								fee={ details.baseFee }
+							/>
+						</dl>
 						{ details.additionalFees.length > 0 && (
 							<Stack direction="column" gap="xs">
 								<Text
-									variant="heading-md"
+									variant="heading-sm"
 									// eslint-disable-next-line jsx-a11y/heading-has-content -- `Text` renders its children in the heading.
 									render={ <h3 /> }
+									className="wcpay-settings-screen__item-muted"
 								>
 									{ __(
 										'Additional fees that may apply',
 										'woocommerce-payments'
 									) }
 								</Text>
-								<ErrorBoundary fallback={ feeList }>
-									<Suspense fallback={ feeList }>
-										<LazyFeeDetailsTable
-											fees={ details.additionalFees }
-										/>
-									</Suspense>
-								</ErrorBoundary>
+								<dl className="wcpay-settings-screen__fee-list">
+									{ details.additionalFees.map(
+										( { id, label, fee } ) => (
+											<FeeRow
+												key={ id }
+												label={ label }
+												fee={ fee }
+											/>
+										)
+									) }
+								</dl>
 							</Stack>
 						) }
 						<Text variant="body-sm" render={ <p /> }>
