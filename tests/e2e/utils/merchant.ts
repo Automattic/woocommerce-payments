@@ -253,15 +253,14 @@ export const disableAllEnabledCurrencies = async ( page: Page ) => {
 		page.locator( '.enabled-currencies-list li' ).first()
 	).toBeVisible();
 
-	const deleteButtons = await page
-		.locator( '.enabled-currency .enabled-currency__action.delete' )
-		.all();
+	const enabledCurrencies = page.locator( 'li.enabled-currency' );
+	const deleteButtons = page.locator(
+		'.enabled-currency .enabled-currency__action.delete'
+	);
 
-	if ( deleteButtons.length === 0 ) {
-		return;
-	}
+	while ( ( await deleteButtons.count() ) > 0 ) {
+		const enabledCount = await enabledCurrencies.count();
 
-	for ( let i = 0; i < deleteButtons.length; i++ ) {
 		await Promise.all( [
 			page.waitForResponse(
 				( resp ) =>
@@ -269,11 +268,11 @@ export const disableAllEnabledCurrencies = async ( page: Page ) => {
 					resp.request().method() === 'POST' &&
 					resp.status() === 200
 			),
-			page
-				.locator( '.enabled-currency .enabled-currency__action.delete' )
-				.first()
-				.click(),
+			deleteButtons.first().click(),
 		] );
+
+		// The list redraws after the response, so the next click could hit the row just removed.
+		await expect( enabledCurrencies ).toHaveCount( enabledCount - 1 );
 	}
 };
 

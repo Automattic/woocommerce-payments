@@ -77,6 +77,12 @@ runs:
           echo " - $f"
         done
 
+        # The re-run replaces the results and test-results, so keep the first run's for the artifact.
+        cp "$RESULTS_JSON" tests/e2e/results-first-run.json
+        if [[ -d tests/e2e/test-results ]]; then
+          mv tests/e2e/test-results tests/e2e/test-results-first-run
+        fi
+
         # Include the setup file so Playwright runs auth setup before retrying.
         # Without this, passing spec files as positional args bypasses project
         # dependency resolution and auth state files may not exist.
@@ -94,6 +100,8 @@ runs:
           path: |
             playwright-report/
             tests/e2e/test-results
+            tests/e2e/test-results-first-run
+            tests/e2e/results-first-run.json
             ${{ env.E2E_RESULT_FILEPATH }}
             ${{ steps.first_run_e2e_tests.outputs.RESULTS_JSON }}
           if-no-files-found: ignore

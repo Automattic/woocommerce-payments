@@ -83,9 +83,8 @@ export default defineConfig( {
 	use: {
 		baseURL: getBaseUrl(),
 		screenshot: 'only-on-failure',
-		// Retain a trace whenever a test is retried, so flaky tests that recover on
-		// the retry still leave a trace to diagnose (retain-on-failure discards them).
-		trace: 'on-first-retry',
+		// Keep the trace of a failed first attempt, so tests that pass on retry still leave one to diagnose.
+		trace: 'retain-on-first-failure',
 		video: 'on-first-retry',
 		viewport: { width: 1280, height: 720 },
 	},
