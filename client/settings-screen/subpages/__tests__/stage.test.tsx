@@ -60,6 +60,13 @@ jest.mock( '../entity-fields', () => ( {
 	getEntityFieldsStatus: () => ( { hasLoaded: false, error: fieldsError } ),
 } ) );
 
+const originalConfig = ( global as Record< string, unknown > )
+	.wcpaySettingsScreenConfig;
+afterEach( () => {
+	( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+		originalConfig;
+} );
+
 describe( 'sub-page load error', () => {
 	beforeEach( () => {
 		fieldsError = undefined;
@@ -97,4 +104,22 @@ describe( 'sub-page load error', () => {
 			)
 		);
 	} );
+} );
+
+it( 'tells assistive technology that the settings are loading', () => {
+	fieldsError = undefined;
+	( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+		kind: 'woo_settings_payments',
+		recordId: 'woopayments',
+		entities: [ { name: 'woopayments/woopay', label: 'WooPay' } ],
+	};
+
+	render( <Stage /> );
+
+	// The notice list is a status region too, so look for the one with the loading text.
+	expect(
+		screen
+			.getAllByRole( 'status' )
+			.some( ( region ) => region.textContent === 'Loading settings…' )
+	).toBe( true );
 } );
