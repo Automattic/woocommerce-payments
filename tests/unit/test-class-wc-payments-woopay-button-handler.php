@@ -285,29 +285,15 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->method( 'is_express_checkout_method_enabled_at' )
 			->with( 'cart', 'woopay' )
 			->willReturn( true );
-		$style = [];
 
-		// The style registry is put back once the callback returns, so it is read inside.
 		$this->with_shippable_cart(
-			function () use ( &$style ) {
-				return $this->with_fresh_script_registries(
-					function () use ( &$style ) {
-						$this->mock_pr->scripts();
-						$style = [
-							'registered' => wp_style_is( 'WCPAY_WOOPAY', 'registered' ),
-							'enqueued'   => wp_style_is( 'WCPAY_WOOPAY', 'enqueued' ),
-						];
-					}
-				);
-			}
-		);
-
-		$this->assertSame(
-			[
-				'registered' => true,
-				'enqueued'   => false,
-			],
-			$style
+			fn() => $this->with_fresh_script_registries(
+				function () {
+					$this->mock_pr->scripts();
+					$this->assertTrue( wp_style_is( 'WCPAY_WOOPAY', 'registered' ) );
+					$this->assertFalse( wp_style_is( 'WCPAY_WOOPAY', 'enqueued' ) );
+				}
+			)
 		);
 	}
 
