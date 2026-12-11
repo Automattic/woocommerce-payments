@@ -4921,6 +4921,23 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		wp_deregister_script( 'wcpay-test-multi-currency' );
 	}
 
+	public function test_register_script_with_dependencies_adds_wp_polyfill_on_wordpress_before_6_4() {
+		$handle              = 'wcpay-test-multi-currency-polyfill';
+		$original_wp_version = $GLOBALS['wp_version'];
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restored below.
+		$GLOBALS['wp_version'] = '6.3';
+
+		try {
+			$this->multi_currency->register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script' );
+
+			$this->assertContains( 'wp-polyfill', wp_scripts()->registered[ $handle ]->deps );
+		} finally {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restores the real version.
+			$GLOBALS['wp_version'] = $original_wp_version;
+			wp_deregister_script( $handle );
+		}
+	}
+
 	private function mock_theme( $theme ) {
 		add_filter(
 			'stylesheet',

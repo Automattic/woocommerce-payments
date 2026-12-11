@@ -1,4 +1,4 @@
 Significance: patch
 Type: update
 
-Stop loading the wp-polyfill script for WooPayments scripts on WordPress 6.5 and newer, where it adds nothing they use.
+Stop loading the wp-polyfill script for WooPayments scripts on WordPress 6.4 and newer, where it adds nothing they use.

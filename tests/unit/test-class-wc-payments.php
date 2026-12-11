@@ -444,8 +444,8 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	public function wordpress_versions_and_their_polyfill() {
 		return [
 			'WordPress 6.0'   => [ '6.0', [ 'jquery', 'wp-polyfill' ] ],
-			'WordPress 6.4.5' => [ '6.4.5', [ 'jquery', 'wp-polyfill' ] ],
-			'WordPress 6.5'   => [ '6.5', [ 'jquery' ] ],
+			'WordPress 6.3.5' => [ '6.3.5', [ 'jquery', 'wp-polyfill' ] ],
+			'WordPress 6.4'   => [ '6.4', [ 'jquery' ] ],
 			'WordPress 7.2'   => [ '7.2', [ 'jquery' ] ],
 		];
 	}
