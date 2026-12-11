@@ -4,7 +4,7 @@
  */
 import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
-import { debounce } from 'lodash';
+import debounce from 'lodash/debounce';
 import {
 	addAction,
 	removeAction,
