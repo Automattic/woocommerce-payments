@@ -3284,7 +3284,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				// We check that the currency used in the order is different than the one set in the WC Payments account
 				// to avoid requesting the charge if not needed. The intent response usually carries the charge's
 				// balance transaction already, so the charge is fetched only when it has no exchange rate to give.
-				$exchange_rate = $this->get_exchange_rate_from_intent_charge( $charge_id );
+				// A callback on wcpay_get_charge_request can replace that request, so with one attached the charge
+				// is always fetched and the callback keeps running.
+				$exchange_rate = has_filter( 'wcpay_get_charge_request' ) ? null : $this->get_exchange_rate_from_intent_charge( $charge_id );
 				if ( null === $exchange_rate ) {
 					$request = Get_Charge::create( $charge_id );
 					$request->set_hook_args( $charge_id );
