@@ -306,15 +306,9 @@ importers:
       '@playwright/cli':
         specifier: 0.1.22
         version: 0.1.22
-      '@playwright/test':
-        specifier: 1.65.1
-        version: 1.65.1
       '@pmmmwh/react-refresh-webpack-plugin':
         specifier: 0.5.7
         version: 0.5.7(@types/webpack@4.41.40)(react-refresh@0.18.0)(type-fest@2.19.0)(webpack-cli@7.0.2)(webpack-dev-server@5.2.7)(webpack@5.113.0)
-      '@slack/web-api':
-        specifier: 7.15.2
-        version: 7.15.2(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       '@testing-library/dom':
         specifier: 10.4.1
         version: 10.4.1
@@ -468,9 +462,6 @@ importers:
       archiver:
         specifier: 8.0.0
         version: 8.0.0(bare-buffer@3.7.1)
-      axios:
-        specifier: 1.21.1
-        version: 1.21.1(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       babel-loader:
         specifier: 10.1.1
         version: 10.1.1(@babel/core@7.29.7(supports-color@8.1.1))(webpack-cli@7.0.2)(webpack@5.113.0)
@@ -492,9 +483,6 @@ importers:
       dompurify:
         specifier: 3.5.0
         version: 3.5.0
-      dotenv:
-        specifier: 8.2.0
-        version: 8.2.0
       downshift:
         specifier: 6.1.12
         version: 6.1.12(react@19.2.9)
@@ -576,9 +564,6 @@ importers:
       parse5:
         specifier: 7.3.0
         version: 7.3.0
-      playwright:
-        specifier: 1.65.1
-        version: 1.65.1
       postcss:
         specifier: 8.5.33
         version: 8.5.33
@@ -606,9 +591,6 @@ importers:
       sass-loader:
         specifier: 17.1.0
         version: 17.1.0(sass@1.108.2)(webpack-cli@7.0.2)(webpack@5.113.0)
-      semver:
-        specifier: 7.8.6
-        version: 7.8.6
       shelljs:
         specifier: 0.10.0
         version: 0.10.0
@@ -657,6 +639,24 @@ importers:
       whatwg-fetch:
         specifier: 3.6.20
         version: 3.6.20
+
+  tests/e2e:
+    devDependencies:
+      '@playwright/test':
+        specifier: 1.65.1
+        version: 1.65.1
+      '@slack/web-api':
+        specifier: 7.15.2
+        version: 7.15.2(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+      axios:
+        specifier: 1.21.1
+        version: 1.21.1(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
+      dotenv:
+        specifier: 8.2.0
+        version: 8.2.0
+      semver:
+        specifier: 7.8.6
+        version: 7.8.6
 
 packages:
 
@@ -15423,7 +15423,7 @@ snapshots:
 
   '@slack/logger@4.0.1':
     dependencies:
-      '@types/node': 20.9.0
+      '@types/node': 24.13.3
 
   '@slack/types@2.22.0': {}
 
@@ -15431,7 +15431,7 @@ snapshots:
     dependencies:
       '@slack/logger': 4.0.1
       '@slack/types': 2.22.0
-      '@types/node': 20.9.0
+      '@types/node': 24.13.3
       '@types/retry': 0.12.0
       axios: 1.21.1(debug@4.4.3(supports-color@8.1.1))(supports-color@8.1.1)
       eventemitter3: 5.0.4
