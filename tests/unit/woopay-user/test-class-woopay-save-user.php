@@ -53,10 +53,25 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 		return [ 'woocommerce_payments' => WC_Payments::get_gateway() ];
 	}
 
-	public function test_checkout_loads_wc_settings_with_the_save_user_script() {
+	public function test_classic_checkout_loads_wc_settings_without_the_blocks_scripts() {
 		$this->save_user->register_checkout_page_scripts();
 
 		$this->assertTrue( wp_script_is( 'WCPAY_WOOPAY', 'enqueued' ) );
 		$this->assertContains( 'wc-settings', wp_scripts()->registered['WCPAY_WOOPAY']->deps );
+		$this->assertNotContains( 'wc-blocks-checkout', wp_scripts()->registered['WCPAY_WOOPAY']->deps );
+	}
+
+	public function test_block_checkout_page_declares_the_blocks_scripts_the_section_reads() {
+		$GLOBALS['post'] = $this->factory->post->create_and_get( [ 'post_content' => '<!-- wp:woocommerce/checkout /-->' ] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			$this->save_user->register_checkout_page_scripts();
+		} finally {
+			unset( $GLOBALS['post'] );
+		}
+
+		$deps = wp_scripts()->registered['WCPAY_WOOPAY']->deps;
+		$this->assertContains( 'wc-blocks-checkout', $deps );
+		$this->assertContains( 'wc-blocks-data-store', $deps );
 	}
 }
