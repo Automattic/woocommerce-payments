@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { React, useMemo } from 'react';
+import { React, lazy, Suspense, useMemo } from 'react';
 import { __ } from '@wordpress/i18n';
 import { useStripe } from '@stripe/react-stripe-js';
 
@@ -23,7 +23,15 @@ import {
 	useAmazonPayEnabledSettings,
 } from 'wcpay/data/settings';
 import { ExpressCheckoutPreviewComponent } from 'wcpay/express-checkout/block-buttons/components/express-checkout-preview';
-import AmazonPayPreview from 'wcpay/express-checkout/block-buttons/components/amazon-pay-preview';
+
+// Loaded on demand, like the site editor does, so merchants without Amazon Pay
+// don't download its logo with the settings bundle.
+const AmazonPayPreview = lazy(
+	() =>
+		import(
+			/* webpackChunkName: "express-checkout-previews" */ 'wcpay/express-checkout/block-buttons/components/amazon-pay-preview'
+		)
+);
 
 const buttonSizeToPxMap = {
 	small: 40,
@@ -144,7 +152,11 @@ const PaymentRequestButtonPreview = () => {
 	// outside a shopper context, so it never shows here. We draw the same
 	// placeholder the site editor uses instead.
 	const amazonPayPreview = isAmazonPayEnabled ? (
-		<AmazonPayPreview buttonAttributes={ amazonPayButtonAttributes } />
+		<Suspense
+			fallback={ <div style={ { minHeight: `${ buttonHeight }px` } } /> }
+		>
+			<AmazonPayPreview buttonAttributes={ amazonPayButtonAttributes } />
+		</Suspense>
 	) : null;
 
 	// At least one method is enabled past the early return, so there is always
