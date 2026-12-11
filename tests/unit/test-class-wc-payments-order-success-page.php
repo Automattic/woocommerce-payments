@@ -152,6 +152,9 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 			$this->payments_order_success_page->enqueue_scripts();
 
 			$this->assertTrue( wp_script_is( 'WCPAY_SUCCESS_PAGE', 'enqueued' ) );
+			// Holds while client/success has no translatable strings. Once it imports
+			// @wordpress/i18n, a local build's dist/success.asset.php declares wp-i18n,
+			// the shared registration sets translations, and this line should go.
 			$this->assertNotContains( 'wp-i18n', wp_scripts()->registered['WCPAY_SUCCESS_PAGE']->deps );
 		} finally {
 			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
