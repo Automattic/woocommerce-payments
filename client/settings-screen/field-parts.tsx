@@ -576,10 +576,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 				),
 			},
 		} ),
-		// As on the classic page: wp_localize_script passes both flags as '1' or '', and eligibility doesn't check for WooCommerce Subscriptions.
-		isVisible: () =>
-			!! wcpaySettings.isSubscriptionsActive &&
-			!! wcpaySettings.isStripeBillingEligible,
+		isVisible: () => wcpaySettings.isStripeBillingEligible === true,
 	},
 	is_debug_log_enabled: {
 		description:

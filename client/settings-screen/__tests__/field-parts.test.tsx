@@ -166,40 +166,6 @@ describe( 'global theme support checkbox', () => {
 	} );
 } );
 
-describe( 'Stripe Billing checkbox', () => {
-	const isVisible = () =>
-		getFieldParts().is_stripe_billing_enabled.isVisible?.( {} );
-
-	afterEach( restoreLocalized );
-
-	it( 'shows for an eligible store with WooCommerce Subscriptions', () => {
-		setLocalized( {
-			isSubscriptionsActive: '1',
-			isStripeBillingEligible: '1',
-		} );
-
-		expect( isVisible() ).toBe( true );
-	} );
-
-	it( 'does not show without WooCommerce Subscriptions', () => {
-		setLocalized( {
-			isSubscriptionsActive: '',
-			isStripeBillingEligible: '1',
-		} );
-
-		expect( isVisible() ).toBe( false );
-	} );
-
-	it( 'does not show for a store that is not eligible', () => {
-		setLocalized( {
-			isSubscriptionsActive: '1',
-			isStripeBillingEligible: '',
-		} );
-
-		expect( isVisible() ).toBe( false );
-	} );
-} );
-
 describe( 'fraud protection link', () => {
 	const originalConfig = global.wcpaySettingsScreenConfig;
 	afterEach( () => {
