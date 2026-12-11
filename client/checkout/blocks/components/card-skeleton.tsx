@@ -2,7 +2,6 @@
  * External dependencies
  */
 import React from 'react';
-import clsx from 'clsx';
 
 /**
  * Internal dependencies
@@ -11,80 +10,49 @@ import { Skeleton } from './skeleton';
 
 interface CardSkeletonProps {
 	isHidden?: boolean;
-	isStatic?: boolean;
 	onTransitionEnd?: () => void;
 	rowCount?: number;
 }
 
-interface SkeletonLayoutProps {
-	isStatic: boolean;
-}
-
-const SingleRowSkeleton = ( { isStatic }: SkeletonLayoutProps ) => (
+const SingleRowSkeleton = () => (
 	<div className="wcpay-skeleton-row">
-		<Skeleton
-			width="50%"
-			height="3rem"
-			borderRadius="4px"
-			isStatic={ isStatic }
-		/>
-		<Skeleton
-			width="25%"
-			height="3rem"
-			borderRadius="4px"
-			isStatic={ isStatic }
-		/>
-		<Skeleton
-			width="25%"
-			height="3rem"
-			borderRadius="4px"
-			isStatic={ isStatic }
-		/>
+		<Skeleton width="50%" height="3rem" borderRadius="4px" />
+		<Skeleton width="25%" height="3rem" borderRadius="4px" />
+		<Skeleton width="25%" height="3rem" borderRadius="4px" />
 	</div>
 );
 
-const TwoRowSkeleton = ( { isStatic }: SkeletonLayoutProps ) => (
+const TwoRowSkeleton = () => (
 	<>
-		<Skeleton height="3.5rem" borderRadius="4px" isStatic={ isStatic } />
+		<Skeleton height="3.5rem" borderRadius="4px" />
 		<div className="wcpay-skeleton-row">
-			<Skeleton
-				height="3.5rem"
-				borderRadius="4px"
-				isStatic={ isStatic }
-			/>
-			<Skeleton
-				height="3.5rem"
-				borderRadius="4px"
-				isStatic={ isStatic }
-			/>
+			<Skeleton height="3.5rem" borderRadius="4px" />
+			<Skeleton height="3.5rem" borderRadius="4px" />
 		</div>
 	</>
 );
 
-const ThreeRowSkeleton = ( { isStatic }: SkeletonLayoutProps ) => (
+const ThreeRowSkeleton = () => (
 	<>
 		<Skeleton
 			className="wcpay-skeleton-row"
 			height="3.5rem"
 			borderRadius="4px"
-			isStatic={ isStatic }
 		/>
 		<Skeleton
 			className="wcpay-skeleton-row"
 			height="3.5rem"
 			borderRadius="4px"
-			isStatic={ isStatic }
 		/>
 		<Skeleton
 			className="wcpay-skeleton-row"
 			height="3.5rem"
 			borderRadius="4px"
-			isStatic={ isStatic }
 		/>
 	</>
 );
 
-const skeletonByRowCount: Record< number, React.FC< SkeletonLayoutProps > > = {
+const skeletonByRowCount: Record< number, React.FC > = {
 	1: SingleRowSkeleton,
 	2: TwoRowSkeleton,
 	3: ThreeRowSkeleton,
@@ -92,7 +60,6 @@ const skeletonByRowCount: Record< number, React.FC< SkeletonLayoutProps > > = {
 
 export const CardSkeleton = ( {
 	isHidden = false,
-	isStatic = false,
 	onTransitionEnd,
 	rowCount = 2,
 }: CardSkeletonProps ): JSX.Element => {
@@ -100,14 +67,13 @@ export const CardSkeleton = ( {
 
 	return (
 		<div
-			className={ clsx( 'wcpay-payment-element-skeleton', {
-				'is-hidden': isHidden,
-				'is-static': isStatic,
-			} ) }
+			className={ `wcpay-payment-element-skeleton ${
+				isHidden ? 'is-hidden' : ''
+			}` }
 			aria-hidden={ isHidden }
 			onTransitionEnd={ onTransitionEnd }
 		>
-			<SkeletonLayout isStatic={ isStatic } />
+			<SkeletonLayout />
 		</div>
 	);
 };

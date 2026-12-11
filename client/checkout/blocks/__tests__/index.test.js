@@ -113,20 +113,18 @@ describe( 'Checkout block payment method registration', () => {
 			const { container } = renderWithBlockProps( edit, gatewayId );
 
 			expect( useStripeForUPE ).not.toHaveBeenCalled();
-			// `is-static` keeps the placeholder in the normal flow; without it
-			// the skeleton is absolutely positioned and collapses in the editor.
+			// The editor styles that stop the shimmer are scoped to this wrapper.
+			const placeholder = container.querySelector(
+				'.wcpay-editor-placeholder'
+			);
 			expect(
-				container.querySelector( '.wcpay-payment-element-skeleton' )
-			).toHaveClass( 'is-static' );
-			const skeletons = container.querySelectorAll(
-				'.wcpay-skeleton__element'
-			);
-			expect( skeletons ).toHaveLength( expectedSkeletonCount );
-			skeletons.forEach( ( skeleton ) =>
-				expect( skeleton ).toHaveClass(
-					'wcpay-skeleton__element--static'
-				)
-			);
+				placeholder.querySelectorAll( '.wcpay-skeleton__element' )
+			).toHaveLength( expectedSkeletonCount );
+			// The overlay positioning only applies inside the Stripe wrapper, so
+			// the placeholder must stay outside it to keep its height.
+			expect(
+				container.querySelector( '.wcpay-payment-element-wrapper' )
+			).toBeNull();
 		}
 	);
 

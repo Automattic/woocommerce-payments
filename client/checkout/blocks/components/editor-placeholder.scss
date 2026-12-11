@@ -1,6 +1,4 @@
-// In the editor there is no Stripe iframe to overlay, so keep the skeleton
-// in the normal flow instead of absolutely positioned.
-.wcpay-payment-element-skeleton.is-static {
-	position: static;
-	margin-bottom: 1rem;
+// Nothing loads in the editor, so the skeleton shouldn't shimmer.
+.wcpay-editor-placeholder .wcpay-skeleton__element::after {
+	display: none;
 }

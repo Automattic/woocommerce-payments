@@ -34,10 +34,8 @@ export const EditorPlaceholder = ( {
 				dangerouslySetInnerHTML={ { __html: testingInstructions } }
 			/>
 		) }
-		{ paymentMethodId === 'card' ? (
-			<CardSkeleton isStatic />
-		) : (
-			<ApmSkeleton isStatic />
-		) }
+		<div className="wcpay-editor-placeholder">
+			{ paymentMethodId === 'card' ? <CardSkeleton /> : <ApmSkeleton /> }
+		</div>
 	</>
 );
