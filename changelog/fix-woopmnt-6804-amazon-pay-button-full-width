@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Show the Amazon Pay express button at full width, like the other wallet buttons, on product pages and the classic cart and checkout.
+Stack express checkout wallet buttons one per row at full width on product pages, the classic cart and checkout, and pay-for-order, so Amazon Pay no longer sits narrower than the other buttons.
