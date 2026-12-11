@@ -256,7 +256,7 @@
 }
 
 .wcpay-settings-screen__item-muted {
-	color: $gray-700;
+	color: var( --wpds-color-foreground-content-neutral-weak, $gray-700 );
 }
 
 // The popover's positioner sets `--available-width`: the room the viewport leaves for the popover.

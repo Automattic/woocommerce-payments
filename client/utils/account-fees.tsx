@@ -134,7 +134,7 @@ export interface AdditionalMethodFee {
 
 /** A payment method's fees, formatted for display. */
 export interface MethodFeeDetails {
-	/** The base fee per transaction, with any discount applied. */
+	/** The base fee per transaction, with any discount or custom pricing applied. */
 	baseFee: string;
 	/** Fees that apply on top of the base fee, in display order. Only fees that are not zero. */
 	additionalFees: AdditionalMethodFee[];
@@ -151,29 +151,47 @@ export interface MethodFeeDetails {
  *
  * A percentage discount applies to the base and international fees. It never applies to the
  * currency conversion fee: https://woocommerce.com/terms-conditions/woopayments-promotion-2023/
+ *
+ * Custom pricing is a discount entry with its own rates and no percentage. Those rates replace the
+ * base fee, as in the row's fee text (`formatMethodFeesDescription`).
+ *
+ * @param accountFees                 The payment method's fees.
+ * @param options                     Options.
+ * @param options.matchClassicTooltip Keep the classic tooltip's output, which the classic settings
+ *                                    page must not change: the standard base fee under custom
+ *                                    pricing, and the international fee listed even when a
+ *                                    discount waives it.
  */
 export const getMethodFeeDetails = (
-	accountFees: FeeStructure
+	accountFees: FeeStructure,
+	{ matchClassicTooltip = false }: { matchClassicTooltip?: boolean } = {}
 ): MethodFeeDetails => {
-	const discountAdjustedFeeRate: number =
-		accountFees.discount.length && accountFees.discount[ 0 ].discount
-			? 1 - accountFees.discount[ 0 ].discount
-			: 1;
+	const discountFee = accountFees.discount[ 0 ];
+	const discountAdjustedFeeRate: number = discountFee?.discount
+		? 1 - discountFee.discount
+		: 1;
+	const baseFee: BaseFee =
+		! matchClassicTooltip && discountFee && ! discountFee.discount
+			? discountFee
+			: accountFees.base;
 
 	const total = {
 		percentage_rate:
-			accountFees.base.percentage_rate * discountAdjustedFeeRate +
+			baseFee.percentage_rate * discountAdjustedFeeRate +
 			accountFees.additional.percentage_rate * discountAdjustedFeeRate +
 			accountFees.fx.percentage_rate,
 		fixed_rate:
-			accountFees.base.fixed_rate * discountAdjustedFeeRate +
+			baseFee.fixed_rate * discountAdjustedFeeRate +
 			accountFees.additional.fixed_rate * discountAdjustedFeeRate +
 			accountFees.fx.fixed_rate,
 		currency: accountFees.base.currency,
 	};
 
 	const additionalFees: AdditionalMethodFee[] = [];
-	if ( hasFees( accountFees.additional ) ) {
+	if (
+		hasFees( accountFees.additional ) &&
+		( matchClassicTooltip || discountAdjustedFeeRate > 0 )
+	) {
 		additionalFees.push( {
 			id: 'international',
 			label: __(
@@ -205,10 +223,9 @@ export const getMethodFeeDetails = (
 		: undefined;
 
 	return {
-		baseFee: getFeeDescriptionString(
-			accountFees.base,
-			discountAdjustedFeeRate
-		),
+		baseFee:
+			getFeeDescriptionString( baseFee, discountAdjustedFeeRate ) ||
+			( matchClassicTooltip ? '' : sprintf( '%1$f%%', formatFee( 0 ) ) ),
 		additionalFees,
 		total: getFeeDescriptionString( total ),
 		// Use the un-anchored fees page when the country has no documented section.
@@ -251,7 +268,9 @@ export const formatMethodFeesTooltip = (
 ): JSX.Element => {
 	if ( ! accountFees ) return <></>;
 
-	const details = getMethodFeeDetails( accountFees );
+	const details = getMethodFeeDetails( accountFees, {
+		matchClassicTooltip: true,
+	} );
 
 	return (
 		<div className={ 'wcpay-fees-tooltip' }>
