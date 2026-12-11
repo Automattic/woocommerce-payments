@@ -6,9 +6,9 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import { getUPEConfig } from 'wcpay/utils/checkout';
 import { CardSkeleton } from './card-skeleton';
 import { ApmSkeleton } from './apm-skeleton';
+import { TestingInstructions } from './testing-instructions';
 import './editor-placeholder.scss';
 
 interface EditorPlaceholderProps {
@@ -28,12 +28,7 @@ export const EditorPlaceholder = ( {
 	testingInstructions,
 }: EditorPlaceholderProps ): JSX.Element => (
 	<>
-		{ getUPEConfig( 'testMode' ) && testingInstructions && (
-			<p
-				className="content"
-				dangerouslySetInnerHTML={ { __html: testingInstructions } }
-			/>
-		) }
+		<TestingInstructions instructions={ testingInstructions } />
 		<div className="wcpay-editor-placeholder">
 			{ paymentMethodId === 'card' ? <CardSkeleton /> : <ApmSkeleton /> }
 		</div>
