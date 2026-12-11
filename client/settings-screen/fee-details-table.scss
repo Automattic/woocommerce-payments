@@ -1,0 +1,6 @@
+// WooCommerce's settings screen loads no DataViews stylesheet, and the whole sheet would also
+// restyle the DataForm fields on the page. Scope it to the fee details popover. A nested
+// `@import` because the build prepends `@import`s, which rules out `@use` and `meta.load-css`.
+.wcpay-settings-screen__fee-details {
+	@import 'dataviews-settings-screen/build-style/style';
+}

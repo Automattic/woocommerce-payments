@@ -10,6 +10,7 @@ import type { Field, View } from 'dataviews-settings-screen';
  * Internal dependencies
  */
 import type { AdditionalMethodFee } from 'wcpay/utils/account-fees';
+import './fee-details-table.scss';
 
 const getFields = (): Field< AdditionalMethodFee >[] => [
 	{
@@ -30,7 +31,7 @@ const getFields = (): Field< AdditionalMethodFee >[] => [
 const view: View = {
 	type: 'table',
 	fields: [ 'label', 'fee' ],
-	layout: { enableMoving: false },
+	layout: { enableMoving: false, density: 'compact' },
 };
 
 const noop = () => undefined;
