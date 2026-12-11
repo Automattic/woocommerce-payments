@@ -22,7 +22,6 @@ describe( 'appendWooPayConnectIframe', () => {
 	let container;
 
 	beforeEach( () => {
-		jest.clearAllMocks();
 		getConfig.mockImplementation( ( key ) => {
 			if ( key === 'testMode' ) return mockTestMode;
 			if ( key === 'woopayHost' ) return mockWoopayHost;
