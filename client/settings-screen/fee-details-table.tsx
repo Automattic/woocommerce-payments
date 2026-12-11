@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { __ } from '@wordpress/i18n';
+import { _x } from '@wordpress/i18n';
 import { DataViews } from 'dataviews-settings-screen';
 import type { Field, View } from 'dataviews-settings-screen';
 
@@ -15,13 +15,21 @@ import './fee-details-table.scss';
 const getFields = (): Field< AdditionalMethodFee >[] => [
 	{
 		id: 'label',
-		label: __( 'Fee', 'woocommerce-payments' ),
+		label: _x(
+			'Fee',
+			'fee details table column header',
+			'woocommerce-payments'
+		),
 		enableSorting: false,
 		enableHiding: false,
 	},
 	{
 		id: 'fee',
-		label: __( 'Rate', 'woocommerce-payments' ),
+		label: _x(
+			'Rate',
+			'fee details table column header',
+			'woocommerce-payments'
+		),
 		enableSorting: false,
 		enableHiding: false,
 	},
