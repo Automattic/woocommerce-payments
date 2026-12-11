@@ -1554,7 +1554,9 @@ class WC_Payments_Utils {
 		 *
 		 * With `async`, `window.Stripe` can still be undefined when DOMContentLoaded and jQuery ready
 		 * callbacks run. Return false when custom code reads it then, or as soon as the code runs,
-		 * without declaring the `stripe` handle as a dependency. Only `true` allows `async`.
+		 * without declaring the `stripe` handle as a dependency. Dependents are checked when the Stripe.js
+		 * tag prints, so a script enqueued after that, for example after an early `wp_print_scripts()`
+		 * call, counts as undeclared. Only `true` allows `async`.
 		 *
 		 * @since 11.4.0
 		 *
