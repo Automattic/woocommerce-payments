@@ -43,7 +43,7 @@ const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
  */
 const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 	const details = getMethodFeeDetails( fees );
-	const popupRef = useRef< HTMLDivElement >( null );
+	const titleRef = useRef< HTMLHeadingElement >( null );
 	const feeList = <FeeList fees={ details.additionalFees } />;
 
 	return (
@@ -73,15 +73,15 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 						/>
 					}
 				/>
-				{ /* Focus the popup, not its first link, so a screen reader starts from the title
-				     instead of skipping the fees above "Learn more". */ }
+				{ /* Focus the title, not the first link, so a screen reader starts from the top
+				     instead of skipping the fees above "Learn more". The popup itself shows no
+				     focus outline, so it cannot take focus instead. */ }
 				<Popover.Popup
-					ref={ popupRef }
-					initialFocus={ popupRef }
+					initialFocus={ titleRef }
 					className="wcpay-settings-screen__fee-details"
 				>
 					<Stack direction="column" gap="md">
-						<Popover.Title>
+						<Popover.Title ref={ titleRef } tabIndex={ -1 }>
 							{ sprintf(
 								/* translators: %s: payment method name, for example "Card" */
 								__( '%s fees', 'woocommerce-payments' ),

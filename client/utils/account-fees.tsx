@@ -122,6 +122,49 @@ export const getCurrentBaseFee = (
 		: accountFees.base;
 };
 
+/**
+ * The base fee a payment method's transactions pay, and the percentage discount behind it.
+ *
+ * A discount entry that matches the standard base fee changes nothing. One with a `discount`
+ * takes that share off the standard base fee. One without is custom pricing, whose rates replace
+ * the standard base fee. Either way, amounts stay in the standard base fee's currency.
+ *
+ * @param accountFees The payment method's fees.
+ */
+const getEffectiveBaseFee = (
+	accountFees: FeeStructure
+): { fee: BaseFee; discount?: number } => {
+	const baseFee = accountFees.base;
+	const currentBaseFee = getCurrentBaseFee( accountFees ) as DiscountFee;
+	if (
+		currentBaseFee.percentage_rate === baseFee.percentage_rate &&
+		currentBaseFee.fixed_rate === baseFee.fixed_rate &&
+		currentBaseFee.currency === baseFee.currency
+	) {
+		return { fee: baseFee };
+	}
+
+	// TODO: Figure out how the UI should work if there are several "discount" fees stacked.
+	const { discount } = currentBaseFee;
+	if ( discount ) {
+		return {
+			fee: {
+				percentage_rate: baseFee.percentage_rate * ( 1 - discount ),
+				fixed_rate: baseFee.fixed_rate * ( 1 - discount ),
+				currency: baseFee.currency,
+			},
+			discount,
+		};
+	}
+	return {
+		fee: {
+			percentage_rate: currentBaseFee.percentage_rate,
+			fixed_rate: currentBaseFee.fixed_rate,
+			currency: baseFee.currency,
+		},
+	};
+};
+
 const hasFees = ( fee: BaseFee ): boolean =>
 	fee.fixed_rate > 0.0 || fee.percentage_rate > 0.0;
 
@@ -149,39 +192,41 @@ export interface MethodFeeDetails {
 /**
  * Breaks a payment method's fees down for display.
  *
- * A percentage discount applies to the base and international fees. It never applies to the
- * currency conversion fee: https://woocommerce.com/terms-conditions/woopayments-promotion-2023/
- *
- * Custom pricing is a discount entry with its own rates and no percentage. Those rates replace the
- * base fee, as in the row's fee text (`formatMethodFeesDescription`).
+ * The base fee follows `getEffectiveBaseFee`, the rule the row's fee text uses. A percentage
+ * discount also applies to the international fee. It never applies to the currency conversion fee:
+ * https://woocommerce.com/terms-conditions/woopayments-promotion-2023/
  *
  * @param accountFees                 The payment method's fees.
  * @param options                     Options.
  * @param options.matchClassicTooltip Keep the classic tooltip's output, which the classic settings
  *                                    page must not change: the standard base fee under custom
- *                                    pricing, and the international fee listed even when a
- *                                    discount waives it.
+ *                                    pricing, the international fee listed even when a discount
+ *                                    waives it, and empty values for zero fees.
  */
 export const getMethodFeeDetails = (
 	accountFees: FeeStructure,
 	{ matchClassicTooltip = false }: { matchClassicTooltip?: boolean } = {}
 ): MethodFeeDetails => {
-	const discountFee = accountFees.discount[ 0 ];
-	const discountAdjustedFeeRate: number = discountFee?.discount
-		? 1 - discountFee.discount
-		: 1;
-	const baseFee: BaseFee =
-		! matchClassicTooltip && discountFee && ! discountFee.discount
-			? discountFee
-			: accountFees.base;
+	const effectiveBaseFee = getEffectiveBaseFee( accountFees );
+	const discount = matchClassicTooltip
+		? accountFees.discount[ 0 ]?.discount
+		: effectiveBaseFee.discount;
+	const discountAdjustedFeeRate = discount ? 1 - discount : 1;
+	// The classic tooltip applies the discount to the standard base fee when it formats it.
+	const [ baseFee, baseFeeRate ] = matchClassicTooltip
+		? [ accountFees.base, discountAdjustedFeeRate ]
+		: [ effectiveBaseFee.fee, 1 ];
+	const formatOrZero = ( fee: BaseFee, rate = 1 ) =>
+		getFeeDescriptionString( fee, rate ) ||
+		( matchClassicTooltip ? '' : sprintf( '%1$f%%', formatFee( 0 ) ) );
 
 	const total = {
 		percentage_rate:
-			baseFee.percentage_rate * discountAdjustedFeeRate +
+			baseFee.percentage_rate * baseFeeRate +
 			accountFees.additional.percentage_rate * discountAdjustedFeeRate +
 			accountFees.fx.percentage_rate,
 		fixed_rate:
-			baseFee.fixed_rate * discountAdjustedFeeRate +
+			baseFee.fixed_rate * baseFeeRate +
 			accountFees.additional.fixed_rate * discountAdjustedFeeRate +
 			accountFees.fx.fixed_rate,
 		currency: accountFees.base.currency,
@@ -223,11 +268,9 @@ export const getMethodFeeDetails = (
 		: undefined;
 
 	return {
-		baseFee:
-			getFeeDescriptionString( baseFee, discountAdjustedFeeRate ) ||
-			( matchClassicTooltip ? '' : sprintf( '%1$f%%', formatFee( 0 ) ) ),
+		baseFee: formatOrZero( baseFee, baseFeeRate ),
 		additionalFees,
-		total: getFeeDescriptionString( total ),
+		total: formatOrZero( total ),
 		// Use the un-anchored fees page when the country has no documented section.
 		docsUrl: countryFeeDocsUrl || countryFeeDocsBaseLink,
 		isCountryDocsUrl: !! countryFeeDocsUrl,
@@ -313,7 +356,6 @@ export const formatAccountFeesDescription = (
 	customFormats = {}
 ): string | JSX.Element => {
 	const baseFee = accountFees.base;
-	const currentBaseFee = getCurrentBaseFee( accountFees );
 
 	// Default formats will be used if no matching field was passed in the `formats` parameter.
 	const formats = {
@@ -330,29 +372,13 @@ export const formatAccountFeesDescription = (
 		formatFee( baseFee.percentage_rate ),
 		formatCurrency( baseFee.fixed_rate, baseFee.currency )
 	);
-	const isFormattingWithDiscount =
-		currentBaseFee.percentage_rate !== baseFee.percentage_rate ||
-		currentBaseFee.fixed_rate !== baseFee.fixed_rate ||
-		currentBaseFee.currency !== baseFee.currency;
-	if ( isFormattingWithDiscount ) {
-		const discountFee = currentBaseFee as DiscountFee;
-		// TODO: Figure out how the UI should work if there are several "discount" fees stacked.
-		let percentage, fixed;
-
-		if ( discountFee.discount ) {
-			// Proper discount fee (XX% off)
-			percentage = baseFee.percentage_rate * ( 1 - discountFee.discount );
-			fixed = baseFee.fixed_rate * ( 1 - discountFee.discount );
-		} else {
-			// Custom base fee (2% + $.20)
-			percentage = currentBaseFee.percentage_rate;
-			fixed = currentBaseFee.fixed_rate;
-		}
-
+	const { fee: effectiveBaseFee, discount } =
+		getEffectiveBaseFee( accountFees );
+	if ( effectiveBaseFee !== baseFee ) {
 		let currentBaseFeeDescription = sprintf(
 			formats.fee,
-			formatFee( percentage ),
-			formatCurrency( fixed, baseFee.currency )
+			formatFee( effectiveBaseFee.percentage_rate ),
+			formatCurrency( effectiveBaseFee.fixed_rate, baseFee.currency )
 		);
 
 		if ( formats.displayBaseFeeIfDifferent ) {
@@ -365,10 +391,9 @@ export const formatAccountFeesDescription = (
 			);
 		}
 
-		if ( discountFee.discount && formats.discount.length > 0 ) {
+		if ( discount && formats.discount.length > 0 ) {
 			currentBaseFeeDescription +=
-				' ' +
-				sprintf( formats.discount, formatFee( discountFee.discount ) );
+				' ' + sprintf( formats.discount, formatFee( discount ) );
 		}
 
 		const conversionMap: Record< string, any > = {
