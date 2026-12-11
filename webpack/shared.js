@@ -219,10 +219,7 @@ module.exports = {
 				}
 			},
 			requestToHandle( request ) {
-				if (
-					request.startsWith( '@wordpress/dataviews' ) ||
-					BUNDLED_HELPERS.includes( request )
-				) {
+				if ( request.startsWith( '@wordpress/dataviews' ) ) {
 					return null;
 				}
 

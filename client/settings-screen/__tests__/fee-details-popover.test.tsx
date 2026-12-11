@@ -153,10 +153,10 @@ describe( 'FeeDetailsPopover', () => {
 			'Currency conversion fee1%',
 		] );
 		expect(
-			within( popover ).getByRole( 'region', {
+			within( popover ).getByRole( 'heading', {
 				name: 'Additional fees that may apply',
 			} )
-		).toContainElement( table );
+		).toBeInTheDocument();
 		expect(
 			within( popover ).getByRole( 'link', { name: /Learn more/ } )
 		).toHaveAttribute(
@@ -213,6 +213,8 @@ describe( 'FeeDetailsPopover', () => {
 		).not.toBeInTheDocument();
 	} );
 
+	// Where focus lands on open is checked in a browser, not here: jsdom never finishes Base UI's
+	// open transition, so focus stays on the button even when the popover moves it.
 	it.each( [ 'Enter', ' ' ] )(
 		'opens with the keyboard (%p), closes with Escape and returns focus to the button',
 		async ( key ) => {

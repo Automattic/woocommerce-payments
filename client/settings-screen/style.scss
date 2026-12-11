@@ -259,9 +259,9 @@
 	color: $gray-700;
 }
 
-// `--available-width` comes from the popover's positioner: the space left beside the trigger.
+// The popover's positioner sets `--available-width`: the room the viewport leaves for the popover.
 .wcpay-settings-screen__fee-details {
-	inline-size: var( --wpds-dimension-surface-width-sm );
+	inline-size: var( --wpds-dimension-surface-width-sm, 320px );
 	max-inline-size: var( --available-width );
 }
 
