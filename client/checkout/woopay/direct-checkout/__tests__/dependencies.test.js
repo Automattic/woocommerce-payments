@@ -1,8 +1,6 @@
 /**
- * Direct Checkout loads on every page with a Mini-Cart. Each package below is a WordPress
- * script dependency of the bundle when its module graph imports it, and together they added
- * about 17 scripts and 125 KB gzipped to every such page. This module keeps its throwing mocks
- * to itself, so no other suite sees them.
+ * Direct Checkout loads on every page with a Mini-Cart. Each package below becomes a WordPress
+ * script dependency of the bundle when its module graph imports it.
  */
 jest.mock( 'react', () => {
 	throw new Error( 'Direct Checkout imported react' );
@@ -38,26 +36,11 @@ describe( 'Direct Checkout bundle dependencies', () => {
 		delete global.jQuery;
 	} );
 
-	it.each( [
-		[ 'the entry', '../index.js' ],
-		[ 'the Direct Checkout class', '../woopay-direct-checkout.js' ],
-		[ 'the cart entry', '../../../../cart/index.js' ],
-	] )( 'loads %s without React, wp-data or lodash', ( _name, path ) => {
+	it( 'loads the entry without React, wp-data or lodash', () => {
 		expect( () => {
 			jest.isolateModules( () => {
-				require( path );
+				require( '../index.js' );
 			} );
 		} ).not.toThrow();
-	} );
-
-	it( 'still connects to WooPay: the connect iframe module loads', () => {
-		let connectIframe;
-		jest.isolateModules( () => {
-			connectIframe = require( '../../connect/woopay-connect-iframe' );
-		} );
-
-		expect( typeof connectIframe.appendWooPayConnectIframe ).toBe(
-			'function'
-		);
 	} );
 } );

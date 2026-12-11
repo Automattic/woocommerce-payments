@@ -4,10 +4,7 @@
 import { appendWooPayConnectIframe } from '../woopay-connect-iframe';
 import { getConfig } from 'wcpay/utils/checkout';
 import { getTracksIdentity } from 'tracks';
-import {
-	INJECTED_STATE,
-	setConnectIframeInjectedState,
-} from 'wcpay/checkout/woopay/connect/connect-utils';
+import { getConnectIframeInjectedState } from 'wcpay/checkout/woopay/connect/connect-utils';
 
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
@@ -15,11 +12,6 @@ jest.mock( 'wcpay/utils/checkout', () => ( {
 
 jest.mock( 'tracks', () => ( {
 	getTracksIdentity: jest.fn(),
-} ) );
-
-jest.mock( 'wcpay/checkout/woopay/connect/connect-utils', () => ( {
-	setConnectIframeInjectedState: jest.fn(),
-	INJECTED_STATE: { INJECTED: 'INJECTED' },
 } ) );
 
 describe( 'appendWooPayConnectIframe', () => {
@@ -43,6 +35,7 @@ describe( 'appendWooPayConnectIframe', () => {
 
 	afterEach( () => {
 		container.remove();
+		delete window.WooPayConnect;
 		jest.restoreAllMocks();
 	} );
 
@@ -85,13 +78,11 @@ describe( 'appendWooPayConnectIframe', () => {
 
 		const iframe = await appendWooPayConnectIframe( container );
 
-		expect( setConnectIframeInjectedState ).not.toHaveBeenCalled();
+		expect( getConnectIframeInjectedState() ).toBe( 0 );
 		iframe.dispatchEvent( new Event( 'load' ) );
 		window.removeEventListener( 'message', listener );
 
-		expect( setConnectIframeInjectedState ).toHaveBeenCalledWith(
-			INJECTED_STATE.INJECTED
-		);
+		expect( getConnectIframeInjectedState() ).toBe( 2 );
 		const announced = dispatched.find(
 			( event ) =>
 				event.data?.action === 'get_iframe_post_message_success'

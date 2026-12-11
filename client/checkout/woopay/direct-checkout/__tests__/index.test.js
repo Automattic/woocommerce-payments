@@ -343,6 +343,33 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 		).toHaveBeenCalledTimes( 1 );
 	} );
 
+	it( 'prefetches after the cart settles when a quantity changes on a page without wp.data', async () => {
+		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
+			true
+		);
+		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
+		const wpData = window.wp.data;
+		delete window.wp.data;
+
+		try {
+			fireEvent.load( window );
+			await flushPromises();
+			jest.clearAllMocks();
+
+			wpHookCallbacks[
+				'experimental__woocommerce_blocks-cart-set-item-quantity'
+			]( CART_ITEM );
+			await settleCart();
+			await settleCart();
+
+			expect(
+				WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+			).toHaveBeenCalledTimes( 1 );
+		} finally {
+			window.wp.data = wpData;
+		}
+	} );
+
 	it( 'drops the prefetched session while a quantity change is in flight and prefetches once it is done', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			true
