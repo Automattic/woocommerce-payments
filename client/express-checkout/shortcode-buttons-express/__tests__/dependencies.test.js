@@ -28,14 +28,11 @@ describe( 'Express checkout bundle dependencies', () => {
 		delete global.wcpayExpressCheckoutParams;
 	} );
 
-	it.each( [
-		[ 'the entry', '../index.js' ],
-		[ 'the cart API', '../../cart-api.js' ],
-		[ 'the tracking helpers', '../../tracking.js' ],
-	] )( 'loads %s without lodash', ( _name, path ) => {
+	// The entry loads the cart API and the tracking helpers, which the blocks checkout bundle shares.
+	it( 'loads without lodash', () => {
 		expect( () => {
 			jest.isolateModules( () => {
-				require( path );
+				require( '../index.js' );
 			} );
 		} ).not.toThrow();
 	} );
