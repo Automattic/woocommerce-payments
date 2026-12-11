@@ -68,10 +68,10 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * Earliest order creation date to scan.
 	 *
 	 * The platform began refunding the application fee on Amazon Pay payments on
-	 * 2026-06-03. An Amazon Pay authorization lasts up to 7 days, so orders created a
-	 * week earlier could still be captured after that date.
+	 * 2026-06-03. Amazon Pay keeps an uncaptured charge authorized for up to 30 days,
+	 * so orders created that long before could still be captured after that date.
 	 */
-	const CUTOFF_DATE = '2026-05-27';
+	const CUTOFF_DATE = '2026-05-04';
 
 	/**
 	 * Logger source.

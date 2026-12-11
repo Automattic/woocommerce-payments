@@ -132,9 +132,10 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->create_order( [ 'fee' => '0.65' ] );
 		$this->create_order( [ 'method' => 'woocommerce_payments' ] );
 		$this->create_order( [ 'charge_id' => '' ] );
-		$this->create_order( [ 'date' => '2026-05-26 23:59:59' ] );
+		$this->create_order( [ 'date' => '2026-05-03 23:59:59' ] );
+		$at_cutoff = $this->create_order( [ 'date' => '2026-05-04 00:00:00' ] );
 
-		$this->assertSame( [ $broken->get_id() ], $this->repair->get_candidate_order_ids( 10 ) );
+		$this->assertSame( [ $broken->get_id(), $at_cutoff->get_id() ], $this->repair->get_candidate_order_ids( 10 ) );
 	}
 
 	/**
