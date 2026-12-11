@@ -275,26 +275,45 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'checks again after a failed load once the cart total changes, not for the same total', async () => {
-		notifyOnMount.mockImplementationOnce( () => eventHandlers.loaderror() );
-		const check = ( totalPrice ) =>
-			checkPaymentMethodIsAvailable(
-				'applePay',
-				createCart( totalPrice, 'USD' ),
-				mockApi,
-				ENABLED_METHODS
+	// Stripe.js throws when it rejects the element's options.
+	it.each( [
+		[
+			'reports a load error',
+			() =>
+				notifyOnMount.mockImplementationOnce( () =>
+					eventHandlers.loaderror()
+				),
+		],
+		[
+			'throws',
+			() =>
+				mockStripe.elements.mockImplementationOnce( () => {
+					throw new Error( 'Invalid amount' );
+				} ),
+		],
+	] )(
+		'checks again after an element that %s once the cart total changes, not for the same total',
+		async ( _, failLoad ) => {
+			failLoad();
+			const check = ( totalPrice ) =>
+				checkPaymentMethodIsAvailable(
+					'applePay',
+					createCart( totalPrice, 'USD' ),
+					mockApi,
+					ENABLED_METHODS
+				);
+
+			expect( await check( '1000' ) ).toBe( false );
+			expect( await check( '1000' ) ).toBe( false );
+			expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+
+			expect( await check( '2000' ) ).toBe( true );
+			expect( mockStripe.elements ).toHaveBeenCalledTimes( 2 );
+			expect( mockStripe.elements ).toHaveBeenLastCalledWith(
+				expect.objectContaining( { amount: 2000 } )
 			);
-
-		expect( await check( '1000' ) ).toBe( false );
-		expect( await check( '1000' ) ).toBe( false );
-		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
-
-		expect( await check( '2000' ) ).toBe( true );
-		expect( mockStripe.elements ).toHaveBeenCalledTimes( 2 );
-		expect( mockStripe.elements ).toHaveBeenLastCalledWith(
-			expect.objectContaining( { amount: 2000 } )
-		);
-	} );
+		}
+	);
 
 	// A cart change joins the element still loading for the earlier total.
 	// Once that element fails to load, the methods already checked got no
