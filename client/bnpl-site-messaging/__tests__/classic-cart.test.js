@@ -20,9 +20,11 @@ const RENDERED_CART_TOTAL = '3000';
 const REQUESTED_CART_TOTAL = 4500;
 
 // WooCommerce replaces `.cart_totals`, the message container included, and then announces it.
-const replaceCartTotals = () => {
+const replaceCartTotals = (
+	cartTotalAttribute = `data-cart-total="${ RENDERED_CART_TOTAL }"`
+) => {
 	$( '.cart_totals' ).replaceWith(
-		`<div class="cart_totals"><div id="payment-method-message" data-cart-total="${ RENDERED_CART_TOTAL }"></div></div>`
+		`<div class="cart_totals"><div id="payment-method-message" ${ cartTotalAttribute }></div></div>`
 	);
 	$( document.body ).trigger( 'updated_cart_totals' );
 };
@@ -69,19 +71,46 @@ describe( 'BNPL messaging on the classic cart', () => {
 			expect( initializeBnplSiteMessaging ).toHaveBeenCalledTimes( 2 )
 		);
 		expect( request ).not.toHaveBeenCalled();
-		expect( window.wcpayStripeSiteMessaging.cartTotal ).toBe( '3000' );
+		expect( Number( window.wcpayStripeSiteMessaging.cartTotal ) ).toBe(
+			3000
+		);
 	} );
 
-	it( 'should request the total when the cart totals were not re-rendered', async () => {
-		$( document.body ).trigger( 'updated_cart_totals' );
+	it.each( [
+		[
+			'were not re-rendered',
+			() => $( document.body ).trigger( 'updated_cart_totals' ),
+		],
+		[ 'were re-rendered without the total', () => replaceCartTotals( '' ) ],
+	] )(
+		'should request the total when the cart totals %s',
+		async ( _, updateCartTotals ) => {
+			updateCartTotals();
 
+			await waitFor( () =>
+				expect( initializeBnplSiteMessaging ).toHaveBeenCalledTimes( 2 )
+			);
+			expect( request ).toHaveBeenCalledWith(
+				'/?wc-ajax=wcpay_get_cart_total',
+				{ security: 'nonce' }
+			);
+			expect( window.wcpayStripeSiteMessaging.cartTotal ).toBe( 4500 );
+		}
+	);
+
+	it( 'should request the total when the totals are announced again without a re-render', async () => {
+		replaceCartTotals();
 		await waitFor( () =>
 			expect( initializeBnplSiteMessaging ).toHaveBeenCalledTimes( 2 )
 		);
-		expect( request ).toHaveBeenCalledWith(
-			'/?wc-ajax=wcpay_get_cart_total',
-			{ security: 'nonce' }
+
+		// The container still carries the previous update's total, which may be out of date by now.
+		$( document.body ).trigger( 'updated_cart_totals' );
+
+		await waitFor( () =>
+			expect( initializeBnplSiteMessaging ).toHaveBeenCalledTimes( 3 )
 		);
+		expect( request ).toHaveBeenCalledTimes( 1 );
 		expect( window.wcpayStripeSiteMessaging.cartTotal ).toBe( 4500 );
 	} );
 
