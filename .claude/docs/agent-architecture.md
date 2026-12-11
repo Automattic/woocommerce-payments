@@ -1,6 +1,6 @@
 # Architecture and code placement
 
-**Last updated:** 2026-10-24
+**Last updated:** 2026-12-08
 
 Read the sections relevant to the current task. Paths and commands in this reference are relative to the repository root unless stated otherwise.
 
@@ -130,7 +130,7 @@ WooPayments integrates with WooCommerce core via hooks, filters, and APIs.
 |-------|-------------|
 | Backend | PHP, WordPress APIs, WooCommerce hooks, Composer |
 | Frontend | React 18.3, TypeScript, @wordpress/data (Redux), SCSS |
-| Build | Webpack, Babel, PostCSS, @wordpress/scripts |
+| Build | Webpack, Babel, PostCSS |
 | Testing | PHPUnit, Jest, Playwright, React Testing Library |
 | Quality | ESLint, PHPCS, PHPStan, TypeScript, Prettier |
 

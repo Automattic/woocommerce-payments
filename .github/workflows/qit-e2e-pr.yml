@@ -68,6 +68,8 @@ jobs:
   qit-e2e:
     name: "${{ matrix.project }} | WC ${{ matrix.woocommerce }} | PHP ${{ matrix.php }}"
     needs: [build, generate-matrix]
+    # Dependabot runs get no Actions secrets; update the branch to run QIT E2E.
+    if: ${{ github.actor != 'dependabot[bot]' }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.generate-matrix.outputs.matrix) }}

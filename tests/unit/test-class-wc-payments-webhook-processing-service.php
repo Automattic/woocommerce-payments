@@ -1539,6 +1539,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'processing', $paid_order->get_status() );
 		$this->assertSame( 'pi_order_payment', $paid_order->get_transaction_id() );
 		$this->assertSame( 'pi_order_payment', $paid_order->get_meta( '_intent_id' ) );
+		$this->assertSame( 'pi_order_payment', $paid_order->get_meta( '_wcpay_completed_intent_id' ) );
 		$this->assertSame( 'ch_order_payment', $paid_order->get_meta( '_charge_id' ) );
 		$this->assertSame( 'pm_foo', $paid_order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( 'eur', $paid_order->get_meta( '_wcpay_intent_currency' ) );
@@ -2178,7 +2179,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->mock_order
-			->expects( $this->exactly( 8 ) )
+			->expects( $this->exactly( 9 ) )
 			->method( 'update_meta_data' )
 			->withConsecutive(
 				[ '_intent_id', $id ],
@@ -2188,6 +2189,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 				[ '_wcpay_transaction_fee', $expected_fee ],
 				[ '_wcpay_transaction_fee_currency', $expected_fee_currency ],
 				[ '_wcpay_net', $expected_net ],
+				[ '_wcpay_completed_intent_id', 'pi_mock' ],
 				[ '_intention_status', $intent_status ],
 			);
 
@@ -2313,13 +2315,14 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->mock_order
-			->expects( $this->exactly( 5 ) )
+			->expects( $this->exactly( 6 ) )
 			->method( 'update_meta_data' )
 			->withConsecutive(
 				[ '_intent_id', $id ],
 				[ '_charge_id', $charge_id ],
 				[ '_payment_method_id', $payment_method_id ],
 				[ WC_Payments_Utils::ORDER_INTENT_CURRENCY_META_KEY, $currency ],
+				[ '_wcpay_completed_intent_id', 'pi_mock' ],
 				[ '_intention_status', $intent_status ]
 			);
 
@@ -2674,7 +2677,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->mock_order
-			->expects( $this->exactly( 6 ) )
+			->expects( $this->exactly( 7 ) )
 			->method( 'update_meta_data' )
 			->withConsecutive(
 				[ '_intent_id', $id ],
@@ -2682,6 +2685,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 				[ '_payment_method_id', $payment_method_id ],
 				[ WC_Payments_Utils::ORDER_INTENT_CURRENCY_META_KEY, $currency ],
 				[ '_stripe_mandate_id', $mandate_id ],
+				[ '_wcpay_completed_intent_id', 'pi_mock' ],
 				[ '_intention_status', $intent_status ]
 			);
 

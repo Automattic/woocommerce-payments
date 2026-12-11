@@ -13,10 +13,12 @@ import {
 	showErrorMessage,
 } from 'wcpay/checkout/woopay/express-button/utils';
 import { buildAjaxURL } from 'wcpay/utils/express-checkout';
+import { redirectTo } from 'wcpay/utils/navigation';
 import {
 	getTargetElement,
 	validateEmail,
 	appendRedirectionParams,
+	getWooPayRedirectUrl,
 } from '../utils';
 import { getTracksIdentity } from 'tracks';
 import { resolveWoopayAppearance } from 'wcpay/checkout/woopay/appearance/resolve';
@@ -37,6 +39,13 @@ const getEmailValue = async ( emailSelector ) => {
 export const expressCheckoutIframe = async ( api, context, emailSelector ) => {
 	const tracksUserID = await getTracksIdentity();
 	let userEmail = '';
+	const unavailableMessage = __(
+		'WooPay is unavailable at this time. Sorry for the inconvenience.',
+		'woocommerce-payments'
+	);
+	// The element that opened the sign-in iframe, usually the express button,
+	// gets focus back when the iframe closes.
+	let openerElement = null;
 
 	const parentDiv = document.body;
 
@@ -161,6 +170,11 @@ export const expressCheckoutIframe = async ( api, context, emailSelector ) => {
 		iframe.classList.remove( 'open' );
 
 		document.body.style.overflow = '';
+
+		if ( openerElement?.isConnected ) {
+			openerElement.focus();
+		}
+		openerElement = null;
 	};
 
 	iframeWrapper.addEventListener( 'click', closeIframe );
@@ -171,6 +185,7 @@ export const expressCheckoutIframe = async ( api, context, emailSelector ) => {
 			return;
 		}
 
+		openerElement = iframe.ownerDocument.activeElement;
 		window.addEventListener( 'pageshow', onPageShow );
 		window.addEventListener( 'message', onMessage );
 		document.addEventListener( 'keyup', onKeyUp );
@@ -217,7 +232,10 @@ export const expressCheckoutIframe = async ( api, context, emailSelector ) => {
 	};
 
 	function onMessage( e ) {
-		if ( e.origin !== new URL( getConfig( 'woopayHost' ) ).origin ) {
+		if (
+			e.origin !== new URL( getConfig( 'woopayHost' ) ).origin ||
+			e.source !== iframe.contentWindow
+		) {
 			return;
 		}
 
@@ -227,9 +245,17 @@ export const expressCheckoutIframe = async ( api, context, emailSelector ) => {
 				break;
 			case 'redirect_to_woopay_skip_session_init':
 				if ( e.data.redirectUrl ) {
-					window.location = appendRedirectionParams(
+					const redirectUrl = getWooPayRedirectUrl(
 						e.data.redirectUrl
 					);
+
+					if ( ! redirectUrl ) {
+						showErrorMessage( context, unavailableMessage );
+						closeIframe();
+						break;
+					}
+
+					redirectTo( appendRedirectionParams( redirectUrl ) );
 				}
 				break;
 			case 'redirect_to_platform_checkout':
@@ -244,27 +270,38 @@ export const expressCheckoutIframe = async ( api, context, emailSelector ) => {
 					break;
 				}
 
-				promise.then( ( response ) => {
-					// Do nothing if the iframe has been closed.
-					if ( ! document.querySelector( '.woopay-otp-iframe' ) ) {
-						return;
-					}
-					if ( response.result === 'success' ) {
-						window.location = appendRedirectionParams(
-							response.url
-						);
-					} else {
-						// Set the notice text.
-						const errorMessage =
-							getSessionErrorMessage( response ) ||
-							__(
-								'WooPay is unavailable at this time. Sorry for the inconvenience.',
-								'woocommerce-payments'
+				promise
+					.then( ( response ) => {
+						// Do nothing if the iframe has been closed.
+						if (
+							! document.querySelector( '.woopay-otp-iframe' )
+						) {
+							return;
+						}
+						if ( response.result === 'success' ) {
+							window.location = appendRedirectionParams(
+								response.url
 							);
-						showErrorMessage( context, errorMessage );
-						closeIframe( false );
-					}
-				} );
+						} else {
+							// Set the notice text.
+							showErrorMessage(
+								context,
+								getSessionErrorMessage( response ) ||
+									unavailableMessage
+							);
+							closeIframe( false );
+						}
+					} )
+					.catch( () => {
+						// Do nothing if the iframe has been closed.
+						if (
+							! document.querySelector( '.woopay-otp-iframe' )
+						) {
+							return;
+						}
+						showErrorMessage( context, unavailableMessage );
+						closeIframe();
+					} );
 				break;
 			case 'otp_validation_failed':
 				break;
