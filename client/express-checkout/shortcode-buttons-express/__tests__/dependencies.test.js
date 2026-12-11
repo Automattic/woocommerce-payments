@@ -1,8 +1,7 @@
 /**
  * The express checkout bundle loads on every product page with Apple Pay / Google Pay. When its module graph imports
- * the `lodash` package, the bundle declares the `lodash` WordPress script as a dependency, and that script (73 KB,
- * 26 KB gzipped) is needed by nothing else on a product page. This module keeps its throwing mock to itself, so no
- * other suite sees it.
+ * the bare `lodash` package, the bundle declares the `lodash` WordPress script as a dependency, which adds that script
+ * (73 KB, 26 KB gzipped) to every page that loads the bundle.
  */
 jest.mock( 'lodash', () => {
 	throw new Error( 'The express checkout bundle imported lodash' );
@@ -28,12 +27,9 @@ describe( 'Express checkout bundle dependencies', () => {
 		delete global.wcpayExpressCheckoutParams;
 	} );
 
-	// The entry loads the cart API and the tracking helpers, which the blocks checkout bundle shares.
+	// The entry loads the cart API and the tracking helpers, which the blocks checkout bundle shares. A module in that
+	// graph importing lodash makes the mock above throw, which fails this test.
 	it( 'loads without lodash', () => {
-		expect( () => {
-			jest.isolateModules( () => {
-				require( '../index.js' );
-			} );
-		} ).not.toThrow();
+		require( '../index.js' );
 	} );
 } );
