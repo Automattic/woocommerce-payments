@@ -1433,4 +1433,26 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->assertFalse( $data['is_payment_request_enabled'] );
 	}
+
+	/**
+	 * @dataProvider provider_wrong_typed_params
+	 */
+	public function test_update_settings_rejects_wrong_typed_param( string $param, $value ) {
+		$request = new WP_REST_Request( 'POST', self::$settings_route );
+		$request->set_param( $param, $value );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertArrayHasKey( $param, $response->get_data()['data']['params'] );
+	}
+
+	public function provider_wrong_typed_params(): array {
+		return [
+			'support email as array'        => [ 'account_business_support_email', [ 'test@test.com' ] ],
+			'support phone as array'        => [ 'account_business_support_phone', [ '123-123456' ] ],
+			'communications email as array' => [ 'account_communications_email', [ 'test@test.com' ] ],
+			'support address as string'     => [ 'account_business_support_address', 'not an object' ],
+		];
+	}
 }

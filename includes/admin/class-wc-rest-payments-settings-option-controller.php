@@ -67,11 +67,11 @@ class WC_REST_Payments_Settings_Option_Controller extends WC_Payments_REST_Contr
 	/**
 	 * Validate the option name.
 	 *
-	 * @param string $option_name The option name to validate.
+	 * @param mixed $option_name The option name to validate.
 	 * @return bool
 	 */
-	public function validate_option_name( string $option_name ): bool {
-		return array_key_exists( $option_name, self::ALLOWED_OPTIONS );
+	public function validate_option_name( $option_name ): bool {
+		return is_string( $option_name ) && array_key_exists( $option_name, self::ALLOWED_OPTIONS );
 	}
 
 	/**
@@ -83,7 +83,7 @@ class WC_REST_Payments_Settings_Option_Controller extends WC_Payments_REST_Contr
 	 */
 	public function validate_value( $value, WP_REST_Request $request ) {
 		$option_name   = $request->get_param( 'option_name' );
-		$expected_type = self::ALLOWED_OPTIONS[ $option_name ] ?? null;
+		$expected_type = is_string( $option_name ) ? ( self::ALLOWED_OPTIONS[ $option_name ] ?? null ) : null;
 
 		$is_valid = false;
 		switch ( $expected_type ) {
