@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Extract reusable payment method, express checkout, and fraud rule controls for the modernized settings screen

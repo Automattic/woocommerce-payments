@@ -8,6 +8,7 @@ import { render, screen, within } from '@testing-library/react';
  * Internal dependencies
  */
 import FraudProtectionRuleCardNotice from '../rule-card-notice';
+import RuleCardInfoNoticesContext from '../rule-card-notice-context';
 
 describe( 'Fraud protection rule card notice tests', () => {
 	test.each( [
@@ -49,6 +50,19 @@ describe( 'Fraud protection rule card notice tests', () => {
 
 		expect(
 			within( container ).queryByText( 'This is the test content' )
+		).not.toBeInTheDocument();
+	} );
+	test( 'renders a warning as info on the payment settings screen', () => {
+		const { container } = render(
+			<RuleCardInfoNoticesContext.Provider value={ true }>
+				<FraudProtectionRuleCardNotice type="warning">
+					This is the test content
+				</FraudProtectionRuleCardNotice>
+			</RuleCardInfoNoticesContext.Provider>
+		);
+		expect( container.querySelector( '.is-info' ) ).toBeInTheDocument();
+		expect(
+			container.querySelector( '.is-warning' )
 		).not.toBeInTheDocument();
 	} );
 } );
