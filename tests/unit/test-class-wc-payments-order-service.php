@@ -6735,7 +6735,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_completed_setup_intent_does_not_schedule_the_fee_details_note() {
 		$intent = WC_Helper_Intention::create_setup_intention( [ 'id' => self::FEE_NOTE_SETUP_INTENT_ID ] );
-		$logged = $this->capture_log();
+		$logged = $this->capture_wcpay_logs();
 
 		$this->order_service->update_order_status_from_intent( $this->order, $intent );
 
@@ -6752,7 +6752,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_setup_intent_fee_details_note_is_not_added_from_the_webhook() {
 		$this->order->set_payment_method( self::AMAZON_PAY_GATEWAY_ID );
 		$this->order->save();
-		$logged = $this->capture_log();
+		$logged = $this->capture_wcpay_logs();
 
 		$this->order_service->enqueue_add_fee_breakdown_to_order_notes_from_webhook( $this->order, self::FEE_NOTE_SETUP_INTENT_ID );
 
@@ -6761,21 +6761,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * A Fee details job already scheduled for a SetupIntent, by a version without the guard, skips the timeline request.
-	 */
-	public function test_add_fee_breakdown_to_order_notes_skips_setup_intents() {
-		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
-		$mock_api_client->expects( $this->never() )->method( 'get_timeline' );
-		$order_service = new WC_Payments_Order_Service( $mock_api_client );
-		$logged        = $this->capture_log();
-
-		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), self::FEE_NOTE_SETUP_INTENT_ID );
-
-		$this->assertStringContainsString( 'seti_test_fee_note', implode( "\n", $logged->getArrayCopy() ) );
-	}
-
-	/**
 	 * Only an ID that starts with `pi_` reaches the timeline: the job's argument is untyped, so it can be anything.
+	 * Covers jobs already scheduled for a SetupIntent by a version without the guard.
 	 *
 	 * @dataProvider provider_non_payment_intent_ids
 	 *
@@ -6785,11 +6772,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
 		$mock_api_client->expects( $this->never() )->method( 'get_timeline' );
 		$order_service = new WC_Payments_Order_Service( $mock_api_client );
-		$logged        = $this->capture_log();
+		$logged        = $this->capture_wcpay_logs();
 
 		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), $intent_id );
 
 		$this->assertCount( 1, $logged );
+		$this->assertStringContainsString( (string) $this->order->get_id(), $logged[0] );
 	}
 
 	/**
@@ -6799,6 +6787,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function provider_non_payment_intent_ids(): array {
 		return [
+			'setup intent ID'      => [ 'seti_test_fee_note' ],
 			'empty string'         => [ '' ],
 			'null'                 => [ null ],
 			'charge ID'            => [ 'ch_123' ],
@@ -6905,7 +6894,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 *
 	 * @return ArrayObject The logged messages, filled as the test runs.
 	 */
-	private function capture_log(): ArrayObject {
+	private function capture_wcpay_logs(): ArrayObject {
 		$logged      = new ArrayObject();
 		$mock_logger = $this->createMock( \WCPay\Internal\Logger::class );
 		$mock_logger
