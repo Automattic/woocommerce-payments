@@ -370,11 +370,8 @@ class WC_Payments_Checkout {
 		}
 
 		foreach ( $enabled_payment_methods as $payment_method_id ) {
-			// Link should be validated with available fees.
-			if ( Payment_Method::LINK === $payment_method_id ) {
-				if ( ! in_array( Payment_Method::LINK, array_keys( $this->account->get_fees() ), true ) ) {
-					continue;
-				}
+			if ( Payment_Method::LINK === $payment_method_id && ! $this->is_link_shown_at_checkout( $enabled_payment_methods ) ) {
+				continue;
 			}
 
 			// Skip express checkout methods if they somehow got into the list, but the setting
@@ -386,7 +383,7 @@ class WC_Payments_Checkout {
 				}
 			}
 
-			$settings[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country() );
+			$settings[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country(), $enabled_payment_methods );
 		}
 
 		return $settings;
@@ -438,7 +435,9 @@ class WC_Payments_Checkout {
 		$registered_payment_methods = array_keys( $this->gateway->get_payment_methods() );
 
 		foreach ( $registered_payment_methods as $payment_method_id ) {
-			$payment_method_configs[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country() );
+			// This feeds static payment method data to admin screens, not checkout, so it passes no checkout
+			// list and the Link save prompt rule (and its filter) does not run here.
+			$payment_method_configs[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country(), [] );
 		}
 
 		return $payment_method_configs;
@@ -559,12 +558,16 @@ class WC_Payments_Checkout {
 					/**
 					 * Filters whether to display the "save payment method" checkbox.
 					 *
+					 * Returning false forces saving: the checkbox is rendered hidden and checked. Returning true
+					 * does not show the checkbox for cards when Link is shown, as Link offers its own save prompt;
+					 * use the `wcpay_link_replaces_card_save_prompt` filter to keep it.
+					 *
 					 * @since 1.3.0
 					 *
 					 * @param bool $display_tokenization Whether tokenization is being displayed.
 					 */
 					$force_save_payment = ( $display_tokenization && ! apply_filters( 'wc_payments_display_save_payment_method_checkbox', $display_tokenization ) ) || is_add_payment_method_page();
-					if ( is_user_logged_in() || $force_save_payment ) {
+					if ( $force_save_payment || ( is_user_logged_in() && ! $this->is_card_saving_handled_by_link( $this->gateway->get_stripe_id() ) ) ) {
 						$this->gateway->save_payment_method_checkbox( $force_save_payment );
 					}
 				}
@@ -611,11 +614,12 @@ class WC_Payments_Checkout {
 	/**
 	 * Gets the config for a payment method.
 	 *
-	 * @param string $payment_method_id The payment method ID.
-	 * @param string $account_country The account country.
+	 * @param string   $payment_method_id           The payment method ID.
+	 * @param string   $account_country             The account country.
+	 * @param string[] $checkout_payment_method_ids Payment method IDs enabled at checkout; empty outside checkout, which skips the Link save rule.
 	 * @return array
 	 */
-	private function get_config_for_payment_method( $payment_method_id, $account_country ) {
+	private function get_config_for_payment_method( $payment_method_id, $account_country, array $checkout_payment_method_ids ) {
 		$payment_method = $this->gateway->wc_payments_get_payment_method_by_id( $payment_method_id );
 
 		if ( ! $payment_method ) {
@@ -629,7 +633,7 @@ class WC_Payments_Checkout {
 			'title'             => $payment_method->get_title( $account_country ),
 			'icon'              => $payment_method->get_icon( $account_country ),
 			'darkIcon'          => $payment_method->get_dark_icon( $account_country ),
-			'showSaveOption'    => $this->should_upe_payment_method_show_save_option( $payment_method ),
+			'showSaveOption'    => $this->should_upe_payment_method_show_save_option( $payment_method, $checkout_payment_method_ids ),
 			'countries'         => $payment_method->get_countries(),
 		];
 
@@ -657,19 +661,77 @@ class WC_Payments_Checkout {
 	/**
 	 * Checks if the save option for a payment method should be displayed or not.
 	 *
-	 * @param UPE_Payment_Method $payment_method UPE Payment Method instance.
-	 * @return bool - True if the payment method is reusable and the saved cards feature is enabled for the gateway and there is no subscription item in the cart, false otherwise.
+	 * @param UPE_Payment_Method $payment_method              UPE Payment Method instance.
+	 * @param string[]           $checkout_payment_method_ids Payment method IDs enabled at checkout; empty outside checkout.
+	 * @return bool - True if the payment method is reusable, the saved cards feature is enabled for the gateway and there is no subscription item in the cart. False for cards when WooPay is enabled for a logged-in shopper, and when Link is shown unless the `wcpay_link_replaces_card_save_prompt` filter keeps the store prompt.
 	 */
-	private function should_upe_payment_method_show_save_option( $payment_method ) {
+	private function should_upe_payment_method_show_save_option( $payment_method, array $checkout_payment_method_ids ) {
 		if ( $payment_method->get_id() === Payment_Method::CARD && is_user_logged_in() && WC_Payments_Features::is_woopay_enabled() ) {
 			return false;
 		}
 
-		if ( $payment_method->is_reusable() ) {
-			return $this->gateway->is_saved_cards_enabled() && ! $this->gateway->is_subscription_item_in_cart();
+		if ( ! $payment_method->is_reusable() || ! $this->gateway->is_saved_cards_enabled() || $this->gateway->is_subscription_item_in_cart() ) {
+			return false;
 		}
 
-		return false;
+		return ! $this->is_card_saving_handled_by_link( $payment_method->get_id(), $checkout_payment_method_ids );
+	}
+
+	/**
+	 * Whether Link offers its own save prompt for this payment method, so the store's prompt is not shown.
+	 *
+	 * Link renders a "save my info" prompt inside the card Payment Element, so offering the store's
+	 * prompt too shows the shopper two save options. Saving that the store forces (e.g. for
+	 * subscriptions) is not affected. The `wcpay_link_replaces_card_save_prompt` filter can keep
+	 * the store's prompt.
+	 *
+	 * @param string        $payment_method_id           The payment method ID.
+	 * @param string[]|null $checkout_payment_method_ids Payment method IDs enabled at checkout, fetched when not given.
+	 * @return bool
+	 */
+	private function is_card_saving_handled_by_link( $payment_method_id, ?array $checkout_payment_method_ids = null ): bool {
+		if ( Payment_Method::CARD !== $payment_method_id ) {
+			return false;
+		}
+
+		if ( null === $checkout_payment_method_ids ) {
+			$checkout_payment_method_ids = $this->gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits();
+		}
+
+		if ( ! $this->is_link_shown_at_checkout( $checkout_payment_method_ids ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether Link's own save prompt replaces the store's save prompt for cards.
+		 *
+		 * Runs whenever the payment methods config is built for cards while Link is shown, which
+		 * includes the block editor, cart and product pages (for express checkout) and tracking,
+		 * not only checkout. Callbacks must not assume a cart or checkout context.
+		 *
+		 * Return false to keep offering the store's "Save payment information to my account" option
+		 * for cards, on classic and blocks checkout; shoppers then see both prompts. Only a boolean
+		 * false keeps the store prompt; any other value leaves it hidden.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool $link_replaces_prompt Whether the store's save prompt is hidden for cards. Default true.
+		 */
+		return false !== apply_filters( 'wcpay_link_replaces_card_save_prompt', true );
+	}
+
+	/**
+	 * Whether Link reaches the checkout's payment methods config, which the client uses to render Link.
+	 *
+	 * Link ticked in the settings is not enough: it must survive the checkout filter (capability,
+	 * currency, country) and have an account fees entry.
+	 *
+	 * @param string[] $checkout_payment_method_ids Payment method IDs enabled at checkout.
+	 * @return bool
+	 */
+	private function is_link_shown_at_checkout( array $checkout_payment_method_ids ): bool {
+		return in_array( Payment_Method::LINK, $checkout_payment_method_ids, true )
+			&& array_key_exists( Payment_Method::LINK, $this->account->get_fees() );
 	}
 
 	/**
