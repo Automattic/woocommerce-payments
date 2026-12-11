@@ -1,72 +1,72 @@
-const mockApplyThemeColors = jest.fn();
-let mockColorsLoadError = null;
-jest.mock( '../multibanco-colors', () => {
-	if ( mockColorsLoadError ) {
-		throw mockColorsLoadError;
-	}
-	return { applyThemeColors: mockApplyThemeColors };
-} );
+const TEXT_COLOR = 'rgb(10, 20, 30)';
+const PAGE_BACKGROUND = 'rgb(1, 2, 3)';
 
-const MULTIBANCO_REFERENCE = '123 456 789';
-
-const renderReceipt = ( { withMultibanco } ) => {
-	document.body.innerHTML = withMultibanco
-		? `<div id="wc-payment-gateway-multibanco-instructions-container">
-				<button class="copy-btn" data-copy-value="${ MULTIBANCO_REFERENCE }"></button>
-			</div>`
-		: '<p>Order received</p>';
+const renderReceipt = () => {
+	document.body.innerHTML = `
+		<div style="background-color: ${ PAGE_BACKGROUND }">
+			<div style="background-color: rgba(0, 0, 0, 0)">
+				<div id="wc-payment-gateway-multibanco-instructions-container" style="color: ${ TEXT_COLOR }"></div>
+			</div>
+		</div>`;
+	return document.getElementById(
+		'wc-payment-gateway-multibanco-instructions-container'
+	);
 };
 
-// Loads the script as the page does and lets its dynamic import settle.
-const loadSuccessScript = async () => {
+// Loads the script as the page does.
+const loadSuccessScript = () => {
 	jest.isolateModules( () => {
 		require( '../index' );
 	} );
 	document.dispatchEvent( new Event( 'DOMContentLoaded' ) );
-	await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 };
 
-describe( 'order received page script', () => {
-	beforeEach( () => {
-		mockColorsLoadError = null;
-		Object.assign( navigator, {
-			clipboard: { writeText: jest.fn( () => Promise.resolve() ) },
+const colorVariables = ( container ) =>
+	Object.fromEntries(
+		[ 'text', 'bg', 'border', 'card-bg' ].map( ( name ) => [
+			name,
+			container.style.getPropertyValue(
+				`--woopayments-multibanco-${ name }-color`
+			),
+		] )
+	);
+
+describe( 'Multibanco instructions on the order received page', () => {
+	afterEach( () => {
+		document.body.innerHTML = '';
+		jest.restoreAllMocks();
+	} );
+
+	test( 'are tinted with the text color, on the first solid background behind them', () => {
+		const container = renderReceipt();
+
+		loadSuccessScript();
+
+		expect( colorVariables( container ) ).toEqual( {
+			text: 'rgb(10, 20, 30)',
+			bg: 'rgba(10, 20, 30, 0.06)',
+			border: 'rgba(10, 20, 30, 0.16)',
+			'card-bg': 'rgb(1, 2, 3)',
 		} );
 	} );
 
-	afterEach( () => {
-		document.body.innerHTML = '';
-	} );
-
-	test( 'does not load the color code on a receipt without Multibanco instructions', async () => {
-		renderReceipt( { withMultibanco: false } );
-
-		await loadSuccessScript();
-
-		expect( mockApplyThemeColors ).not.toHaveBeenCalled();
-	} );
-
-	test( 'tints the Multibanco instructions once the color code has loaded', async () => {
-		renderReceipt( { withMultibanco: true } );
-
-		await loadSuccessScript();
-
-		expect( mockApplyThemeColors ).toHaveBeenCalledWith(
-			document.getElementById(
-				'wc-payment-gateway-multibanco-instructions-container'
-			)
+	test( 'keep the stylesheet tints when the text color is not an rgb color', () => {
+		const container = renderReceipt();
+		const getComputedStyle = window.getComputedStyle.bind( window );
+		jest.spyOn( window, 'getComputedStyle' ).mockImplementation(
+			( element ) =>
+				element === container
+					? { color: 'oklch(0.4 0.1 250)' }
+					: getComputedStyle( element )
 		);
-	} );
 
-	test( 'keeps the copy button working when the color code cannot load', async () => {
-		mockColorsLoadError = new Error( 'Loading chunk failed' );
-		renderReceipt( { withMultibanco: true } );
+		loadSuccessScript();
 
-		await loadSuccessScript();
-		document.querySelector( '.copy-btn' ).click();
-
-		expect( navigator.clipboard.writeText ).toHaveBeenCalledWith(
-			'123 456 789'
-		);
+		expect( colorVariables( container ) ).toEqual( {
+			text: 'oklch(0.4 0.1 250)',
+			bg: '',
+			border: '',
+			'card-bg': 'rgb(1, 2, 3)',
+		} );
 	} );
 } );

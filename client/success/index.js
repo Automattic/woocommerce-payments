@@ -1,18 +1,83 @@
+/**
+ * Reads a computed color. Browsers report computed sRGB colors as `rgb(r, g, b)` or `rgba(r, g, b, a)`, which
+ * is all this page needs to read, so it does not load a color library on every receipt.
+ *
+ * @param {string} color A computed color.
+ * @return {{channels: string, alpha: number}|null} The three channels as written and the alpha, or null for a
+ *                                                   color in another form, such as `oklch()`.
+ */
+const parseComputedColor = ( color ) => {
+	const match = color.match(
+		/^rgba?\(\s*([\d.]+\s*,\s*[\d.]+\s*,\s*[\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/
+	);
+	if ( ! match ) {
+		return null;
+	}
+	return {
+		channels: match[ 1 ],
+		alpha: match[ 2 ] === undefined ? 1 : Number( match[ 2 ] ),
+	};
+};
+
 document.addEventListener( 'DOMContentLoaded', () => {
 	const multibancoInstructionsContainer = document.getElementById(
 		'wc-payment-gateway-multibanco-instructions-container'
 	);
 
 	if ( multibancoInstructionsContainer ) {
-		// Most receipts have no Multibanco instructions, so the color code and the library it needs load only
-		// here. Until they have, and if they can't, the stylesheet's default colors apply.
-		import(
-			/* webpackChunkName: "multibanco-colors" */ './multibanco-colors'
-		)
-			.then( ( { applyThemeColors } ) =>
-				applyThemeColors( multibancoInstructionsContainer )
-			)
-			.catch( () => {} );
+		// Get the computed text color
+		const computedTextColor = window.getComputedStyle(
+			multibancoInstructionsContainer
+		).color;
+
+		// Get the parent's background color, accounting for transparency
+		const getEffectiveBackgroundColor = ( element ) => {
+			let currentElement = element;
+			let backgroundColor =
+				window.getComputedStyle( currentElement ).backgroundColor;
+
+			// Keep going up the DOM tree until we find a non-transparent background
+			while ( currentElement ) {
+				// Skip colors with 0 alpha. A color in a form this page can't read counts as solid.
+				if ( parseComputedColor( backgroundColor )?.alpha !== 0 ) {
+					return backgroundColor;
+				}
+				currentElement = currentElement.parentElement;
+				if ( ! currentElement ) {
+					return 'rgb(255, 255, 255)'; // Default to white if we reach the root
+				}
+				backgroundColor =
+					window.getComputedStyle( currentElement ).backgroundColor;
+			}
+			return 'rgb(255, 255, 255)'; // Default to white as fallback
+		};
+
+		const parentBgColor = getEffectiveBackgroundColor(
+			multibancoInstructionsContainer.parentElement
+		);
+
+		// Tint with the text color. The stylesheet's tints stay when it is in a form this page can't read.
+		const setTint = ( property, opacity ) => {
+			const color = parseComputedColor( computedTextColor );
+			if ( color ) {
+				multibancoInstructionsContainer.style.setProperty(
+					property,
+					`rgba(${ color.channels }, ${ opacity })`
+				);
+			}
+		};
+
+		// Set the CSS variables on the container
+		multibancoInstructionsContainer.style.setProperty(
+			'--woopayments-multibanco-text-color',
+			computedTextColor
+		);
+		setTint( '--woopayments-multibanco-bg-color', 0.06 );
+		setTint( '--woopayments-multibanco-border-color', 0.16 );
+		multibancoInstructionsContainer.style.setProperty(
+			'--woopayments-multibanco-card-bg-color',
+			parentBgColor
+		);
 
 		// Add click handlers for copy buttons
 		const copyButtons =
