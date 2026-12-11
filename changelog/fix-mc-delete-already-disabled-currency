@@ -1,0 +1,3 @@
+Significance: patch
+Type: fix
+Comment: Avoid removing the last enabled currency when deleting a currency that is already disabled.

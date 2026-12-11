@@ -52,8 +52,13 @@ const EnabledCurrencies = () => {
 	const classBase = 'wcpay-multi-currency';
 
 	const handleDeleteClick = ( code ) => {
-		const newCurrencies = Object.keys( enabledCurrencies );
-		newCurrencies.splice( newCurrencies.indexOf( code ), 1 );
+		const currentCurrencies = Object.keys( enabledCurrencies || {} );
+		if ( ! currentCurrencies.includes( code ) ) {
+			return;
+		}
+		const newCurrencies = currentCurrencies.filter(
+			( currency ) => currency !== code
+		);
 		submitEnabledCurrenciesUpdate( newCurrencies );
 	};
 

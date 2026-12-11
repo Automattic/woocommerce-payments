@@ -214,6 +214,10 @@ describe( 'Multi-Currency enabled currencies list', () => {
 
 	beforeEach( () => {
 		jest.clearAllMocks();
+		useEnabledCurrencies.mockReturnValue( {
+			enabledCurrencies: enabledCurrencies,
+			submitEnabledCurrenciesUpdate,
+		} );
 		settingsDescriptor = Object.getOwnPropertyDescriptor(
 			window,
 			'wcpaySettings'
@@ -296,6 +300,24 @@ describe( 'Multi-Currency enabled currencies list', () => {
 			'CAD',
 			'GBP',
 		] );
+	} );
+
+	test( 'does not remove another currency when deleting one that is already disabled', () => {
+		const mutableEnabledCurrencies = { ...enabledCurrencies };
+		useEnabledCurrencies.mockReturnValue( {
+			enabledCurrencies: mutableEnabledCurrencies,
+			submitEnabledCurrenciesUpdate,
+		} );
+		getContainer();
+		delete mutableEnabledCurrencies.CAD;
+
+		fireEvent.click(
+			screen.getByRole( 'button', {
+				name: /remove canadian dollar as an enabled currency/i,
+			} )
+		);
+
+		expect( submitEnabledCurrenciesUpdate ).not.toHaveBeenCalled();
 	} );
 
 	test( 'lists dependent payment methods and requires confirmation before removing Euro', () => {
