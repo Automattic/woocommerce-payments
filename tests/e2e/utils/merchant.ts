@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { Page, expect } from 'playwright/test';
+import { Page, expect } from '@playwright/test';
 
 /**
  * Internal dependencies
@@ -249,19 +249,23 @@ export const activateTheme = async ( page: Page, slug: string ) => {
 
 export const disableAllEnabledCurrencies = async ( page: Page ) => {
 	await navigation.goToMultiCurrencySettings( page );
+	// Loading placeholders have no delete button, so wait for the real rows.
 	await expect(
-		page.locator( '.enabled-currencies-list li' ).first()
+		page
+			.locator(
+				'.enabled-currencies-list li.enabled-currency:not(.enabled-currency-placeholder)'
+			)
+			.first()
 	).toBeVisible();
 
-	const deleteButtons = await page
-		.locator( '.enabled-currency .enabled-currency__action.delete' )
-		.all();
+	const enabledCurrencies = page.locator( 'li.enabled-currency' );
+	const deleteButtons = page.locator(
+		'.enabled-currency .enabled-currency__action.delete'
+	);
 
-	if ( deleteButtons.length === 0 ) {
-		return;
-	}
+	while ( ( await deleteButtons.count() ) > 0 ) {
+		const enabledCount = await enabledCurrencies.count();
 
-	for ( let i = 0; i < deleteButtons.length; i++ ) {
 		await Promise.all( [
 			page.waitForResponse(
 				( resp ) =>
@@ -269,11 +273,11 @@ export const disableAllEnabledCurrencies = async ( page: Page ) => {
 					resp.request().method() === 'POST' &&
 					resp.status() === 200
 			),
-			page
-				.locator( '.enabled-currency .enabled-currency__action.delete' )
-				.first()
-				.click(),
+			deleteButtons.first().click(),
 		] );
+
+		// Wait for the list to update so the next click doesn't hit the same row.
+		await expect( enabledCurrencies ).toHaveCount( enabledCount - 1 );
 	}
 };
 

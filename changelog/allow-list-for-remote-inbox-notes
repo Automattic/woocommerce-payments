@@ -1,0 +1,4 @@
+Significance: patch
+Type: add
+
+Allow remote inbox note actions to link to woo.com and woocommerce.com (including subdomains), wordpress.com and public-api.wordpress.com.
