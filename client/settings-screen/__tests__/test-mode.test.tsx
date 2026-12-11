@@ -5,14 +5,11 @@ import { getFieldParts } from '../field-parts';
 
 declare const global: {
 	wcpaySettings: typeof wcpaySettings;
-	wcpaySettingsScreenConfig: typeof wcpaySettingsScreenConfig;
 };
 
 const originalWcpaySettings = global.wcpaySettings;
-const originalConfig = global.wcpaySettingsScreenConfig;
-afterAll( () => {
+afterEach( () => {
 	global.wcpaySettings = originalWcpaySettings;
-	global.wcpaySettingsScreenConfig = originalConfig;
 } );
 
 const setAccount = ( accountStatus: Record< string, unknown > ) => {
@@ -23,12 +20,6 @@ const setAccount = ( accountStatus: Record< string, unknown > ) => {
 };
 
 describe( 'is_test_mode_enabled', () => {
-	beforeAll( () => {
-		global.wcpaySettingsScreenConfig = {
-			fraudRulesUrl: '',
-		} as typeof wcpaySettingsScreenConfig;
-	} );
-
 	const parts = () => getFieldParts().is_test_mode_enabled;
 
 	it( 'is disabled for a test account', () => {
@@ -40,8 +31,9 @@ describe( 'is_test_mode_enabled', () => {
 
 	it( 'is disabled in development mode', () => {
 		setAccount( { isLive: true } );
+		// The `wcpay_test_mode_onboarding` filter can turn test mode onboarding off in development mode.
 		const item = {
-			is_test_mode_onboarding: true,
+			is_test_mode_onboarding: false,
 			is_dev_mode_enabled: true,
 		};
 

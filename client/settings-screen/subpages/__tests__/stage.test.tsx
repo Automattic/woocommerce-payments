@@ -60,11 +60,15 @@ jest.mock( '../entity-fields', () => ( {
 	getEntityFieldsStatus: () => ( { hasLoaded: false, error: fieldsError } ),
 } ) );
 
-const originalConfig = ( global as Record< string, unknown > )
-	.wcpaySettingsScreenConfig;
+const globals = global as Record< string, unknown >;
+const hadConfig = 'wcpaySettingsScreenConfig' in globals;
+const originalConfig = globals.wcpaySettingsScreenConfig;
 afterEach( () => {
-	( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
-		originalConfig;
+	if ( hadConfig ) {
+		globals.wcpaySettingsScreenConfig = originalConfig;
+	} else {
+		delete globals.wcpaySettingsScreenConfig;
+	}
 } );
 
 describe( 'sub-page load error', () => {
