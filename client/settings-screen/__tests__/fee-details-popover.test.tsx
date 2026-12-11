@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import user from '@testing-library/user-event';
 
 /**
@@ -165,6 +165,31 @@ describe( 'FeeDetailsPopover', () => {
 		);
 	} );
 
+	it( 'shows the same base fee as the fee text under custom pricing', async () => {
+		renderPopover( {
+			...mockFees(),
+			discount: [
+				{
+					percentage_rate: 0.02,
+					fixed_rate: 20,
+					currency: 'USD',
+					end_time: null,
+					volume_allowance: null,
+					volume_currency: null,
+					current_volume: null,
+				},
+			],
+		} );
+
+		expect( screen.getByText( 'From 2% + $0.20' ) ).toBeInTheDocument();
+
+		await user.click( getTrigger() );
+
+		expect(
+			await screen.findByRole( 'dialog', { name: 'Bancontact fees' } )
+		).toHaveAccessibleDescription( 'Base fee: 2% + $0.20 per transaction' );
+	} );
+
 	it( 'lists only the additional fees that apply', async () => {
 		renderPopover( mockFees( { fx: fxFee } ) );
 
@@ -224,14 +249,22 @@ describe( 'FeeDetailsPopover', () => {
 			expect( getTrigger() ).toHaveFocus();
 			await user.keyboard( key === ' ' ? '[Space]' : `{${ key }}` );
 
-			expect(
-				await screen.findByRole( 'dialog', { name: 'Bancontact fees' } )
-			).toBeInTheDocument();
+			const popover = await screen.findByRole( 'dialog', {
+				name: 'Bancontact fees',
+			} );
+			// Move focus into the popover, so the check below proves Escape returns it.
+			const link = within( popover ).getByRole( 'link', {
+				name: /Learn more/,
+			} );
+			act( () => link.focus() );
+			expect( link ).toHaveFocus();
 
-			await user.keyboard( '{Escape}' );
+			// Focus moving back to the button updates its tooltip, and user-event 13 does not wrap
+			// its events in act().
+			act( () => user.keyboard( '{Escape}' ) );
 
 			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
-			expect( getTrigger() ).toHaveFocus();
+			await waitFor( () => expect( getTrigger() ).toHaveFocus() );
 		}
 	);
 } );

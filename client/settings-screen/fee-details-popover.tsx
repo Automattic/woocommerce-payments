@@ -4,7 +4,7 @@
 import React, { Suspense, useRef } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import { info } from '@wordpress/icons';
-import { IconButton, Link, Popover, Spinner, Stack, Text } from '@wordpress/ui';
+import { IconButton, Link, Popover, Stack, Text } from '@wordpress/ui';
 
 /**
  * Internal dependencies
@@ -19,7 +19,7 @@ import type { AdditionalMethodFee } from 'wcpay/utils/account-fees';
 import type { PaymentMethodFeesProps } from '../settings/payment-methods-list/payment-method-fees-context';
 import { LazyFeeDetailsTable } from './lazy-fee-details-table';
 
-/** The additional fees as plain text, for when the table's code fails to load. */
+/** The additional fees as plain text, while the table's code loads or if it fails to load. */
 const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
 	<>
 		{ fees.map( ( { id, label, fee } ) => (
@@ -44,6 +44,7 @@ const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
 const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 	const details = getMethodFeeDetails( fees );
 	const popupRef = useRef< HTMLDivElement >( null );
+	const feeList = <FeeList fees={ details.additionalFees } />;
 
 	return (
 		<Stack direction="row" align="center" gap="xs">
@@ -109,14 +110,8 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 										'woocommerce-payments'
 									) }
 								</Text>
-								<ErrorBoundary
-									fallback={
-										<FeeList
-											fees={ details.additionalFees }
-										/>
-									}
-								>
-									<Suspense fallback={ <Spinner /> }>
+								<ErrorBoundary fallback={ feeList }>
+									<Suspense fallback={ feeList }>
 										<LazyFeeDetailsTable
 											fees={ details.additionalFees }
 										/>
