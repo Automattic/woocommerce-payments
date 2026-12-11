@@ -320,7 +320,7 @@ class WC_Payments_Order_Service {
 
 	/**
 	 * Meta key for the ID of the charge whose payment method details are cached. Other writers of the details
-	 * don't set it, and a webhook can switch the order's charge without replacing them.
+	 * don't set it, and a webhook can switch the order's charge without replacing them. Removed with the details.
 	 *
 	 * @const string
 	 */
@@ -1714,6 +1714,7 @@ class WC_Payments_Order_Service {
 		$order->delete_meta_data( self::CUSTOMER_ID_META_KEY );
 		$order->delete_meta_data( self::PAYMENT_METHOD_ID_META_KEY );
 		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
 		$order->delete_meta_data( self::INTENT_ID_META_KEY );
 		$order->delete_meta_data( self::INTENTION_STATUS_META_KEY );
 		$order->delete_meta_data( self::WCPAY_MODE_META_KEY );
@@ -4926,6 +4927,7 @@ class WC_Payments_Order_Service {
 		}
 
 		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
 		$order->save_meta_data();
 	}
 
