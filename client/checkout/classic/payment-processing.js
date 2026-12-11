@@ -44,7 +44,6 @@ import {
 
 // It looks like on file import there are some side effects. Should probably be fixed.
 const gatewayUPEComponents = {};
-let fingerprint = null;
 let fingerprintRun = null;
 
 for ( const paymentMethodType in getUPEConfig( 'paymentMethodsConfig' ) ) {
@@ -354,16 +353,14 @@ const getComponents = ( domElement ) =>
  * Collects the fraud prevention fingerprint, once per page. A failed run is forgotten, so the next call tries
  * again.
  *
- * @return {Promise<void>} Resolves once the fingerprint is known.
+ * @return {Promise<string>} Resolves to the fingerprint.
  */
 function collectFingerprint() {
 	if ( ! fingerprintRun ) {
-		const run = ( async () => {
-			const { visitorId } = await getFingerprint();
-			fingerprint = visitorId;
-		} )();
-		fingerprintRun = run;
-		run.catch( () => {
+		fingerprintRun = getFingerprint().then(
+			( { visitorId } ) => visitorId
+		);
+		fingerprintRun.catch( () => {
 			fingerprintRun = null;
 		} );
 	}
@@ -509,8 +506,8 @@ export async function mountStripePaymentElements(
  * @return {Promise} A promise that resolves when the setup intent is confirmed and appended to the form.
  */
 export const createAndConfirmSetupIntent = ( { id }, $form, api ) => {
-	return api
-		.setupIntent( id, fingerprint ?? '' )
+	return collectFingerprint()
+		.then( ( fingerprint ) => api.setupIntent( id, fingerprint ) )
 		.then( function ( confirmedSetupIntent ) {
 			appendSetupIntentToForm( $form, confirmedSetupIntent );
 		} );
@@ -603,7 +600,7 @@ export const processPayment = (
 			const { elements } = components;
 
 			// Usually collected long before the shopper submits. Nothing is sent without it.
-			await collectFingerprint();
+			const fingerprint = await collectFingerprint();
 
 			await validateElements( elements );
 			const paymentMethodObject = await createStripePaymentMethod(

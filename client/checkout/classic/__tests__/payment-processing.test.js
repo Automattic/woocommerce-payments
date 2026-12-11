@@ -853,16 +853,6 @@ describe( 'Payment processing', () => {
 describe( 'Setup intent creation and confirmation', () => {
 	test( 'uses the payment method to request a setup intent and adds the confirmed ID to the form', async () => {
 		const $form = $( '<form id="add_payment_method">' );
-		const element = document.createElement( 'div' );
-		element.dataset.paymentMethodType = 'card';
-		await mountStripePaymentElement(
-			apiMock,
-			element,
-			'add_payment_method'
-		);
-		firePaymentElementReady();
-		// Let the fingerprint be stored.
-		await new Promise( ( resolve ) => setTimeout( resolve ) );
 		apiMock.setupIntent.mockResolvedValueOnce( {
 			id: 'seti_test_saved_card',
 		} );
