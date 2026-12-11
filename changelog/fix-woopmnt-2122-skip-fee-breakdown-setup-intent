@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop requesting fee details for $0 orders completed from a SetupIntent, such as a WooCommerce Subscriptions resubscribe, which logged a 400 Bad Request.

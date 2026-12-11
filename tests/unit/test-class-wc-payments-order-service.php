@@ -224,6 +224,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const FEE_NOTE_OTHER_INTENT_ID = 'pi_test_fee_note_other';
 
 	/**
+	 * Intent ID of a $0 order completed from a SetupIntent.
+	 */
+	const FEE_NOTE_SETUP_INTENT_ID = 'seti_test_fee_note';
+
+	/**
 	 * Payment method details of a card-funded Amazon Pay charge, whose fee the platform never refunds.
 	 */
 	const CARD_FUNDED_AMAZON_PAY_DETAILS = [
@@ -7108,6 +7113,72 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A $0 order (e.g. a WooCommerce Subscriptions resubscribe) completes from a SetupIntent. It has no charge
+	 * and no fee, and the timeline endpoint rejects SetupIntent IDs, so no Fee details job is scheduled.
+	 */
+	public function test_completed_setup_intent_does_not_schedule_the_fee_details_note() {
+		$intent = WC_Helper_Intention::create_setup_intention( [ 'id' => self::FEE_NOTE_SETUP_INTENT_ID ] );
+		$logged = $this->capture_wcpay_logs();
+
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+
+		$this->assertTrue( wc_get_order( $this->order->get_id() )->is_paid() );
+		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order, self::FEE_NOTE_SETUP_INTENT_ID ) );
+		$log = implode( "\n", $logged->getArrayCopy() );
+		$this->assertStringContainsString( 'seti_test_fee_note', $log );
+		$this->assertStringContainsString( (string) $this->order->get_id(), $log );
+	}
+
+	/**
+	 * The webhook only forwards `payment_intent.succeeded`, but it skips a SetupIntent ID like the other paths.
+	 */
+	public function test_setup_intent_fee_details_note_is_not_added_from_the_webhook() {
+		$this->order->set_payment_method( self::AMAZON_PAY_GATEWAY_ID );
+		$this->order->save();
+		$logged = $this->capture_wcpay_logs();
+
+		$this->order_service->enqueue_add_fee_breakdown_to_order_notes_from_webhook( $this->order, self::FEE_NOTE_SETUP_INTENT_ID );
+
+		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order, self::FEE_NOTE_SETUP_INTENT_ID ) );
+		$this->assertStringContainsString( 'seti_test_fee_note', implode( "\n", $logged->getArrayCopy() ) );
+	}
+
+	/**
+	 * Only an ID that starts with `pi_` reaches the timeline: the job's argument is untyped, so it can be anything.
+	 * Covers jobs already scheduled for a SetupIntent by a version without the guard.
+	 *
+	 * @dataProvider provider_non_payment_intent_ids
+	 *
+	 * @param mixed $intent_id The queued intent ID.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_skips_non_payment_intent_ids( $intent_id ) {
+		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
+		$mock_api_client->expects( $this->never() )->method( 'get_timeline' );
+		$order_service = new WC_Payments_Order_Service( $mock_api_client );
+		$logged        = $this->capture_wcpay_logs();
+
+		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), $intent_id );
+
+		$this->assertCount( 1, $logged );
+		$this->assertStringContainsString( (string) $this->order->get_id(), $logged[0] );
+	}
+
+	/**
+	 * Intent IDs the Fee details job must skip.
+	 *
+	 * @return array
+	 */
+	public function provider_non_payment_intent_ids(): array {
+		return [
+			'setup intent ID'      => [ 'seti_test_fee_note' ],
+			'empty string'         => [ '' ],
+			'null'                 => [ null ],
+			'charge ID'            => [ 'ch_123' ],
+			'pi_ not at the start' => [ 'seti_pi_123' ],
+		];
+	}
+
+	/**
 	 * Both jobs can run, and Stripe can deliver the event again: a payment gets one Fee details note.
 	 */
 	public function test_add_fee_breakdown_to_order_notes_adds_the_note_once_per_payment() {
@@ -7198,6 +7269,27 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			],
 			'woocommerce_payments'
 		);
+	}
+
+	/**
+	 * Replaces WooPayments' internal logger with a mock that records each message. tear_down's
+	 * reset_all_replacements() puts the real logger back.
+	 *
+	 * @return ArrayObject The logged messages, filled as the test runs.
+	 */
+	private function capture_wcpay_logs(): ArrayObject {
+		$logged      = new ArrayObject();
+		$mock_logger = $this->createMock( \WCPay\Internal\Logger::class );
+		$mock_logger
+			->method( 'log' )
+			->willReturnCallback(
+				function ( $message ) use ( $logged ) {
+					$logged[] = $message;
+				}
+			);
+		wcpay_get_test_container()->replace( \WCPay\Internal\Logger::class, $mock_logger );
+
+		return $logged;
 	}
 
 	/**
