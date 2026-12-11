@@ -2972,18 +2972,13 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$intent_charge->setAccessible( true );
 		$intent_charge->setValue(
 			$this->card_gateway,
-			new WC_Payments_API_Charge(
-				'ch_previous',
-				4500,
-				new DateTime(),
-				[],
-				null,
-				null,
-				null,
-				null,
+			WC_Helper_Intention::create_charge(
 				[
-					'id'            => 'txn_previous',
-					'exchange_rate' => 0.65,
+					'id'                  => 'ch_previous',
+					'balance_transaction' => [
+						'id'            => 'txn_previous',
+						'exchange_rate' => 0.65,
+					],
 				]
 			)
 		);
