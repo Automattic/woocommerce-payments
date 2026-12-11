@@ -44,10 +44,7 @@ describe( 'getExpressCheckoutButtonStyleSettings', () => {
 	} );
 
 	test( 'stacks every wallet button in a single full-width column', () => {
-		window.wcpayExpressCheckoutParams = {
-			enabled_methods: [ 'payment_request', 'amazon_pay' ],
-			button: {},
-		};
+		window.wcpayExpressCheckoutParams = {};
 
 		const result = getExpressCheckoutButtonStyleSettings();
 
