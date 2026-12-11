@@ -56,15 +56,13 @@ const CheckoutPageSaveUser = ( {
 	const isPhoneNumberTouched = useRef( false );
 
 	const isRegisteredUser = useWooPayUser();
-	const { isWCPayChosen, isNewPaymentTokenChosen } = useSelectedPaymentMethod(
-		isBlocksCheckout,
-		isWCPayChosenOnBlocksCheckout
-	);
+	const { isWCPayChosen, isNewPaymentTokenChosen } =
+		useSelectedPaymentMethod( isBlocksCheckout );
 
 	// In classic checkout the saved tokens are under WCPay, so we need to check if new token is selected or not,
-	// under WCPay. For blocks checkout considering isWCPayChosen is enough.
+	// under WCPay. For blocks checkout considering whether WCPay is chosen is enough.
 	const isWCPayWithNewTokenChosen = isBlocksCheckout
-		? isWCPayChosen
+		? isWCPayChosenOnBlocksCheckout
 		: isWCPayChosen && isNewPaymentTokenChosen;
 
 	const viewportWidth = window.document.documentElement.clientWidth;

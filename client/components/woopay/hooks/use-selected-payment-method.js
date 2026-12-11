@@ -29,13 +29,8 @@ const getPaymentTokens = ( isBlocksCheckout ) => {
 			);
 };
 
-// hook for checking if WCPay is selected.
-// On blocks checkout the caller reads the active payment method from the payment store and passes it in, so this hook
-// needs no WooCommerce Blocks package on classic checkout.
-const useSelectedPaymentMethod = (
-	isBlocksCheckout,
-	isWCPayChosenOnBlocksCheckout = false
-) => {
+// hook for checking if WCPay is selected on classic checkout. Block checkout reads it from the payment store instead.
+const useSelectedPaymentMethod = ( isBlocksCheckout ) => {
 	const [ isWCPayChosen, setIsWCPayChosen ] = useState(
 		! isBlocksCheckout && getWCPayRadioButtonStatus()
 	);
@@ -106,14 +101,7 @@ const useSelectedPaymentMethod = (
 		};
 	}, [ isBlocksCheckout ] );
 
-	return {
-		isWCPayChosen: isBlocksCheckout
-			? isWCPayChosenOnBlocksCheckout
-			: isWCPayChosen,
-		isNewPaymentTokenChosen: isBlocksCheckout
-			? isWCPayChosenOnBlocksCheckout
-			: isNewPaymentTokenChosen,
-	};
+	return { isWCPayChosen, isNewPaymentTokenChosen };
 };
 
 export default useSelectedPaymentMethod;

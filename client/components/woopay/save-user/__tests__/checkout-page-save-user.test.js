@@ -16,7 +16,7 @@ import useWooPayUser from '../../hooks/use-woopay-user';
 import useSelectedPaymentMethod from '../../hooks/use-selected-payment-method';
 import request from '../../../../checkout/utils/request';
 import { getConfig } from 'utils/checkout';
-import { useDispatch } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 
 const jQueryActions = new Set();
 const jQueryMock = ( selector ) => {
@@ -48,15 +48,6 @@ jest.mock( '../../hooks/use-selected-payment-method', () => jest.fn() );
 jest.mock( 'utils/checkout', () => ( {
 	getConfig: jest.fn(),
 } ) );
-jest.mock(
-	'@woocommerce/blocks-checkout',
-	() => ( {
-		ValidationInputError: () => {
-			return <div>Dummy error element</div>;
-		},
-	} ),
-	{ virtual: true }
-);
 jest.mock( '../../../../checkout/utils/request', () => jest.fn() );
 
 jest.mock( '@wordpress/data' );
@@ -84,13 +75,16 @@ jest.mock( 'tracks', () => ( {
 	},
 } ) );
 
-jest.mock(
-	'@woocommerce/block-data',
-	() => ( {
-		VALIDATION_STORE_KEY: 'wc/store/validation',
-	} ),
-	{ virtual: true }
-);
+// The block checkout stores the section reads, by key.
+const blocksCheckoutStores = {
+	'wc/store/checkout': {
+		isProcessing: () => false,
+		getUseShippingAsBilling: () => true,
+	},
+	'wc/store/payment': {
+		getActivePaymentMethod: () => 'woocommerce_payments',
+	},
+};
 
 const BlocksCheckoutEnvironmentMock = ( {
 	children,
@@ -124,7 +118,7 @@ const blocksCheckout = ( phoneFields ) => (
 );
 
 describe( 'CheckoutPageSaveUser', () => {
-	const globalKeys = [ '$', 'jQuery', 'wcSettings', 'wcpaySettings' ];
+	const globalKeys = [ '$', 'jQuery', 'wc', 'wcSettings', 'wcpaySettings' ];
 	let originalGlobals;
 
 	beforeEach( () => {
@@ -142,6 +136,14 @@ describe( 'CheckoutPageSaveUser', () => {
 				setShippingAddress: jest.fn(),
 			};
 		} );
+		useSelect.mockImplementation( ( mapSelect ) =>
+			mapSelect( ( storeKey ) => blocksCheckoutStores[ storeKey ] )
+		);
+		window.wc = {
+			blocksCheckout: {
+				ValidationInputError: () => <div>Dummy error element</div>,
+			},
+		};
 
 		useWooPayUser.mockImplementation( () => false );
 		request.mockImplementation( () => ( { then() {} } ) );
@@ -280,6 +282,7 @@ describe( 'CheckoutPageSaveUser', () => {
 		expect( label ).toBeChecked();
 		expect( screen.queryByTestId( 'save-user-form' ) ).toBeInTheDocument();
 		expect( screen.getAllByTestId( 'save-user-form' ) ).toHaveLength( 1 );
+		expect( screen.getByText( 'Dummy error element' ) ).toBeInTheDocument();
 	} );
 
 	it( 'should not call `request` on classic checkout when checkbox is clicked', async () => {
