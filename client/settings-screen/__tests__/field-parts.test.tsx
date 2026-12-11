@@ -167,9 +167,15 @@ describe( 'global theme support checkbox', () => {
 } );
 
 describe( 'fraud protection link', () => {
-	const originalConfig = global.wcpaySettingsScreenConfig;
+	const globals = global as Record< string, unknown >;
+	const hadConfig = 'wcpaySettingsScreenConfig' in globals;
+	const originalConfig = globals.wcpaySettingsScreenConfig;
 	afterEach( () => {
-		global.wcpaySettingsScreenConfig = originalConfig;
+		if ( hadConfig ) {
+			globals.wcpaySettingsScreenConfig = originalConfig;
+		} else {
+			delete globals.wcpaySettingsScreenConfig;
+		}
 	} );
 
 	it( 'links Configure to the advanced fraud protection sub-page', () => {
