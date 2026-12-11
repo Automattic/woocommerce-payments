@@ -97,7 +97,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->sut               = new AdminRedirectService( $this->mock_legacy_proxy, $this->createMock( HooksProxy::class ) );
+		$this->sut               = new AdminRedirectService( $this->mock_legacy_proxy, new HooksProxy() );
 		$this->redirect_location = null;
 
 		wp_set_current_user( 0 );
@@ -131,10 +131,15 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		return $this->jetpack_options[ $name ] ?? $value;
 	}
 
-	public function test_plugin_registers_the_redirect_early_on_template_redirect() {
-		$service = wcpay_get_container()->get( AdminRedirectService::class );
+	public function test_init_hooks_registers_the_redirect_early_on_template_redirect() {
+		$callback = [ $this->sut, 'maybe_redirect' ];
+		$this->sut->init_hooks();
 
-		$this->assertSame( 1, has_action( 'template_redirect', [ $service, 'maybe_redirect' ] ) );
+		try {
+			$this->assertSame( 1, has_action( 'template_redirect', $callback ) );
+		} finally {
+			remove_action( 'template_redirect', $callback, 1 );
+		}
 	}
 
 	public function test_signed_link_uses_the_configured_jetpack_blog_token() {
