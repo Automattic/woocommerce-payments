@@ -8,6 +8,7 @@ import UserConnect from 'wcpay/checkout/woopay/connect/user-connect';
 import SessionConnect from 'wcpay/checkout/woopay/connect/session-connect';
 import { setPostMessageTimeout } from 'wcpay/checkout/woopay/connect/connect-utils';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { DIRECT_CHECKOUT_REDIRECT_ELEMENTS } from 'wcpay/checkout/woopay/direct-checkout/redirect-elements';
 
 /**
  * The WooPayDirectCheckout class is responsible for injecting the WooPayConnectIframe into the
@@ -21,17 +22,7 @@ class WooPayDirectCheckout {
 	static pageShowListener = null;
 	static checkoutRedirectUserIsLoggedIn = null;
 	static isRedirectingToWooPay = false;
-	static redirectElements = {
-		CLASSIC_CART_PROCEED_BUTTON: '.wc-proceed-to-checkout .checkout-button',
-		BLOCKS_CART_PROCEED_BUTTON:
-			'.wp-block-woocommerce-proceed-to-checkout-block',
-		BLOCKS_MINI_CART_PROCEED_BUTTON:
-			'a.wp-block-woocommerce-mini-cart-checkout-button-block',
-		BLOCKS_FOOTER_MINI_CART_PROCEED_BUTTON:
-			'a.wc-block-mini-cart__footer-checkout',
-		CLASSIC_MINI_CART_PROCEED_BUTTON:
-			'.widget_shopping_cart a.button.checkout',
-	};
+	static redirectElements = DIRECT_CHECKOUT_REDIRECT_ELEMENTS;
 
 	/**
 	 * Initializes the WooPay direct checkout feature.
