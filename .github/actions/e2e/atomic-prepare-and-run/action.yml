@@ -26,8 +26,8 @@ runs:
       uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
       with:
         path: ~/.cache/ms-playwright
-        # v2: the v1 entry for 1.65.1 lacks chromium-headless-shell, and cache
-        # entries cannot be overwritten.
+        # v2: the v1 entry for 1.65.1 holds older browser builds (1254), and
+        # cache entries cannot be overwritten.
         key: ${{ runner.os }}-playwright-v2-${{ steps.playwright-version.outputs.version }}
 
     # Runs on cache hits too: it is close to a no-op when the browsers are
