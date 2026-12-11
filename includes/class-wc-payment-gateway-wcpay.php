@@ -1817,6 +1817,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Update the customer details with the incoming order data, in a CRON job.
 	 *
+	 * Checkout calls this for WooPay orders only. For every other order, the update runs in the
+	 * `wcpay_update_customer_from_order` job (see update_customer_from_order()), which does not call this method.
+	 *
 	 * @param \WC_Order $order        WC order id.
 	 * @param string    $customer_id  The customer id to update details for.
 	 * @param bool      $is_test_mode Whether to run the CRON job in test mode.
