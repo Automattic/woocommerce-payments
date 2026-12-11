@@ -91,7 +91,8 @@ export default class WCPayAPI {
 	}
 
 	/**
-	 * Generates a new instance of Stripe.
+	 * Returns the Stripe instance for the current options, shared with the other
+	 * WooPayments scripts on the page (see getSharedStripe()).
 	 *
 	 * @param {boolean} forceAccountRequest True to instantiate the Stripe object with the merchant's account key.
 	 * @return {Object} The Stripe Object.
@@ -136,8 +137,8 @@ export default class WCPayAPI {
 	 * @return {Object} The Stripe object.
 	 */
 	getSharedStripe( publishableKey, locale, accountId = '', betas = [] ) {
-		assertStripeJsOrigin();
-
+		// Not `??=`: a value of another shape, left by a cached bundle of another
+		// WooPayments version or by another script, would make `.get()` throw.
 		if ( ! ( window.wcpayStripeInstances instanceof Map ) ) {
 			window.wcpayStripeInstances = new Map();
 		}
@@ -150,9 +151,11 @@ export default class WCPayAPI {
 		const shared = window.wcpayStripeInstances.get( key );
 		// An instance made by an earlier `window.Stripe` (replaced by another Stripe.js) is not reused.
 		if ( shared && shared.StripeConstructor === window.Stripe ) {
+			assertStripeJsOrigin();
 			return shared.instance;
 		}
 
+		// createStripe() runs the same origin check before constructing.
 		const instance = this.createStripe(
 			publishableKey,
 			locale,

@@ -261,6 +261,14 @@ describe( 'WCPayAPI', () => {
 			document.getElementById( 'stripe-js' )?.remove();
 		} );
 
+		test( 'createStripe still returns a new instance on every call', () => {
+			const api = new WCPayAPI( {}, request );
+
+			expect( api.createStripe( PUBLISHABLE_KEY, 'en' ) ).not.toBe(
+				api.createStripe( PUBLISHABLE_KEY, 'en' )
+			);
+		} );
+
 		test( 'API objects with the same options share one instance', async () => {
 			const options = {
 				publishableKey: PUBLISHABLE_KEY,
@@ -271,7 +279,8 @@ describe( 'WCPayAPI', () => {
 			const expressCheckoutApi = new WCPayAPI( { ...options }, request );
 
 			const first = await checkoutApi.getStripe();
-			const second = await expressCheckoutApi.getStripe( true );
+			const second =
+				await expressCheckoutApi.loadStripeForExpressCheckout();
 
 			expect( second ).toBe( first );
 			expect( window.Stripe ).toHaveBeenCalledTimes( 1 );
