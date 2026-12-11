@@ -23,13 +23,10 @@ jest.mock(
 	() => mockBlocksCheckoutSection
 );
 
-// The entry evaluates the block checkout section on demand, so its first render comes a tick later.
-const flushLazyImport = () =>
-	new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
-
+// Capture this entry's load registration so it can be removed after the case.
+const loadListeners = [];
 const loadCheckoutEntry = () => {
 	let ajaxCompleteHandler;
-	let loadListener;
 
 	const checkoutJQuery = jest.fn( ( arg ) => {
 		if ( typeof arg === 'function' ) {
@@ -46,26 +43,24 @@ const loadCheckoutEntry = () => {
 	const originalJQuery = jest
 		.spyOn( global, 'jQuery' )
 		.mockImplementation( checkoutJQuery );
-	// The entry's `load` listener is captured, not registered: jsdom fires its own `load` event while a test
-	// waits for the lazy import, which would render once more.
-	const addEventListenerSpy = jest
-		.spyOn( window, 'addEventListener' )
-		.mockImplementation( () => {} );
+	const addEventListenerSpy = jest.spyOn( window, 'addEventListener' );
 
 	try {
 		jest.isolateModules( () => {
 			require( 'wcpay/checkout/woopay/index' );
 		} );
 	} finally {
-		loadListener = addEventListenerSpy.mock.calls.find(
-			( [ event ] ) => event === 'load'
-		)?.[ 1 ];
+		for ( const [ event, listener ] of addEventListenerSpy.mock.calls ) {
+			if ( event === 'load' ) {
+				loadListeners.push( listener );
+			}
+		}
 		addEventListenerSpy.mockRestore();
 		originalJQuery.mockRestore();
 	}
 
 	return {
-		triggerLoad: () => loadListener(),
+		triggerLoad: () => window.dispatchEvent( new Event( 'load' ) ),
 		triggerAjaxComplete: () => ajaxCompleteHandler(),
 	};
 };
@@ -84,10 +79,13 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 	} );
 
 	afterEach( () => {
+		for ( const listener of loadListeners.splice( 0 ) ) {
+			window.removeEventListener( 'load', listener );
+		}
 		fixture.remove();
 	} );
 
-	it( 'creates the React root once and reuses it across re-renders', async () => {
+	it( 'creates the React root once and reuses it across re-renders', () => {
 		fixture.innerHTML = `
 			<div class="wc-block-checkout">
 				<div class="wp-block-woocommerce-checkout-payment-block"></div>
@@ -96,7 +94,6 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 		const { triggerLoad, triggerAjaxComplete } = loadCheckoutEntry();
 
 		triggerLoad();
-		await flushLazyImport();
 		triggerAjaxComplete();
 
 		expect( mockCreateRoot ).toHaveBeenCalledTimes( 1 );
@@ -109,7 +106,7 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 		);
 	} );
 
-	it( 'unmounts the previous root and mounts a fresh one when the container is recreated', async () => {
+	it( 'unmounts the previous root and mounts a fresh one when the container is recreated', () => {
 		fixture.innerHTML = `
 			<div class="wc-block-checkout">
 				<div class="wp-block-woocommerce-checkout-payment-block"></div>
@@ -118,7 +115,6 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 		const { triggerLoad, triggerAjaxComplete } = loadCheckoutEntry();
 
 		triggerLoad();
-		await flushLazyImport();
 		const firstRoot = mockCreateRoot.mock.results[ 0 ].value;
 
 		// Simulate WC core replacing the checkout subtree, taking our
@@ -135,12 +131,11 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 		expect( mockCreateRoot.mock.lastCall[ 0 ] ).toBe( newContainer );
 	} );
 
-	it( 'does not mount into a detached container when the payment options block is missing', async () => {
+	it( 'does not mount into a detached container when the payment options block is missing', () => {
 		fixture.innerHTML = '<div class="wc-block-checkout"></div>';
 		const { triggerLoad, triggerAjaxComplete } = loadCheckoutEntry();
 
 		triggerLoad();
-		await flushLazyImport();
 
 		expect( mockCreateRoot ).not.toHaveBeenCalled();
 		expect( document.querySelector( '#remember-me' ) ).toBeNull();

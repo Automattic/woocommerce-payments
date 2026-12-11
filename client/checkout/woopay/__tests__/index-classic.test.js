@@ -1,9 +1,10 @@
 /**
  * Internal dependencies
  */
-// Classic checkout no longer loads the WooCommerce Blocks checkout scripts, so their globals are missing there. This
-// file stands in for them with packages that throw when evaluated, and keeps that apart from the block checkout tests
-// in `index.test.js`: Jest gives each test file its own module registry.
+// The classic checkout no longer loads the WooCommerce Blocks checkout scripts: the bundle stopped importing their
+// packages, which is what made it declare them. This file stands in for the packages with ones that throw when
+// evaluated, and keeps that apart from the block checkout tests in `index.test.js`: Jest gives each test file its
+// own module registry.
 
 const mockCreateRoot = jest.fn();
 

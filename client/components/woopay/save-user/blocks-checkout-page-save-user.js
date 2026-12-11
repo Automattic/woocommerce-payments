@@ -3,37 +3,40 @@
  */
 import React from 'react';
 import { useDispatch, useSelect } from '@wordpress/data';
-import { ValidationInputError } from '@woocommerce/blocks-checkout'; // eslint-disable-line import/no-unresolved
-import {
-	VALIDATION_STORE_KEY,
-	CHECKOUT_STORE_KEY,
-	PAYMENT_STORE_KEY,
-} from '@woocommerce/block-data'; // eslint-disable-line import/no-unresolved
 
 /**
  * Internal dependencies
  */
+import {
+	WC_STORE_CHECKOUT,
+	WC_STORE_PAYMENT,
+	WC_STORE_VALIDATION,
+} from 'wcpay/checkout/constants';
 import CheckoutPageSaveUser from './checkout-page-save-user';
 
 /**
- * The "Save my info" section on block checkout: reads the WooCommerce Blocks data stores and hands their state to the
- * shared section. Only block checkout imports it, so classic checkout does not need the block checkout scripts.
+ * The "Save my info" section on the block checkout: reads the WooCommerce Blocks data stores and hands their state
+ * to the shared section.
+ *
+ * It names the stores by key and takes `ValidationInputError` from the global the checkout block has loaded,
+ * instead of importing `@woocommerce/block-data` and `@woocommerce/blocks-checkout`. Those imports made the bundle
+ * declare the block checkout scripts as dependencies, which put them on every classic checkout too.
  */
 const BlocksCheckoutPageSaveUser = () => {
 	const { setValidationErrors, clearValidationError } =
-		useDispatch( VALIDATION_STORE_KEY );
+		useDispatch( WC_STORE_VALIDATION );
 
 	const checkoutIsProcessing = useSelect( ( select ) =>
-		select( CHECKOUT_STORE_KEY ).isProcessing()
+		select( WC_STORE_CHECKOUT ).isProcessing()
 	);
 
 	const isBillingSameAsShipping = useSelect( ( select ) =>
-		select( CHECKOUT_STORE_KEY ).getUseShippingAsBilling()
+		select( WC_STORE_CHECKOUT ).getUseShippingAsBilling()
 	);
 
 	const isWCPayChosenOnBlocksCheckout = useSelect(
 		( select ) =>
-			select( PAYMENT_STORE_KEY ).getActivePaymentMethod() ===
+			select( WC_STORE_PAYMENT ).getActivePaymentMethod() ===
 			'woocommerce_payments'
 	);
 
@@ -45,7 +48,9 @@ const BlocksCheckoutPageSaveUser = () => {
 			checkoutIsProcessing={ checkoutIsProcessing }
 			isBillingSameAsShipping={ isBillingSameAsShipping }
 			isWCPayChosenOnBlocksCheckout={ isWCPayChosenOnBlocksCheckout }
-			ValidationInputError={ ValidationInputError }
+			ValidationInputError={
+				window.wc?.blocksCheckout?.ValidationInputError
+			}
 		/>
 	);
 };

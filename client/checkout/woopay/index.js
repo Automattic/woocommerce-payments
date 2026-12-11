@@ -8,27 +8,9 @@ import { createRoot } from 'react-dom/client';
  * External dependencies
  */
 import CheckoutPageSaveUser from 'wcpay/components/woopay/save-user/checkout-page-save-user';
+import BlocksCheckoutPageSaveUser from 'wcpay/components/woopay/save-user/blocks-checkout-page-save-user';
 
 let blocksCheckoutRoot = null;
-
-// The block checkout section reads WooCommerce Blocks' data stores, so it is only evaluated once a block checkout is
-// found. Classic checkout then runs without the block checkout scripts. `eager` keeps it in this bundle (no extra
-// request); the import only defers evaluating it, and its WooCommerce Blocks dependencies, until it is needed.
-let BlocksCheckoutPageSaveUser = null;
-let blocksCheckoutPageSaveUserRequest = null;
-
-const loadBlocksCheckoutPageSaveUser = () => {
-	if ( ! blocksCheckoutPageSaveUserRequest ) {
-		blocksCheckoutPageSaveUserRequest = import(
-			/* webpackMode: "eager" */
-			'wcpay/components/woopay/save-user/blocks-checkout-page-save-user'
-		).then( ( module ) => {
-			BlocksCheckoutPageSaveUser = module.default;
-		} );
-	}
-
-	return blocksCheckoutPageSaveUserRequest;
-};
 
 const renderSaveUserSection = () => {
 	const saveUserSection = document.getElementsByClassName(
@@ -43,11 +25,6 @@ const renderSaveUserSection = () => {
 		document.getElementsByClassName( 'wc-block-checkout' );
 
 	if ( blocksCheckout.length ) {
-		if ( ! BlocksCheckoutPageSaveUser ) {
-			loadBlocksCheckoutPageSaveUser().then( renderSaveUserSection );
-			return;
-		}
-
 		let checkoutPageSaveUserContainer =
 			document.querySelector( '#remember-me' );
 
