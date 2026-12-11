@@ -191,7 +191,7 @@ jQuery( function ( $ ) {
 		maybePersistAdminWoopayAppearance();
 	} );
 
-	let removeLogosResizeListener = null;
+	let logosResizeListener = null;
 
 	async function injectPaymentMethodLogos() {
 		const cardLabel = document.querySelector(
@@ -398,10 +398,9 @@ jQuery( function ( $ ) {
 
 		// Update on window resize. Logos are only injected into a newly rendered label,
 		// so the listener added for the previous label (now replaced) is removed.
-		removeLogosResizeListener?.();
+		window.removeEventListener( 'resize', logosResizeListener );
 		window.addEventListener( 'resize', updateLogos );
-		removeLogosResizeListener = () =>
-			window.removeEventListener( 'resize', updateLogos );
+		logosResizeListener = updateLogos;
 	}
 
 	async function maybeMountStripePaymentElement( elementsLocation ) {
