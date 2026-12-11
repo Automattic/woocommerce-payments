@@ -13,7 +13,8 @@ use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Class that formats Multi-Currency currencies on the frontend.
+ * Class that formats Multi-Currency currencies on the frontend, and formats and reads orders in their own
+ * currency's decimals in admin, cron and admin API requests.
  */
 class FrontendCurrencies {
 	/**
