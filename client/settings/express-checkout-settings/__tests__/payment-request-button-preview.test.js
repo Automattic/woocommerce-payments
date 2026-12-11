@@ -33,7 +33,6 @@ jest.mock( '@stripe/react-stripe-js', () => ( {
 } ) );
 
 // Defaults are set in `beforeEach`.
-const mockIsWooPayEnabled = jest.fn();
 const mockIsPaymentRequestEnabled = jest.fn();
 const mockIsAmazonPayEnabled = jest.fn();
 const mockButtonSize = jest.fn();
@@ -44,7 +43,7 @@ jest.mock( 'wcpay/data/settings', () => {
 	return {
 		__esModule: true,
 		...actual,
-		useWooPayEnabledSettings: () => [ mockIsWooPayEnabled(), jest.fn() ],
+		useWooPayEnabledSettings: () => [ false, jest.fn() ],
 		usePaymentRequestEnabledSettings: () => [
 			mockIsPaymentRequestEnabled(),
 			jest.fn(),
@@ -88,7 +87,6 @@ const render = ( ui, options ) =>
 // swapped out: jsdom marks it unforgeable.
 describe( 'PaymentRequestButtonPreview', () => {
 	beforeEach( () => {
-		mockIsWooPayEnabled.mockReturnValue( false );
 		mockIsPaymentRequestEnabled.mockReturnValue( true );
 		mockIsAmazonPayEnabled.mockReturnValue( false );
 		mockButtonSize.mockReturnValue( 'medium' );
@@ -113,6 +111,10 @@ describe( 'PaymentRequestButtonPreview', () => {
 				}
 			)
 		).not.toBeInTheDocument();
+		// Amazon Pay is disabled by default.
+		expect(
+			screen.queryByRole( 'button', { name: 'Amazon Pay' } )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'renders the Amazon Pay placeholder when Amazon Pay is enabled', async () => {
@@ -130,19 +132,6 @@ describe( 'PaymentRequestButtonPreview', () => {
 			borderRadius: '12px',
 		} );
 		expect( screen.getByText( 'Stripe button mock' ) ).toBeInTheDocument();
-	} );
-
-	it( 'does not render the Amazon Pay placeholder when Amazon Pay is disabled', async () => {
-		mockIsAmazonPayEnabled.mockReturnValue( false );
-
-		render( <PaymentRequestButtonPreview /> );
-
-		expect(
-			await screen.findByText( 'Stripe button mock' )
-		).toBeInTheDocument();
-		expect(
-			screen.queryByRole( 'button', { name: 'Amazon Pay' } )
-		).not.toBeInTheDocument();
 	} );
 
 	it( 'renders the Amazon Pay placeholder when it is the only enabled express checkout', async () => {
