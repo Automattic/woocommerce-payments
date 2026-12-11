@@ -27,6 +27,7 @@ import {
 } from 'wcpay/express-checkout/block-buttons';
 
 import { getDeferredIntentCreationUPEFields } from './payment-elements';
+import { EditorPlaceholder } from './components/editor-placeholder';
 import { startPlaceOrderGuardOnCheckoutBlock } from './guard-place-order';
 import { handleWooPayEmailInput } from '../woopay/email-input-iframe';
 import { recordUserEvent } from 'tracks';
@@ -74,11 +75,11 @@ Object.entries( enabledPaymentMethodsConfig )
 				api,
 				upeConfig.testingInstructions
 			),
-			edit: getDeferredIntentCreationUPEFields(
-				upeName,
-				enabledPaymentMethodsConfig,
-				api,
-				upeConfig.testingInstructions
+			edit: (
+				<EditorPlaceholder
+					paymentMethodId={ upeName }
+					testingInstructions={ upeConfig.testingInstructions }
+				/>
 			),
 			savedTokenComponent: (
 				<SavedTokenHandler

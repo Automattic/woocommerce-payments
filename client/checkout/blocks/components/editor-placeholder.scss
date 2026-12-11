@@ -1,0 +1,6 @@
+// In the editor there is no Stripe iframe to overlay, so keep the skeleton
+// in the normal flow instead of absolutely positioned.
+.wcpay-payment-element-skeleton.is-static {
+	position: static;
+	margin-bottom: 1rem;
+}
