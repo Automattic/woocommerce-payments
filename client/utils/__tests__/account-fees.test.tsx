@@ -511,6 +511,17 @@ describe( 'Account fees utility functions', () => {
 			).toEqual( [ '0%', '1%' ] );
 		} );
 
+		it( 'shows a total of zero as 0% when a discount waives every fee', () => {
+			const fees = mockMethodFees( { additional: internationalFee }, [
+				{ discount: 1 },
+			] );
+
+			expect( getMethodFeeDetails( fees ).total ).toBe( '0%' );
+			expect(
+				getMethodFeeDetails( fees, { matchClassicTooltip: true } ).total
+			).toBe( '' );
+		} );
+
 		it( 'shows a base fee of zero as 0%', () => {
 			const fees = mockMethodFees( {}, [
 				{ percentage_rate: 0, fixed_rate: 0 },

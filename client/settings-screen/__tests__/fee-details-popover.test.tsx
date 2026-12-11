@@ -112,6 +112,14 @@ describe( 'FeeDetailsPopover', () => {
 					decimalSeparator: '.',
 					precision: 2,
 				},
+				GB: {
+					code: 'GBP',
+					symbol: '£',
+					symbolPosition: 'left',
+					thousandSeparator: ',',
+					decimalSeparator: '.',
+					precision: 2,
+				},
 			},
 		} );
 	} );
@@ -165,30 +173,46 @@ describe( 'FeeDetailsPopover', () => {
 		);
 	} );
 
-	it( 'shows the same base fee as the fee text under custom pricing', async () => {
-		renderPopover( {
-			...mockFees(),
-			discount: [
-				{
-					percentage_rate: 0.02,
+	it.each( [
+		[
+			'custom pricing in another currency',
+			{
+				base: {
+					percentage_rate: 0.014,
 					fixed_rate: 20,
-					currency: 'USD',
-					end_time: null,
-					volume_allowance: null,
-					volume_currency: null,
-					current_volume: null,
+					currency: 'gbp',
 				},
-			],
-		} );
+				discount: [ { percentage_rate: 0.007, fixed_rate: 10 } ],
+			},
+			'From 0.7% + £0.10',
+			'Base fee: 0.7% + £0.10 per transaction',
+		],
+		[
+			'a discount entry that repeats the base fee',
+			{
+				base: baseFee,
+				discount: [ { ...baseFee, discount: 0.5 } ],
+			},
+			'From 2.9% + $0.30',
+			'Base fee: 2.9% + $0.30 per transaction',
+		],
+	] )(
+		'shows the same base fee as the fee text for %s',
+		async ( scenario, fees, feeText, description ) => {
+			renderPopover( {
+				...mockFees(),
+				...( fees as Partial< FeeStructure > ),
+			} as FeeStructure );
 
-		expect( screen.getByText( 'From 2% + $0.20' ) ).toBeInTheDocument();
+			expect( screen.getByText( feeText ) ).toBeInTheDocument();
 
-		await user.click( getTrigger() );
+			await user.click( getTrigger() );
 
-		expect(
-			await screen.findByRole( 'dialog', { name: 'Bancontact fees' } )
-		).toHaveAccessibleDescription( 'Base fee: 2% + $0.20 per transaction' );
-	} );
+			expect(
+				await screen.findByRole( 'dialog', { name: 'Bancontact fees' } )
+			).toHaveAccessibleDescription( description );
+		}
+	);
 
 	it( 'lists only the additional fees that apply', async () => {
 		renderPopover( mockFees( { fx: fxFee } ) );
