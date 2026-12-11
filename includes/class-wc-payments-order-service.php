@@ -52,6 +52,15 @@ class WC_Payments_Order_Service {
 	const INTENT_ID_META_KEY = '_intent_id';
 
 	/**
+	 * Meta key holding the intent that marked the order paid, so that intent cannot mark it paid again.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @const string
+	 */
+	const COMPLETED_INTENT_ID_META_KEY = '_wcpay_completed_intent_id';
+
+	/**
 	 * WC session key holding the payment intent the current session just paid. Written by the gateway
 	 * when a payment completes, read on the order confirmation page to recognise the genuine payer
 	 * (any WooPayments payment, not only wallets) without trusting query-string params.
@@ -1133,6 +1142,11 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	public function enqueue_add_fee_breakdown_to_order_notes_from_webhook( WC_Order $order, string $intent_id ): void {
+		// The webhook only forwards PaymentIntents, but this method is public: other callers get the same check.
+		if ( $this->should_skip_fee_breakdown( $order->get_id(), $intent_id ) ) {
+			return;
+		}
+
 		// Card-funded too: the checkout may not have known the funding, and a payment still gets one note.
 		if ( ! $this->should_write_fee_breakdown_note_from_webhook( $order ) ) {
 			return;
@@ -1153,6 +1167,11 @@ class WC_Payments_Order_Service {
 	 * @param bool   $is_test_mode Whether to run the CRON job in test mode.
 	 */
 	public function add_fee_breakdown_to_order_notes( $order_id, $intent_id, $is_test_mode = false ) {
+		// Also covers jobs scheduled for a SetupIntent before enqueuing skipped them.
+		if ( $this->should_skip_fee_breakdown( $order_id, $intent_id ) ) {
+			return;
+		}
+
 		// Since this CRON job may have been created in test_mode, when the CRON job runs, it
 		// may lose the test_mode context. So, instead, we pass that context when creating
 		// the CRON job and apply the context here.
@@ -1284,6 +1303,166 @@ class WC_Payments_Order_Service {
 		 * @since 5.4.0
 		 */
 		do_action( 'wcpay_order_intent_id_updated' );
+	}
+
+	/**
+	 * Checks whether an intent has already marked the order paid.
+	 *
+	 * The order keeps only the latest completing intent. An earlier one, or one from before 11.4.0, is found by the
+	 * note its payment wrote, matched in any amount format and in the locales a note is written in, since a repeated
+	 * request can render the note differently from the first payment.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WC_Order $order     The order.
+	 * @param string   $intent_id The intent ID.
+	 *
+	 * @return bool
+	 */
+	public function is_order_completed_by_intent( WC_Order $order, string $intent_id ): bool {
+		if ( '' === $intent_id ) {
+			return false;
+		}
+
+		if ( $intent_id === (string) $order->get_meta( self::COMPLETED_INTENT_ID_META_KEY, true ) ) {
+			return true;
+		}
+
+		// An order that was never paid cannot have been completed by this intent.
+		if ( null === $order->get_date_paid() ) {
+			return false;
+		}
+
+		return $this->payment_completion_note_exists( $order, $intent_id );
+	}
+
+	/**
+	 * Records the intent that marks the order paid. The caller saves the order.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WC_Order $order     The order.
+	 * @param string   $intent_id The intent ID.
+	 *
+	 * @return void
+	 */
+	public function set_completed_intent_id_for_order( WC_Order $order, string $intent_id ): void {
+		$order->update_meta_data( self::COMPLETED_INTENT_ID_META_KEY, $intent_id );
+	}
+
+	/**
+	 * Looks for the success or capture note of an intent, ignoring the amount. Matches notes written in the current
+	 * locale, English, the site locale, a store manager's locale or the customer's locale.
+	 *
+	 * @param WC_Order $order     The order.
+	 * @param string   $intent_id The intent ID.
+	 *
+	 * @return bool
+	 */
+	private function payment_completion_note_exists( WC_Order $order, string $intent_id ): bool {
+		$notes = [];
+		foreach ( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) as $note ) {
+			if ( false !== strpos( $note->content, $intent_id ) ) {
+				$notes[] = $this->remove_link_targets( $note->content );
+			}
+		}
+		if ( empty( $notes ) ) {
+			return false;
+		}
+
+		$amount_placeholder = '{wcpay_amount}';
+		$current_locale     = determine_locale();
+		// Only the locales a payment note is written in. Each switch keeps that locale's translations in memory, so
+		// looping over every installed language can exhaust it on sites with many (WordPress.com has over 100).
+		$locales = array_merge( [ $current_locale, 'en_US', get_locale() ], $this->get_store_manager_locales() );
+		if ( $order->get_customer_id() ) {
+			$locales[] = get_user_locale( $order->get_customer_id() );
+		}
+		$templates = [];
+		foreach ( array_unique( $locales ) as $locale ) {
+			$switched = switch_to_locale( $locale );
+			if ( ! $switched && $locale !== $current_locale ) {
+				continue;
+			}
+
+			// With an intent ID, the note and its link never use the charge ID.
+			$templates[] = $this->generate_payment_success_note( $intent_id, '', $amount_placeholder );
+			$templates[] = $this->generate_test_mode_payment_success_note( $intent_id, '', $amount_placeholder );
+			$templates[] = $this->generate_capture_success_note( $order, $intent_id, '', $amount_placeholder );
+			$templates[] = $this->generate_zero_amount_payment_success_note( $order, $intent_id, $amount_placeholder );
+
+			if ( $switched ) {
+				restore_previous_locale();
+			}
+		}
+		// Before 6.2.0 the English notes named the plugin "WooCommerce Payments". Their translations no longer ship.
+		$templates = array_merge( $templates, str_replace( 'using WooPayments', 'using WooCommerce Payments', $templates ) );
+
+		foreach ( array_unique( $templates ) as $template ) {
+			$template = $this->remove_link_targets( $template );
+			$parts    = explode( $amount_placeholder, $template, 2 );
+			foreach ( $notes as $note ) {
+				if ( 1 === count( $parts ) ? $note === $template : $this->note_matches_around_amount( $note, $parts[0], $parts[1] ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Returns the profile locales of users who can capture payments, since a capture note is written in the locale
+	 * of the user who captured it.
+	 *
+	 * @return string[]
+	 */
+	private function get_store_manager_locales(): array {
+		$user_ids = get_users(
+			[
+				'capability'  => 'manage_woocommerce',
+				'fields'      => 'ID',
+				'count_total' => false,
+			]
+		);
+		update_meta_cache( 'user', $user_ids );
+
+		$locales = [];
+		foreach ( $user_ids as $user_id ) {
+			$locale = get_user_meta( (int) $user_id, 'locale', true );
+			if ( is_string( $locale ) && '' !== $locale ) {
+				$locales[] = $locale;
+			}
+		}
+
+		return $locales;
+	}
+
+	/**
+	 * Removes link targets from note HTML. The link text still names the intent, while the admin URL in the target
+	 * changes with the site's scheme and domain.
+	 *
+	 * @param string $html The note content.
+	 *
+	 * @return string
+	 */
+	private function remove_link_targets( string $html ): string {
+		return (string) preg_replace( '/ href="[^"]*"/', '', $html );
+	}
+
+	/**
+	 * Checks whether a note is the text before the amount, any amount, then the text after it.
+	 *
+	 * @param string $note   The note content.
+	 * @param string $before The text before the amount.
+	 * @param string $after  The text after the amount.
+	 *
+	 * @return bool
+	 */
+	private function note_matches_around_amount( string $note, string $before, string $after ): bool {
+		return strlen( $note ) > strlen( $before ) + strlen( $after )
+			&& 0 === strpos( $note, $before )
+			&& ( '' === $after || substr( $note, -strlen( $after ) ) === $after );
 	}
 
 	/**
@@ -2637,6 +2816,12 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	private function mark_payment_completed( $order, $intent_data ) {
+		// Once the order leaves a paid status, only this stops the intent completing it again. The note checks below
+		// depend on the request's currency format and language.
+		if ( $this->is_order_completed_by_intent( $order, $intent_data['intent_id'] ) ) {
+			return;
+		}
+
 		$note = $this->is_order_in_test_mode( $order )
 			? $this->generate_test_mode_payment_success_note( $intent_data['intent_id'], $intent_data['charge_id'], $this->get_order_amount( $order ) )
 			: $this->generate_payment_success_note( $intent_data['intent_id'], $intent_data['charge_id'], $this->get_order_amount( $order ) );
@@ -2656,6 +2841,7 @@ class WC_Payments_Order_Service {
 		$this->enqueue_add_fee_breakdown_to_order_notes( $order, $intent_data['intent_id'], $intent_data['amazon_pay_funding_type'] ?? null );
 
 		$this->update_fraud_data_for_successful_payment( $order, $intent_data );
+		$this->set_completed_intent_id_for_order( $order, $intent_data['intent_id'] );
 		$this->update_order_status( $order, 'payment_complete', $intent_data['intent_id'] );
 		$order->add_order_note( $note );
 		$this->set_intention_status_for_order( $order, $intent_data['intent_status'] );
@@ -2868,7 +3054,13 @@ class WC_Payments_Order_Service {
 	 */
 	private function mark_payment_capture_completed( $order, $intent ) {
 		$intent_id = $intent->get_id();
-		$note      = $this->generate_capture_success_note( $order, $intent_id, $intent->get_charge()->get_id() );
+		$charge_id = $intent->get_charge()->get_id();
+
+		if ( $this->is_order_completed_by_intent( $order, $intent_id ) ) {
+			return;
+		}
+
+		$note = $this->generate_capture_success_note( $order, $intent_id, $charge_id );
 
 		if ( $this->order_note_exists( $order, $note ) ) {
 			return;
@@ -2889,6 +3081,7 @@ class WC_Payments_Order_Service {
 			$this->set_fraud_meta_box_type_for_order( $order, $fraud_meta_box_type );
 		}
 		$this->attach_transaction_fee_to_order( $order, $intent->get_charge() );
+		$this->set_completed_intent_id_for_order( $order, $intent_id );
 		$this->update_order_status( $order, 'payment_complete', $intent_id );
 		$order->add_order_note( $note );
 		$this->set_intention_status_for_order( $order, $intent->get_status() );
@@ -3472,6 +3665,27 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
+	 * Get content for the success order note of a zero-total order, completed by a SetupIntent.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WC_Order    $order            Order object.
+	 * @param string      $intent_id        The SetupIntent ID.
+	 * @param string|null $formatted_amount The formatted order total. Defaults to the order total in the order currency.
+	 *
+	 * @return string Note content.
+	 */
+	public function generate_zero_amount_payment_success_note( WC_Order $order, string $intent_id, ?string $formatted_amount = null ): string {
+		return sprintf(
+			/* translators: %1: the successfully charged amount, %2: WooPayments, %3: transaction ID of the payment */
+			__( 'A payment of %1$s was successfully charged using %2$s (%3$s).', 'woocommerce-payments' ),
+			$formatted_amount ?? wc_price( $order->get_total(), [ 'currency' => $order->get_currency() ] ),
+			'WooPayments',
+			$intent_id
+		);
+	}
+
+	/**
 	 * Get content for the success order note when the payment was made in test mode. Kept
 	 * separate from generate_payment_success_note() so the production note stays untouched.
 	 *
@@ -3689,13 +3903,14 @@ class WC_Payments_Order_Service {
 	/**
 	 * Generates the successful capture order note.
 	 *
-	 * @param WC_Order $order     Order object.
-	 * @param string   $intent_id The ID of the intent associated with this order.
-	 * @param string   $charge_id The charge ID related to the intent/order.
+	 * @param WC_Order    $order            Order object.
+	 * @param string      $intent_id        The ID of the intent associated with this order.
+	 * @param string      $charge_id        The charge ID related to the intent/order.
+	 * @param string|null $formatted_amount The captured amount, formatted. Defaults to the order total.
 	 *
 	 * @return string
 	 */
-	private function generate_capture_success_note( $order, $intent_id, $charge_id ) {
+	private function generate_capture_success_note( $order, $intent_id, $charge_id, $formatted_amount = null ) {
 		$transaction_url = WC_Payments_Utils::compose_transaction_url( $intent_id, $charge_id );
 		$note            = sprintf(
 			WC_Payments_Utils::esc_interpolated_html(
@@ -3706,7 +3921,7 @@ class WC_Payments_Order_Service {
 					'a'      => ! empty( $transaction_url ) ? '<a href="%4$s" target="_blank" rel="noopener noreferrer">' : '<code>',
 				]
 			),
-			$this->get_order_amount( $order ),
+			$formatted_amount ?? $this->get_order_amount( $order ),
 			'WooPayments',
 			WC_Payments_Utils::get_transaction_url_id( $intent_id, $charge_id ),
 			$transaction_url
@@ -4481,6 +4696,10 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	private function enqueue_add_fee_breakdown_to_order_notes( WC_Order $order, string $intent_id, ?string $amazon_pay_funding_type = null ) {
+		if ( $this->should_skip_fee_breakdown( $order->get_id(), $intent_id ) ) {
+			return;
+		}
+
 		if ( $this->should_write_fee_breakdown_note_from_webhook( $order, $amazon_pay_funding_type ) ) {
 			WC_Payments::get_action_scheduler_service()->schedule_job(
 				time() + HOUR_IN_SECONDS,
@@ -4528,6 +4747,33 @@ class WC_Payments_Order_Service {
 		}
 		$type = $charge->get_payment_method_details()['amazon_pay']['funding']['type'] ?? null;
 		return is_string( $type ) ? $type : null;
+	}
+
+	/**
+	 * Whether to skip the Fee details note because the intent is not a PaymentIntent, the only intent with a charge
+	 * and fees. Logs the skip.
+	 *
+	 * A $0 order, such as a WooCommerce Subscriptions resubscribe, completes from a SetupIntent (`seti_`), and the
+	 * timeline endpoint rejects any intent ID but a PaymentIntent's with a 400.
+	 *
+	 * @param int|string $order_id  The order ID, for the log.
+	 * @param mixed      $intent_id The intent ID. Mixed because the job callback's argument is untyped.
+	 *
+	 * @return bool
+	 */
+	private function should_skip_fee_breakdown( $order_id, $intent_id ): bool {
+		if ( is_string( $intent_id ) && 0 === strpos( $intent_id, 'pi_' ) ) {
+			return false;
+		}
+
+		Logger::log(
+			sprintf(
+				'Skipping the fee breakdown note for order %1$s: %2$s is not a payment intent.',
+				$order_id,
+				is_string( $intent_id ) ? $intent_id : wp_json_encode( $intent_id )
+			)
+		);
+		return true;
 	}
 
 	/**

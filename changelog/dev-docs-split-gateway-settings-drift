@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Document how drifted per-gateway payment method lists drop a method from the shortcode checkout, and how to keep them in sync in tests

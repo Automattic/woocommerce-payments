@@ -1,7 +1,8 @@
 services:
   playwright:
     # The image ships the browsers of one Playwright version, so it must match the installed
-    # `@playwright/test`. The tests/e2e/test-e2e*.sh scripts set PLAYWRIGHT_VERSION from it.
+    # `@playwright/test` (tests/e2e/package.json). The tests/e2e/test-e2e*.sh scripts set
+    # PLAYWRIGHT_VERSION from it.
     image: mcr.microsoft.com/playwright:v${PLAYWRIGHT_VERSION:?run the tests through pnpm run test:e2e, which sets PLAYWRIGHT_VERSION}-jammy
     working_dir: /woopayments
     volumes:
