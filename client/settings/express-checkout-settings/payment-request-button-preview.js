@@ -31,12 +31,14 @@ const buttonSizeToPxMap = {
 	large: 55,
 };
 
-const getButtonHeight = ( size ) =>
-	buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium;
-
-const WooPayButtonPreview = ( { size, buttonType, theme, radius } ) => {
+const WooPayButtonPreview = ( {
+	size,
+	buttonHeight,
+	buttonType,
+	theme,
+	radius,
+} ) => {
 	const preferredCard = usePreferredCard();
-	const buttonHeight = getButtonHeight( size );
 
 	return (
 		<WoopayExpressCheckoutButton
@@ -86,7 +88,7 @@ const PaymentRequestButtonPreview = () => {
 	const [ isWooPayEnabled ] = useWooPayEnabledSettings();
 	const [ isPaymentRequestEnabled ] = usePaymentRequestEnabledSettings();
 	const [ isAmazonPayEnabled ] = useAmazonPayEnabledSettings();
-	const buttonHeight = getButtonHeight( size );
+	const buttonHeight = buttonSizeToPxMap[ size ] || buttonSizeToPxMap.medium;
 	const amazonPayButtonAttributes = useMemo(
 		() => ( { height: buttonHeight, borderRadius: radius } ),
 		[ buttonHeight, radius ]
@@ -117,6 +119,7 @@ const PaymentRequestButtonPreview = () => {
 	const woopayPreview = isWooPayEnabled ? (
 		<WooPayButtonPreview
 			size={ size }
+			buttonHeight={ buttonHeight }
 			buttonType={ buttonType }
 			theme={ theme }
 			radius={ radius }
