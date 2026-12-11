@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Load WooPay Direct Checkout without React, wp-data and lodash, so pages with a Mini-Cart stop loading those scripts for it.

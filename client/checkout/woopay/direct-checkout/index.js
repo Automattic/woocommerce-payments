@@ -2,14 +2,15 @@
 /**
  * External dependencies
  */
-import { dispatch, select } from '@wordpress/data';
 import { addAction } from '@wordpress/hooks';
-import { debounce } from 'lodash';
 /**
  * Internal dependencies
  */
 import { WC_STORE_CART } from 'wcpay/checkout/constants';
-import { waitMilliseconds } from 'wcpay/checkout/woopay/direct-checkout/utils';
+import {
+	debounce,
+	waitMilliseconds,
+} from 'wcpay/checkout/woopay/direct-checkout/utils';
 import WooPayDirectCheckout from 'wcpay/checkout/woopay/direct-checkout/woopay-direct-checkout';
 import { shouldSkipWooPay } from 'wcpay/checkout/woopay/utils';
 
@@ -46,6 +47,25 @@ const shouldPrefetchEncryptedSessionData = async () => {
 };
 
 /**
+ * The WooCommerce Blocks cart store, read from the `wp.data` global. Its callers only run from
+ * the Cart block's own hooks, which fire on pages that load `wp.data`, so Direct Checkout does not
+ * declare `wp-data` (and React with it) on every page with a Mini-Cart.
+ *
+ * @return {{select: Object, dispatch: Object}|null} The store's selectors and actions, or null without `wp.data`.
+ */
+const getCartStore = () => {
+	const data = window.wp?.data;
+	if ( ! data?.select || ! data?.dispatch ) {
+		return null;
+	}
+
+	return {
+		select: data.select( WC_STORE_CART ),
+		dispatch: data.dispatch( WC_STORE_CART ),
+	};
+};
+
+/**
  * Prefetches the WooPay session again once the cart settles.
  * Several events often report the same change, so this waits for them to stop.
  */
@@ -66,7 +86,7 @@ const handleCartChange = () => {
  * maybePrefetchEncryptedSessionData when the quantity of an item is being updated
  * multiple times in quick succession.
  *
- * @type {DebouncedFunc<(function({product: *}): Promise<void>)|*>} The debounced callback function.
+ * @type {Function} The debounced callback function.
  */
 const debounceSetItemQtyCallback = debounce( async ( { product } ) => {
 	WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched();
@@ -74,8 +94,12 @@ const debounceSetItemQtyCallback = debounce( async ( { product } ) => {
 		return;
 	}
 
-	const cartStore = select( WC_STORE_CART );
-	const cartDispatch = dispatch( WC_STORE_CART );
+	const store = getCartStore();
+	if ( ! store ) {
+		handleCartChange();
+		return;
+	}
+	const { select: cartStore, dispatch: cartDispatch } = store;
 
 	// product's quantity is being updated so set itemIsPendingQuantity to true. Expect
 	// the wcblocks-cart to set itemIsPendingQuantity to false after the quantity is updated.
@@ -110,8 +134,12 @@ const removeItemCallback = async ( { product } ) => {
 		return;
 	}
 
-	const cartStore = select( WC_STORE_CART );
-	const cartDispatch = dispatch( WC_STORE_CART );
+	const store = getCartStore();
+	if ( ! store ) {
+		handleCartChange();
+		return;
+	}
+	const { select: cartStore, dispatch: cartDispatch } = store;
 
 	// product is being removed so set itemIsPendingDelete to true. Expect the
 	// wcblocks-cart to set itemIsPendingDelete to false after the item is removed.
