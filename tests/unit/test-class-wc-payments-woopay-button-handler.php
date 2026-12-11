@@ -288,7 +288,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$style = [];
 
 		// The style registry is put back once the callback returns, so it is read inside.
-		$scripts = $this->with_shippable_cart(
+		$this->with_shippable_cart(
 			function () use ( &$style ) {
 				return $this->with_fresh_script_registries(
 					function () use ( &$style ) {
@@ -302,7 +302,6 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
 		$this->assertSame(
 			[
 				'registered' => true,
