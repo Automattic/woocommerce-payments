@@ -24,18 +24,18 @@ trait WCPay_Checkout_Endpoint_Fixture {
 	private $checkout_endpoint_page_filter;
 
 	/**
-	 * The WooPayments database cache and account service before the fixture replaced them.
+	 * The WooPayments database cache before the fixture replaced it. WCPAY_UnitTestCase puts the account service back.
 	 *
-	 * @var array|null
+	 * @var Database_Cache|null
 	 */
-	private $checkout_endpoint_original_cache_and_account;
+	private $checkout_endpoint_original_database_cache;
 
 	/**
-	 * WooCommerce's cached cart and checkout page types before the fixture first cleared them.
+	 * The request URI and path info before go_to() replaced them.
 	 *
 	 * @var array|null
 	 */
-	private $checkout_endpoint_original_page_types;
+	private $checkout_endpoint_original_server;
 
 	/**
 	 * Cart, session and fraud prevention service before the fixture gave the shopper an empty cart. The service is
@@ -60,9 +60,8 @@ trait WCPay_Checkout_Endpoint_Fixture {
 	 *
 	 * @param array  $endpoint_args Endpoint query arguments, such as `[ 'order-pay' => '7727', 'order-received' => '' ]`.
 	 * @param string $content       Checkout page content. The checkout block when empty.
-	 * @return int The checkout page ID.
 	 */
-	private function view_checkout_endpoint( array $endpoint_args, string $content = '' ): int {
+	private function view_checkout_endpoint( array $endpoint_args, string $content = '' ): void {
 		$page_id                             = self::factory()->post->create(
 			[
 				'post_type'    => 'page',
@@ -81,31 +80,23 @@ trait WCPay_Checkout_Endpoint_Fixture {
 		if ( is_object( $shared_session ) ) {
 			remove_action( 'wp', [ $shared_session, 'maybe_set_customer_session_cookie' ], 99 );
 		}
+		$this->checkout_endpoint_original_server = $this->checkout_endpoint_original_server ?? array_intersect_key( $_SERVER, array_flip( [ 'REQUEST_URI', 'PATH_INFO' ] ) );
 		$this->go_to( add_query_arg( $endpoint_args, get_permalink( $page_id ) ) );
 		// WooCommerce works out once per request whether the page is the cart or checkout; this is a new request.
-		$this->set_cached_page_types( [] );
-
-		return $page_id;
+		self::reset_cached_page_types();
 	}
 
 	/**
-	 * Sets WooCommerce's per-request cache of the cart and checkout page types, remembering the first values it replaces.
-	 *
-	 * @param array $values Property name => value; missing properties are cleared.
+	 * Clears WooCommerce's per-request cache of whether the page is the cart or checkout.
 	 */
-	private function set_cached_page_types( array $values ) {
+	private static function reset_cached_page_types() {
 		$class = \Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils::class;
 		foreach ( [ 'is_cart_page', 'is_checkout_page' ] as $name ) {
-			if ( ! property_exists( $class, $name ) ) {
-				continue;
+			if ( property_exists( $class, $name ) ) {
+				$property = new ReflectionProperty( $class, $name );
+				$property->setAccessible( true );
+				$property->setValue( null, null );
 			}
-			$property = new ReflectionProperty( $class, $name );
-			$property->setAccessible( true );
-			if ( null === $this->checkout_endpoint_original_page_types || ! array_key_exists( $name, $this->checkout_endpoint_original_page_types ) ) {
-				$this->checkout_endpoint_original_page_types          = $this->checkout_endpoint_original_page_types ?? [];
-				$this->checkout_endpoint_original_page_types[ $name ] = $property->getValue();
-			}
-			$property->setValue( null, $values[ $name ] ?? null );
 		}
 	}
 
@@ -150,7 +141,7 @@ trait WCPay_Checkout_Endpoint_Fixture {
 			new WC_Payments_Redirect_Service( $api_client )
 		);
 
-		$this->checkout_endpoint_original_cache_and_account = $this->checkout_endpoint_original_cache_and_account ?? [ WC_Payments::get_database_cache(), WC_Payments::get_account_service() ];
+		$this->checkout_endpoint_original_database_cache = $this->checkout_endpoint_original_database_cache ?? WC_Payments::get_database_cache();
 		WC_Payments::set_database_cache( $cache );
 		WC_Payments::set_account_service( $account );
 
@@ -261,19 +252,19 @@ trait WCPay_Checkout_Endpoint_Fixture {
 			$GLOBALS['wp_the_query'] = new WP_Query();
 			$GLOBALS['wp_query']     = $GLOBALS['wp_the_query'];
 			// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
+			self::reset_cached_page_types();
 		}
-		if ( null !== $this->checkout_endpoint_original_page_types ) {
-			$this->set_cached_page_types( $this->checkout_endpoint_original_page_types );
-			$this->checkout_endpoint_original_page_types = null;
+		if ( null !== $this->checkout_endpoint_original_server ) {
+			unset( $_SERVER['REQUEST_URI'], $_SERVER['PATH_INFO'] );
+			$_SERVER                                 = array_merge( $_SERVER, $this->checkout_endpoint_original_server );
+			$this->checkout_endpoint_original_server = null;
 		}
 		if ( isset( $GLOBALS['wp'] ) ) {
 			unset( $GLOBALS['wp']->query_vars['order-received'], $GLOBALS['wp']->query_vars['order-pay'] );
 		}
-		if ( null !== $this->checkout_endpoint_original_cache_and_account ) {
-			[ $cache, $account ] = $this->checkout_endpoint_original_cache_and_account;
-			WC_Payments::set_database_cache( $cache );
-			WC_Payments::set_account_service( $account );
-			$this->checkout_endpoint_original_cache_and_account = null;
+		if ( null !== $this->checkout_endpoint_original_database_cache ) {
+			WC_Payments::set_database_cache( $this->checkout_endpoint_original_database_cache );
+			$this->checkout_endpoint_original_database_cache = null;
 		}
 		if ( null !== $this->checkout_endpoint_original_cart_and_session ) {
 			[ WC()->cart, WC()->session, $fraud_prevention_service ] = $this->checkout_endpoint_original_cart_and_session;
