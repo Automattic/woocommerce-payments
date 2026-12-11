@@ -168,25 +168,12 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 				( name ) => ( { name, component: `/${ name }.svg` } )
 			)
 		);
-		const resizeListeners = new Set();
-		const add = window.addEventListener.bind( window );
-		const remove = window.removeEventListener.bind( window );
-		const addSpy = jest
-			.spyOn( window, 'addEventListener' )
-			.mockImplementation( ( type, listener, options ) => {
-				if ( type === 'resize' ) {
-					resizeListeners.add( listener );
-				}
-				return add( type, listener, options );
-			} );
-		const removeSpy = jest
-			.spyOn( window, 'removeEventListener' )
-			.mockImplementation( ( type, listener, options ) => {
-				if ( type === 'resize' ) {
-					resizeListeners.delete( listener );
-				}
-				return remove( type, listener, options );
-			} );
+		const addSpy = jest.spyOn( window, 'addEventListener' );
+		const removeSpy = jest.spyOn( window, 'removeEventListener' );
+		const resizeListeners = ( spy ) =>
+			spy.mock.calls
+				.filter( ( [ type ] ) => type === 'resize' )
+				.map( ( [ , listener ] ) => listener );
 
 		try {
 			for ( let replacement = 0; replacement < 3; replacement++ ) {
@@ -195,7 +182,12 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 				$( document.body ).trigger( 'updated_checkout' );
 			}
 
-			expect( resizeListeners.size ).toBe( 1 );
+			const removed = resizeListeners( removeSpy );
+			expect(
+				resizeListeners( addSpy ).filter(
+					( listener ) => ! removed.includes( listener )
+				)
+			).toHaveLength( 1 );
 
 			// The listener that is left belongs to the label on the page.
 			window.innerWidth = TABLET_WIDTH;
@@ -207,8 +199,8 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 				)
 			).toHaveLength( 1 );
 		} finally {
-			resizeListeners.forEach( ( listener ) =>
-				remove( 'resize', listener )
+			resizeListeners( addSpy ).forEach( ( listener ) =>
+				window.removeEventListener( 'resize', listener )
 			);
 			addSpy.mockRestore();
 			removeSpy.mockRestore();
