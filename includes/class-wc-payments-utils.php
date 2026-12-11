@@ -1059,14 +1059,7 @@ class WC_Payments_Utils {
 	 * @return bool True if any BNPL method is available, false otherwise.
 	 */
 	public static function is_any_bnpl_supporting_country( array $enabled_methods, string $country_code, string $currency_code ): bool {
-		foreach ( $enabled_methods as $method ) {
-			$limits = self::get_bnpl_limits_per_currency( $method );
-			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return [] !== self::get_bnpl_amount_ranges( $enabled_methods, $country_code, $currency_code );
 	}
 
 	/**
