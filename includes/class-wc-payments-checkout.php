@@ -706,9 +706,13 @@ class WC_Payments_Checkout {
 		/**
 		 * Filters whether Link's own save prompt replaces the store's save prompt for cards.
 		 *
-		 * Runs only while Link is shown at checkout. Return false to keep offering the store's
-		 * "Save payment information to my account" option for cards, on classic and blocks
-		 * checkout; shoppers then see both prompts.
+		 * Runs whenever the payment methods config is built for cards while Link is shown, which
+		 * includes the block editor, cart and product pages (for express checkout) and tracking,
+		 * not only checkout. Callbacks must not assume a cart or checkout context.
+		 *
+		 * Return false to keep offering the store's "Save payment information to my account" option
+		 * for cards, on classic and blocks checkout; shoppers then see both prompts. Only a boolean
+		 * false keeps the store prompt; any other value leaves it hidden.
 		 *
 		 * @since 11.4.0
 		 *
