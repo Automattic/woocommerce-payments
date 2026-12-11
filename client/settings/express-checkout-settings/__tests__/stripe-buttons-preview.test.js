@@ -7,16 +7,17 @@ import { loadStripe } from '@stripe/stripe-js/pure';
 /**
  * Internal dependencies
  */
-import GeneralPaymentRequestButtonSettings from '../general-payment-request-button-settings';
+import StripeButtonsPreview from '../stripe-buttons-preview';
 
 jest.mock( '@stripe/stripe-js/pure', () => ( {
 	loadStripe: jest.fn().mockReturnValue( null ),
 } ) );
-jest.mock( '@stripe/react-stripe-js', () => ( {
-	Elements: jest.fn().mockReturnValue( null ),
-} ) );
-jest.mock( '../express-checkout-settings-notices', () => () => null );
-jest.mock( '../payment-request-button-preview', () => () => null );
+jest.mock(
+	'wcpay/express-checkout/block-buttons/components/express-checkout-preview',
+	() => ( {
+		ExpressCheckoutPreviewComponent: () => null,
+	} )
+);
 jest.mock( 'utils/express-checkout', () => ( {
 	getExpressCheckoutConfig: jest.fn().mockReturnValue( {
 		publishableKey: 'pk_test_123',
@@ -24,16 +25,10 @@ jest.mock( 'utils/express-checkout', () => ( {
 		locale: 'en',
 	} ),
 } ) );
-jest.mock( 'wcpay/data/settings', () => ( {
-	usePaymentRequestButtonType: jest.fn().mockReturnValue( [ 'default' ] ),
-	usePaymentRequestButtonSize: jest.fn().mockReturnValue( [ 'small' ] ),
-	usePaymentRequestButtonTheme: jest.fn().mockReturnValue( [ 'dark' ] ),
-	usePaymentRequestButtonBorderRadius: jest.fn().mockReturnValue( [ 4 ] ),
-} ) );
 
 const DAHLIA_URL = 'https://js.stripe.com/dahlia/stripe.js';
 
-describe( 'GeneralPaymentRequestButtonSettings', () => {
+describe( 'StripeButtonsPreview', () => {
 	let originalWcpaySettings;
 
 	beforeEach( () => {
@@ -46,7 +41,9 @@ describe( 'GeneralPaymentRequestButtonSettings', () => {
 		document.body.innerHTML = '';
 	} );
 
-	it( 'adds the configured Stripe.js tag before loading Stripe', () => {
+	// Stripe is loaded once per page, so this test also covers that a re-render
+	// doesn't load it again.
+	it( 'adds the configured Stripe.js tag before loading Stripe, once', () => {
 		let sourcesWhenLoading = [];
 		loadStripe.mockImplementation( () => {
 			sourcesWhenLoading = Array.from(
@@ -57,10 +54,16 @@ describe( 'GeneralPaymentRequestButtonSettings', () => {
 			return null;
 		} );
 
-		render( <GeneralPaymentRequestButtonSettings type="google_pay" /> );
+		const { rerender } = render(
+			<StripeButtonsPreview height={ 48 } theme="dark" radius={ 4 } />
+		);
+		rerender(
+			<StripeButtonsPreview height={ 55 } theme="dark" radius={ 4 } />
+		);
 
 		expect( sourcesWhenLoading ).toEqual( [
 			'https://js.stripe.com/dahlia/stripe.js',
 		] );
+		expect( loadStripe ).toHaveBeenCalledTimes( 1 );
 	} );
 } );

@@ -12,25 +12,17 @@ import { render as baseRender, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import PaymentRequestButtonPreview from '../payment-request-button-preview';
+import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
 
 jest.mock( '@wordpress/a11y', () => ( {
 	...jest.requireActual( '@wordpress/a11y' ),
 	speak: jest.fn(),
 } ) );
 
-jest.mock(
-	'wcpay/express-checkout/block-buttons/components/express-checkout-preview',
-	() => ( {
-		ExpressCheckoutPreviewComponent: () => (
-			<button type="submit">Stripe button mock</button>
-		),
-	} )
-);
-
-jest.mock( '@stripe/react-stripe-js', () => ( {
-	useStripe: jest.fn(),
-} ) );
+// Stripe loading is covered in stripe-buttons-preview.test.js.
+jest.mock( '../stripe-buttons-preview', () => () => (
+	<button type="submit">Stripe button mock</button>
+) );
 
 // Defaults are set in `beforeEach`.
 const mockIsPaymentRequestEnabled = jest.fn();
@@ -82,10 +74,10 @@ const render = ( ui, options ) =>
 		...options,
 	} );
 
-// The preview only renders the buttons on an HTTPS page, which the
+// The Apple Pay / Google Pay preview only renders on an HTTPS page, which the
 // `@jest-environment-options` URL above provides. `window.location` cannot be
 // swapped out: jsdom marks it unforgeable.
-describe( 'PaymentRequestButtonPreview', () => {
+describe( 'ExpressCheckoutButtonsPreview', () => {
 	beforeEach( () => {
 		mockIsPaymentRequestEnabled.mockReturnValue( true );
 		mockIsAmazonPayEnabled.mockReturnValue( false );
@@ -98,8 +90,9 @@ describe( 'PaymentRequestButtonPreview', () => {
 	} );
 
 	it( 'displays the button preview', async () => {
-		render( <PaymentRequestButtonPreview /> );
+		render( <ExpressCheckoutButtonsPreview /> );
 
+		expect( screen.getByText( 'Preview' ) ).toBeInTheDocument();
 		expect(
 			await screen.findByText( 'Stripe button mock' )
 		).toBeInTheDocument();
@@ -122,7 +115,7 @@ describe( 'PaymentRequestButtonPreview', () => {
 		mockButtonSize.mockReturnValue( 'large' );
 		mockButtonRadius.mockReturnValue( 12 );
 
-		render( <PaymentRequestButtonPreview /> );
+		render( <ExpressCheckoutButtonsPreview /> );
 
 		const amazonPayButton = await screen.findByRole( 'button', {
 			name: 'Amazon Pay',
@@ -134,15 +127,19 @@ describe( 'PaymentRequestButtonPreview', () => {
 		expect( screen.getByText( 'Stripe button mock' ) ).toBeInTheDocument();
 	} );
 
-	it( 'renders the Amazon Pay placeholder when it is the only enabled express checkout', async () => {
+	it( 'renders only the Amazon Pay placeholder when it is the only enabled express checkout', async () => {
 		mockIsPaymentRequestEnabled.mockReturnValue( false );
 		mockIsAmazonPayEnabled.mockReturnValue( true );
 
-		render( <PaymentRequestButtonPreview /> );
+		render( <ExpressCheckoutButtonsPreview /> );
 
 		expect(
 			await screen.findByRole( 'button', { name: 'Amazon Pay' } )
 		).toBeInTheDocument();
+		// Without Apple Pay / Google Pay, the page doesn't set up Stripe.
+		expect(
+			screen.queryByText( 'Stripe button mock' )
+		).not.toBeInTheDocument();
 		expect(
 			screen.queryByText( /activate at least one express checkout/, {
 				ignore: '.a11y-speak-region',
@@ -153,7 +150,7 @@ describe( 'PaymentRequestButtonPreview', () => {
 	it( 'asks to activate an express checkout when all of them are disabled', async () => {
 		mockIsPaymentRequestEnabled.mockReturnValue( false );
 
-		render( <PaymentRequestButtonPreview /> );
+		render( <ExpressCheckoutButtonsPreview /> );
 
 		expect(
 			await screen.findByText( /activate at least one express checkout/, {
@@ -169,7 +166,7 @@ describe( 'PaymentRequestButtonPreview', () => {
 		mockIsAmazonPayEnabled.mockReturnValue( true );
 		mockButtonRadius.mockReturnValue( 0 );
 
-		render( <PaymentRequestButtonPreview /> );
+		render( <ExpressCheckoutButtonsPreview /> );
 
 		expect(
 			await screen.findByRole( 'button', { name: 'Amazon Pay' } )
