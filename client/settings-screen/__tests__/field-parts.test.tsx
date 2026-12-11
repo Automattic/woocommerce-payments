@@ -3,11 +3,25 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import { expressCheckoutLocation, getFieldParts } from '../field-parts';
+import { recordEvent } from 'wcpay/tracks';
+
+jest.mock( 'wcpay/tracks', () => ( { recordEvent: jest.fn() } ) );
+jest.mock(
+	'wcpay/components/sandbox-mode-switch-to-live-notice/modal',
+	() => () => <div role="dialog" aria-label="Set up live payments" />
+);
+
+declare const global: {
+	wcpaySettingsScreenConfig: typeof wcpaySettingsScreenConfig;
+};
+
+type RenderedPart = React.ComponentType< { item: Record< string, unknown > } >;
 
 describe( 'expressCheckoutLocation', () => {
 	const parts = expressCheckoutLocation( 'woopay', 'cart' );
@@ -42,9 +56,7 @@ describe( 'expressCheckoutLocation', () => {
 
 describe( 'payout schedule notice', () => {
 	const { payout_schedule_notice: notice } = getFieldParts();
-	const Notice = notice.render as React.ComponentType< {
-		item: Record< string, unknown >;
-	} >;
+	const Notice = notice.render as RenderedPart;
 	const unlocked = {
 		deposit_status: 'enabled',
 		deposit_restrictions: 'deposits_unrestricted',
@@ -71,10 +83,16 @@ describe( 'payout schedule notice', () => {
 			/>
 		);
 		expect(
-			screen.getByText( /currently unavailable for your store/, {
-				selector: '.wcpay-inline-notice__content',
-			} )
+			screen.getByText( /currently unavailable for your store/ )
 		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', {
+				name: 'Learn more about payout schedules (opens in a new tab)',
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/payouts/payout-schedule/'
+		);
 	} );
 
 	it( 'explains the waiting period for new accounts', () => {
@@ -87,9 +105,7 @@ describe( 'payout schedule notice', () => {
 			/>
 		);
 		expect(
-			screen.getByText( /7-day waiting period/, {
-				selector: '.wcpay-inline-notice__content',
-			} )
+			screen.getByText( /7-day waiting period/ )
 		).toBeInTheDocument();
 	} );
 } );
@@ -102,4 +118,60 @@ it( 'shows the fraud protection error only when the rules failed to load', () =>
 	expect(
 		error.isVisible?.( { advanced_fraud_protection_settings: [] } )
 	).toBe( false );
+} );
+
+it( 'explains that the fraud protection settings failed to load', () => {
+	const Error = getFieldParts().fraud_protection_error.render as RenderedPart;
+	render( <Error item={ {} } /> );
+
+	expect(
+		screen.getByText(
+			'There was an error retrieving your fraud protection settings. Please refresh the page to try again.'
+		)
+	).toBeInTheDocument();
+} );
+
+it( 'links Configure to the advanced fraud protection sub-page', () => {
+	global.wcpaySettingsScreenConfig = {
+		fraudRulesUrl: '/wp-admin/admin.php?page=fraud-protection',
+	} as typeof wcpaySettingsScreenConfig;
+	const Link = getFieldParts().fraud_rules_link.render as RenderedPart;
+	render( <Link item={ {} } /> );
+
+	expect( screen.getByRole( 'link', { name: 'Configure' } ) ).toHaveAttribute(
+		'href',
+		'/wp-admin/admin.php?page=fraud-protection'
+	);
+} );
+
+describe( 'test account notice', () => {
+	const Notice = getFieldParts().test_account_notice.render as RenderedPart;
+
+	it( 'opens the live payments setup and links to the test account docs', async () => {
+		render( <Notice item={ {} } /> );
+
+		expect(
+			screen.getByText( 'You’re using a test account' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', {
+				name: 'Learn more (opens in a new tab)',
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/testing-and-troubleshooting/test-accounts/'
+		);
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Activate payments' } )
+		);
+
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'wcpay_settings_setup_live_payments_click',
+			{ source: 'wcadmin-settings-screen' }
+		);
+		expect(
+			screen.getByRole( 'dialog', { name: 'Set up live payments' } )
+		).toBeInTheDocument();
+	} );
 } );

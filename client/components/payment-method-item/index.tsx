@@ -7,7 +7,9 @@ import PaymentMethodItemBody from './body';
 import PaymentMethodItemSubgroup from './subgroup';
 import PaymentMethodItemAction from './action';
 
-export { default as PaymentMethodItemToggleContext } from './toggle-context';
+export { default as PaymentMethodItemSettingsScreenContext } from './settings-screen-context';
+export type { PaymentMethodItemSettingsScreen } from './settings-screen-context';
+export type { PaymentMethodItemCheckboxProps } from './types';
 
 const PaymentMethodItem = Object.assign( PaymentMethodItemRoot, {
 	Checkbox: PaymentMethodItemCheckbox,

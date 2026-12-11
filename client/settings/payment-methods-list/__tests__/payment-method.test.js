@@ -13,7 +13,7 @@ import user from '@testing-library/user-event';
 import PaymentMethod from '../payment-method';
 import DuplicatedPaymentMethodsContext from '../../settings-manager/duplicated-payment-methods-context';
 import WCPaySettingsContext from '../../wcpay-settings-context';
-import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
+import { PaymentMethodItemSettingsScreenContext } from 'wcpay/components/payment-method-item';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import {
 	useEnabledPaymentMethodIds,
@@ -151,14 +151,16 @@ describe( 'PaymentMethod', () => {
 
 	it( 'leaves out the required label and card brand logos on the settings screen', () => {
 		const { container } = render(
-			<PaymentMethodItemToggleContext.Provider value={ true }>
+			<PaymentMethodItemSettingsScreenContext.Provider
+				value={ { Checkbox: () => null } }
+			>
 				<PaymentMethod
 					id="card"
 					label="Card"
 					description="Bar"
 					locked={ false }
 				/>
-			</PaymentMethodItemToggleContext.Provider>
+			</PaymentMethodItemSettingsScreenContext.Provider>
 		);
 
 		expect( screen.queryByText( '(Required)' ) ).not.toBeInTheDocument();

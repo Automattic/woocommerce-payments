@@ -745,10 +745,17 @@ class SettingsScreenService {
 			$fields[] = $select( 'payment_request_button_type', __( 'Button label', 'woocommerce-payments' ), 'select' );
 			$fields[] = $select( 'payment_request_button_size', __( 'Button size', 'woocommerce-payments' ), 'radio' );
 			$fields[] = $select( 'payment_request_button_theme', __( 'Theme', 'woocommerce-payments' ), 'radio' );
+			// DataForm's number input, with the 0 to 30 pixel range of the classic page. The express checkout buttons need a radius, so it can't be left empty.
 			$fields[] = [
-				'id'    => 'payment_request_button_border_radius',
-				'type'  => 'integer',
-				'label' => __( 'Corner radius', 'woocommerce-payments' ),
+				'id'          => 'payment_request_button_border_radius',
+				'type'        => 'integer',
+				'label'       => __( 'Corner radius (px)', 'woocommerce-payments' ),
+				'description' => __( 'Controls the corner roundness of express payment buttons.', 'woocommerce-payments' ),
+				'isValid'     => [
+					'required' => true,
+					'min'      => 0,
+					'max'      => 30,
+				],
 			];
 			$fields[] = $read_only( 'button_preview' );
 		}

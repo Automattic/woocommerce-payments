@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import PaymentMethodItem, { PaymentMethodItemToggleContext } from '..';
+import PaymentMethodItem, { PaymentMethodItemSettingsScreenContext } from '..';
 
 const MockIcon = () => <img src="mock-icon.svg" alt="Mock" />;
 
@@ -276,32 +276,36 @@ describe( 'PaymentMethodItem', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	it( 'renders a toggle instead of a checkbox inside the toggle context', async () => {
+	it( 'renders the settings screen’s checkbox inside the settings screen context', () => {
 		const onChange = jest.fn();
+		const SettingsScreenCheckbox = jest.fn( () => null );
 
 		const { container } = render(
-			<PaymentMethodItemToggleContext.Provider value={ true }>
+			<PaymentMethodItemSettingsScreenContext.Provider
+				value={ { Checkbox: SettingsScreenCheckbox } }
+			>
 				<PaymentMethodItem>
 					<PaymentMethodItem.Checkbox
 						label="Test Method"
 						checked={ false }
+						disabled
 						onChange={ onChange }
 					/>
-					<PaymentMethodItem.Body>
-						<PaymentMethodItem.Subgroup label="Test Method" />
-					</PaymentMethodItem.Body>
 				</PaymentMethodItem>
-			</PaymentMethodItemToggleContext.Provider>
+			</PaymentMethodItemSettingsScreenContext.Provider>
 		);
 
-		expect(
-			container.querySelector( '.components-form-toggle' )
-		).toBeInTheDocument();
+		expect( SettingsScreenCheckbox ).toHaveBeenCalledWith(
+			{
+				label: 'Test Method',
+				checked: false,
+				disabled: true,
+				onChange,
+			},
+			undefined
+		);
 		expect(
 			container.querySelector( '.components-checkbox-control' )
 		).not.toBeInTheDocument();
-
-		await userEvent.click( screen.getByLabelText( 'Test Method' ) );
-		expect( onChange ).toHaveBeenCalledWith( true );
 	} );
 } );

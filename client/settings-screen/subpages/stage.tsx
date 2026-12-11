@@ -3,14 +3,13 @@
  */
 import React, { useCallback, useEffect, useState } from 'react';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
-import { Spinner } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
 import { useEntityRecord } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
 import { useParams } from '@wordpress/route';
-import { Button, Notice, Stack } from '@wordpress/ui';
+import { Button, Notice, Spinner, Stack } from '@wordpress/ui';
 import { useViewConfig } from '@wordpress/views';
 import { DataForm, useFormValidity } from 'dataviews-settings-screen';
 import type { Field, Form } from 'dataviews-settings-screen';

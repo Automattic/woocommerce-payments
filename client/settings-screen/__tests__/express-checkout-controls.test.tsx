@@ -2,49 +2,78 @@
  * External dependencies
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
-import { BorderRadiusControl } from '../express-checkout-controls';
+import { polyfillPointerEvent } from 'jest-utils/pointer-event';
+import {
+	WooPayCheckoutPreview,
+	WooPayGlobalThemeSupportControl,
+} from '../express-checkout-controls';
 
-describe( 'BorderRadiusControl', () => {
-	const renderControl = ( onChange = jest.fn() ) => {
+jest.mock(
+	'../../settings/express-checkout-settings/woopay-preview',
+	() => () => <div>WooPay checkout</div>
+);
+
+describe( 'WooPayGlobalThemeSupportControl', () => {
+	polyfillPointerEvent();
+
+	it( 'turns global theme support on', async () => {
+		const onChange = jest.fn();
 		render(
-			<BorderRadiusControl
-				data={ { payment_request_button_border_radius: 4 } }
+			<WooPayGlobalThemeSupportControl
+				data={ { is_woopay_global_theme_support_enabled: false } }
 				onChange={ onChange }
 			/>
 		);
-		return onChange;
-	};
 
-	it( 'saves the radius typed in the number input', () => {
-		const onChange = renderControl();
-
-		fireEvent.change(
-			screen.getByLabelText( 'Border radius, number input' ),
-			{ target: { value: '12' } }
+		await userEvent.click(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable global theme support',
+			} )
 		);
 
-		expect( onChange ).toHaveBeenLastCalledWith( {
-			payment_request_button_border_radius: 12,
+		expect( onChange ).toHaveBeenCalledWith( {
+			is_woopay_global_theme_support_enabled: true,
 		} );
 	} );
 
-	it( 'keeps the radius between 0 and 30', () => {
-		const onChange = renderControl();
-		const input = screen.getByLabelText( 'Border radius, number input' );
+	it( 'describes the setting, marks it as beta and links to the docs', () => {
+		render(
+			<WooPayGlobalThemeSupportControl
+				data={ { is_woopay_global_theme_support_enabled: true } }
+				onChange={ jest.fn() }
+			/>
+		);
 
-		fireEvent.change( input, { target: { value: '45' } } );
-		expect( onChange ).toHaveBeenLastCalledWith( {
-			payment_request_button_border_radius: 30,
-		} );
+		expect(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable global theme support',
+				description: /themed with your store’s brand colors and fonts/,
+			} )
+		).toBeChecked();
+		expect( screen.getByText( 'Beta' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', {
+				name: 'Learn more (opens in a new tab)',
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance'
+		);
+	} );
+} );
 
-		fireEvent.change( input, { target: { value: '' } } );
-		expect( onChange ).toHaveBeenLastCalledWith( {
-			payment_request_button_border_radius: 0,
-		} );
+describe( 'WooPayCheckoutPreview', () => {
+	it( 'labels the preview', () => {
+		render( <WooPayCheckoutPreview item={ {} } /> );
+
+		expect(
+			screen.getByRole( 'group', { name: 'Preview of checkout' } )
+		).toHaveTextContent( 'WooPay checkout' );
 	} );
 } );
