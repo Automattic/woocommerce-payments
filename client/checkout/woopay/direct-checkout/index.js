@@ -51,19 +51,12 @@ const shouldPrefetchEncryptedSessionData = async () => {
  * the Cart block's own hooks, which fire on pages that load `wp.data`, so Direct Checkout does not
  * declare `wp-data` (and React with it) on every page with a Mini-Cart.
  *
- * @return {{select: Object, dispatch: Object}|null} The store's selectors and actions, or null without `wp.data`.
+ * @return {{select: Object, dispatch: Object}} The store's selectors and actions.
  */
-const getCartStore = () => {
-	const data = window.wp?.data;
-	if ( ! data?.select || ! data?.dispatch ) {
-		return null;
-	}
-
-	return {
-		select: data.select( WC_STORE_CART ),
-		dispatch: data.dispatch( WC_STORE_CART ),
-	};
-};
+const getCartStore = () => ( {
+	select: window.wp.data.select( WC_STORE_CART ),
+	dispatch: window.wp.data.dispatch( WC_STORE_CART ),
+} );
 
 /**
  * Prefetches the WooPay session again once the cart settles.
@@ -94,12 +87,7 @@ const debounceSetItemQtyCallback = debounce( async ( { product } ) => {
 		return;
 	}
 
-	const store = getCartStore();
-	if ( ! store ) {
-		handleCartChange();
-		return;
-	}
-	const { select: cartStore, dispatch: cartDispatch } = store;
+	const { select: cartStore, dispatch: cartDispatch } = getCartStore();
 
 	// product's quantity is being updated so set itemIsPendingQuantity to true. Expect
 	// the wcblocks-cart to set itemIsPendingQuantity to false after the quantity is updated.
@@ -134,12 +122,7 @@ const removeItemCallback = async ( { product } ) => {
 		return;
 	}
 
-	const store = getCartStore();
-	if ( ! store ) {
-		handleCartChange();
-		return;
-	}
-	const { select: cartStore, dispatch: cartDispatch } = store;
+	const { select: cartStore, dispatch: cartDispatch } = getCartStore();
 
 	// product is being removed so set itemIsPendingDelete to true. Expect the
 	// wcblocks-cart to set itemIsPendingDelete to false after the item is removed.
