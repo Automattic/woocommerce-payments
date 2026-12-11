@@ -286,6 +286,16 @@
 	padding-block: var( --wpds-dimension-padding-sm, 8px );
 }
 
+// WordPress admin styles give every `dd` a bottom margin, which outranks `Text`'s layered reset.
+.wcpay-settings-screen__fee-row > dd {
+	margin: 0;
+}
+
+// The design system's heading colour outranks the muted class on the "Additional fees" label.
+.wcpay-settings-screen__fee-details .wcpay-settings-screen__item-muted {
+	color: var( --wpds-color-foreground-content-neutral-weak, $gray-700 );
+}
+
 .wcpay-settings-screen__fee-list--base,
 .wcpay-settings-screen__fee-row:not( :last-child ) {
 	border-block-end: var( --wpds-border-width-xs, 1px ) solid
