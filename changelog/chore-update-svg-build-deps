@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+chore: Update the CSS selector parser used by the SVG build tools.
