@@ -249,8 +249,13 @@ export const activateTheme = async ( page: Page, slug: string ) => {
 
 export const disableAllEnabledCurrencies = async ( page: Page ) => {
 	await navigation.goToMultiCurrencySettings( page );
+	// Loading placeholders have no delete button, so wait for the real rows.
 	await expect(
-		page.locator( '.enabled-currencies-list li' ).first()
+		page
+			.locator(
+				'.enabled-currencies-list li.enabled-currency:not(.enabled-currency-placeholder)'
+			)
+			.first()
 	).toBeVisible();
 
 	const enabledCurrencies = page.locator( 'li.enabled-currency' );
