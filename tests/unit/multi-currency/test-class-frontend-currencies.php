@@ -1046,6 +1046,18 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		);
 	}
 
+	public function test_admin_keeps_the_store_decimals_for_a_currency_multi_currency_does_not_offer() {
+		update_option( 'woocommerce_price_num_decimals', 3 );
+
+		$this->with_admin_frontend_currencies(
+			function () {
+				$price = wc_price( 10, [ 'currency' => Currency_Code::BITCOIN ] );
+
+				$this->assertStringContainsString( '10.000', $this->get_plain_price( $price ) );
+			}
+		);
+	}
+
 	/**
 	 * On a zero-decimal store, WC_Abstract_Order::set_total() rounds to the store's 0 decimals while
 	 * admin reads the order, so a 13.19 USD order would load, and show, as 13.
@@ -1063,6 +1075,12 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$multi_currency = $this->createMock( MultiCurrency::class );
 		$multi_currency->method( 'get_default_currency' )->willReturn( new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ) );
 		$multi_currency->method( 'get_enabled_currencies' )->willReturn(
+			[
+				Currency_Code::JAPANESE_YEN         => new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ),
+				Currency_Code::UNITED_STATES_DOLLAR => new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ),
+			]
+		);
+		$multi_currency->method( 'get_available_currencies' )->willReturn(
 			[
 				Currency_Code::JAPANESE_YEN         => new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ),
 				Currency_Code::UNITED_STATES_DOLLAR => new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ),
@@ -1094,10 +1112,22 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 * Runs a test with FrontendCurrencies hooked as it is on an admin screen, then restores the screen.
 	 *
 	 * @param callable           $callback       The test actions.
-	 * @param MultiCurrency|null $multi_currency The MultiCurrency to use, or null for the set_up() mock.
+	 * @param MultiCurrency|null $multi_currency The MultiCurrency to use, or null for the set_up() mock with
+	 *                                           USD, JPY and KWD available.
 	 * @return void
 	 */
 	private function with_admin_frontend_currencies( callable $callback, ?MultiCurrency $multi_currency = null ): void {
+		if ( null === $multi_currency ) {
+			$multi_currency = $this->mock_multi_currency;
+			$multi_currency->method( 'get_available_currencies' )->willReturn(
+				[
+					Currency_Code::UNITED_STATES_DOLLAR => new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ),
+					Currency_Code::JAPANESE_YEN         => new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ),
+					'KWD'                               => new Currency( $this->localization_service, 'KWD' ),
+				]
+			);
+		}
+
 		$keys     = [ 'current_screen', 'typenow', 'taxnow' ];
 		$original = array_intersect_key( $GLOBALS, array_fill_keys( $keys, true ) );
 		try {
@@ -1106,7 +1136,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 				remove_all_filters( $hook );
 			}
 			set_current_screen( 'woocommerce_page_wc-orders' );
-			$admin_currencies = new FrontendCurrencies( $multi_currency ?? $this->mock_multi_currency, $this->localization_service, new Utils(), $this->mock_compatibility );
+			$admin_currencies = new FrontendCurrencies( $multi_currency, $this->localization_service, new Utils(), $this->mock_compatibility );
 			$admin_currencies->init_hooks();
 
 			$callback();

@@ -408,6 +408,12 @@ class FrontendCurrencies {
 			return $args;
 		}
 
+		// Only currencies Multi-Currency can take payments in. Others (e.g. from a crypto gateway) have no
+		// format of their own here, and would get the 2-decimal fallback instead of the store's setting.
+		if ( ! isset( $this->multi_currency->get_available_currencies()[ $currency_code ] ) ) {
+			return $args;
+		}
+
 		$args['decimals'] = absint( $this->localization_service->get_currency_format( $currency_code )['num_decimals'] );
 
 		return $args;
