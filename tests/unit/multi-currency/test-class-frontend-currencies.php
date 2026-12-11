@@ -1046,6 +1046,41 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		);
 	}
 
+	/**
+	 * On a zero-decimal store, WC_Abstract_Order::set_total() rounds to the store's 0 decimals while
+	 * admin reads the order, so a 13.19 USD order would load, and show, as 13.
+	 */
+	public function test_admin_keeps_a_two_decimal_order_total_on_a_zero_decimal_store() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( '13.19' );
+		$order->save();
+		$order_id = $order->get_id();
+
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+
+		$multi_currency = $this->createMock( MultiCurrency::class );
+		$multi_currency->method( 'get_default_currency' )->willReturn( new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ) );
+		$multi_currency->method( 'get_enabled_currencies' )->willReturn(
+			[
+				Currency_Code::JAPANESE_YEN         => new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ),
+				Currency_Code::UNITED_STATES_DOLLAR => new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ),
+			]
+		);
+
+		$this->with_admin_frontend_currencies(
+			function () use ( $order_id ) {
+				wp_cache_flush();
+				$loaded = wc_get_order( $order_id );
+
+				$this->assertSame( '13.19', $loaded->get_total() );
+				$this->assertSame( '$13.19', $this->get_plain_price( wc_price( $loaded->get_total(), [ 'currency' => $loaded->get_currency() ] ) ) );
+			},
+			$multi_currency
+		);
+	}
+
 	public function test_frontend_does_not_register_the_order_currency_price_args_filter() {
 		$this->assertFalse( has_filter( 'wc_price_args', [ $this->frontend_currencies, 'apply_currency_decimals_to_price_args' ] ) );
 	}
@@ -1053,19 +1088,20 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	/**
 	 * Runs a test with FrontendCurrencies hooked as it is on an admin screen, then restores the screen.
 	 *
-	 * @param callable $callback The test actions.
+	 * @param callable           $callback       The test actions.
+	 * @param MultiCurrency|null $multi_currency The MultiCurrency to use, or null for the set_up() mock.
 	 * @return void
 	 */
-	private function with_admin_frontend_currencies( callable $callback ): void {
+	private function with_admin_frontend_currencies( callable $callback, ?MultiCurrency $multi_currency = null ): void {
 		$keys     = [ 'current_screen', 'typenow', 'taxnow' ];
 		$original = array_intersect_key( $GLOBALS, array_fill_keys( $keys, true ) );
 		try {
 			// set_up() hooked an instance as on the storefront; drop it so only the admin hooks apply.
-			foreach ( [ 'wc_get_price_decimals', 'wc_get_price_decimal_separator', 'wc_get_price_thousand_separator', 'woocommerce_price_format', 'option_woocommerce_currency_pos', 'woocommerce_currency' ] as $hook ) {
+			foreach ( [ 'wc_get_price_decimals', 'wc_get_price_decimal_separator', 'wc_get_price_thousand_separator', 'woocommerce_price_format', 'option_woocommerce_currency_pos', 'woocommerce_currency', 'woocommerce_order_class' ] as $hook ) {
 				remove_all_filters( $hook );
 			}
 			set_current_screen( 'woocommerce_page_wc-orders' );
-			$admin_currencies = new FrontendCurrencies( $this->mock_multi_currency, $this->localization_service, $this->mock_utils, $this->mock_compatibility );
+			$admin_currencies = new FrontendCurrencies( $multi_currency ?? $this->mock_multi_currency, $this->localization_service, new Utils(), $this->mock_compatibility );
 			$admin_currencies->init_hooks();
 
 			$callback();

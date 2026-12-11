@@ -184,6 +184,8 @@ class FrontendCurrencies {
 			add_action( 'woocommerce_order_after_calculate_totals', [ $this, 'clear_calculated_order_currency' ], 900 );
 		} else {
 			add_filter( 'wc_price_args', [ $this, 'apply_currency_decimals_to_price_args' ], 900 );
+			add_filter( 'wc_get_price_decimals', [ $this, 'get_order_load_price_decimals' ], 900 );
+			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
 		}
 
 		add_filter( 'woocommerce_thankyou_order_id', [ $this, 'init_order_currency' ] );
@@ -299,24 +301,54 @@ class FrontendCurrencies {
 	 */
 	public function get_price_decimals( $decimals ): int {
 		if ( $this->is_loading_order() ) {
-			// While an order loads, only raise the decimals: the stored total is already rounded to the
-			// order's own currency.
-			$this->init_order_currency_from_query_vars();
-			if ( null !== $this->order_currency ) {
-				$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $this->order_currency )['num_decimals'] ) );
-			}
-
-			// A route without the id (e.g. the Store API) cannot name the order mid-read, so also take the
-			// most decimals of any enabled currency.
-			foreach ( $this->multi_currency->get_enabled_currencies() as $currency ) {
-				$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $currency->get_code() )['num_decimals'] ) );
-			}
-			return $decimals;
+			return $this->get_loading_order_price_decimals( (int) $decimals );
 		}
 
 		$currency_code = $this->get_currency_code();
 		if ( $currency_code !== $this->get_store_currency()->get_code() ) {
 			return absint( $this->localization_service->get_currency_format( $currency_code )['num_decimals'] );
+		}
+		return $decimals;
+	}
+
+	/**
+	 * Returns the decimals to use outside the storefront (admin, cron, admin API).
+	 *
+	 * Only an order read changes them: WC_Abstract_Order::set_total() rounds to wc_get_price_decimals(),
+	 * so on a zero-decimal store a 13.19 USD order would load as 13. Everything else keeps the store's
+	 * setting, which admin saves and reports rely on.
+	 *
+	 * @param int $decimals The store's decimal count.
+	 *
+	 * @return int The number of decimals.
+	 */
+	public function get_order_load_price_decimals( $decimals ): int {
+		if ( ! $this->is_loading_order() ) {
+			return (int) $decimals;
+		}
+
+		return $this->get_loading_order_price_decimals( (int) $decimals );
+	}
+
+	/**
+	 * Returns the decimals that keep an order's stored totals intact while it is read.
+	 *
+	 * @param int $decimals The decimal count before Multi-Currency.
+	 *
+	 * @return int The number of decimals.
+	 */
+	private function get_loading_order_price_decimals( int $decimals ): int {
+		// While an order loads, only raise the decimals: the stored total is already rounded to the
+		// order's own currency.
+		$this->init_order_currency_from_query_vars();
+		if ( null !== $this->order_currency ) {
+			$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $this->order_currency )['num_decimals'] ) );
+		}
+
+		// A route without the id (e.g. the Store API or wp-admin) cannot name the order mid-read, so also
+		// take the most decimals of any enabled currency.
+		foreach ( $this->multi_currency->get_enabled_currencies() as $currency ) {
+			$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $currency->get_code() )['num_decimals'] ) );
 		}
 		return $decimals;
 	}
