@@ -110,6 +110,13 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $gateway_stripe_id = Payment_Method::CARD;
 
+	/**
+	 * Number of times the wcpay_link_replaces_card_save_prompt filter ran.
+	 *
+	 * @var int
+	 */
+	private $link_filter_calls = 0;
+
 	private const CARD_ONLY_FEES = [
 		Payment_Method::CARD => [ 'base' => [] ],
 	];
@@ -240,6 +247,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 		remove_filter( 'wc_payments_display_save_payment_method_checkbox', '__return_false' );
 		remove_filter( 'wcpay_link_replaces_card_save_prompt', '__return_false' );
+		remove_filter( 'wcpay_link_replaces_card_save_prompt', [ $this, 'count_link_filter_call' ] );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
 
 		global $wp, $wp_query;
@@ -716,10 +724,27 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( true );
 		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
 
-		$checkbox = $this->render_payment_fields()->query( '//input[@id="wc-woocommerce_payments-new-payment-method"]' )->item( 0 );
+		$this->mock_wcpay_gateway->method( 'is_subscription_item_in_cart' )->willReturn( true );
+		add_filter( 'wcpay_link_replaces_card_save_prompt', [ $this, 'count_link_filter_call' ] );
+
+		$xpath    = $this->render_payment_fields();
+		$checkbox = $xpath->query( '//input[@id="wc-woocommerce_payments-new-payment-method"]' )->item( 0 );
 
 		$this->assertInstanceOf( DOMElement::class, $checkbox );
 		$this->assertTrue( $checkbox->hasAttribute( 'checked' ) );
+		$this->assertSame( 1.0, $xpath->evaluate( 'count(ancestor-or-self::*[contains(translate(@style, " ", ""), "display:none")][1])', $checkbox ) );
+		$this->assertSame( 0, $this->link_filter_calls );
+	}
+
+	/**
+	 * Counts calls to the wcpay_link_replaces_card_save_prompt filter without changing its value.
+	 *
+	 * @param bool $link_replaces_prompt The filtered value.
+	 * @return bool
+	 */
+	public function count_link_filter_call( $link_replaces_prompt ) {
+		++$this->link_filter_calls;
+		return $link_replaces_prompt;
 	}
 
 	/**
@@ -1142,6 +1167,74 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->assertTrue( $this->system_under_test->get_payment_fields_js_config()['paymentMethodsConfig'][ Payment_Method::CARD ]['showSaveOption'] );
+	}
+
+	/**
+	 * @dataProvider card_save_option_off_regardless_of_link_provider
+	 */
+	public function test_card_save_option_skips_link_check_when_saving_is_not_offered( bool $saved_cards_enabled, bool $subscription_in_cart ) {
+		add_filter( 'wcpay_link_replaces_card_save_prompt', [ $this, 'count_link_filter_call' ] );
+		$this->mock_wcpay_account
+			->method( 'get_account_country' )
+			->willReturn( 'US' );
+		$this->mock_wcpay_account
+			->method( 'get_fees' )
+			->willReturn( self::CARD_AND_LINK_FEES );
+		$this->mock_wcpay_gateway
+			->method( 'is_subscription_item_in_cart' )
+			->willReturn( $subscription_in_cart );
+		$this->mock_wcpay_gateway
+			->method( 'is_saved_cards_enabled' )
+			->willReturn( $saved_cards_enabled );
+		$this->mock_wcpay_gateway
+			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
+			->willReturn( [ Payment_Method::CARD, Payment_Method::LINK ] );
+		$this->mock_wcpay_gateway
+			->method( 'wc_payments_get_payment_method_by_id' )
+			->willReturn(
+				new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class )
+			);
+
+		$this->assertFalse( $this->system_under_test->get_payment_fields_js_config()['paymentMethodsConfig'][ Payment_Method::CARD ]['showSaveOption'] );
+		$this->assertSame( 0, $this->link_filter_calls );
+	}
+
+	public function card_save_option_off_regardless_of_link_provider(): array {
+		return [
+			'Subscription in the cart' => [ true, true ],
+			'Saved cards disabled'     => [ false, false ],
+		];
+	}
+
+	public function test_all_payment_method_config_does_not_check_link_at_checkout() {
+		add_filter( 'wcpay_link_replaces_card_save_prompt', [ $this, 'count_link_filter_call' ] );
+		$card_payment_method = new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class );
+		$payment_methods     = new ReflectionProperty( WC_Payment_Gateway_WCPay::class, 'payment_methods' );
+		$payment_methods->setAccessible( true );
+		$payment_methods->setValue( $this->mock_wcpay_gateway, [ Payment_Method::CARD => $card_payment_method ] );
+		$this->mock_wcpay_account
+			->method( 'get_account_country' )
+			->willReturn( 'US' );
+		$this->mock_wcpay_account
+			->method( 'get_fees' )
+			->willReturn( self::CARD_AND_LINK_FEES );
+		$this->mock_wcpay_gateway
+			->method( 'is_subscription_item_in_cart' )
+			->willReturn( false );
+		$this->mock_wcpay_gateway
+			->method( 'is_saved_cards_enabled' )
+			->willReturn( true );
+		$this->mock_wcpay_gateway
+			->expects( $this->never() )
+			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' );
+		$this->mock_wcpay_gateway
+			->method( 'wc_payments_get_payment_method_by_id' )
+			->willReturn( $card_payment_method );
+
+		$config = $this->system_under_test->get_all_payment_method_config();
+
+		$this->assertTrue( $config[ Payment_Method::CARD ]['showSaveOption'] );
+		$this->assertSame( 0, $this->link_filter_calls );
 	}
 
 	public function card_save_option_with_link_provider(): array {

@@ -435,7 +435,9 @@ class WC_Payments_Checkout {
 		$registered_payment_methods = array_keys( $this->gateway->get_payment_methods() );
 
 		foreach ( $registered_payment_methods as $payment_method_id ) {
-			$payment_method_configs[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country() );
+			// This feeds static payment method data to admin screens, not checkout, so it passes no checkout
+			// list and the Link save prompt rule (and its filter) does not run here.
+			$payment_method_configs[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country(), [] );
 		}
 
 		return $payment_method_configs;
@@ -565,7 +567,7 @@ class WC_Payments_Checkout {
 					 * @param bool $display_tokenization Whether tokenization is being displayed.
 					 */
 					$force_save_payment = ( $display_tokenization && ! apply_filters( 'wc_payments_display_save_payment_method_checkbox', $display_tokenization ) ) || is_add_payment_method_page();
-					$offer_save_payment = is_user_logged_in() && ! $this->is_card_saving_handled_by_link( $this->gateway->get_stripe_id() );
+					$offer_save_payment = ! $force_save_payment && is_user_logged_in() && ! $this->is_card_saving_handled_by_link( $this->gateway->get_stripe_id() );
 					if ( $offer_save_payment || $force_save_payment ) {
 						$this->gateway->save_payment_method_checkbox( $force_save_payment );
 					}
@@ -669,15 +671,11 @@ class WC_Payments_Checkout {
 			return false;
 		}
 
-		if ( $this->is_card_saving_handled_by_link( $payment_method->get_id(), $checkout_payment_method_ids ) ) {
+		if ( ! $payment_method->is_reusable() || ! $this->gateway->is_saved_cards_enabled() || $this->gateway->is_subscription_item_in_cart() ) {
 			return false;
 		}
 
-		if ( $payment_method->is_reusable() ) {
-			return $this->gateway->is_saved_cards_enabled() && ! $this->gateway->is_subscription_item_in_cart();
-		}
-
-		return false;
+		return ! $this->is_card_saving_handled_by_link( $payment_method->get_id(), $checkout_payment_method_ids );
 	}
 
 	/**
