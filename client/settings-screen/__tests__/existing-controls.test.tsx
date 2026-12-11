@@ -132,6 +132,14 @@ describe( 'PaymentMethods', () => {
 } );
 
 describe( 'ButtonPreview', () => {
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
+	} );
+
 	it( 'labels the preview', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			dismissedDuplicateNotices: {},
