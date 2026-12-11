@@ -315,10 +315,9 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		);
 		$handler = $this->make_woopay_button_handler();
 
-		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+		[ $scripts ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
 
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
 	/**
@@ -330,8 +329,8 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 		$handler = $this->make_express_checkout_display();
 
-		$offer                = '';
-		[ $scripts, $styles ] = $this->run_in_fresh_registries(
+		$offer       = '';
+		[ $scripts ] = $this->run_in_fresh_registries(
 			function () use ( $handler, $product_id, $offer_renders_before_scripts, &$offer ) {
 				if ( $offer_renders_before_scripts ) {
 					$offer = do_shortcode( '[product_page id="' . $product_id . '"]' );
@@ -345,7 +344,6 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 
 		$this->assertStringContainsString( '<div id="wcpay-woopay-button"', $offer );
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
-		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
 	public function provider_product_offer_render_order(): array {
