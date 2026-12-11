@@ -259,10 +259,10 @@
 	color: var( --wpds-color-foreground-content-neutral-weak, $gray-700 );
 }
 
-// The design's width. No surface width token is 300px (`sm` is 320px). The popover's positioner
+// The design asks for 300px; the nearest surface width token is 320px. The popover's positioner
 // sets `--available-width` and `--available-height`: the room the viewport leaves for it.
 .wcpay-settings-screen__fee-details {
-	inline-size: 300px;
+	inline-size: var( --wpds-dimension-surface-width-sm, 320px );
 	max-inline-size: var( --available-width );
 }
 
