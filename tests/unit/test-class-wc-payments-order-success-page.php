@@ -155,7 +155,9 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 			$this->assertNotContains( 'wp-i18n', wp_scripts()->registered['WCPAY_SUCCESS_PAGE']->deps );
 		} finally {
 			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+			wp_dequeue_script( 'WCPAY_SUCCESS_PAGE' );
 			wp_deregister_script( 'WCPAY_SUCCESS_PAGE' );
+			wp_dequeue_style( 'wcpay-success-css' );
 			wp_deregister_style( 'wcpay-success-css' );
 		}
 	}
