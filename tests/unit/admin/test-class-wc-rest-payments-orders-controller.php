@@ -20,6 +20,11 @@ use WCPay\Constants\Payment_Method;
  */
 class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 	/**
+	 * An authorization on the order that is not its transaction ID, as left by an earlier payment attempt.
+	 */
+	private const OTHER_ATTEMPT_INTENT_ID = 'pi_other_attempt';
+
+	/**
 	 * Controller under test.
 	 *
 	 * @var WC_REST_Payments_Orders_Controller
@@ -996,6 +1001,33 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $order->has_status( Order_Status::COMPLETED ) );
 	}
 
+	/**
+	 * @dataProvider provider_order_payment_that_is_not_the_requested_intent
+	 */
+	public function test_capture_authorization_rejects_intent_that_is_not_the_order_transaction( ?string $transaction_id, ?string $intent_meta_id, $requested_intent_id ) {
+		$order = $this->create_order_paid_by_another_intent( $transaction_id, $intent_meta_id );
+
+		$this->mock_wcpay_request( Get_Intention::class, 0 );
+		$this->mock_gateway
+			->expects( $this->never() )
+			->method( 'capture_charge' );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_body_params(
+			[
+				'order_id'          => $order->get_id(),
+				'payment_intent_id' => $requested_intent_id,
+			]
+		);
+
+		$response = $this->controller->capture_authorization( $request );
+
+		$this->assertInstanceOf( 'WP_Error', $response );
+		$this->assertSame( 'wcpay_intent_order_mismatch', $response->get_error_code() );
+		$this->assertSame( 409, $response->get_error_data()['status'] );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_wcpay_fraud_outcome_manual_entry' ) );
+	}
+
 	public function test_capture_authorization_refunded_order() {
 		$order = $this->create_mock_order();
 		WC_Helper_Intention::create_intention( [ 'status' => Intent_Status::SUCCEEDED ] );
@@ -1773,6 +1805,51 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 409, $data['status'] );
 	}
 
+	/**
+	 * @dataProvider provider_order_payment_that_is_not_the_requested_intent
+	 */
+	public function test_cancel_authorization_rejects_intent_that_is_not_the_order_transaction( ?string $transaction_id, ?string $intent_meta_id, $requested_intent_id ) {
+		$order = $this->create_order_paid_by_another_intent( $transaction_id, $intent_meta_id );
+
+		$this->mock_wcpay_request( Get_Intention::class, 0 );
+		$this->mock_gateway
+			->expects( $this->never() )
+			->method( 'cancel_authorization' );
+
+		$request = new WP_REST_Request( 'POST' );
+		$request->set_url_params(
+			[
+				'order_id' => $order->get_id(),
+			]
+		);
+		$request->set_body_params(
+			[
+				'payment_intent_id' => $requested_intent_id,
+			]
+		);
+
+		$response = $this->controller->cancel_authorization( $request );
+
+		$this->assertInstanceOf( 'WP_Error', $response );
+		$this->assertSame( 'wcpay_intent_order_mismatch', $response->get_error_code() );
+		$this->assertSame( 409, $response->get_error_data()['status'] );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_wcpay_fraud_outcome_manual_entry' ) );
+	}
+
+	/**
+	 * Orders whose transaction ID is not the requested intent. A null keeps the mock order's value; the route
+	 * schema doesn't type the requested ID, so any JSON value can arrive.
+	 */
+	public function provider_order_payment_that_is_not_the_requested_intent(): array {
+		return [
+			'order paid by another intent'           => [ null, null, self::OTHER_ATTEMPT_INTENT_ID ],
+			'transaction ID cleared'                 => [ '', null, self::OTHER_ATTEMPT_INTENT_ID ],
+			'intent meta names the requested intent' => [ null, self::OTHER_ATTEMPT_INTENT_ID, self::OTHER_ATTEMPT_INTENT_ID ],
+			'no transaction ID and no intent'        => [ '', null, '' ],
+			'non-string intent ID'                   => [ null, null, [ self::OTHER_ATTEMPT_INTENT_ID ] ],
+		];
+	}
+
 	public function test_cancel_authorization_will_fail_if_gateway_fails_to_cancel_authorization() {
 		$order   = $this->create_mock_order();
 		$request = new WP_REST_Request( 'POST' );
@@ -1818,6 +1895,18 @@ class WC_REST_Payments_Orders_Controller_Test extends WCPAY_UnitTestCase {
 		$data = $response->get_error_data();
 		$this->assertArrayHasKey( 'status', $data );
 		$this->assertSame( 502, $data['status'] );
+	}
+
+	private function create_order_paid_by_another_intent( ?string $transaction_id, ?string $intent_meta_id ): WC_Order {
+		$order = $this->create_mock_order();
+		if ( null !== $transaction_id ) {
+			$order->set_transaction_id( $transaction_id );
+		}
+		if ( null !== $intent_meta_id ) {
+			$order->update_meta_data( '_intent_id', $intent_meta_id );
+		}
+		$order->save();
+		return $order;
 	}
 
 	private function create_mock_order( ?WC_Order $order = null ): WC_Order {
