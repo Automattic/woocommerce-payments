@@ -66,8 +66,15 @@ describe( 'AccountDetails', () => {
 		).toBeInTheDocument();
 		expect( screen.getByText( 'WooTesting Store' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'United States' ) ).toBeInTheDocument();
-		expect( screen.getAllByRole( 'link', { name: /Edit/ } ) ).toHaveLength(
-			2
+		const editLinks = screen.getAllByRole( 'link', {
+			name: 'Edit (opens in a new tab)',
+		} );
+		expect( editLinks ).toHaveLength( 2 );
+		editLinks.forEach( ( link ) =>
+			expect( link ).toHaveAttribute(
+				'href',
+				'https://dashboard.stripe.com/express'
+			)
 		);
 	} );
 

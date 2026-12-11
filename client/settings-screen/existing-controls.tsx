@@ -1,9 +1,9 @@
 /**
  * External dependencies
  */
-import React, { useMemo, useState } from 'react';
-import { BaseControl, SlotFillProvider } from '@wordpress/components';
-import { Stack, Tabs } from '@wordpress/ui';
+import React, { useId, useMemo, useState } from 'react';
+import { SlotFillProvider } from '@wordpress/components';
+import { Checkbox, Field, Stack, Tabs } from '@wordpress/ui';
 import { Elements } from '@stripe/react-stripe-js';
 import { loadStripe } from '@stripe/stripe-js';
 import { __ } from '@wordpress/i18n';
@@ -25,7 +25,10 @@ import {
 	useSettings,
 } from '../data/settings';
 import FormBusyState from '../components/form-busy-state';
-import { PaymentMethodItemToggleContext } from '../components/payment-method-item';
+import {
+	PaymentMethodItemSettingsScreenContext,
+	type PaymentMethodItemSettingsScreen,
+} from '../components/payment-method-item';
 import {
 	createSettingsRegistry,
 	getCurrentEntityName,
@@ -54,6 +57,25 @@ const AccountContext = ( { children }: React.PropsWithChildren ) => {
 	);
 };
 
+/** The method lists show each method's name beside its checkbox, so the name labels it. */
+const settingsScreenParts: PaymentMethodItemSettingsScreen = {
+	Checkbox: ( {
+		label,
+		checked,
+		disabled,
+		onChange,
+		'data-testid': dataTestId,
+	} ) => (
+		<Checkbox
+			aria-label={ label }
+			checked={ checked }
+			disabled={ disabled }
+			onCheckedChange={ ( isChecked ) => onChange( isChecked ) }
+			data-testid={ dataTestId }
+		/>
+	),
+};
+
 const ExistingSettings = ( { children }: React.PropsWithChildren ) => {
 	const parent = useRegistry();
 	const name = getCurrentEntityName();
@@ -64,11 +86,13 @@ const ExistingSettings = ( { children }: React.PropsWithChildren ) => {
 	return (
 		<RegistryProvider value={ registry }>
 			<SlotFillProvider>
-				<PaymentMethodItemToggleContext.Provider value={ true }>
+				<PaymentMethodItemSettingsScreenContext.Provider
+					value={ settingsScreenParts }
+				>
 					<div className="wcpay-settings-screen__controls">
 						<AccountContext>{ children }</AccountContext>
 					</div>
-				</PaymentMethodItemToggleContext.Provider>
+				</PaymentMethodItemSettingsScreenContext.Provider>
 			</SlotFillProvider>
 		</RegistryProvider>
 	);
@@ -185,6 +209,7 @@ export const PaymentMethods = () => (
 
 /** A preview of the express checkout buttons with the style being edited. */
 export const ButtonPreview = () => {
+	const labelId = useId();
 	const stripePromise = useMemo( () => {
 		const stripeSettings = getExpressCheckoutConfig( 'stripe' );
 		return loadStripe( stripeSettings.publishableKey, {
@@ -194,15 +219,16 @@ export const ButtonPreview = () => {
 	}, [] );
 	return (
 		<ExistingSettings>
-			{ /* eslint-disable-next-line @wordpress/no-base-control-with-label-without-id */ }
-			<BaseControl
-				label={ __( 'Preview', 'woocommerce-payments' ) }
-				__nextHasNoMarginBottom
-			>
-				<Elements stripe={ stripePromise }>
-					<PaymentRequestButtonPreview />
-				</Elements>
-			</BaseControl>
+			<Stack direction="column" gap="sm">
+				<Field.VisualLabel id={ labelId }>
+					{ __( 'Preview', 'woocommerce-payments' ) }
+				</Field.VisualLabel>
+				<div role="group" aria-labelledby={ labelId }>
+					<Elements stripe={ stripePromise }>
+						<PaymentRequestButtonPreview />
+					</Elements>
+				</div>
+			</Stack>
 		</ExistingSettings>
 	);
 };
