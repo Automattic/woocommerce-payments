@@ -477,6 +477,48 @@ describe( 'Account fees utility functions', () => {
 			] );
 		} );
 
+		it( 'uses custom pricing as the base fee, as the fee text does', () => {
+			const fees = mockMethodFees( { additional: internationalFee }, [
+				{ percentage_rate: 0.02, fixed_rate: 20 },
+			] );
+
+			expect( getMethodFeeDetails( fees ).baseFee ).toBe( '2% + $0.20' );
+			expect(
+				render( <>{ formatMethodFeesDescription( fees ) }</> ).container
+					.textContent
+			).toBe( 'From 2% + $0.20' );
+			expect(
+				getMethodFeeDetails( fees, { matchClassicTooltip: true } )
+					.baseFee
+			).toBe( '2.9% + $0.30' );
+		} );
+
+		it( 'leaves out an international fee that a full discount waives', () => {
+			const fees = mockMethodFees(
+				{ additional: internationalFee, fx: fxFee },
+				[ { discount: 1 } ]
+			);
+
+			expect(
+				getMethodFeeDetails( fees ).additionalFees.map(
+					( { id } ) => id
+				)
+			).toEqual( [ 'currency-conversion' ] );
+			expect(
+				getMethodFeeDetails( fees, {
+					matchClassicTooltip: true,
+				} ).additionalFees.map( ( { fee } ) => fee )
+			).toEqual( [ '0%', '1%' ] );
+		} );
+
+		it( 'shows a base fee of zero as 0%', () => {
+			const fees = mockMethodFees( {}, [
+				{ percentage_rate: 0, fixed_rate: 0 },
+			] );
+
+			expect( getMethodFeeDetails( fees ).baseFee ).toBe( '0%' );
+		} );
+
 		it( 'has no additional fees when only the base fee applies', () => {
 			const details = getMethodFeeDetails( mockMethodFees() );
 
