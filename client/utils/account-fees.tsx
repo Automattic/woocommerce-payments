@@ -303,6 +303,24 @@ export const formatFeeDocsLink = (
 		components: { linkToStripePage: link },
 	} );
 
+/**
+ * A payment method's fee text on the new settings screen, such as "From 2.9% + $0.30". It uses the
+ * base fee that `getMethodFeeDetails` shows, with the wording of `formatMethodFeesDescription`.
+ *
+ * @param accountFees The payment method's fees.
+ */
+export const formatEffectiveMethodFeesDescription = (
+	accountFees: FeeStructure
+): string => {
+	const { fee } = getEffectiveBaseFee( accountFees );
+	return sprintf(
+		/* translators: %1: Percentage part of the fee. %2: Fixed part of the fee */
+		__( 'From %1$f%% + %2$s', 'woocommerce-payments' ),
+		formatFee( fee.percentage_rate ),
+		formatCurrency( fee.fixed_rate, fee.currency )
+	);
+};
+
 export const formatMethodFeesTooltip = (
 	accountFees?: FeeStructure
 ): JSX.Element => {

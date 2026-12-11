@@ -259,10 +259,23 @@
 	color: var( --wpds-color-foreground-content-neutral-weak, $gray-700 );
 }
 
-// The popover's positioner sets `--available-width`: the room the viewport leaves for the popover.
+// The popover's positioner sets `--available-width` and `--available-height`: the room the
+// viewport leaves for the popover. The DataViews table needs about 400px, and its own scroll
+// container keeps that width from widening the popover, so ask for a large surface.
 .wcpay-settings-screen__fee-details {
-	inline-size: var( --wpds-dimension-surface-width-sm, 320px );
+	inline-size: var( --wpds-dimension-surface-width-lg, 560px );
 	max-inline-size: var( --available-width );
+}
+
+// `Popover.Popup`'s surface passes no height limit to its content, so the content caps itself at
+// the room inside the surface's padding and border, and scrolls on short screens.
+.wcpay-settings-screen__fee-details-content {
+	max-block-size: calc(
+		var( --available-height ) - 2 *
+			var( --wpds-dimension-padding-lg, 16px ) - 2 *
+			var( --wpds-border-width-xs, 1px )
+	);
+	overflow-y: auto;
 }
 
 .wcpay-settings-screen__beta-checkbox .components-checkbox-control__label {
