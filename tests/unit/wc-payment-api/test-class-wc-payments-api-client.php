@@ -1049,6 +1049,21 @@ class WC_Payments_API_Client_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $response['platform_checkout_eligible'] );
 	}
 
+	public function test_request_capability_is_deprecated_and_still_sends_request() {
+		$this->setExpectedDeprecated( 'WC_Payments_API_Client::request_capability' );
+		$this->expect_http_request(
+			'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/accounts/capabilities',
+			'POST',
+			[
+				'status' => 'pending',
+			]
+		);
+
+		$response = $this->payments_api_client->request_capability( 'card_payments', true );
+
+		$this->assertSame( 'pending', $response['status'] );
+	}
+
 	/**
 	 * Test a sucessful fetch of documents summary
 	 *

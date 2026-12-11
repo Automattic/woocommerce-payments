@@ -24,9 +24,13 @@ import {
 } from 'wcpay/checkout/constants';
 
 const VALIDATION_ERROR_ID = 'wcpay-payment-methods-loading';
-// From page load. The express checks give up on Stripe.js after
-// stripeJsSlowLoadMs, so the payment methods should have loaded well before.
-const PAYMENT_METHODS_STUCK_MS = stripeJsSlowLoadMs * 2;
+// Both from page load. The express checks give up on Stripe.js after
+// stripeJsSlowLoadMs, so it should have loaded well before the first. They
+// then give up on their hidden element after another stripeJsSlowLoadMs, both
+// waits starting after page load, so the payment methods should have loaded
+// well before the second.
+const STRIPE_JS_UNAVAILABLE_MS = stripeJsSlowLoadMs * 2;
+const PAYMENT_METHODS_STUCK_MS = stripeJsSlowLoadMs * 3;
 
 // How many Place Order checks each WooPayments method has in place right now,
 // by gateway ID, how many of those only refuse the press until Stripe.js
@@ -58,13 +62,14 @@ const hasReadyCheck = ( gatewayId ) =>
 
 /**
  * Tells the Place Order guard that a WooPayments method has a Place Order
- * check in place, so the guard can let go for that method. Call it right
- * after registering the check's onPaymentSetup observer.
+ * check in place, so the guard can let go for that method. Components use
+ * usePlaceOrderCheck instead, which calls this once Blocks takes up the check's
+ * onPaymentSetup observer.
  *
  * @param {string}  gatewayId                  The gateway ID of the method the check is for.
  * @param {Object}  [options]
  * @param {boolean} [options.waitsForStripeJs] Whether the check only refuses the press until Stripe.js loads.
- * @return {Function} Call it when the check is removed.
+ * @return {() => void} Call it when the check is removed.
  */
 export const registerPlaceOrderCheck = (
 	gatewayId,
@@ -129,15 +134,15 @@ const explainHeldPress = ( message ) => {
 // Once the payment methods should have loaded, say what is likely wrong
 // instead of asking the shopper to keep trying.
 const getHeldPressMessage = ( isInitialized ) => {
-	if ( getTimeLeftSincePageLoad( PAYMENT_METHODS_STUCK_MS ) > 0 ) {
-		return getPaymentDetailsLoadingMessage();
-	}
 	if ( ! window.Stripe ) {
-		return getStripeJsUnavailableMessage();
+		return getTimeLeftSincePageLoad( STRIPE_JS_UNAVAILABLE_MS ) > 0
+			? getPaymentDetailsLoadingMessage()
+			: getStripeJsUnavailableMessage();
 	}
 	// With Stripe.js there, a payment method that never answered
 	// canMakePayment is what keeps Blocks from loading them.
-	return isInitialized
+	return isInitialized ||
+		getTimeLeftSincePageLoad( PAYMENT_METHODS_STUCK_MS ) > 0
 		? getPaymentDetailsLoadingMessage()
 		: getPaymentMethodsStuckMessage();
 };

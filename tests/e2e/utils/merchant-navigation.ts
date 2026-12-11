@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { Page } from 'playwright/test';
+import { Page } from '@playwright/test';
 import { dataHasLoaded } from './merchant';
 
 /**

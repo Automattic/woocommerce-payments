@@ -1,6 +1,6 @@
 # Payment Method Lifecycle — Reference
 
-**Last updated:** 2026-08-21
+**Last updated:** 2026-12-02
 
 This documents how a payment method comes to be offered at checkout: the two independent pieces of state involved, where each lives, and what mutates them. Read this when working on the settings payment-methods list, `upe_enabled_payment_method_ids`, capability statuses, onboarding payment-method selection, or any "why isn't this method showing up?" investigation.
 
@@ -120,7 +120,7 @@ A newly requested capability usually returns `pending`, not `active` — enablin
 
 Tracks event → `disable()` on the split gateway → remove the id from `upe_enabled_payment_method_ids` and re-sync all gateways.
 
-**Nothing is sent to Transact or Stripe.** `WC_Payments_API_Client::request_capability()` has exactly one caller and it always passes `true`; there is no unrequest path anywhere in the plugin. The onboarding payload builder carries the same rule explicitly ("We only request, not unrequest capabilities").
+**Nothing is sent to Transact or Stripe.** Capability requests go through `Request_Account_Capability`, sent by the settings controller and by `PaymentMethodCapabilityRequestService`; both always set `requested` to `true`, and there is no unrequest path anywhere in the plugin. The older `WC_Payments_API_Client::request_capability()` is deprecated and has no callers in the plugin. The onboarding payload builder carries the same rule explicitly ("We only request, not unrequest capabilities").
 
 Consequences:
 

@@ -1,6 +1,14 @@
-# pnpm settings (not a workspace definition — no `packages:` key, so this
-# does not turn the repo into a pnpm workspace).
-#
+# pnpm settings, plus one workspace package: the Playwright E2E suite, so CI
+# E2E jobs can install only its dependencies with `pnpm deploy` (see
+# .github/actions/e2e/env-setup/action.yml). The repo root stays the main
+# project; `pnpm install` at the root installs both. Add E2E-only packages with
+# `pnpm --filter ./tests/e2e add -D <pkg>`.
+packages:
+  - 'tests/e2e'
+
+# Let `pnpm add` at the root work as before, without `-w`.
+ignoreWorkspaceRootCheck: true
+
 # Supply-chain hardening against fast-moving npm attacks (Shai-Hulud-style):
 minimumReleaseAge: 1440      # 1 day — packages must be published this many minutes ago before pnpm will resolve them, closing the fast-attack window between a malicious publish and its detection/unpublish. Under Dependabot's 7-day cooldown, and matches pnpm 11's default.
 blockExoticSubdeps: true     # Refuse non-registry (git/tarball/etc.) transitive deps. The lockfile has zero exotic resolutions today, so this is free to enable and prevents new ones from sneaking in.
@@ -41,7 +49,7 @@ overrides:
   'd3-interpolate': '^3.0.1'
   'd3-scale': '^4.0.2'
   'd3-scale-chromatic': '^3.1.0'
-  'dompurify': '3.4.18'
+  'dompurify': '3.5.0'
   'storybook': '8.6.19'
   '@storybook/core': '8.6.19'
   # This browser package no longer depends on extract-zip, which has no patched release.
@@ -81,6 +89,8 @@ overrides:
   'postcss@7.0.39': '8.5.33'
   'postcss-scss@2.1.1': '3.0.5'
   'source-map-js@1.2.1': '1.2.2'
+  'websocket-driver@<0.8.3': '0.8.3'
+  'sockjs@0.3.24>websocket-driver': '^0.8.0'
   # Run tests on one React 19 copy ahead of WordPress core, which still ships React 18.
   # ESLint cannot catch ref props on function components; keep using forwardRef.
   'react': '19.2.9'

@@ -1,0 +1,15 @@
+{
+	"name": "woocommerce-payments-e2e",
+	"private": true,
+	"description": "Dependencies of the WooPayments Playwright E2E suite. CI jobs that receive a prebuilt client install only this package.",
+	"files": [
+		"package.json"
+	],
+	"devDependencies": {
+		"@playwright/test": "1.65.1",
+		"@slack/web-api": "7.15.2",
+		"axios": "1.21.1",
+		"dotenv": "8.2.0",
+		"semver": "7.8.6"
+	}
+}
