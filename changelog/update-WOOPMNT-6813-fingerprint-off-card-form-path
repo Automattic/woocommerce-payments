@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Show the card form on the classic checkout and the add payment method page without waiting for the fraud prevention fingerprint, which is now collected in the background and awaited before the form is sent.

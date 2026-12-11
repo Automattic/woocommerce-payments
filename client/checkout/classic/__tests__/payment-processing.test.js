@@ -61,6 +61,13 @@ const mockElements = jest.fn( () => ( {
 	submit: mockSubmit,
 } ) );
 
+// Stripe fires `ready` once the fields of a mounted element have loaded.
+const firePaymentElementReady = () =>
+	mockCreateFunction.mock.results
+		.at( -1 )
+		.value.on.mock.calls.filter( ( [ event ] ) => event === 'ready' )
+		.forEach( ( [ , handler ] ) => handler() );
+
 const mockCreatePaymentMethod = jest.fn();
 const CARD_PAYMENT_METHOD = { id: 'pm_test_card' };
 const FINGERPRINT = { visitorId: 'fingerprint' };
@@ -232,16 +239,68 @@ describe( 'Stripe Payment Element mounting', () => {
 		} );
 	} );
 
-	test( 'Prevents from mounting when no fingerprint is available', async () => {
-		getFingerprint.mockRejectedValueOnce( new Error( 'No fingerprint' ) );
+	test( 'mounts the element before the fingerprint is collected', async () => {
 		mockDomElement.dataset.paymentMethodType = 'card';
 
 		await mountStripePaymentElement( apiMock, mockDomElement );
 
-		expect( showErrorCheckout ).toHaveBeenCalledWith( 'No fingerprint' );
-		expect( apiMock.getStripeForUPE ).not.toHaveBeenCalled();
-		expect( mockElements ).not.toHaveBeenCalled();
-		expect( mockCreateFunction ).not.toHaveBeenCalled();
+		expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
+		expect( mockMountFunction.mock.lastCall[ 0 ] ).toBe( mockDomElement );
+		expect( getFingerprint ).not.toHaveBeenCalled();
+	} );
+
+	test( 'collects the fingerprint once the fields are ready and the page has loaded', async () => {
+		const readyState = jest
+			.spyOn( document, 'readyState', 'get' )
+			.mockReturnValue( 'interactive' );
+		mockDomElement.dataset.paymentMethodType = 'card';
+
+		try {
+			await mountStripePaymentElement( apiMock, mockDomElement );
+			firePaymentElementReady();
+
+			expect( getFingerprint ).not.toHaveBeenCalled();
+
+			window.dispatchEvent( new Event( 'load' ) );
+
+			expect( getFingerprint ).toHaveBeenCalledTimes( 1 );
+		} finally {
+			readyState.mockRestore();
+		}
+	} );
+
+	test( 'lets updated_checkout listeners registered later run before the card form starts', async () => {
+		const order = [];
+		onCardFormInit = () => order.push( 'card form init' );
+		document.body.addEventListener(
+			'wc-credit-card-form-init',
+			onCardFormInit
+		);
+		getAppearance.mockImplementation( () => {
+			order.push( 'appearance' );
+			return {};
+		} );
+		mockDomElement.dataset.paymentMethodType = 'card';
+		let mounting;
+		$( document.body ).on( 'updated_checkout.test', () => {
+			mounting = mountStripePaymentElement( apiMock, mockDomElement );
+		} );
+		$( document.body ).on( 'updated_checkout.test', () =>
+			order.push( 'later listener' )
+		);
+
+		try {
+			$( document.body ).trigger( 'updated_checkout' );
+			await mounting;
+		} finally {
+			$( document.body ).off( 'updated_checkout.test' );
+		}
+
+		expect( order ).toEqual( [
+			'later listener',
+			'card form init',
+			'appearance',
+		] );
 	} );
 
 	test( 'upeElement is created and mounted when fingerprint is available', async () => {
@@ -550,6 +609,71 @@ describe( 'Payment processing', () => {
 		expect( showErrorCheckout ).not.toHaveBeenCalled();
 	};
 
+	describe( 'fingerprint', () => {
+		test( 'waits for a fingerprint that is still being collected and sends it', async () => {
+			let resolveFingerprint;
+			getFingerprint.mockReturnValue(
+				new Promise( ( resolve ) => {
+					resolveFingerprint = resolve;
+				} )
+			);
+			setupForm();
+			setupBillingDetails();
+			await mountCard();
+			firePaymentElementReady();
+
+			processPayment( apiMock, $form, 'card' );
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+			expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+			expect( submit ).not.toHaveBeenCalled();
+
+			resolveFingerprint( { visitorId: 'late-fingerprint' } );
+			await expectSubmission();
+
+			expect( getFingerprint ).toHaveBeenCalledTimes( 1 );
+			expect( submit.mock.results[ 0 ].value ).toMatchObject( {
+				'wcpay-fingerprint': 'late-fingerprint',
+			} );
+		} );
+
+		test( 'collects it again on submit after a failed background run', async () => {
+			getFingerprint.mockRejectedValueOnce(
+				new Error( 'No fingerprint' )
+			);
+			setupForm();
+			setupBillingDetails();
+			await mountCard();
+			firePaymentElementReady();
+			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+			processPayment( apiMock, $form, 'card' );
+			await expectSubmission();
+
+			expect( getFingerprint ).toHaveBeenCalledTimes( 2 );
+			expect( submit.mock.results[ 0 ].value ).toMatchObject( {
+				'wcpay-fingerprint': 'fingerprint',
+			} );
+		} );
+
+		test( 'shows the error and sends nothing when it cannot be collected', async () => {
+			getFingerprint.mockRejectedValue( new Error( 'No fingerprint' ) );
+			setupForm();
+			setupBillingDetails();
+			await mountCard();
+
+			processPayment( apiMock, $form, 'card' );
+
+			await waitFor( () =>
+				expect( showErrorCheckout ).toHaveBeenCalledWith(
+					'No fingerprint'
+				)
+			);
+			expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+			expect( submit ).not.toHaveBeenCalled();
+		} );
+	} );
+
 	test( 'omits the billing name when both name fields are removed', async () => {
 		setupForm();
 		setupBillingDetails( [ 'first_name', 'last_name' ] );
@@ -744,6 +868,8 @@ describe( 'Setup intent creation and confirmation', () => {
 			element,
 			'add_payment_method'
 		);
+		firePaymentElementReady();
+		await waitFor( () => expect( getFingerprint ).toHaveBeenCalled() );
 		apiMock.setupIntent.mockResolvedValueOnce( {
 			id: 'seti_test_saved_card',
 		} );

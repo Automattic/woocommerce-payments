@@ -45,6 +45,7 @@ import {
 // It looks like on file import there are some side effects. Should probably be fixed.
 const gatewayUPEComponents = {};
 let fingerprint = null;
+let fingerprintRun = null;
 
 for ( const paymentMethodType in getUPEConfig( 'paymentMethodsConfig' ) ) {
 	gatewayUPEComponents[ paymentMethodType ] = {
@@ -320,6 +321,8 @@ async function createStripePaymentElement(
 		},
 	} );
 
+	createdStripePaymentElement.on( 'ready', collectFingerprintAfterPageLoad );
+
 	gatewayUPEComponents[ paymentMethodType ].elements = elements;
 	gatewayUPEComponents[ paymentMethodType ].upeElement =
 		createdStripePaymentElement;
@@ -347,6 +350,40 @@ function appendSetupIntentToForm( $form, confirmedIntent ) {
 const getComponents = ( domElement ) =>
 	gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
 
+/**
+ * Collects the fraud prevention fingerprint, once per page. A failed run is forgotten, so the next call tries
+ * again.
+ *
+ * @return {Promise<void>} Resolves once the fingerprint is known.
+ */
+function collectFingerprint() {
+	if ( ! fingerprintRun ) {
+		const run = ( async () => {
+			const { visitorId } = await getFingerprint();
+			fingerprint = visitorId;
+		} )();
+		fingerprintRun = run;
+		run.catch( () => {
+			if ( fingerprintRun === run ) {
+				fingerprintRun = null;
+			}
+		} );
+	}
+	return fingerprintRun;
+}
+
+/**
+ * Starts the fingerprint ahead of the submit that needs it, once the payment fields are ready and the page has
+ * loaded, so it competes with neither. A failure is left to the submit, which tries again and reports it.
+ */
+function collectFingerprintAfterPageLoad() {
+	if ( document.readyState === 'complete' ) {
+		collectFingerprint();
+		return;
+	}
+	window.addEventListener( 'load', collectFingerprint, { once: true } );
+}
+
 /** See `startStripeJsSlowNotice()` in `stripe-js-notice.js`. */
 export const startStripeJsSlowNotice = ( domElements ) =>
 	startNotice( domElements, getComponents );
@@ -367,15 +404,10 @@ export async function mountStripePaymentElement(
 	domElement,
 	elementsLocation
 ) {
-	try {
-		if ( ! fingerprint ) {
-			const { visitorId } = await getFingerprint();
-			fingerprint = visitorId;
-		}
-	} catch ( error ) {
-		showErrorCheckout( error.message );
-		return;
-	}
+	// The mount used to wait here for the fingerprint, which let `updated_checkout` listeners registered after
+	// ours run first: a store script that subscribes to `wcpay_elements_appearance` there, for example. The
+	// fingerprint is now collected in the background, so the mount yields once to keep that order.
+	await Promise.resolve();
 
 	/*
 	 * Trigger this event to ensure the tokenization-form.js init
@@ -570,6 +602,9 @@ export const processPayment = (
 				throw new Error( blockedMessage );
 			}
 			const { elements } = components;
+
+			// Usually collected long before the shopper submits. Nothing is sent without it.
+			await collectFingerprint();
 
 			await validateElements( elements );
 			const paymentMethodObject = await createStripePaymentMethod(
