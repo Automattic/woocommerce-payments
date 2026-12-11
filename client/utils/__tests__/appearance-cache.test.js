@@ -17,6 +17,7 @@ const cacheKeys = [
 const DARK_BACKGROUND = '#121212';
 const LIGHT_BACKGROUND = '#ffffff';
 const TRANSPARENT_BACKGROUND = 'transparent';
+const SEMI_TRANSPARENT_BACKGROUND = 'rgba(0, 0, 0, 0.3)';
 const LIGHT_TEXT = '#f0f0f0';
 const DARK_TEXT = '#1e1e1e';
 
@@ -118,6 +119,28 @@ describe( 'Appearance cache', () => {
 			document.documentElement.style.backgroundColor = LIGHT_BACKGROUND;
 
 			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
+		} );
+
+		test( 'returns null when only the root background changed behind a semi-transparent body', () => {
+			setPageColors( SEMI_TRANSPARENT_BACKGROUND, LIGHT_TEXT );
+			document.documentElement.style.backgroundColor = DARK_BACKGROUND;
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+
+			document.documentElement.style.backgroundColor = LIGHT_BACKGROUND;
+
+			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
+		} );
+
+		test( 'ignores the root background behind an opaque body', () => {
+			setPageColors( DARK_BACKGROUND, LIGHT_TEXT );
+			document.documentElement.style.backgroundColor = DARK_BACKGROUND;
+			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+
+			document.documentElement.style.backgroundColor = LIGHT_BACKGROUND;
+
+			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toEqual(
+				mockAppearance
+			);
 		} );
 
 		test( 'returns null for an entry cached without page colors', () => {

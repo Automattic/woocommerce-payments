@@ -1,3 +1,8 @@
+/**
+ * Internal dependencies
+ */
+import { getBackgroundColor } from 'wcpay/checkout/upe-styles/utils';
+
 const CACHE_KEY_PREFIX = 'wcpay_appearance_';
 
 function getCacheKey( location ) {
@@ -14,9 +19,10 @@ function getCacheKey( location ) {
  * reach it, including the payment method label and the editor, where checkout
  * renders inside an iframe.
  *
- * When the body background is transparent, the root element's background is
- * used, since some themes color `<html>` and background doesn't inherit. Text
- * color already inherits from `<html>`.
+ * The background follows the appearance extractor's rule: a mostly
+ * transparent body falls through to `<html>`, since some themes color the
+ * root and background doesn't inherit. Text color already inherits from
+ * `<html>`.
  *
  * @return {string} The colors as `background|text`.
  */
@@ -24,20 +30,8 @@ function getPageColors() {
 	if ( ! document.body ) {
 		return '';
 	}
-	const style = window.getComputedStyle( document.body );
-	let background = style.backgroundColor;
-	if ( isTransparent( background ) ) {
-		background = window.getComputedStyle(
-			document.documentElement
-		).backgroundColor;
-	}
-	return `${ background }|${ style.color }`;
-}
-
-function isTransparent( color ) {
-	return (
-		! color || color === 'transparent' || /^rgba\(.*,\s*0\)$/.test( color )
-	);
+	const { color } = window.getComputedStyle( document.body );
+	return `${ getBackgroundColor( [ 'body', 'html' ] ) }|${ color }`;
 }
 
 /**
