@@ -69,7 +69,8 @@ export const ExpressCheckoutPreviewComponent = ( {
 			googlePay: 'always',
 			applePay: 'always',
 		},
-		layout: { overflow: 'never' },
+		// Match the storefront layout in `getExpressCheckoutButtonStyleSettings()`.
+		layout: { maxColumns: 1, overflow: 'never' },
 	};
 
 	const onReady = ( { availablePaymentMethods } ) => {
