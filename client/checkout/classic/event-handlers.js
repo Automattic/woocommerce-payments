@@ -136,10 +136,8 @@ jQuery( function ( $ ) {
 		}
 	} );
 
-	// These pages mount the payment fields at page load. The timer lets the ready callbacks of scripts registered
-	// after this one run first, as they did while the mount waited for the fingerprint: a store script that
-	// subscribes to `wcpay_elements_appearance` there, for example. jQuery runs each ready callback in a task of
-	// its own, so the microtask in mountStripePaymentElement() does not cover them.
+	// Lets the ready callbacks of scripts registered after this one run before the mount, as explained in
+	// mountStripePaymentElement(). jQuery runs each ready callback in a task of its own, so a microtask is not enough.
 	setTimeout( () => {
 		if ( $addPaymentMethodForm.length ) {
 			maybeMountStripePaymentElement( 'add_payment_method' );

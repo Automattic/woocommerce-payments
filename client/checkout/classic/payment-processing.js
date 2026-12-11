@@ -399,10 +399,9 @@ export async function mountStripePaymentElement(
 	domElement,
 	elementsLocation
 ) {
-	// The mount used to wait here for the fingerprint, which let `updated_checkout` listeners registered after
-	// ours run first: a store script that subscribes to `wcpay_elements_appearance` there, for example. The
-	// fingerprint is now collected in the background, so the mount yields once to keep that order. The mounts
-	// at page load need more than this: see the timer in event-handlers.js.
+	// `updated_checkout` listeners registered after ours run before the card form init event and the appearance
+	// extraction: a store script may subscribe to `wcpay_elements_appearance` there, for example. Yielding once
+	// lets them. The page-load mounts start from a timer for the same reason: see event-handlers.js.
 	await Promise.resolve();
 
 	/*
