@@ -263,7 +263,7 @@ describe( 'PaymentMethod', () => {
 				</WCPaySettingsContext.Provider>
 			);
 
-		it( 'shows the fees in a pill by default', () => {
+		it( 'shows the fees in a pill with the fee breakdown tooltip by default', async () => {
 			renderWithFees(
 				<PaymentMethod
 					id="bancontact"
@@ -273,9 +273,17 @@ describe( 'PaymentMethod', () => {
 				/>
 			);
 
+			user.hover( screen.getByText( 'From 2.9% + $0.30' ) );
+
 			expect(
-				screen.getByText( 'From 2.9% + $0.30' )
+				await screen.findByText( 'Total per transaction' )
 			).toBeInTheDocument();
+			expect(
+				screen.getByRole( 'link', { name: /Learn more/ } )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByRole( 'button', { name: /Fee details/ } )
+			).not.toBeInTheDocument();
 		} );
 
 		it( 'shows the fees with the component that the settings screen provides', () => {
