@@ -14,6 +14,10 @@ function getCacheKey( location ) {
  * reach it, including the payment method label and the editor, where checkout
  * renders inside an iframe.
  *
+ * When the body background is transparent, the root element's background is
+ * used, since some themes color `<html>` and background doesn't inherit. Text
+ * color already inherits from `<html>`.
+ *
  * @return {string} The colors as `background|text`.
  */
 function getPageColors() {
@@ -21,7 +25,19 @@ function getPageColors() {
 		return '';
 	}
 	const style = window.getComputedStyle( document.body );
-	return `${ style.backgroundColor }|${ style.color }`;
+	let background = style.backgroundColor;
+	if ( isTransparent( background ) ) {
+		background = window.getComputedStyle(
+			document.documentElement
+		).backgroundColor;
+	}
+	return `${ background }|${ style.color }`;
+}
+
+function isTransparent( color ) {
+	return (
+		! color || color === 'transparent' || /^rgba\(.*,\s*0\)$/.test( color )
+	);
 }
 
 /**
