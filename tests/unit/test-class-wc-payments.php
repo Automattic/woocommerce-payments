@@ -412,10 +412,42 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			WC_Payments::register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script', [ 'jquery' ] );
 
 			$this->assertNull( wp_scripts()->registered[ $handle ]->textdomain );
-			$this->assertSame( [ 'jquery' ], wp_scripts()->registered[ $handle ]->deps );
+			$this->assertNotContains( 'wp-i18n', wp_scripts()->registered[ $handle ]->deps );
 		} finally {
 			wp_deregister_script( $handle );
 		}
+	}
+
+	/**
+	 * @dataProvider wordpress_versions_and_their_polyfill
+	 *
+	 * @param string   $wp_version   WordPress version.
+	 * @param string[] $dependencies Expected dependencies.
+	 */
+	public function test_register_script_with_dependencies_adds_wp_polyfill_only_where_it_covers_the_bundles( $wp_version, $dependencies ) {
+		$handle              = 'wcpay-test-polyfill-script';
+		$original_wp_version = $GLOBALS['wp_version'];
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restored below.
+		$GLOBALS['wp_version'] = $wp_version;
+
+		try {
+			WC_Payments::register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script', [ 'jquery' ] );
+
+			$this->assertSame( $dependencies, wp_scripts()->registered[ $handle ]->deps );
+		} finally {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restores the real version.
+			$GLOBALS['wp_version'] = $original_wp_version;
+			wp_deregister_script( $handle );
+		}
+	}
+
+	public function wordpress_versions_and_their_polyfill() {
+		return [
+			'WordPress 6.0'   => [ '6.0', [ 'jquery', 'wp-polyfill' ] ],
+			'WordPress 6.4.5' => [ '6.4.5', [ 'jquery', 'wp-polyfill' ] ],
+			'WordPress 6.5'   => [ '6.5', [ 'jquery' ] ],
+			'WordPress 7.2'   => [ '7.2', [ 'jquery' ] ],
+		];
 	}
 
 	public function test_register_script_with_dependencies_leaves_a_handle_registered_by_another_plugin_untouched() {

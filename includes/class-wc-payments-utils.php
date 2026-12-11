@@ -1339,6 +1339,19 @@ class WC_Payments_Utils {
 	}
 
 	/**
+	 * Script dependencies every WooPayments bundle gets on this WordPress version, on top of its own.
+	 *
+	 * The bundles call `Object.hasOwn()` (in their webpack runtime) and `Array.prototype.at()`, which browsers
+	 * released before 2022 lack. Up to WordPress 6.4, `wp-polyfill` adds them to those browsers. In later versions
+	 * it holds nothing the bundles use, so they don't depend on it.
+	 *
+	 * @return string[] Script handles.
+	 */
+	public static function get_bundle_polyfill_dependencies(): array {
+		return version_compare( get_bloginfo( 'version' ), '6.5', '<' ) ? [ 'wp-polyfill' ] : [];
+	}
+
+	/**
 	 * Get the core request class name as WordPress 6.2 introduces a breaking namespace change.
 	 *
 	 * @see https://github.com/WordPress/wordpress-develop/commit/d7dd42d72fe5b10460072e7c78d36c130857e427
