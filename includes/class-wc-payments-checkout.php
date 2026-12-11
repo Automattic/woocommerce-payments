@@ -664,7 +664,7 @@ class WC_Payments_Checkout {
 	 *
 	 * @param UPE_Payment_Method $payment_method              UPE Payment Method instance.
 	 * @param string[]|null      $checkout_payment_method_ids Payment method IDs enabled at checkout, when the caller already has them.
-	 * @return bool - True if the payment method is reusable, the saved cards feature is enabled for the gateway and there is no subscription item in the cart. Always false for cards when WooPay is enabled for a logged-in shopper or Link is shown, as those offer their own save prompt.
+	 * @return bool - True if the payment method is reusable, the saved cards feature is enabled for the gateway and there is no subscription item in the cart. False for cards when WooPay is enabled for a logged-in shopper, and when Link is shown unless the `wcpay_link_replaces_card_save_prompt` filter keeps the store prompt.
 	 */
 	private function should_upe_payment_method_show_save_option( $payment_method, ?array $checkout_payment_method_ids = null ) {
 		if ( $payment_method->get_id() === Payment_Method::CARD && is_user_logged_in() && WC_Payments_Features::is_woopay_enabled() ) {
