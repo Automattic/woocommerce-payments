@@ -3,17 +3,15 @@
  */
 import React, { useState } from 'react';
 import { speak } from '@wordpress/a11y';
-import { ExternalLink } from '@wordpress/components';
 import { useCopyToClipboard, useDebounce } from '@wordpress/compose';
-import { IconButton, Stack, Text } from '@wordpress/ui';
+import { IconButton, Link, Stack, Text } from '@wordpress/ui';
 import { check, copy } from '@wordpress/icons';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Read-only account summary rows (Account ID, Business name, Country) rendered at the top of the
  * `Account details` card. Uses a semantic list with `@wordpress/ui` primitives until `ItemGroup`
- * ships in `@wordpress/ui` (WordPress/gutenberg#86676), and `@wordpress/components` `ExternalLink`
- * because `@wordpress/ui` `Link` has no external-link indicator.
+ * ships in `@wordpress/ui` (WordPress/gutenberg#86676).
  */
 export const AccountDetails = () => {
 	const [ copied, setCopied ] = useState( false );
@@ -108,9 +106,9 @@ export const AccountDetails = () => {
 								{ businessName }
 							</Text>
 							{ accountLink && (
-								<ExternalLink href={ accountLink }>
+								<Link href={ accountLink } openInNewTab>
 									{ __( 'Edit', 'woocommerce-payments' ) }
-								</ExternalLink>
+								</Link>
 							) }
 						</Stack>
 					</Stack>
@@ -135,9 +133,9 @@ export const AccountDetails = () => {
 								{ country }
 							</Text>
 							{ accountLink && (
-								<ExternalLink href={ accountLink }>
+								<Link href={ accountLink } openInNewTab>
 									{ __( 'Edit', 'woocommerce-payments' ) }
-								</ExternalLink>
+								</Link>
 							) }
 						</Stack>
 					</Stack>

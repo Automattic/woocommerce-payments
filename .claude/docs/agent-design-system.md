@@ -1,6 +1,6 @@
 # WordPress Design System
 
-**Last updated:** 2026-12-10
+**Last updated:** 2026-12-11
 
 Read this before you build or review UI with `@wordpress/ui`, `@wordpress/components` or `@wordpress/theme`. It points to the maintained sources. Do not copy their content into this repository.
 
@@ -65,4 +65,4 @@ This follows "Check the target version" in Gutenberg's `design-system-packages.m
 
 - Two builds bundle `@wordpress/ui`: the main webpack build, which writes `dist/settings-screen.js`, and the script modules in `webpack/modules.js` (see its `BUNDLED` list). `package.json` sets the version of our direct dependency. Other dependencies, such as `@wordpress/admin-ui` and `dataviews-settings-screen`, bring their own copies. Run `pnpm why @wordpress/ui` to list them.
 - Both builds take `@wordpress/components` and `@wordpress/theme` from WordPress at runtime (the `wp-components` and `wp-theme` scripts). Check them against the WordPress version that the screen needs.
-- Code that the classic settings page loads must not import `@wordpress/ui`. A shared classic component gets new-screen behavior through a React context that only the settings screen provides. `PaymentMethodItemToggleContext` in `client/components/payment-method-item/toggle-context.ts` is the example.
+- Code that the classic settings page loads must not import `@wordpress/ui`. A shared classic component gets new-screen behavior through a React context that only the settings screen provides. `PaymentMethodItemSettingsScreenContext` in `client/components/payment-method-item/settings-screen-context.ts` is the example: the screen passes its `@wordpress/ui` checkbox to the classic payment method rows through it.

@@ -93,6 +93,17 @@ class SettingsScreenService {
 	];
 
 	/**
+	 * Settings that DataForm registers as integers. The gateway can store them as numeric strings, such
+	 * as `'4'`, and DataForm's integer validation rejects a string, which would block saving the page.
+	 * Only whole numbers are converted: a value such as `'4.5'` stays as stored, so the page doesn't show
+	 * a value the store isn't using.
+	 */
+	private const INTEGER_FIELDS = [
+		'deposit_schedule_monthly_anchor',
+		'payment_request_button_border_radius',
+	];
+
+	/**
 	 * Whether the experimental payment settings screen is available (WooCommerce's feature flag is on
 	 * and WordPress 7.2's Entity Fields API is present).
 	 *
@@ -745,10 +756,18 @@ class SettingsScreenService {
 			$fields[] = $select( 'payment_request_button_type', __( 'Button label', 'woocommerce-payments' ), 'select' );
 			$fields[] = $select( 'payment_request_button_size', __( 'Button size', 'woocommerce-payments' ), 'radio' );
 			$fields[] = $select( 'payment_request_button_theme', __( 'Theme', 'woocommerce-payments' ), 'radio' );
+			// DataForm's number input, with the 0 to 30 pixel range of the classic page. The express checkout buttons need a radius, so it can't be left empty.
+			// Only a direct REST request can store a radius outside that range. Such a value fails validation, and the page can't be saved until it's changed.
 			$fields[] = [
-				'id'    => 'payment_request_button_border_radius',
-				'type'  => 'integer',
-				'label' => __( 'Corner radius', 'woocommerce-payments' ),
+				'id'          => 'payment_request_button_border_radius',
+				'type'        => 'integer',
+				'label'       => __( 'Corner radius (px)', 'woocommerce-payments' ),
+				'description' => __( 'Controls the corner roundness of express payment buttons.', 'woocommerce-payments' ),
+				'isValid'     => [
+					'required' => true,
+					'min'      => 0,
+					'max'      => 30,
+				],
 			];
 			$fields[] = $read_only( 'button_preview' );
 		}
@@ -950,7 +969,13 @@ class SettingsScreenService {
 			return $response;
 		}
 		$data = $response->get_data();
-		return new WP_REST_Response( array_merge( is_array( $data ) ? $data : [], [ 'id' => $id ] ) );
+		$data = is_array( $data ) ? $data : [];
+		foreach ( self::INTEGER_FIELDS as $key ) {
+			if ( isset( $data[ $key ] ) && rest_is_integer( $data[ $key ] ) ) {
+				$data[ $key ] = (int) $data[ $key ];
+			}
+		}
+		return new WP_REST_Response( array_merge( $data, [ 'id' => $id ] ) );
 	}
 
 	/**

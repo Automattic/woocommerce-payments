@@ -51,7 +51,12 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					'methods'             => 'GET',
 					'permission_callback' => '__return_true',
 					'callback'            => function () {
-						return new WP_REST_Response( [ 'is_debug_log_enabled' => (bool) get_option( 'wcpay_settings_screen_test', false ) ] );
+						return new WP_REST_Response(
+							array_merge(
+								[ 'is_debug_log_enabled' => (bool) get_option( 'wcpay_settings_screen_test', false ) ],
+								get_option( 'wcpay_settings_screen_test_settings', [] )
+							)
+						);
 					},
 				],
 				[
@@ -80,6 +85,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	protected function tearDown(): void {
 		$GLOBALS['wp_rest_server'] = $this->previous_server;
 		delete_option( 'wcpay_settings_screen_test' );
+		delete_option( 'wcpay_settings_screen_test_settings' );
 		parent::tearDown();
 	}
 
@@ -109,6 +115,38 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			],
 			$response->get_data()
 		);
+	}
+
+	public function test_read_returns_numeric_strings_of_integer_fields_as_integers(): void {
+		update_option(
+			'wcpay_settings_screen_test_settings',
+			[
+				'payment_request_button_border_radius' => '0',
+				'deposit_schedule_monthly_anchor'      => '15',
+				'account_statement_descriptor'         => '123',
+			]
+		);
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+
+		$this->assertSame(
+			[
+				'is_debug_log_enabled'                 => false,
+				'payment_request_button_border_radius' => 0,
+				'deposit_schedule_monthly_anchor'      => 15,
+				'account_statement_descriptor'         => '123',
+				'id'                                   => 'woopayments',
+			],
+			$response->get_data()
+		);
+	}
+
+	public function test_read_keeps_fractional_strings_of_integer_fields(): void {
+		update_option( 'wcpay_settings_screen_test_settings', [ 'payment_request_button_border_radius' => '4.5' ] );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+
+		$this->assertSame( '4.5', $response->get_data()['payment_request_button_border_radius'] );
 	}
 
 	/**
@@ -249,6 +287,26 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		sort( $in_cards );
 		sort( $field_ids );
 		$this->assertSame( $field_ids, $in_cards );
+	}
+
+	/**
+	 * @testWith ["woopay"]
+	 *           ["payment_request"]
+	 *
+	 * @param string $method The express checkout method.
+	 */
+	public function test_corner_radius_is_a_required_number_from_0_to_30( string $method ): void {
+		$fields = array_column( $this->sut->get_subpage_fields( $method ), null, 'id' );
+
+		$this->assertSame( 'integer', $fields['payment_request_button_border_radius']['type'] );
+		$this->assertSame(
+			[
+				'required' => true,
+				'min'      => 0,
+				'max'      => 30,
+			],
+			$fields['payment_request_button_border_radius']['isValid']
+		);
 	}
 
 	public function test_fraud_protection_view_config_places_every_field(): void {

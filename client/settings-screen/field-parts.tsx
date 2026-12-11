@@ -2,8 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { Button, ExternalLink } from '@wordpress/components';
-import { Link, Stack, Text } from '@wordpress/ui';
+import { ButtonLink, Link, Notice, Stack, Text } from '@wordpress/ui';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 
@@ -11,11 +10,11 @@ import interpolateComponents from '@automattic/interpolate-components';
  * Internal dependencies
  */
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
+import { hasTestAccount } from 'wcpay/utils';
 import { AccountDetails } from './account-details';
 import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
 import { ButtonPreview, PaymentMethods } from './existing-controls';
 import {
-	BorderRadiusControl,
 	EditProps,
 	isWooPayGlobalThemeSupportEligible,
 	StoreLogoControl,
@@ -26,7 +25,6 @@ import TestAccountNotice from './test-account-notice';
 // Shown by read-only fields, since DataForm card descriptions can only be text.
 import { CardDescription } from './card-description';
 import { getCurrentEntityName } from './settings-registry';
-import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError } from './fraud-rules';
 
 export type Settings = Record< string, unknown >;
@@ -81,7 +79,7 @@ const getExpressCheckoutLocations = (): Record< string, FieldParts > =>
 const isDevMode = ( { item }: { item: Settings } ) =>
 	item.is_dev_mode_enabled === true;
 
-const isTestAccount = ( item: Settings ) =>
+const isTestModeOnboarding = ( item: Settings ) =>
 	item.is_test_mode_onboarding === true;
 
 const isJapaneseAccount = ( item: Settings ) => item.account_country === 'JP';
@@ -113,24 +111,31 @@ const getPayoutIntervalNote = ( interval: unknown ) =>
 
 /** Explains why the payout schedule can't be changed, as the classic settings page does. */
 const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
-	<InlineNotice status="warning" isDismissible={ false } icon>
-		{ item.deposit_status !== 'enabled' ||
-		item.deposit_restrictions === 'schedule_restricted'
-			? __(
-					'Payout scheduling is currently unavailable for your store.',
+	<Notice.Root intent="warning">
+		<Notice.Description>
+			{ item.deposit_status !== 'enabled' ||
+			item.deposit_restrictions === 'schedule_restricted'
+				? __(
+						'Payout scheduling is currently unavailable for your store.',
+						'woocommerce-payments'
+					)
+				: __(
+						'Payout scheduling becomes available after the standard 7-day waiting period for new accounts is complete.',
+						'woocommerce-payments'
+					) }
+		</Notice.Description>
+		<Notice.Actions>
+			<Notice.ActionLink
+				href="https://woocommerce.com/document/woopayments/payouts/payout-schedule/"
+				openInNewTab
+			>
+				{ __(
+					'Learn more about payout schedules',
 					'woocommerce-payments'
-				)
-			: __(
-					'Payout scheduling becomes available after the standard 7-day waiting period for new accounts is complete.',
-					'woocommerce-payments'
-				) }{ ' ' }
-		<ExternalLink href="https://woocommerce.com/document/woopayments/payouts/payout-schedule/">
-			{ __(
-				'Learn more about payout schedules',
-				'woocommerce-payments'
-			) }
-		</ExternalLink>
-	</InlineNotice>
+				) }
+			</Notice.ActionLink>
+		</Notice.Actions>
+	</Notice.Root>
 );
 
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
@@ -347,9 +352,6 @@ const getExpressCheckoutParts = (): Record< string, FieldParts > => {
 				},
 			],
 		},
-		payment_request_button_border_radius: {
-			Edit: BorderRadiusControl,
-		},
 		button_preview: {
 			render: ButtonPreview,
 		},
@@ -378,8 +380,10 @@ const getExpressCheckoutParts = (): Record< string, FieldParts > => {
 						<span />
 					),
 					learnMoreLink: (
-						// @ts-expect-error: children is provided when interpolating the component
-						<ExternalLink href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance" />
+						<Link
+							href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance"
+							openInNewTab
+						/>
 					),
 				},
 			} ),
@@ -397,7 +401,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	is_test_mode_enabled: {
 		// Test accounts and development mode set the mode, so merchants can't switch it.
 		isDisabled: ( { item } ) =>
-			isTestAccount( item ) || item.is_dev_mode_enabled === true,
+			isTestModeOnboarding( item ) || item.is_dev_mode_enabled === true,
 		render: ConnectionStatusBadge,
 		Edit: ConnectionDetails,
 	},
@@ -414,24 +418,32 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 					'Anyone with access to this email address will be treated as the account owner. Please verify the address carefully.',
 					'woocommerce-payments'
 				) }` }{ ' ' }
-				<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/#account-notifications">
+				<Link
+					href="https://woocommerce.com/document/woopayments/settings-guide/#account-notifications"
+					openInNewTab
+				>
 					{ __( 'Learn more', 'woocommerce-payments' ) }
-				</ExternalLink>
+				</Link>
 			</>
 		),
 	},
 	test_account_notice: {
 		render: TestAccountNotice,
-		isVisible: isTestAccount,
+		// As on the classic page, only a test account outside development mode can activate payments.
+		// Development mode also turns on test mode onboarding for live and sandbox accounts.
+		isVisible: ( item ) =>
+			hasTestAccount() && item.is_dev_mode_enabled !== true,
 	},
 	fraud_protection_error: {
 		render: () => (
-			<InlineNotice status="error" isDismissible={ false } icon>
-				{ __(
-					'There was an error retrieving your fraud protection settings. Please refresh the page to try again.',
-					'woocommerce-payments'
-				) }
-			</InlineNotice>
+			<Notice.Root intent="error">
+				<Notice.Description>
+					{ __(
+						'There was an error retrieving your fraud protection settings. Please refresh the page to try again.',
+						'woocommerce-payments'
+					) }
+				</Notice.Description>
+			</Notice.Root>
 		),
 		isVisible: ( item ) =>
 			item.advanced_fraud_protection_settings === 'error',
@@ -464,12 +476,12 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	},
 	fraud_rules_link: {
 		render: () => (
-			<Button
-				variant="secondary"
+			<ButtonLink
+				variant="outline"
 				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
 			>
 				{ __( 'Configure', 'woocommerce-payments' ) }
-			</Button>
+			</ButtonLink>
 		),
 		isVisible: ( item ) => item.current_protection_level === 'advanced',
 	},
@@ -488,8 +500,10 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			),
 			components: {
 				learnMoreLink: (
-					// @ts-expect-error: children is provided when interpolating the component
-					<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/" />
+					<Link
+						href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/"
+						openInNewTab
+					/>
 				),
 			},
 		} ),
@@ -519,6 +533,10 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			value: anchor,
 			label: getDepositMonthlyAnchorLabel( { monthlyAnchor: anchor } ),
 		} ) ),
+		// The select returns the chosen day as a string, which the integer field would reject.
+		setValue: ( { value } ) => ( {
+			deposit_schedule_monthly_anchor: Number( value ),
+		} ),
 		isVisible: ( item ) => item.deposit_schedule_interval === 'monthly',
 		isDisabled: isPayoutScheduleLocked,
 	},
@@ -530,8 +548,10 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			),
 			components: {
 				learnMoreLink: (
-					// @ts-expect-error: children is provided when interpolating the component
-					<ExternalLink href="https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/" />
+					<Link
+						href="https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/"
+						openInNewTab
+					/>
 				),
 			},
 		} ),
@@ -549,8 +569,10 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			),
 			components: {
 				learnMoreLink: (
-					// @ts-expect-error: children is provided when interpolating the component
-					<ExternalLink href="https://woocommerce.com/document/woopayments/fees/" />
+					<Link
+						href="https://woocommerce.com/document/woopayments/fees/"
+						openInNewTab
+					/>
 				),
 			},
 		} ),
