@@ -77,7 +77,7 @@ runs:
           echo " - $f"
         done
 
-        # The re-run replaces the results and test-results, so keep the first run's for the artifact.
+        # Save the first run's results before the re-run overwrites them.
         cp "$RESULTS_JSON" tests/e2e/results-first-run.json
         if [[ -d tests/e2e/test-results ]]; then
           mv tests/e2e/test-results tests/e2e/test-results-first-run

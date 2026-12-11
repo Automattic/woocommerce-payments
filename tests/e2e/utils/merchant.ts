@@ -271,7 +271,7 @@ export const disableAllEnabledCurrencies = async ( page: Page ) => {
 			deleteButtons.first().click(),
 		] );
 
-		// The list redraws after the response, so the next click could hit the row just removed.
+		// Wait for the list to update so the next click doesn't hit the same row.
 		await expect( enabledCurrencies ).toHaveCount( enabledCount - 1 );
 	}
 };
