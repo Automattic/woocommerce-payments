@@ -3,11 +3,18 @@
  * `@wordpress/ui` form controls, built on Base UI, create one when they are clicked.
  */
 export const polyfillPointerEvent = () => {
-	const originalPointerEvent = window.PointerEvent;
+	let isPolyfilled = false;
 	beforeAll( () => {
-		window.PointerEvent ??= MouseEvent;
+		if ( ! ( 'PointerEvent' in window ) ) {
+			window.PointerEvent = MouseEvent;
+			isPolyfilled = true;
+		}
 	} );
 	afterAll( () => {
-		window.PointerEvent = originalPointerEvent;
+		// Remove the property, so later tests can still tell that jsdom has no PointerEvent.
+		if ( isPolyfilled ) {
+			delete window.PointerEvent;
+			isPolyfilled = false;
+		}
 	} );
 };
