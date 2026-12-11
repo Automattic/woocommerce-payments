@@ -95,6 +95,8 @@ class SettingsScreenService {
 	/**
 	 * Settings that DataForm registers as integers. The gateway can store them as numeric strings, such
 	 * as `'4'`, and DataForm's integer validation rejects a string, which would block saving the page.
+	 * Only whole numbers are converted: a value such as `'4.5'` stays as stored, so the page doesn't show
+	 * a value the store isn't using.
 	 */
 	private const INTEGER_FIELDS = [
 		'deposit_schedule_monthly_anchor',
@@ -969,7 +971,7 @@ class SettingsScreenService {
 		$data = $response->get_data();
 		$data = is_array( $data ) ? $data : [];
 		foreach ( self::INTEGER_FIELDS as $key ) {
-			if ( isset( $data[ $key ] ) && is_numeric( $data[ $key ] ) ) {
+			if ( isset( $data[ $key ] ) && rest_is_integer( $data[ $key ] ) ) {
 				$data[ $key ] = (int) $data[ $key ];
 			}
 		}
