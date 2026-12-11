@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Skip the PR E2E tests in runs Dependabot starts, which get no secrets, instead of failing them.
