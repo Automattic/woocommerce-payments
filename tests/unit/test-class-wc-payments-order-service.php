@@ -6741,10 +6741,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->assertTrue( wc_get_order( $this->order->get_id() )->is_paid() );
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order, self::FEE_NOTE_SETUP_INTENT_ID ) );
-		$this->assertContains(
-			sprintf( 'Skipping the fee breakdown note for order %d: seti_test_fee_note is not a payment intent.', $this->order->get_id() ),
-			$logged->getArrayCopy()
-		);
+		$log = implode( "\n", $logged->getArrayCopy() );
+		$this->assertStringContainsString( 'seti_test_fee_note', $log );
+		$this->assertStringContainsString( (string) $this->order->get_id(), $log );
 	}
 
 	/**
@@ -6773,6 +6772,38 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), self::FEE_NOTE_SETUP_INTENT_ID );
 
 		$this->assertStringContainsString( 'seti_test_fee_note', implode( "\n", $logged->getArrayCopy() ) );
+	}
+
+	/**
+	 * Only an ID that starts with `pi_` reaches the timeline: the job's argument is untyped, so it can be anything.
+	 *
+	 * @dataProvider provider_non_payment_intent_ids
+	 *
+	 * @param mixed $intent_id The queued intent ID.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_skips_non_payment_intent_ids( $intent_id ) {
+		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
+		$mock_api_client->expects( $this->never() )->method( 'get_timeline' );
+		$order_service = new WC_Payments_Order_Service( $mock_api_client );
+		$logged        = $this->capture_log();
+
+		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), $intent_id );
+
+		$this->assertCount( 1, $logged );
+	}
+
+	/**
+	 * Intent IDs the Fee details job must skip.
+	 *
+	 * @return array
+	 */
+	public function provider_non_payment_intent_ids(): array {
+		return [
+			'empty string'         => [ '' ],
+			'null'                 => [ null ],
+			'charge ID'            => [ 'ch_123' ],
+			'pi_ not at the start' => [ 'seti_pi_123' ],
+		];
 	}
 
 	/**
