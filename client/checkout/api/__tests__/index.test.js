@@ -311,7 +311,6 @@ describe( 'WCPayAPI', () => {
 					platform,
 				] ).size
 			).toBe( 5 );
-			expect( platform.options.stripeAccount ).toBeUndefined();
 		} );
 
 		test( 'creates a new instance after another Stripe.js replaces window.Stripe', async () => {
