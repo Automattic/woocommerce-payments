@@ -153,8 +153,6 @@ export default class WCPayAPI {
 	 * @return {Object} The Stripe object.
 	 */
 	getSharedStripe( publishableKey, locale, accountId = '', betas = [] ) {
-		assertStripeJsOrigin();
-
 		if ( ! ( window.wcpayStripeInstances instanceof Map ) ) {
 			window.wcpayStripeInstances = new Map();
 		}
@@ -167,9 +165,11 @@ export default class WCPayAPI {
 		const shared = window.wcpayStripeInstances.get( key );
 		// An instance made by an earlier `window.Stripe` (replaced by another Stripe.js) is not reused.
 		if ( shared && shared.StripeConstructor === window.Stripe ) {
+			assertStripeJsOrigin();
 			return shared.instance;
 		}
 
+		// createStripe() runs the same origin check before constructing.
 		const instance = this.createStripe(
 			publishableKey,
 			locale,
