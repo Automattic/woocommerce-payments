@@ -64,24 +64,3 @@ version_gte()
 {
 	[[ "$(printf '%s\n' "$2" "$1" | sort -V | head -1)" == "$2" ]]
 }
-
-# Every `wp` call boots WordPress and its plugins, about half a second each.
-# wp_batch queues a command (the arguments you would pass to `wp`); wp_batch_run
-# runs the queue in one WP-CLI process through wp-cli-batch.php, in order,
-# stopping at the first failure. Activate plugins before wp_batch_run: their
-# own commands exist only in a process that loaded them.
-WP_BATCH=()
-
-wp_batch()
-{
-	WP_BATCH+=("$(jq -cn '$ARGS.positional' --args -- "$@")")
-}
-
-wp_batch_run()
-{
-	if [[ ${#WP_BATCH[@]} -eq 0 ]]; then
-		return 0
-	fi
-	printf '%s\n' "${WP_BATCH[@]}" | cli wp eval-file wp-content/plugins/woocommerce-payments/tests/e2e/env/wp-cli-batch.php
-	WP_BATCH=()
-}

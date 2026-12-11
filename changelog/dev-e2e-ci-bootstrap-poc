@@ -1,4 +1,4 @@
 Significance: patch
 Type: dev
 
-Speed up the E2E environment setup in CI: run WP-CLI inside the WordPress container, batch its commands, and skip the Xdebug build.
+Speed up the E2E environment setup in CI: run WP-CLI inside the WordPress container, set the WooCommerce settings in one WP-CLI call, and skip the Xdebug build.
