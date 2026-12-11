@@ -1,0 +1,419 @@
+<?php
+/**
+ * Class AdminRedirectService
+ *
+ * @package WooCommerce\Payments
+ */
+
+declare( strict_types=1 );
+
+namespace WCPay\Internal\Service;
+
+use WC_Payments;
+use WC_Payments_Admin_Settings;
+use WCPay\Internal\Proxy\HooksProxy;
+use WCPay\Internal\Proxy\LegacyProxy;
+
+/**
+ * Sends links from WooPayments emails to a WooPayments admin page:
+ * `{home_url}/?woopayments-redirect=<type>[&<param>=<value>...]&woopayments-sig=<signature>`.
+ *
+ * The link lives on the storefront, so it does not depend on where wp-admin is, and the target is
+ * always built with `admin_url()`. Each type maps to one admin page; params are checked against a
+ * strict format and anything else is dropped. The redirect only selects a page and never changes
+ * state.
+ *
+ * A link signed for this site redirects anyone, so a logged-out merchant reaches the login page.
+ * An unsigned link, or one whose signature no longer matches (for example after the site was
+ * reconnected), only redirects users who can manage WooCommerce.
+ */
+class AdminRedirectService {
+	/**
+	 * Query arg holding the destination type.
+	 */
+	public const REDIRECT_QUERY_ARG = 'woopayments-redirect';
+
+	/**
+	 * Query arg holding the signature.
+	 */
+	public const SIGNATURE_QUERY_ARG = 'woopayments-sig';
+
+	/**
+	 * Version label of the signature scheme. Used as the HKDF label and the first line of the signed message.
+	 */
+	public const SIGNATURE_PURPOSE = 'woopayments-admin-redirect-v1';
+
+	/**
+	 * Prefix added to forwarded flags on the settings URL. Mirrored by `settingsRedirectFlagPrefix` in `client/settings/settings-redirect-flags.ts`.
+	 */
+	public const FLAG_PREFIX = 'woopayments-flag-';
+
+	/**
+	 * Flags the settings link forwards to the settings page. Add a name here when a notice starts reading it.
+	 */
+	private const ALLOWED_FLAGS = [
+		'rates-update',
+		'campaign',
+	];
+
+	/**
+	 * Settings page rows that don't use the `payment-method-{id}` element ID, by payment method ID. These
+	 * are the express checkout rows in `client/settings/express-checkout/`; keep the IDs in sync with them.
+	 * They are linkable without a registered gateway, as WooPay has none.
+	 */
+	private const ROW_IDS = [
+		'woopay'     => 'express-checkouts-woopay',
+		'link'       => 'express-checkouts-link',
+		'apple_pay'  => 'express-checkouts-apple-google-pay',
+		'google_pay' => 'express-checkouts-apple-google-pay',
+		'amazon_pay' => 'express-checkouts-amazon-pay',
+	];
+
+	/**
+	 * Accepted `transaction_type` values on the `transaction` type.
+	 */
+	private const TRANSACTION_TYPES = [ 'charge' ];
+
+	/**
+	 * Accepted `reminder` values on the `connect` type, as read by `WC_Payments_Account::maybe_redirect_by_get_param()`.
+	 */
+	private const CONNECT_REMINDERS = [ 'initial', 'second', '1', '2', '3', '4' ];
+
+	/**
+	 * Param formats.
+	 */
+	private const PAYOUT_ID_PATTERN              = '/\Apo_[A-Za-z0-9_]{1,250}\z/';
+	private const PAYMENT_ID_PATTERN             = '/\A(?:pi|ch|py)_[A-Za-z0-9_]{1,250}\z/';
+	private const BALANCE_TRANSACTION_ID_PATTERN = '/\Atxn_[A-Za-z0-9_]{1,250}\z/';
+	private const DOCUMENT_ID_PATTERN            = '/\A[A-Za-z0-9_-]{1,250}\z/';
+	private const DOCUMENT_TYPE_PATTERN          = '/\A[a-z0-9_]{1,64}\z/';
+	private const PAYMENT_METHOD_PATTERN         = '/\A[a-z0-9_]{1,64}\z/';
+	private const FLAG_VALUE_PATTERN             = '/\A[A-Za-z0-9_-]{0,64}\z/';
+
+	/**
+	 * Legacy proxy.
+	 *
+	 * @var LegacyProxy
+	 */
+	private $legacy_proxy;
+
+	/**
+	 * Hooks proxy.
+	 *
+	 * @var HooksProxy
+	 */
+	private $hooks_proxy;
+
+	/**
+	 * AdminRedirectService constructor.
+	 *
+	 * @param LegacyProxy $legacy_proxy Legacy proxy.
+	 * @param HooksProxy  $hooks_proxy  Hooks proxy.
+	 */
+	public function __construct( LegacyProxy $legacy_proxy, HooksProxy $hooks_proxy ) {
+		$this->legacy_proxy = $legacy_proxy;
+		$this->hooks_proxy  = $hooks_proxy;
+	}
+
+	/**
+	 * Registers hooks.
+	 *
+	 * @return void
+	 */
+	public function init_hooks(): void {
+		$this->hooks_proxy->add_action( 'template_redirect', [ $this, 'maybe_redirect' ], 1 );
+	}
+
+	/**
+	 * Redirects a storefront link to its WooPayments admin page.
+	 *
+	 * @return void
+	 */
+	public function maybe_redirect(): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect, authorized by signature or capability below.
+		if ( ! isset( $_GET[ self::REDIRECT_QUERY_ARG ] ) ) {
+			return;
+		}
+
+		if ( ( defined( 'REST_REQUEST' ) && REST_REQUEST ) || wp_doing_ajax() ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect; params are validated below.
+		$query = wp_unslash( $_GET );
+		$type  = is_string( $query[ self::REDIRECT_QUERY_ARG ] ) ? $query[ self::REDIRECT_QUERY_ARG ] : '';
+
+		$can_follow_unsigned = $this->can_follow_unsigned();
+		if ( ! $can_follow_unsigned && ! $this->is_signed( $type, $query ) ) {
+			return;
+		}
+
+		$url = $this->get_target_url( $type, $query );
+		if ( null === $url ) {
+			if ( ! $can_follow_unsigned ) {
+				return;
+			}
+			$url = $this->get_wc_admin_url( '/payments/overview' );
+		}
+
+		$this->legacy_proxy->call_function( 'nocache_headers' );
+		if ( wp_safe_redirect( $url ) ) {
+			// Ending the request would end the test run; the redirect itself is tested through the `wp_redirect` filter.
+			exit; // @codeCoverageIgnore
+		}
+	}
+
+	/**
+	 * Whether the query carries a valid signature for this site.
+	 *
+	 * @param string $type  Destination type the signature covers.
+	 * @param array  $query Query args. The redirect and signature args are left out of the signed params; the
+	 *                      caller removes any other marker arg.
+	 *
+	 * @return bool
+	 */
+	public function is_signed( string $type, array $query ): bool {
+		$signature = $query[ self::SIGNATURE_QUERY_ARG ] ?? null;
+		if ( ! is_string( $signature ) || '' === $signature ) {
+			return false;
+		}
+
+		unset( $query[ self::REDIRECT_QUERY_ARG ], $query[ self::SIGNATURE_QUERY_ARG ] );
+		foreach ( $query as $value ) {
+			if ( ! is_string( $value ) ) {
+				return false;
+			}
+		}
+
+		$expected = $this->get_signature( $type, $query );
+
+		return null !== $expected && hash_equals( $expected, $signature );
+	}
+
+	/**
+	 * Returns the signature of a link, or null when the site has no Jetpack connection to sign with.
+	 *
+	 * @param string                $type   Destination type.
+	 * @param array<string, string> $params Every query arg except the redirect and signature args.
+	 *
+	 * @return string|null Lowercase hex HMAC-SHA256.
+	 */
+	public function get_signature( string $type, array $params ): ?string {
+		$blog_id    = $this->get_jetpack_option( 'id' );
+		$blog_token = $this->get_jetpack_option( 'blog_token' );
+		if ( ! ( is_int( $blog_id ) || is_string( $blog_id ) ) || '' === (string) $blog_id || ! is_string( $blog_token ) || '' === $blog_token ) {
+			return null;
+		}
+
+		ksort( $params );
+		$message = implode(
+			"\n",
+			[
+				self::SIGNATURE_PURPOSE,
+				(string) $blog_id,
+				$type,
+				http_build_query( $params, '', '&', PHP_QUERY_RFC3986 ),
+			]
+		);
+
+		return hash_hmac( 'sha256', $message, hash_hkdf( 'sha256', $blog_token, 32, self::SIGNATURE_PURPOSE ) );
+	}
+
+	/**
+	 * Whether the current user may follow a link without a valid signature.
+	 *
+	 * @return bool
+	 */
+	public function can_follow_unsigned(): bool {
+		return is_user_logged_in() && current_user_can( 'manage_woocommerce' );
+	}
+
+	/**
+	 * Returns the admin URL a link points to, or null when the type is unknown or a required param is invalid.
+	 * Invalid optional params are dropped.
+	 *
+	 * @param string $type  Destination type.
+	 * @param array  $query Query args.
+	 *
+	 * @return string|null
+	 */
+	public function get_target_url( string $type, array $query ): ?string {
+		switch ( $type ) {
+			case 'overview':
+				return $this->get_wc_admin_url( '/payments/overview' );
+
+			case 'payouts':
+				return $this->get_wc_admin_url( '/payments/payouts' );
+
+			case 'payout':
+				$id = $this->get_param( $query, 'id', self::PAYOUT_ID_PATTERN );
+				return null === $id ? null : $this->get_wc_admin_url( '/payments/payouts/details', [ 'id' => $id ] );
+
+			case 'disputes':
+				return $this->get_wc_admin_url( '/payments/disputes' );
+
+			case 'dispute':
+				$id             = $this->get_param( $query, 'id', self::PAYMENT_ID_PATTERN );
+				$transaction_id = $this->get_param( $query, 'transaction_id', self::BALANCE_TRANSACTION_ID_PATTERN );
+				if ( null === $id || null === $transaction_id ) {
+					return null;
+				}
+				return $this->get_wc_admin_url(
+					'/payments/transactions/details',
+					[
+						'id'             => $id,
+						'transaction_id' => $transaction_id,
+						'type'           => 'dispute',
+					]
+				);
+
+			case 'transactions':
+				return $this->get_wc_admin_url( '/payments/transactions' );
+
+			case 'transaction':
+				$id = $this->get_param( $query, 'id', self::PAYMENT_ID_PATTERN );
+				if ( null === $id ) {
+					return null;
+				}
+				$args             = [ 'id' => $id ];
+				$transaction_type = $this->get_allowed_param( $query, 'transaction_type', self::TRANSACTION_TYPES );
+				if ( null !== $transaction_type ) {
+					$args['transaction_type'] = $transaction_type;
+				}
+				return $this->get_wc_admin_url( '/payments/transactions/details', $args );
+
+			case 'documents':
+				$args = array_filter(
+					[
+						'document_id'   => $this->get_param( $query, 'document_id', self::DOCUMENT_ID_PATTERN ),
+						'document_type' => $this->get_param( $query, 'document_type', self::DOCUMENT_TYPE_PATTERN ),
+					],
+					'is_string'
+				);
+				return $this->get_wc_admin_url( '/payments/documents', $args );
+
+			case 'settings':
+				return $this->get_settings_url( $query );
+
+			case 'capital-offer':
+				return admin_url( 'admin.php?wcpay-loan-offer' );
+
+			case 'connect':
+				$args = [];
+				if ( isset( $query['reminder'] ) ) {
+					$reminder = $this->get_allowed_param( $query, 'reminder', self::CONNECT_REMINDERS );
+					if ( null === $reminder ) {
+						return null;
+					}
+					$args['wcpay-connect-redirect'] = $reminder;
+				}
+				return $this->get_wc_admin_url( '/payments/connect', $args );
+
+			default:
+				return null;
+		}
+	}
+
+	/**
+	 * Returns the WooPayments settings URL, scrolled to `method` and with the allowed flags forwarded.
+	 *
+	 * @param array $query Query args.
+	 *
+	 * @return string
+	 */
+	private function get_settings_url( array $query ): string {
+		$args = [];
+
+		$method = $this->get_param( $query, 'method', self::PAYMENT_METHOD_PATTERN );
+		if ( null !== $method && ( isset( self::ROW_IDS[ $method ] ) || $this->is_known_payment_method( $method ) ) ) {
+			$args['anchor'] = rawurlencode( '#' . ( self::ROW_IDS[ $method ] ?? 'payment-method-' . $method ) );
+		}
+
+		foreach ( self::ALLOWED_FLAGS as $flag ) {
+			$value = $this->get_param( $query, $flag, self::FLAG_VALUE_PATTERN );
+			if ( null !== $value ) {
+				$args[ self::FLAG_PREFIX . $flag ] = '' === $value ? '1' : $value;
+			}
+		}
+
+		return $this->legacy_proxy->call_static( WC_Payments_Admin_Settings::class, 'get_settings_url', $args );
+	}
+
+	/**
+	 * Whether the ID belongs to a payment method WooPayments registers a gateway for.
+	 *
+	 * @param string $payment_method Payment method ID.
+	 *
+	 * @return bool
+	 */
+	private function is_known_payment_method( string $payment_method ): bool {
+		$gateway_map = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_map' );
+
+		return is_array( $gateway_map ) && array_key_exists( $payment_method, $gateway_map );
+	}
+
+	/**
+	 * Returns a WooCommerce admin URL for a WooPayments page.
+	 *
+	 * @param string                $path Page path.
+	 * @param array<string, string> $args Extra query args, already validated.
+	 *
+	 * @return string
+	 */
+	private function get_wc_admin_url( string $path, array $args = [] ): string {
+		$args = array_merge(
+			[
+				'page' => 'wc-admin',
+				'path' => $path,
+			],
+			$args
+		);
+
+		return add_query_arg( array_map( 'rawurlencode', $args ), admin_url( 'admin.php' ) );
+	}
+
+	/**
+	 * Returns a param when it is a string matching the pattern.
+	 *
+	 * @param array  $query   Query args.
+	 * @param string $name    Param name.
+	 * @param string $pattern Regular expression the value must match.
+	 *
+	 * @return string|null
+	 */
+	private function get_param( array $query, string $name, string $pattern ): ?string {
+		$value = $query[ $name ] ?? null;
+
+		return is_string( $value ) && 1 === preg_match( $pattern, $value ) ? $value : null;
+	}
+
+	/**
+	 * Returns a param when it is one of the allowed values.
+	 *
+	 * @param array    $query   Query args.
+	 * @param string   $name    Param name.
+	 * @param string[] $allowed Allowed values.
+	 *
+	 * @return string|null
+	 */
+	private function get_allowed_param( array $query, string $name, array $allowed ): ?string {
+		$value = $query[ $name ] ?? null;
+
+		return is_string( $value ) && in_array( $value, $allowed, true ) ? $value : null;
+	}
+
+	/**
+	 * Reads a Jetpack option, or null when Jetpack's options class is not loaded.
+	 *
+	 * @param string $name Option name.
+	 *
+	 * @return mixed
+	 */
+	private function get_jetpack_option( string $name ) {
+		if ( ! class_exists( 'Jetpack_Options' ) ) {
+			return null;
+		}
+
+		return $this->legacy_proxy->call_static( 'Jetpack_Options', 'get_option', $name );
+	}
+}
