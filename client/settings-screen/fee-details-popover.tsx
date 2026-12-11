@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { Suspense, useId } from 'react';
+import React, { Suspense, useRef } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import { info } from '@wordpress/icons';
 import { IconButton, Link, Popover, Spinner, Stack, Text } from '@wordpress/ui';
@@ -43,7 +43,7 @@ const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
  */
 const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 	const details = getMethodFeeDetails( fees );
-	const additionalFeesHeadingId = useId();
+	const popupRef = useRef< HTMLDivElement >( null );
 
 	return (
 		<Stack direction="row" align="center" gap="xs">
@@ -72,7 +72,13 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 						/>
 					}
 				/>
-				<Popover.Popup className="wcpay-settings-screen__fee-details">
+				{ /* Focus the popup, not its first link, so a screen reader starts from the title
+				     instead of skipping the fees above "Learn more". */ }
+				<Popover.Popup
+					ref={ popupRef }
+					initialFocus={ popupRef }
+					className="wcpay-settings-screen__fee-details"
+				>
 					<Stack direction="column" gap="md">
 						<Popover.Title>
 							{ sprintf(
@@ -92,17 +98,11 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 							) }
 						</Popover.Description>
 						{ details.additionalFees.length > 0 && (
-							<Stack
-								render={ <section /> }
-								direction="column"
-								gap="xs"
-								aria-labelledby={ additionalFeesHeadingId }
-							>
+							<Stack direction="column" gap="xs">
 								<Text
 									variant="heading-md"
 									// eslint-disable-next-line jsx-a11y/heading-has-content -- `Text` renders its children in the heading.
 									render={ <h3 /> }
-									id={ additionalFeesHeadingId }
 								>
 									{ __(
 										'Additional fees that may apply',
