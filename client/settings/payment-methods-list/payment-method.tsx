@@ -217,6 +217,7 @@ const PaymentMethod = ( {
 				{ accountFees && accountFees[ id ] && (
 					<PaymentMethodItem.Action className="payment-method__fees">
 						<HoverTooltip
+							className="wcpay-fees-tooltip__popover"
 							maxWidth={ '300px' }
 							content={ formatMethodFeesTooltip(
 								accountFees[ id ]
