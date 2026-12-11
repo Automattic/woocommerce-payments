@@ -9,6 +9,7 @@ declare( strict_types=1 );
 
 namespace WCPay\Internal\Service;
 
+use Automattic\Jetpack\Connection\Tokens;
 use WC_Payments;
 use WC_Payments_Admin_Settings;
 use WCPay\Internal\Proxy\HooksProxy;
@@ -132,7 +133,7 @@ class AdminRedirectService {
 	 */
 	public function maybe_redirect(): void {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect, authorized by signature or capability below.
-		if ( ! isset( $_GET[ self::REDIRECT_QUERY_ARG ] ) ) {
+		if ( ! isset( $_GET[ self::REDIRECT_QUERY_ARG ] ) && ! isset( $_GET['woopayments-settings-redirect'] ) ) {
 			return;
 		}
 
@@ -145,10 +146,11 @@ class AdminRedirectService {
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect; params are validated below.
 		$query = wp_unslash( $_GET );
-		$type  = is_string( $query[ self::REDIRECT_QUERY_ARG ] ) ? $query[ self::REDIRECT_QUERY_ARG ] : '';
+		$type  = $query[ self::REDIRECT_QUERY_ARG ] ?? 'settings';
+		$type  = is_string( $type ) ? $type : '';
 
 		$can_follow_unsigned = $this->can_follow_unsigned();
-		if ( ! $can_follow_unsigned && ! $this->is_signed( $type, $query ) ) {
+		if ( ! $can_follow_unsigned && ( ! isset( $query[ self::REDIRECT_QUERY_ARG ] ) || ! $this->is_signed( $type, $query ) ) ) {
 			return;
 		}
 
@@ -239,9 +241,20 @@ class AdminRedirectService {
 	 * @return string|null Lowercase hex HMAC-SHA256.
 	 */
 	public function get_signature( string $type, array $params ): ?string {
-		$blog_id    = $this->get_jetpack_option( 'id' );
-		$blog_token = $this->get_jetpack_option( 'blog_token' );
-		if ( ! ( is_int( $blog_id ) || is_string( $blog_id ) ) || '' === (string) $blog_id || ! is_string( $blog_token ) || '' === $blog_token ) {
+		$blog_id = $this->legacy_proxy->call_static( 'Jetpack_Options', 'get_option', 'id' );
+		if ( ! ( is_int( $blog_id ) || is_string( $blog_id ) ) || '' === (string) $blog_id ) {
+			return null;
+		}
+
+		$tokens = new Tokens();
+		// Looking up a locked token would disconnect the site.
+		if ( $tokens->is_locked() ) {
+			return null;
+		}
+
+		$token      = $tokens->get_access_token();
+		$blog_token = $token->secret ?? null;
+		if ( ! is_string( $blog_token ) || '' === $blog_token ) {
 			return null;
 		}
 
@@ -335,18 +348,15 @@ class AdminRedirectService {
 			case 'settings':
 				return $this->get_settings_url( $query );
 
+			case 'stripe-dashboard':
+				return admin_url( 'admin.php?wcpay-link-handler&type=login_link' );
+
 			case 'capital-offer':
 				return admin_url( 'admin.php?wcpay-loan-offer' );
 
 			case 'connect':
-				$args = [];
-				if ( isset( $query['reminder'] ) ) {
-					$reminder = $this->get_allowed_param( $query, 'reminder', self::CONNECT_REMINDERS );
-					if ( null === $reminder ) {
-						return null;
-					}
-					$args['wcpay-connect-redirect'] = $reminder;
-				}
+				$reminder = $this->get_allowed_param( $query, 'reminder', self::CONNECT_REMINDERS );
+				$args     = null === $reminder ? [] : [ 'wcpay-connect-redirect' => $reminder ];
 				return $this->get_wc_admin_url( '/payments/connect', $args );
 
 			default:
@@ -440,16 +450,5 @@ class AdminRedirectService {
 		$value = $query[ $name ] ?? null;
 
 		return is_string( $value ) && in_array( $value, $allowed, true ) ? $value : null;
-	}
-
-	/**
-	 * Reads a Jetpack option. The Jetpack connection package is a required dependency, so the class is always loaded.
-	 *
-	 * @param string $name Option name.
-	 *
-	 * @return mixed
-	 */
-	private function get_jetpack_option( string $name ) {
-		return $this->legacy_proxy->call_static( 'Jetpack_Options', 'get_option', $name );
 	}
 }

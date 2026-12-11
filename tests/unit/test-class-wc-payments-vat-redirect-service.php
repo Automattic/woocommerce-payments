@@ -5,9 +5,6 @@
  * @package WooCommerce\Payments\Tests
  */
 
-use WCPay\Internal\Proxy\HooksProxy;
-use WCPay\Internal\Proxy\LegacyProxy;
-use WCPay\Internal\Service\AdminRedirectService;
 use WCPay\WC_Payments_VAT_Redirect_Service;
 
 require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
@@ -45,21 +42,8 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->original_get = $_GET;
 
-		$mock_legacy_proxy = $this->createMock( LegacyProxy::class );
-		$mock_legacy_proxy->method( 'call_static' )->willReturnCallback(
-			function ( string $class_name, string $method_name, ...$parameters ) {
-				$options = [
-					'id'         => self::BLOG_ID,
-					'blog_token' => self::BLOG_TOKEN,
-				];
-
-				return 'Jetpack_Options' === $class_name && 'get_option' === $method_name ? ( $options[ $parameters[0] ] ?? false ) : null;
-			}
-		);
-
-		$this->sut               = new WC_Payments_VAT_Redirect_Service(
-			new AdminRedirectService( $mock_legacy_proxy, $this->createMock( HooksProxy::class ) )
-		);
+		add_filter( 'jetpack_options', [ $this, 'filter_jetpack_option' ], 10, 2 );
+		$this->sut               = new WC_Payments_VAT_Redirect_Service();
 		$this->redirect_location = null;
 
 		wp_set_current_user( 0 );
@@ -67,11 +51,21 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
+		remove_filter( 'jetpack_options', [ $this, 'filter_jetpack_option' ] );
 		remove_filter( 'wp_redirect', [ $this, 'capture_redirect' ] );
 		$_GET = $this->original_get;
 		wp_set_current_user( 0 );
 
 		parent::tear_down();
+	}
+
+	public function filter_jetpack_option( $value, $name ) {
+		$options = [
+			'id'         => self::BLOG_ID,
+			'blog_token' => self::BLOG_TOKEN,
+		];
+
+		return $options[ $name ] ?? $value;
 	}
 
 	/**
@@ -121,25 +115,13 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
-	public function test_unsigned_link_does_not_redirect_a_visitor() {
+	public function test_unsigned_link_tells_the_visitor_how_to_open_vat_details() {
 		$_GET = [ 'woopayments-vat-details-redirect' => '' ];
+
+		$this->expectException( WPDieException::class );
+		$this->expectExceptionMessage( 'Sign in with an account that can manage WooCommerce, then open the VAT details link again.' );
 
 		$this->sut->maybe_redirect();
-
-		$this->assertNull( $this->redirect_location );
-	}
-
-	public function test_unsigned_link_redirects_a_store_manager_through_the_container_service() {
-		$_GET = [ 'woopayments-vat-details-redirect' => '' ];
-		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
-		$this->sut = new WC_Payments_VAT_Redirect_Service();
-
-		$this->run_redirect();
-
-		$this->assertSame(
-			admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ),
-			$this->redirect_location
-		);
 	}
 
 	public function test_signed_link_sends_a_visitor_to_log_in_first() {
@@ -156,15 +138,16 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
-	public function test_link_signed_for_another_type_does_not_redirect_a_visitor() {
+	public function test_link_signed_for_another_type_shows_sign_in_instructions() {
 		$_GET = [
 			'woopayments-vat-details-redirect' => '',
 			'woopayments-sig'                  => $this->sign( 'overview' ),
 		];
 
-		$this->sut->maybe_redirect();
+		$this->expectException( WPDieException::class );
+		$this->expectExceptionMessage( 'Sign in with an account that can manage WooCommerce, then open the VAT details link again.' );
 
-		$this->assertNull( $this->redirect_location );
+		$this->sut->maybe_redirect();
 	}
 
 	public function test_redirect_ignores_requests_without_the_query_arg() {

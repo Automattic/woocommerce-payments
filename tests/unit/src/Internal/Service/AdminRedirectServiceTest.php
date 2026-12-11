@@ -7,6 +7,8 @@
 
 namespace WCPay\Tests\Internal\Service;
 
+use Automattic\Jetpack\Connection\Tokens;
+use Automattic\Jetpack\Constants;
 use Exception;
 use WC_Payments;
 use WCPay\Internal\Proxy\HooksProxy;
@@ -59,13 +61,6 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	private $redirect_location;
 
 	/**
-	 * Hooks proxy mock.
-	 *
-	 * @var HooksProxy|\PHPUnit\Framework\MockObject\MockObject
-	 */
-	private $mock_hooks_proxy;
-
-	/**
 	 * Legacy proxy mock.
 	 *
 	 * @var LegacyProxy|\PHPUnit\Framework\MockObject\MockObject
@@ -73,7 +68,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	private $mock_legacy_proxy;
 
 	/**
-	 * Jetpack options the legacy proxy returns.
+	 * Jetpack options for the test connection.
 	 *
 	 * @var array
 	 */
@@ -90,13 +85,10 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			'blog_token' => self::BLOG_TOKEN,
 		];
 
-		$this->mock_hooks_proxy  = $this->createMock( HooksProxy::class );
+		add_filter( 'jetpack_options', [ $this, 'filter_jetpack_option' ], 10, 2 );
 		$this->mock_legacy_proxy = $this->createMock( LegacyProxy::class );
 		$this->mock_legacy_proxy->method( 'call_static' )->willReturnCallback(
 			function ( string $class_name, string $method_name, ...$parameters ) {
-				if ( 'Jetpack_Options' === $class_name && 'get_option' === $method_name ) {
-					return $this->jetpack_options[ $parameters[0] ] ?? false;
-				}
 				if ( WC_Payments::class === $class_name && 'get_payment_gateway_map' === $method_name ) {
 					return [ self::REGISTERED_METHOD => new \stdClass() ];
 				}
@@ -105,7 +97,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->sut               = new AdminRedirectService( $this->mock_legacy_proxy, $this->mock_hooks_proxy );
+		$this->sut               = new AdminRedirectService( $this->mock_legacy_proxy, $this->createMock( HooksProxy::class ) );
 		$this->redirect_location = null;
 
 		wp_set_current_user( 0 );
@@ -113,6 +105,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
+		remove_filter( 'jetpack_options', [ $this, 'filter_jetpack_option' ] );
 		remove_filter( 'wp_redirect', [ $this, 'capture_redirect' ] );
 		$_GET = $this->original_get;
 		wp_set_current_user( 0 );
@@ -134,12 +127,40 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		throw new Exception( 'redirected' );
 	}
 
-	public function test_init_hooks_registers_the_redirect_early_on_template_redirect() {
-		$this->mock_hooks_proxy->expects( $this->once() )
-			->method( 'add_action' )
-			->with( 'template_redirect', [ $this->sut, 'maybe_redirect' ], 1 );
+	public function filter_jetpack_option( $value, $name ) {
+		return $this->jetpack_options[ $name ] ?? $value;
+	}
 
-		$this->sut->init_hooks();
+	public function test_plugin_registers_the_redirect_early_on_template_redirect() {
+		$service = wcpay_get_container()->get( AdminRedirectService::class );
+
+		$this->assertSame( 1, has_action( 'template_redirect', [ $service, 'maybe_redirect' ] ) );
+	}
+
+	public function test_signed_link_uses_the_configured_jetpack_blog_token() {
+		$this->jetpack_options['blog_token'] = false;
+		Constants::set_constant( 'JETPACK_BLOG_TOKEN', self::BLOG_TOKEN );
+
+		try {
+			$_GET = $this->signed_query( 'overview' );
+			$this->run_redirect();
+
+			$this->assertSame( wp_login_url( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Foverview' ) ), $this->redirect_location );
+		} finally {
+			Constants::clear_single_constant( 'JETPACK_BLOG_TOKEN' );
+		}
+	}
+
+	public function test_checking_a_signed_link_leaves_locked_connection_tokens_in_place() {
+		( new Tokens() )->set_lock();
+		update_option( 'siteurl', 'https://other.example' );
+		$_GET   = $this->signed_query( 'overview' );
+		$before = did_action( 'jetpack_connection_tokens_deleted' );
+
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
+		$this->assertSame( $before, did_action( 'jetpack_connection_tokens_deleted' ) );
 	}
 
 	public function test_signature_matches_the_reference_vector() {
@@ -434,6 +455,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 				'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-card&woopayments-flag-rates-update=1&woopayments-flag-campaign=spring_2026',
 			],
 			'settings with express row'   => [ 'settings', [ 'method' => 'apple_pay' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23express-checkouts-apple-google-pay' ],
+			'stripe dashboard'            => [ 'stripe-dashboard', [ 'type' => 'other' ], 'admin.php?wcpay-link-handler&type=login_link' ],
 			'capital offer'               => [ 'capital-offer', [], 'admin.php?wcpay-loan-offer' ],
 			'connect'                     => [ 'connect', [], 'admin.php?page=wc-admin&path=%2Fpayments%2Fconnect' ],
 			'connect reminder'            => [ 'connect', [ 'reminder' => 'initial' ], 'admin.php?page=wc-admin&path=%2Fpayments%2Fconnect&wcpay-connect-redirect=initial' ],
@@ -455,6 +477,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_dropped_params(): array {
 		return [
+			'unknown reminder'           => [ 'connect', [ 'reminder' => '5' ], 'admin.php?page=wc-admin&path=%2Fpayments%2Fconnect' ],
 			'unknown params'             => [
 				'payout',
 				[
@@ -521,23 +544,38 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_invalid_targets(): array {
 		return [
-			'unknown type'                  => [ 'wcpay-link-handler', [] ],
-			'empty type'                    => [ '', [] ],
-			'payout without ID'             => [ 'payout', [] ],
-			'payout with a charge ID'       => [ 'payout', [ 'id' => 'ch_123' ] ],
-			'payout ID with a newline'      => [ 'payout', [ 'id' => "po_123\n" ] ],
-			'payout ID with a slash'        => [ 'payout', [ 'id' => 'po_1/2' ] ],
-			'dispute without transaction'   => [ 'dispute', [ 'id' => 'pi_123' ] ],
-			'dispute with a charge as txn'  => [
+			'unknown type'                 => [ 'wcpay-link-handler', [] ],
+			'empty type'                   => [ '', [] ],
+			'payout without ID'            => [ 'payout', [] ],
+			'payout with a charge ID'      => [ 'payout', [ 'id' => 'ch_123' ] ],
+			'payout ID with a newline'     => [ 'payout', [ 'id' => "po_123\n" ] ],
+			'payout ID with a slash'       => [ 'payout', [ 'id' => 'po_1/2' ] ],
+			'dispute without transaction'  => [ 'dispute', [ 'id' => 'pi_123' ] ],
+			'dispute with a charge as txn' => [
 				'dispute',
 				[
 					'id'             => 'pi_123',
 					'transaction_id' => 'ch_456',
 				],
 			],
-			'transaction with an order ID'  => [ 'transaction', [ 'id' => '123' ] ],
-			'connect with unknown reminder' => [ 'connect', [ 'reminder' => '5' ] ],
+			'transaction with an order ID' => [ 'transaction', [ 'id' => '123' ] ],
 		];
+	}
+
+	public function test_legacy_settings_link_still_works_for_store_managers() {
+		$_GET = [
+			'woopayments-settings-redirect' => '',
+			'method'                        => 'card',
+		];
+
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
+
+		$this->log_in_store_manager();
+		$this->run_redirect();
+
+		$this->assertSame( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-card' ), $this->redirect_location );
 	}
 
 	public function test_store_manager_with_an_array_type_goes_to_the_overview() {
