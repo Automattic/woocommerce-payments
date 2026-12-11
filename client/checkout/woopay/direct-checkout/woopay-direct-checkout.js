@@ -22,7 +22,6 @@ class WooPayDirectCheckout {
 	static pageShowListener = null;
 	static checkoutRedirectUserIsLoggedIn = null;
 	static isRedirectingToWooPay = false;
-	static redirectElements = DIRECT_CHECKOUT_REDIRECT_ELEMENTS;
 
 	/**
 	 * Initializes the WooPay direct checkout feature.
@@ -299,7 +298,9 @@ class WooPayDirectCheckout {
 			return isCheckoutButton && isParentProceedToCheckout;
 		};
 
-		const selector = Object.values( this.redirectElements ).join( ', ' );
+		const selector = Object.values(
+			DIRECT_CHECKOUT_REDIRECT_ELEMENTS
+		).join( ', ' );
 		this.checkoutClickListener = async ( event ) => {
 			const element =
 				event.target instanceof Element
