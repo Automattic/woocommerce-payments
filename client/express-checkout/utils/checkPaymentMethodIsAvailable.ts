@@ -193,8 +193,13 @@ let probes = new Map<
 	string,
 	{ probe: AvailabilityProbe; amount: number; deadline: number }
 >();
-// The last check that ran out of time and is still waiting for its element.
-let timedOutProbe: { key: string; probe: AvailabilityProbe } | null = null;
+// The last check that ran out of time and is still waiting for its element,
+// with the cart totals whose checks waited for it.
+let timedOutProbe: {
+	key: string;
+	probe: AvailabilityProbe;
+	amounts: Set< number >;
+} | null = null;
 // The Stripe promise a re-check is already waiting on.
 let recheckPendingFor: Promise< Stripe > | null = null;
 // The hidden elements a re-check is already waiting on.
@@ -347,12 +352,15 @@ async function awaitProbeWithinDeadline(
 	let entry = probes.get( probeKey );
 	// An element that failed to load or ran out of time says nothing about
 	// the device, so a new total tries again. The other express methods
-	// checked for the same total still share it.
+	// checked for the same total still share it. A total whose check already
+	// waited out the element keeps it too: a new element would make the rest
+	// of that run wait again, and drop the slow element's late answer.
 	const isReplacingProbe =
 		!! entry &&
-		entry.amount !== amount &&
-		( entry.probe.hasFailedToLoad() ||
-			timedOutProbe?.probe === entry.probe );
+		( entry.probe.hasFailedToLoad()
+			? entry.amount !== amount
+			: timedOutProbe?.probe === entry.probe &&
+				! timedOutProbe.amounts.has( amount ) );
 	if ( isReplacingProbe ) {
 		entry = undefined;
 	}
@@ -393,13 +401,14 @@ async function awaitProbeWithinDeadline(
 		// The express methods checked after the first find this probe here
 		// already, with its re-check in place.
 		if ( timedOutProbe?.probe !== probe ) {
-			timedOutProbe = { key: probeKey, probe };
+			timedOutProbe = { key: probeKey, probe, amounts: new Set() };
 			warnWaitTimedOut(
 				"Stripe's hidden Express Checkout Element",
 				deadline
 			);
 			recheckWhenProbeSettles( probe );
 		}
+		timedOutProbe.amounts.add( amount );
 		return {};
 	}
 

@@ -296,6 +296,36 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		);
 	} );
 
+	// A cart change joins the element still loading for the earlier total.
+	// Once that element fails to load, the methods already checked got no
+	// answer from it, and the rest get a new element.
+	it( 'asks for another check when a new element replaces a failed one part-way through a run', async () => {
+		notifyOnMount.mockImplementationOnce( () => undefined );
+		const check = ( paymentMethod, cart ) =>
+			checkPaymentMethodIsAvailable(
+				paymentMethod,
+				cart,
+				mockApi,
+				ENABLED_METHODS
+			);
+		const originalCartCheck = check(
+			'applePay',
+			createCart( '1000', 'USD' )
+		);
+		const changedCart = createCart( '2000', 'USD' );
+		const applePayCheck = check( 'applePay', changedCart );
+		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
+
+		eventHandlers.loaderror();
+		expect( await applePayCheck ).toBe( false );
+		await originalCartCheck;
+
+		expect( await check( 'amazonPay', changedCart ) ).toBe( true );
+		expect( mockStripe.elements ).toHaveBeenCalledTimes( 2 );
+		expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes( 1 );
+		expect( await check( 'applePay', changedCart ) ).toBe( true );
+	} );
+
 	it( 'different cart currencies trigger separate checks at the same amount', async () => {
 		await checkPaymentMethodIsAvailable(
 			'applePay',
@@ -827,43 +857,36 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect( console ).toHaveWarned();
 			} );
 
-			// A cart change joins the element still loading for the earlier
-			// total. Once that element runs out of time, the methods already
-			// checked got no answer from it, and the rest get a new element.
-			it( 'asks for another check when a new element replaces a slow one part-way through a run', async () => {
-				notifyOnMount
-					.mockImplementationOnce( () => undefined )
-					.mockImplementationOnce( lateReady );
-				const originalCartCheck = checkPaymentMethodIsAvailable(
-					'applePay',
-					createCart( '1000', 'USD' ),
-					mockApi,
-					ENABLED_METHODS
+			// A cart change starts a new run while the first element is still
+			// loading. The run waits out that element once: its later methods
+			// don't start a new wait, and the element's late answer counts.
+			it( 'lets a cart change share the wait of the element still loading, then uses its late answer', async () => {
+				const originalCartRun = checkMethodsInTurn(
+					createCart( '1000', 'USD' )
 				);
 				await jest.advanceTimersByTimeAsync( CART_CHANGE_DELAY_MS );
 				const changedCart = createCart( '2000', 'USD' );
-				const applePayCheck = checkPaymentMethodIsAvailable(
-					'applePay',
-					changedCart,
-					mockApi,
-					ENABLED_METHODS
+				let isChangedCartRunDone = false;
+				const changedCartRun = checkMethodsInTurn( changedCart );
+				changedCartRun.then( () => {
+					isChangedCartRunDone = true;
+				} );
+				await jest.advanceTimersByTimeAsync(
+					SLOW_LOAD_MS - CART_CHANGE_DELAY_MS
 				);
-				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
-				expect( await applePayCheck ).toBe( false );
-				await originalCartCheck;
 
-				const [ amazonPayResult ] = await Promise.all( [
-					checkPaymentMethodIsAvailable(
-						'amazonPay',
-						changedCart,
-						mockApi,
-						ENABLED_METHODS
-					),
-					jest.advanceTimersByTimeAsync( 0 ),
+				expect( isChangedCartRunDone ).toBe( true );
+				await expect( changedCartRun ).resolves.toEqual( [
+					false,
+					false,
+					false,
 				] );
+				await originalCartRun;
+				expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
 
-				expect( amazonPayResult ).toBe( true );
-				expect( mockStripe.elements ).toHaveBeenCalledTimes( 2 );
+				lateReady();
+				await jest.advanceTimersByTimeAsync( 0 );
+
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).toHaveBeenCalledTimes( 1 );
