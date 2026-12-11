@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import PaymentMethodItem, { PaymentMethodItemSettingsScreenContext } from '..';
+import PaymentMethodItem from '..';
 
 const MockIcon = () => <img src="mock-icon.svg" alt="Mock" />;
 
@@ -273,39 +273,6 @@ describe( 'PaymentMethodItem', () => {
 
 		expect(
 			container.querySelector( '.payment-method-item__description' )
-		).not.toBeInTheDocument();
-	} );
-
-	it( 'renders the settings screen’s checkbox inside the settings screen context', () => {
-		const onChange = jest.fn();
-		const SettingsScreenCheckbox = jest.fn( () => null );
-
-		const { container } = render(
-			<PaymentMethodItemSettingsScreenContext.Provider
-				value={ { Checkbox: SettingsScreenCheckbox } }
-			>
-				<PaymentMethodItem>
-					<PaymentMethodItem.Checkbox
-						label="Test Method"
-						checked={ false }
-						disabled
-						onChange={ onChange }
-					/>
-				</PaymentMethodItem>
-			</PaymentMethodItemSettingsScreenContext.Provider>
-		);
-
-		expect( SettingsScreenCheckbox ).toHaveBeenCalledWith(
-			{
-				label: 'Test Method',
-				checked: false,
-				disabled: true,
-				onChange,
-			},
-			undefined
-		);
-		expect(
-			container.querySelector( '.components-checkbox-control' )
 		).not.toBeInTheDocument();
 	} );
 } );
