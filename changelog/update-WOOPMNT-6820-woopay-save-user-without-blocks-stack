@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Load the WooPay save-my-info script on the classic checkout without the WooCommerce Blocks checkout scripts, which it only needs on the block checkout.

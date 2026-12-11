@@ -2,8 +2,6 @@
  * External dependencies
  */
 import { useEffect, useState } from 'react';
-import { useSelect } from '@wordpress/data';
-import { PAYMENT_STORE_KEY } from '@woocommerce/block-data'; // eslint-disable-line import/no-unresolved
 
 const getWCPayRadioButtonStatus = () => {
 	return document.querySelector( '#payment_method_woocommerce_payments' )
@@ -32,16 +30,12 @@ const getPaymentTokens = ( isBlocksCheckout ) => {
 };
 
 // hook for checking if WCPay is selected.
-const useSelectedPaymentMethod = ( isBlocksCheckout ) => {
-	// For blocks checkout, we use the store to get the active payment method.
-	const { isWCPayChosenOnBlocksCheckout } = useSelect( ( select ) => {
-		const store = select( PAYMENT_STORE_KEY );
-		return {
-			isWCPayChosenOnBlocksCheckout:
-				store.getActivePaymentMethod() === 'woocommerce_payments',
-		};
-	} );
-
+// On blocks checkout the caller reads the active payment method from the payment store and passes it in, so this hook
+// needs no WooCommerce Blocks package on classic checkout.
+const useSelectedPaymentMethod = (
+	isBlocksCheckout,
+	isWCPayChosenOnBlocksCheckout = false
+) => {
 	const [ isWCPayChosen, setIsWCPayChosen ] = useState(
 		! isBlocksCheckout && getWCPayRadioButtonStatus()
 	);

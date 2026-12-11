@@ -16,11 +16,35 @@ use WCPay\WooPay\WooPay_Utilities;
 class WooPay_Save_User {
 
 	/**
+	 * Scripts `dist/woopay.js` declares only for its block checkout section, which it evaluates on block checkout alone.
+	 * Their dependencies bring the WooCommerce Blocks checkout stack (`wp-components` among it, about 560 KB gzipped).
+	 */
+	private const BLOCK_CHECKOUT_DEPENDENCIES = [ 'wc-blocks-checkout', 'wc-blocks-data-store' ];
+
+	/**
+	 * Scripts that classic checkout used to get only through the block checkout packages above, kept there because
+	 * WooPayments code on the page reads them at run time: `wc-settings` (`wcSettings`: the WooPay source URL, and the
+	 * WooPay button's `is_blocks` parameter and notice routing) and `wc-blocks-middleware` (the Store API nonce middleware
+	 * that express checkout's `wp.apiFetch` requests go through). `wp-data` stays in the bundle's own list.
+	 *
+	 * `wp-notices` is left out on purpose: it depends on `wp-components`. Without it, the WooPay button's error notice on
+	 * classic checkout goes nowhere instead of into a `core/notices` store that nothing on that page displays or reads.
+	 */
+	private const CLASSIC_CHECKOUT_DEPENDENCIES = [ 'wc-settings', 'wc-blocks-middleware' ];
+
+	/**
 	 * WooPay utilities.
 	 *
 	 * @var WooPay_Utilities
 	 */
 	protected $woopay_util;
+
+	/**
+	 * Save-user script path relative to the plugin, without extension. Tests point it at a fixture manifest.
+	 *
+	 * @var string
+	 */
+	private $script = 'dist/woopay';
 
 	/**
 	 * Constructor.
@@ -65,7 +89,12 @@ class WooPay_Save_User {
 			\WC_Payments::get_file_version( 'dist/woopay.css' ),
 			'all'
 		);
-		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', 'dist/woopay' );
+		$registered_elsewhere = wp_script_is( 'WCPAY_WOOPAY', 'registered' );
+		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', $this->script );
+		// Only a registration made here gets the classic list: one another plugin made first keeps what it declared.
+		if ( ! $registered_elsewhere && ! has_block( 'woocommerce/checkout' ) ) {
+			$this->use_classic_checkout_dependencies();
+		}
 
 		$account_data = WC_Payments::get_account_service()->get_cached_account_data();
 
@@ -78,6 +107,32 @@ class WooPay_Save_User {
 		);
 
 		wp_enqueue_script( 'WCPAY_WOOPAY' );
+	}
+
+	/**
+	 * Drops the block checkout packages from the save-user script's dependencies on a page without the checkout block.
+	 *
+	 * Runs as the script is registered, before it is enqueued, so callbacks later in `wp_enqueue_scripts` see the list
+	 * that prints: one that asks whether a block checkout package is enqueued gets the answer the page will act on.
+	 * When a script in the classic list isn't registered yet, the script keeps the block checkout packages for this
+	 * request, as it always had: they bring that script if it is registered later.
+	 *
+	 * The script evaluates its block checkout section only once it finds a block checkout in the page, after every
+	 * script has run, so it still works when the block comes from the template rather than the post content:
+	 * WooCommerce then loads the block checkout scripts for the block itself.
+	 */
+	private function use_classic_checkout_dependencies() {
+		foreach ( self::CLASSIC_CHECKOUT_DEPENDENCIES as $handle ) {
+			if ( ! wp_script_is( $handle, 'registered' ) ) {
+				return;
+			}
+		}
+
+		$script       = wp_scripts()->query( 'WCPAY_WOOPAY', 'registered' );
+		$script->deps = array_merge(
+			array_diff( $script->deps, self::BLOCK_CHECKOUT_DEPENDENCIES ),
+			self::CLASSIC_CHECKOUT_DEPENDENCIES
+		);
 	}
 
 	/**

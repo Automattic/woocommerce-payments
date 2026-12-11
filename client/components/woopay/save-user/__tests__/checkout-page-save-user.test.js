@@ -11,6 +11,7 @@ import { addAction, removeAction } from '@wordpress/hooks';
  * Internal dependencies
  */
 import CheckoutPageSaveUser from '../checkout-page-save-user';
+import BlocksCheckoutPageSaveUser from '../blocks-checkout-page-save-user';
 import useWooPayUser from '../../hooks/use-woopay-user';
 import useSelectedPaymentMethod from '../../hooks/use-selected-payment-method';
 import request from '../../../../checkout/utils/request';
@@ -118,7 +119,7 @@ const BlocksCheckoutEnvironmentMock = ( {
 
 const blocksCheckout = ( phoneFields ) => (
 	<BlocksCheckoutEnvironmentMock phoneFields={ phoneFields }>
-		<CheckoutPageSaveUser isBlocksCheckout={ true } />
+		<BlocksCheckoutPageSaveUser />
 	</BlocksCheckoutEnvironmentMock>
 );
 
@@ -260,7 +261,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'should render the save user form when checkbox is checked for blocks checkout', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 
@@ -297,7 +298,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'call `request` on blocks checkout when checkbox is clicked', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 
@@ -372,7 +373,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'call `request` on blocks checkout when checkbox is clicked with a phone without country code', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 
