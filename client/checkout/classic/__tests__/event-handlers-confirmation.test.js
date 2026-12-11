@@ -66,9 +66,15 @@ describe( 'classic checkout forms and payment confirmation', () => {
 
 	beforeEach( () => {
 		document.body.innerHTML = '<form class="checkout"></form>';
+		jest.spyOn( window, 'addEventListener' );
 	} );
 
 	afterEach( () => {
+		// Each load adds a hashchange listener, which a later test's hashchange would also run.
+		for ( const [ type, listener ] of window.addEventListener.mock.calls ) {
+			window.removeEventListener( type, listener );
+		}
+		window.addEventListener.mockRestore();
 		window.history.replaceState( null, '', '/' );
 		global.jQuery = originalJQuery;
 		document.body.innerHTML = '';
