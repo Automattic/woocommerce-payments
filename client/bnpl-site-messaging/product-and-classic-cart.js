@@ -82,6 +82,10 @@ jQuery( async function ( $ ) {
 	 * @param {string} currency     - The currency code (e.g., 'USD', 'EUR') for the BNPL message.
 	 * @param {number} [quantity=1] - The quantity of the product being purchased. Defaults to 1.
 	 */
+	// The last amount and currency sent to the message. WooCommerce reports a variation change twice (the
+	// quantity `change` and `show_variation`), and each update makes Stripe fetch the message again.
+	let lastMessageUpdate = null;
+
 	const updateBnplPaymentMessage = async (
 		amount,
 		currency,
@@ -92,6 +96,13 @@ jQuery( async function ( $ ) {
 		if ( totalAmount <= 0 || ! currency ) {
 			return;
 		}
+		if (
+			lastMessageUpdate?.amount === totalAmount &&
+			lastMessageUpdate?.currency === currency
+		) {
+			return;
+		}
+		lastMessageUpdate = { amount: totalAmount, currency };
 		await bnplPaymentMessageElement?.update( {
 			amount: totalAmount,
 			currency,
@@ -121,6 +132,35 @@ jQuery( async function ( $ ) {
 				security: window.wcpayStripeSiteMessaging.nonce.get_cart_total,
 			}
 		);
+	};
+
+	/**
+	 * Whether any BNPL method accepts the price, answered from the amount ranges the page carries.
+	 * It is the check `wcpay_check_bnpl_availability` runs, without a round trip per change.
+	 *
+	 * @param {number} price The price, in the smallest currency unit.
+	 * @return {boolean|null} The answer, or null when the page carries no ranges (e.g. HTML cached before
+	 *                        they were added), so the server has to answer.
+	 */
+	const isBnplAvailableFromRanges = ( price ) => {
+		const { bnplAmountRanges } = window.wcpayStripeSiteMessaging;
+		if ( ! Array.isArray( bnplAmountRanges ) ) {
+			return null;
+		}
+
+		// The server reads the posted price with `floatval()`, which makes anything non-numeric 0.
+		const amount = Number.isFinite( price ) ? price : 0;
+		return bnplAmountRanges.some(
+			( { min, max } ) => amount >= min && amount <= max
+		);
+	};
+
+	const toggleBnplPaymentMessage = ( isAvailable ) => {
+		if ( isAvailable ) {
+			$( '#payment-method-message' ).slideDown();
+		} else {
+			$( '#payment-method-message' ).slideUp();
+		}
 	};
 
 	const isBnplAvailable = ( price, currency, country ) => {
@@ -155,17 +195,22 @@ jQuery( async function ( $ ) {
 		updateBnplPaymentMessage( amount, productCurrency, event.target.value );
 
 		// Check if changes in quantity/price affect BNPL availability and show/hide BNPL messaging accordingly.
+		const price = amount * event.target.value;
+		const isAvailable = isBnplAvailableFromRanges( price );
+		if ( isAvailable !== null ) {
+			toggleBnplPaymentMessage( isAvailable );
+			return;
+		}
+
 		try {
 			const response = await isBnplAvailable(
-				amount * event.target.value,
+				price,
 				productCurrency,
 				window.wcpayStripeSiteMessaging.country
 			);
-			if ( response.success && response.data.is_available ) {
-				$( '#payment-method-message' ).slideDown();
-			} else {
-				$( '#payment-method-message' ).slideUp();
-			}
+			toggleBnplPaymentMessage(
+				response.success && response.data.is_available
+			);
 		} catch {
 			// Do nothing.
 		}

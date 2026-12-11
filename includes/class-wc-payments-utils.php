@@ -1013,20 +1013,41 @@ class WC_Payments_Utils {
 	public static function is_any_bnpl_method_available( array $enabled_methods, string $country_code, string $currency_code, float $price ): bool {
 		$price_in_cents = $price;
 
-		foreach ( $enabled_methods as $method ) {
-			$limits = self::get_bnpl_limits_per_currency( $method );
-
-			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
-				$min_amount = $limits[ $currency_code ][ $country_code ]['min'];
-				$max_amount = $limits[ $currency_code ][ $country_code ]['max'];
-
-				if ( $price_in_cents >= $min_amount && $price_in_cents <= $max_amount ) {
-					return true;
-				}
+		foreach ( self::get_bnpl_amount_ranges( $enabled_methods, $country_code, $currency_code ) as $range ) {
+			if ( $price_in_cents >= $range['min'] && $price_in_cents <= $range['max'] ) {
+				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/**
+	 * Get the amount ranges the given BNPL methods accept for a country and currency.
+	 *
+	 * A price is eligible for BNPL when any range holds it (see `is_any_bnpl_method_available()`).
+	 * Methods without limits for the country and currency are left out.
+	 *
+	 * @param array  $enabled_methods Array of enabled BNPL methods.
+	 * @param string $country_code    Country code.
+	 * @param string $currency_code   Currency code.
+	 * @return array<int, array{min:int, max:int}> The ranges, in the smallest currency unit.
+	 */
+	public static function get_bnpl_amount_ranges( array $enabled_methods, string $country_code, string $currency_code ): array {
+		$ranges = [];
+
+		foreach ( $enabled_methods as $method ) {
+			$limits = self::get_bnpl_limits_per_currency( $method );
+
+			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
+				$ranges[] = [
+					'min' => $limits[ $currency_code ][ $country_code ]['min'],
+					'max' => $limits[ $currency_code ][ $country_code ]['max'],
+				];
+			}
+		}
+
+		return $ranges;
 	}
 
 	/**

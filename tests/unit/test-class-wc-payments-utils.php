@@ -1144,6 +1144,28 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_get_bnpl_amount_ranges() {
+		// One range per method with limits for the country and currency.
+		$this->assertSame(
+			[
+				[
+					'min' => 100,
+					'max' => 400000,
+				],
+				[
+					'min' => 3500,
+					'max' => 3000000,
+				],
+			],
+			WC_Payments_Utils::get_bnpl_amount_ranges( [ 'afterpay_clearpay', 'affirm' ], 'US', 'USD' )
+		);
+
+		// Methods without limits for the country and currency are left out.
+		$this->assertSame( [], WC_Payments_Utils::get_bnpl_amount_ranges( [ 'afterpay_clearpay', 'klarna', 'affirm' ], 'RU', 'RUB' ) );
+		$this->assertSame( [], WC_Payments_Utils::get_bnpl_amount_ranges( [ 'affirm' ], 'US', 'CAD' ) );
+		$this->assertSame( [], WC_Payments_Utils::get_bnpl_amount_ranges( [], 'US', 'USD' ) );
+	}
+
 	public function test_is_any_bnpl_method_available() {
 		// Price within range for Afterpay/Clearpay in the US.
 		$this->assertTrue(
@@ -1162,6 +1184,16 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 				'US',
 				'USD',
 				500
+			)
+		);
+
+		// Price on Klarna's US maximum: the limits are inclusive.
+		$this->assertTrue(
+			WC_Payments_Utils::is_any_bnpl_method_available(
+				[ 'klarna' ],
+				'US',
+				'USD',
+				1000000
 			)
 		);
 
