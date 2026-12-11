@@ -153,6 +153,8 @@ export default class WCPayAPI {
 	 * @return {Object} The Stripe object.
 	 */
 	getSharedStripe( publishableKey, locale, accountId = '', betas = [] ) {
+		// Not `??=`: a value of another shape, left by a cached bundle of another
+		// WooPayments version or by another script, would make `.get()` throw.
 		if ( ! ( window.wcpayStripeInstances instanceof Map ) ) {
 			window.wcpayStripeInstances = new Map();
 		}
