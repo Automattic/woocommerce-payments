@@ -11,6 +11,7 @@ import { IconButton, Link, Popover, Stack, Text } from '@wordpress/ui';
  */
 import ErrorBoundary from 'wcpay/components/error-boundary';
 import {
+	formatEffectiveMethodFeesDescription,
 	formatFeeDocsLink,
 	getMethodFeeDetails,
 } from 'wcpay/utils/account-fees';
@@ -39,8 +40,8 @@ const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
 );
 
 /**
- * A payment method's base fee, with an info button that opens the full fee breakdown. Both come
- * from `getMethodFeeDetails`, so the fee text and the popover always agree.
+ * A payment method's base fee, with an info button that opens the full fee breakdown. The fee text
+ * and the popover use the same base fee, so they always agree.
  *
  * The breakdown is in a popover rather than a tooltip so that keyboard and touch users can open
  * it and reach its link.
@@ -56,11 +57,7 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 				variant="body-md"
 				className="wcpay-settings-screen__item-muted"
 			>
-				{ sprintf(
-					/* translators: %s: the base fee, for example "2.9% + $0.30" */
-					__( 'From %s', 'woocommerce-payments' ),
-					details.baseFee
-				) }
+				{ formatEffectiveMethodFeesDescription( fees ) }
 			</Text>
 			<Popover.Root>
 				<Popover.Trigger
@@ -88,7 +85,11 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 					initialFocus={ titleRef }
 					className="wcpay-settings-screen__fee-details"
 				>
-					<Stack direction="column" gap="md">
+					<Stack
+						direction="column"
+						gap="md"
+						className="wcpay-settings-screen__fee-details-content"
+					>
 						<Popover.Title ref={ titleRef } tabIndex={ -1 }>
 							{ sprintf(
 								/* translators: %s: payment method name, for example "Card" */
