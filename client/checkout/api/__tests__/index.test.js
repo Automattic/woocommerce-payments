@@ -333,20 +333,6 @@ describe( 'WCPayAPI', () => {
 			expect( second ).not.toBe( first );
 			expect( second ).toBeInstanceOf( window.Stripe );
 		} );
-	} );
-
-	describe( '__getStripe betas', () => {
-		const PUBLISHABLE_KEY = 'pk_test_123';
-
-		beforeEach( () => {
-			addStripeJsTag( 'https://js.stripe.com/v3/' );
-			window.Stripe = jest.fn();
-		} );
-
-		afterEach( () => {
-			window.Stripe = undefined;
-			document.getElementById( 'stripe-js' )?.remove();
-		} );
 
 		test( 'asks for the card country beta only', () => {
 			const api = new WCPayAPI(
