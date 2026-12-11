@@ -292,11 +292,12 @@ describe( 'WCPayAPI', () => {
 				{ ...options, locale: 'fr' },
 				request
 			).getStripe();
-			window.Stripe.version = 3;
-			const withLinkBeta = await new WCPayAPI(
-				{ ...options, isStripeLinkEnabled: true },
-				request
-			).getStripe();
+			const otherBetas = new WCPayAPI( options, request ).getSharedStripe(
+				PUBLISHABLE_KEY,
+				'en',
+				ACCOUNT_ID,
+				[ 'another_beta_1' ]
+			);
 			const platform = await new WCPayAPI(
 				{ ...options, forceNetworkSavedCards: true },
 				request
@@ -307,7 +308,7 @@ describe( 'WCPayAPI', () => {
 					account,
 					otherAccount,
 					otherLocale,
-					withLinkBeta,
+					otherBetas,
 					platform,
 				] ).size
 			).toBe( 5 );
@@ -331,7 +332,6 @@ describe( 'WCPayAPI', () => {
 		beforeEach( () => {
 			addStripeJsTag( 'https://js.stripe.com/v3/' );
 			window.Stripe = jest.fn();
-			window.Stripe.version = 3;
 		} );
 
 		afterEach( () => {
@@ -339,12 +339,9 @@ describe( 'WCPayAPI', () => {
 			document.getElementById( 'stripe-js' )?.remove();
 		} );
 
-		test( 'adds the Link autofill beta on v3', () => {
+		test( 'asks for the card country beta only', () => {
 			const api = new WCPayAPI(
-				{
-					publishableKey: PUBLISHABLE_KEY,
-					isStripeLinkEnabled: true,
-				},
+				{ publishableKey: PUBLISHABLE_KEY },
 				request
 			);
 
@@ -353,34 +350,9 @@ describe( 'WCPayAPI', () => {
 			expect( window.Stripe ).toHaveBeenCalledWith( 'pk_test_123', {
 				locale: undefined,
 				developerTools: { assistant: { enabled: false } },
-				betas: [
-					'card_country_event_beta_1',
-					'link_autofill_modal_beta_1',
-				],
+				betas: [ 'card_country_event_beta_1' ],
 			} );
 		} );
-
-		test.each( [ 'dahlia', 'clover' ] )(
-			'leaves out the Link autofill beta on %s',
-			( release ) => {
-				window.Stripe.version = release;
-				const api = new WCPayAPI(
-					{
-						publishableKey: PUBLISHABLE_KEY,
-						isStripeLinkEnabled: true,
-					},
-					request
-				);
-
-				api.__getStripe();
-
-				expect( window.Stripe ).toHaveBeenCalledWith( 'pk_test_123', {
-					locale: undefined,
-					developerTools: { assistant: { enabled: false } },
-					betas: [ 'card_country_event_beta_1' ],
-				} );
-			}
-		);
 	} );
 
 	describe( 'confirmIntent', () => {
