@@ -185,7 +185,9 @@ class WC_Payments_WooPay_Button_Handler {
 
 		wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
 
-		WC_Payments_Utils::enqueue_style(
+		// Registered for code that depends on the handle, but not loaded with the button: every rule in
+		// dist/woopay.css styles the WooPay "save my info" form, which loads it on checkout (WooPay_Save_User).
+		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',
 			plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE ),
 			[],

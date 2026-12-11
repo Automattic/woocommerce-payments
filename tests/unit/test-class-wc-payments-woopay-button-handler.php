@@ -277,6 +277,41 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
 	}
 
+	public function test_scripts_register_the_save_user_stylesheet_without_loading_it_with_the_button() {
+		$this->mock_pr->method( 'is_woopay_enabled' )->willReturn( true );
+		$this->mock_woopay_utilities->method( 'is_country_available' )->willReturn( true );
+		$this->mock_express_checkout_helper->method( 'is_cart' )->willReturn( true );
+		$this->mock_express_checkout_helper
+			->method( 'is_express_checkout_method_enabled_at' )
+			->with( 'cart', 'woopay' )
+			->willReturn( true );
+		$style = [];
+
+		// The style registry is put back once the callback returns, so it is read inside.
+		$scripts = $this->with_shippable_cart(
+			function () use ( &$style ) {
+				return $this->with_fresh_script_registries(
+					function () use ( &$style ) {
+						$this->mock_pr->scripts();
+						$style = [
+							'registered' => wp_style_is( 'WCPAY_WOOPAY', 'registered' ),
+							'enqueued'   => wp_style_is( 'WCPAY_WOOPAY', 'enqueued' ),
+						];
+					}
+				);
+			}
+		);
+
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
+		$this->assertSame(
+			[
+				'registered' => true,
+				'enqueued'   => false,
+			],
+			$style
+		);
+	}
+
 	/**
 	 * Runs a shopper action with an ordinary paid cart without changing the caller's cart or session.
 	 *
