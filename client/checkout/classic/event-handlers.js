@@ -68,14 +68,17 @@ jQuery( function ( $ ) {
 		apiRequest
 	);
 
-	// Only a payment to confirm needs the forms blocked. Blocking them on every load left blockUI's fading overlay
-	// over the forms, where it took the shopper's first clicks.
-	if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
-		blockUI( $forms );
-		showAuthenticationModalIfRequired( api ).finally( () => {
-			unblockUI( $forms );
-		} );
-	}
+	// The forms are blocked only while a payment is confirmed: blockUI's overlay takes the shopper's clicks, and
+	// it fades out slowly.
+	const confirmPaymentIfRequired = () => {
+		if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
+			blockUI( $forms );
+			showAuthenticationModalIfRequired( api ).finally( () => {
+				unblockUI( $forms );
+			} );
+		}
+	};
+	confirmPaymentIfRequired();
 
 	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
 
@@ -122,14 +125,7 @@ jQuery( function ( $ ) {
 		recordUserEvent( 'checkout_place_order_button_click' );
 	} );
 
-	window.addEventListener( 'hashchange', () => {
-		if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
-			blockUI( $forms );
-			showAuthenticationModalIfRequired( api, $forms ).finally( () => {
-				unblockUI( $forms );
-			} );
-		}
-	} );
+	window.addEventListener( 'hashchange', confirmPaymentIfRequired );
 
 	document.addEventListener( 'change', function ( event ) {
 		if (

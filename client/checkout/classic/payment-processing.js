@@ -573,7 +573,7 @@ export const processPayment = (
 				throw new Error( blockedMessage );
 			}
 			const { elements } = components;
-			// Nothing covers the form while the page loads, so a shopper can submit before the fields exist.
+			// The fields don't exist yet: Stripe.js or the order review is still loading.
 			if ( ! elements ) {
 				throw new Error( getPaymentDetailsLoadingMessage() );
 			}

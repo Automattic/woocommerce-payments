@@ -1,8 +1,3 @@
-/**
- * Internal dependencies
- */
-import { getUPEConfig } from 'wcpay/utils/checkout';
-
 jest.mock( 'wcpay/utils/checkout', () => ( { getUPEConfig: jest.fn() } ) );
 jest.mock( '../payment-processing', () => ( {
 	processPayment: jest.fn(),
@@ -41,7 +36,7 @@ jest.mock( 'wcpay/utils/card-brands', () => ( { getCardBrands: jest.fn() } ) );
 
 const CONFIRMATION_HASH = '#wcpay-confirm-pi:123:pi_secret:nonce';
 
-describe( 'classic checkout forms on page load', () => {
+describe( 'classic checkout forms and payment confirmation', () => {
 	const originalJQuery = global.jQuery;
 	let blockUI;
 	let unblockUI;
@@ -70,7 +65,6 @@ describe( 'classic checkout forms on page load', () => {
 	};
 
 	beforeEach( () => {
-		getUPEConfig.mockReset();
 		document.body.innerHTML = '<form class="checkout"></form>';
 	} );
 
@@ -101,5 +95,14 @@ describe( 'classic checkout forms on page load', () => {
 		await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
 
 		expect( unblockUI ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'are blocked when a payment to confirm arrives after the page has loaded', async () => {
+		await loadEventHandlers();
+
+		window.history.replaceState( null, '', '/' + CONFIRMATION_HASH );
+		window.dispatchEvent( new Event( 'hashchange' ) );
+
+		expect( blockUI ).toHaveBeenCalledTimes( 1 );
 	} );
 } );
