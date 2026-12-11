@@ -62,13 +62,14 @@ const hasReadyCheck = ( gatewayId ) =>
 
 /**
  * Tells the Place Order guard that a WooPayments method has a Place Order
- * check in place, so the guard can let go for that method. Call it right
- * after registering the check's onPaymentSetup observer.
+ * check in place, so the guard can let go for that method. Components use
+ * usePlaceOrderCheck instead, which calls this once Blocks takes up the check's
+ * onPaymentSetup observer.
  *
  * @param {string}  gatewayId                  The gateway ID of the method the check is for.
  * @param {Object}  [options]
  * @param {boolean} [options.waitsForStripeJs] Whether the check only refuses the press until Stripe.js loads.
- * @return {Function} Call it when the check is removed.
+ * @return {() => void} Call it when the check is removed.
  */
 export const registerPlaceOrderCheck = (
 	gatewayId,

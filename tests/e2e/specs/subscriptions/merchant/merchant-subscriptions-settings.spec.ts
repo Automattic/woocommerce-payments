@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import test, { expect } from 'playwright/test';
+import test, { expect } from '@playwright/test';
 import { describeif, useMerchant } from '../../../utils/helpers';
 import { shouldRunSubscriptionsTests } from '../../../utils/constants';
 import { goToWooCommerceSettings } from '../../../utils/merchant-navigation';

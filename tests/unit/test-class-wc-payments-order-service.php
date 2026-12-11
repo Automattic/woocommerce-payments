@@ -154,6 +154,26 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const BANK_TRANSFER_GATEWAY_ID = 'bacs';
 
 	/**
+	 * Intent ID of a payment that completed an order the merchant then closed.
+	 */
+	const REPEATED_INTENT_ID = 'pi_test_repeated';
+
+	/**
+	 * Intent ID of a later payment for an order an earlier payment completed.
+	 */
+	const NEW_PAYMENT_INTENT_ID = 'pi_test_new_payment';
+
+	/**
+	 * English text of the payment success note, as passed to `__()`.
+	 */
+	const PAYMENT_SUCCESS_NOTE_TEXT = 'A payment of %1$s was <strong>successfully charged</strong> using %2$s (<a>%3$s</a>).';
+
+	/**
+	 * Stand-in German translation of the payment success note.
+	 */
+	const PAYMENT_SUCCESS_NOTE_GERMAN = 'Eine Zahlung von %1$s wurde mit %2$s <strong>erfolgreich belastet</strong> (<a>%3$s</a>).';
+
+	/**
 	 * Intent ID of a WooPayments authorization that hasn't been captured yet.
 	 */
 	const OPEN_AUTHORIZATION_INTENT_ID = 'pi_test_open_authorization';
@@ -288,6 +308,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	private $taxed_order_state;
 
 	/**
+	 * The locale switcher a test replaced to make more languages available, restored after the test.
+	 *
+	 * @var WP_Locale_Switcher|null
+	 */
+	private $original_locale_switcher;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -321,6 +348,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			update_option( 'woocommerce_calc_taxes', $this->taxed_order_state['calc_taxes'] );
 			update_option( 'woocommerce_tax_round_at_subtotal', $this->taxed_order_state['round_at_subtotal'] );
 			$this->taxed_order_state = null;
+		}
+		if ( null !== $this->original_locale_switcher ) {
+			$GLOBALS['wp_locale_switcher'] = $this->original_locale_switcher;
 		}
 		wcpay_get_test_container()->reset_all_replacements();
 		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes' );
@@ -2737,6 +2767,359 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		foreach ( $notes_after as $note ) {
 			$this->assertStringNotContainsString( 'successfully charged', $note->content, 'No "charged" note should exist' );
 		}
+	}
+
+	public function test_repeated_payment_leaves_cancelled_order_cancelled_when_price_format_differs() {
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $intent );
+		$this->format_prices_as_in_euro_stores();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_repeated_payment_leaves_cancelled_order_cancelled_when_language_differs() {
+		$intent              = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$translate_to_german = function ( $translation, $text ) {
+			return self::PAYMENT_SUCCESS_NOTE_TEXT === $text ? self::PAYMENT_SUCCESS_NOTE_GERMAN : $translation;
+		};
+		add_filter( 'gettext', $translate_to_german, 10, 2 );
+		$this->complete_then_cancel_order( $intent );
+		remove_filter( 'gettext', $translate_to_german, 10 );
+		$this->assertSame( 1, count( preg_grep( '/erfolgreich belastet/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] ), 'content' ) ) ) );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_repeated_payment_leaves_order_completed_before_the_completed_intent_was_stored_cancelled_when_price_format_differs() {
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $intent );
+		$this->forget_completed_intent();
+		$this->format_prices_as_in_euro_stores();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_repeated_payment_leaves_order_completed_before_the_completed_intent_was_stored_cancelled_when_language_differs() {
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $intent );
+		$this->forget_completed_intent();
+		// The repeated request runs in German. The locale switcher's own filters, at priority 10, still win while it renders English notes.
+		$in_german = function () {
+			return 'de_DE';
+		};
+		add_filter( 'locale', $in_german, 5 );
+		add_filter( 'determine_locale', $in_german, 5 );
+		$rendered_in_german = false;
+		add_filter(
+			'gettext',
+			function ( $translation, $text ) use ( &$rendered_in_german ) {
+				// Before WP 6.2 the locale switcher filters only get_locale(), not determine_locale().
+				if ( self::PAYMENT_SUCCESS_NOTE_TEXT !== $text || 'de_DE' !== get_locale() ) {
+					return $translation;
+				}
+				$rendered_in_german = true;
+				return self::PAYMENT_SUCCESS_NOTE_GERMAN;
+			},
+			10,
+			2
+		);
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+		$this->assertTrue( $rendered_in_german );
+		$this->assertSame( 'de_DE', determine_locale() );
+	}
+
+	public function test_repeated_payment_leaves_order_completed_before_the_completed_intent_was_stored_cancelled_when_written_in_customer_language() {
+		$this->install_languages( [ 'de_DE' ] );
+		$this->order->set_customer_id( self::factory()->user->create( [ 'locale' => 'de_DE' ] ) );
+		$this->order->save();
+		add_filter(
+			'gettext',
+			function ( $translation, $text ) {
+				return self::PAYMENT_SUCCESS_NOTE_TEXT === $text && 'de_DE' === get_locale() ? self::PAYMENT_SUCCESS_NOTE_GERMAN : $translation;
+			},
+			10,
+			2
+		);
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		// The customer paid in their own language, as in a 3DS callback while logged in.
+		switch_to_locale( 'de_DE' );
+		$this->complete_then_cancel_order( $intent );
+		restore_previous_locale();
+		$this->forget_completed_intent();
+		$this->assertSame( 1, count( preg_grep( '/erfolgreich belastet/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] ), 'content' ) ) ) );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_repeated_payment_leaves_order_completed_before_the_completed_intent_was_stored_cancelled_when_written_in_store_manager_language() {
+		$this->install_languages( [ 'de_DE' ] );
+		self::factory()->user->create(
+			[
+				'role'   => 'shop_manager',
+				'locale' => 'de_DE',
+			]
+		);
+		add_filter(
+			'gettext',
+			function ( $translation, $text ) {
+				return self::PAYMENT_SUCCESS_NOTE_TEXT === $text && 'de_DE' === get_locale() ? self::PAYMENT_SUCCESS_NOTE_GERMAN : $translation;
+			},
+			10,
+			2
+		);
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		// The note was written in wp-admin, where notes follow the shop manager's profile language.
+		switch_to_locale( 'de_DE' );
+		$this->complete_then_cancel_order( $intent );
+		restore_previous_locale();
+		$this->forget_completed_intent();
+		$this->assertSame( 1, count( preg_grep( '/erfolgreich belastet/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] ), 'content' ) ) ) );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_repeated_payment_skips_installed_languages_payment_notes_are_not_written_in() {
+		$this->install_languages( [ 'fr_FR' ] );
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $intent );
+		$this->forget_completed_intent();
+		$switched_to = [];
+		add_action(
+			'switch_locale',
+			function ( $locale ) use ( &$switched_to ) {
+				$switched_to[] = $locale;
+			}
+		);
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( [], $switched_to );
+	}
+
+	public function test_repeated_payment_leaves_order_completed_before_the_rebrand_cancelled() {
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $intent );
+		$this->forget_completed_intent();
+		global $wpdb;
+		// Write the notes as 6.1.x did. wp_update_comment() would run them through kses and change the markup.
+		foreach ( wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] ) as $note ) {
+			$wpdb->update( $wpdb->comments, [ 'comment_content' => str_replace( 'using WooPayments', 'using WooCommerce Payments', $note->content ) ], [ 'comment_ID' => $note->id ] );
+		}
+		clean_comment_cache( wp_list_pluck( wc_get_order_notes( [ 'order_id' => $this->order->get_id() ] ), 'id' ) );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_repeated_capture_leaves_cancelled_order_cancelled_when_price_format_differs() {
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
+		$this->order->set_status( Order_Status::ON_HOLD );
+		$this->order->save();
+		$this->complete_then_cancel_order( $intent );
+		$this->assertSame( 'pi_test_repeated', wc_get_order( $this->order->get_id() )->get_meta( '_wcpay_completed_intent_id' ) );
+		$this->format_prices_as_in_euro_stores();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->process_captured_payment( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertCount( 1, preg_grep( '/successfully captured/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) ) );
+	}
+
+	public function test_repeated_payment_leaves_cancelled_order_cancelled_when_a_later_payment_completed_it_since() {
+		$repeated_intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $repeated_intent );
+		$order = wc_get_order( $this->order->get_id() );
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		$this->order_service->update_order_status_from_intent( $order, WC_Helper_Intention::create_intention( [ 'id' => self::NEW_PAYMENT_INTENT_ID ] ) );
+		$order = wc_get_order( $order->get_id() );
+		$order->set_status( Order_Status::CANCELLED );
+		$order->save();
+		$this->format_prices_as_in_euro_stores();
+
+		$order = wc_get_order( $order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $repeated_intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 2, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_repeated_test_mode_payment_leaves_order_completed_before_the_completed_intent_was_stored_cancelled() {
+		$this->order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, Order_Mode::TEST );
+		$this->order->save();
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $intent );
+		$this->forget_completed_intent();
+		$this->format_prices_as_in_euro_stores();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertCount( 1, preg_grep( '/test mode/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) ) );
+	}
+
+	public function test_repeated_capture_leaves_order_completed_before_the_completed_intent_was_stored_cancelled() {
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
+		$this->order->set_status( Order_Status::ON_HOLD );
+		$this->order->save();
+		$this->complete_then_cancel_order( $intent );
+		$this->forget_completed_intent();
+		$this->format_prices_as_in_euro_stores();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->process_captured_payment( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertCount( 1, preg_grep( '/successfully captured/', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) ) );
+	}
+
+	public function test_repeated_payment_leaves_order_completed_before_the_completed_intent_was_stored_cancelled_after_the_site_moved() {
+		$intent = WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] );
+		$this->complete_then_cancel_order( $intent );
+		$this->forget_completed_intent();
+		add_filter(
+			'admin_url',
+			function ( $url ) {
+				return str_replace( 'http://', 'https://', $url );
+			}
+		);
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, $intent );
+
+		$this->assertSame( 'cancelled', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 1, $this->count_payment_success_notes( $order ) );
+	}
+
+	public function test_new_payment_completes_order_an_earlier_payment_completed() {
+		$this->add_physical_product_to_order();
+		$this->complete_then_cancel_order( WC_Helper_Intention::create_intention( [ 'id' => self::REPEATED_INTENT_ID ] ) );
+		$order = wc_get_order( $this->order->get_id() );
+		$order->set_status( Order_Status::PENDING );
+		$order->save();
+		// The new payment started with a redirect, so a note already names its intent.
+		$this->order_service->update_order_status_from_intent(
+			$order,
+			WC_Helper_Intention::create_intention(
+				[
+					'id'     => self::NEW_PAYMENT_INTENT_ID,
+					'status' => Intent_Status::REQUIRES_ACTION,
+				]
+			)
+		);
+
+		$order = wc_get_order( $order->get_id() );
+		$this->order_service->update_order_status_from_intent( $order, WC_Helper_Intention::create_intention( [ 'id' => self::NEW_PAYMENT_INTENT_ID ] ) );
+
+		$this->assertSame( 'processing', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertSame( 2, $this->count_payment_success_notes( $order ) );
+	}
+
+	/**
+	 * Completes the test order with the intent, then cancels it as a merchant would.
+	 *
+	 * @param WC_Payments_API_Payment_Intention $intent The intent that pays the order.
+	 */
+	private function complete_then_cancel_order( WC_Payments_API_Payment_Intention $intent ): void {
+		$this->order_service->update_order_status_from_intent( $this->order, $intent );
+		$this->assertTrue( $this->order->is_paid() );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$order->set_status( Order_Status::CANCELLED );
+		$order->save();
+	}
+
+	/**
+	 * Removes the stored completing intent, as on an order completed before 11.4.0.
+	 */
+	private function forget_completed_intent(): void {
+		$order = wc_get_order( $this->order->get_id() );
+		$order->delete_meta_data( WC_Payments_Order_Service::COMPLETED_INTENT_ID_META_KEY );
+		$order->save();
+	}
+
+	/**
+	 * Makes the languages available to switch_to_locale(), as if their translations were installed.
+	 *
+	 * @param string[] $locales The locales.
+	 */
+	private function install_languages( array $locales ): void {
+		add_filter(
+			'get_available_languages',
+			function ( $languages ) use ( $locales ) {
+				return array_merge( $languages, $locales );
+			}
+		);
+		// The switcher reads the available languages once, when it is created.
+		$this->original_locale_switcher = $GLOBALS['wp_locale_switcher'];
+		$GLOBALS['wp_locale_switcher']  = new WP_Locale_Switcher();
+		$GLOBALS['wp_locale_switcher']->init();
+	}
+
+	/**
+	 * Formats prices as Multi-Currency does for a visitor who picked EUR on a USD store.
+	 */
+	private function format_prices_as_in_euro_stores(): void {
+		add_filter(
+			'wc_price_args',
+			function ( $args ) {
+				return array_merge(
+					$args,
+					[
+						'decimal_separator'  => ',',
+						'thousand_separator' => '.',
+						'price_format'       => '%2$s&nbsp;%1$s',
+					]
+				);
+			}
+		);
+	}
+
+	/**
+	 * Counts the order's payment success notes, in English or in the stand-in German.
+	 *
+	 * @param WC_Order $order The order.
+	 *
+	 * @return int
+	 */
+	private function count_payment_success_notes( WC_Order $order ): int {
+		$notes = wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' );
+
+		return count( preg_grep( '/successfully charged|erfolgreich belastet/', $notes ) );
 	}
 
 	/**

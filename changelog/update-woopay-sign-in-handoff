@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve how the WooPay sign-in hands the shopper over to WooPay checkout.

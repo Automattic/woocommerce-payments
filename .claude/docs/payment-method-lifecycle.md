@@ -1,6 +1,6 @@
 # Payment Method Lifecycle — Reference
 
-**Last updated:** 2026-08-21
+**Last updated:** 2026-12-11
 
 This documents how a payment method comes to be offered at checkout: the two independent pieces of state involved, where each lives, and what mutates them. Read this when working on the settings payment-methods list, `upe_enabled_payment_method_ids`, capability statuses, onboarding payment-method selection, or any "why isn't this method showing up?" investigation.
 
@@ -45,7 +45,7 @@ The practical consequence: a status the plugin reads is Transact's *account* of 
 
 **Definitions** (`includes/payment-methods/Configs/Definitions/`) — one class per method implementing `PaymentMethodDefinitionInterface`: internal id, Stripe capability key (`get_stripe_id()`, default `<id>_payments`), supported currencies/countries, per-currency amount limits. Registered by the hardcoded list in `PaymentMethodDefinitionRegistry` — 17 methods, plus Amazon Pay behind a feature flag.
 
-**Merchant intent** — `upe_enabled_payment_method_ids`, default `['card']`. Duplicated into every gateway instance's settings and re-synced on every write.
+**Merchant intent** — `upe_enabled_payment_method_ids`, default `['card']`. Duplicated into every gateway instance's settings and re-synced on every write. Only the write paths below keep the copies equal, so set up tests and local stores through them (the settings screen, or `POST /wc/v3/payments/settings` via `rest_do_request()`), never by writing one gateway's option row: the copies then drift and checkout reads the wrong one (see Common Failure Modes).
 
 **Per-gateway `enabled` flag** — `WC_Payments::init()` builds one `WC_Payment_Gateway_WCPay` *per payment method* (a card gateway plus a split gateway for each other method), each with its own standard WC `enabled` option toggled via `enable()`/`disable()`. Redundant with the list above, but both are load-bearing: WC core's `WC_Payment_Gateway::is_available()` reads this one. Note `register_gateway()` registers card once and skips Link entirely.
 
@@ -120,7 +120,7 @@ A newly requested capability usually returns `pending`, not `active` — enablin
 
 Tracks event → `disable()` on the split gateway → remove the id from `upe_enabled_payment_method_ids` and re-sync all gateways.
 
-**Nothing is sent to Transact or Stripe.** `WC_Payments_API_Client::request_capability()` has exactly one caller and it always passes `true`; there is no unrequest path anywhere in the plugin. The onboarding payload builder carries the same rule explicitly ("We only request, not unrequest capabilities").
+**Nothing is sent to Transact or Stripe.** Capability requests go through `Request_Account_Capability`, sent by the settings controller and by `PaymentMethodCapabilityRequestService`; both always set `requested` to `true`, and there is no unrequest path anywhere in the plugin. The older `WC_Payments_API_Client::request_capability()` is deprecated and has no callers in the plugin. The onboarding payload builder carries the same rule explicitly ("We only request, not unrequest capabilities").
 
 Consequences:
 
@@ -169,6 +169,7 @@ Consequences:
 | Method reappears as `pending_verification` after months disabled | Requirements lapsed while it sat unused; the capability stayed requested the whole time |
 | Settings and checkout disagree after a country switch | `get_settings()` intersects the stored list with currently-available methods on read; invalid entries are hidden, not deleted |
 | Stale status after a Stripe-side change | Account cache TTL (2h admin / 24h front-end); an `account.updated` webhook normally refreshes it sooner |
+| Shortcode checkout loses a method (often Link) after the first `update_order_review`, while block checkout keeps it | The gateways' copies of `upe_enabled_payment_method_ids` differ, usually because one option row was written directly. `payment_fields()` swaps `WC_Payments_Checkout::$gateway` to each split gateway it renders, and the fragment filter `add_payment_methods_config_to_update_order_review_fragments()` then rebuilds `wcpay_upe_config` from the last one. Compare the list across the `woocommerce_woocommerce_payments*_settings` rows; saving through the settings controller re-syncs them |
 
 ## Related Docs
 
