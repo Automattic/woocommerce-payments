@@ -6,6 +6,14 @@ const MiniCssExtractPlugin = require( 'mini-css-extract-plugin' );
 const WooCommerceDependencyExtractionWebpackPlugin = require( '@woocommerce/dependency-extraction-webpack-plugin' );
 const WebpackRTLPlugin = require( './webpack-rtl-plugin' );
 
+// `@wordpress/dataviews` 20 (`dataviews-settings-screen`) imports these, and WordPress 7.2
+// registers no script for them. WordPress does not print a script whose dependency is missing,
+// so externalizing them would stop the whole settings screen from loading.
+const BUNDLED_HELPERS = [
+	'@wordpress/kebab-case',
+	'@wordpress/react-inert-value',
+];
+
 module.exports = {
 	cache: {
 		type: 'filesystem',
@@ -203,9 +211,15 @@ module.exports = {
 					// host DataViews version.
 					return null;
 				}
+				if ( BUNDLED_HELPERS.includes( request ) ) {
+					return null;
+				}
 			},
 			requestToHandle( request ) {
-				if ( request.startsWith( '@wordpress/dataviews' ) ) {
+				if (
+					request.startsWith( '@wordpress/dataviews' ) ||
+					BUNDLED_HELPERS.includes( request )
+				) {
 					return null;
 				}
 			},

@@ -99,7 +99,7 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 								aria-labelledby={ additionalFeesHeadingId }
 							>
 								<Text
-									variant="heading-sm"
+									variant="heading-md"
 									// eslint-disable-next-line jsx-a11y/heading-has-content -- `Text` renders its children in the heading.
 									render={ <h3 /> }
 									id={ additionalFeesHeadingId }
