@@ -3321,10 +3321,17 @@ class WC_Payments_Order_Service {
 					// Canceling can't be undone and the switch may be a mistake, so the merchant decides.
 					if ( $is_open_authorization && ! $is_woopayments_order ) {
 						$transaction_url = WC_Payments_Utils::compose_transaction_url( $intent_id, $charge->get_id() );
-						$note            = sprintf(
+						// Uncaptured captures only the order's transaction ID, which the other payment method may have replaced.
+						if ( $order->get_transaction_id() === $intent_id ) {
+							/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
+							$note_text = __( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. Capture it under Payments > Transactions > Uncaptured, or let it expire.', 'woocommerce-payments' );
+						} else {
+							/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
+							$note_text = __( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. It can no longer be captured from this order and will expire.', 'woocommerce-payments' );
+						}
+						$note = sprintf(
 							WC_Payments_Utils::esc_interpolated_html(
-								/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
-								__( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. Capture it under Payments > Transactions > Uncaptured, or let it expire.', 'woocommerce-payments' ),
+								$note_text,
 								[ 'a' => ! empty( $transaction_url ) ? '<a href="%2$s" target="_blank" rel="noopener noreferrer">' : '<code>' ]
 							),
 							esc_html( WC_Payments_Utils::get_transaction_url_id( $intent_id, $charge->get_id() ) ),

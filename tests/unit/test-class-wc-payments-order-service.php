@@ -7471,9 +7471,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Capturing an open authorization on an order moved to another payment method would charge the shopper twice,
 	 * so completing it only tells the merchant. Completing it again adds no second note.
+	 *
+	 * @dataProvider provider_open_authorization_on_other_payment_method
 	 */
-	public function test_capture_authorization_on_order_status_change_does_not_capture_for_other_payment_method() {
+	public function test_capture_authorization_on_order_status_change_does_not_capture_for_other_payment_method( string $transaction_id, string $expected_advice ) {
 		$this->order->set_payment_method( self::BANK_TRANSFER_GATEWAY_ID );
+		$this->order->set_transaction_id( $transaction_id );
 		$this->order->save();
 		$this->order_service->set_intent_id_for_order( $this->order, self::OPEN_AUTHORIZATION_INTENT_ID );
 		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
@@ -7502,7 +7505,19 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->capture_authorization_on_order_status_change( $this->order->get_id() );
 
 		$this->assertSame( 1, substr_count( $this->order_note_contents(), '%2Fpayments%2Ftransactions%2Fdetails&id=pi_test_open_authorization" target="_blank" rel="noopener noreferrer">pi_test_open_authorization</a>) is still open' ) );
+		$this->assertStringContainsString( $expected_advice, $this->order_note_contents() );
 		$this->assertSame( 'requires_capture', $this->order_service->get_intention_status_for_order( $this->order->get_id() ) );
+	}
+
+	/**
+	 * Uncaptured captures the order's transaction ID, so the note offers it only while that is the authorization.
+	 */
+	public function provider_open_authorization_on_other_payment_method(): array {
+		return [
+			'order still holds the authorization'       => [ self::OPEN_AUTHORIZATION_INTENT_ID, 'Capture it under Payments &gt; Transactions &gt; Uncaptured, or let it expire.' ],
+			'other payment method replaced the payment' => [ self::OTHER_GATEWAY_TRANSACTION_ID, 'It can no longer be captured from this order and will expire.' ],
+			'payment cleared'                           => [ '', 'It can no longer be captured from this order and will expire.' ],
+		];
 	}
 
 	/**

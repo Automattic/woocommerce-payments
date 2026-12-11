@@ -4447,6 +4447,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Capture previously authorized charge.
 	 *
+	 * Captures the intent in the order's transaction ID. A caller that checked another intent must compare it first.
+	 *
 	 * @param WC_Order $order - Order to capture charge on.
 	 * @param bool     $include_level3 - Whether to include level 3 data in payment intent.
 	 * @param array    $intent_metadata - Intent metadata retrieved earlier in the calling method.
@@ -4553,6 +4555,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 	/**
 	 * Cancel previously authorized charge.
+	 *
+	 * Voids the intent in the order's transaction ID. A caller that checked another intent must compare it first.
 	 *
 	 * @param WC_Order $order - Order to cancel authorization on.
 	 */
