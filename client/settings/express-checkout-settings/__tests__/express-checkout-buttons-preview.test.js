@@ -7,7 +7,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render as baseRender, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -23,6 +23,21 @@ jest.mock( '@wordpress/a11y', () => ( {
 jest.mock( '../stripe-buttons-preview', () => () => (
 	<button type="submit">Stripe button mock</button>
 ) );
+
+// Render the real placeholder without the lazy chunk, so a missing button is
+// really missing and not still loading. The lazy loading itself is covered in
+// lazy-amazon-pay-preview.test.js.
+jest.mock(
+	'wcpay/express-checkout/block-buttons/components/lazy-amazon-pay-preview',
+	() => {
+		const AmazonPayPreview = jest.requireActual(
+			'wcpay/express-checkout/block-buttons/components/amazon-pay-preview'
+		).default;
+		return ( { fallbackHeight, ...props } ) => (
+			<AmazonPayPreview { ...props } />
+		);
+	}
+);
 
 // Defaults are set in `beforeEach`.
 const mockIsPaymentRequestEnabled = jest.fn();
@@ -51,28 +66,6 @@ jest.mock( 'wcpay/data/settings', () => {
 		],
 	};
 } );
-
-jest.mock( 'wcpay/data/pm-promotions', () => {
-	const actual = jest.requireActual( 'wcpay/data/pm-promotions' );
-	return {
-		__esModule: true,
-		...actual,
-		usePmPromotions: () => ( { pmPromotions: [], isLoading: false } ),
-	};
-} );
-
-const render = ( ui, options ) =>
-	baseRender( ui, {
-		wrapper: ( { children } ) => (
-			<div
-				id="wcpay-express-checkout-settings-container"
-				data-method-id="payment_request"
-			>
-				{ children }
-			</div>
-		),
-		...options,
-	} );
 
 // The Apple Pay / Google Pay preview only renders on an HTTPS page, which the
 // `@jest-environment-options` URL above provides. `window.location` cannot be

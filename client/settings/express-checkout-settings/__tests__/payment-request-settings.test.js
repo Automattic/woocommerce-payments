@@ -42,14 +42,6 @@ jest.mock( 'wcpay/data/settings', () => ( {
 jest.mock( '../express-checkout-buttons-preview' );
 ExpressCheckoutButtonsPreview.mockImplementation( () => 'Preview' );
 
-jest.mock( 'utils/express-checkout', () => ( {
-	getExpressCheckoutConfig: jest.fn().mockReturnValue( {
-		publishableKey: '123',
-		accountId: '0001',
-		locale: 'en',
-	} ),
-} ) );
-
 const getMockPaymentRequestEnabledSettings = (
 	isEnabled,
 	updateIsPaymentRequestEnabledHandler
