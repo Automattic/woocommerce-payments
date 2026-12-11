@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { Suspense, useRef } from 'react';
+import React, { Suspense, cloneElement, useRef } from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import { info } from '@wordpress/icons';
 import { IconButton, Link, Popover, Stack, Text } from '@wordpress/ui';
@@ -12,12 +12,15 @@ import { IconButton, Link, Popover, Stack, Text } from '@wordpress/ui';
 import ErrorBoundary from 'wcpay/components/error-boundary';
 import {
 	formatFeeDocsLink,
-	formatMethodFeesDescription,
 	getMethodFeeDetails,
 } from 'wcpay/utils/account-fees';
 import type { AdditionalMethodFee } from 'wcpay/utils/account-fees';
 import type { PaymentMethodFeesProps } from '../settings/payment-methods-list/payment-method-fees-context';
 import { LazyFeeDetailsTable } from './lazy-fee-details-table';
+
+// `IconButton` colours icons through `currentColor`, which `@wordpress/icons` adds only from 15.0.
+// This screen bundles 10.x, so set it on the icon here.
+const infoIcon = cloneElement( info, { fill: 'currentColor' } );
 
 /** The additional fees as plain text, while the table's code loads or if it fails to load. */
 const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
@@ -36,7 +39,8 @@ const FeeList = ( { fees }: { fees: AdditionalMethodFee[] } ) => (
 );
 
 /**
- * A payment method's base fee, with an info button that opens the full fee breakdown.
+ * A payment method's base fee, with an info button that opens the full fee breakdown. Both come
+ * from `getMethodFeeDetails`, so the fee text and the popover always agree.
  *
  * The breakdown is in a popover rather than a tooltip so that keyboard and touch users can open
  * it and reach its link.
@@ -52,13 +56,17 @@ const FeeDetailsPopover = ( { fees, methodLabel }: PaymentMethodFeesProps ) => {
 				variant="body-md"
 				className="wcpay-settings-screen__item-muted"
 			>
-				{ formatMethodFeesDescription( fees ) }
+				{ sprintf(
+					/* translators: %s: the base fee, for example "2.9% + $0.30" */
+					__( 'From %s', 'woocommerce-payments' ),
+					details.baseFee
+				) }
 			</Text>
 			<Popover.Root>
 				<Popover.Trigger
 					render={
 						<IconButton
-							icon={ info }
+							icon={ infoIcon }
 							label={ sprintf(
 								/* translators: %s: payment method name, for example "Card" */
 								__(

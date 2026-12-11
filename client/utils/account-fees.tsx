@@ -123,11 +123,13 @@ export const getCurrentBaseFee = (
 };
 
 /**
- * The base fee a payment method's transactions pay, and the percentage discount behind it.
+ * The base fee a payment method's transactions pay on the new settings screen, and the percentage
+ * discount behind it.
  *
- * A discount entry that matches the standard base fee changes nothing. One with a `discount`
- * takes that share off the standard base fee. One without is custom pricing, whose rates replace
- * the standard base fee. Either way, amounts stay in the standard base fee's currency.
+ * A discount entry with a `discount` takes that share off the standard base fee. One without is
+ * custom pricing, whose rates replace the standard base fee. Amounts stay in the standard base
+ * fee's currency, because custom pricing entries carry none. The classic formatters keep their
+ * own rules, which the classic settings page must not change.
  *
  * @param accountFees The payment method's fees.
  */
@@ -135,17 +137,12 @@ const getEffectiveBaseFee = (
 	accountFees: FeeStructure
 ): { fee: BaseFee; discount?: number } => {
 	const baseFee = accountFees.base;
-	const currentBaseFee = getCurrentBaseFee( accountFees ) as DiscountFee;
-	if (
-		currentBaseFee.percentage_rate === baseFee.percentage_rate &&
-		currentBaseFee.fixed_rate === baseFee.fixed_rate &&
-		currentBaseFee.currency === baseFee.currency
-	) {
+	// TODO: Figure out how the UI should work if there are several "discount" fees stacked.
+	const discountFee = accountFees.discount[ 0 ];
+	if ( ! discountFee ) {
 		return { fee: baseFee };
 	}
-
-	// TODO: Figure out how the UI should work if there are several "discount" fees stacked.
-	const { discount } = currentBaseFee;
+	const { discount } = discountFee;
 	if ( discount ) {
 		return {
 			fee: {
@@ -158,8 +155,8 @@ const getEffectiveBaseFee = (
 	}
 	return {
 		fee: {
-			percentage_rate: currentBaseFee.percentage_rate,
-			fixed_rate: currentBaseFee.fixed_rate,
+			percentage_rate: discountFee.percentage_rate,
+			fixed_rate: discountFee.fixed_rate,
 			currency: baseFee.currency,
 		},
 	};
@@ -192,8 +189,8 @@ export interface MethodFeeDetails {
 /**
  * Breaks a payment method's fees down for display.
  *
- * The base fee follows `getEffectiveBaseFee`, the rule the row's fee text uses. A percentage
- * discount also applies to the international fee. It never applies to the currency conversion fee:
+ * The base fee follows `getEffectiveBaseFee`. A percentage discount also applies to the
+ * international fee. It never applies to the currency conversion fee:
  * https://woocommerce.com/terms-conditions/woopayments-promotion-2023/
  *
  * @param accountFees                 The payment method's fees.
@@ -356,6 +353,7 @@ export const formatAccountFeesDescription = (
 	customFormats = {}
 ): string | JSX.Element => {
 	const baseFee = accountFees.base;
+	const currentBaseFee = getCurrentBaseFee( accountFees );
 
 	// Default formats will be used if no matching field was passed in the `formats` parameter.
 	const formats = {
@@ -372,13 +370,29 @@ export const formatAccountFeesDescription = (
 		formatFee( baseFee.percentage_rate ),
 		formatCurrency( baseFee.fixed_rate, baseFee.currency )
 	);
-	const { fee: effectiveBaseFee, discount } =
-		getEffectiveBaseFee( accountFees );
-	if ( effectiveBaseFee !== baseFee ) {
+	const isFormattingWithDiscount =
+		currentBaseFee.percentage_rate !== baseFee.percentage_rate ||
+		currentBaseFee.fixed_rate !== baseFee.fixed_rate ||
+		currentBaseFee.currency !== baseFee.currency;
+	if ( isFormattingWithDiscount ) {
+		const discountFee = currentBaseFee as DiscountFee;
+		// TODO: Figure out how the UI should work if there are several "discount" fees stacked.
+		let percentage, fixed;
+
+		if ( discountFee.discount ) {
+			// Proper discount fee (XX% off)
+			percentage = baseFee.percentage_rate * ( 1 - discountFee.discount );
+			fixed = baseFee.fixed_rate * ( 1 - discountFee.discount );
+		} else {
+			// Custom base fee (2% + $.20)
+			percentage = currentBaseFee.percentage_rate;
+			fixed = currentBaseFee.fixed_rate;
+		}
+
 		let currentBaseFeeDescription = sprintf(
 			formats.fee,
-			formatFee( effectiveBaseFee.percentage_rate ),
-			formatCurrency( effectiveBaseFee.fixed_rate, baseFee.currency )
+			formatFee( percentage ),
+			formatCurrency( fixed, baseFee.currency )
 		);
 
 		if ( formats.displayBaseFeeIfDifferent ) {
@@ -391,9 +405,10 @@ export const formatAccountFeesDescription = (
 			);
 		}
 
-		if ( discount && formats.discount.length > 0 ) {
+		if ( discountFee.discount && formats.discount.length > 0 ) {
 			currentBaseFeeDescription +=
-				' ' + sprintf( formats.discount, formatFee( discount ) );
+				' ' +
+				sprintf( formats.discount, formatFee( discountFee.discount ) );
 		}
 
 		const conversionMap: Record< string, any > = {
