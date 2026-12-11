@@ -131,6 +131,34 @@ it( 'explains that the fraud protection settings failed to load', () => {
 	).toBeInTheDocument();
 } );
 
+describe( 'global theme support checkbox', () => {
+	const settings = wcpaySettings as typeof wcpaySettings & {
+		isWooPayGlobalThemeSupportEligible?: unknown;
+	};
+	const originalEligibility = settings.isWooPayGlobalThemeSupportEligible;
+	const isVisible = () =>
+		getFieldParts().is_woopay_global_theme_support_enabled.isVisible?.(
+			{}
+		);
+
+	afterEach( () => {
+		settings.isWooPayGlobalThemeSupportEligible = originalEligibility;
+	} );
+
+	it( 'shows for an eligible account', () => {
+		// wp_localize_script passes `true` to the page as '1'.
+		settings.isWooPayGlobalThemeSupportEligible = '1';
+
+		expect( isVisible() ).toBe( true );
+	} );
+
+	it( 'does not show for other accounts', () => {
+		settings.isWooPayGlobalThemeSupportEligible = '';
+
+		expect( isVisible() ).toBe( false );
+	} );
+} );
+
 describe( 'fraud protection link', () => {
 	const originalConfig = global.wcpaySettingsScreenConfig;
 	afterEach( () => {

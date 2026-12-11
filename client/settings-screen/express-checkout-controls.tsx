@@ -23,11 +23,12 @@ export type EditProps = {
 const woopayConfig = wcpaySettings as typeof wcpaySettings & {
 	woopayAppearance?: unknown;
 	woopayFontRules?: unknown;
-	isWooPayGlobalThemeSupportEligible?: boolean;
+	// wp_localize_script passes it to the page as '1' or ''.
+	isWooPayGlobalThemeSupportEligible?: boolean | string;
 };
 
 export const isWooPayGlobalThemeSupportEligible = () =>
-	woopayConfig.isWooPayGlobalThemeSupportEligible === true;
+	!! woopayConfig.isWooPayGlobalThemeSupportEligible;
 
 /**
  * Checkbox with a `Beta` badge beside it. DataForm field labels are plain strings, so a custom Edit
