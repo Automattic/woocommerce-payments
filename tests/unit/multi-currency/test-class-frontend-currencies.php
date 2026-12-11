@@ -588,6 +588,26 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 * is_call_in_backtrace() inspects the genuine call stack rather than a mock. Returns the instance.
 	 */
 	private function reinit_with_real_utils(): FrontendCurrencies {
+		$this->remove_set_up_currency_hooks();
+
+		$this->mock_multi_currency
+			->method( 'get_enabled_currencies' )
+			->willReturn(
+				[
+					'USD' => new Currency( $this->localization_service, 'USD' ),
+					'JPY' => new Currency( $this->localization_service, 'JPY' ),
+				]
+			);
+
+		$frontend_currencies = new FrontendCurrencies( $this->mock_multi_currency, $this->localization_service, new Utils(), $this->mock_compatibility );
+		$frontend_currencies->init_hooks();
+		return $frontend_currencies;
+	}
+
+	/**
+	 * Removes the currency hooks the set_up() instance registered, so a test can hook its own instance.
+	 */
+	private function remove_set_up_currency_hooks(): void {
 		$hooks = [
 			'woocommerce_currency',
 			'wc_get_price_decimals',
@@ -604,19 +624,6 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		foreach ( $hooks as $hook ) {
 			remove_all_filters( $hook );
 		}
-
-		$this->mock_multi_currency
-			->method( 'get_enabled_currencies' )
-			->willReturn(
-				[
-					'USD' => new Currency( $this->localization_service, 'USD' ),
-					'JPY' => new Currency( $this->localization_service, 'JPY' ),
-				]
-			);
-
-		$frontend_currencies = new FrontendCurrencies( $this->mock_multi_currency, $this->localization_service, new Utils(), $this->mock_compatibility );
-		$frontend_currencies->init_hooks();
-		return $frontend_currencies;
 	}
 
 	/**
@@ -1069,24 +1076,6 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$order->save();
 		$order_id = $order->get_id();
 
-		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
-		update_option( 'woocommerce_price_num_decimals', 0 );
-
-		$multi_currency = $this->createMock( MultiCurrency::class );
-		$multi_currency->method( 'get_default_currency' )->willReturn( new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ) );
-		$multi_currency->method( 'get_enabled_currencies' )->willReturn(
-			[
-				Currency_Code::JAPANESE_YEN         => new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ),
-				Currency_Code::UNITED_STATES_DOLLAR => new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ),
-			]
-		);
-		$multi_currency->method( 'get_available_currencies' )->willReturn(
-			[
-				Currency_Code::JAPANESE_YEN         => new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ),
-				Currency_Code::UNITED_STATES_DOLLAR => new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ),
-			]
-		);
-
 		$this->with_admin_frontend_currencies(
 			function () use ( $order_id ) {
 				wp_cache_flush();
@@ -1095,7 +1084,20 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 				$this->assertSame( '13.19', $loaded->get_total() );
 				$this->assertSame( '$13.19', $this->get_plain_price( wc_price( $loaded->get_total(), [ 'currency' => $loaded->get_currency() ] ) ) );
 			},
-			$multi_currency
+			$this->create_zero_decimal_store_multi_currency()
+		);
+	}
+
+	/**
+	 * Admin saves, refunds and recalculations round with wc_get_price_decimals(), so it raises the
+	 * decimals only while an order is read, even with a two-decimal currency enabled.
+	 */
+	public function test_admin_keeps_the_store_decimals_outside_an_order_read() {
+		$this->with_admin_frontend_currencies(
+			function () {
+				$this->assertSame( 0, wc_get_price_decimals() );
+			},
+			$this->create_zero_decimal_store_multi_currency()
 		);
 	}
 
@@ -1106,6 +1108,30 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$this->frontend_currencies->init_admin_hooks();
 
 		$this->assertFalse( has_filter( 'wc_price_args', [ $this->frontend_currencies, 'apply_currency_decimals_to_price_args' ] ) );
+	}
+
+	/**
+	 * Returns a MultiCurrency mock for a JPY store with USD enabled.
+	 *
+	 * The store option is switched to JPY with 0 decimals; the test transaction rolls it back.
+	 *
+	 * @return MultiCurrency
+	 */
+	private function create_zero_decimal_store_multi_currency(): MultiCurrency {
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		update_option( 'woocommerce_price_num_decimals', 0 );
+
+		$currencies = [
+			Currency_Code::JAPANESE_YEN         => new Currency( $this->localization_service, Currency_Code::JAPANESE_YEN ),
+			Currency_Code::UNITED_STATES_DOLLAR => new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ),
+		];
+
+		$multi_currency = $this->createMock( MultiCurrency::class );
+		$multi_currency->method( 'get_default_currency' )->willReturn( $currencies[ Currency_Code::JAPANESE_YEN ] );
+		$multi_currency->method( 'get_enabled_currencies' )->willReturn( $currencies );
+		$multi_currency->method( 'get_available_currencies' )->willReturn( $currencies );
+
+		return $multi_currency;
 	}
 
 	/**
@@ -1132,9 +1158,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		$original = array_intersect_key( $GLOBALS, array_fill_keys( $keys, true ) );
 		try {
 			// set_up() hooked an instance as on the storefront; drop it so only the admin hooks apply.
-			foreach ( [ 'wc_get_price_decimals', 'wc_get_price_decimal_separator', 'wc_get_price_thousand_separator', 'woocommerce_price_format', 'option_woocommerce_currency_pos', 'woocommerce_currency', 'woocommerce_order_class' ] as $hook ) {
-				remove_all_filters( $hook );
-			}
+			$this->remove_set_up_currency_hooks();
 			set_current_screen( 'woocommerce_page_wc-orders' );
 			$admin_currencies = new FrontendCurrencies( $multi_currency, $this->localization_service, new Utils(), $this->mock_compatibility );
 			$admin_currencies->init_hooks();
