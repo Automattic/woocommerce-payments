@@ -4921,21 +4921,34 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		wp_deregister_script( 'wcpay-test-multi-currency' );
 	}
 
-	public function test_register_script_with_dependencies_adds_wp_polyfill_on_wordpress_before_6_4() {
+	/**
+	 * @dataProvider wordpress_versions_and_their_polyfill
+	 *
+	 * @param string $wp_version   WordPress version.
+	 * @param bool   $has_polyfill Whether `wp-polyfill` is expected among the dependencies.
+	 */
+	public function test_register_script_with_dependencies_adds_wp_polyfill_only_before_wordpress_6_4( $wp_version, $has_polyfill ) {
 		$handle              = 'wcpay-test-multi-currency-polyfill';
 		$original_wp_version = $GLOBALS['wp_version'];
 		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restored below.
-		$GLOBALS['wp_version'] = '6.3';
+		$GLOBALS['wp_version'] = $wp_version;
 
 		try {
 			$this->multi_currency->register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script' );
 
-			$this->assertContains( 'wp-polyfill', wp_scripts()->registered[ $handle ]->deps );
+			$this->assertSame( $has_polyfill, in_array( 'wp-polyfill', wp_scripts()->registered[ $handle ]->deps, true ) );
 		} finally {
 			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restores the real version.
 			$GLOBALS['wp_version'] = $original_wp_version;
 			wp_deregister_script( $handle );
 		}
+	}
+
+	public function wordpress_versions_and_their_polyfill() {
+		return [
+			'WordPress 6.3' => [ '6.3', true ],
+			'WordPress 6.4' => [ '6.4', false ],
+		];
 	}
 
 	private function mock_theme( $theme ) {
