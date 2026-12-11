@@ -8,6 +8,13 @@ declare const global: {
 	wcpaySettingsScreenConfig: typeof wcpaySettingsScreenConfig;
 };
 
+const originalWcpaySettings = global.wcpaySettings;
+const originalConfig = global.wcpaySettingsScreenConfig;
+afterAll( () => {
+	global.wcpaySettings = originalWcpaySettings;
+	global.wcpaySettingsScreenConfig = originalConfig;
+} );
+
 const setAccount = ( accountStatus: Record< string, unknown > ) => {
 	global.wcpaySettings = {
 		isAccountConnected: true,

@@ -755,6 +755,7 @@ class SettingsScreenService {
 			$fields[] = $select( 'payment_request_button_size', __( 'Button size', 'woocommerce-payments' ), 'radio' );
 			$fields[] = $select( 'payment_request_button_theme', __( 'Theme', 'woocommerce-payments' ), 'radio' );
 			// DataForm's number input, with the 0 to 30 pixel range of the classic page. The express checkout buttons need a radius, so it can't be left empty.
+			// Only a direct REST request can store a radius outside that range. Such a value fails validation, and the page can't be saved until it's changed.
 			$fields[] = [
 				'id'          => 'payment_request_button_border_radius',
 				'type'        => 'integer',

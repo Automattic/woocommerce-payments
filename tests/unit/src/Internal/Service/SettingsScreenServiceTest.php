@@ -281,6 +281,26 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( $field_ids, $in_cards );
 	}
 
+	/**
+	 * @testWith ["woopay"]
+	 *           ["payment_request"]
+	 *
+	 * @param string $method The express checkout method.
+	 */
+	public function test_corner_radius_is_a_required_number_from_0_to_30( string $method ): void {
+		$fields = array_column( $this->sut->get_subpage_fields( $method ), null, 'id' );
+
+		$this->assertSame( 'integer', $fields['payment_request_button_border_radius']['type'] );
+		$this->assertSame(
+			[
+				'required' => true,
+				'min'      => 0,
+				'max'      => 30,
+			],
+			$fields['payment_request_button_border_radius']['isValid']
+		);
+	}
+
 	public function test_fraud_protection_view_config_places_every_field(): void {
 		$in_form   = $this->get_fields_in_cards( $this->sut->get_fraud_protection_view_config( $this->create_config() ) );
 		$field_ids = array_column( $this->sut->get_fraud_protection_fields(), 'id' );
