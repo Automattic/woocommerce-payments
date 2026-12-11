@@ -1164,14 +1164,22 @@ class WC_Payments_Order_Service {
 			return;
 		}
 
-		// Since this CRON job may have been created in test_mode, when the CRON job runs, it
-		// may lose the test_mode context. So, instead, we pass that context when creating
-		// the CRON job and apply the context here.
-		$apply_test_mode_context = function () use ( $is_test_mode ) {
-			return $is_test_mode;
-		};
-		add_filter( 'wcpay_test_mode', $apply_test_mode_context );
+		// The job runs in the mode it was scheduled in, which the site may have left since.
+		WC_Payments::mode()->run_with_test_mode(
+			(bool) $is_test_mode,
+			function () use ( $order_id, $intent_id ) {
+				$this->add_fee_breakdown_note( $order_id, $intent_id );
+			}
+		);
+	}
 
+	/**
+	 * Adds the Fee details note for a payment, once.
+	 *
+	 * @param string $order_id  WC Order Id.
+	 * @param string $intent_id The intent id for the payment.
+	 */
+	private function add_fee_breakdown_note( $order_id, $intent_id ) {
 		$order = wc_get_order( $order_id );
 		if ( ! $order ) {
 			return;

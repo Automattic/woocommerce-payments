@@ -7251,6 +7251,70 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A job scheduled in test mode reads its timeline in test mode, and leaves the jobs after it in the
+	 * site's mode: Action Scheduler runs several jobs in one request.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_runs_in_its_scheduled_mode_and_restores_the_site_mode() {
+		WC_Payments::mode()->live();
+		$mode_during_job = null;
+		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
+		$mock_api_client
+			->method( 'get_timeline' )
+			->willReturnCallback(
+				function () use ( &$mode_during_job ) {
+					$mode_during_job = WC_Payments::mode()->is_test();
+					return [ 'data' => [ self::FEE_NOTE_CAPTURED_EVENT ] ];
+				}
+			);
+		$order_service = new WC_Payments_Order_Service( $mock_api_client );
+
+		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), self::FEE_NOTE_INTENT_ID, true );
+
+		$this->assertTrue( $mode_during_job );
+		$this->assertFalse( WC_Payments::mode()->is_test() );
+		$this->assertCount( 1, $this->get_fee_notes( $this->order ) );
+	}
+
+	/**
+	 * A job scheduled in live mode reads its timeline in live mode even when the site is now in test mode.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_runs_a_live_job_in_live_mode() {
+		WC_Payments::mode()->test();
+		$mode_during_job = null;
+		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
+		$mock_api_client
+			->method( 'get_timeline' )
+			->willReturnCallback(
+				function () use ( &$mode_during_job ) {
+					$mode_during_job = WC_Payments::mode()->is_test();
+					return [ 'data' => [ self::FEE_NOTE_CAPTURED_EVENT ] ];
+				}
+			);
+		$order_service = new WC_Payments_Order_Service( $mock_api_client );
+
+		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), self::FEE_NOTE_INTENT_ID, false );
+
+		$this->assertFalse( $mode_during_job );
+		$this->assertTrue( WC_Payments::mode()->is_test() );
+	}
+
+	/**
+	 * A test mode job whose timeline read fails still leaves the jobs after it in the site's mode.
+	 */
+	public function test_add_fee_breakdown_to_order_notes_restores_the_site_mode_after_a_failed_run() {
+		WC_Payments::mode()->live();
+		$mock_api_client = $this->createMock( WC_Payments_API_Client::class );
+		$mock_api_client
+			->method( 'get_timeline' )
+			->willThrowException( new API_Exception( 'Timeline unavailable', 'wcpay_get_timeline_error', 500 ) );
+		$order_service = new WC_Payments_Order_Service( $mock_api_client );
+
+		$order_service->add_fee_breakdown_to_order_notes( $this->order->get_id(), self::FEE_NOTE_INTENT_ID, true );
+
+		$this->assertFalse( WC_Payments::mode()->is_test() );
+	}
+
+	/**
 	 * When the Fee details note job for an order's payment runs next, or false when none is scheduled.
 	 *
 	 * @param string   $hook      The job's hook.

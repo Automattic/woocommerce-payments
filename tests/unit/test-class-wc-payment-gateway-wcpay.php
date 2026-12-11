@@ -9262,6 +9262,45 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		return (array) json_decode( $response, true );
 	}
 
+	/**
+	 * A job scheduled in test mode updates the payment method in test mode, and leaves the jobs after it in
+	 * the site's mode: Action Scheduler runs several jobs in one request.
+	 */
+	public function test_update_saved_payment_method_runs_in_its_scheduled_mode_and_restores_the_site_mode() {
+		WC_Payments::mode()->live();
+		$mode_during_job = null;
+		$order           = WC_Helper_Order::create_order();
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'update_payment_method_with_billing_details_from_order' )
+			->willReturnCallback(
+				function () use ( &$mode_during_job ) {
+					$mode_during_job = WC_Payments::mode()->is_test();
+				}
+			);
+
+		$this->card_gateway->update_saved_payment_method( 'pm_mock', $order->get_id(), true );
+
+		$this->assertTrue( $mode_during_job );
+		$this->assertFalse( WC_Payments::mode()->is_test() );
+	}
+
+	/**
+	 * A test mode job whose update fails still leaves the jobs after it in the site's mode.
+	 */
+	public function test_update_saved_payment_method_restores_the_site_mode_after_a_failed_update() {
+		WC_Payments::mode()->live();
+		$order = WC_Helper_Order::create_order();
+		$this->mock_customer_service
+			->expects( $this->once() )
+			->method( 'update_payment_method_with_billing_details_from_order' )
+			->willThrowException( new API_Exception( 'Update failed', 'wcpay_update_error', 500 ) );
+
+		$this->card_gateway->update_saved_payment_method( 'pm_mock', $order->get_id(), true );
+
+		$this->assertFalse( WC_Payments::mode()->is_test() );
+	}
+
 	public function return_ajax_wp_die_handler() {
 		return [ $this, 'ajax_wp_die_handler' ];
 	}
