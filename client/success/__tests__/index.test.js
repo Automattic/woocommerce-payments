@@ -6,11 +6,11 @@ import '../index';
 const TEXT_COLOR = 'rgb(10, 20, 30)';
 const PAGE_BACKGROUND = 'rgb(1, 2, 3)';
 
-const renderReceipt = () => {
+const renderReceipt = ( textColor = TEXT_COLOR ) => {
 	document.body.innerHTML = `
 		<div style="background-color: ${ PAGE_BACKGROUND }">
 			<div style="background-color: rgba(0, 0, 0, 0)">
-				<div id="wc-payment-gateway-multibanco-instructions-container" style="color: ${ TEXT_COLOR }"></div>
+				<div id="wc-payment-gateway-multibanco-instructions-container" style="color: ${ textColor }"></div>
 			</div>
 		</div>`;
 	return document.getElementById(
@@ -39,27 +39,35 @@ describe( 'Multibanco instructions on the order received page', () => {
 		jest.restoreAllMocks();
 	} );
 
-	test( 'are tinted with the text color, on the first solid background behind them', () => {
-		const container = renderReceipt();
+	test.each( [ 'rgb(10, 20, 30)', 'rgba(10, 20, 30, 0.8)' ] )(
+		'are tinted with a %s text color, on the first solid background behind them',
+		( textColor ) => {
+			const container = renderReceipt( textColor );
 
-		runSuccessScript();
+			runSuccessScript();
 
-		expect( colorVariables( container ) ).toEqual( {
-			text: 'rgb(10, 20, 30)',
-			bg: 'rgba(10, 20, 30, 0.06)',
-			border: 'rgba(10, 20, 30, 0.16)',
-			'card-bg': 'rgb(1, 2, 3)',
-		} );
-	} );
+			expect( colorVariables( container ) ).toEqual( {
+				text: textColor,
+				bg: 'rgba(10, 20, 30, 0.06)',
+				border: 'rgba(10, 20, 30, 0.16)',
+				'card-bg': 'rgb(1, 2, 3)',
+			} );
+		}
+	);
 
-	test( 'keep the stylesheet tints when the text color is not an rgb color', () => {
+	test( 'keep the stylesheet tints for a text color that is not rgb, and count such a background as solid', () => {
 		const container = renderReceipt();
 		const getComputedStyle = window.getComputedStyle.bind( window );
 		jest.spyOn( window, 'getComputedStyle' ).mockImplementation(
-			( element ) =>
-				element === container
-					? { color: 'oklch(0.4 0.1 250)' }
-					: getComputedStyle( element )
+			( element ) => {
+				if ( element === container ) {
+					return { color: 'oklch(0.4 0.1 250)' };
+				}
+				if ( element === container.parentElement ) {
+					return { backgroundColor: 'oklch(0.9 0.02 250)' };
+				}
+				return getComputedStyle( element );
+			}
 		);
 
 		runSuccessScript();
@@ -68,7 +76,7 @@ describe( 'Multibanco instructions on the order received page', () => {
 			text: 'oklch(0.4 0.1 250)',
 			bg: '',
 			border: '',
-			'card-bg': 'rgb(1, 2, 3)',
+			'card-bg': 'oklch(0.9 0.02 250)',
 		} );
 	} );
 } );
