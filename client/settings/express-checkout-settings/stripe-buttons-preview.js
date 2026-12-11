@@ -12,13 +12,12 @@ import { ExpressCheckoutPreviewComponent } from 'wcpay/express-checkout/block-bu
 import { getExpressCheckoutConfig } from 'utils/express-checkout';
 import { ensureStripeJsScript } from 'wcpay/utils/stripe-js';
 
-let hasLoadedStripe = false;
 let stripePromise = null;
 
-// Stripe is loaded once per page, and only when this preview first renders.
+// Stripe is loaded once per page, the first time this preview renders. A failed
+// load is forgotten, so the next render tries again.
 const getStripePromise = () => {
-	if ( ! hasLoadedStripe ) {
-		hasLoadedStripe = true;
+	if ( ! stripePromise ) {
 		const stripeSettings = getExpressCheckoutConfig( 'stripe' );
 		// Add the flag's Stripe.js tag first, so `loadStripe()` reuses it
 		// instead of adding the release `@stripe/stripe-js` is pinned to.
@@ -27,6 +26,9 @@ const getStripePromise = () => {
 			stripeAccount: stripeSettings.accountId,
 			locale: stripeSettings.locale,
 			developerTools: { assistant: { enabled: false } },
+		} ).catch( ( error ) => {
+			stripePromise = null;
+			throw error;
 		} );
 	}
 
