@@ -31,6 +31,14 @@ class WC_Payments_Onboarding_Service {
 	const ONBOARDING_INIT_IN_PROGRESS_TRANSIENT      = 'wcpay_onboarding_init_in_progress';
 
 	/**
+	 * Error code for an onboarding reset that cannot run right now, but may later.
+	 *
+	 * WooCommerce core checks for it to tell these refusals apart from older WooPayments versions
+	 * rejecting any reset without an account, which it treats as success.
+	 */
+	const ONBOARDING_RESET_UNAVAILABLE_ERROR_CODE = 'wcpay_onboarding_reset_unavailable';
+
+	/**
 	 * The WooCommerce core options that store whether the store had WooPayments in use,
 	 * for incentive eligibility.
 	 *
@@ -834,30 +842,52 @@ class WC_Payments_Onboarding_Service {
 	 * - delete the currently connected Stripe account - if possible!
 	 * - reset the onboarding flags, options, and caches.
 	 *
+	 * Before an account exists, there is nothing to delete: only the onboarding state and cached
+	 * data are cleared, so a merchant stuck mid-onboarding can restart it.
+	 *
 	 * @param array $context Context for the reset onboarding request.
 	 *              - 'from' (string) The source of the request.
 	 *              - 'source' (string) The source of the onboarding flow.
 	 *
 	 * @return bool Whether the onboarding was reset successfully.
 	 *
-	 * @throws API_Exception When the platform API request fails or is not successful.
+	 * @throws API_Exception When the account status is unknown, or the platform API request fails or is not successful.
 	 */
 	public function reset_onboarding( array $context ): bool {
-		if ( ! $this->payments_api_client->is_server_connected() ) {
-			throw new Exception( __( 'Your store is not connected to WordPress.com. Please connect it first.', 'woocommerce-payments' ) );
+		$test_mode_onboarding = self::is_test_mode_enabled();
+		$event_properties     = [
+			'mode'   => $test_mode_onboarding ? 'test' : 'live',
+			'from'   => ! empty( $context['from'] ) ? sanitize_text_field( $context['from'] ) : '',
+			'source' => ! empty( $context['source'] ) ? sanitize_text_field( $context['source'] ) : '',
+		];
+
+		// A failed account fetch says nothing about whether an account exists, so it must not be
+		// read as "no account": that would wipe the onboarding state of a store that has one.
+		try {
+			$has_account = WC_Payments::get_account_service()->try_is_stripe_connected();
+		} catch ( Exception $e ) {
+			throw new API_Exception( __( 'Failed to reset onboarding: could not check whether the account exists. Please try again.', 'woocommerce-payments' ), self::ONBOARDING_RESET_UNAVAILABLE_ERROR_CODE, 503 );
 		}
 
-		// If the account does not exist, there's nothing to reset.
-		if ( ! WC_Payments::get_account_service()->is_stripe_connected() ) {
-			throw new API_Exception( __( 'Failed to reset the account: account does not exist.', 'woocommerce-payments' ), 'wcpay-onboarding-account-error', 400 );
+		// Without a server connection there is no account either (see WC_Payments_Account::get_cached_account_data()).
+		if ( ! $has_account ) {
+			// An account may be on its way. Clearing the onboarding state now would let a second
+			// account creation start before the first one finishes. The flag expires in minutes.
+			if ( $this->is_onboarding_init_in_progress() ) {
+				throw new API_Exception( __( 'Your account is being set up. Please wait a few minutes and try again.', 'woocommerce-payments' ), self::ONBOARDING_RESET_UNAVAILABLE_ERROR_CODE, 409 );
+			}
+
+			$this->cleanup_before_account_exists();
+			$this->tracks_event( self::TRACKS_EVENT_ONBOARDING_RESET, $event_properties );
+
+			return true;
 		}
 
 		// Immediately change the account cache to avoid API requests during the time it takes for
 		// the Transact Platform to actually delete the account.
 		WC_Payments::get_account_service()->overwrite_cache_with_no_account();
 		// Delete the currently connected Stripe account, in the onboarding mode we are currently in.
-		$test_mode_onboarding = self::is_test_mode_enabled();
-		$result               = $this->payments_api_client->delete_account( $test_mode_onboarding );
+		$result = $this->payments_api_client->delete_account( $test_mode_onboarding );
 		if ( ! isset( $result['result'] ) || 'success' !== $result['result'] ) {
 			WC_Payments::get_account_service()->refresh_account_data();
 			throw new API_Exception( __( 'Failed to delete account.', 'woocommerce-payments' ), 'wcpay-onboarding-account-error', 400 );
@@ -867,12 +897,6 @@ class WC_Payments_Onboarding_Service {
 		delete_transient( WC_Payments_Account::ONBOARDING_TEST_DRIVE_SETTINGS_FOR_LIVE_ACCOUNT );
 
 		// Track onboarding reset.
-		$event_properties = [
-			'mode'   => $test_mode_onboarding ? 'test' : 'live',
-			'from'   => ! empty( $context['from'] ) ? sanitize_text_field( $context['from'] ) : '',
-			'source' => ! empty( $context['source'] ) ? sanitize_text_field( $context['source'] ) : '',
-		];
-
 		$this->tracks_event(
 			self::TRACKS_EVENT_ONBOARDING_RESET,
 			$event_properties
@@ -959,24 +983,55 @@ class WC_Payments_Onboarding_Service {
 		$gateway->update_option( 'test_mode', 'no' );
 		$gateway->update_option( 'upe_enabled_payment_method_ids', [ 'card' ] );
 
-		update_option( '_wcpay_onboarding_stripe_connected', [] );
-		update_option( self::TEST_MODE_OPTION, 'no' );
-		self::clear_account_options();
+		$this->reset_onboarding_state();
 
 		// Clear WooCommerce core's stored flag for whether the store had WooPayments in use,
 		// so incentive eligibility is re-determined for the fresh onboarding.
 		delete_option( self::STORE_HAD_WOOPAYMENTS_OPTION );
 		delete_option( self::STORE_HAD_WOOPAYMENTS_VERSION_OPTION );
 
+		// Clear the entire database cache since everything hinges on the account.
+		// If the account is gone, everything else is too.
+		$this->database_cache->delete_all();
+	}
+
+	/**
+	 * Sets things up for a fresh onboarding flow when no account exists yet.
+	 *
+	 * Unlike an account reset, this keeps the gateway settings and WooCommerce core's "store had
+	 * WooPayments" flag, since no account is being removed, and refreshes the account cache entry
+	 * instead of deleting it.
+	 *
+	 * @return void
+	 */
+	private function cleanup_before_account_exists(): void {
+		$this->reset_onboarding_state();
+
+		foreach ( Database_Cache::ALL_KEYS as $key ) {
+			if ( Database_Cache::ACCOUNT_KEY !== $key ) {
+				$this->database_cache->delete( $key );
+			}
+		}
+		// A deleted account entry would make a connected store look disconnected until the next
+		// successful fetch, so refresh it in place: a failed fetch keeps the current value.
+		WC_Payments::get_account_service()->refresh_account_data();
+	}
+
+	/**
+	 * Resets the onboarding mode and discards the onboarding session, for a fresh onboarding flow.
+	 *
+	 * @return void
+	 */
+	private function reset_onboarding_state(): void {
+		update_option( '_wcpay_onboarding_stripe_connected', [] );
+		update_option( self::TEST_MODE_OPTION, 'no' );
+		self::clear_account_options();
+
 		// Discard any ongoing onboarding session.
 		delete_transient( WC_Payments_Account::ONBOARDING_STATE_TRANSIENT );
 		$this->clear_embedded_kyc_in_progress();
 		delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 		$this->clear_onboarding_init_in_progress();
-
-		// Clear the entire database cache since everything hinges on the account.
-		// If the account is gone, everything else is too.
-		$this->database_cache->delete_all();
 	}
 
 	/**

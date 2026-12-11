@@ -19,6 +19,11 @@ use WCPay\Exceptions\API_Exception;
  */
 class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	/**
+	 * An onboarding session state stored while onboarding is in progress.
+	 */
+	private const ONBOARDING_STATE = 'onboarding-state-123';
+
+	/**
 	 * System under test.
 	 *
 	 * @var WC_Payments_Onboarding_Service
@@ -86,6 +91,22 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		WC_Payments::set_account_service( $mock_account );
 	}
 
+	/**
+	 * Swap in a mock account service that reports whether an account exists.
+	 *
+	 * @param bool $has_account Whether the store has a WooPayments account.
+	 *
+	 * @return WC_Payments_Account&MockObject
+	 */
+	private function mock_account_status( bool $has_account ) {
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'try_is_stripe_connected' )->willReturn( $has_account );
+		$mock_account->method( 'is_stripe_connected' )->willReturn( $has_account );
+		WC_Payments::set_account_service( $mock_account );
+
+		return $mock_account;
+	}
+
 	public function test_filters_registered_properly() {
 		$this->assertNotFalse( has_filter( 'admin_body_class', [ $this->onboarding_service, 'add_admin_body_classes' ] ) );
 		$this->assertNotFalse( has_filter( 'wc_payments_get_onboarding_data_args', [ $this->onboarding_service, 'add_woocommerce_store_id_to_request' ] ) );
@@ -133,6 +154,174 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'no', $saved_gateway_settings['test_mode'] ?? null );
 		$this->assertFalse( get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments' ) );
 		$this->assertFalse( get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version' ) );
+	}
+
+	public function test_reset_onboarding_without_account_clears_onboarding_state() {
+		$this->restore_captured_option_cache_on_tear_down();
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client->expects( $this->never() )->method( 'delete_account' );
+		$this->mock_account_status( false );
+
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		update_option( '_wcpay_onboarding_stripe_connected', [ 'is_existing_stripe_account' => true ] );
+		update_option( WC_Payments_Account::EMBEDDED_KYC_IN_PROGRESS_OPTION, 'yes' );
+		set_transient( WC_Payments_Account::ONBOARDING_STATE_TRANSIENT, self::ONBOARDING_STATE, HOUR_IN_SECONDS );
+
+		// Act.
+		$result = $this->onboarding_service->reset_onboarding( [] );
+
+		// Assert.
+		$this->assertTrue( $result );
+		$this->assertSame( 'no', get_option( 'wcpay_onboarding_test_mode' ) );
+		$this->assertSame( [], get_option( '_wcpay_onboarding_stripe_connected' ) );
+		$this->assertFalse( get_option( 'wcpay_onboarding_embedded_kyc_in_progress' ) );
+		$this->assertFalse( get_transient( 'wcpay_stripe_onboarding_state' ) );
+	}
+
+	public function test_reset_onboarding_without_account_keeps_gateway_settings() {
+		$this->restore_captured_option_cache_on_tear_down();
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_account_status( false );
+		$gateway = WC_Payments::get_gateway();
+		$gateway->update_option( 'enabled', 'yes' );
+		$gateway->update_option( 'test_mode', 'yes' );
+		$gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::BANCONTACT ] );
+
+		// Act.
+		$this->onboarding_service->reset_onboarding( [] );
+
+		// Assert.
+		$saved_gateway_settings = get_option( $gateway->get_option_key() );
+		$this->assertSame( 'yes', $saved_gateway_settings['enabled'] ?? null );
+		$this->assertSame( 'yes', $saved_gateway_settings['test_mode'] ?? null );
+		$this->assertSame( [ 'card', 'bancontact' ], $saved_gateway_settings['upe_enabled_payment_method_ids'] ?? null );
+	}
+
+	public function test_reset_onboarding_without_account_refuses_while_onboarding_init_is_in_progress() {
+		$this->restore_captured_option_cache_on_tear_down();
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client->expects( $this->never() )->method( 'delete_account' );
+		$this->mock_account_status( false );
+		$this->mock_database_cache->expects( $this->never() )->method( 'delete' );
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		set_transient( WC_Payments_Account::ONBOARDING_STATE_TRANSIENT, self::ONBOARDING_STATE, HOUR_IN_SECONDS );
+		$this->onboarding_service->set_onboarding_init_in_progress();
+
+		// Act.
+		try {
+			$this->onboarding_service->reset_onboarding( [] );
+			$this->fail( 'Expected an API_Exception.' );
+		} catch ( API_Exception $e ) {
+			// Assert.
+			$this->assertSame( 'wcpay_onboarding_reset_unavailable', $e->get_error_code() );
+			$this->assertSame( 409, $e->get_http_code() );
+		}
+		$this->assertSame( 'yes', get_option( 'wcpay_onboarding_test_mode' ) );
+		$this->assertSame( 'onboarding-state-123', get_transient( 'wcpay_stripe_onboarding_state' ) );
+		$this->assertTrue( $this->onboarding_service->is_onboarding_init_in_progress() );
+	}
+
+	public function test_reset_onboarding_without_account_clears_cache_but_refreshes_account_entry() {
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$mock_account = $this->mock_account_status( false );
+		$mock_account->expects( $this->once() )->method( 'refresh_account_data' );
+
+		$deleted_keys = [];
+		$this->mock_database_cache->expects( $this->never() )->method( 'delete_all' );
+		$this->mock_database_cache
+			->method( 'delete' )
+			->willReturnCallback(
+				function ( $key ) use ( &$deleted_keys ) {
+					$deleted_keys[] = $key;
+				}
+			);
+
+		// Act.
+		$this->onboarding_service->reset_onboarding( [] );
+
+		// Assert.
+		$this->assertNotContains( 'wcpay_account_data', $deleted_keys );
+		$this->assertContains( 'wcpay_onboarding_fields_data', $deleted_keys );
+		$this->assertContains( 'wcpay_business_types_data', $deleted_keys );
+		$this->assertContains( 'wcpay_recommended_payment_methods', $deleted_keys );
+		$this->assertEqualsCanonicalizing( array_diff( Database_Cache::ALL_KEYS, [ Database_Cache::ACCOUNT_KEY ] ), $deleted_keys );
+	}
+
+	public function test_reset_onboarding_without_server_connection_succeeds() {
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( false );
+		$this->mock_api_client->expects( $this->never() )->method( 'delete_account' );
+		$this->mock_account_status( false );
+
+		// Act.
+		$result = $this->onboarding_service->reset_onboarding( [] );
+
+		// Assert.
+		$this->assertTrue( $result );
+	}
+
+	public function test_reset_onboarding_without_account_keeps_store_had_woopayments_options() {
+		$this->restore_captured_option_cache_on_tear_down();
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_account_status( false );
+		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments', 'yes' );
+		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version', 2 );
+
+		// Act.
+		$this->onboarding_service->reset_onboarding( [] );
+
+		// Assert.
+		$this->assertSame( 'yes', get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments' ) );
+		$this->assertSame( 2, get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version' ) );
+	}
+
+	public function test_reset_onboarding_throws_and_changes_nothing_when_account_status_is_unknown() {
+		$this->restore_captured_option_cache_on_tear_down();
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client->expects( $this->never() )->method( 'delete_account' );
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'try_is_stripe_connected' )->willThrowException( new Exception( 'Failed to detect connection status' ) );
+		$mock_account->method( 'is_stripe_connected' )->willReturn( false );
+		WC_Payments::set_account_service( $mock_account );
+		$this->mock_database_cache->expects( $this->never() )->method( 'delete' );
+		$this->mock_database_cache->expects( $this->never() )->method( 'delete_all' );
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+
+		// Act.
+		try {
+			$this->onboarding_service->reset_onboarding( [] );
+			$this->fail( 'Expected an API_Exception.' );
+		} catch ( API_Exception $e ) {
+			// Assert.
+			$this->assertSame( 'wcpay_onboarding_reset_unavailable', $e->get_error_code() );
+			$this->assertSame( 503, $e->get_http_code() );
+		}
+		$this->assertSame( 'yes', get_option( 'wcpay_onboarding_test_mode' ) );
+	}
+
+	public function test_reset_onboarding_with_account_deletes_it_and_clears_all_cache() {
+		$this->restore_captured_option_cache_on_tear_down();
+		// Arrange.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client
+			->expects( $this->once() )
+			->method( 'delete_account' )
+			->willReturn( [ 'result' => 'success' ] );
+		$mock_account = $this->mock_account_status( true );
+		$mock_account->expects( $this->once() )->method( 'overwrite_cache_with_no_account' );
+		$this->mock_database_cache->expects( $this->once() )->method( 'delete_all' );
+
+		// Act.
+		$result = $this->onboarding_service->reset_onboarding( [] );
+
+		// Assert.
+		$this->assertTrue( $result );
 	}
 
 	public function test_create_embedded_kyc_session() {
