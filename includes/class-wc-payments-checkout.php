@@ -567,8 +567,7 @@ class WC_Payments_Checkout {
 					 * @param bool $display_tokenization Whether tokenization is being displayed.
 					 */
 					$force_save_payment = ( $display_tokenization && ! apply_filters( 'wc_payments_display_save_payment_method_checkbox', $display_tokenization ) ) || is_add_payment_method_page();
-					$offer_save_payment = ! $force_save_payment && is_user_logged_in() && ! $this->is_card_saving_handled_by_link( $this->gateway->get_stripe_id() );
-					if ( $offer_save_payment || $force_save_payment ) {
+					if ( $force_save_payment || ( is_user_logged_in() && ! $this->is_card_saving_handled_by_link( $this->gateway->get_stripe_id() ) ) ) {
 						$this->gateway->save_payment_method_checkbox( $force_save_payment );
 					}
 				}
@@ -615,12 +614,12 @@ class WC_Payments_Checkout {
 	/**
 	 * Gets the config for a payment method.
 	 *
-	 * @param string        $payment_method_id           The payment method ID.
-	 * @param string        $account_country             The account country.
-	 * @param string[]|null $checkout_payment_method_ids Payment method IDs enabled at checkout, when the caller already has them.
+	 * @param string   $payment_method_id           The payment method ID.
+	 * @param string   $account_country             The account country.
+	 * @param string[] $checkout_payment_method_ids Payment method IDs enabled at checkout; empty outside checkout, which skips the Link save rule.
 	 * @return array
 	 */
-	private function get_config_for_payment_method( $payment_method_id, $account_country, ?array $checkout_payment_method_ids = null ) {
+	private function get_config_for_payment_method( $payment_method_id, $account_country, array $checkout_payment_method_ids ) {
 		$payment_method = $this->gateway->wc_payments_get_payment_method_by_id( $payment_method_id );
 
 		if ( ! $payment_method ) {
@@ -663,10 +662,10 @@ class WC_Payments_Checkout {
 	 * Checks if the save option for a payment method should be displayed or not.
 	 *
 	 * @param UPE_Payment_Method $payment_method              UPE Payment Method instance.
-	 * @param string[]|null      $checkout_payment_method_ids Payment method IDs enabled at checkout, when the caller already has them.
+	 * @param string[]           $checkout_payment_method_ids Payment method IDs enabled at checkout; empty outside checkout.
 	 * @return bool - True if the payment method is reusable, the saved cards feature is enabled for the gateway and there is no subscription item in the cart. False for cards when WooPay is enabled for a logged-in shopper, and when Link is shown unless the `wcpay_link_replaces_card_save_prompt` filter keeps the store prompt.
 	 */
-	private function should_upe_payment_method_show_save_option( $payment_method, ?array $checkout_payment_method_ids = null ) {
+	private function should_upe_payment_method_show_save_option( $payment_method, array $checkout_payment_method_ids ) {
 		if ( $payment_method->get_id() === Payment_Method::CARD && is_user_logged_in() && WC_Payments_Features::is_woopay_enabled() ) {
 			return false;
 		}
