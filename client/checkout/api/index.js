@@ -107,7 +107,7 @@ export default class WCPayAPI {
 
 		if ( forceNetworkSavedCards && ! forceAccountRequest ) {
 			if ( ! this.stripePlatform ) {
-				this.stripePlatform = this.createStripe(
+				this.stripePlatform = this.getSharedStripe(
 					publishableKey,
 					locale
 				);
@@ -127,7 +127,7 @@ export default class WCPayAPI {
 				betas = betas.concat( [ 'link_autofill_modal_beta_1' ] );
 			}
 
-			this.stripe = this.createStripe(
+			this.stripe = this.getSharedStripe(
 				publishableKey,
 				locale,
 				accountId,
@@ -135,6 +135,51 @@ export default class WCPayAPI {
 			);
 		}
 		return this.stripe;
+	}
+
+	/**
+	 * Returns the page's Stripe instance for these options, creating it on first use.
+	 *
+	 * Every WooPayments bundle on a page (classic or blocks checkout, express checkout,
+	 * BNPL messaging) builds its own `WCPayAPI`. Each Stripe instance boots its own
+	 * controller iframe, so instances with identical options are shared through a
+	 * registry on `window`, which all bundles see.
+	 *
+	 * @param {string} publishableKey The publishable key.
+	 * @param {string} locale         The locale.
+	 * @param {string} accountId      The connected account ID, if any.
+	 * @param {Array}  betas          The Stripe.js betas.
+	 * @return {Object} The Stripe object.
+	 */
+	getSharedStripe( publishableKey, locale, accountId = '', betas = [] ) {
+		assertStripeJsOrigin();
+
+		if ( ! ( window.wcpayStripeInstances instanceof Map ) ) {
+			window.wcpayStripeInstances = new Map();
+		}
+		const key = JSON.stringify( [
+			publishableKey,
+			locale,
+			accountId,
+			betas,
+		] );
+		const shared = window.wcpayStripeInstances.get( key );
+		// An instance made by an earlier `window.Stripe` (replaced by another Stripe.js) is not reused.
+		if ( shared && shared.StripeConstructor === window.Stripe ) {
+			return shared.instance;
+		}
+
+		const instance = this.createStripe(
+			publishableKey,
+			locale,
+			accountId,
+			betas
+		);
+		window.wcpayStripeInstances.set( key, {
+			StripeConstructor: window.Stripe,
+			instance,
+		} );
+		return instance;
 	}
 
 	/**
