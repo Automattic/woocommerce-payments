@@ -6,4 +6,4 @@ PLAYWRIGHT_VERSION=$(cd tests/e2e && node -p "require('@playwright/test/package.
 export PLAYWRIGHT_VERSION
 
 docker compose -f ./tests/e2e/docker-compose.yml run --rm -it --service-ports playwright \
-	npx playwright test --config=tests/e2e/playwright.performance.config.ts --grep-invert @todo "$@"
+	tests/e2e/node_modules/.bin/playwright test --config=tests/e2e/playwright.performance.config.ts --grep-invert @todo "$@"

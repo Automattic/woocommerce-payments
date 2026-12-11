@@ -19,6 +19,13 @@ const getBaseUrl = () => {
 	return BASE_URL ?? 'http://localhost:8084';
 };
 
+/*
+ * The HTML report stays in the repo root's playwright-report/, where CI uploads it
+ * and `playwright show-report` looks. Without a path, Playwright would put it next to
+ * tests/e2e/package.json.
+ */
+const HTML_REPORT_DIR = path.resolve( __dirname, '../../playwright-report' );
+
 /**
  * See https://playwright.dev/docs/test-configuration.
  */
@@ -38,9 +45,9 @@ export default defineConfig( {
 				/* If running on CI, include the dot reporter and JSON reporter. */
 				[ 'dot' ],
 				[ 'json', { outputFile: 'results.json' } ],
-				[ 'html' ],
+				[ 'html', { outputFolder: HTML_REPORT_DIR } ],
 			]
-		: [ [ 'html', { open: 'never' } ] ],
+		: [ [ 'html', { open: 'never', outputFolder: HTML_REPORT_DIR } ] ],
 	outputDir: './test-results',
 	/* Shared settings for all the projects below. See https://playwright.dev/docs/api/class-testoptions. */
 	use: {
