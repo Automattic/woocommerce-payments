@@ -141,6 +141,14 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_read_keeps_fractional_strings_of_integer_fields(): void {
+		update_option( 'wcpay_settings_screen_test_settings', [ 'payment_request_button_border_radius' => '4.5' ] );
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+
+		$this->assertSame( '4.5', $response->get_data()['payment_request_button_border_radius'] );
+	}
+
 	/**
 	 * @dataProvider provide_other_ids
 	 */
