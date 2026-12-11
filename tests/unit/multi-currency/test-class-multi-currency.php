@@ -4268,6 +4268,27 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		update_option( 'woocommerce_currency_pos', $original_currency_pos );
 	}
 
+	/**
+	 * wp-admin and cron have no WooCommerce session, so cache-optimized mode never registers the server
+	 * price hooks there. Order formatting outside the storefront must not depend on that switch.
+	 */
+	public function test_cache_mode_registers_order_currency_formatting_in_admin() {
+		update_option( '_wcpay_feature_mc_cache_optimized', '1' );
+		update_option( MultiCurrency::RENDERING_MODE_OPTION, 'cache' );
+
+		$this->with_admin_screen(
+			'woocommerce_page_wc-orders',
+			function () {
+				$this->init_multi_currency();
+				$frontend_currencies = $this->multi_currency->get_frontend_currencies();
+
+				$this->assertNotFalse( has_filter( 'wc_price_args', [ $frontend_currencies, 'apply_currency_decimals_to_price_args' ] ) );
+				$this->assertNotFalse( has_filter( 'wc_get_price_decimals', [ $frontend_currencies, 'get_order_load_price_decimals' ] ) );
+				$this->assertNotFalse( has_filter( 'woocommerce_order_class', [ $frontend_currencies, 'flag_order_loading' ] ) );
+			}
+		);
+	}
+
 	public function test_maybe_auto_enable_sets_cache_mode_when_unset_and_caching_detected() {
 		delete_option( MultiCurrency::RENDERING_MODE_OPTION );
 		update_option( '_wcpay_feature_mc_cache_optimized', '1' );

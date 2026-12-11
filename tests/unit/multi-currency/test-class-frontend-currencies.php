@@ -1081,7 +1081,12 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		);
 	}
 
-	public function test_frontend_does_not_register_the_order_currency_price_args_filter() {
+	public function test_frontend_does_not_register_the_admin_order_currency_hooks() {
+		$this->assertFalse( has_filter( 'wc_price_args', [ $this->frontend_currencies, 'apply_currency_decimals_to_price_args' ] ) );
+		$this->assertFalse( has_filter( 'wc_get_price_decimals', [ $this->frontend_currencies, 'get_order_load_price_decimals' ] ) );
+
+		$this->frontend_currencies->init_admin_hooks();
+
 		$this->assertFalse( has_filter( 'wc_price_args', [ $this->frontend_currencies, 'apply_currency_decimals_to_price_args' ] ) );
 	}
 

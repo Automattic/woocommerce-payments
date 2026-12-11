@@ -165,7 +165,7 @@ class FrontendCurrencies {
 	 * @return void
 	 */
 	public function init_hooks() {
-		if ( ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request() ) {
+		if ( $this->is_storefront_request() ) {
 			// Currency hooks.
 			add_filter( 'woocommerce_currency', [ $this, 'get_woocommerce_currency' ], 900 );
 			add_filter( 'wc_get_price_decimals', [ $this, 'get_price_decimals' ], 900 );
@@ -184,15 +184,42 @@ class FrontendCurrencies {
 			add_action( 'woocommerce_order_before_calculate_totals', [ $this, 'init_calculated_order_currency' ], 10, 2 );
 			add_action( 'woocommerce_order_after_calculate_totals', [ $this, 'clear_calculated_order_currency' ], 900 );
 		} else {
-			add_filter( 'wc_price_args', [ $this, 'apply_currency_decimals_to_price_args' ], 900 );
-			add_filter( 'wc_get_price_decimals', [ $this, 'get_order_load_price_decimals' ], 900 );
-			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
+			$this->init_admin_hooks();
 		}
 
 		add_filter( 'woocommerce_thankyou_order_id', [ $this, 'init_order_currency' ] );
 		add_action( 'woocommerce_account_view-order_endpoint', [ $this, 'init_order_currency' ], 9 );
 		add_filter( 'woocommerce_cart_hash', [ $this, 'add_currency_to_cart_hash' ], 900 );
 		add_filter( 'woocommerce_shipping_method_add_rate_args', [ $this, 'fix_price_decimals_for_shipping_rates' ], 900, 2 );
+	}
+
+	/**
+	 * Initializes the hooks that format and read orders in their own currency's decimals in admin, cron and
+	 * admin API requests.
+	 *
+	 * MultiCurrency::init() calls this directly as well: those requests have no WooCommerce session, so in
+	 * cache-optimized mode init_hooks() never runs for them. Registering twice is harmless, since WordPress
+	 * keys a callback by its object and method.
+	 *
+	 * @return void
+	 */
+	public function init_admin_hooks() {
+		if ( $this->is_storefront_request() ) {
+			return;
+		}
+
+		add_filter( 'wc_price_args', [ $this, 'apply_currency_decimals_to_price_args' ], 900 );
+		add_filter( 'wc_get_price_decimals', [ $this, 'get_order_load_price_decimals' ], 900 );
+		add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
+	}
+
+	/**
+	 * Whether this is a storefront request, rather than admin, cron or an admin API request.
+	 *
+	 * @return bool
+	 */
+	private function is_storefront_request(): bool {
+		return ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
 	}
 
 	/**

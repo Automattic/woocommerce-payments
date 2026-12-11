@@ -620,6 +620,10 @@ class MultiCurrency {
 			$this->enable_server_price_hooks();
 		}
 
+		// Admin, cron and admin API requests have no session, so cache-optimized mode skips the server
+		// price hooks for them. Formatting orders in their own currency there must not depend on that.
+		$this->frontend_currencies->init_admin_hooks();
+
 		$this->tracking->init_hooks();
 
 		add_action( 'woocommerce_order_refunded', [ $this, 'add_order_meta_on_refund' ], 50, 2 );
