@@ -56,24 +56,24 @@ document.addEventListener( 'DOMContentLoaded', () => {
 			multibancoInstructionsContainer.parentElement
 		);
 
-		// Tint with the text color. The stylesheet's tints stay when it is in a form this page can't read.
-		const setTint = ( property, opacity ) => {
-			const color = parseComputedColor( computedTextColor );
-			if ( color ) {
-				multibancoInstructionsContainer.style.setProperty(
-					property,
-					`rgba(${ color.channels }, ${ opacity })`
-				);
-			}
-		};
+		const textColor = parseComputedColor( computedTextColor );
 
 		// Set the CSS variables on the container
 		multibancoInstructionsContainer.style.setProperty(
 			'--woopayments-multibanco-text-color',
 			computedTextColor
 		);
-		setTint( '--woopayments-multibanco-bg-color', 0.06 );
-		setTint( '--woopayments-multibanco-border-color', 0.16 );
+		// Tint with the text color. The stylesheet's tints stay when it is in a form this page can't read.
+		if ( textColor ) {
+			multibancoInstructionsContainer.style.setProperty(
+				'--woopayments-multibanco-bg-color',
+				`rgba(${ textColor.channels }, 0.06)`
+			);
+			multibancoInstructionsContainer.style.setProperty(
+				'--woopayments-multibanco-border-color',
+				`rgba(${ textColor.channels }, 0.16)`
+			);
+		}
 		multibancoInstructionsContainer.style.setProperty(
 			'--woopayments-multibanco-card-bg-color',
 			parentBgColor
