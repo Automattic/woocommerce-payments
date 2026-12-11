@@ -1,5 +1,5 @@
 /**
- * @jest-environment-options {"url":"http://localhost/woopay/"}
+ * @jest-environment-options {"url":"http://localhost/woopay/?platform_checkout_key=handoff-key"}
  */
 
 /**
@@ -70,7 +70,8 @@ describe( 'WoopayExpressCheckoutButton', () => {
 								action: 'set_preemptive_session_data_success',
 								value: {
 									redirect_url:
-										ORIGIN + '/woopay/#ready-to-pay',
+										ORIGIN +
+										'/woopay/?platform_checkout_key=handoff-key#ready-to-pay',
 								},
 							},
 						} )
@@ -130,7 +131,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 				'http://localhost'
 			);
 			expect( window.location.href ).toBe(
-				'http://localhost/woopay/#ready-to-pay'
+				'http://localhost/woopay/?platform_checkout_key=handoff-key#ready-to-pay'
 			);
 			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		} finally {

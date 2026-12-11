@@ -3,6 +3,7 @@
  */
 import { __ } from '@wordpress/i18n';
 import { getConfig } from 'wcpay/utils/checkout';
+import { redirectTo } from 'wcpay/utils/navigation';
 import { recordUserEvent, getTracksIdentity } from 'tracks';
 import request from '../utils/request';
 import { buildAjaxURL } from 'utils/express-checkout';
@@ -10,6 +11,7 @@ import {
 	getTargetElement,
 	validateEmail,
 	appendRedirectionParams,
+	getWooPayRedirectUrl,
 	shouldSkipWooPay,
 	deleteSkipWooPayCookie,
 } from './utils';
@@ -459,16 +461,30 @@ export const handleWooPayEmailInput = async (
 	} );
 
 	window.addEventListener( 'message', ( e ) => {
-		if ( e.origin !== new URL( getConfig( 'woopayHost' ) ).origin ) {
+		// Only this field's own sign-in iframe drives the page, and only while
+		// it's open. The express button's sign-in iframe has its own listener.
+		if (
+			e.origin !== new URL( getConfig( 'woopayHost' ) ).origin ||
+			! iframe.contentWindow ||
+			e.source !== iframe.contentWindow
+		) {
 			return;
 		}
 		switch ( e.data.action ) {
 			case 'redirect_to_woopay_skip_session_init':
 				if ( e.data.redirectUrl ) {
-					deleteSkipWooPayCookie();
-					window.location = appendRedirectionParams(
+					const redirectUrl = getWooPayRedirectUrl(
 						e.data.redirectUrl
 					);
+
+					if ( ! redirectUrl ) {
+						showErrorMessage();
+						closeIframe( false );
+						break;
+					}
+
+					deleteSkipWooPayCookie();
+					redirectTo( appendRedirectionParams( redirectUrl ) );
 				}
 				break;
 			case 'redirect_to_platform_checkout':
