@@ -203,6 +203,34 @@ class WC_Payments_Payment_Method_Messaging_Element_Test extends WCPAY_UnitTestCa
 	}
 
 	/**
+	 * The product page carries the amount ranges of the active BNPL methods, so it can answer
+	 * availability for a new quantity or variation without asking the server.
+	 */
+	public function test_init_puts_the_bnpl_amount_ranges_on_product_pages() {
+		global $product;
+		$this->setup_gateway_mocks();
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		$product = WC_Helper_Product::create_simple_product();
+
+		try {
+			$this->messaging_element->init();
+		} finally {
+			$product = null;
+		}
+
+		// Affirm, the only active method, in US dollars for the US.
+		$this->assertSame(
+			[
+				[
+					'min' => 3500,
+					'max' => 3000000,
+				],
+			],
+			$this->get_script_data()['bnplAmountRanges']
+		);
+	}
+
+	/**
 	 * Test that init handles null WC()->cart gracefully.
 	 */
 	public function test_init_handles_null_cart() {

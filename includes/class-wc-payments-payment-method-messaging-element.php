@@ -145,6 +145,9 @@ class WC_Payments_Payment_Method_Messaging_Element {
 
 		if ( $product ) {
 			$script_data['shouldShowPMME'] = WC_Payments_Utils::is_any_bnpl_method_available( array_values( $bnpl_payment_methods ), $country, $currency_code, $product_price );
+			// The product page answers availability for a new quantity or variation from these, instead of
+			// asking `wcpay_check_bnpl_availability` on each change.
+			$script_data['bnplAmountRanges'] = WC_Payments_Utils::get_bnpl_amount_ranges( array_values( $bnpl_payment_methods ), $country, $currency_code );
 		}
 
 		// Create a script tag with config.
