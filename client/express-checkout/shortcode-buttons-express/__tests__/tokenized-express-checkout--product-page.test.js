@@ -334,12 +334,17 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		doAction( 'wcpay.express-checkout.update-button-data' );
 		await waitFor( () => expect( slot ).not.toBeVisible() );
 
+		// WooCommerce's own events, so the row is blocked as it is for a shopper.
 		screen
 			.getByRole( 'button', { name: 'Add to cart' } )
 			.classList.add( 'disabled' );
-		doAction( 'wcpay.express-checkout.update-button-data' );
+		await act( async () => {
+			$( document.body ).trigger( 'woocommerce_variation_has_changed' );
+			$( document.body ).trigger( 'hide_variation' );
+		} );
 
-		expect( slot ).toBeVisible();
+		await waitFor( () => expect( slot ).toBeVisible() );
+		expect( slot ).not.toHaveAttribute( 'aria-busy' );
 	} );
 
 	it( 'should unmount and show an error message if a network issue happens after clicking the button', async () => {
