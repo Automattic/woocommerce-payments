@@ -3939,6 +3939,13 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 		$this->mock_token_service->method( 'add_payment_method_to_user' )
 			->willReturn( WC_Helper_Token::create_token( 'pm_replacement_card', $shopper->ID ) );
+		// The update of a returning customer runs in a job, so no update means no job either.
+		$jobs = [];
+		$this->mock_action_scheduler_service->method( 'schedule_job' )->willReturnCallback(
+			static function ( $timestamp, $hook ) use ( &$jobs ) {
+				$jobs[] = $hook;
+			}
+		);
 
 		$sent = [];
 		/** @var WC_Payments_Http&MockObject $http */
@@ -4000,6 +4007,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'cus_existing', $setup['customer'] );
 		$this->assertSame( 'pm_replacement_card', $setup['payment_method'] );
 		$this->assertSame( [], $updates );
+		$this->assertNotContains( 'wcpay_update_customer_from_order', $jobs );
 	}
 
 	public function test_add_payment_method_success() {
