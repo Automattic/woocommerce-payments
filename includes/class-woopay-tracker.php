@@ -652,12 +652,13 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 			$group,
 			$stat_name
 		);
+		$pixel_url = esc_url_raw( $pixel_url );
 
-		if ( $this->queue_pixels && $this->queue_pixel( esc_url_raw( $pixel_url ) ) ) {
+		if ( $this->queue_pixels && $this->queue_pixel( $pixel_url ) ) {
 			return true;
 		}
 
-		$response = wp_remote_get( esc_url_raw( $pixel_url ) );
+		$response = wp_remote_get( $pixel_url );
 
 		if ( is_wp_error( $response ) ) {
 			return false;
@@ -680,26 +681,28 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		// and a background job requests it.
 		$this->queue_pixels = true;
 
-		$payment_gateway = wc_get_payment_gateway_by_order( $order_id );
+		try {
+			$payment_gateway = wc_get_payment_gateway_by_order( $order_id );
 
-		// If the order was placed using WooCommerce Payments, record the payment title using Tracks.
-		if ( isset( $payment_gateway->id ) && strpos( $payment_gateway->id, 'woocommerce_payments' ) === 0 ) {
-			$order         = wc_get_order( $order_id );
-			$payment_title = $order->get_payment_method_title();
-			$properties    = [ 'payment_title' => $payment_title ];
+			// If the order was placed using WooCommerce Payments, record the payment title using Tracks.
+			if ( isset( $payment_gateway->id ) && strpos( $payment_gateway->id, 'woocommerce_payments' ) === 0 ) {
+				$order         = wc_get_order( $order_id );
+				$payment_title = $order->get_payment_method_title();
+				$properties    = [ 'payment_title' => $payment_title ];
 
-			$is_woopay_order = ( isset( $_SERVER['HTTP_USER_AGENT'] ) && 'WooPay' === $_SERVER['HTTP_USER_AGENT'] );
+				$is_woopay_order = ( isset( $_SERVER['HTTP_USER_AGENT'] ) && 'WooPay' === $_SERVER['HTTP_USER_AGENT'] );
 
-			// Don't track WooPay orders. They will be tracked on WooPay side with more details.
-			if ( ! $is_woopay_order ) {
-				$this->maybe_record_wcpay_shopper_event( 'checkout_order_placed', $properties, false );
+				// Don't track WooPay orders. They will be tracked on WooPay side with more details.
+				if ( ! $is_woopay_order ) {
+					$this->maybe_record_wcpay_shopper_event( 'checkout_order_placed', $properties, false );
+				}
+				// If the order was placed using a different payment gateway, just increment a counter.
+			} else {
+				$this->bump_stats( 'wcpay_order_completed_gateway', 'other' );
 			}
-			// If the order was placed using a different payment gateway, just increment a counter.
-		} else {
-			$this->bump_stats( 'wcpay_order_completed_gateway', 'other' );
+		} finally {
+			$this->queue_pixels = false;
 		}
-
-		$this->queue_pixels = false;
 	}
 
 	/**

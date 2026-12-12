@@ -537,11 +537,19 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$event_order = $this->create_tracked_order( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 		$stats_order = $this->create_tracked_order( self::OTHER_GATEWAY );
 		$requests    = $this->capture_http_requests();
-		add_filter( 'pre_as_schedule_single_action', $refuse_the_job );
+		$attempts    = 0;
+		add_filter(
+			'pre_as_schedule_single_action',
+			static function () use ( &$attempts, $refuse_the_job ) {
+				++$attempts;
+				return $refuse_the_job();
+			}
+		);
 
 		$this->tracker->checkout_order_processed( $event_order->get_id() );
 		$this->tracker->checkout_order_processed( $stats_order->get_id() );
 
+		$this->assertSame( 2, $attempts, 'Checkout did not try to queue each pixel.' );
 		$this->assertCount( 2, $requests->urls );
 		$this->assertStringStartsWith( 'https://pixel.wp.com/t.gif?', $requests->urls[0] );
 		$this->assertSame( 'https://pixel.wp.com/g.gif?v=wpcom-no-pv&x_wcpay_order_completed_gateway=other', $requests->urls[1] );
@@ -569,6 +577,27 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 2, $requests->urls );
 		$this->assertStringContainsString( '_en=wcpay_cart_page_view&', $requests->urls[0] );
 		$this->assertStringContainsString( '_en=wcpay_order_success_page_view&', $requests->urls[1] );
+	}
+
+	public function test_event_after_the_order_processed_hook_throws_is_sent_in_its_own_request(): void {
+		$order    = $this->create_tracked_order( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$requests = $this->capture_http_requests();
+		add_filter(
+			'woocommerce_order_get_payment_method_title',
+			static function () {
+				throw new DomainException( 'The payment title could not be read.' );
+			}
+		);
+
+		try {
+			$this->tracker->checkout_order_processed( $order->get_id() );
+			$this->fail( 'The order-processed hook did not throw.' );
+		} catch ( DomainException $e ) {
+			$this->tracker->maybe_record_wcpay_shopper_event( self::EVENT_AFTER_CHECKOUT, [], false );
+		}
+
+		$this->assertCount( 1, $requests->urls );
+		$this->assertStringContainsString( '_en=wcpay_order_success_page_view&', $requests->urls[0] );
 	}
 
 	/**
@@ -638,20 +667,21 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 
 	/**
 	 * Run the pending pixel jobs the way Action Scheduler does, through the hook this tracker registers
-	 * (the plugin's own tracker listens too, and would send each pixel again).
+	 * (the plugin's own tracker listens too, and would send each pixel again). Each stored job is executed
+	 * directly: the queue runner fires `action_scheduler_before_execute`, which turns off the account cache's
+	 * refresh for the tests that follow.
 	 */
 	private function run_queued_pixel_jobs(): void {
 		remove_all_actions( WooPay_Tracker::SEND_TRACKS_PIXEL );
 		$this->tracker->init_hooks();
-		$job_ids = as_get_scheduled_actions(
+		$jobs = as_get_scheduled_actions(
 			[
 				'hook'   => WooPay_Tracker::SEND_TRACKS_PIXEL,
 				'status' => ActionScheduler_Store::STATUS_PENDING,
-			],
-			'ids'
+			]
 		);
-		foreach ( $job_ids as $job_id ) {
-			ActionScheduler::runner()->process_action( $job_id );
+		foreach ( $jobs as $job ) {
+			$job->execute();
 		}
 	}
 
