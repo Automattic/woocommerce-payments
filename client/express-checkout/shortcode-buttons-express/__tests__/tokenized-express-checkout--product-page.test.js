@@ -312,6 +312,28 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		expect( slot ).not.toBeVisible();
 	} );
 
+	it( 'should show the row with a wallet again when a selection that cannot be added follows a failed refresh', async () => {
+		apiFetch.mockRejectedValue( new Error( 'Store API is unavailable' ) );
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		await waitFor( () => expect( slot ).not.toBeVisible() );
+
+		screen
+			.getByRole( 'button', { name: 'Add to cart' } )
+			.classList.add( 'disabled' );
+		doAction( 'wcpay.express-checkout.update-button-data' );
+
+		expect( slot ).toBeVisible();
+	} );
+
 	it( 'should unmount and show an error message if a network issue happens after clicking the button', async () => {
 		apiFetch.mockImplementation( async ( { path, method } ) => {
 			if (
