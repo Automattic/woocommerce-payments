@@ -1472,12 +1472,22 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'card', 'affirm' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits() ) );
 	}
 
-	public function test_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods() {
+	/**
+	 * @dataProvider provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods
+	 *
+	 * @param bool     $in_admin               Whether the list is built in an admin context, which skips the currency check.
+	 * @param int      $expected_country_reads How many times the account's country is read.
+	 * @param string[] $expected_ids           The enabled payment method IDs.
+	 */
+	public function test_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods( bool $in_admin, int $expected_country_reads, array $expected_ids ) {
 		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
+		if ( $in_admin ) {
+			// The WordPress test case's tear_down resets the screen.
+			set_current_screen( 'dashboard' );
+		}
 
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
-		// Once for the country each method is checked against, once to work out the domestic currency.
-		$this->mock_wcpay_account->expects( $this->exactly( 2 ) )->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
+		$this->mock_wcpay_account->expects( $this->exactly( $expected_country_reads ) )->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
 		$this->mock_wcpay_account
 			->method( 'get_cached_account_data' )
 			->willReturn(
@@ -1489,11 +1499,20 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 					],
 				]
 			);
-		// A method that fails a check must not end the loop: Affirm's minimum is 35 USD and Bancontact only takes EUR.
+		// At checkout, a method that fails a check must not end the loop: Affirm's minimum is 35 USD and Bancontact only takes EUR.
 		$this->card_gateway->settings['upe_enabled_payment_method_ids'] = [ Payment_Method::AFFIRM, Payment_Method::BANCONTACT, Payment_Method::CARD ];
 		$this->set_checkout_cart_total( 10 );
 
-		$this->assertSame( [ 'card' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
+		$this->assertSame( $expected_ids, array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
+	}
+
+	public function provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods(): array {
+		return [
+			// Once for the country each method is checked against, once to work out the domestic currency.
+			'checkout' => [ false, 2, [ 'card' ] ],
+			// The amount limits and the currency check are skipped, so the domestic currency is not worked out.
+			'admin'    => [ true, 1, [ 'affirm', 'bancontact', 'card' ] ],
+		];
 	}
 
 	/**
