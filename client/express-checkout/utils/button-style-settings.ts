@@ -4,6 +4,18 @@
 import { getExpressCheckoutData } from './express-checkout-data';
 
 /**
+ * Returns the merchant's button height, within the 40px to 55px Stripe allows.
+ */
+export const getExpressCheckoutButtonHeight = (): number =>
+	Math.min(
+		Math.max(
+			parseInt( getExpressCheckoutData( 'button' )?.height ?? '48', 10 ),
+			40
+		),
+		55
+	);
+
+/**
  * Returns the style settings for the Express Checkout buttons.
  */
 export const getExpressCheckoutButtonStyleSettings = () => {
@@ -69,10 +81,6 @@ export const getExpressCheckoutButtonStyleSettings = () => {
 			googlePay: googlePayType,
 			applePay: applePayType,
 		},
-		// Allowed height must be 40px to 55px.
-		buttonHeight: Math.min(
-			Math.max( parseInt( buttonSettings?.height ?? '48', 10 ), 40 ),
-			55
-		),
+		buttonHeight: getExpressCheckoutButtonHeight(),
 	};
 };

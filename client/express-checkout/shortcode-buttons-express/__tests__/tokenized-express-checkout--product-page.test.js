@@ -249,6 +249,11 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 	] )(
 		'reports initial readiness for %s',
 		async ( _, available, expectedTracking ) => {
+			const BUTTON_HEIGHT = '44';
+			global.wcpayExpressCheckoutParams.button = {
+				height: BUTTON_HEIGHT,
+			};
+
 			await initialize();
 			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
 			const frame = await within( slot ).findByTitle( 'Express payment' );
@@ -272,10 +277,13 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			} );
 
 			expect( recordUserEvent.mock.calls ).toEqual( expectedTracking );
+			// Only a row with a wallet takes the merchant's button height.
 			if ( available ) {
 				expect( frame ).toBeVisible();
+				expect( slot ).toHaveStyle( { minHeight: '44px' } );
 			} else {
 				expect( frame ).not.toBeVisible();
+				expect( slot ).not.toHaveStyle( { minHeight: '44px' } );
 			}
 		}
 	);
