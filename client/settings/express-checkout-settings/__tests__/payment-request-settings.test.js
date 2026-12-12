@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event';
  * Internal dependencies
  */
 import PaymentRequestSettings from '../payment-request-settings';
-import PaymentRequestButtonPreview from '../payment-request-button-preview';
+import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
 import {
 	usePaymentRequestEnabledSettings,
 	usePaymentRequestLocations,
@@ -39,16 +39,8 @@ jest.mock( 'wcpay/data/settings', () => ( {
 		.mockReturnValue( [ false, jest.fn() ] ),
 } ) );
 
-jest.mock( '../payment-request-button-preview' );
-PaymentRequestButtonPreview.mockImplementation( () => '<></>' );
-
-jest.mock( 'utils/express-checkout', () => ( {
-	getExpressCheckoutConfig: jest.fn().mockReturnValue( {
-		publishableKey: '123',
-		accountId: '0001',
-		locale: 'en',
-	} ),
-} ) );
+jest.mock( '../express-checkout-buttons-preview' );
+ExpressCheckoutButtonsPreview.mockImplementation( () => 'Preview' );
 
 const getMockPaymentRequestEnabledSettings = (
 	isEnabled,
