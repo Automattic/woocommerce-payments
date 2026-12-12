@@ -102,7 +102,7 @@
 		"@stripe/connect-js": "3.4.3",
 		"@stripe/react-connect-js": "3.4.2",
 		"@stripe/react-stripe-js": "6.3.0",
-		"@stripe/stripe-js": "9.4.0",
+		"@stripe/stripe-js": "9.17.0",
 		"@woocommerce/explat": "3.0.0",
 		"@woocommerce/number": "2.6.0",
 		"@woocommerce/onboarding": "4.0.0",
