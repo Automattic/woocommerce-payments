@@ -13,7 +13,8 @@ use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Class that formats Multi-Currency currencies on the frontend.
+ * Class that formats Multi-Currency currencies on the frontend, and formats and reads orders in their own
+ * currency's decimals in admin, cron and admin API requests.
  */
 class FrontendCurrencies {
 	/**
@@ -164,7 +165,7 @@ class FrontendCurrencies {
 	 * @return void
 	 */
 	public function init_hooks() {
-		if ( ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request() ) {
+		if ( $this->is_storefront_request() ) {
 			// Currency hooks.
 			add_filter( 'woocommerce_currency', [ $this, 'get_woocommerce_currency' ], 900 );
 			add_filter( 'wc_get_price_decimals', [ $this, 'get_price_decimals' ], 900 );
@@ -182,12 +183,43 @@ class FrontendCurrencies {
 			add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
 			add_action( 'woocommerce_order_before_calculate_totals', [ $this, 'init_calculated_order_currency' ], 10, 2 );
 			add_action( 'woocommerce_order_after_calculate_totals', [ $this, 'clear_calculated_order_currency' ], 900 );
+		} else {
+			$this->init_admin_hooks();
 		}
 
 		add_filter( 'woocommerce_thankyou_order_id', [ $this, 'init_order_currency' ] );
 		add_action( 'woocommerce_account_view-order_endpoint', [ $this, 'init_order_currency' ], 9 );
 		add_filter( 'woocommerce_cart_hash', [ $this, 'add_currency_to_cart_hash' ], 900 );
 		add_filter( 'woocommerce_shipping_method_add_rate_args', [ $this, 'fix_price_decimals_for_shipping_rates' ], 900, 2 );
+	}
+
+	/**
+	 * Initializes the hooks that format and read orders in their own currency's decimals in admin, cron and
+	 * admin API requests.
+	 *
+	 * MultiCurrency::init() calls this directly as well: those requests have no WooCommerce session, so in
+	 * cache-optimized mode init_hooks() never runs for them. Registering twice is harmless, since WordPress
+	 * keys a callback by its object and method.
+	 *
+	 * @return void
+	 */
+	public function init_admin_hooks() {
+		if ( $this->is_storefront_request() ) {
+			return;
+		}
+
+		add_filter( 'wc_price_args', [ $this, 'apply_currency_decimals_to_price_args' ], 900 );
+		add_filter( 'wc_get_price_decimals', [ $this, 'get_order_load_price_decimals' ], 900 );
+		add_filter( 'woocommerce_order_class', [ $this, 'flag_order_loading' ], 900 );
+	}
+
+	/**
+	 * Whether this is a storefront request, rather than admin, cron or an admin API request.
+	 *
+	 * @return bool
+	 */
+	private function is_storefront_request(): bool {
+		return ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
 	}
 
 	/**
@@ -297,19 +329,7 @@ class FrontendCurrencies {
 	 */
 	public function get_price_decimals( $decimals ): int {
 		if ( $this->is_loading_order() ) {
-			// While an order loads, only raise the decimals: the stored total is already rounded to the
-			// order's own currency.
-			$this->init_order_currency_from_query_vars();
-			if ( null !== $this->order_currency ) {
-				$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $this->order_currency )['num_decimals'] ) );
-			}
-
-			// A route without the id (e.g. the Store API) cannot name the order mid-read, so also take the
-			// most decimals of any enabled currency.
-			foreach ( $this->multi_currency->get_enabled_currencies() as $currency ) {
-				$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $currency->get_code() )['num_decimals'] ) );
-			}
-			return $decimals;
+			return $this->get_loading_order_price_decimals( (int) $decimals );
 		}
 
 		$currency_code = $this->get_currency_code();
@@ -317,6 +337,86 @@ class FrontendCurrencies {
 			return absint( $this->localization_service->get_currency_format( $currency_code )['num_decimals'] );
 		}
 		return $decimals;
+	}
+
+	/**
+	 * Returns the decimals to use outside the storefront (admin, cron, admin API).
+	 *
+	 * Only an order read changes them: WC_Abstract_Order::set_total() rounds to wc_get_price_decimals(),
+	 * so on a zero-decimal store a 13.19 USD order would load as 13. Everything else keeps the store's
+	 * setting, which admin saves and reports rely on.
+	 *
+	 * @param int $decimals The store's decimal count.
+	 *
+	 * @return int The number of decimals.
+	 */
+	public function get_order_load_price_decimals( $decimals ): int {
+		if ( ! $this->is_loading_order() ) {
+			return (int) $decimals;
+		}
+
+		return $this->get_loading_order_price_decimals( (int) $decimals );
+	}
+
+	/**
+	 * Returns the decimals that keep an order's stored totals intact while it is read.
+	 *
+	 * @param int $decimals The decimal count before Multi-Currency.
+	 *
+	 * @return int The number of decimals.
+	 */
+	private function get_loading_order_price_decimals( int $decimals ): int {
+		// While an order loads, only raise the decimals: the stored total is already rounded to the
+		// order's own currency.
+		$this->init_order_currency_from_query_vars();
+		if ( null !== $this->order_currency ) {
+			$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $this->order_currency )['num_decimals'] ) );
+		}
+
+		// A route without the id (e.g. the Store API or wp-admin) cannot name the order mid-read, so also
+		// take the most decimals of any enabled currency.
+		foreach ( $this->multi_currency->get_enabled_currencies() as $currency ) {
+			$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $currency->get_code() )['num_decimals'] ) );
+		}
+		return $decimals;
+	}
+
+	/**
+	 * Formats a price passed with another currency using that currency's decimals.
+	 *
+	 * Runs where the storefront decimal filter is not hooked (admin, cron, admin API). WooCommerce
+	 * passes the order currency to wc_price() on the order screens and in emails, but fills `decimals`
+	 * from the store setting, so a JPY order on a USD store would show ¥4,400.00. Store currency
+	 * prices keep the merchant's setting, and decimals a caller chose itself are left alone.
+	 *
+	 * @param mixed $args The wc_price() arguments.
+	 *
+	 * @return mixed The arguments, with `decimals` set for the price's currency.
+	 */
+	public function apply_currency_decimals_to_price_args( $args ) {
+		if ( ! is_array( $args ) || empty( $args['currency'] ) || ! is_string( $args['currency'] ) ) {
+			return $args;
+		}
+
+		$currency_code = strtoupper( $args['currency'] );
+		if ( $currency_code === $this->get_store_currency()->get_code() ) {
+			return $args;
+		}
+
+		// wc_price() fills a missing `decimals` with the store setting before this filter runs.
+		if ( ! isset( $args['decimals'] ) || wc_get_price_decimals() !== (int) $args['decimals'] ) {
+			return $args;
+		}
+
+		// Only currencies Multi-Currency can take payments in. Others (e.g. from a crypto gateway) have no
+		// format of their own here, and would get the 2-decimal fallback instead of the store's setting.
+		if ( ! isset( $this->multi_currency->get_available_currencies()[ $currency_code ] ) ) {
+			return $args;
+		}
+
+		$args['decimals'] = absint( $this->localization_service->get_currency_format( $currency_code )['num_decimals'] );
+
+		return $args;
 	}
 
 	/**
