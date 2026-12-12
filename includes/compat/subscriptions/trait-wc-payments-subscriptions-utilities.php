@@ -15,9 +15,10 @@ if ( ! defined( 'ABSPATH' ) ) {
 trait WC_Payments_Subscriptions_Utilities {
 
 	/**
-	 * WooCommerce Subscriptions classes that were not found, each with the number of autoloaders registered at the time.
+	 * WooCommerce Subscriptions classes that were not found, each with the number of autoloaders registered and of
+	 * plugin activations at the time.
 	 *
-	 * @var array<string, int>
+	 * @var array<string, int[]>
 	 */
 	private static $wcpay_missing_subscriptions_classes = [];
 
@@ -150,9 +151,11 @@ trait WC_Payments_Subscriptions_Utilities {
 	 * Checks whether a WooCommerce Subscriptions class exists, without repeating a lookup that already failed.
 	 *
 	 * Stores without WooCommerce Subscriptions ask hundreds of times per request, and every failed class_exists()
-	 * runs all registered autoloaders. A failed lookup is remembered until the class is declared or the number of
-	 * registered autoloaders changes. This assumes that a class which becomes loadable after plugins have loaded
-	 * brings a new autoloader: WooCommerce Subscriptions and the bundled subscriptions-core each register their own.
+	 * runs all registered autoloaders. A failed lookup is remembered until the class is declared, the number of
+	 * registered autoloaders changes or a plugin is activated. This assumes that a class which becomes loadable after
+	 * plugins have loaded brings a new autoloader: WooCommerce Subscriptions and the bundled subscriptions-core each
+	 * register their own. The Jetpack autoloader can gain classes without a new registration, when a plugin is
+	 * activated in the request.
 	 *
 	 * @param string $class_name The class name.
 	 *
@@ -163,17 +166,17 @@ trait WC_Payments_Subscriptions_Utilities {
 			return true;
 		}
 
-		// While plugins are still loading, an existing autoloader can gain classes, so nothing is remembered.
+		// Nothing is remembered before plugins_loaded fires; from then on, the autoloader and activation counts decide.
 		if ( ! did_action( 'plugins_loaded' ) ) {
 			return class_exists( $class_name );
 		}
 
-		$autoloader_count = count( spl_autoload_functions() );
-		if ( ( self::$wcpay_missing_subscriptions_classes[ $class_name ] ?? null ) === $autoloader_count ) {
+		$signal = [ count( spl_autoload_functions() ), did_action( 'activated_plugin' ) ];
+		if ( ( self::$wcpay_missing_subscriptions_classes[ $class_name ] ?? null ) === $signal ) {
 			return false;
 		}
 
-		self::$wcpay_missing_subscriptions_classes[ $class_name ] = $autoloader_count;
+		self::$wcpay_missing_subscriptions_classes[ $class_name ] = $signal;
 
 		return class_exists( $class_name );
 	}

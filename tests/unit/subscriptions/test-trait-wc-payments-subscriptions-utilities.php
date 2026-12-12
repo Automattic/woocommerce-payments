@@ -7,6 +7,9 @@
 
 /**
  * WC_Payments_Subscriptions_Utilities unit tests.
+ *
+ * The lookup memo is tested through is_subscriptions_enabled() and a wrapper only: the test bootstrap declares
+ * WC_Subscriptions and WC_Subscriptions_Cart, so the two other methods that use it never reach an autoloader here.
  */
 class WC_Payments_Subscriptions_Utilities_Test extends WCPAY_UnitTestCase {
 
@@ -53,8 +56,7 @@ class WC_Payments_Subscriptions_Utilities_Test extends WCPAY_UnitTestCase {
 			}
 		};
 
-		$this->class_name        = uniqid( 'WCPay_Test_Subscriptions_Class_' );
-		$this->autoload_requests = [];
+		$this->class_name = uniqid( 'WCPay_Test_Subscriptions_Class_' );
 		$this->register_test_autoloader(
 			function ( $class_name ) {
 				$this->autoload_requests[] = $class_name;
@@ -66,7 +68,6 @@ class WC_Payments_Subscriptions_Utilities_Test extends WCPAY_UnitTestCase {
 		foreach ( $this->test_autoloaders as $autoloader ) {
 			spl_autoload_unregister( $autoloader );
 		}
-		$this->test_autoloaders = [];
 
 		parent::tear_down();
 	}
@@ -90,6 +91,28 @@ class WC_Payments_Subscriptions_Utilities_Test extends WCPAY_UnitTestCase {
 				}
 			}
 		);
+
+		$this->assertTrue( $this->utilities->has_class( $this->class_name ) );
+	}
+
+	public function test_a_class_an_existing_autoloader_starts_to_serve_is_found_after_a_plugin_activation() {
+		global $wp_actions;
+
+		$serves_class = false;
+		$this->register_test_autoloader(
+			function ( $class_name ) use ( &$serves_class ) {
+				if ( $serves_class && $class_name === $this->class_name ) {
+					class_alias( self::class, $class_name );
+				}
+			}
+		);
+		$this->assertFalse( $this->utilities->has_class( $this->class_name ) );
+
+		// The Jetpack autoloader serves a plugin activated in the request without registering a new autoloader.
+		$serves_class = true;
+		$this->assertFalse( $this->utilities->has_class( $this->class_name ) );
+
+		$wp_actions['activated_plugin'] = ( $wp_actions['activated_plugin'] ?? 0 ) + 1; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 
 		$this->assertTrue( $this->utilities->has_class( $this->class_name ) );
 	}
