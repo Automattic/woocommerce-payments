@@ -229,8 +229,10 @@ class UPE_Payment_Method {
 		}
 
 		// Reusable methods are always available for subscriptions. Other methods are available if manual renewal is allowed.
-		$are_manual_renewals_accepted  = function_exists( 'wcs_is_manual_renewal_enabled' ) && wcs_is_manual_renewal_enabled();
-		$is_available_for_subscription = $are_manual_renewals_accepted || $this->is_reusable();
+		// Only asked in a subscription context: this runs for every enabled method on every availability check, and
+		// wcs_is_manual_renewal_enabled() is a failed class lookup when only the bundled subscriptions code is loaded.
+		$is_available_for_subscription = $is_subscription_context
+			&& ( ( function_exists( 'wcs_is_manual_renewal_enabled' ) && wcs_is_manual_renewal_enabled() ) || $this->is_reusable() );
 
 		$order_is_within_currency_limits = true;
 		// This part ensures that when payment limits for the currency declared, those will be respected (e.g. BNPLs).

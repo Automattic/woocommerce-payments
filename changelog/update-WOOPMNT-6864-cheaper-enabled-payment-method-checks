@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Do less work on shop, cart and checkout pages to find out which payment methods are available. For developers: a disabled WooPayments gateway now answers is_available() before its payment method checks run, so overrides of those checks and filters that fire inside them, such as woocommerce_currency, run fewer times per request.
