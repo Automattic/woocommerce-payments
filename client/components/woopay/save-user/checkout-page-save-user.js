@@ -5,12 +5,6 @@
  */
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { __ } from '@wordpress/i18n';
-import { useDispatch, useSelect } from '@wordpress/data';
-import { ValidationInputError } from '@woocommerce/blocks-checkout'; // eslint-disable-line import/no-unresolved
-import {
-	VALIDATION_STORE_KEY,
-	CHECKOUT_STORE_KEY,
-} from '@woocommerce/block-data'; // eslint-disable-line import/no-unresolved
 
 /**
  * Internal dependencies
@@ -27,11 +21,31 @@ import useSelectedPaymentMethod from '../hooks/use-selected-payment-method';
 import { recordUserEvent } from 'tracks';
 import './style.scss';
 
-const CheckoutPageSaveUser = ( { isBlocksCheckout } ) => {
-	const errorId = 'invalid-woopay-phone-number';
+const noop = () => {};
 
-	const { setValidationErrors, clearValidationError } =
-		useDispatch( VALIDATION_STORE_KEY );
+/**
+ * The "Save my info" section. It reads no WooCommerce Blocks data store itself, so classic checkout can load it without the
+ * block checkout scripts. On block checkout, `BlocksCheckoutPageSaveUser` passes the store state and actions in as props.
+ *
+ * @param {Object}   props
+ * @param {boolean}  props.isBlocksCheckout              Whether the section renders on block checkout.
+ * @param {Function} props.setValidationErrors           Block checkout validation store action.
+ * @param {Function} props.clearValidationError          Block checkout validation store action.
+ * @param {boolean}  props.checkoutIsProcessing          Block checkout store: the order is being placed.
+ * @param {boolean}  props.isBillingSameAsShipping       Block checkout store: billing uses the shipping address.
+ * @param {boolean}  props.isWCPayChosenOnBlocksCheckout Block payment store: WooPayments is the active method.
+ * @param {Function} props.ValidationInputError          Block checkout component that shows the phone error.
+ */
+const CheckoutPageSaveUser = ( {
+	isBlocksCheckout,
+	setValidationErrors = noop,
+	clearValidationError = noop,
+	checkoutIsProcessing = false,
+	isBillingSameAsShipping,
+	isWCPayChosenOnBlocksCheckout = false,
+	ValidationInputError = null,
+} ) => {
+	const errorId = 'invalid-woopay-phone-number';
 
 	const [ isSaveDetailsChecked, setIsSaveDetailsChecked ] = useState(
 		window.woopayCheckout?.PRE_CHECK_SAVE_MY_INFO || false
@@ -41,22 +55,14 @@ const CheckoutPageSaveUser = ( { isBlocksCheckout } ) => {
 	const [ userDataSent, setUserDataSent ] = useState( false );
 	const isPhoneNumberTouched = useRef( false );
 
-	const checkoutIsProcessing = useSelect( ( select ) =>
-		select( CHECKOUT_STORE_KEY ).isProcessing()
-	);
-
-	const isBillingSameAsShipping = useSelect( ( select ) =>
-		select( CHECKOUT_STORE_KEY ).getUseShippingAsBilling()
-	);
-
 	const isRegisteredUser = useWooPayUser();
 	const { isWCPayChosen, isNewPaymentTokenChosen } =
 		useSelectedPaymentMethod( isBlocksCheckout );
 
 	// In classic checkout the saved tokens are under WCPay, so we need to check if new token is selected or not,
-	// under WCPay. For blocks checkout considering isWCPayChosen is enough.
+	// under WCPay. For blocks checkout considering whether WCPay is chosen is enough.
 	const isWCPayWithNewTokenChosen = isBlocksCheckout
-		? isWCPayChosen
+		? isWCPayChosenOnBlocksCheckout
 		: isWCPayChosen && isNewPaymentTokenChosen;
 
 	const viewportWidth = window.document.documentElement.clientWidth;
@@ -381,7 +387,7 @@ const CheckoutPageSaveUser = ( { isBlocksCheckout } ) => {
 								isBlocksCheckout={ isBlocksCheckout }
 							/>
 
-							{ isBlocksCheckout && (
+							{ isBlocksCheckout && ValidationInputError && (
 								<ValidationInputError
 									elementId={ errorId }
 									propertyName={ errorId }

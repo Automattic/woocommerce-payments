@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
  * External dependencies
  */
 import CheckoutPageSaveUser from 'wcpay/components/woopay/save-user/checkout-page-save-user';
+import BlocksCheckoutPageSaveUser from 'wcpay/components/woopay/save-user/blocks-checkout-page-save-user';
 
 let blocksCheckoutRoot = null;
 
@@ -61,9 +62,7 @@ const renderSaveUserSection = () => {
 			blocksCheckoutRoot = createRoot( checkoutPageSaveUserContainer );
 		}
 
-		blocksCheckoutRoot.render(
-			<CheckoutPageSaveUser isBlocksCheckout={ true } />
-		);
+		blocksCheckoutRoot.render( <BlocksCheckoutPageSaveUser /> );
 	} else {
 		const checkoutPageSaveUserContainer = document.createElement( 'div' );
 		checkoutPageSaveUserContainer.className =
