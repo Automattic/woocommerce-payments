@@ -33,16 +33,11 @@ const expressCheckoutButtonUi = {
 			} );
 	},
 
-	// Lifts the overlay without touching visibility, unlike `unblockButton()`.
+	// Lifts the overlay without touching visibility.
 	// Without a fade: blockUI's default 400 ms fade-out keeps the overlay over
 	// the button, intercepting taps, after the button is ready again.
 	unblock: () => {
 		get$Container().removeAttr( 'aria-busy' ).unblock( { fadeOut: 0 } );
-	},
-
-	unblockButton: () => {
-		expressCheckoutButtonUi.showContainer();
-		expressCheckoutButtonUi.unblock();
 	},
 
 	renderButton: ( eceButton ) => {
