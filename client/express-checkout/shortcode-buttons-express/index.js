@@ -163,6 +163,9 @@ let destroyMountedElement = null;
 // iframes (a new `elements/sessions` call, the Amazon Pay button, ~30
 // requests on every classic checkout address change).
 let mountedButton = null;
+// The button in the row. Unlike `mountedButton` it is kept when a refresh may no
+// longer reuse it: it is still the one a product page change shows again.
+let latestButton = null;
 // The classic cart or checkout button being mounted from the cart total the page
 // was rendered with. `init()` waits for it, so the first build from cart data
 // updates the button in place and the page's total never lands after the cart's.
@@ -228,10 +231,10 @@ const updateMountedAmount = ( button, amount ) => {
  * Shows a button once Stripe found a wallet for it and, when it waits for cart
  * data, that data stands behind its amount: whichever comes last.
  *
- * @param {Object} button The button.
+ * @param {?Object} button The button, if the row has one.
  */
 const showButtonIfReady = ( button ) => {
-	if ( ! button.hasPaymentMethods || button.awaitsCartData ) {
+	if ( ! button?.hasPaymentMethods || button.awaitsCartData ) {
 		return;
 	}
 
@@ -457,6 +460,7 @@ jQuery( ( $ ) => {
 				isWalletOpen: () => isWalletOpen,
 			};
 			mountedButton = thisButton;
+			latestButton = thisButton;
 			buttonElements.on?.( 'update-end', () =>
 				thisButton.onUpdateEnd?.()
 			);
@@ -549,6 +553,7 @@ jQuery( ( $ ) => {
 							// We'll keep them here for the browsers they work with, but the fallback mechanism is on the `confirm` handler.
 							eceButton.unmount();
 							elements = null;
+							latestButton = null;
 							forgetThisButton();
 							wcpayECE.abortPayment( addToCartErrorMessage );
 							expressCheckoutButtonUi.hideContainer();
@@ -960,7 +965,8 @@ jQuery( ( $ ) => {
 							'product' &&
 						isAddToCartBlocked()
 					) {
-						expressCheckoutButtonUi.unblockButton();
+						expressCheckoutButtonUi.unblock();
+						showButtonIfReady( latestButton );
 						return;
 					}
 
@@ -985,7 +991,7 @@ jQuery( ( $ ) => {
 						// instead of the `product` attributes.
 						wcpayExpressCheckoutParams.product = null;
 
-						expressCheckoutButtonUi.unblockButton();
+						expressCheckoutButtonUi.unblock();
 
 						// since the "total" is part of the initialization of the Stripe elements (and not part of the ECE button),
 						// if the totals change, we might need to update it on the element itself.
@@ -1025,8 +1031,7 @@ jQuery( ( $ ) => {
 							expressCheckoutButtonUi.hideContainer();
 							expressCheckoutButtonUi.getButtonSeparator().hide();
 						} else {
-							expressCheckoutButtonUi.showContainer();
-							expressCheckoutButtonUi.getButtonSeparator().show();
+							showButtonIfReady( latestButton );
 						}
 					} catch ( e ) {
 						if ( isSupersededRefetch() ) {
