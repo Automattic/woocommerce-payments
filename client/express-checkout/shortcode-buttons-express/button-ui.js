@@ -46,7 +46,7 @@ const expressCheckoutButtonUi = {
 
 	renderButton: ( eceButton ) => {
 		const $container = get$Container();
-		if ( $container?.length ) {
+		if ( $container.length ) {
 			// A row not shown yet is closed and transparent, but Stripe's iframe in
 			// it would still take keyboard focus and appear to assistive technology.
 			if ( ! $container.hasClass( 'is-ready' ) ) {

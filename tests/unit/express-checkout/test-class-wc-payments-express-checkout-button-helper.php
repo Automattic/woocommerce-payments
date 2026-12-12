@@ -441,6 +441,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	public function test_get_cart_total_in_stripe_minor_units_reads_the_totals_the_cart_holds( string $currency, int $expected ) {
 		update_option( 'woocommerce_currency', $currency );
 		$this->set_up_cart();
+		$this->assertSame( 0, $this->system_under_test->get_cart_total_in_stripe_minor_units( 'cart' ) );
 		$product = WC_Helper_Product::create_simple_product();
 		$this->put_product_in_cart( $product );
 		// A later price change reaches the totals only once WooCommerce recalculates them.
@@ -457,10 +458,15 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		];
 	}
 
-	public function test_get_cart_total_in_stripe_minor_units_is_null_outside_the_cart_and_checkout() {
+	public function test_get_cart_total_in_stripe_minor_units_is_null_outside_the_cart_and_checkout_or_without_a_cart() {
 		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( 'product' ) );
 		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( 'pay_for_order' ) );
 		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( '' ) );
+
+		// The tear down puts back the cart `set_up_cart()` saved.
+		$this->set_up_cart();
+		WC()->cart = null;
+		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( 'checkout' ) );
 	}
 
 	public function test_get_setup_future_usage_is_off_session_for_a_subscription_cart() {

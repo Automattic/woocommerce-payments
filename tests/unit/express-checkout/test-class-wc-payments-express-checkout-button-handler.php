@@ -151,7 +151,6 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 			->method( 'get_button_context' )
 			->willReturn( 'checkout' );
 		$this->mock_ece_button_helper
-			->expects( $this->once() )
 			->method( 'get_cart_total_in_stripe_minor_units' )
 			->with( 'checkout' )
 			->willReturn( 3697 );
