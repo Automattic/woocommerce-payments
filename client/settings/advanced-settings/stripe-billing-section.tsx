@@ -21,7 +21,8 @@ import StripeBillingMigrationNoticeContext from './stripe-billing-notices/contex
 import StripeBillingToggle from './stripe-billing-toggle';
 
 /**
- * Renders a WooPayments Subscriptions Advanced Settings Section.
+ * Renders the Stripe Billing notices and setting inside the Subscriptions
+ * section of the Advanced settings (see SubscriptionsSection).
  *
  * The three `useEffect` blocks below (and the mirrors in
  * `stripe-billing-notices/*`) call `setState` synchronously from an effect
@@ -32,7 +33,7 @@ import StripeBillingToggle from './stripe-billing-toggle';
  * actively developed. The suppressions below intentionally keep the
  * original semantics; the rule is not load-bearing for correctness here.
  *
- * @return {JSX.Element} Rendered subscriptions advanced settings section.
+ * @return {JSX.Element} Rendered Stripe Billing notices and setting.
  */
 const StripeBillingSection: React.FC = () => {
 	const [ isStripeBillingEnabled, updateIsStripeBillingEnabled ] =
@@ -148,7 +149,6 @@ const StripeBillingSection: React.FC = () => {
 
 	return (
 		<StripeBillingMigrationNoticeContext.Provider value={ noticeContext }>
-			<h4>{ __( 'Subscriptions', 'woocommerce-payments' ) }</h4>
 			<Notices />
 			<StripeBillingToggle onChange={ stripeBillingSettingToggle } />
 			{ isStripeBillingManualCaptureConflictModalOpen && (

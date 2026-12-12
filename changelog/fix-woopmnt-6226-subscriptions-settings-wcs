@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show that WooCommerce Subscriptions is handling subscriptions in the Advanced settings, above the optional Stripe Billing setting and for stores outside the US.
