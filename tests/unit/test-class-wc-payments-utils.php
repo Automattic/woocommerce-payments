@@ -22,10 +22,18 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_request_uri;
 
+	/**
+	 * The script registry, restored after each test: the Stripe.js loading tests replace it.
+	 *
+	 * @var WP_Scripts|null
+	 */
+	private $original_wp_scripts;
+
 	public function set_up() {
 		parent::set_up();
 
 		$this->original_request_uri = $_SERVER['REQUEST_URI'] ?? null;
+		$this->original_wp_scripts  = $GLOBALS['wp_scripts'] ?? null;
 	}
 
 	public function tear_down() {
@@ -37,6 +45,7 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		unset( $_REQUEST['rest_route'] );
 		remove_all_filters( 'wcpay_enforce_stripe_js_origin' );
 		wp_deregister_script( 'stripe' );
+		$GLOBALS['wp_scripts'] = $this->original_wp_scripts; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original registry.
 
 		parent::tear_down();
 	}
@@ -1608,5 +1617,211 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 			'zero'         => [ 0 ],
 			'true'         => [ true ],
 		];
+	}
+
+	/**
+	 * @dataProvider woopayments_stripe_js_dependent_provider
+	 */
+	public function test_stripe_js_loads_async_when_only_woopayments_scripts_depend_on_it( string $handle ) {
+		$this->register_stripe_js_with_dependents( [ $handle => [ 'stripe' ] ] );
+
+		$html = get_echo( 'wp_print_scripts' );
+
+		$this->assert_script_tag_is_async( $this->get_script_tag( $html, 'stripe-js' ) );
+		$this->assert_script_tag_is_blocking( $this->get_script_tag( $html, $handle . '-js' ) );
+	}
+
+	public function woopayments_stripe_js_dependent_provider(): array {
+		return [
+			'classic checkout'           => [ 'wcpay-upe-checkout' ],
+			'blocks checkout'            => [ 'WCPAY_BLOCKS_CHECKOUT' ],
+			'express checkout'           => [ 'WCPAY_EXPRESS_CHECKOUT_ECE' ],
+			'BNPL messaging'             => [ 'WCPAY_BNPL_SITE_MESSAGING' ],
+			'BNPL messaging, cart block' => [ 'WCPAY_BNPL_CART_BLOCK' ],
+		];
+	}
+
+	public function test_stripe_js_loads_async_through_the_woocommerce_cart_block_with_its_translations() {
+		$this->register_stripe_js_with_dependents(
+			[
+				'WCPAY_BLOCKS_CHECKOUT'  => [ 'stripe' ],
+				'wc-cart-block-frontend' => [ 'WCPAY_BLOCKS_CHECKOUT' ],
+				'WCPAY_BNPL_CART_BLOCK'  => [ 'wc-cart-block-frontend' ],
+			]
+		);
+		wp_add_inline_script( 'wc-cart-block-frontend', 'wp.i18n.setLocaleData( {}, "woocommerce" );', 'before' );
+
+		$this->assert_script_tag_is_async( $this->get_printed_stripe_js_tag() );
+	}
+
+	public function test_stripe_js_ignores_dependents_that_are_not_enqueued() {
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+		wp_register_script( 'another-stripe-integration', 'https://example.org/other.js', [ 'stripe' ], '1.0', true );
+
+		$this->assert_script_tag_is_async( $this->get_printed_stripe_js_tag() );
+	}
+
+	/**
+	 * @dataProvider stripe_js_stays_blocking_provider
+	 */
+	public function test_stripe_js_stays_blocking( array $dependents, array $inline_script = [] ) {
+		$this->register_stripe_js_with_dependents( $dependents );
+		if ( $inline_script ) {
+			wp_add_inline_script( $inline_script[0], 'window.customStripe = Stripe( "pk_test" );', $inline_script[1] );
+		}
+
+		$this->assert_printed_stripe_js_tag_is_blocking();
+	}
+
+	public function stripe_js_stays_blocking_provider(): array {
+		$express_checkout = [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ];
+		$cart_block       = [
+			'WCPAY_BLOCKS_CHECKOUT'  => [ 'stripe' ],
+			'wc-cart-block-frontend' => [ 'WCPAY_BLOCKS_CHECKOUT' ],
+		];
+
+		return [
+			'another plugin script depends on it'       => [ $express_checkout + [ 'another-stripe-integration' => [ 'stripe' ] ] ],
+			'another script depends on a WooPayments script' => [ $express_checkout + [ 'custom-express-buttons' => [ 'WCPAY_EXPRESS_CHECKOUT_ECE' ] ] ],
+			'WooCommerce checkout block'                => [
+				[
+					'WCPAY_BLOCKS_CHECKOUT'      => [ 'stripe' ],
+					'wc-checkout-block-frontend' => [ 'WCPAY_BLOCKS_CHECKOUT' ],
+				],
+			],
+			'cart block depends on it directly'         => [ [ 'wc-cart-block-frontend' => [ 'stripe' ] ] ],
+			'inline script after it'                    => [ $express_checkout, [ 'stripe', 'after' ] ],
+			'inline script before a WooPayments script' => [ $express_checkout, [ 'WCPAY_EXPRESS_CHECKOUT_ECE', 'before' ] ],
+			'inline script after a WooPayments script'  => [ $express_checkout, [ 'WCPAY_EXPRESS_CHECKOUT_ECE', 'after' ] ],
+			'inline script after the cart block'        => [ $cart_block, [ 'wc-cart-block-frontend', 'after' ] ],
+		];
+	}
+
+	public function test_stripe_js_stays_blocking_when_another_plugin_enqueues_it_by_name() {
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+		wp_enqueue_script( 'stripe' );
+
+		$this->assert_printed_stripe_js_tag_is_blocking();
+	}
+
+	public function test_stripe_js_stays_blocking_when_another_plugin_prints_its_dependent_directly() {
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+		wp_register_script( 'another-stripe-integration', 'https://example.org/other.js', [ 'stripe' ], '1.0', true );
+
+		$printed = get_echo( 'wp_print_scripts', [ [ 'another-stripe-integration' ] ] );
+
+		$this->assert_script_tag_is_blocking( $this->get_script_tag( $printed, 'stripe-js' ) );
+	}
+
+	public function test_stripe_js_stays_blocking_when_printed_with_nothing_depending_on_it() {
+		$this->register_stripe_js_with_dependents( [] );
+
+		$this->assert_script_tag_is_blocking( $this->get_script_tag( get_echo( 'wp_print_scripts', [ [ 'stripe' ] ] ), 'stripe-js' ) );
+	}
+
+	public function test_stripe_js_keeps_the_loading_strategy_another_plugin_registered_it_with() {
+		$this->register_stripe_js_with_dependents( [] );
+		wp_deregister_script( 'stripe' );
+		wp_register_script( 'stripe', 'https://js.stripe.com/v3/', [], null, [ 'strategy' => 'defer' ] ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- As the other plugin registers it.
+		wp_register_script( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'https://example.org/ece.js', [ 'stripe' ], '1.0', true );
+		wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+
+		// WordPress prints it blocking, because our bundle is blocking, and marks the strategy it set aside.
+		$tag = $this->get_printed_stripe_js_tag();
+		$this->assert_script_tag_is_blocking( $tag );
+		$this->assertStringContainsString( ' data-wp-strategy="defer"', $tag );
+	}
+
+	/**
+	 * @dataProvider loading_attribute_provider
+	 */
+	public function test_stripe_js_keeps_a_loading_attribute_another_filter_set( string $attribute, $value, string $expected_attribute ) {
+		add_filter(
+			'wp_script_attributes',
+			function ( $attributes ) use ( $attribute, $value ) {
+				if ( 'stripe-js' === ( $attributes['id'] ?? null ) ) {
+					$attributes[ $attribute ] = $value;
+				}
+				return $attributes;
+			},
+			5
+		);
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+
+		// The order WordPress writes attributes in changed between versions, so read the loading attributes alone.
+		preg_match_all( '/\s((?:async|defer)(?:="[^"]*")?)(?=[\s>])/', $this->get_printed_stripe_js_tag(), $loading_attributes );
+		$this->assertSame( [ $expected_attribute ], $loading_attributes[1] );
+	}
+
+	public function loading_attribute_provider(): array {
+		return [
+			'defer' => [ 'defer', true, 'defer' ],
+			'async' => [ 'async', 'async', 'async="async"' ],
+		];
+	}
+
+	/**
+	 * @dataProvider filter_value_other_than_true_provider
+	 */
+	public function test_stripe_js_stays_blocking_unless_the_filter_returns_true( $filter_value ) {
+		add_filter(
+			'wcpay_stripe_js_async',
+			function () use ( $filter_value ) {
+				return $filter_value;
+			}
+		);
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+
+		$this->assert_printed_stripe_js_tag_is_blocking();
+	}
+
+	public function filter_value_other_than_true_provider(): array {
+		return [
+			'false' => [ false ],
+			'one'   => [ 1 ],
+		];
+	}
+
+	/**
+	 * Registers Stripe.js on an empty script registry, then registers and enqueues the given scripts.
+	 *
+	 * Skips the test below WordPress 6.4, which prints enqueued script tags without `wp_script_attributes`.
+	 *
+	 * @param array $dependents Script handle => its dependencies, in registration order.
+	 */
+	private function register_stripe_js_with_dependents( array $dependents ) {
+		if ( ! is_wp_version_compatible( '6.4' ) ) {
+			$this->markTestSkipped( 'WordPress passes enqueued script tags through wp_script_attributes from 6.4.' );
+		}
+
+		$GLOBALS['wp_scripts'] = new WP_Scripts(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate dependency resolution.
+
+		WC_Payments_Utils::register_stripe_js();
+		foreach ( $dependents as $handle => $deps ) {
+			wp_register_script( $handle, 'https://example.org/' . $handle . '.js', $deps, '1.0', true );
+			wp_enqueue_script( $handle );
+		}
+	}
+
+	private function get_printed_stripe_js_tag(): string {
+		return $this->get_script_tag( get_echo( 'wp_print_scripts' ), 'stripe-js' );
+	}
+
+	private function get_script_tag( string $html, string $id ): string {
+		$this->assertSame( 1, preg_match( '/<script[^>]*\bid="' . preg_quote( $id, '/' ) . '"[^>]*>/', $html, $matches ) );
+
+		return $matches[0];
+	}
+
+	private function assert_printed_stripe_js_tag_is_blocking() {
+		$this->assert_script_tag_is_blocking( $this->get_printed_stripe_js_tag() );
+	}
+
+	private function assert_script_tag_is_async( string $tag ) {
+		$this->assertMatchesRegularExpression( '/\sasync[\s>]/', $tag );
+	}
+
+	private function assert_script_tag_is_blocking( string $tag ) {
+		$this->assertDoesNotMatchRegularExpression( '/\s(async|defer)[\s>=]/', $tag );
 	}
 }

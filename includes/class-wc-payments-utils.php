@@ -1494,6 +1494,9 @@ class WC_Payments_Utils {
 			true
 		);
 
+		// The same callable is added once, however many times the handle is registered on a request.
+		add_filter( 'wp_script_attributes', [ __CLASS__, 'maybe_load_stripe_js_async' ] );
+
 		/**
 		 * Filters whether checkout verifies that Stripe.js was served from js.stripe.com.
 		 *
@@ -1518,6 +1521,131 @@ class WC_Payments_Utils {
 		}
 
 		wp_add_inline_script( 'stripe', $flag, 'before' );
+	}
+
+	/**
+	 * Adds `async` to the Stripe.js tag when only WooPayments bundles, which wait for it, need it.
+	 *
+	 * Stripe.js is a parser-blocking footer script, so the page's DOMContentLoaded (and, on product
+	 * pages, the gallery WooCommerce reveals then) waits for it to download and run. Our bundles wait
+	 * for `window.Stripe` themselves, so they don't need that. Code that reads `window.Stripe` as soon as
+	 * it runs, on DOMContentLoaded or in a jQuery ready callback, can find it undefined with `async`, so
+	 * the tag only changes when stripe_js_dependents_wait_for_it() says nothing else relies on it.
+	 *
+	 * WordPress passes enqueued tags through `wp_script_attributes` from version 6.4. On 6.0 to 6.3 the
+	 * filter never sees the tag, so Stripe.js stays parser-blocking there, as before.
+	 *
+	 * @param array|mixed $attributes The script tag's attributes.
+	 *
+	 * @return array|mixed The attributes, with `async` added to the Stripe.js tag when it is safe.
+	 */
+	public static function maybe_load_stripe_js_async( $attributes ) {
+		if (
+			! is_array( $attributes )
+			|| 'stripe-js' !== ( $attributes['id'] ?? null )
+			|| ! empty( $attributes['async'] )
+			|| ! empty( $attributes['defer'] )
+		) {
+			return $attributes;
+		}
+
+		/**
+		 * Filters whether Stripe.js may load with `async` when only WooPayments scripts depend on it.
+		 *
+		 * With `async`, `window.Stripe` can still be undefined when DOMContentLoaded and jQuery ready
+		 * callbacks run. Return false when custom code reads it then, or as soon as the code runs,
+		 * without declaring the `stripe` handle as a dependency. Dependents are checked when the Stripe.js
+		 * tag prints, so a script enqueued after that, for example after an early `wp_print_scripts()`
+		 * call, counts as undeclared. Only `true` allows `async`.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool $async Whether Stripe.js may load asynchronously. Default true.
+		 */
+		if ( true !== apply_filters( 'wcpay_stripe_js_async', true ) ) {
+			return $attributes;
+		}
+
+		if ( self::stripe_js_dependents_wait_for_it() ) {
+			$attributes['async'] = true;
+		}
+
+		return $attributes;
+	}
+
+	/**
+	 * Whether Stripe.js is on the page only for scripts that wait for `window.Stripe`.
+	 *
+	 * True when `stripe` is not enqueued by name, carries no loading strategy and no inline `after`
+	 * script, and every enqueued script that depends on it, directly or through other handles, waits for
+	 * it, with at least one WooPayments bundle depending on it directly.
+	 *
+	 * @return bool
+	 */
+	private static function stripe_js_dependents_wait_for_it(): bool {
+		$scripts = wp_scripts();
+
+		// WooPayments never enqueues `stripe` by name, so whoever did may need it before the page is parsed.
+		if ( in_array( 'stripe', $scripts->queue, true ) ) {
+			return false;
+		}
+
+		// Another plugin registered it with its own strategy: WordPress decides how that tag loads.
+		if ( ! empty( $scripts->get_data( 'stripe', 'strategy' ) ) || ! empty( $scripts->get_data( 'stripe', 'after' ) ) ) {
+			return false;
+		}
+
+		// WooPayments bundles: they reach Stripe through WCPayAPI, which waits for it. WooPayments adds no
+		// inline script to them, so one before or after them comes from other code that may read `window.Stripe`.
+		$woopayments_handles = [
+			'wcpay-upe-checkout',
+			'WCPAY_BLOCKS_CHECKOUT',
+			'WCPAY_EXPRESS_CHECKOUT_ECE',
+			'WCPAY_BNPL_SITE_MESSAGING',
+			'WCPAY_BNPL_CART_BLOCK',
+		];
+
+		// WooCommerce's cart block depends on every active payment method's script, so it reaches Stripe.js
+		// only through ours. WooCommerce adds its own translations before it, so only an inline `after` script
+		// counts there. The checkout block is left out on purpose: its payment form waits for Stripe.js (the
+		// express check runs first), and an `async` Stripe.js arrives later there, delaying the card form.
+		$woocommerce_handles = [ 'wc-cart-block-frontend' ];
+
+		$waiting = [];
+		$pending = [ 'stripe' ];
+		while ( $pending ) {
+			$handle = array_shift( $pending );
+			foreach ( $scripts->registered as $dependent => $script ) {
+				if ( isset( $waiting[ $dependent ] ) || ! in_array( $handle, (array) $script->deps, true ) ) {
+					continue;
+				}
+
+				// A script printed by handle (`wp_print_scripts( 'handle' )`) is never enqueued, only due to print.
+				if ( ! $scripts->query( $dependent, 'enqueued' ) && ! in_array( $dependent, $scripts->to_do, true ) ) {
+					continue;
+				}
+
+				if ( in_array( $dependent, $woopayments_handles, true ) ) {
+					$inline_positions = [ 'before', 'after' ];
+				} elseif ( 'stripe' !== $handle && in_array( $dependent, $woocommerce_handles, true ) ) {
+					$inline_positions = [ 'after' ];
+				} else {
+					return false;
+				}
+
+				foreach ( $inline_positions as $position ) {
+					if ( ! empty( $scripts->get_data( $dependent, $position ) ) ) {
+						return false;
+					}
+				}
+
+				$waiting[ $dependent ] = true;
+				$pending[]             = $dependent;
+			}
+		}
+
+		// Printed with nothing depending on it (`wp_print_scripts( 'stripe' )`): it is there for someone else.
+		return ! empty( $waiting );
 	}
 
 	/**
