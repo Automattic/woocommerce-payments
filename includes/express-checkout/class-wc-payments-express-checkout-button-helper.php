@@ -423,10 +423,11 @@ class WC_Payments_Express_Checkout_Button_Helper {
 	 *
 	 * @param string $context Button context: 'product', 'cart', 'checkout', 'pay_for_order' or ''.
 	 *
-	 * @return int|null The total, 0 for a free or empty cart, or null outside the cart and checkout pages.
+	 * @return int|null The total, 0 for a free or empty cart, or null outside the cart and checkout pages
+	 *                  and when the request has no cart.
 	 */
 	public function get_cart_total_in_stripe_minor_units( string $context ): ?int {
-		if ( 'cart' !== $context && 'checkout' !== $context ) {
+		if ( ( 'cart' !== $context && 'checkout' !== $context ) || ! $this->has_cart() ) {
 			return null;
 		}
 
