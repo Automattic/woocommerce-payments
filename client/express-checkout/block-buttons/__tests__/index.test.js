@@ -22,10 +22,10 @@ const wallets = [
 	[ 'Amazon Pay', 'amazonPay', AMAZON, [ 'amazon_pay' ] ],
 ];
 
-const cart = ( amount = '1000', methods ) => ( {
+const cart = ( amount = '1000', methods, currency = 'USD' ) => ( {
 	cartTotals: {
 		total_price: amount,
-		currency_code: 'USD',
+		currency_code: currency,
 		currency_minor_unit: 2,
 	},
 	cartItems: [],
@@ -232,8 +232,9 @@ describe( 'Express checkout blocks registration', () => {
 						[ method ]: true,
 					} )
 				).resolves.toBe( true );
+				// A cart in another currency is checked on its own.
 				await expect(
-					available( registration, cart( '2000' ), {
+					available( registration, cart( '1000', undefined, 'EUR' ), {
 						applePay: true,
 						googlePay: true,
 						amazonPay: true,
