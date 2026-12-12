@@ -872,6 +872,50 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		expect( afterFailureRejectMock ).toHaveBeenCalledTimes( 1 );
 		expect( afterFailureResolveMock ).not.toHaveBeenCalled();
 	} );
+	it( 'should show the button and take clicks again on a variation or quantity change, after a cart refresh hid it', async () => {
+		let isStoreApiDown = false;
+		apiFetch.mockImplementation( async () => {
+			if ( isStoreApiDown ) {
+				throw new Error( 'Store API is unavailable' );
+			}
+			return { json: async () => cartWithItemsMock, headers: new Map() };
+		} );
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		const changeQuantity = async () => {
+			$.fn.unblock.mockClear();
+			doAction( 'wcpay.express-checkout.update-button-data' );
+			await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
+		};
+
+		// The first change replaces the localized product data with the cart,
+		// so the failed refresh has no total left and hides the button.
+		await changeQuantity();
+		isStoreApiDown = true;
+		$( document.body ).trigger( 'updated_cart_totals' );
+		await waitFor( () => expect( slot ).not.toBeVisible() );
+		isStoreApiDown = false;
+		await changeQuantity();
+
+		expect( slot ).toBeVisible();
+		const click = {
+			resolve: jest.fn(),
+			reject: jest.fn(),
+			expressPaymentType: 'google_pay',
+		};
+		await act( async () => {
+			stripeElementMock.getRegisteredEvent( 'click' )( click );
+		} );
+		expect( click.reject ).not.toHaveBeenCalled();
+		expect( click.resolve ).toHaveBeenCalled();
+	} );
 	it( 'should replay a variation change made while the express checkout was still loading', async () => {
 		global.wcpayExpressCheckoutParams.product.product_type = 'variable';
 		page.rerender(

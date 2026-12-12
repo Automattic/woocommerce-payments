@@ -225,8 +225,8 @@ const updateMountedAmount = ( button, amount ) => {
 };
 
 /**
- * Shows a button once Stripe found a wallet for it and, when it was built from
- * the page's cart total, cart data stands behind its amount: whichever comes last.
+ * Shows a button once Stripe found a wallet for it and, when it waits for cart
+ * data, that data stands behind its amount: whichever comes last.
  *
  * @param {Object} button The button.
  */
@@ -450,8 +450,9 @@ jQuery( ( $ ) => {
 				hasPaymentMethods: null,
 				// What `ready` reported, until the button load is recorded.
 				readyParams: null,
-				// Built from the page's cart total: hidden, and closed to clicks,
-				// until cart data stands behind its amount.
+				// Built from the page's cart total, or hidden by a refresh: not
+				// shown, and closed to clicks, until eligible cart data stands
+				// behind its amount.
 				awaitsCartData,
 				isWalletOpen: () => isWalletOpen,
 			};
@@ -899,9 +900,21 @@ jQuery( ( $ ) => {
 				Array.isArray( enabledMethodsOverride ) &&
 				enabledMethodsOverride.length === 0;
 
-			if ( ! isCartEligible || cannotDetermineMethods ) {
+			// A button kept in the hidden row waits for eligible cart data again,
+			// so a wallet Stripe reports late can't show it. Not on product
+			// pages: a variation or quantity change shows their row again
+			// without going through `updateMountedButton()`.
+			const hideButton = () => {
 				expressCheckoutButtonUi.hideContainer();
 				expressCheckoutButtonUi.getButtonSeparator().hide();
+
+				if ( mountedButton && ! isProductContext ) {
+					mountedButton.awaitsCartData = true;
+				}
+			};
+
+			if ( ! isCartEligible || cannotDetermineMethods ) {
+				hideButton();
 			} else if ( cachedCartData ) {
 				// If this is the cart page, or checkout page, or pay-for-order page, we need to request the cart details.
 				// but if the data is not available, we can't render the button.
@@ -926,8 +939,7 @@ jQuery( ( $ ) => {
 					isSuperseded,
 				} );
 			} else {
-				expressCheckoutButtonUi.hideContainer();
-				expressCheckoutButtonUi.getButtonSeparator().hide();
+				hideButton();
 			}
 
 			addAction(

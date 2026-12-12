@@ -1567,6 +1567,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				json: async () => cart,
 				headers: new Map(),
 			} ) );
+			$.fn.unblock.mockClear();
 			$( document.body ).trigger( 'updated_checkout' );
 			await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
 		};
@@ -1603,9 +1604,12 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			);
 		} );
 
-		it( 'should keep the button hidden, and record no load, when the fetched cart is not eligible', async () => {
+		it( 'should keep the button hidden, and record no load, when the last fetched cart is not eligible', async () => {
 			await mountEarly();
 
+			// A paid cart stood behind the button first, before Stripe
+			// reported a wallet for it.
+			await refreshWith( cartWithItemsMock );
 			await refreshWith( cartWithItemsAndCouponMock );
 			await showReadyWallet();
 
