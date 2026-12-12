@@ -1813,30 +1813,27 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Update the customer details with the incoming order data, in a CRON job.
+	 * Update the customer details with the incoming order data. Called from a shutdown callback.
 	 *
 	 * @param \WC_Order $order        WC order id.
 	 * @param string    $customer_id  The customer id to update details for.
-	 * @param bool      $is_test_mode Whether to run the CRON job in test mode.
-	 * @param bool      $is_woopay    Whether CRON job was queued from WooPay.
+	 * @param bool      $is_test_mode Whether to run the update in test mode.
+	 * @param bool      $is_woopay    Whether the update was queued from WooPay.
 	 */
 	public function update_customer_with_order_data( $order, $customer_id, $is_test_mode = false, $is_woopay = false ) {
-		// Since this CRON job may have been created in test_mode, when the CRON job runs, it
-		// may lose the test_mode context. So, instead, we pass that context when creating
-		// the CRON job and apply the context here.
+		// Apply the mode the update was queued in. WC_Payments::mode() caches its value once
+		// initialised, so this only takes effect when Mode has not been initialised yet.
 		$apply_test_mode_context = function () use ( $is_test_mode ) {
 			return $is_test_mode;
 		};
-		add_filter( 'wcpay_test_mode', $apply_test_mode_context );
 
 		$user = $order->get_user();
 		if ( false === $user ) {
 			$user = wp_get_current_user();
 		}
 
-		// Since this function will run in a CRON job, "wp_get_current_user()" will default
-		// to user with ID of 0. So, instead, we replace it with the user from the $order,
-		// when updating a WooPay user.
+		// The current user of this request may not be the order's customer, so for WooPay
+		// send the email of the order's user instead.
 		$apply_order_user_email = function ( $params ) use ( $user, $is_woopay ) {
 			if ( $is_woopay ) {
 				$params['email'] = $user->user_email;
@@ -1844,11 +1841,20 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			return $params;
 		};
+
+		add_filter( 'wcpay_test_mode', $apply_test_mode_context );
 		add_filter( 'wcpay_api_request_params', $apply_order_user_email, 20, 1 );
 
-		// Update the existing customer with the current order details.
-		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user->ID ) );
-		$this->customer_service->update_customer_for_user( $customer_id, $user, $customer_data );
+		try {
+			// Update the existing customer with the current order details.
+			$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user->ID ) );
+			$this->customer_service->update_customer_for_user( $customer_id, $user, $customer_data );
+		} finally {
+			// This runs on shutdown, so other shutdown callbacks and later orders in the same
+			// request must not send this order user's email with their API requests.
+			remove_filter( 'wcpay_test_mode', $apply_test_mode_context );
+			remove_filter( 'wcpay_api_request_params', $apply_order_user_email, 20 );
+		}
 	}
 
 	/**
