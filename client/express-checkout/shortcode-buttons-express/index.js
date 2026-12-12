@@ -163,6 +163,10 @@ let destroyMountedElement = null;
 // iframes (a new `elements/sessions` call, the Amazon Pay button, ~30
 // requests on every classic checkout address change).
 let mountedButton = null;
+// The classic cart or checkout button being mounted from the cart total the page
+// was rendered with. `init()` waits for it, so the first build from cart data
+// updates the button in place and the page's total never lands after the cart's.
+let earlyMount = null;
 // How long an in-place amount update may take before the button is rebuilt
 // instead, so a missing `update-end` can't hold the button's overlay forever.
 const AMOUNT_UPDATE_TIMEOUT_MS = 10000;
@@ -218,6 +222,28 @@ const updateMountedAmount = ( button, amount ) => {
 		} );
 
 	return button.pendingUpdate;
+};
+
+/**
+ * Shows a button once Stripe found a wallet for it and, when it was built from
+ * the page's cart total, cart data stands behind its amount: whichever comes last.
+ *
+ * @param {Object} button The button.
+ */
+const showButtonIfReady = ( button ) => {
+	if ( ! button.hasPaymentMethods || button.awaitsCartData ) {
+		return;
+	}
+
+	expressCheckoutButtonUi.showContainer();
+	expressCheckoutButtonUi.getButtonSeparator().show();
+
+	// The button load is recorded when the shopper first sees the button, so
+	// never for one an ineligible cart or a failed cart fetch keeps hidden.
+	if ( button.readyParams ) {
+		onReadyHandler( button.readyParams );
+		button.readyParams = null;
+	}
 };
 
 jQuery( ( $ ) => {
@@ -313,7 +339,8 @@ jQuery( ( $ ) => {
 		 * @param {Object} creationOptions ECE initialization options.
 		 */
 		startExpressCheckoutElement: async ( creationOptions ) => {
-			const { isSuperseded = () => false } = creationOptions;
+			const { isSuperseded = () => false, awaitsCartData = false } =
+				creationOptions;
 			let addToCartErrorMessage = '';
 			let addToCartPromise = Promise.resolve();
 			let isWalletOpen = false;
@@ -421,6 +448,11 @@ jQuery( ( $ ) => {
 				onUpdateEnd: null,
 				// Unknown until `ready` reports the wallets this browser can use.
 				hasPaymentMethods: null,
+				// What `ready` reported, until the button load is recorded.
+				readyParams: null,
+				// Built from the page's cart total: hidden, and closed to clicks,
+				// until cart data stands behind its amount.
+				awaitsCartData,
 				isWalletOpen: () => isWalletOpen,
 			};
 			mountedButton = thisButton;
@@ -453,7 +485,10 @@ jQuery( ( $ ) => {
 				// The Element mounted before a refresh stays clickable throughout it.
 				// The overlay alone is not enough: an element-level blockUI block
 				// intercepts pointers, not keyboard or assistive-tech activation.
-				if ( expressCheckoutButtonUi.isBlocked() ) {
+				if (
+					expressCheckoutButtonUi.isBlocked() ||
+					thisButton.awaitsCartData
+				) {
 					event.reject();
 					announceRefreshInProgress();
 					return;
@@ -671,8 +706,7 @@ jQuery( ( $ ) => {
 			};
 
 			eceButton.on( 'ready', ( onReadyParams ) => {
-				onReadyHandler( onReadyParams );
-
+				thisButton.readyParams = onReadyParams;
 				thisButton.hasPaymentMethods = Boolean(
 					onReadyParams?.availablePaymentMethods &&
 					Object.values(
@@ -680,10 +714,7 @@ jQuery( ( $ ) => {
 					).filter( Boolean ).length
 				);
 
-				if ( thisButton.hasPaymentMethods ) {
-					expressCheckoutButtonUi.showContainer();
-					expressCheckoutButtonUi.getButtonSeparator().show();
-				}
+				showButtonIfReady( thisButton );
 			} );
 		},
 
@@ -729,11 +760,10 @@ jQuery( ( $ ) => {
 				}
 			}
 
-			// A free cart hid the button without taking it down.
-			if ( button.hasPaymentMethods ) {
-				expressCheckoutButtonUi.showContainer();
-				expressCheckoutButtonUi.getButtonSeparator().show();
-			}
+			// The button now carries the cart's amount. It was hidden until now,
+			// or a free cart hid it without taking it down.
+			button.awaitsCartData = false;
+			showButtonIfReady( button );
 
 			return true;
 		},
@@ -805,6 +835,18 @@ jQuery( ( $ ) => {
 					// clicks until a later refresh succeeds, rather than keep
 					// the pre-refresh snapshot.
 					cachedCartData = null;
+				}
+			}
+
+			// Nothing is read from the cart before this wait, since a refresh may
+			// publish its own cart during it. One that starts during it takes
+			// over the button.
+			if ( earlyMount ) {
+				const refreshIdBeforeWait = latestForcedRefreshId;
+				await earlyMount;
+
+				if ( refreshIdBeforeWait !== latestForcedRefreshId ) {
+					return;
 				}
 			}
 
@@ -1016,6 +1058,24 @@ jQuery( ( $ ) => {
 			}
 		}
 	};
+
+	// The classic cart and checkout buttons start from the cart total the page
+	// was rendered with, so Stripe builds them while the cart data is fetched
+	// (on checkout, after WooCommerce's first order review refresh). The button
+	// stays hidden until that cart data stands behind its amount. A failed
+	// mount leaves the build to the cart data, and so does a template without
+	// the button's slot: a group built for it could not be reused.
+	const pageCartTotal = Number( getExpressCheckoutData( 'cart_total' ) );
+	if ( pageCartTotal > 0 && expressCheckoutButtonUi.getContainer() ) {
+		earlyMount = wcpayECE
+			.startExpressCheckoutElement( {
+				total: pageCartTotal,
+				currency: getExpressCheckoutData( 'checkout' ).currency_code,
+				setupFutureUsage: getLocalizedSetupFutureUsage(),
+				awaitsCartData: true,
+			} )
+			.catch( () => {} );
+	}
 
 	// We don't need to initialize ECE on the checkout page now because it will be initialized by updated_checkout event.
 	if (

@@ -1212,6 +1212,10 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 					expect.objectContaining( expectedOptions )
 				);
 				expect( stripeElementMock.destroy ).toHaveBeenCalledTimes( 1 );
+				// The row is already shown, so it stays reachable meanwhile.
+				expect(
+					screen.getByTestId( 'wcpay-express-checkout-element' )
+				).not.toHaveAttribute( 'inert' );
 			}
 		);
 
@@ -1538,6 +1542,211 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
 				expect.objectContaining( { amount: 5000 } )
 			);
+		} );
+	} );
+
+	describe( 'mounting from the cart total the page was rendered with', () => {
+		// `wp_localize_script()` prints the total as a string.
+		const PAGE_TOTAL = '3697';
+		const NEW_TOTAL = '5000';
+		const container = () =>
+			screen.getByTestId( 'wcpay-express-checkout-element' );
+		const cartWithTotal = ( totalPrice ) => ( {
+			...cartWithItemsMock,
+			totals: { ...cartWithItemsMock.totals, total_price: totalPrice },
+		} );
+		const mountEarly = async () => {
+			global.wcpayExpressCheckoutParams.cart_total = PAGE_TOTAL;
+			await initialize();
+			await waitFor( () =>
+				expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 )
+			);
+		};
+		const refreshWith = async ( cart ) => {
+			apiFetch.mockImplementation( async () => ( {
+				json: async () => cart,
+				headers: new Map(),
+			} ) );
+			$( document.body ).trigger( 'updated_checkout' );
+			await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
+		};
+
+		it( 'should mount the button at DOM ready, out of reach, before any cart request', async () => {
+			await mountEarly();
+
+			expect( stripeInstance.elements ).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 3697, currency: 'usd' } )
+			);
+			expect( apiFetch ).not.toHaveBeenCalled();
+			expect( container() ).toHaveAttribute( 'inert' );
+		} );
+
+		it( 'should update the amount in place, then show the button and record its load, once the cart data arrives', async () => {
+			await mountEarly();
+			await showReadyWallet();
+			expect( container() ).not.toBeVisible();
+			expect( recordUserEvent ).not.toHaveBeenCalled();
+
+			await refreshWith( cartWithTotal( NEW_TOTAL ) );
+
+			expect( container() ).toBeVisible();
+			expect( container() ).not.toHaveAttribute( 'inert' );
+			expect(
+				stripeInstance.elements.mock.results[ 0 ].value.update
+			).toHaveBeenCalledWith( { amount: 5000 } );
+			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+			expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+			expect( recordUserEvent ).toHaveBeenCalledTimes( 1 );
+			expect( recordUserEvent ).toHaveBeenCalledWith(
+				'gpay_button_load',
+				expect.objectContaining( { source: 'checkout' } )
+			);
+		} );
+
+		it( 'should keep the button hidden, and record no load, when the fetched cart is not eligible', async () => {
+			await mountEarly();
+
+			await refreshWith( cartWithItemsAndCouponMock );
+			await showReadyWallet();
+
+			expect( container() ).not.toBeVisible();
+			expect( recordUserEvent ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should reject and announce a click before the cart data arrived', async () => {
+			await mountEarly();
+
+			const event = {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'google_pay',
+			};
+			stripeElementMock.getRegisteredEvent( 'click' )( event );
+
+			expect( event.reject ).toHaveBeenCalledTimes( 1 );
+			expect( event.resolve ).not.toHaveBeenCalled();
+			expect( speak ).toHaveBeenCalledWith(
+				'Updating payment details. Please try again in a moment.',
+				'assertive'
+			);
+		} );
+
+		describe( 'when the cart page gets its cart while Stripe.js still loads', () => {
+			let clock, restoreStripe, cart;
+			const holdCart = ( data ) => {
+				const response = heldResponses.hold( {
+					json: async () => data,
+					headers: new Map(),
+				} );
+				apiFetch.mockImplementationOnce( () => response.promise );
+				return response;
+			};
+			const land = async ( response ) => {
+				response.release();
+				await act( flushMicrotasks );
+			};
+			const refreshWithFreeCart = () => {
+				const response = holdCart( cartWithItemsAndCouponMock );
+				$( document.body ).trigger( 'updated_cart_totals' );
+				return response;
+			};
+			// Stripe.js lands after the mount's tick at 100 ms, so the tick at
+			// 150 ms, which the build from cart data would own, is first.
+			const loadStripeJs = async () => {
+				await act( async () => {
+					clock.advanceBy( 60 );
+				} );
+				restoreStripe();
+				await act( async () => clock.advanceByAsync( 100 ) );
+				stripeElementMock.getRegisteredEvent( 'ready' )( {
+					availablePaymentMethods: { googlePay: true },
+				} );
+			};
+			const amountUpdates = () =>
+				stripeInstance.elements.mock.results[ 0 ].value.update;
+
+			beforeEach( async () => {
+				clock = installScopedBrowserClock();
+				restoreStripe = replaceProperties( window, {
+					Stripe: undefined,
+				} );
+				delete global.Stripe;
+				global.wcpayExpressCheckoutParams.button_context = 'cart';
+				global.wcpayExpressCheckoutParams.cart_total = PAGE_TOTAL;
+				// The cart page fetches its cart at DOM ready, next to the mount.
+				cart = holdCart( cartWithTotal( NEW_TOTAL ) );
+
+				// `getStripe()` polls every 100 ms: the mount from 0 ms, the
+				// build from cart data from 50 ms.
+				await initialize();
+				await act( async () => {
+					clock.advanceBy( 50 );
+				} );
+			} );
+
+			afterEach( async () => {
+				try {
+					restoreStripe();
+					await act( async () => clock.runAllTimersAsync() );
+				} finally {
+					clock.restore();
+				}
+			} );
+
+			it( 'should leave the cart amount on the one button', async () => {
+				await land( cart );
+				await loadStripeJs();
+
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+				expect( amountUpdates().mock.calls ).toEqual( [
+					[ { amount: 5000 } ],
+				] );
+				expect( container() ).toBeVisible();
+			} );
+
+			it( 'should leave the button to a refresh that starts while the build waits', async () => {
+				await land( cart );
+				const freeCart = refreshWithFreeCart();
+
+				await loadStripeJs();
+				expect( container() ).not.toBeVisible();
+				await land( freeCart );
+
+				expect( container() ).not.toBeVisible();
+				// The older cart's total never reached the button.
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+				expect( amountUpdates() ).not.toHaveBeenCalled();
+			} );
+
+			it( 'should build from the cart a refresh published while the build waits', async () => {
+				const freeCart = refreshWithFreeCart();
+				await land( cart );
+				await land( freeCart );
+
+				await loadStripeJs();
+
+				expect( container() ).not.toBeVisible();
+				expect( amountUpdates() ).not.toHaveBeenCalled();
+			} );
+		} );
+
+		it( 'should wait for the cart data when the page prints a zero cart total', async () => {
+			global.wcpayExpressCheckoutParams.cart_total = '0';
+
+			await initialize();
+			await act( flushMicrotasks );
+
+			expect( global.Stripe ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should wait for the cart data when the page has no button slot', async () => {
+			global.wcpayExpressCheckoutParams.cart_total = PAGE_TOTAL;
+			container().remove();
+
+			await initialize();
+			await act( flushMicrotasks );
+
+			expect( global.Stripe ).not.toHaveBeenCalled();
 		} );
 	} );
 

@@ -46,7 +46,13 @@ const expressCheckoutButtonUi = {
 	},
 
 	renderButton: ( eceButton ) => {
-		if ( get$Container()?.length ) {
+		const $container = get$Container();
+		if ( $container?.length ) {
+			// A row not shown yet is transparent, but Stripe's iframe in it would
+			// still take keyboard focus and appear to assistive technology.
+			if ( ! $container.hasClass( 'is-ready' ) ) {
+				$container.attr( 'inert', '' );
+			}
 			eceButton.mount( expressCheckoutElementId );
 		}
 	},
@@ -60,7 +66,7 @@ const expressCheckoutButtonUi = {
 	},
 
 	showContainer: () => {
-		get$Container().addClass( 'is-ready' ).show();
+		get$Container().removeAttr( 'inert' ).addClass( 'is-ready' ).show();
 	},
 };
 
