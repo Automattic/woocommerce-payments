@@ -442,7 +442,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 			return new WP_Error( 'invalid_pixel', 'cannot generate tracks pixel for given input', 400 );
 		}
 
-		if ( $this->queue_pixels && $this->queue_pixel( $pixel ) ) {
+		if ( $this->maybe_queue_pixel( $pixel ) ) {
 			return true;
 		}
 
@@ -654,7 +654,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		);
 		$pixel_url = esc_url_raw( $pixel_url );
 
-		if ( $this->queue_pixels && $this->queue_pixel( $pixel_url ) ) {
+		if ( $this->maybe_queue_pixel( $pixel_url ) ) {
 			return true;
 		}
 
@@ -679,6 +679,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 	public function checkout_order_processed( $order_id ) {
 		// Place order waits for this hook. The pixel is built here, with the shopper's identity and the event time,
 		// and a background job requests it.
+		$queue_pixels       = $this->queue_pixels;
 		$this->queue_pixels = true;
 
 		try {
@@ -701,7 +702,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 				$this->bump_stats( 'wcpay_order_completed_gateway', 'other' );
 			}
 		} finally {
-			$this->queue_pixels = false;
+			$this->queue_pixels = $queue_pixels;
 		}
 	}
 
@@ -715,22 +716,27 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 			return;
 		}
 
-		// Only a Tracks event or a stats bump is requested, each the way it is sent without the job.
+		// Only a Tracks event or a stats bump is requested. The stats bump gets the Tracks request's 1 second timeout:
+		// the job runner is shared with other plugins' jobs, and nothing reads the response.
 		if ( 0 === strpos( $pixel, self::PIXEL ) ) {
 			self::record_pixel( $pixel );
 		} elseif ( 0 === strpos( $pixel, self::$pixel_base_url ) ) {
-			wp_remote_get( $pixel );
+			wp_remote_get( $pixel, [ 'timeout' => 1 ] );
 		}
 	}
 
 	/**
-	 * Queue a pixel for the background job, one job per pixel.
+	 * Queue a pixel for the background job, one job per pixel, while the order-processed hook runs.
 	 *
 	 * @param string $pixel The pixel URL.
 	 *
 	 * @return bool False when the pixel was not queued, so that the caller requests it now.
 	 */
-	private function queue_pixel( string $pixel ): bool {
+	private function maybe_queue_pixel( string $pixel ): bool {
+		if ( ! $this->queue_pixels ) {
+			return false;
+		}
+
 		try {
 			// Not the scheduler service's schedule_job(): it keeps one pending job per hook and arguments, and two
 			// orders can build the same stats bump. It also does not say whether the job was queued.

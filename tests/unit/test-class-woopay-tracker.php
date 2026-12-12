@@ -528,6 +528,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			],
 			$requests->urls
 		);
+		$this->assertSame( [ 1, 1 ], $requests->timeouts );
 	}
 
 	/**
@@ -638,16 +639,20 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Answer every outgoing HTTP request with a 200 and record its URL, until the test ends.
+	 * Answer every outgoing HTTP request with a 200 and record its URL and timeout, until the test ends.
 	 *
-	 * @return stdClass `urls`: the requested URLs, in order.
+	 * @return stdClass `urls` and `timeouts`: the requested URLs and their timeouts, in order.
 	 */
 	private function capture_http_requests(): stdClass {
-		$requests = (object) [ 'urls' => [] ];
+		$requests = (object) [
+			'urls'     => [],
+			'timeouts' => [],
+		];
 		add_filter(
 			'pre_http_request',
 			static function ( $response, $args, $url ) use ( $requests ) {
-				$requests->urls[] = $url;
+				$requests->urls[]     = $url;
+				$requests->timeouts[] = $args['timeout'];
 				return [
 					'headers'  => [],
 					'body'     => '',
