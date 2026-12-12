@@ -7,6 +7,7 @@
 
 use WCPay\Constants\Intent_Status;
 use WCPay\Constants\Order_Mode;
+use WCPay\Database_Cache;
 
 if ( ! defined( 'ABSPATH' ) ) {
 	exit; // Exit if accessed directly.
@@ -38,16 +39,25 @@ class WC_Payments_Status {
 	private $account;
 
 	/**
+	 * Instance of Database_Cache, or null to use the plugin's shared instance.
+	 *
+	 * @var Database_Cache|null
+	 */
+	private $database_cache;
+
+	/**
 	 * WC_Payments_Status constructor.
 	 *
-	 * @param WC_Payment_Gateway_WCPay   $gateway The main gateway instance.
-	 * @param WC_Payments_Http_Interface $http    A class implementing WC_Payments_Http_Interface.
-	 * @param WC_Payments_Account        $account The account service.
+	 * @param WC_Payment_Gateway_WCPay   $gateway        The main gateway instance.
+	 * @param WC_Payments_Http_Interface $http           A class implementing WC_Payments_Http_Interface.
+	 * @param WC_Payments_Account        $account        The account service.
+	 * @param Database_Cache|null        $database_cache Optional. The database cache. Defaults to the plugin's shared instance.
 	 */
-	public function __construct( $gateway, $http, $account ) {
-		$this->gateway = $gateway;
-		$this->http    = $http;
-		$this->account = $account;
+	public function __construct( $gateway, $http, $account, ?Database_Cache $database_cache = null ) {
+		$this->gateway        = $gateway;
+		$this->http           = $http;
+		$this->account        = $account;
+		$this->database_cache = $database_cache;
 	}
 
 	/**
@@ -97,11 +107,22 @@ class WC_Payments_Status {
 					),
 					'button'   => __( 'Clear', 'woocommerce-payments' ),
 					'desc'     => sprintf(
-						/* translators: %s: WooPayments */
-						__( 'This tool will clear the cached account values used in %s.', 'woocommerce-payments' ),
-						'WooPayments'
+						/* translators: %1$s: WooPayments, %2$s: the name of the tool that clears all cached data */
+						__( 'This tool will refresh the account data that %1$s has cached. To clear all of the data %1$s has cached, use "%2$s".', 'woocommerce-payments' ),
+						'WooPayments',
+						$this->get_clear_cached_data_tool_name()
 					),
 					'callback' => [ $this->account, 'refresh_account_data' ],
+				],
+				'clear_wcpay_cached_data'              => [
+					'name'     => $this->get_clear_cached_data_tool_name(),
+					'button'   => __( 'Clear', 'woocommerce-payments' ),
+					'desc'     => sprintf(
+						/* translators: %1$s: WooPayments */
+						__( 'This tool will clear all of the data %1$s has cached, such as account, onboarding and dispute data. %1$s fetches it again when it is next needed. It works before a %1$s account is set up, so use it when setting up %1$s gets stuck.', 'woocommerce-payments' ),
+						'WooPayments'
+					),
+					'callback' => [ $this, 'clear_cached_data' ],
 				],
 				'delete_wcpay_test_orders'             => [
 					'name'     => sprintf(
@@ -235,6 +256,51 @@ class WC_Payments_Status {
 
 		WC_Payments_Styles_Cache::bust_styles_cache();
 		return __( 'WooPayments styles cleared', 'woocommerce-payments' );
+	}
+
+	/**
+	 * Clears the WooPayments database cache.
+	 *
+	 * Unlike resetting onboarding, this doesn't need a connected account, so it is the way out for
+	 * stores whose onboarding is blocked by a stale cache entry before an account exists.
+	 *
+	 * The account entry is force-refreshed instead of deleted: a failed refresh keeps the previous
+	 * account data, while a deleted entry would make a connected store look disconnected, and hide
+	 * WooPayments at checkout, until the next successful fetch.
+	 *
+	 * @return string Success or error message.
+	 */
+	public function clear_cached_data() {
+		if ( ! current_user_can( 'manage_woocommerce' ) ) {
+			return __( 'You do not have permission to run this tool.', 'woocommerce-payments' );
+		}
+
+		$database_cache = $this->database_cache ?? WC_Payments::get_database_cache();
+		foreach ( Database_Cache::ALL_KEYS as $key ) {
+			if ( Database_Cache::ACCOUNT_KEY !== $key ) {
+				$database_cache->delete( $key );
+			}
+		}
+		$this->account->refresh_account_data();
+
+		return sprintf(
+			/* translators: %s: WooPayments */
+			__( '%s cached data cleared.', 'woocommerce-payments' ),
+			'WooPayments'
+		);
+	}
+
+	/**
+	 * Gets the name of the tool that clears all cached data, which the account cache tool also refers to.
+	 *
+	 * @return string
+	 */
+	private function get_clear_cached_data_tool_name() {
+		return sprintf(
+			/* translators: %s: WooPayments */
+			__( 'Clear all %s cached data', 'woocommerce-payments' ),
+			'WooPayments'
+		);
 	}
 
 	/**

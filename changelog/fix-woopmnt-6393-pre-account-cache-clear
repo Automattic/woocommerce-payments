@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Add a WooCommerce > Status > Tools option to clear all WooPayments cached data, which works before a WooPayments account exists.
