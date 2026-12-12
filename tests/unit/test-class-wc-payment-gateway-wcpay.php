@@ -5464,6 +5464,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $afterpay->is_available() );
 	}
 
+	public function test_disabled_split_gateway_is_unavailable_without_reading_the_account() {
+		$this->card_gateway->update_option( 'enabled', 'yes' );
+		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
+		$afterpay->update_option( 'enabled', 'no' );
+		$afterpay->init_settings();
+
+		// Each per-method check reads the account: its country, capabilities, supported currencies or status.
+		$this->mock_wcpay_account->expects( $this->never() )->method( $this->anything() );
+
+		$this->assertFalse( $afterpay->is_available() );
+	}
+
 	/**
 	 * @dataProvider manual_capture_gateway_provider
 	 */

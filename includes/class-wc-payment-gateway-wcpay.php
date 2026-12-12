@@ -1174,6 +1174,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return false;
 		}
 
+		// WC_Payment_Gateway::is_available(), called last, is false unless the gateway is enabled.
+		// Most split gateways are disabled, so answer before the overridable per-method checks, which are then not called.
+		if ( 'yes' !== $this->enabled ) {
+			return false;
+		}
+
 		$payment_method_id         = $this->payment_method->get_id();
 		$processing_payment_method = $this->payment_methods[ $payment_method_id ];
 		if ( ! $processing_payment_method->is_enabled_at_checkout( $this->get_account_country() ) ) {
