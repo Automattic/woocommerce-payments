@@ -16,10 +16,7 @@ import { replaceProperties } from '../../__fixtures__/properties';
 jest.mock( 'tracks', () => ( {
 	recordUserEvent: jest.fn(),
 } ) );
-jest.mock( 'lodash', () => ( {
-	...jest.requireActual( 'lodash' ),
-	debounce: jest.fn( ( callback ) => callback ),
-} ) );
+jest.mock( 'lodash/debounce', () => jest.fn( ( callback ) => callback ) );
 
 describe( 'Tokenized Express Checkout Element - Pay-for-order page logic', () => {
 	let stripeElementMock, stripeInstance, stripeJsTag;

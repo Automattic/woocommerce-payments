@@ -30,10 +30,7 @@ jest.mock( 'tracks', () => ( {
 jest.mock( '@wordpress/a11y', () => ( {
 	speak: jest.fn(),
 } ) );
-jest.mock( 'lodash', () => ( {
-	...jest.requireActual( 'lodash' ),
-	debounce: jest.fn( ( callback ) => callback ),
-} ) );
+jest.mock( 'lodash/debounce', () => jest.fn( ( callback ) => callback ) );
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
 	default: jest.fn(),
