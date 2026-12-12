@@ -479,6 +479,20 @@ describe( 'Stripe.js slow to load', () => {
 		expect( speak ).not.toHaveBeenCalled();
 	} );
 
+	test( 'tells screen readers when the fields load after a submit was refused for them', async () => {
+		jest.useRealTimers();
+		await processPayment( apiMock, checkoutForm, 'card' );
+		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		expect( showErrorCheckout ).toHaveBeenCalledWith(
+			'The payment details are still loading. Please try again in a moment.'
+		);
+
+		await mountStripePaymentElement( apiMock, cardElement );
+
+		expect( speak ).toHaveBeenCalledTimes( 1 );
+		expect( speak ).toHaveBeenCalledWith( expect.any( String ), 'polite' );
+	} );
+
 	test( 'announces the notice to screen readers without a live role', () => {
 		showSlowNotice( cardElement );
 

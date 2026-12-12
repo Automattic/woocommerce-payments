@@ -550,6 +550,21 @@ describe( 'Payment processing', () => {
 		expect( showErrorCheckout ).not.toHaveBeenCalled();
 	};
 
+	test( 'asks the shopper to try again when the card form has not loaded yet', async () => {
+		setupForm();
+
+		processPayment( apiMock, $form, 'card' );
+
+		await waitFor( () =>
+			expect( showErrorCheckout ).toHaveBeenCalledWith(
+				'The payment details are still loading. Please try again in a moment.'
+			)
+		);
+		expect( mockCreatePaymentMethod ).not.toHaveBeenCalled();
+		expect( submit ).not.toHaveBeenCalled();
+		expect( $form.unblock ).toHaveBeenCalled();
+	} );
+
 	test( 'omits the billing name when both name fields are removed', async () => {
 		setupForm();
 		setupBillingDetails( [ 'first_name', 'last_name' ] );
