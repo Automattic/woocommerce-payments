@@ -231,6 +231,36 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 	}
 
 	/**
+	 * Test that enqueue_async_renderer localizes the store currency code.
+	 *
+	 * wcpayAsyncCurrency.getCurrency() falls back to defaultCurrency before the
+	 * config loads, so it needs the code as well as the formatting fields.
+	 */
+	public function test_enqueue_async_renderer_localizes_currency_code() {
+		$force_eur = function () {
+			return 'EUR';
+		};
+		add_filter( 'woocommerce_currency', $force_eur, 901 );
+
+		wp_register_script( 'wcpay-multi-currency-async-renderer', false, [], '1.0', true );
+
+		$this->mock_multi_currency
+			->method( 'register_script_with_dependencies' )
+			->willReturn( null );
+		$this->mock_multi_currency
+			->method( 'get_file_version' )
+			->willReturn( '1.0' );
+
+		$this->renderer->enqueue_async_renderer();
+
+		$data = wp_scripts()->get_data( 'wcpay-multi-currency-async-renderer', 'data' );
+
+		$this->assertStringContainsString( '"defaultCurrency":{"code":"EUR"', $data );
+
+		remove_filter( 'woocommerce_currency', $force_eur, 901 );
+	}
+
+	/**
 	 * Test that annotate_sale_price_sr_text adds data attributes to both screen-reader-text spans.
 	 */
 	public function test_annotate_sale_price_sr_text_adds_data_attributes() {
