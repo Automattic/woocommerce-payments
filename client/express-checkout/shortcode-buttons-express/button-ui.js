@@ -1,4 +1,8 @@
 /* global jQuery */
+/**
+ * Internal dependencies
+ */
+import { getExpressCheckoutButtonHeight } from '../utils/button-style-settings';
 
 let $expressCheckoutSeparator = null;
 let expressCheckoutElementId = null;
@@ -43,8 +47,8 @@ const expressCheckoutButtonUi = {
 	renderButton: ( eceButton ) => {
 		const $container = get$Container();
 		if ( $container?.length ) {
-			// A row not shown yet is transparent, but Stripe's iframe in it would
-			// still take keyboard focus and appear to assistive technology.
+			// A row not shown yet is closed and transparent, but Stripe's iframe in
+			// it would still take keyboard focus and appear to assistive technology.
 			if ( ! $container.hasClass( 'is-ready' ) ) {
 				$container.attr( 'inert', '' );
 			}
@@ -60,8 +64,14 @@ const expressCheckoutButtonUi = {
 		get$Container().removeClass( 'is-ready' ).hide();
 	},
 
+	// The row stays closed until now, then takes the button's height at once:
+	// one layout shift, instead of one for each step Stripe's iframe grows by.
 	showContainer: () => {
-		get$Container().removeAttr( 'inert' ).addClass( 'is-ready' ).show();
+		get$Container()
+			.css( 'min-height', `${ getExpressCheckoutButtonHeight() }px` )
+			.removeAttr( 'inert' )
+			.addClass( 'is-ready' )
+			.show();
 	},
 };
 
