@@ -494,6 +494,14 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->tracker->checkout_order_processed( $order->get_id() );
 
 		$this->assertSame( [], $requests->urls, 'The checkout request sent the pixel.' );
+		$jobs = as_get_scheduled_actions(
+			[
+				'hook'   => WooPay_Tracker::SEND_TRACKS_PIXEL,
+				'status' => ActionScheduler_Store::STATUS_PENDING,
+			]
+		);
+		$this->assertCount( 1, $jobs );
+		parse_str( (string) wp_parse_url( reset( $jobs )->get_args()['pixel'], PHP_URL_QUERY ), $queued_event );
 
 		$this->run_queued_pixel_jobs();
 
@@ -503,6 +511,7 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'wcpay_checkout_order_placed', $event['_en'] );
 		$this->assertSame( 'Card', $event['payment_title'] );
 		$this->assertSame( '1234', $event['_ui'] );
+		$this->assertSame( $queued_event['_ts'], $event['_ts'], 'The job did not send the event time checkout stored.' );
 		$this->assertArrayHasKey( '_rt', $event );
 	}
 
@@ -614,8 +623,11 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 
 	public function provider_job_argument_that_is_not_a_pixel(): array {
 		return [
-			'another host' => [ 'https://example.org/t.gif?_en=wcpay_checkout_order_placed' ],
-			'not a string' => [ [ 'https://pixel.wp.com/t.gif?_en=wcpay_checkout_order_placed' ] ],
+			'another host'                         => [ 'https://example.org/t.gif?_en=wcpay_checkout_order_placed' ],
+			'another host with the stats path'     => [ 'https://example.org/g.gif?v=wpcom-no-pv&x_wcpay_order_completed_gateway=other' ],
+			'pixel addresses later in another URL' => [ 'https://example.org/?t=https://pixel.wp.com/t.gif?_en=wcpay_checkout_order_placed&g=https://pixel.wp.com/g.gif?v=wpcom-no-pv' ],
+			'empty string'                         => [ '' ],
+			'not a string'                         => [ [ 'https://pixel.wp.com/t.gif?_en=wcpay_checkout_order_placed' ] ],
 		];
 	}
 
@@ -671,14 +683,13 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Run the pending pixel jobs the way Action Scheduler does, through the hook this tracker registers
-	 * (the plugin's own tracker listens too, and would send each pixel again). Each stored job is executed
-	 * directly: the queue runner fires `action_scheduler_before_execute`, which turns off the account cache's
-	 * refresh for the tests that follow.
+	 * Run the pending pixel jobs the way Action Scheduler does, through the hook this tracker registered in setUp().
+	 * The plugin's own tracker listens too, and would send each pixel again, so its callback is removed. Each stored
+	 * job is executed directly: the queue runner fires `action_scheduler_before_execute`, which turns off the account
+	 * cache's refresh for the tests that follow.
 	 */
 	private function run_queued_pixel_jobs(): void {
-		remove_all_actions( WooPay_Tracker::SEND_TRACKS_PIXEL );
-		$this->tracker->init_hooks();
+		remove_action( WooPay_Tracker::SEND_TRACKS_PIXEL, [ WC_Payments::woopay_tracker(), 'send_queued_pixel' ] );
 		$jobs = as_get_scheduled_actions(
 			[
 				'hook'   => WooPay_Tracker::SEND_TRACKS_PIXEL,
