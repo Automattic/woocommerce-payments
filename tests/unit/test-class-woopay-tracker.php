@@ -66,6 +66,14 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		'tracksEventProp' => true,
 	];
 
+	private const OTHER_GATEWAY = 'cod';
+
+	private const PAYMENT_TITLE = 'Card';
+
+	private const EVENT_BEFORE_CHECKOUT = 'cart_page_view';
+
+	private const EVENT_AFTER_CHECKOUT = 'order_success_page_view';
+
 	public function setUp(): void {
 		$this->previous_screen_globals = array_intersect_key( $GLOBALS, self::SCREEN_GLOBALS );
 		parent::setUp();
@@ -477,6 +485,174 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'value', $event_obj->test_property );
 		$this->assertEquals( 1234, $event_obj->_ui );
 		$this->assertEquals( $event_name, $event_obj->_en );
+	}
+
+	public function test_checkout_queues_the_order_placed_event_and_its_job_sends_it(): void {
+		$order    = $this->create_tracked_order( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$requests = $this->capture_http_requests();
+
+		$this->tracker->checkout_order_processed( $order->get_id() );
+
+		$this->assertSame( [], $requests->urls, 'The checkout request sent the pixel.' );
+
+		$this->run_queued_pixel_jobs();
+
+		$this->assertCount( 1, $requests->urls );
+		$this->assertStringStartsWith( 'https://pixel.wp.com/t.gif?', $requests->urls[0] );
+		parse_str( (string) wp_parse_url( $requests->urls[0], PHP_URL_QUERY ), $event );
+		$this->assertSame( 'wcpay_checkout_order_placed', $event['_en'] );
+		$this->assertSame( 'Card', $event['payment_title'] );
+		$this->assertSame( '1234', $event['_ui'] );
+		$this->assertArrayHasKey( '_rt', $event );
+	}
+
+	public function test_checkout_queues_one_stats_bump_for_each_order_paid_with_another_gateway(): void {
+		$orders   = [
+			$this->create_tracked_order( self::OTHER_GATEWAY ),
+			$this->create_tracked_order( self::OTHER_GATEWAY ),
+		];
+		$requests = $this->capture_http_requests();
+
+		foreach ( $orders as $order ) {
+			$this->tracker->checkout_order_processed( $order->get_id() );
+		}
+
+		$this->assertSame( [], $requests->urls, 'The checkout request sent the pixel.' );
+
+		$this->run_queued_pixel_jobs();
+
+		$this->assertSame(
+			[
+				'https://pixel.wp.com/g.gif?v=wpcom-no-pv&x_wcpay_order_completed_gateway=other',
+				'https://pixel.wp.com/g.gif?v=wpcom-no-pv&x_wcpay_order_completed_gateway=other',
+			],
+			$requests->urls
+		);
+	}
+
+	/**
+	 * @dataProvider provider_job_that_cannot_be_queued
+	 */
+	public function test_checkout_sends_the_pixel_itself_when_its_job_cannot_be_queued( callable $refuse_the_job ): void {
+		$event_order = $this->create_tracked_order( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$stats_order = $this->create_tracked_order( self::OTHER_GATEWAY );
+		$requests    = $this->capture_http_requests();
+		add_filter( 'pre_as_schedule_single_action', $refuse_the_job );
+
+		$this->tracker->checkout_order_processed( $event_order->get_id() );
+		$this->tracker->checkout_order_processed( $stats_order->get_id() );
+
+		$this->assertCount( 2, $requests->urls );
+		$this->assertStringStartsWith( 'https://pixel.wp.com/t.gif?', $requests->urls[0] );
+		$this->assertSame( 'https://pixel.wp.com/g.gif?v=wpcom-no-pv&x_wcpay_order_completed_gateway=other', $requests->urls[1] );
+	}
+
+	public function provider_job_that_cannot_be_queued(): array {
+		return [
+			'Action Scheduler returns no job ID' => [ '__return_zero' ],
+			'Action Scheduler throws'            => [
+				static function () {
+					throw new RuntimeException( 'Error saving action.' );
+				},
+			],
+		];
+	}
+
+	public function test_events_outside_the_order_processed_hook_are_sent_in_their_own_request(): void {
+		$order    = $this->create_tracked_order( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$requests = $this->capture_http_requests();
+
+		$this->tracker->maybe_record_wcpay_shopper_event( self::EVENT_BEFORE_CHECKOUT, [], false );
+		$this->tracker->checkout_order_processed( $order->get_id() );
+		$this->tracker->maybe_record_wcpay_shopper_event( self::EVENT_AFTER_CHECKOUT, [], false );
+
+		$this->assertCount( 2, $requests->urls );
+		$this->assertStringContainsString( '_en=wcpay_cart_page_view&', $requests->urls[0] );
+		$this->assertStringContainsString( '_en=wcpay_order_success_page_view&', $requests->urls[1] );
+	}
+
+	/**
+	 * @dataProvider provider_job_argument_that_is_not_a_pixel
+	 */
+	public function test_pixel_job_requests_nothing_but_a_pixel( $argument ): void {
+		$requests = $this->capture_http_requests();
+
+		$this->tracker->send_queued_pixel( $argument );
+
+		$this->assertSame( [], $requests->urls );
+	}
+
+	public function provider_job_argument_that_is_not_a_pixel(): array {
+		return [
+			'another host' => [ 'https://example.org/t.gif?_en=wcpay_checkout_order_placed' ],
+			'not a string' => [ [ 'https://pixel.wp.com/t.gif?_en=wcpay_checkout_order_placed' ] ],
+		];
+	}
+
+	/**
+	 * Create an order paid with the given gateway, in a store whose order-placed pixel is recorded: tracking on and
+	 * live mode (stats are not bumped in test mode). The shopper is the guest each test starts as, since the tracker
+	 * records nothing for a logged-in test user.
+	 *
+	 * @param string $gateway_id The ID of the gateway the order is paid with.
+	 */
+	private function create_tracked_order( string $gateway_id ): WC_Order {
+		$this->setup_woopay_environment( false, true );
+		WC_Payments::mode()->live();
+
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( $gateway_id );
+		$order->set_payment_method_title( self::PAYMENT_TITLE );
+		$order->save();
+
+		return $order;
+	}
+
+	/**
+	 * Answer every outgoing HTTP request with a 200 and record its URL, until the test ends.
+	 *
+	 * @return stdClass `urls`: the requested URLs, in order.
+	 */
+	private function capture_http_requests(): stdClass {
+		$requests = (object) [ 'urls' => [] ];
+		add_filter(
+			'pre_http_request',
+			static function ( $response, $args, $url ) use ( $requests ) {
+				$requests->urls[] = $url;
+				return [
+					'headers'  => [],
+					'body'     => '',
+					'response' => [
+						'code'    => 200,
+						'message' => 'OK',
+					],
+					'cookies'  => [],
+					'filename' => null,
+				];
+			},
+			10,
+			3
+		);
+		return $requests;
+	}
+
+	/**
+	 * Run the pending pixel jobs the way Action Scheduler does, through the hook this tracker registers
+	 * (the plugin's own tracker listens too, and would send each pixel again).
+	 */
+	private function run_queued_pixel_jobs(): void {
+		remove_all_actions( WooPay_Tracker::SEND_TRACKS_PIXEL );
+		$this->tracker->init_hooks();
+		$job_ids = as_get_scheduled_actions(
+			[
+				'hook'   => WooPay_Tracker::SEND_TRACKS_PIXEL,
+				'status' => ActionScheduler_Store::STATUS_PENDING,
+			],
+			'ids'
+		);
+		foreach ( $job_ids as $job_id ) {
+			ActionScheduler::runner()->process_action( $job_id );
+		}
 	}
 
 	private function setup_woopay_environment( bool $is_woopay_eligible, bool $is_stripe_connected, bool $is_admin = false ): void {

@@ -10,6 +10,7 @@ namespace WCPay;
 use Jetpack_Tracks_Client;
 use Jetpack_Tracks_Event;
 use WC_Payments;
+use WC_Payments_Action_Scheduler_Service;
 use WC_Payments_Features;
 use WCPay\Constants\Country_Code;
 use WP_Error;
@@ -58,6 +59,20 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 	const MAX_BATCHED_EVENTS = 20;
 
 	/**
+	 * Action Scheduler job that sends a pixel which the checkout request built.
+	 *
+	 * @var string
+	 */
+	const SEND_TRACKS_PIXEL = 'wcpay_send_tracks_pixel';
+
+	/**
+	 * Whether a pixel goes to a background job instead of being requested now.
+	 *
+	 * @var bool
+	 */
+	private $queue_pixels = false;
+
+	/**
 	 * Constructor.
 	 *
 	 * @param \WC_Payments_Http_Interface $http    A class implementing WC_Payments_Http_Interface.
@@ -88,6 +103,7 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 		add_action( 'wp_footer', [ $this, 'add_frontend_tracks_scripts' ] );
 		add_action( 'before_woocommerce_pay_form', [ $this, 'pay_for_order_page_view' ] );
 		add_action( 'woocommerce_thankyou', [ $this, 'thank_you_page_view' ] );
+		add_action( self::SEND_TRACKS_PIXEL, [ $this, 'send_queued_pixel' ] );
 
 		// Inject tracking configuration into JS configs.
 		add_filter( 'wcpay_payment_fields_js_config', [ $this, 'add_tracking_config_to_payment_fields' ] );
@@ -426,6 +442,10 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 			return new WP_Error( 'invalid_pixel', 'cannot generate tracks pixel for given input', 400 );
 		}
 
+		if ( $this->queue_pixels && $this->queue_pixel( $pixel ) ) {
+			return true;
+		}
+
 		return self::record_pixel( $pixel );
 	}
 
@@ -633,6 +653,10 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 			$stat_name
 		);
 
+		if ( $this->queue_pixels && $this->queue_pixel( esc_url_raw( $pixel_url ) ) ) {
+			return true;
+		}
+
 		$response = wp_remote_get( esc_url_raw( $pixel_url ) );
 
 		if ( is_wp_error( $response ) ) {
@@ -652,6 +676,9 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 	 * @param int $order_id The ID of the order.
 	 */
 	public function checkout_order_processed( $order_id ) {
+		// Place order waits for this hook. The pixel is built here, with the shopper's identity and the event time,
+		// and a background job requests it.
+		$this->queue_pixels = true;
 
 		$payment_gateway = wc_get_payment_gateway_by_order( $order_id );
 
@@ -670,6 +697,44 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 			// If the order was placed using a different payment gateway, just increment a counter.
 		} else {
 			$this->bump_stats( 'wcpay_order_completed_gateway', 'other' );
+		}
+
+		$this->queue_pixels = false;
+	}
+
+	/**
+	 * Request a pixel that checkout queued, from its Action Scheduler job.
+	 *
+	 * @param mixed $pixel The pixel URL; any hook caller can pass anything.
+	 */
+	public function send_queued_pixel( $pixel ) {
+		if ( ! is_string( $pixel ) ) {
+			return;
+		}
+
+		// Only a Tracks event or a stats bump is requested, each the way it is sent without the job.
+		if ( 0 === strpos( $pixel, self::PIXEL ) ) {
+			self::record_pixel( $pixel );
+		} elseif ( 0 === strpos( $pixel, self::$pixel_base_url ) ) {
+			wp_remote_get( $pixel );
+		}
+	}
+
+	/**
+	 * Queue a pixel for the background job, one job per pixel.
+	 *
+	 * @param string $pixel The pixel URL.
+	 *
+	 * @return bool False when the pixel was not queued, so that the caller requests it now.
+	 */
+	private function queue_pixel( string $pixel ): bool {
+		try {
+			// Not the scheduler service's schedule_job(): it keeps one pending job per hook and arguments, and two
+			// orders can build the same stats bump. It also does not say whether the job was queued.
+			return 0 < as_schedule_single_action( time(), self::SEND_TRACKS_PIXEL, [ 'pixel' => $pixel ], WC_Payments_Action_Scheduler_Service::GROUP_ID );
+		} catch ( \Exception $e ) {
+			// Action Scheduler before 3.7 throws when it cannot store the job; newer versions return 0.
+			return false;
 		}
 	}
 
