@@ -257,6 +257,8 @@ class WC_Payments_Express_Checkout_Button_Handler {
 					'has_subscription'            => $this->express_checkout_helper->has_subscription_product(),
 					// Product page (no cart yet) and pay-for-order (order API has no cart extension).
 					'setup_future_usage'          => $this->express_checkout_helper->get_setup_future_usage( $button_context ),
+					// Lets the classic cart and checkout buttons mount before the Store API cart arrives.
+					'cart_total'                  => $this->express_checkout_helper->get_cart_total_in_stripe_minor_units( $button_context ),
 					'is_manual_capture'           => 'yes' === $this->gateway->get_option( 'manual_capture' ),
 					'button'                      => $this->get_button_settings(),
 					'login_confirmation'          => $this->get_login_confirmation_settings(),

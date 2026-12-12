@@ -143,6 +143,24 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 		$this->assertSame( 'off_session', $params['setup_future_usage'] );
 	}
 
+	public function test_express_checkout_params_carry_the_cart_total_for_the_button_context() {
+		$this->mock_ece_button_helper
+			->method( 'get_common_button_settings' )
+			->willReturn( [] );
+		$this->mock_ece_button_helper
+			->method( 'get_button_context' )
+			->willReturn( 'checkout' );
+		$this->mock_ece_button_helper
+			->expects( $this->once() )
+			->method( 'get_cart_total_in_stripe_minor_units' )
+			->with( 'checkout' )
+			->willReturn( 3697 );
+
+		$params = $this->system_under_test->get_express_checkout_params();
+
+		$this->assertSame( 3697, $params['cart_total'] );
+	}
+
 	public function test_payment_fields_js_config_on_cart_page_with_cart_disabled() {
 		$this->mock_ece_button_helper
 			->method( 'get_button_context' )
