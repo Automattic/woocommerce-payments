@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Make shop, cart and checkout pages a little faster on stores without WooCommerce Subscriptions: WooPayments no longer looks for that plugin hundreds of times per page.
