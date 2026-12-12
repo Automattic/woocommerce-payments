@@ -33,20 +33,21 @@ const expressCheckoutButtonUi = {
 			} );
 	},
 
-	// Lifts the overlay without touching visibility, unlike `unblockButton()`.
+	// Lifts the overlay without touching visibility.
 	// Without a fade: blockUI's default 400 ms fade-out keeps the overlay over
 	// the button, intercepting taps, after the button is ready again.
 	unblock: () => {
 		get$Container().removeAttr( 'aria-busy' ).unblock( { fadeOut: 0 } );
 	},
 
-	unblockButton: () => {
-		expressCheckoutButtonUi.showContainer();
-		expressCheckoutButtonUi.unblock();
-	},
-
 	renderButton: ( eceButton ) => {
-		if ( get$Container()?.length ) {
+		const $container = get$Container();
+		if ( $container.length ) {
+			// A row not shown yet is transparent, but Stripe's iframe in it would
+			// still take keyboard focus and appear to assistive technology.
+			if ( ! $container.hasClass( 'is-ready' ) ) {
+				$container.attr( 'inert', '' );
+			}
 			eceButton.mount( expressCheckoutElementId );
 		}
 	},
@@ -60,7 +61,7 @@ const expressCheckoutButtonUi = {
 	},
 
 	showContainer: () => {
-		get$Container().addClass( 'is-ready' ).show();
+		get$Container().removeAttr( 'inert' ).addClass( 'is-ready' ).show();
 	},
 };
 
