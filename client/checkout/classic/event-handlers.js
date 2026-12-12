@@ -136,15 +136,19 @@ jQuery( function ( $ ) {
 		}
 	} );
 
-	if ( $addPaymentMethodForm.length ) {
-		maybeMountStripePaymentElement( 'add_payment_method' );
-		swapDarkIcons();
-	}
+	// Lets the ready callbacks of scripts registered after this one run before the mount, as explained in
+	// mountStripePaymentElement(). jQuery runs each ready callback in a task of its own, so a microtask is not enough.
+	setTimeout( () => {
+		if ( $addPaymentMethodForm.length ) {
+			maybeMountStripePaymentElement( 'add_payment_method' );
+			swapDarkIcons();
+		}
 
-	if ( $payForOrderForm.length ) {
-		maybeMountStripePaymentElement( 'shortcode_checkout' );
-		swapDarkIcons();
-	}
+		if ( $payForOrderForm.length ) {
+			maybeMountStripePaymentElement( 'shortcode_checkout' );
+			swapDarkIcons();
+		}
+	} );
 
 	$addPaymentMethodForm.on( 'submit', function () {
 		if (
