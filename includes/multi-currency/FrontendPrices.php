@@ -9,6 +9,7 @@ namespace WCPay\MultiCurrency;
 
 use WC_Order;
 use WC_Shipping_Method;
+use WC_Tax;
 
 defined( 'ABSPATH' ) || exit;
 
@@ -16,6 +17,11 @@ defined( 'ABSPATH' ) || exit;
  * Class that applies Multi-Currency prices on the frontend.
  */
 class FrontendPrices {
+	/**
+	 * Holds the WooCommerce version get_store_price_range() last logged a failure for, so it logs once per version.
+	 */
+	private const PRICE_RANGE_ERROR_LOGGED_TRANSIENT = 'wcpay_mc_price_range_error_logged';
+
 	/**
 	 * Compatibility instance.
 	 *
@@ -68,6 +74,38 @@ class FrontendPrices {
 	 * @var bool
 	 */
 	protected $order_coupon_needs_conversion = false;
+
+	/**
+	 * Whether convert_price_filter_range() is asking WooCommerce for the range, whose lookup runs
+	 * the same filter again.
+	 *
+	 * @var bool
+	 */
+	private $converting_price_range = false;
+
+	/**
+	 * The raw `$_GET` price params while swap_price_filter_get_params() has replaced them with store
+	 * amounts, or null when no swap is active.
+	 *
+	 * @var array|null
+	 */
+	private $original_price_filter_get_params = null;
+
+	/**
+	 * The query swap_price_filter_get_params() swapped `$_GET` for, so only its own restore puts it back, or
+	 * null when no swap is active.
+	 *
+	 * @var \WP_Query|null
+	 */
+	private $price_filter_get_params_query = null;
+
+	/**
+	 * The classic price filter widget's lowest end, as WooCommerce gave it (`store`) and as converted
+	 * (`converted`), from the minimum filter until the maximum filter that follows it reads it; null otherwise.
+	 *
+	 * @var array|null
+	 */
+	private $price_filter_widget_min = null;
 
 	/**
 	 * Constructor.
@@ -128,13 +166,26 @@ class FrontendPrices {
 
 		// Price Filter Hooks.
 		add_filter( 'rest_post_dispatch', [ $this, 'maybe_modify_price_ranges_rest_response' ], 10, 3 );
-		add_filter( 'query_loop_block_query_vars', [ $this, 'maybe_modify_price_ranges_query_var' ], 10, 3 );
+		add_action( 'pre_get_posts', [ $this, 'convert_main_query_price_filter_vars' ] );
+		// 20 so WooCommerce has copied the collection's own price params into the query at 10.
+		add_filter( 'query_loop_block_query_vars', [ $this, 'convert_collection_price_filter_query_vars' ], 20, 3 );
+		// WC_Query adds the shop page's price clause from $_GET at 10; 9 and 11 bracket it.
+		add_filter( 'posts_clauses', [ $this, 'swap_price_filter_get_params' ], 9, 2 );
+		add_filter( 'posts_clauses', [ $this, 'restore_price_filter_get_params' ], 11, 2 );
+		// 1000 so a plugin that answers the range itself, such as a search service, has answered first.
+		add_filter( 'woocommerce_pre_product_filter_data', [ $this, 'convert_price_filter_range' ], 1000, 4 );
+		add_filter( 'woocommerce_price_filter_widget_min_amount', [ $this, 'convert_price_filter_widget_min_amount' ] );
+		add_filter( 'woocommerce_price_filter_widget_max_amount', [ $this, 'convert_price_filter_widget_max_amount' ] );
+		add_action( 'wp_enqueue_scripts', [ $this, 'localize_price_filter_widget_currency' ] );
 	}
 
 	/**
 	 * Modifies the price range query parameters when the selected currency is not the same as the store currency.
 	 *
 	 * This method converts the '_price' parameters based on the selected currency.
+	 *
+	 * @deprecated 11.4.0 No longer hooked: the main query's price filter vars are converted once, by
+	 *             convert_main_query_price_filter_vars(). Hooking this as well would convert them twice.
 	 *
 	 * @param array     $query The current query variables.
 	 * @param \WP_Block $_unused_block The current block instance.
@@ -143,6 +194,8 @@ class FrontendPrices {
 	 * @return array The modified query variables.
 	 */
 	public function maybe_modify_price_ranges_query_var( $query, $_unused_block, $_unused_page ) {
+		wc_deprecated_function( __METHOD__, '11.4.0', 'FrontendPrices::convert_main_query_price_filter_vars' );
+
 		if ( 'product' !== $query['post_type'] ) {
 			return $query;
 		}
@@ -258,6 +311,451 @@ class FrontendPrices {
 		$response->set_data( $data );
 
 		return $response;
+	}
+
+	/**
+	 * Converts the main query's `min_price` and `max_price` vars from the selected currency to the store currency.
+	 *
+	 * Hooked to `pre_get_posts`. Price filter URLs hold the amounts the shopper typed, in the selected currency,
+	 * while WooCommerce compares them with store-currency prices. Converting the main query's vars, once, covers
+	 * every WooCommerce reader of them: Product Collection and Products (Beta) through get_query_var() on any
+	 * version, the inherited Product Collection on a block theme's shop, and the Product Filters clauses.
+	 *
+	 * WordPress's own copy (`$wp->query_vars`, and `$wp->query_string` built from it) and `$_GET` keep the
+	 * shopper's amounts, because WooCommerce copies them into URLs, such as the geolocation redirect.
+	 *
+	 * Converts from the query's original arguments, which WordPress never changes, so another `get_posts()` on
+	 * the same query converts the shopper's amounts again rather than the converted ones.
+	 *
+	 * @param \WP_Query $query The query about to run.
+	 *
+	 * @return void
+	 */
+	public function convert_main_query_price_filter_vars( $query ) {
+		if ( ! $query->is_main_query() ) {
+			return;
+		}
+
+		$bounds = array_intersect_key(
+			(array) $query->query,
+			[
+				'min_price' => true,
+				'max_price' => true,
+			]
+		);
+		foreach ( $this->convert_price_filter_query_vars( $bounds ) as $key => $value ) {
+			// A bound left as it was stays untouched, so a callback that changed it before this one keeps its change.
+			if ( $value !== $bounds[ $key ] ) {
+				$query->set( $key, $value );
+			}
+		}
+	}
+
+	/**
+	 * Converts the `min_price` and `max_price` entries of a query vars array from the selected currency to the
+	 * store currency. Other entries pass through.
+	 *
+	 * @param array $query_vars Query vars, or a copy of the price filter params.
+	 *
+	 * @return array The query vars, with the price bounds that are present in the store currency.
+	 */
+	public function convert_price_filter_query_vars( $query_vars ) {
+		foreach ( [ 'min_price', 'max_price' ] as $key ) {
+			if ( isset( $query_vars[ $key ] ) ) {
+				$query_vars[ $key ] = $this->convert_price_filter_bound( $query_vars[ $key ], 'max_price' === $key );
+			}
+		}
+
+		return $query_vars;
+	}
+
+	/**
+	 * Converts a Product Collection's own price filter params from the selected currency to the store currency.
+	 *
+	 * Hooked to `query_loop_block_query_vars`. From WooCommerce 11.4, a collection that does not inherit the
+	 * main query reads its price filter from its own `wcp-{id}-min_price` and `wcp-{id}-max_price` URL params,
+	 * which the main query never holds. An inherited collection, and every collection on earlier versions,
+	 * takes the amounts from the main query vars convert_main_query_price_filter_vars() already converted.
+	 *
+	 * @param array     $query The query vars WooCommerce built for the block.
+	 * @param \WP_Block $block The block being rendered.
+	 * @param int       $_unused_page The current page number.
+	 *
+	 * @return array The query vars, with the price bounds that are present in the store currency.
+	 */
+	public function convert_collection_price_filter_query_vars( $query, $block, $_unused_page ) {
+		$collection_query = $block->context['query'] ?? [];
+
+		if ( empty( $collection_query['isProductCollectionBlock'] ) || ! empty( $collection_query['inherit'] ) || ! $this->collection_reads_local_filter_params() ) {
+			return $query;
+		}
+
+		return $this->convert_price_filter_query_vars( $query );
+	}
+
+	/**
+	 * Puts store-currency price params in `$_GET` while WooCommerce builds the shop page's price clause.
+	 *
+	 * Hooked to `posts_clauses` at 9. WC_Query reads `min_price` and `max_price` straight from `$_GET` for the
+	 * main product query, on the classic shop and product archives. The swap lasts only until
+	 * restore_price_filter_get_params() at 11, because layered-nav links and the price filter widget copy
+	 * `$_GET` into URLs, which must keep the shopper's amounts.
+	 *
+	 * @param array     $clauses  The query clauses, returned unchanged.
+	 * @param \WP_Query $wp_query The query being built.
+	 *
+	 * @return array
+	 */
+	public function swap_price_filter_get_params( $clauses, $wp_query ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- Read-only filter values, as WooCommerce reads them.
+		if ( null !== $this->original_price_filter_get_params || ! $wp_query->is_main_query() || 'product_query' !== $wp_query->get( 'wc_query' ) ) {
+			return $clauses;
+		}
+
+		$original = array_intersect_key(
+			$_GET,
+			[
+				'min_price' => true,
+				'max_price' => true,
+			]
+		);
+		if ( empty( $original ) ) {
+			return $clauses;
+		}
+
+		$unslashed = wp_unslash( $original );
+		$converted = $this->convert_price_filter_query_vars( $unslashed );
+		if ( $converted === $unslashed ) {
+			return $clauses;
+		}
+
+		$this->original_price_filter_get_params = $original;
+		$this->price_filter_get_params_query    = $wp_query;
+		foreach ( $converted as $key => $value ) {
+			if ( $value !== $unslashed[ $key ] ) {
+				$_GET[ $key ] = $value;
+			}
+		}
+		// phpcs:enable WordPress.Security.NonceVerification.Recommended
+
+		return $clauses;
+	}
+
+	/**
+	 * Puts back the shopper's `$_GET` price params once WooCommerce has built its price clause.
+	 *
+	 * Hooked to `posts_clauses` at 11. Only the query that was swapped restores, so a query started from a
+	 * `posts_clauses` callback at 10, before WooCommerce's, cannot put the shopper's amounts back early.
+	 *
+	 * @param array     $clauses  The query clauses, returned unchanged.
+	 * @param \WP_Query $wp_query The query being built.
+	 *
+	 * @return array
+	 */
+	public function restore_price_filter_get_params( $clauses, $wp_query ) {
+		if ( $wp_query !== $this->price_filter_get_params_query ) {
+			return $clauses;
+		}
+
+		foreach ( $this->original_price_filter_get_params as $key => $value ) {
+			$_GET[ $key ] = $value;
+		}
+		$this->original_price_filter_get_params = null;
+		$this->price_filter_get_params_query    = null;
+
+		return $clauses;
+	}
+
+	/**
+	 * Whether a non-inherited Product Collection reads its own `wcp-{id}-` filter params, through
+	 * WooCommerce's internal Params::get_filter_params() (WooCommerce 11.4+).
+	 *
+	 * Checks the version rather than the internal method, so a later rename in WooCommerce cannot turn the
+	 * conversion off. 11.4.0-dev nightlies from before woocommerce/woocommerce#69888 (October 19–22, 2026)
+	 * pass this check without reading these params, so they convert a collection's price filter twice; only
+	 * those development builds are affected.
+	 *
+	 * @return bool
+	 */
+	protected function collection_reads_local_filter_params(): bool {
+		// -dev so 11.4 pre-releases, which already read these params, count too.
+		return defined( 'WC_VERSION' ) && version_compare( WC_VERSION, '11.4.0-dev', '>=' );
+	}
+
+	/**
+	 * Converts one price filter bound from the selected currency to the store currency.
+	 *
+	 * Rounds to whole store-currency units, down for the minimum and up for the maximum, after widening each
+	 * bound by how far a shown price can sit from its raw conversion (see MultiCurrency::get_adjusted_price()):
+	 *
+	 * - With a rounding step, shown prices are rounded up to it, so a product shown at the minimum can cost up
+	 *   to one step less. Without one, they are rounded to the nearest minor unit, either way.
+	 * - Charm pricing is added after rounding. A negative charm lowers shown prices, so a product shown at the
+	 *   maximum can cost up to |charm| more; a positive one raises them, which widens the minimum instead.
+	 * - When prices are entered without tax and shown with it, WooCommerce adds tax to the rounded price, so both
+	 *   gaps grow by the tax rate, plus the tax's own rounding to the minor unit.
+	 *
+	 * The filter then never excludes a product shown inside the shopper's range, and may include a few shown
+	 * just outside it.
+	 *
+	 * @param mixed $value  The bound, in the selected currency.
+	 * @param bool  $is_max Whether the bound is the maximum.
+	 *
+	 * @return mixed The bound in the store currency as a string, or `$value` unchanged when it is not a
+	 *               finite, non-negative number, the currencies match, or the conversion fails or overflows.
+	 */
+	private function convert_price_filter_bound( $value, bool $is_max ) {
+		if ( ! is_numeric( $value ) || (float) $value < 0 || ! is_finite( (float) $value ) ) {
+			return $value;
+		}
+
+		$store_currency    = $this->multi_currency->get_default_currency()->get_code();
+		$selected          = $this->multi_currency->get_selected_currency();
+		$selected_currency = $selected->get_code();
+
+		if ( $store_currency === $selected_currency ) {
+			return $value;
+		}
+
+		$rounding   = (float) $selected->get_rounding();
+		$charm      = $selected->get_charm();
+		$minor_unit = $selected->get_is_zero_decimal() ? 1.0 : 0.01;
+		$tax_factor = $this->get_highest_added_tax_factor();
+		// The tax WooCommerce adds is rounded to the minor unit too.
+		$tax_rounding = $tax_factor > 1.0 ? $minor_unit : 0.0;
+		$amount       = $is_max
+			? (float) $value + ( ( $rounding > 0 ? 0.0 : $minor_unit ) + max( 0.0, -$charm ) ) * $tax_factor + $tax_rounding
+			: max( 0.0, (float) $value - ( ( $rounding > 0 ? $rounding : $minor_unit ) + max( 0.0, $charm ) ) * $tax_factor - $tax_rounding );
+
+		try {
+			$converted = $this->multi_currency->get_raw_conversion( $amount, $store_currency, $selected_currency );
+		} catch ( \Exception $e ) {
+			return $value;
+		}
+
+		// A huge bound can overflow, and WooCommerce would read INF as 0.
+		if ( ! is_finite( $converted ) ) {
+			return $value;
+		}
+
+		// Not (string), which gives `1.0E+14` from 1e14 on, and WooCommerce reads that as 1.014.
+		return sprintf( '%.0f', $is_max ? ceil( $converted ) : floor( $converted ) );
+	}
+
+	/**
+	 * The most that adding tax multiplies a shown price by, when prices are entered without tax and shown with it.
+	 *
+	 * WooCommerce takes tax off a price filter bound at a rate that depends on the reader: the shop page uses the
+	 * standard class at the customer's location, and the Product Filters clauses use each product's own class, at
+	 * the store's base by default. So this is the highest rate of any tax class, at either location.
+	 *
+	 * @return float The factor, or 1 when shown prices do not add tax.
+	 */
+	private function get_highest_added_tax_factor(): float {
+		if ( ! wc_tax_enabled() || wc_prices_include_tax() || 'incl' !== get_option( 'woocommerce_tax_display_shop' ) ) {
+			return 1.0;
+		}
+
+		$factor = 1.0;
+		foreach ( array_merge( [ '' ], WC_Tax::get_tax_class_slugs() ) as $tax_class ) {
+			foreach ( [ WC_Tax::get_rates( $tax_class ), WC_Tax::get_base_tax_rates( $tax_class ) ] as $rates ) {
+				$factor = max( $factor, 1.0 + array_sum( WC_Tax::calc_tax( 1.0, $rates ) ) );
+			}
+		}
+
+		return $factor;
+	}
+
+	/**
+	 * Converts the price range shown by the Product Filters price block to the selected currency.
+	 *
+	 * Hooked to `woocommerce_pre_product_filter_data` (WooCommerce 9.9+). WooCommerce caches the range
+	 * without the currency in its key, so it is computed here, ahead of that cache, and only the copy
+	 * returned to the block is converted; the cache keeps the store-currency range.
+	 *
+	 * Computing it runs this filter again, so callbacks below priority 1000 that declined (returned null) run
+	 * a second time; one that answered is not asked again. Hooking earlier would let a later callback replace
+	 * the converted range, and WooCommerce's `woocommerce_product_filter_data` runs before its cache is written
+	 * and is skipped when the cache answers, so neither avoids the second run.
+	 *
+	 * @param array|null $pre         The range another callback answered, or null.
+	 * @param string     $filter_type The filter type: price, stock, rating or attribute.
+	 * @param array      $query_vars  The query the range is computed for.
+	 * @param array      $_unused_extra Extra arguments for other filter types.
+	 *
+	 * @return array|null The range in the selected currency, or `$pre` unchanged.
+	 */
+	public function convert_price_filter_range( $pre, $filter_type, $query_vars, $_unused_extra ) {
+		if ( 'price' !== $filter_type || $this->converting_price_range ) {
+			return $pre;
+		}
+
+		if ( $this->multi_currency->get_default_currency()->get_code() === $this->multi_currency->get_selected_currency()->get_code() ) {
+			return $pre;
+		}
+
+		$range = is_array( $pre ) ? $pre : $this->get_store_price_range( $query_vars );
+		if ( ! is_array( $range ) ) {
+			return $pre;
+		}
+
+		foreach ( [ 'min_price', 'max_price' ] as $key ) {
+			if ( isset( $range[ $key ] ) && is_numeric( $range[ $key ] ) ) {
+				$range[ $key ] = $this->multi_currency->get_price( $range[ $key ], 'product' );
+			}
+		}
+
+		return $range;
+	}
+
+	/**
+	 * Asks WooCommerce for the store-currency price range of a query, through its Product Filters data,
+	 * which also fills WooCommerce's cache.
+	 *
+	 * @param array $query_vars The query the range is computed for.
+	 *
+	 * @return array|null The range, or null when WooCommerce could not provide it.
+	 */
+	private function get_store_price_range( $query_vars ) {
+		// WooCommerce 9.9+. These classes are internal to WooCommerce and may change or go away.
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) || ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) ) {
+			return null;
+		}
+
+		$this->converting_price_range = true;
+		try {
+			$container = wc_get_container();
+			return $container->get( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class )
+				->with( $container->get( \Automattic\WooCommerce\Internal\ProductFilters\QueryClauses::class ) )
+				->get_filtered_price( $query_vars );
+		} catch ( \Throwable $e ) {
+			// Most likely a changed internal API: leave the range to WooCommerce, unconverted. Every page with the
+			// price block would fail the same way, so it is logged once per WooCommerce version. Another plugin's
+			// filter callback runs inside this call too, so the log says where the error came from.
+			$wc_version = defined( 'WC_VERSION' ) ? WC_VERSION : '';
+			if ( get_transient( self::PRICE_RANGE_ERROR_LOGGED_TRANSIENT ) !== $wc_version ) {
+				Logger::error(
+					sprintf(
+						'Could not get the Product Filters price range from WooCommerce %s, so it was not converted. %s in %s:%d: %s',
+						$wc_version,
+						get_class( $e ),
+						$e->getFile(),
+						$e->getLine(),
+						$e->getMessage()
+					)
+				);
+				set_transient( self::PRICE_RANGE_ERROR_LOGGED_TRANSIENT, $wc_version, WEEK_IN_SECONDS );
+			}
+			return null;
+		} finally {
+			$this->converting_price_range = false;
+		}
+	}
+
+	/**
+	 * Converts the lowest end of the classic "Filter Products by Price" widget's slider to the selected currency.
+	 *
+	 * Hooked to `woocommerce_price_filter_widget_min_amount`. The widget submits both slider ends, even one the
+	 * shopper did not move, and the shop page reads them in the selected currency, so its range must be in that
+	 * currency too.
+	 *
+	 * @param mixed $amount The store-currency minimum, already on the widget's step grid.
+	 *
+	 * @return mixed The minimum in the selected currency, floored to the step grid, or `$amount` unchanged.
+	 */
+	public function convert_price_filter_widget_min_amount( $amount ) {
+		$converted                     = $this->convert_price_filter_widget_amount( $amount, false );
+		$this->price_filter_widget_min = [
+			'store'     => $amount,
+			'converted' => $converted,
+		];
+
+		return $converted;
+	}
+
+	/**
+	 * Converts the highest end of the classic "Filter Products by Price" widget's slider to the selected currency.
+	 *
+	 * Hooked to `woocommerce_price_filter_widget_max_amount`. See convert_price_filter_widget_min_amount().
+	 *
+	 * The widget hides itself when its two ends are identical. Snapped outwards separately, equal ends would come
+	 * apart ($10 is £7.50 at 0.75, which snaps to 0 and 10), so the maximum then returns the converted minimum.
+	 *
+	 * @param mixed $amount The store-currency maximum, already on the widget's step grid.
+	 *
+	 * @return mixed The maximum in the selected currency, ceiled to the step grid, the converted minimum when the
+	 *               store-currency ends were equal, or `$amount` unchanged.
+	 */
+	public function convert_price_filter_widget_max_amount( $amount ) {
+		$min                           = $this->price_filter_widget_min;
+		$this->price_filter_widget_min = null;
+
+		if ( null !== $min && is_numeric( $amount ) && is_numeric( $min['store'] ) && (float) $amount === (float) $min['store'] ) {
+			return $min['converted'];
+		}
+
+		return $this->convert_price_filter_widget_amount( $amount, true );
+	}
+
+	/**
+	 * Gives the classic price filter widget's slider the selected currency's symbol and format.
+	 *
+	 * Hooked to `wp_enqueue_scripts`. The widget localizes `woocommerce_price_slider_params` when it is
+	 * registered, on `widgets_init`, before Multi-Currency selects the shopper's currency, so the slider would
+	 * label converted amounts with the store currency's symbol.
+	 *
+	 * Only the currency's keys are replaced, merged into the object by an inline script that WordPress prints after
+	 * every localization of the handle. Localizing the object again would declare it anew, dropping keys a theme
+	 * localized, such as the number of decimals.
+	 *
+	 * @return void
+	 */
+	public function localize_price_filter_widget_currency() {
+		if ( ! wp_script_is( 'wc-price-slider', 'registered' ) || $this->multi_currency->get_default_currency()->get_code() === $this->multi_currency->get_selected_currency()->get_code() ) {
+			return;
+		}
+
+		// The currency's values WC_Widget_Price_Filter::__construct() localizes, read now and decoded as
+		// wp_localize_script() decodes them.
+		$params = array_map(
+			static fn( $value ) => html_entity_decode( (string) $value, ENT_QUOTES, 'UTF-8' ),
+			[
+				'currency_format_symbol'       => get_woocommerce_currency_symbol(),
+				'currency_format_decimal_sep'  => wc_get_price_decimal_separator(),
+				'currency_format_thousand_sep' => wc_get_price_thousand_separator(),
+				'currency_format'              => str_replace( [ '%1$s', '%2$s' ], [ '%s', '%v' ], get_woocommerce_price_format() ),
+			]
+		);
+
+		wp_add_inline_script(
+			'wc-price-slider',
+			'window.woocommerce_price_slider_params = Object.assign( window.woocommerce_price_slider_params || {}, ' . wp_json_encode( $params ) . ' );',
+			'before'
+		);
+	}
+
+	/**
+	 * Converts one end of the classic price filter widget's slider and puts it back on the widget's step grid.
+	 *
+	 * Converts as shown prices are, so the ends hold the cheapest and dearest displayed prices, then rounds
+	 * outwards to the step: converting breaks the grid the widget snapped to ($70 is £52.50 at 0.75).
+	 *
+	 * @param mixed $amount The store-currency end.
+	 * @param bool  $is_max Whether it is the highest end.
+	 *
+	 * @return mixed The end in the selected currency, or `$amount` unchanged when it is not a number or the
+	 *               currencies match.
+	 */
+	private function convert_price_filter_widget_amount( $amount, bool $is_max ) {
+		if ( ! is_numeric( $amount ) || $this->multi_currency->get_default_currency()->get_code() === $this->multi_currency->get_selected_currency()->get_code() ) {
+			return $amount;
+		}
+
+		/** This filter is documented in WooCommerce's WC_Widget_Price_Filter::widget(). */
+		$step      = max( (float) apply_filters( 'woocommerce_price_filter_widget_step', 10 ), 1 ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+		$converted = $this->multi_currency->get_price( $amount, 'product' );
+
+		return $is_max ? ceil( $converted / $step ) * $step : floor( $converted / $step ) * $step;
 	}
 
 	/**

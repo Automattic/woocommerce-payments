@@ -204,10 +204,11 @@ class FrontendCurrencies {
 	}
 
 	/**
-	 * Removes 'min_price' and 'max_price' from the URL query parameters.
+	 * Removes the price filter params from the URL query: 'min_price' and 'max_price', and each Product
+	 * Collection's own 'wcp-{id}-min_price' and 'wcp-{id}-max_price' (WooCommerce 11.4+).
 	 *
 	 * Clears existing price filters when the currency is changed to prevent inconsistencies
-	 * during browser navigation. REST requests are excluded because redirecting a
+	 * during browser navigation: their amounts are in the currency the shopper left. REST requests are excluded because redirecting a
 	 * `/wp-json/wc/store/v1/products?currency=EUR&min_price=...` call (or the equivalent
 	 * `/?rest_route=/wc/store/v1/products&...` form used when pretty permalinks are
 	 * disabled) would strip the caller's filter bounds and break programmatic clients.
@@ -228,8 +229,15 @@ class FrontendCurrencies {
 			return;
 		}
 
-		if ( isset( $_GET['min_price'] ) || isset( $_GET['max_price'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
-			$url = remove_query_arg( [ 'min_price', 'max_price' ] );
+		$price_params = array_filter(
+			array_keys( $_GET ), // phpcs:ignore WordPress.Security.NonceVerification -- Only the keys are read, to remove them from the URL.
+			static function ( $key ) {
+				return 1 === preg_match( '/^(wcp-\d+-)?(min|max)_price$/', (string) $key );
+			}
+		);
+
+		if ( ! empty( $price_params ) ) {
+			$url = remove_query_arg( $price_params );
 
 			wp_safe_redirect( $url );
 			exit;

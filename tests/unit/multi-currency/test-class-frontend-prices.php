@@ -47,10 +47,34 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	private $reported_currency_filter;
 
 	/**
+	 * $_GET as it was before the test.
+	 *
+	 * @var array
+	 */
+	private $original_get;
+
+	/**
+	 * The main query as it was before the test.
+	 *
+	 * @var WP_Query|null
+	 */
+	private $original_main_query;
+
+	/**
+	 * Slugs of the tax classes a test created.
+	 *
+	 * @var string[]
+	 */
+	private $created_tax_classes = [];
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
+
+		$this->original_get        = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->original_main_query = $GLOBALS['wp_the_query'] ?? null;
 
 		$this->mock_compatibility   = $this->createMock( WCPay\MultiCurrency\Compatibility::class );
 		$this->mock_multi_currency  = $this->createMock( WCPay\MultiCurrency\MultiCurrency::class );
@@ -63,10 +87,16 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		remove_all_filters( 'wc_tax_enabled' );
 		remove_all_filters( 'woocommerce_find_rates' );
+		foreach ( $this->created_tax_classes as $tax_class ) {
+			WC_Tax::delete_tax_class_by( 'slug', $tax_class );
+		}
 		if ( $this->reported_currency_filter ) {
 			remove_filter( 'woocommerce_currency', $this->reported_currency_filter, 5 );
 		}
 		WC()->session->cleanup_sessions();
+		$_GET = $this->original_get;
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the main query a test replaced.
+		$GLOBALS['wp_the_query'] = $this->original_main_query;
 
 		parent::tear_down();
 	}
@@ -1258,6 +1288,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * Test that maybe_modify_price_ranges_query_var() does nothing if post_type != 'product'.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_not_product() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$query = [
 			'post_type'  => 'page',
 			// phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
@@ -1281,6 +1312,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * Test that maybe_modify_price_ranges_query_var() does nothing if meta_query is missing or not an array.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_no_meta_query() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$query = [ 'post_type' => 'product' ]; // no meta_query at all.
 		$block = $this->createMock( \WP_Block::class );
 		$page  = 1;
@@ -1299,6 +1331,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * the store currency equals the selected currency.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_same_currency() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$this->mock_multi_currency
 			->method( 'get_default_currency' )
 			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
@@ -1330,6 +1363,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	 * when store and selected currencies differ, applying floor or ceil where needed.
 	 */
 	public function test_maybe_modify_price_ranges_query_var_converts_price_filters() {
+		$this->setExpectedDeprecated( 'WCPay\MultiCurrency\FrontendPrices::maybe_modify_price_ranges_query_var' );
 		$this->mock_multi_currency
 			->method( 'get_default_currency' )
 			->willReturn( new \WCPay\MultiCurrency\Currency( $this->localization_service, 'USD' ) );
@@ -1382,6 +1416,858 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( '7', $modified_query['meta_query'][0]['value'] );
 		$this->assertSame( '75', $modified_query['meta_query'][1]['value'] );
 		$this->assertSame( '74', $modified_query['meta_query'][2]['value'] );
+	}
+
+	/**
+	 * Each conversion runs at the priority its WooCommerce reader needs.
+	 *
+	 * @dataProvider price_filter_hook_provider
+	 *
+	 * @param string $hook     The hook.
+	 * @param string $method   The FrontendPrices callback.
+	 * @param int    $priority The expected priority.
+	 */
+	public function test_registers_price_filter_hook( string $hook, string $method, int $priority ) {
+		$this->assertSame( $priority, has_filter( $hook, [ $this->frontend_prices, $method ] ) );
+	}
+
+	public function price_filter_hook_provider() {
+		return [
+			// After any plugin that answers the range itself.
+			'range'             => [ 'woocommerce_pre_product_filter_data', 'convert_price_filter_range', 1000 ],
+			'main query vars'   => [ 'pre_get_posts', 'convert_main_query_price_filter_vars', 10 ],
+			// After WooCommerce copies a collection's own params into the query at 10.
+			'collection params' => [ 'query_loop_block_query_vars', 'convert_collection_price_filter_query_vars', 20 ],
+			// Around WC_Query's price clause at 10.
+			'$_GET swap'        => [ 'posts_clauses', 'swap_price_filter_get_params', 9 ],
+			'$_GET restore'     => [ 'posts_clauses', 'restore_price_filter_get_params', 11 ],
+			'widget min'        => [ 'woocommerce_price_filter_widget_min_amount', 'convert_price_filter_widget_min_amount', 10 ],
+			'widget max'        => [ 'woocommerce_price_filter_widget_max_amount', 'convert_price_filter_widget_max_amount', 10 ],
+			'widget currency'   => [ 'wp_enqueue_scripts', 'localize_price_filter_widget_currency', 10 ],
+		];
+	}
+
+	public function test_does_not_register_the_deprecated_price_ranges_callback() {
+		$this->assertFalse( has_filter( 'query_loop_block_query_vars', [ $this->frontend_prices, 'maybe_modify_price_ranges_query_var' ] ) );
+	}
+
+	/**
+	 * A range another plugin answered (for example from a search service) is in the store currency too.
+	 */
+	public function test_convert_price_filter_range_converts_an_offloaded_result() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$result = $this->frontend_prices->convert_price_filter_range(
+			[
+				'min_price' => '10',
+				'max_price' => '500',
+			],
+			'price',
+			[],
+			[]
+		);
+
+		$this->assertSame(
+			[
+				'min_price' => 7.5,
+				'max_price' => 375.0,
+			],
+			$result
+		);
+	}
+
+	/**
+	 * With nothing answered yet, WooCommerce's own range is computed, converted, and cached unconverted.
+	 */
+	public function test_convert_price_filter_range_computes_and_converts_when_nothing_answered() {
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) ) {
+			$this->markTestSkipped( 'The Product Filters data provider needs WooCommerce 9.9 or later.' );
+		}
+
+		$cheap = WC_Helper_Product::create_simple_product( false );
+		$cheap->set_regular_price( 10 );
+		$cheap->save();
+		$dear = WC_Helper_Product::create_simple_product( false );
+		$dear->set_regular_price( 500 );
+		$dear->save();
+
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$query_vars = [
+			'post_type'   => 'product',
+			'post_status' => 'publish',
+			'post__in'    => [ $cheap->get_id(), $dear->get_id() ],
+		];
+
+		// WooCommerce skips reading its cache under WP_DEBUG, as in tests, but still writes it: capture the write.
+		$cached_ranges   = [];
+		$capture_written = static function ( $transient, $value ) use ( &$cached_ranges ) {
+			if ( isset( $value['value']['min_price'] ) ) {
+				$cached_ranges[] = $value['value'];
+			}
+		};
+		add_action( 'set_transient', $capture_written, 10, 2 );
+
+		/** This filter is documented in WooCommerce's FilterData::get_filtered_price(). */
+		$result = apply_filters( 'woocommerce_pre_product_filter_data', null, 'price', $query_vars, [] );
+		remove_action( 'set_transient', $capture_written, 10 );
+
+		$this->assertEquals( 7.5, $result['min_price'] );
+		$this->assertEquals( 375.0, $result['max_price'] );
+
+		// The cache is shared by every currency, so it must keep the store-currency range.
+		$this->assertCount( 1, $cached_ranges );
+		$this->assertEquals( 10, $cached_ranges[0]['min_price'] );
+		$this->assertEquals( 500, $cached_ranges[0]['max_price'] );
+	}
+
+	/**
+	 * The range comes from WooCommerce's internal classes, which may change. A failure there must leave the
+	 * range to WooCommerce, unconverted, instead of breaking the page.
+	 */
+	public function test_convert_price_filter_range_leaves_the_range_to_woocommerce_when_its_internals_fail() {
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\ProductFilters\FilterDataProvider::class ) ) {
+			$this->markTestSkipped( 'The Product Filters data provider needs WooCommerce 9.9 or later.' );
+		}
+
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+		add_action(
+			'pre_get_posts',
+			static function () {
+				throw new \Error( 'Call to undefined method FilterData::get_filtered_price()' );
+			}
+		);
+		$query_vars      = [
+			'post_type'   => 'product',
+			'post_status' => 'publish',
+			'post__in'    => [ PHP_INT_MAX ],
+		];
+		$logged_failures = [];
+		$logged_message  = '';
+		$logger          = $this->createMock( WC_Logger_Interface::class );
+		$logger->method( 'log' )->willReturnCallback(
+			static function ( $level, $message ) use ( &$logged_failures, &$logged_message ) {
+				if ( false !== strpos( $message, 'Product Filters price range' ) ) {
+					$logged_failures[] = $level;
+					$logged_message    = $message;
+				}
+			}
+		);
+		$use_logger = static fn() => $logger;
+		add_filter( 'woocommerce_logging_class', $use_logger );
+
+		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', $query_vars, [] ) );
+		// Every page with the price block fails the same way, so only the first failure is logged.
+		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', $query_vars, [] ) );
+		remove_filter( 'woocommerce_logging_class', $use_logger );
+		$this->assertSame( [ 'error' ], $logged_failures );
+		// Another plugin's filter callback can throw here too, so the log says whose code it was.
+		$this->assertStringContainsString( 'Error in ' . __FILE__ . ':', $logged_message );
+		$this->assertStringContainsString( 'Call to undefined method FilterData::get_filtered_price()', $logged_message );
+
+		// The recursion guard is reset, so the next call reaches WooCommerce again.
+		remove_all_actions( 'pre_get_posts' );
+		$this->assertSame( [], $this->frontend_prices->convert_price_filter_range( null, 'price', $query_vars, [] ) );
+	}
+
+	public function test_convert_price_filter_range_ignores_other_filter_types() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+
+		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'attribute', [], [ 'taxonomy' => 'pa_color' ] ) );
+	}
+
+	public function test_convert_price_filter_range_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+
+		$this->assertNull( $this->frontend_prices->convert_price_filter_range( null, 'price', [], [] ) );
+	}
+
+	/**
+	 * The shopper's £30–£40 becomes $39–$54: each bound widens by a penny, then the minimum rounds down and the
+	 * maximum rounds up.
+	 */
+	public function test_convert_price_filter_query_vars_converts_selected_to_store_currency() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'post_type' => 'product',
+				'min_price' => '30',
+				'max_price' => '40',
+			]
+		);
+
+		$this->assertSame(
+			[
+				'post_type' => 'product',
+				'min_price' => '39',
+				'max_price' => '54',
+			],
+			$vars
+		);
+	}
+
+	/**
+	 * WooCommerce treats a present key as a filter, so a missing bound must stay missing.
+	 */
+	public function test_convert_price_filter_query_vars_converts_single_bound_without_adding_the_other() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$this->assertSame( [ 'max_price' => '54' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'max_price' => '40' ] ) );
+	}
+
+	/**
+	 * Shown prices can sit away from their raw conversion, so each bound widens by that much before converting, and
+	 * a product shown inside the shopper's range is never left out.
+	 *
+	 * @dataProvider price_filter_bound_widening_provider
+	 *
+	 * @param string $currency The selected currency.
+	 * @param string $rounding Its rounding step.
+	 * @param float  $rate     Its rate.
+	 * @param float  $charm    Its charm pricing.
+	 * @param string $min      The shopper's minimum.
+	 * @param string $max      The shopper's maximum.
+	 * @param string $store_min The minimum in the store currency.
+	 * @param string $store_max The maximum in the store currency.
+	 */
+	public function test_convert_price_filter_query_vars_widens_each_bound_by_how_far_shown_prices_can_move( string $currency, string $rounding, float $rate, float $charm, string $min, string $max, string $store_min, string $store_max ) {
+		$this->use_price_filter_currencies( $currency, $rounding, $rate, $charm );
+		$this->convert_price_filters_at_rate( $rate );
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => $min,
+				'max_price' => $max,
+			]
+		);
+
+		$this->assertSame( [ $store_min, $store_max ], [ $vars['min_price'], $vars['max_price'] ] );
+	}
+
+	public function price_filter_bound_widening_provider() {
+		return [
+			// Rounded up to the step: a $38.80 product shows as £30.00, so £30 widens to £29.
+			'rounding step'                 => [ Currency_Code::POUND_STERLING, '1.00', 0.75, 0.0, '30', '40', '38', '54' ],
+			'minimum never below zero'      => [ Currency_Code::POUND_STERLING, '1.00', 0.75, 0.0, '0.5', '40', '0', '54' ],
+			// Rounded to the nearest cent: a $99.99 product shows as 50,00 €.
+			'no rounding step'              => [ Currency_Code::EURO, '0', 0.5, 0.0, '50', '50', '99', '101' ],
+			// Charm lowers shown prices after rounding: a $19.30 product shows as ¥2,850.
+			'negative charm widens the max' => [ Currency_Code::JAPANESE_YEN, '100', 150.0, -50.0, '2850', '2850', '18', '20' ],
+			// Charm raises shown prices, so a product shown at £31 can cost £0.50 less before rounding.
+			'positive charm widens the min' => [ Currency_Code::POUND_STERLING, '1.00', 0.75, 0.5, '31', '40', '39', '54' ],
+		];
+	}
+
+	/**
+	 * With prices entered without tax and shown with it, WooCommerce adds tax after Multi-Currency rounds, so a shown
+	 * price can sit (rounding + charm) × (1 + tax) from its raw conversion. WooCommerce then takes tax off the store
+	 * bound, at a rate that depends on the reader, so the widening uses the highest rate of any tax class.
+	 *
+	 * @dataProvider price_filter_bound_tax_widening_provider
+	 *
+	 * @param string $tax_display How the shop shows prices: incl or excl.
+	 * @param array  $tax_rates   Percent rates by tax class slug, '' being the standard class.
+	 * @param float  $rate        The selected currency's rate.
+	 * @param float  $charm       Its charm pricing.
+	 * @param string $min         The shopper's minimum.
+	 * @param string $max         The shopper's maximum.
+	 * @param string $store_min   The minimum in the store currency.
+	 * @param string $store_max   The maximum in the store currency.
+	 */
+	public function test_convert_price_filter_query_vars_widens_each_bound_by_the_tax_shown_prices_add( string $tax_display, array $tax_rates, float $rate, float $charm, string $min, string $max, string $store_min, string $store_max ) {
+		$this->use_price_filter_currencies( Currency_Code::EURO, '1.00', $rate, $charm );
+		$this->convert_price_filters_at_rate( $rate );
+		$this->use_tax_rates( $tax_rates );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_tax_display_shop', $tax_display );
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => $min,
+				'max_price' => $max,
+			]
+		);
+
+		$this->assertSame( [ $store_min, $store_max ], [ $vars['min_price'], $vars['max_price'] ] );
+	}
+
+	public function price_filter_bound_tax_widening_provider() {
+		return [
+			// A $53.30 product shows as €50.00 + 20% = €60.00. $63 less 20% tax is $52.50, so it stays.
+			'shown with tax'                     => [ 'incl', [ '' => 20.0 ], 0.92, 0.0, '60', '60', '63', '66' ],
+			// The Product Filters block takes off each product's own class rate.
+			'highest rate of any tax class'      => [
+				'incl',
+				[
+					''       => 10.0,
+					'luxury' => 20.0,
+				],
+				0.92,
+				0.0,
+				'60',
+				'60',
+				'63',
+				'66',
+			],
+			// The max widens by |charm| × 1.2 plus the tax's rounding: 59.45 + 0.61, at 0.5.
+			'negative charm widens the max more' => [ 'incl', [ '' => 20.0 ], 0.5, -0.5, '60', '59.45', '117', '121' ],
+			'shown without tax'                  => [ 'excl', [ '' => 20.0 ], 0.92, 0.0, '60', '60', '64', '66' ],
+		];
+	}
+
+	/**
+	 * `1e400` is numeric but converts to INF, which WooCommerce would read as 0 and show only free products.
+	 */
+	public function test_convert_price_filter_query_vars_leaves_non_finite_values() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+
+		$input = [
+			'min_price' => '-1e400',
+			'max_price' => '1e400',
+		];
+		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
+	}
+
+	/**
+	 * A bound of 1e14 or more must not come back as `1.0E+14`, which WooCommerce reads as 1.014, and one that
+	 * overflows to INF must not come back as `INF`, which it reads as 0.
+	 */
+	public function test_convert_price_filter_query_vars_keeps_large_bounds_readable() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING, '1.00', 0.5 );
+		$this->convert_price_filters_at_rate( 0.5 );
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => '50000000000001',
+				'max_price' => '1e308',
+			]
+		);
+
+		$this->assertSame(
+			[
+				'min_price' => '100000000000000',
+				'max_price' => '1e308',
+			],
+			$vars
+		);
+	}
+
+	public function test_convert_main_query_price_filter_vars_converts_the_main_query_once() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query(
+			'product_query',
+			[
+				'min_price' => '30',
+				'max_price' => '40',
+			]
+		);
+
+		$this->frontend_prices->convert_main_query_price_filter_vars( $query );
+		// A second get_posts() on the same query fires pre_get_posts again, with the converted vars.
+		$this->frontend_prices->convert_main_query_price_filter_vars( $query );
+
+		$this->assertSame( '39', $query->get( 'min_price' ) );
+		$this->assertSame( '54', $query->get( 'max_price' ) );
+	}
+
+	/**
+	 * A `pre_get_posts` callback that ran first keeps its change when there is nothing to convert, as on develop.
+	 */
+	public function test_convert_main_query_price_filter_vars_keeps_earlier_changes_when_nothing_converts() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$query = $this->main_product_query(
+			'product_query',
+			[
+				'min_price' => '30',
+				'max_price' => '40',
+			]
+		);
+		$query->set( 'min_price', '25' );
+		unset( $query->query_vars['max_price'] );
+
+		$this->frontend_prices->convert_main_query_price_filter_vars( $query );
+
+		$this->assertSame( '25', $query->get( 'min_price' ) );
+		$this->assertArrayNotHasKey( 'max_price', $query->query_vars );
+	}
+
+	/**
+	 * Secondary queries build their own vars: a Product Collection's are converted where WooCommerce builds them.
+	 */
+	public function test_convert_main_query_price_filter_vars_leaves_other_queries() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$secondary = $this->main_product_query( 'product_query', [ 'min_price' => '30' ] );
+		// Another query becomes the main one.
+		$this->main_product_query();
+
+		$this->frontend_prices->convert_main_query_price_filter_vars( $secondary );
+
+		$this->assertSame( '30', $secondary->get( 'min_price' ) );
+	}
+
+	public function test_convert_price_filter_query_vars_leaves_non_numeric_and_empty_values() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+
+		$input = [
+			'min_price' => 'abc',
+			'max_price' => '',
+		];
+		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
+		$this->assertSame( [ 'min_price' => '-5' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'min_price' => '-5' ] ) );
+	}
+
+	/**
+	 * A selected currency the merchant has since disabled still gets the page, filtered unconverted.
+	 */
+	public function test_convert_price_filter_query_vars_keeps_values_when_conversion_throws() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->method( 'get_raw_conversion' )->willThrowException( new \WCPay\MultiCurrency\Exceptions\InvalidCurrencyException( 'Invalid currency', 500 ) );
+
+		$this->assertSame( [ 'min_price' => '30' ], $this->frontend_prices->convert_price_filter_query_vars( [ 'min_price' => '30' ] ) );
+	}
+
+	public function test_convert_price_filter_query_vars_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+
+		$input = [
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+		$this->assertSame( $input, $this->frontend_prices->convert_price_filter_query_vars( $input ) );
+	}
+
+	/**
+	 * On WooCommerce 11.4+ a non-inherited collection reads its own wcp-{id}- params, which the request
+	 * filter never sees.
+	 */
+	public function test_convert_collection_price_filter_query_vars_converts_local_params() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$frontend_prices = $this->frontend_prices_reading_local_filter_params( true );
+		$block           = $this->collection_block();
+		$query           = [
+			'post_type'  => 'product',
+			'min_price'  => '30',
+			'max_price'  => '40',
+			'priceRange' => [
+				'min' => 5,
+				'max' => 50,
+			],
+		];
+
+		$this->assertSame(
+			[
+				'post_type'  => 'product',
+				'min_price'  => '39',
+				'max_price'  => '54',
+				'priceRange' => [
+					'min' => 5,
+					'max' => 50,
+				],
+			],
+			$frontend_prices->convert_collection_price_filter_query_vars( $query, $block, 1 )
+		);
+	}
+
+	/**
+	 * Each case is already converted by the request filter, or is not a collection's own filter.
+	 *
+	 * @dataProvider collection_price_filter_skip_provider
+	 *
+	 * @param bool $inherit               Whether the collection inherits the main query.
+	 * @param bool $is_product_collection Whether the block is a Product Collection.
+	 * @param bool $reads_local_params    Whether WooCommerce reads wcp-{id}- params (11.4+).
+	 */
+	public function test_convert_collection_price_filter_query_vars_skips( bool $inherit, bool $is_product_collection, bool $reads_local_params ) {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$frontend_prices = $this->frontend_prices_reading_local_filter_params( $reads_local_params );
+		$query           = [
+			'post_type' => 'product',
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+
+		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $this->collection_block( $inherit, $is_product_collection ), 1 ) );
+	}
+
+	public function collection_price_filter_skip_provider() {
+		return [
+			'inherited collection'     => [ true, true, true ],
+			'not a product collection' => [ false, false, true ],
+			// On 11.3 the top-level vars come from the query var the request filter converted.
+			'WooCommerce before 11.4'  => [ false, true, false ],
+		];
+	}
+
+	public function test_convert_collection_price_filter_query_vars_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$frontend_prices = $this->frontend_prices_reading_local_filter_params( true );
+		$block           = $this->collection_block();
+		$query           = [
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+
+		$this->assertSame( $query, $frontend_prices->convert_collection_price_filter_query_vars( $query, $block, 1 ) );
+	}
+
+	/**
+	 * The shop page's price clause reads $_GET, so it sees store amounts only while WooCommerce builds it.
+	 */
+	public function test_swap_converts_get_params_for_the_main_product_query_and_restore_puts_them_back() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query();
+		$_GET  = [
+			'min_price'    => '30',
+			'max_price'    => '40',
+			'filter_color' => 'blue',
+		];
+
+		$this->assertSame( [ 'where' => 'x' ], $this->frontend_prices->swap_price_filter_get_params( [ 'where' => 'x' ], $query ) );
+		$this->assertSame(
+			[
+				'min_price'    => '39',
+				'max_price'    => '54',
+				'filter_color' => 'blue',
+			],
+			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		);
+
+		$this->assertSame( [ 'where' => 'x' ], $this->frontend_prices->restore_price_filter_get_params( [ 'where' => 'x' ], $query ) );
+		$this->assertSame(
+			[
+				'min_price'    => '30',
+				'max_price'    => '40',
+				'filter_color' => 'blue',
+			],
+			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		);
+	}
+
+	public function test_swap_leaves_get_params_for_other_queries() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$this->main_product_query();
+		$_GET = [ 'min_price' => '30' ];
+
+		$secondary = new WP_Query();
+		$secondary->set( 'wc_query', 'product_query' );
+		$this->frontend_prices->swap_price_filter_get_params( [], $secondary );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$main_without_products = $this->main_product_query( '' );
+		$this->frontend_prices->swap_price_filter_get_params( [], $main_without_products );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * A second main product query in the same request converts from the shopper's amounts again.
+	 */
+	public function test_swap_and_restore_twice_in_one_request_converts_from_the_original_values() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->mock_multi_currency
+			->expects( $this->exactly( 2 ) )
+			->method( 'get_raw_conversion' )
+			->with( 29.99 )
+			->willReturnCallback( static fn( $amount ) => (float) $amount / 0.75 );
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * A restore without a swap before it, or without price params, leaves $_GET alone.
+	 */
+	public function test_restore_without_a_swap_leaves_get_params() {
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	public function test_swap_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_raw_conversion' );
+		$query = $this->main_product_query();
+		$_GET  = [
+			'min_price' => '30',
+			'max_price' => '40',
+		];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+
+		$this->assertSame(
+			[
+				'min_price' => '30',
+				'max_price' => '40',
+			],
+			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		);
+	}
+
+	/**
+	 * A query started from a `posts_clauses` callback at 10, before WooCommerce's, reaches our restore at 11 first.
+	 * WooCommerce must still read the swapped amounts for the main query afterwards.
+	 */
+	public function test_restore_for_another_query_keeps_the_main_query_swap() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->frontend_prices->restore_price_filter_get_params( [], new WP_Query() );
+		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * A second swap before the restore must not convert the already converted amounts, or the restore would put
+	 * store amounts back into $_GET.
+	 */
+	public function test_swap_twice_without_a_restore_converts_once() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$query = $this->main_product_query();
+		$_GET  = [ 'min_price' => '30' ];
+
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->frontend_prices->swap_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+
+		$this->frontend_prices->restore_price_filter_get_params( [], $query );
+		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+	}
+
+	/**
+	 * Unmocked, against the WooCommerce the suite runs on: the version check must agree with the method that
+	 * reads a collection's own params, which arrived in the same WooCommerce change.
+	 */
+	public function test_collection_reads_local_filter_params_matches_the_running_woocommerce() {
+		$reads_local_params = new ReflectionMethod( WCPay\MultiCurrency\FrontendPrices::class, 'collection_reads_local_filter_params' );
+		$reads_local_params->setAccessible( true );
+
+		$this->assertSame(
+			method_exists( \Automattic\WooCommerce\Internal\ProductFilters\Params::class, 'get_filter_params' ),
+			$reads_local_params->invoke( $this->frontend_prices )
+		);
+	}
+
+	/**
+	 * Converted, the widget's $70–$500 becomes £52.50–£375, which the slider's step grid rounds outwards.
+	 *
+	 * @dataProvider price_filter_widget_step_provider
+	 *
+	 * @param int $step         The widget's step.
+	 * @param int $expected_min The slider's lowest end.
+	 * @param int $expected_max The slider's highest end.
+	 */
+	public function test_convert_price_filter_widget_amounts_convert_and_snap_outwards_to_the_step( int $step, int $expected_min, int $expected_max ) {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+		$step_filter = static fn() => $step;
+		add_filter( 'woocommerce_price_filter_widget_step', $step_filter );
+
+		$min = $this->frontend_prices->convert_price_filter_widget_min_amount( 70.0 );
+		$max = $this->frontend_prices->convert_price_filter_widget_max_amount( 500.0 );
+		remove_filter( 'woocommerce_price_filter_widget_step', $step_filter );
+
+		$this->assertEquals( $expected_min, $min );
+		$this->assertEquals( $expected_max, $max );
+	}
+
+	public function price_filter_widget_step_provider() {
+		return [
+			'step of 10' => [ 10, 50, 380 ],
+			'step of 25' => [ 25, 50, 375 ],
+		];
+	}
+
+	/**
+	 * WooCommerce hides the widget when its two ends are identical, such as for a single $10 product. Snapped outwards
+	 * separately, £7.50 would become 0 and 10, and a pointless slider would show.
+	 */
+	public function test_convert_price_filter_widget_amounts_keep_equal_ends_equal() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->convert_price_filters_at_rate();
+
+		$min = $this->frontend_prices->convert_price_filter_widget_min_amount( 10.0 );
+		$max = $this->frontend_prices->convert_price_filter_widget_max_amount( 10.0 );
+
+		$this->assertSame( 0.0, $min );
+		$this->assertSame( 0.0, $max );
+	}
+
+	public function test_convert_price_filter_widget_amounts_same_currency_is_a_no_op() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );
+
+		$this->assertSame( 70.0, $this->frontend_prices->convert_price_filter_widget_min_amount( 70.0 ) );
+		$this->assertSame( 500.0, $this->frontend_prices->convert_price_filter_widget_max_amount( 500.0 ) );
+	}
+
+	/**
+	 * The widget localizes the store currency's symbol on widgets_init, before the shopper's currency is known. Only
+	 * the currency's keys are replaced, after every localization, so keys a theme localized, such as the number of
+	 * decimals, survive.
+	 */
+	public function test_localize_price_filter_widget_currency_merges_the_selected_currency_into_the_params() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		$this->report_woocommerce_currency( Currency_Code::POUND_STERLING );
+		// WooCommerce's widget registered the script, with the store currency's params, when widgets were set up.
+		$original_data   = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+		$original_before = wp_scripts()->get_data( 'wc-price-slider', 'before' );
+
+		$this->frontend_prices->localize_price_filter_widget_currency();
+		$data   = wp_scripts()->get_data( 'wc-price-slider', 'data' );
+		$before = wp_scripts()->get_data( 'wc-price-slider', 'before' );
+		wp_scripts()->add_data( 'wc-price-slider', 'data', $original_data );
+		wp_scripts()->add_data( 'wc-price-slider', 'before', $original_before );
+
+		// A second declaration of the object would replace a theme's whole localization.
+		$this->assertSame( $original_data, $data );
+		// WordPress prints `before` scripts after every localization of the handle.
+		$merge = end( $before );
+		$this->assertStringStartsWith( 'window.woocommerce_price_slider_params = Object.assign( window.woocommerce_price_slider_params || {}, ', $merge );
+		$this->assertStringContainsString( '"currency_format_symbol":' . wp_json_encode( '£' ), $merge );
+		$this->assertStringNotContainsString( 'currency_format_num_decimals', $merge );
+	}
+
+	/**
+	 * Makes a new query the main query, by default a WooCommerce product query. tear_down() restores the globals.
+	 *
+	 * @param string $wc_query The query's `wc_query` var.
+	 * @param array  $args     The arguments the query was given, which WP_Query keeps in `query` and copies to
+	 *                         `query_vars`.
+	 * @return WP_Query
+	 */
+	private function main_product_query( string $wc_query = 'product_query', array $args = [] ) {
+		$query             = new WP_Query();
+		$query->query      = $args;
+		$query->query_vars = $args;
+		$query->set( 'wc_query', $wc_query );
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Making it the main query, as go_to() does.
+		$GLOBALS['wp_the_query'] = $query;
+
+		return $query;
+	}
+
+	/**
+	 * A FrontendPrices whose WooCommerce version check answers as given.
+	 *
+	 * @param bool $reads_local_params Whether WooCommerce reads wcp-{id}- params.
+	 * @return WCPay\MultiCurrency\FrontendPrices
+	 */
+	private function frontend_prices_reading_local_filter_params( bool $reads_local_params ) {
+		$frontend_prices = $this->getMockBuilder( WCPay\MultiCurrency\FrontendPrices::class )
+			->setConstructorArgs( [ $this->mock_multi_currency, $this->mock_compatibility ] )
+			->onlyMethods( [ 'collection_reads_local_filter_params' ] )
+			->getMock();
+		$frontend_prices->method( 'collection_reads_local_filter_params' )->willReturn( $reads_local_params );
+
+		return $frontend_prices;
+	}
+
+	/**
+	 * A Query Loop block whose query context is shaped like a Product Collection's.
+	 *
+	 * @param bool $inherit               Whether the collection inherits the main query.
+	 * @param bool $is_product_collection Whether the block is a Product Collection.
+	 * @return \WP_Block
+	 */
+	private function collection_block( bool $inherit = false, bool $is_product_collection = true ) {
+		$block          = $this->createMock( \WP_Block::class );
+		$block->context = [
+			'query' => array_filter( [ 'isProductCollectionBlock' => $is_product_collection ] ) + [ 'inherit' => $inherit ],
+		];
+
+		return $block;
+	}
+
+	/**
+	 * Sets a USD store and the shopper's selected currency on the mocked MultiCurrency.
+	 *
+	 * @param string $selected_code The selected currency code.
+	 * @param string $rounding      The selected currency's rounding step; '0' rounds to its decimals.
+	 * @param float  $rate          The selected currency's rate.
+	 * @param float  $charm         The selected currency's charm pricing.
+	 */
+	private function use_price_filter_currencies( string $selected_code, string $rounding = '0', float $rate = 0.75, float $charm = 0.0 ) {
+		$selected = new WCPay\MultiCurrency\Currency( $this->localization_service, $selected_code, $rate );
+		$selected->set_rounding( $rounding );
+		$selected->set_charm( $charm );
+		$this->mock_multi_currency->method( 'get_default_currency' )->willReturn( new WCPay\MultiCurrency\Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $selected );
+	}
+
+	/**
+	 * Converts at 1 USD = $rate of the selected currency, without rounding, in both directions.
+	 *
+	 * @param float $rate The selected currency's rate.
+	 */
+	private function convert_price_filters_at_rate( float $rate = 0.75 ) {
+		$this->mock_multi_currency->method( 'get_price' )->willReturnCallback( static fn( $value ) => (float) $value * $rate );
+		$this->mock_multi_currency->method( 'get_raw_conversion' )->willReturnCallback( static fn( $amount ) => (float) $amount / $rate );
+	}
+
+	/**
+	 * Turns taxes on, with one rate per tax class at every location. Classes other than the standard one are created,
+	 * and tear_down() removes them.
+	 *
+	 * @param array $rates Percent rates by tax class slug, '' being the standard class.
+	 */
+	private function use_tax_rates( array $rates ) {
+		add_filter( 'wc_tax_enabled', '__return_true' );
+		foreach ( array_keys( $rates ) as $tax_class ) {
+			if ( '' !== $tax_class ) {
+				WC_Tax::create_tax_class( ucfirst( $tax_class ), $tax_class );
+				$this->created_tax_classes[] = $tax_class;
+			}
+		}
+		add_filter(
+			'woocommerce_find_rates',
+			static function ( $matched, $args ) use ( $rates ) {
+				return isset( $rates[ $args['tax_class'] ] )
+					? [
+						1 => [
+							'rate'     => $rates[ $args['tax_class'] ],
+							'label'    => 'Tax',
+							'shipping' => 'yes',
+							'compound' => 'no',
+						],
+					]
+					: [];
+			},
+			50,
+			2
+		);
 	}
 
 	/**
