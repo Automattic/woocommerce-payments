@@ -767,6 +767,25 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
 	} );
 
+	it( 'should keep the row open when a replaced button reports no wallet after its replacement showed one', async () => {
+		await initialize();
+		await refreshAndSettle();
+		const reportOnReplacedButton =
+			stripeElementMock.getRegisteredEvent( 'ready' );
+		// A new currency needs a new button.
+		serveCart( cartWith( { totals: { currency_code: 'EUR' } } ) );
+		await refreshAndSettle();
+		reportWallets();
+		const row = screen.getByTestId( 'wcpay-express-checkout-element' );
+		expect( row ).toBeVisible();
+
+		reportOnReplacedButton( {
+			availablePaymentMethods: { googlePay: false },
+		} );
+
+		expect( row ).toBeVisible();
+	} );
+
 	describe( 'replacing the button during a refresh', () => {
 		beforeEach( async () => {
 			global.jQuery.unblockUI = jest.fn();

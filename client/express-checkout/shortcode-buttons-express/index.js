@@ -253,8 +253,15 @@ const showButtonIfReady = ( button ) => {
  * Closes the row once Stripe has no wallet for its button, or could not load
  * it. Shown for the button before, the row would stay open and empty at the
  * button's height.
+ *
+ * @param {Object} button The button Stripe reported on.
  */
-const closeRowWithoutWallet = () => {
+const closeRowWithoutWallet = ( button ) => {
+	// A late report from a replaced button says nothing about the one in the row.
+	if ( latestButton !== button ) {
+		return;
+	}
+
 	expressCheckoutButtonUi.hideContainer();
 
 	// The WooPay button keeps its separator.
@@ -487,7 +494,7 @@ jQuery( ( $ ) => {
 			eceButton.on( 'loaderror', () => {
 				// Stripe destroys the Element after `loaderror`: build a new one next time.
 				forgetThisButton();
-				closeRowWithoutWallet();
+				closeRowWithoutWallet( thisButton );
 			} );
 
 			eceButton.on( 'click', function ( event ) {
@@ -734,7 +741,7 @@ jQuery( ( $ ) => {
 				if ( thisButton.hasPaymentMethods ) {
 					showButtonIfReady( thisButton );
 				} else {
-					closeRowWithoutWallet();
+					closeRowWithoutWallet( thisButton );
 				}
 			} );
 		},
