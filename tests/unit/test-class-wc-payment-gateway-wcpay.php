@@ -1472,6 +1472,30 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'card', 'affirm' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits() ) );
 	}
 
+	public function test_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods() {
+		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
+
+		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
+		// Once for the country each method is checked against, once to work out the domestic currency.
+		$this->mock_wcpay_account->expects( $this->exactly( 2 ) )->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
+		$this->mock_wcpay_account
+			->method( 'get_cached_account_data' )
+			->willReturn(
+				[
+					'capabilities' => [
+						'card_payments'       => 'active',
+						'affirm_payments'     => 'active',
+						'bancontact_payments' => 'active',
+					],
+				]
+			);
+		// A method that fails a check must not end the loop: Affirm's minimum is 35 USD and Bancontact only takes EUR.
+		$this->card_gateway->settings['upe_enabled_payment_method_ids'] = [ Payment_Method::AFFIRM, Payment_Method::BANCONTACT, Payment_Method::CARD ];
+		$this->set_checkout_cart_total( 10 );
+
+		$this->assertSame( [ 'card' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
+	}
+
 	/**
 	 * @dataProvider provider_klarna_limits_follow_customer_billing_country
 	 *
