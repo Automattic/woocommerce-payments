@@ -4,6 +4,21 @@
 import { getExpressCheckoutData } from './express-checkout-data';
 
 /**
+ * Layout for an Express Checkout Element that shows several wallets.
+ *
+ * One button per row: with auto columns, a wallet that wraps onto its own
+ * row keeps the column width instead of filling the row. Shared with the
+ * settings preview so it shows what the store renders.
+ *
+ * Callers spread it into a new object: the options go to Stripe, so a change
+ * Stripe makes to them can't leak into this shared constant.
+ */
+export const expressCheckoutButtonLayout = {
+	maxColumns: 1,
+	overflow: 'never',
+} as const;
+
+/**
  * Returns the style settings for the Express Checkout buttons.
  */
 export const getExpressCheckoutButtonStyleSettings = () => {
@@ -54,7 +69,7 @@ export const getExpressCheckoutButtonStyleSettings = () => {
 			paypal: 'never',
 			klarna: 'never',
 		},
-		layout: { overflow: 'never' },
+		layout: { ...expressCheckoutButtonLayout },
 		buttonTheme: {
 			googlePay: mapWooPaymentsThemeToButtonTheme(
 				'googlePay',

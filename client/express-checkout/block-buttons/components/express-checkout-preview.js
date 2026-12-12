@@ -10,6 +10,7 @@ import { __ } from '@wordpress/i18n';
  */
 import InlineNotice from 'components/inline-notice';
 import { getDefaultBorderRadius } from 'wcpay/utils/express-checkout';
+import { expressCheckoutButtonLayout } from 'wcpay/express-checkout/utils/button-style-settings';
 
 export const ExpressCheckoutPreviewComponent = ( {
 	stripe,
@@ -69,7 +70,7 @@ export const ExpressCheckoutPreviewComponent = ( {
 			googlePay: 'always',
 			applePay: 'always',
 		},
-		layout: { overflow: 'never' },
+		layout: { ...expressCheckoutButtonLayout },
 	};
 
 	const onReady = ( { availablePaymentMethods } ) => {

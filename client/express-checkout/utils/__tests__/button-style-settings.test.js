@@ -43,6 +43,17 @@ describe( 'getExpressCheckoutButtonStyleSettings', () => {
 		expect( result.paymentMethods.amazonPay ).toBe( 'auto' );
 	} );
 
+	test( 'stacks every wallet button in a single full-width column', () => {
+		window.wcpayExpressCheckoutParams = {};
+
+		const result = getExpressCheckoutButtonStyleSettings();
+
+		expect( result.layout ).toEqual( {
+			maxColumns: 1,
+			overflow: 'never',
+		} );
+	} );
+
 	describe( 'theme mapping', () => {
 		test( 'maps dark theme to black', () => {
 			window.wcpayExpressCheckoutParams = {

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stack express checkout wallet buttons one per row at full width on product pages, the classic cart and checkout, and pay-for-order, so Amazon Pay no longer sits narrower than the other buttons.
