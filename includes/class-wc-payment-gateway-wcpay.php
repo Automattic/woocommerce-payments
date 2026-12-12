@@ -3509,6 +3509,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return string
 	 */
 	private function get_payment_method_type_for_order( $order ): string {
+		// An online card payment needs no remote lookup: its details are stored with the ID of the charge they came
+		// from, so details left by an earlier attempt are not taken for the current payment. In-person charges are
+		// typed card_present or interac_present, never card; the channel check is a second guard that sends every order
+		// taken in person through the lookup.
+		$stored_details = $this->order_service->get_payment_method_details_for_current_charge( $order );
+		if ( Payment_Method::CARD === ( $stored_details['type'] ?? null )
+			&& '' === $order->get_meta( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY ) ) {
+			return Payment_Method::CARD;
+		}
+
 		$payment_method_details = [];
 		if ( $this->order_service->get_payment_method_id_for_order( $order ) ) {
 			$payment_method_id      = $this->order_service->get_payment_method_id_for_order( $order );
