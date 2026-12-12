@@ -243,6 +243,97 @@ describe( 'WCPayAPI', () => {
 		} );
 	} );
 
+	describe( 'shared Stripe instances', () => {
+		const PUBLISHABLE_KEY = 'pk_test_123';
+		const ACCOUNT_ID = 'acct_1';
+
+		beforeEach( () => {
+			addStripeJsTag( 'https://js.stripe.com/v3/' );
+			window.Stripe = jest.fn( function ( key, options ) {
+				this.key = key;
+				this.options = options;
+			} );
+		} );
+
+		afterEach( () => {
+			window.Stripe = undefined;
+			delete window.wcpayStripeInstances;
+			document.getElementById( 'stripe-js' )?.remove();
+		} );
+
+		test( 'createStripe still returns a new instance on every call', () => {
+			const api = new WCPayAPI( {}, request );
+
+			expect( api.createStripe( PUBLISHABLE_KEY, 'en' ) ).not.toBe(
+				api.createStripe( PUBLISHABLE_KEY, 'en' )
+			);
+		} );
+
+		test( 'API objects with the same options share one instance', async () => {
+			const options = {
+				publishableKey: PUBLISHABLE_KEY,
+				accountId: ACCOUNT_ID,
+				locale: 'en',
+			};
+			const checkoutApi = new WCPayAPI( options, request );
+			const expressCheckoutApi = new WCPayAPI( { ...options }, request );
+
+			const first = await checkoutApi.getStripe();
+			const second =
+				await expressCheckoutApi.loadStripeForExpressCheckout();
+
+			expect( second ).toBe( first );
+			expect( window.Stripe ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		test( 'different accounts, locales, betas and the platform key get their own instances', async () => {
+			const options = {
+				publishableKey: PUBLISHABLE_KEY,
+				accountId: ACCOUNT_ID,
+				locale: 'en',
+			};
+			const account = await new WCPayAPI( options, request ).getStripe();
+			const otherAccount = await new WCPayAPI(
+				{ ...options, accountId: 'acct_2' },
+				request
+			).getStripe();
+			const otherLocale = await new WCPayAPI(
+				{ ...options, locale: 'fr' },
+				request
+			).getStripe();
+			window.Stripe.version = 3;
+			const withLinkBeta = await new WCPayAPI(
+				{ ...options, isStripeLinkEnabled: true },
+				request
+			).getStripe();
+			const platform = await new WCPayAPI(
+				{ ...options, forceNetworkSavedCards: true },
+				request
+			).getStripe();
+
+			expect(
+				new Set( [
+					account,
+					otherAccount,
+					otherLocale,
+					withLinkBeta,
+					platform,
+				] ).size
+			).toBe( 5 );
+		} );
+
+		test( 'creates a new instance after another Stripe.js replaces window.Stripe', async () => {
+			const options = { publishableKey: PUBLISHABLE_KEY };
+			const first = await new WCPayAPI( options, request ).getStripe();
+
+			window.Stripe = jest.fn();
+			const second = await new WCPayAPI( options, request ).getStripe();
+
+			expect( second ).not.toBe( first );
+			expect( second ).toBeInstanceOf( window.Stripe );
+		} );
+	} );
+
 	describe( '__getStripe betas', () => {
 		const PUBLISHABLE_KEY = 'pk_test_123';
 

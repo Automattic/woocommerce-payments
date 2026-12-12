@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Share one Stripe instance between WooPayments scripts on the same page, so product, cart and classic checkout pages start fewer Stripe frames and requests.
