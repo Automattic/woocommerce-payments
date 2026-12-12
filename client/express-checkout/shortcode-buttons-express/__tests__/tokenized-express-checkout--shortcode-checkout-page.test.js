@@ -307,6 +307,8 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 	} );
 
 	it( 'should track the initialization', async () => {
+		const BUTTON_HEIGHT = '44';
+		global.wcpayExpressCheckoutParams.button = { height: BUTTON_HEIGHT };
 		await initialize();
 
 		expect( global.Stripe ).not.toHaveBeenCalled();
@@ -357,28 +359,33 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				screen.getByTestId( 'wcpay-express-checkout-element' )
 			).getByTitle( 'Express payment' )
 		).toBeVisible();
+		// The row opens at the merchant's button height, in one step.
+		expect(
+			screen.getByTestId( 'wcpay-express-checkout-element' )
+		).toHaveStyle( { minHeight: '44px' } );
 		expect( screen.getByText( '— OR —' ) ).toBeVisible();
 	} );
 
-	it( 'should leave the separator to the WooPay button when Stripe finds no wallet', async () => {
+	it( 'should close the row but leave the separator to the WooPay button when Stripe finds no wallet', async () => {
 		// WooPay prints its button above the row, and the separator shown.
+		const row = screen.getByTestId( 'wcpay-express-checkout-element' );
 		const woopayButton = document.createElement( 'div' );
 		woopayButton.id = 'wcpay-woopay-button';
-		screen
-			.getByTestId( 'wcpay-express-checkout-element' )
-			.before( woopayButton );
+		row.before( woopayButton );
 		const separator = screen.getByText( '— OR —' );
 		separator.style.display = '';
 		await initialize();
-		$( document.body ).trigger( 'updated_checkout' );
-		await waitFor( () =>
-			expect( stripeElementMock.mount ).toHaveBeenCalled()
-		);
+		await refreshAndSettle();
+		reportWallets();
+		// A new currency needs a new button, and the open row closes with it.
+		serveCart( cartWith( { totals: { currency_code: 'EUR' } } ) );
+		await refreshAndSettle();
 
 		stripeElementMock.getRegisteredEvent( 'ready' )( {
 			availablePaymentMethods: { googlePay: false },
 		} );
 
+		expect( row ).not.toBeVisible();
 		expect( separator ).toBeVisible();
 	} );
 
@@ -1259,7 +1266,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				{ setupFutureUsage: 'off_session' },
 			],
 		] )(
-			'should build a new button when %s, and close the row when it has no wallet',
+			'should build a new button when %s',
 			async ( _, cart, expectedOptions ) => {
 				serveCart( cart );
 
@@ -1277,16 +1284,22 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				);
 				expect( row ).toBeVisible();
 				expect( row ).not.toHaveAttribute( 'inert' );
-
-				// Stripe finds no wallet for the new button, so the row closes.
-				stripeElementMock.getRegisteredEvent( 'ready' )( {
-					availablePaymentMethods: { googlePay: false },
-				} );
-
-				expect( row ).not.toBeVisible();
-				expect( screen.getByText( '— OR —' ) ).not.toBeVisible();
 			}
 		);
+
+		it( 'should close the row, and hide the separator, when Stripe finds no wallet for a new button', async () => {
+			serveCart( cartWith( { totals: { currency_code: 'EUR' } } ) );
+			await refreshAndSettle();
+
+			stripeElementMock.getRegisteredEvent( 'ready' )( {
+				availablePaymentMethods: { googlePay: false },
+			} );
+
+			expect(
+				screen.getByTestId( 'wcpay-express-checkout-element' )
+			).not.toBeVisible();
+			expect( screen.getByText( '— OR —' ) ).not.toBeVisible();
+		} );
 
 		it( 'should build a new button while a wallet sheet is open on the mounted one', async () => {
 			click();
