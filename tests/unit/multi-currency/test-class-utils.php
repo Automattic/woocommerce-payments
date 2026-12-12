@@ -50,6 +50,49 @@ class WCPay_Multi_Currency_Utils_Tests extends WCPAY_UnitTestCase {
 		$this->assertTrue( $this->utils->is_call_in_backtrace( [ 'WCPay_Multi_Currency_Utils_Tests->test_is_call_in_backtrace_return_true' ] ) );
 	}
 
+	public function test_get_object_from_backtrace_within_returns_the_calling_object() {
+		$this->assertSame(
+			$this,
+			$this->utils->get_object_from_backtrace_within(
+				[ 'WCPay_Multi_Currency_Utils_Tests->test_get_object_from_backtrace_within_returns_the_calling_object' ],
+				5
+			)
+		);
+	}
+
+	public function test_get_object_from_backtrace_within_returns_null_without_a_match() {
+		$this->assertNull( $this->utils->get_object_from_backtrace_within( [ 'test' ], 5 ) );
+	}
+
+	/**
+	 * The first frame scanned is the helper itself, so the direct caller is the second: a limit of 2
+	 * reaches it and a limit of 1 does not.
+	 */
+	public function test_get_object_from_backtrace_within_limit_boundary() {
+		$calls = [ 'WCPay_Multi_Currency_Utils_Tests->test_get_object_from_backtrace_within_limit_boundary' ];
+
+		$this->assertNull( $this->utils->get_object_from_backtrace_within( $calls, 1 ) );
+		$this->assertSame( $this, $this->utils->get_object_from_backtrace_within( $calls, 2 ) );
+	}
+
+	/**
+	 * A matched static call has no object to hand back.
+	 */
+	public function test_get_object_from_backtrace_within_returns_null_for_a_static_frame() {
+		$this->assertNull( self::get_object_from_static_frame( $this->utils ) );
+	}
+
+	/**
+	 * Calls the helper from a static method, so the matched frame has no object.
+	 *
+	 * @param WCPay\MultiCurrency\Utils $utils The instance under test.
+	 *
+	 * @return object|null
+	 */
+	private static function get_object_from_static_frame( $utils ) {
+		return $utils->get_object_from_backtrace_within( [ 'WCPay_Multi_Currency_Utils_Tests::get_object_from_static_frame' ], 5 );
+	}
+
 	public function test_is_page_with_vars_return_false() {
 		$this->assertFalse( $this->utils->is_page_with_vars( [ 'test' ], [ 'test' ] ) );
 	}

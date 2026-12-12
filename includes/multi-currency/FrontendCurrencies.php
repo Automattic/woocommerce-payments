@@ -28,6 +28,16 @@ class FrontendCurrencies {
 	private const ORDER_READ_BACKTRACE_DEPTH = 40;
 
 	/**
+	 * How many innermost backtrace frames to scan for the order setter that is rounding a total.
+	 *
+	 * WC_Abstract_Order::set_total() and set_total_tax() call wc_get_price_decimals() directly, so their
+	 * frame sits about six frames below this class's lookup.
+	 *
+	 * @var int
+	 */
+	private const ORDER_SETTER_BACKTRACE_DEPTH = 10;
+
+	/**
 	 * Multi-Currency instance.
 	 *
 	 * @var MultiCurrency
@@ -309,7 +319,12 @@ class FrontendCurrencies {
 			foreach ( $this->multi_currency->get_enabled_currencies() as $currency ) {
 				$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $currency->get_code() )['num_decimals'] ) );
 			}
-			return $decimals;
+
+			// An order in a currency that is neither enabled nor in the URL still needs its own precision.
+			// The order being rounded is on the stack, and core sets an order's currency before its
+			// totals, so it can say which currency it is in. WooCommerce 11.5 rounds set_total() the same
+			// way (woocommerce/woocommerce#70298).
+			return max( $decimals, $this->get_decimals_of_order_being_rounded() );
 		}
 
 		$currency_code = $this->get_currency_code();
@@ -712,5 +727,32 @@ class FrontendCurrencies {
 		// Without this, the order would load at the selected currency's decimals. Match the order
 		// constructor, not WC_Data::__wakeup(), which products and other data objects share.
 		return $this->utils->is_call_in_backtrace_within( [ 'WC_Abstract_Order->__construct' ], self::ORDER_READ_BACKTRACE_DEPTH );
+	}
+
+	/**
+	 * Returns the decimals of the order whose total or tax total is being rounded, or 0 when there is none.
+	 *
+	 * Only called once is_loading_order() has matched, because collecting objects from the backtrace
+	 * costs more than that check. An order without a currency yet, as when a data store sets the total
+	 * first, gives 0 and so leaves the existing floor alone.
+	 *
+	 * @return int
+	 */
+	private function get_decimals_of_order_being_rounded(): int {
+		$order = $this->utils->get_object_from_backtrace_within(
+			[ 'WC_Abstract_Order->set_total', 'WC_Abstract_Order->set_total_tax' ],
+			self::ORDER_SETTER_BACKTRACE_DEPTH
+		);
+		if ( ! $order instanceof \WC_Abstract_Order ) {
+			return 0;
+		}
+
+		$currency = $order->get_currency( 'edit' );
+		if ( '' === $currency ) {
+			return 0;
+		}
+
+		$currency_format = $this->localization_service->get_currency_format( $currency );
+		return isset( $currency_format['num_decimals'] ) ? absint( $currency_format['num_decimals'] ) : 0;
 	}
 }
