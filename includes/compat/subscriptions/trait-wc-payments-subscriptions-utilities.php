@@ -150,9 +150,9 @@ trait WC_Payments_Subscriptions_Utilities {
 	 * Checks whether a WooCommerce Subscriptions class exists, without repeating a lookup that already failed.
 	 *
 	 * Stores without WooCommerce Subscriptions ask hundreds of times per request, and every failed class_exists()
-	 * runs all registered autoloaders. Once plugins have loaded, a missing class can only appear when it is declared
-	 * or when a new autoloader is registered (a plugin activated during the request), so a failed lookup is
-	 * remembered until then.
+	 * runs all registered autoloaders. A failed lookup is remembered until the class is declared or the number of
+	 * registered autoloaders changes. This assumes that a class which becomes loadable after plugins have loaded
+	 * brings a new autoloader: WooCommerce Subscriptions and the bundled subscriptions-core each register their own.
 	 *
 	 * @param string $class_name The class name.
 	 *
