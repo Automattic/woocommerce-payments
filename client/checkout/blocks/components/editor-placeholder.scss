@@ -1,0 +1,4 @@
+// Nothing loads in the editor, so the skeleton shouldn't shimmer.
+.wcpay-editor-placeholder .wcpay-skeleton__element::after {
+	display: none;
+}
