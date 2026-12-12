@@ -1,6 +1,6 @@
 # Payment Flow — Detailed Reference
 
-**Last updated:** 2026-12-07
+**Last updated:** 2026-12-10
 
 This documents the exact call chain for payment operations in WooPayments. Read this when working on payment processing, refunds, or API communication.
 
@@ -186,11 +186,11 @@ Key files: `trait-wc-payment-gateway-wcpay-subscriptions.php` (subscription hook
 
 ## Stripe Elements Appearance Caching
 
-Appearance objects for Stripe Elements are cached **client-side in localStorage** (`wcpay_appearance_<location>`). The cache is versioned via `stylesCacheVersion` (MD5 hash of theme styles + plugin version), passed from PHP through `wcpayConfig`.
+Appearance objects for Stripe Elements are cached **client-side in localStorage** (`wcpay_appearance_<location>`). The cache is versioned via `stylesCacheVersion` (MD5 hash of theme styles + plugin version), passed from PHP through `wcpayConfig`. Each entry also stores the top document body's computed background and text colors (`pageColors`; the `<html>` background stands in when the body's is mostly transparent, matching the appearance extractor's rule), and is reused only while both the version and those colors match, so a shopper switching the storefront between light and dark mode gets a fresh appearance on the next load. The version alone can't see that switch.
 
 **Locations:** `checkout`, `blocks_checkout`, `bnpl_product_page`, `bnpl_cart_block`, `add_payment_method`
 
-**Cache flow:** `getCachedAppearance()` → cache hit? return it : `getAppearance(location)` → `dispatchAppearanceEvent(appearance, location)` → `setCachedAppearance(location, version, appearance)`
+**Cache flow:** `getCachedAppearance()` → cache hit (version and page colors match)? return it : `getAppearance(location)` → `dispatchAppearanceEvent(appearance, location)` → `setCachedAppearance(location, version, appearance)`
 
 **CustomEvent hook:** `wcpay_elements_appearance` — synchronous CustomEvent dispatched before caching. Merchants modify `event.detail.appearance` in place. Replaces the removed PHP `apply_filters('wcpay_elements_appearance')`.
 
