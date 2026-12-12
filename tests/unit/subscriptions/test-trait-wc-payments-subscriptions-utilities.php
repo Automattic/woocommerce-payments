@@ -86,7 +86,7 @@ class WC_Payments_Subscriptions_Utilities_Test extends WCPAY_UnitTestCase {
 		$this->register_test_autoloader(
 			function ( $class_name ) {
 				if ( $class_name === $this->class_name ) {
-					class_alias( stdClass::class, $class_name );
+					class_alias( self::class, $class_name );
 				}
 			}
 		);
@@ -97,7 +97,7 @@ class WC_Payments_Subscriptions_Utilities_Test extends WCPAY_UnitTestCase {
 	public function test_a_class_declared_after_a_failed_lookup_is_found() {
 		$this->assertFalse( $this->utilities->has_class( $this->class_name ) );
 
-		class_alias( stdClass::class, $this->class_name );
+		class_alias( self::class, $this->class_name );
 
 		$this->assertTrue( $this->utilities->has_class( $this->class_name ) );
 	}
