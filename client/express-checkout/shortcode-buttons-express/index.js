@@ -249,6 +249,27 @@ const showButtonIfReady = ( button ) => {
 	}
 };
 
+/**
+ * Closes the row once Stripe has no wallet for its button, or could not load
+ * it. Shown for the button before, the row would stay open and empty at the
+ * button's height.
+ *
+ * @param {Object} button The button Stripe reported on.
+ */
+const closeRowWithoutWallet = ( button ) => {
+	// A late report from a replaced button says nothing about the one in the row.
+	if ( latestButton !== button ) {
+		return;
+	}
+
+	expressCheckoutButtonUi.hideContainer();
+
+	// The WooPay button keeps its separator.
+	if ( ! document.getElementById( 'wcpay-woopay-button' ) ) {
+		expressCheckoutButtonUi.getButtonSeparator().hide();
+	}
+};
+
 jQuery( ( $ ) => {
 	// Don't load if blocks checkout is being loaded.
 	if (
@@ -473,10 +494,7 @@ jQuery( ( $ ) => {
 			eceButton.on( 'loaderror', () => {
 				// Stripe destroys the Element after `loaderror`: build a new one next time.
 				forgetThisButton();
-
-				if ( ! document.getElementById( 'wcpay-woopay-button' ) ) {
-					expressCheckoutButtonUi.getButtonSeparator().hide();
-				}
+				closeRowWithoutWallet( thisButton );
 			} );
 
 			eceButton.on( 'click', function ( event ) {
@@ -720,7 +738,11 @@ jQuery( ( $ ) => {
 					).filter( Boolean ).length
 				);
 
-				showButtonIfReady( thisButton );
+				if ( thisButton.hasPaymentMethods ) {
+					showButtonIfReady( thisButton );
+				} else {
+					closeRowWithoutWallet( thisButton );
+				}
 			} );
 		},
 
