@@ -7,6 +7,7 @@ import $ from 'jquery';
  * Internal dependencies
  */
 import { getUPEConfig } from 'wcpay/utils/checkout';
+import { getCardBrands } from 'wcpay/utils/card-brands';
 import {
 	mountStripePaymentElements,
 	restoreStripeJsSlowNotices,
@@ -157,5 +158,53 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		expect( togglePaymentMethodForCountry ).toHaveBeenCalledWith(
 			upeElement
 		);
+	} );
+
+	test( 'keeps one resize listener for the card brand logos when the payment section is replaced', () => {
+		const TABLET_WIDTH = 800;
+		const originalWidth = window.innerWidth;
+		getCardBrands.mockReturnValue(
+			[ 'visa', 'mastercard', 'amex', 'discover', 'jcb' ].map(
+				( name ) => ( { name, component: `/${ name }.svg` } )
+			)
+		);
+		const addSpy = jest.spyOn( window, 'addEventListener' );
+		const removeSpy = jest.spyOn( window, 'removeEventListener' );
+		const resizeListeners = ( spy ) =>
+			spy.mock.calls
+				.filter( ( [ type ] ) => type === 'resize' )
+				.map( ( [ , listener ] ) => listener );
+
+		try {
+			for ( let replacement = 0; replacement < 3; replacement++ ) {
+				document.body.innerHTML =
+					'<label for="payment_method_woocommerce_payments">Card <img src="/card.svg" alt="" /></label>';
+				$( document.body ).trigger( 'updated_checkout' );
+			}
+
+			const removed = resizeListeners( removeSpy );
+			expect(
+				resizeListeners( addSpy ).filter(
+					( listener ) => ! removed.includes( listener )
+				)
+			).toHaveLength( 1 );
+
+			// The listener that is left belongs to the label on the page.
+			window.innerWidth = TABLET_WIDTH;
+			window.dispatchEvent( new Event( 'resize' ) );
+
+			expect(
+				document.querySelectorAll(
+					'[data-testid="payment-methods-logos"] img'
+				)
+			).toHaveLength( 1 );
+		} finally {
+			resizeListeners( addSpy ).forEach( ( listener ) =>
+				window.removeEventListener( 'resize', listener )
+			);
+			addSpy.mockRestore();
+			removeSpy.mockRestore();
+			window.innerWidth = originalWidth;
+		}
 	} );
 } );
