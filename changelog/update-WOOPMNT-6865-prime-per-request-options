@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Run fewer database queries on every page of stores without a persistent object cache: the options WooPayments reads on every request are now loaded with one query (WordPress 6.4 or newer). For developers: WooPayments calls wp_prime_option_caches() on plugins_loaded at priority -1 and when Multi-Currency sets up its enabled currencies, leaving out any option with a pre_option or default_option filter; wcpay_prime_option_caches() and wcpay_prime_per_request_options() are new global functions.

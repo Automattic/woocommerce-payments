@@ -2400,6 +2400,15 @@ class MultiCurrency {
 
 		$this->enabled_currencies = [];
 
+		// One query for the settings the loop below reads, where each read would run its own.
+		$settings = [];
+		foreach ( $enabled_currencies as $enabled_currency ) {
+			foreach ( [ '_price_charm_', '_price_rounding_', '_exchange_rate_' ] as $setting ) {
+				$settings[] = $this->id . $setting . $enabled_currency->get_id();
+			}
+		}
+		wcpay_prime_option_caches( $settings );
+
 		foreach ( $enabled_currencies as $enabled_currency ) {
 			// Get the charm and rounding for each enabled currency and add the currencies to the object property.
 			$currency = clone $enabled_currency;
