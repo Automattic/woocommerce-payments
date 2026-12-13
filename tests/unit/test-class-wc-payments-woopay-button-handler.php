@@ -532,9 +532,16 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_should_show_woopay_button_page_not_supported() {
+		$gateway_passes       = 0;
+		$count_gateway_passes = static function ( $gateways ) use ( &$gateway_passes ) {
+			++$gateway_passes;
+			return $gateways;
+		};
+		add_filter( 'woocommerce_available_payment_gateways', $count_gateway_passes );
+
 		$this->mock_pr
-			->method( 'is_woopay_enabled' )
-			->willReturn( true );
+			->expects( $this->never() )
+			->method( 'is_woopay_enabled' );
 
 		$this->mock_woopay_utilities
 			->expects( $this->never() )
@@ -557,6 +564,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->method( 'is_express_checkout_method_enabled_at' );
 
 		$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
+		$this->assertSame( 0, $gateway_passes );
 	}
 
 	public function test_should_show_woopay_button_country_not_supported() {
@@ -595,17 +603,18 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		};
 		add_filter( 'woocommerce_available_payment_gateways', $remove_woopay_gateway, 20 );
 
+		// On a supported page, the gateways are checked before the WooPay enabled filter runs.
 		$this->mock_pr
-			->method( 'is_woopay_enabled' )
-			->willReturn( true );
+			->expects( $this->never() )
+			->method( 'is_woopay_enabled' );
 
 		$this->mock_woopay_utilities
 			->expects( $this->never() )
 			->method( 'is_country_available' );
 
 		$this->mock_express_checkout_helper
-			->expects( $this->never() )
-			->method( 'is_product' );
+			->method( 'is_product' )
+			->willReturn( true );
 
 		$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
 	}
@@ -620,8 +629,8 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->method( 'is_country_available' );
 
 		$this->mock_express_checkout_helper
-			->expects( $this->never() )
-			->method( 'is_cart' );
+			->method( 'is_product' )
+			->willReturn( true );
 
 		$this->mock_express_checkout_helper
 			->expects( $this->never() )
