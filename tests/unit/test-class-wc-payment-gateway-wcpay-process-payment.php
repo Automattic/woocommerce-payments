@@ -10,6 +10,7 @@ use WCPay\Constants\Country_Code;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Get_Charge;
+use WCPay\Core\Server\Request\Get_Intention;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
@@ -53,6 +54,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	const WOOPAY_PHONE            = '+12025550129';
 	const WOOPAY_SOURCE_URL       = 'https://store.example.org/checkout/';
 	const WOOPAY_VIEWPORT         = '1365x768';
+	const WOOPAY_SHOPPER_EMAIL    = 'woopay-shopper@example.org';
+	const REDIRECT_INTENT_ID      = 'pi_redirect';
 
 	/**
 	 * Original WCPay gateway.
@@ -2997,15 +3000,22 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_woopay_customer_update_runs_on_shutdown() {
-		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$shopper = self::factory()->user->create_and_get(
+			[
+				'role'       => 'customer',
+				'user_email' => self::WOOPAY_SHOPPER_EMAIL,
+			]
+		);
 		$order   = $this->create_billing_order( $shopper->ID );
 
 		$updates = [];
 		$job     = $this->capture_customer_update_job();
 		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( self::CUSTOMER_ID );
+		// Record the update as the API client sends it: after the `wcpay_api_request_params` filter.
 		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
-			static function ( $customer_id ) use ( &$updates ) {
-				$updates[] = $customer_id;
+			static function ( $customer_id, $user, array $billing ) use ( &$updates ) {
+				$params    = apply_filters( 'wcpay_api_request_params', $billing, 'customers/' . $customer_id, 'POST' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				$updates[] = [ $customer_id, $params['email'] ];
 				return $customer_id;
 			}
 		);
@@ -3020,8 +3030,45 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->assertSame( [ 'cus_mock' ], $updates );
+		// WooPay sends the email of the order's user, not the one entered at checkout.
+		$this->assertSame( [ [ 'cus_mock', 'woopay-shopper@example.org' ] ], $updates );
 		$this->assertSame( 0, $job->calls );
+	}
+
+	public function test_redirect_payment_queues_the_customer_update() {
+		WC_Payments::mode()->live();
+		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$order   = $this->create_billing_order( $shopper->ID );
+
+		$updates = [];
+		$job     = $this->capture_customer_update_job();
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->with( $shopper->ID )->willReturn( self::CUSTOMER_ID );
+		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
+			static function ( $customer_id ) use ( &$updates ) {
+				$updates[] = $customer_id;
+				return $customer_id;
+			}
+		);
+		$this->mock_wcpay_request( Get_Intention::class, 1, self::REDIRECT_INTENT_ID )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention( [ 'metadata' => [ 'order_id' => (string) $order->get_id() ] ] ) );
+
+		$this->exercise_with_isolated_shutdown(
+			function () use ( $order ) {
+				$this->mock_wcpay_gateway->process_redirect_payment( $order, self::REDIRECT_INTENT_ID, false );
+			}
+		);
+
+		$this->assertSame( [], $updates );
+		$this->assertSame(
+			[
+				'order_id'     => $order->get_id(),
+				'customer_id'  => 'cus_mock',
+				'user_id'      => $shopper->ID,
+				'is_test_mode' => false,
+			],
+			$job->args
+		);
 	}
 
 	public function test_customer_update_job_updates_a_guest_customer_as_a_guest() {
@@ -3046,8 +3093,9 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_customer_update_job_skips_when_the_store_changed_modes() {
-		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
-		$order   = $this->create_billing_order( $shopper->ID );
+		$shopper     = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$order       = $this->create_billing_order( $shopper->ID );
+		$guest_order = $this->create_billing_order( 0 );
 		WC_Payments::mode()->live();
 
 		$updated = [];
@@ -3060,6 +3108,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		);
 
 		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), 'cus_test', $shopper->ID, true );
+		// A guest has no user to check, so only the mode check skips this one.
+		$this->mock_wcpay_gateway->update_customer_from_order( $guest_order->get_id(), 'cus_test_guest', 0, true );
 		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), 'cus_live', $shopper->ID, false );
 
 		$this->assertSame( [ 'cus_live' ], $updated );
@@ -3076,6 +3126,26 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->mock_customer_service->expects( $this->never() )->method( 'update_customer_for_user' );
 
 		$this->mock_wcpay_gateway->update_customer_from_order( $order_id, self::CUSTOMER_ID, $shopper->ID, false );
+	}
+
+	/**
+	 * @dataProvider invalid_customer_id_provider
+	 */
+	public function test_customer_update_job_ignores_an_invalid_customer_id( $customer_id ) {
+		WC_Payments::mode()->live();
+		// A guest's job skips the user check, so only the customer ID check can stop it.
+		$order = $this->create_billing_order( 0 );
+
+		$this->mock_customer_service->expects( $this->never() )->method( 'update_customer_for_user' );
+
+		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), $customer_id, 0, false );
+	}
+
+	public function invalid_customer_id_provider(): array {
+		return [
+			'empty string' => [ '' ],
+			'null'         => [ null ],
+		];
 	}
 
 	public function test_customer_update_job_skips_a_customer_the_user_no_longer_uses() {
