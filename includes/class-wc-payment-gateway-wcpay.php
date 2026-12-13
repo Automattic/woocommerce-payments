@@ -107,6 +107,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	];
 
 	const UPDATE_SAVED_PAYMENT_METHOD = 'wcpay_update_saved_payment_method';
+	const UPDATE_CUSTOMER_FROM_ORDER  = 'wcpay_update_customer_from_order';
 
 	/**
 	 * The main gateway's form fields in English, without calling the translation functions.
@@ -793,6 +794,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			add_action( 'set_logged_in_cookie', [ $this, 'set_cookie_on_current_request' ] );
 
 			add_action( self::UPDATE_SAVED_PAYMENT_METHOD, [ $this, 'update_saved_payment_method' ], 10, 3 );
+			add_action( self::UPDATE_CUSTOMER_FROM_ORDER, [ $this, 'update_customer_from_order' ], 10, 4 );
 
 			add_action( 'woocommerce_update_order', [ $this, 'schedule_order_tracking' ], 10, 2 );
 			add_action( 'woocommerce_rest_checkout_process_payment_with_context', [ $this, 'setup_payment_error_handler' ], 10, 2 );
@@ -1815,6 +1817,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Update the customer details with the incoming order data, in a CRON job.
 	 *
+	 * Checkout calls this for WooPay orders only. For every other order, the update runs in the
+	 * `wcpay_update_customer_from_order` job (see update_customer_from_order()), which does not call this method.
+	 *
 	 * @param \WC_Order $order        WC order id.
 	 * @param string    $customer_id  The customer id to update details for.
 	 * @param bool      $is_test_mode Whether to run the CRON job in test mode.
@@ -1900,26 +1905,37 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// signal that those details changed, so refreshing from them here risks overwriting fresher
 			// data with stale data — we leave the existing customer untouched in that case.
 
-			/**
-			 * Update customer data asynchronously via shutdown hook to avoid blocking the payment response.
-			 *
-			 * The customer ID is read from user meta at execution time so that if the missing-customer
-			 * recovery flow recreates the customer, this hook uses the updated ID.
-			 */
+			$is_woopay = (bool) ( $options['is_woopay'] ?? false );
+
 			add_action(
 				'shutdown',
-				function () use ( $user, $order, $options ) {
+				function () use ( $user, $order, $is_woopay ) {
 					try {
+						// Read after checkout, so a customer that the missing-customer recovery recreated gets the update.
 						$customer_id = $this->customer_service->get_customer_id_by_user_id( $user->ID );
 						if ( null === $customer_id ) {
 							return;
 						}
 
-						$this->update_customer_with_order_data(
-							$order,
-							$customer_id,
-							WC_Payments::mode()->is_test(),
-							$options['is_woopay'] ?? false
+						$is_test_mode = WC_Payments::mode()->is_test();
+
+						// A WooPay update depends on this request's WooPay session (mode, shopper), so it runs here.
+						if ( $is_woopay ) {
+							$this->update_customer_with_order_data( $order, $customer_id, $is_test_mode, true );
+							return;
+						}
+
+						// The response ends only after the `shutdown` callbacks return, so this callback only queues
+						// the update. The job gets the exact customer and mode that checkout used.
+						$this->action_scheduler_service->schedule_job(
+							time(),
+							self::UPDATE_CUSTOMER_FROM_ORDER,
+							[
+								'order_id'     => $order->get_id(),
+								'customer_id'  => $customer_id,
+								'user_id'      => $user->ID,
+								'is_test_mode' => $is_test_mode,
+							]
 						);
 					} catch ( \Exception $e ) {
 						Logger::error( 'Failed to update customer during shutdown: ' . $e->getMessage() );
@@ -1929,6 +1945,47 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 
 		return [ $user, $customer_id ];
+	}
+
+	/**
+	 * Update the customer with an order's details, in the job that checkout queues for a returning customer.
+	 *
+	 * @param int   $order_id     WC order id.
+	 * @param mixed $customer_id  The customer ID checkout used for the order; any hook caller can pass anything.
+	 * @param int   $user_id      The user checkout resolved for the order (0 for a guest).
+	 * @param bool  $is_test_mode Whether the order was paid in test mode.
+	 */
+	public function update_customer_from_order( $order_id, $customer_id, $user_id = 0, $is_test_mode = false ) {
+		$order   = wc_get_order( $order_id );
+		$user_id = (int) $user_id;
+		if ( ! $order instanceof WC_Order || ! is_string( $customer_id ) || '' === $customer_id ) {
+			return;
+		}
+
+		// The customer belongs to the account of the mode checkout used, and requests go out in the store's mode.
+		if ( WC_Payments::mode()->is_test() !== (bool) $is_test_mode ) {
+			Logger::info( "Skipped the customer update for order {$order_id}: the store changed modes after checkout." );
+			return;
+		}
+
+		// The user was deleted, or their customer was replaced after checkout (for example, recreated because it
+		// went missing on the server).
+		if ( 0 < $user_id && $this->customer_service->get_customer_id_by_user_id( $user_id ) !== $customer_id ) {
+			Logger::info( "Skipped the customer update for order {$order_id}: the user or their customer changed after checkout." );
+			return;
+		}
+
+		// Describe the shopper checkout resolved (nobody for a guest), not whoever the job runner is logged in as.
+		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user_id ) );
+
+		try {
+			// Never recreate a missing customer here (the only use of the user argument): checkout recovers one when it
+			// sends an intent, and a late recovery would replace a newer customer mapping (or, for a guest, create a
+			// customer nobody uses). After an order with no intent, the next paid checkout recovers it.
+			$this->customer_service->update_customer_for_user( $customer_id, null, $customer_data, false );
+		} catch ( \Exception $e ) {
+			Logger::error( 'Failed to update customer with order data: ' . $e->getMessage() );
+		}
 	}
 
 	/**

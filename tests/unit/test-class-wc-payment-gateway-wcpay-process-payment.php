@@ -10,6 +10,7 @@ use WCPay\Constants\Country_Code;
 use WCPay\Core\Server\Request\Create_And_Confirm_Intention;
 use WCPay\Core\Server\Request\Create_And_Confirm_Setup_Intention;
 use WCPay\Core\Server\Request\Get_Charge;
+use WCPay\Core\Server\Request\Get_Intention;
 use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
@@ -53,6 +54,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 	const WOOPAY_PHONE            = '+12025550129';
 	const WOOPAY_SOURCE_URL       = 'https://store.example.org/checkout/';
 	const WOOPAY_VIEWPORT         = '1365x768';
+	const WOOPAY_SHOPPER_EMAIL    = 'woopay-shopper@example.org';
+	const REDIRECT_INTENT_ID      = 'pi_redirect';
 
 	/**
 	 * Original WCPay gateway.
@@ -2061,7 +2064,6 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$customer_updated = false;
 		$this->mock_customer_service
-			->expects( $this->exactly( 2 ) )
 			->method( 'get_customer_id_by_user_id' )
 			->with( $shopper->ID )
 			->willReturn( self::CUSTOMER_ID );
@@ -2070,14 +2072,11 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'update_customer_for_user' )
 			->with(
 				'cus_mock',
+				$this->anything(),
 				$this->callback(
-					static function ( WP_User $user ) use ( $shopper ) {
-						return $shopper->ID === $user->ID;
-					}
-				),
-				$this->callback(
-					static function ( array $billing ) {
-						return 'checkout@example.org' === $billing['email'];
+					static function ( array $billing ) use ( $shopper ) {
+						return 'checkout@example.org' === $billing['email']
+							&& 'Name:  , Username: ' . $shopper->user_login === $billing['description'];
 					}
 				)
 			)
@@ -2087,21 +2086,26 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 					return self::CUSTOMER_ID;
 				}
 			);
+		$job = $this->capture_customer_update_job();
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
 		$this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class, 0 );
 		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 		$this->exercise_with_isolated_shutdown(
-			function () use ( $payment_information, $order, &$customer_updated ) {
+			function () use ( $payment_information, $order ) {
 				$result = $this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
 
 				$this->assertSame( 'success', $result['result'] );
-				$this->assertFalse( $customer_updated, 'The customer update ran before checkout returned.' );
 				$saved_order = wc_get_order( $order->get_id() );
 				$this->assertInstanceOf( WC_Order::class, $saved_order );
 				$this->assertSame( 'Credit / Debit Cards', $saved_order->get_payment_method_title() );
 			}
 		);
+		$this->assertFalse( $customer_updated, 'The customer update ran inside the checkout request.' );
+
+		$this->run_customer_update_job( $job );
+
+		$this->assertTrue( $customer_updated );
 	}
 
 	public function test_process_payment_check_session_order_redirect_to_previous_order() {
@@ -2910,7 +2914,9 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		return $mock_order;
 	}
 
-	public function test_customer_update_deferred_to_shutdown_hook() {
+	public function test_customer_update_runs_in_a_job_after_checkout() {
+		// Test mode, so the mode the job gets is not the handler's default.
+		WC_Payments::mode()->test();
 		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
 		$order   = $this->create_billing_order( $shopper->ID );
 		$order->set_billing_first_name( 'Test' );
@@ -2919,8 +2925,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$customer_id = self::CUSTOMER_ID;
 		$updates     = [];
+		$job         = $this->capture_customer_update_job();
 		$this->mock_customer_service
-			->expects( $this->exactly( 2 ) )
 			->method( 'get_customer_id_by_user_id' )
 			->with( $shopper->ID )
 			->willReturnCallback(
@@ -2931,8 +2937,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->mock_customer_service
 			->method( 'update_customer_for_user' )
 			->willReturnCallback(
-				static function ( $id, WP_User $user, array $billing ) use ( &$updates ) {
-					$updates[] = [ $id, $user->ID, $billing ];
+				static function ( $id, $user, array $billing ) use ( &$updates ) {
+					$updates[] = [ $id, $billing ];
 					return $id;
 				}
 			);
@@ -2947,22 +2953,38 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$this->mock_order_service->expects( $this->once() )->method( 'update_order_status_from_intent' );
 
 		$this->exercise_with_isolated_shutdown(
-			function () use ( $payment_information, &$customer_id, &$updates, &$sent ) {
+			function () use ( $payment_information, &$customer_id, &$updates, &$sent, $job ) {
 				$result = $this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
 
 				$this->assertSame( 'success', $result['result'] );
 				$this->assertCount( 0, $updates );
 				$this->assertSame( 'cus_mock', $sent[0]['customer'] );
+				// Queued only once checkout is done, after any missing-customer recovery.
+				$this->assertSame( 0, $job->calls, 'The customer update was queued before checkout finished.' );
 
 				$customer_id = self::REPLACEMENT_CUSTOMER_ID;
 			}
 		);
 
+		// Nothing waits for the update on `shutdown`: the response would end only after it.
+		$this->assertCount( 0, $updates );
+		$this->assertSame(
+			[
+				'order_id'     => $order->get_id(),
+				'customer_id'  => 'cus_new',
+				'user_id'      => $shopper->ID,
+				'is_test_mode' => true,
+			],
+			$job->args
+		);
+
+		$this->run_customer_update_job( $job );
+
 		$this->assertCount( 1, $updates );
-		[ $updated_id, $updated_user, $billing ] = $updates[0];
+		[ $updated_id, $billing ] = $updates[0];
 		$this->assertSame( 'cus_new', $updated_id );
-		$this->assertSame( $shopper->ID, $updated_user );
 		$this->assertSame( 'Test Shopper', $billing['name'] );
+		$this->assertSame( 'Name: Test Shopper, Username: ' . $shopper->user_login, $billing['description'] );
 		$this->assertSame( 'checkout@example.org', $billing['email'] );
 		$this->assertSame(
 			[
@@ -2975,6 +2997,237 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			],
 			$billing['address']
 		);
+	}
+
+	public function test_woopay_customer_update_runs_on_shutdown() {
+		$shopper = self::factory()->user->create_and_get(
+			[
+				'role'       => 'customer',
+				'user_email' => self::WOOPAY_SHOPPER_EMAIL,
+			]
+		);
+		$order   = $this->create_billing_order( $shopper->ID );
+
+		$updates = [];
+		$job     = $this->capture_customer_update_job();
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( self::CUSTOMER_ID );
+		// Record the update as the API client sends it: after the `wcpay_api_request_params` filter.
+		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
+			static function ( $customer_id, $user, array $billing ) use ( &$updates ) {
+				$params    = apply_filters( 'wcpay_api_request_params', $billing, 'customers/' . $customer_id, 'POST' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				$updates[] = [ $customer_id, $params['email'] ];
+				return $customer_id;
+			}
+		);
+		$manage = new ReflectionMethod( WC_Payment_Gateway_WCPay::class, 'manage_customer_details_for_order' );
+		$manage->setAccessible( true );
+
+		$this->exercise_with_isolated_shutdown(
+			function () use ( $manage, $order, &$updates ) {
+				$manage->invoke( $this->mock_wcpay_gateway, $order, [ 'is_woopay' => true ] );
+
+				$this->assertSame( [], $updates );
+			}
+		);
+
+		// WooPay sends the email of the order's user, not the one entered at checkout.
+		$this->assertSame( [ [ 'cus_mock', 'woopay-shopper@example.org' ] ], $updates );
+		$this->assertSame( 0, $job->calls );
+	}
+
+	public function test_redirect_payment_queues_the_customer_update() {
+		WC_Payments::mode()->live();
+		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$order   = $this->create_billing_order( $shopper->ID );
+
+		$updates = [];
+		$job     = $this->capture_customer_update_job();
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->with( $shopper->ID )->willReturn( self::CUSTOMER_ID );
+		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
+			static function ( $customer_id ) use ( &$updates ) {
+				$updates[] = $customer_id;
+				return $customer_id;
+			}
+		);
+		$this->mock_wcpay_request( Get_Intention::class, 1, self::REDIRECT_INTENT_ID )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention( [ 'metadata' => [ 'order_id' => (string) $order->get_id() ] ] ) );
+
+		$this->exercise_with_isolated_shutdown(
+			function () use ( $order ) {
+				$this->mock_wcpay_gateway->process_redirect_payment( $order, self::REDIRECT_INTENT_ID, false );
+			}
+		);
+
+		$this->assertSame( [], $updates );
+		$this->assertSame(
+			[
+				'order_id'     => $order->get_id(),
+				'customer_id'  => 'cus_mock',
+				'user_id'      => $shopper->ID,
+				'is_test_mode' => false,
+			],
+			$job->args
+		);
+	}
+
+	public function test_customer_update_job_updates_a_guest_customer_as_a_guest() {
+		WC_Payments::mode()->live();
+		$admin = self::factory()->user->create_and_get( [ 'role' => 'administrator' ] );
+		$order = $this->create_billing_order( 0 );
+		// The job runner can carry a logged-in user's cookies.
+		wp_set_current_user( $admin->ID );
+
+		$updates = [];
+		$this->mock_customer_service->expects( $this->never() )->method( 'get_customer_id_by_user_id' );
+		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
+			static function ( $customer_id, $user, array $billing ) use ( &$updates ) {
+				$updates[] = [ $customer_id, $billing['description'] ];
+				return $customer_id;
+			}
+		);
+
+		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), 'cus_guest', 0, false );
+
+		$this->assertSame( [ [ 'cus_guest', 'Name:  , Guest' ] ], $updates );
+	}
+
+	public function test_customer_update_job_skips_when_the_store_changed_modes() {
+		$shopper     = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$order       = $this->create_billing_order( $shopper->ID );
+		$guest_order = $this->create_billing_order( 0 );
+		WC_Payments::mode()->live();
+
+		$updated = [];
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( 'cus_live' );
+		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
+			static function ( $customer_id ) use ( &$updated ) {
+				$updated[] = $customer_id;
+				return $customer_id;
+			}
+		);
+
+		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), 'cus_test', $shopper->ID, true );
+		// A guest has no user to check, so only the mode check skips this one.
+		$this->mock_wcpay_gateway->update_customer_from_order( $guest_order->get_id(), 'cus_test_guest', 0, true );
+		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), 'cus_live', $shopper->ID, false );
+
+		$this->assertSame( [ 'cus_live' ], $updated );
+	}
+
+	public function test_customer_update_job_skips_a_deleted_order() {
+		WC_Payments::mode()->live();
+		$shopper  = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$deleted  = $this->create_billing_order( $shopper->ID );
+		$order_id = $deleted->get_id();
+		$deleted->delete( true );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->willReturn( self::CUSTOMER_ID );
+		$this->mock_customer_service->expects( $this->never() )->method( 'update_customer_for_user' );
+
+		$this->mock_wcpay_gateway->update_customer_from_order( $order_id, self::CUSTOMER_ID, $shopper->ID, false );
+	}
+
+	/**
+	 * @dataProvider invalid_customer_id_provider
+	 */
+	public function test_customer_update_job_ignores_an_invalid_customer_id( $customer_id ) {
+		WC_Payments::mode()->live();
+		// A guest's job skips the user check, so only the customer ID check can stop it.
+		$order = $this->create_billing_order( 0 );
+
+		$this->mock_customer_service->expects( $this->never() )->method( 'update_customer_for_user' );
+
+		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), $customer_id, 0, false );
+	}
+
+	public function invalid_customer_id_provider(): array {
+		return [
+			'empty string' => [ '' ],
+			'null'         => [ null ],
+		];
+	}
+
+	public function test_customer_update_job_skips_a_customer_the_user_no_longer_uses() {
+		WC_Payments::mode()->live();
+		$shopper = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$order   = $this->create_billing_order( $shopper->ID );
+
+		$this->mock_customer_service->method( 'get_customer_id_by_user_id' )->with( $shopper->ID )->willReturn( self::REPLACEMENT_CUSTOMER_ID );
+		$this->mock_customer_service->expects( $this->never() )->method( 'update_customer_for_user' );
+
+		$this->mock_wcpay_gateway->update_customer_from_order( $order->get_id(), self::CUSTOMER_ID, $shopper->ID, false );
+	}
+
+	public function test_customer_update_job_never_recreates_a_missing_customer() {
+		WC_Payments::mode()->live();
+		$shopper     = self::factory()->user->create_and_get( [ 'role' => 'customer' ] );
+		$user_order  = $this->create_billing_order( $shopper->ID );
+		$guest_order = $this->create_billing_order( 0 );
+		update_user_option( $shopper->ID, WC_Payments_Customer_Service::WCPAY_LIVE_CUSTOMER_ID_OPTION, self::CUSTOMER_ID );
+		WC()->session->set( WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY, null );
+
+		$api_client = $this->getMockBuilder( WC_Payments_API_Client::class )
+			->disableOriginalConstructor()
+			->setMethods( [ 'update_customer', 'create_customer' ] )
+			->getMock();
+		$api_client->expects( $this->exactly( 2 ) )
+			->method( 'update_customer' )
+			->willThrowException( new API_Exception( 'No such customer', 'resource_missing', 400 ) );
+		$api_client->expects( $this->never() )->method( 'create_customer' );
+		$customer_service = new WC_Payments_Customer_Service(
+			$api_client,
+			$this->mock_wcpay_account,
+			$this->createMock( WC_Payments_Session_Service::class ),
+			$this->mock_order_service
+		);
+
+		$property = new ReflectionProperty( WC_Payment_Gateway_WCPay::class, 'customer_service' );
+		$property->setAccessible( true );
+		$property->setValue( $this->mock_wcpay_gateway, $customer_service );
+
+		$this->mock_wcpay_gateway->update_customer_from_order( $user_order->get_id(), self::CUSTOMER_ID, $shopper->ID, false );
+		$this->mock_wcpay_gateway->update_customer_from_order( $guest_order->get_id(), 'cus_guest', 0, false );
+
+		$this->assertSame( 'cus_mock', get_user_option( WC_Payments_Customer_Service::WCPAY_LIVE_CUSTOMER_ID_OPTION, $shopper->ID ) );
+		$this->assertNull( WC()->session->get( WC_Payments_Customer_Service::CUSTOMER_ID_SESSION_KEY ) );
+	}
+
+	/**
+	 * Record the customer-update job a checkout queues.
+	 *
+	 * @return stdClass `calls` (how many were queued) and `args` (the last one's arguments).
+	 */
+	private function capture_customer_update_job(): stdClass {
+		$job = (object) [
+			'calls' => 0,
+			'args'  => [],
+		];
+		$this->mock_action_scheduler_service
+			->method( 'schedule_job' )
+			->willReturnCallback(
+				static function ( $timestamp, $hook, $args ) use ( $job ) {
+					if ( 'wcpay_update_customer_from_order' === $hook ) {
+						++$job->calls;
+						$job->args = $args;
+					}
+				}
+			);
+		return $job;
+	}
+
+	/**
+	 * Run a queued customer-update job the way Action Scheduler does: through the gateway's registered hook.
+	 *
+	 * @param stdClass $job The job, from capture_customer_update_job().
+	 */
+	private function run_customer_update_job( stdClass $job ): void {
+		$this->assertSame( 1, $job->calls, 'Checkout queued no customer update.' );
+		remove_all_actions( 'wcpay_update_customer_from_order' );
+		// The mock's payment method has no ID, and only the main gateway registers the job's hook.
+		$this->mock_wcpay_gateway->id = WC_Payment_Gateway_WCPay::GATEWAY_ID;
+		$this->mock_wcpay_gateway->init_hooks();
+		do_action_ref_array( 'wcpay_update_customer_from_order', array_values( $job->args ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
 	}
 
 	/**
