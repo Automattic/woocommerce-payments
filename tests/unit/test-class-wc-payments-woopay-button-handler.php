@@ -290,6 +290,26 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY_COMMON_CONFIG', 'enqueued' ) );
 	}
 
+	public function test_scripts_register_the_save_user_stylesheet_without_loading_it_with_the_button() {
+		$this->mock_pr->method( 'is_woopay_enabled' )->willReturn( true );
+		$this->mock_woopay_utilities->method( 'is_country_available' )->willReturn( true );
+		$this->mock_express_checkout_helper->method( 'is_cart' )->willReturn( true );
+		$this->mock_express_checkout_helper
+			->method( 'is_express_checkout_method_enabled_at' )
+			->with( 'cart', 'woopay' )
+			->willReturn( true );
+
+		$this->with_shippable_cart(
+			fn() => $this->with_fresh_script_registries(
+				function () {
+					$this->mock_pr->scripts();
+					$this->assertTrue( wp_style_is( 'WCPAY_WOOPAY', 'registered' ) );
+					$this->assertFalse( wp_style_is( 'WCPAY_WOOPAY', 'enqueued' ) );
+				}
+			)
+		);
+	}
+
 	public function test_scripts_register_the_button_but_do_not_load_it_on_the_order_received_page() {
 		$this->use_empty_cart();
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
