@@ -237,16 +237,13 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 				}
 			}
 
-			// Finally check if specified $plugin_name is active.
-			if ( class_exists( 'Automattic\WooCommerce\Admin\PluginsHelper' ) ) {
-				return Automattic\WooCommerce\Admin\PluginsHelper::is_plugin_active( $plugin_slug );
-			} else {
-				if ( ! function_exists( 'is_plugin_active' ) ) {
-					include_once ABSPATH . 'wp-admin/includes/plugin.php';
-				}
-
-				return is_plugin_active( $plugin_slug );
+			// Finally check if specified $plugin_name is active. WooCommerce's PluginsHelper::is_plugin_active() gives the
+			// same answer for a plugin path, but only after get_plugins() has read the header of every plugin file.
+			if ( ! function_exists( 'is_plugin_active' ) ) {
+				include_once ABSPATH . 'wp-admin/includes/plugin.php';
 			}
+
+			return is_plugin_active( $plugin_slug );
 		};
 
 		$is_subscriptions_active = $is_plugin_active( 'woocommerce-subscriptions' );
