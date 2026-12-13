@@ -32,9 +32,13 @@ import {
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
+import {
+	getPaymentDetailsLoadingMessage,
+	isStripeJsWaitError,
+} from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
 import {
+	announceWhenFieldsLoad,
 	clearStripeJsSlowNotice,
 	getBlockedMethodMessage,
 	restoreStripeJsSlowNotices as restoreNotices,
@@ -597,6 +601,11 @@ export const processPayment = (
 				throw new Error( blockedMessage );
 			}
 			const { elements } = components;
+			// The fields don't exist yet: Stripe.js or the order review is still loading.
+			if ( ! elements ) {
+				announceWhenFieldsLoad();
+				throw new Error( getPaymentDetailsLoadingMessage() );
+			}
 
 			// Usually collected long before the shopper submits. Nothing is sent without it.
 			const fingerprint = await collectFingerprint();
