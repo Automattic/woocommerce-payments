@@ -207,7 +207,7 @@ describe( 'Stripe.js slow to load', () => {
 			) );
 		} );
 		eventHandlersFromElementsCreate = {};
-		getFingerprint.mockImplementation( () => 'fingerprint' );
+		getFingerprint.mockResolvedValue( { visitorId: 'fingerprint' } );
 		cardElement = createUpeElement( 'card' );
 		idealElement = createUpeElement( 'ideal' );
 	} );
