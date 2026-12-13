@@ -1661,6 +1661,15 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		$this->assert_script_tag_is_async( $this->get_printed_stripe_js_tag() );
 	}
 
+	public function test_stripe_js_stays_blocking_when_an_unused_dependent_is_registered_before_another_plugin_script() {
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+		wp_register_script( 'unused-stripe-integration', 'https://example.org/unused.js', [ 'stripe' ], '1.0', true );
+		wp_register_script( 'another-stripe-integration', 'https://example.org/other.js', [ 'stripe' ], '1.0', true );
+		wp_enqueue_script( 'another-stripe-integration' );
+
+		$this->assert_printed_stripe_js_tag_is_blocking();
+	}
+
 	/**
 	 * @dataProvider stripe_js_stays_blocking_provider
 	 */
