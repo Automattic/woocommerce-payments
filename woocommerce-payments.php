@@ -113,19 +113,20 @@ function wcpay_prime_option_caches( array $options ) {
  * the two caches are stored that way, and the others have no row until something changes their default.
  *
  * The list is a hint, not a contract: a name left out keeps its own query, and a name nothing reads any more costs
- * no query. Keep it to fixed names: other plugins are still setting up when this runs, so building the list must
- * not read an option or run a filter. Multi-Currency primes its per-currency settings itself.
+ * no query. Keep it to names written out here: other plugins are still setting up when this runs, so building the
+ * list must not read an option or run a filter, and a constant added to a class in the same release is missing while
+ * a manual update leaves the old class file loaded. Multi-Currency primes its per-currency settings itself.
  */
 function wcpay_prime_per_request_options() {
 	$options = [
 		'wcpay_check_subscriptions_eligibility_after_onboarding',
 		'wcpay_account_data',
-		WC_Payments_Features::AMAZON_PAY_FLAG_NAME,
-		WC_Payments_Features::WCPAY_DYNAMIC_CHECKOUT_PLACE_ORDER_BUTTON_FLAG_NAME,
-		WC_Payments_Features::WOOPAY_DIRECT_CHECKOUT_FLAG_NAME,
-		WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME,
-		WC_Payments_Features::MC_CACHE_OPTIMIZED_FLAG_NAME,
-		WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME,
+		'_wcpay_feature_amazon_pay',
+		'_wcpay_feature_dynamic_checkout_place_order_button',
+		'_wcpay_feature_woopay_direct_checkout',
+		'_wcpay_feature_woopay_express_checkout',
+		'_wcpay_feature_mc_cache_optimized',
+		'_wcpay_feature_stripe_js_dahlia',
 		'wcpay_multi_currency_rendering_mode',
 		'wcpay_multi_currency_enable_auto_currency',
 	];
