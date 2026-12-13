@@ -2957,6 +2957,79 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 0.853, $order->get_meta( '_wcpay_multi_currency_stripe_exchange_rate' ) );
 	}
 
+	public function test_attach_exchange_info_to_order_fetches_the_requested_charge_when_another_was_remembered() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::EURO );
+		$order->save();
+
+		$this->mock_wcpay_account
+			->expects( $this->once() )
+			->method( 'get_account_default_currency' )
+			->willReturn( 'usd' );
+
+		// A reused gateway (CLI, cron, renewals) still remembers the previous intent's charge, with its own rate.
+		$intent_charge = new ReflectionProperty( $this->card_gateway, 'intent_charge' );
+		$intent_charge->setAccessible( true );
+		$intent_charge->setValue(
+			$this->card_gateway,
+			WC_Helper_Intention::create_charge(
+				[
+					'id'                  => 'ch_previous',
+					'balance_transaction' => [
+						'id'            => 'txn_previous',
+						'exchange_rate' => 0.65,
+					],
+				]
+			)
+		);
+
+		$charge_request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_mock' );
+		$charge_request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.853 ] ] );
+
+		$this->card_gateway->attach_exchange_info_to_order( $order, 'ch_mock' );
+
+		$this->assertEquals( 0.853, wc_get_order( $order->get_id() )->get_meta( '_wcpay_multi_currency_stripe_exchange_rate' ) );
+	}
+
+	public function test_attach_exchange_info_to_order_fetches_the_charge_when_its_request_filter_has_a_callback() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::EURO );
+		$order->save();
+
+		$this->mock_wcpay_account
+			->expects( $this->once() )
+			->method( 'get_account_default_currency' )
+			->willReturn( 'usd' );
+
+		// The intent's charge carries a usable rate, which would normally save the fetch.
+		$intent_charge = new ReflectionProperty( $this->card_gateway, 'intent_charge' );
+		$intent_charge->setAccessible( true );
+		$intent_charge->setValue(
+			$this->card_gateway,
+			WC_Helper_Intention::create_charge( [ 'balance_transaction' => [ 'exchange_rate' => 0.65 ] ] )
+		);
+
+		$filter_calls = 0;
+		add_filter(
+			'wcpay_get_charge_request',
+			function ( $request ) use ( &$filter_calls ) {
+				++$filter_calls;
+				return $request;
+			}
+		);
+		$charge_request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_mock' );
+		$charge_request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.853 ] ] );
+
+		$this->card_gateway->attach_exchange_info_to_order( $order, 'ch_mock' );
+
+		$this->assertSame( 1, $filter_calls );
+		$this->assertEquals( 0.853, wc_get_order( $order->get_id() )->get_meta( '_wcpay_multi_currency_stripe_exchange_rate' ) );
+	}
+
 	public function test_attach_exchange_info_to_order_swallows_charge_lookup_failure() {
 		// The Stripe exchange rate is analytics-only enrichment (the _wcpay_multi_currency_order_exchange_rate
 		// meta is the reporting fallback), so a Get_Charge failure must not propagate and break the
