@@ -15,7 +15,7 @@ const expressCheckoutButtonUi = {
 		return $expressCheckoutSeparator;
 	},
 
-	// blockUI clears this on `unblock()`, before the overlay finishes fading.
+	// blockUI clears this on `unblock()`.
 	isBlocked: () => !! get$Container().data( 'blockUI.isBlocked' ),
 
 	blockButton: () => {
@@ -34,8 +34,10 @@ const expressCheckoutButtonUi = {
 	},
 
 	// Lifts the overlay without touching visibility, unlike `unblockButton()`.
+	// Without a fade: blockUI's default 400 ms fade-out keeps the overlay over
+	// the button, intercepting taps, after the button is ready again.
 	unblock: () => {
-		get$Container().removeAttr( 'aria-busy' ).unblock();
+		get$Container().removeAttr( 'aria-busy' ).unblock( { fadeOut: 0 } );
 	},
 
 	unblockButton: () => {
@@ -48,6 +50,10 @@ const expressCheckoutButtonUi = {
 			eceButton.mount( expressCheckoutElementId );
 		}
 	},
+
+	// The node the button is mounted in. WooCommerce replaces it when it
+	// re-renders the classic cart totals.
+	getContainer: () => get$Container().get( 0 ) ?? null,
 
 	hideContainer: () => {
 		get$Container().removeClass( 'is-ready' ).hide();
