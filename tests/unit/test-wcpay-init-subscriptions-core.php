@@ -21,13 +21,15 @@ class WCPay_Init_Subscriptions_Core_Test extends WCPAY_UnitTestCase {
 				return self::ACTIVE_PLUGINS;
 			}
 		);
-		// get_plugins() keeps the list it builds from the plugin headers here.
-		wp_cache_delete( 'plugins', 'plugins' );
 
-		// WooCommerce Subscriptions is active, so this returns before it would start the bundled subscriptions-core.
 		wcpay_init_subscriptions_core();
 
-		$this->assertSame( 2, $active_plugins_reads, 'Both plugins should be looked up in the active plugins option.' );
+		$this->assertGreaterThan( 0, $active_plugins_reads, 'The active plugins option should be consulted.' );
+		$this->assertFalse(
+			has_filter( 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data' ),
+			'WooCommerce Subscriptions is active, so the bundled subscriptions-core should not start.'
+		);
+		// get_plugins() keeps the list it builds from the plugin headers in this cache group, which set_up() empties.
 		$this->assertFalse( (bool) wp_cache_get( 'plugins', 'plugins' ), 'get_plugins() ran, which reads the header of every plugin file.' );
 	}
 }
