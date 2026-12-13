@@ -391,7 +391,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		$this->assertFalse( $this->woocommerce_subscriptions->override_selected_currency( false ) );
 	}
 
-	// Each session read unserializes the stored cart, and the override runs on every selected-currency read.
+	// A lookup with no subscription item reads the session cart once.
 	public function test_override_selected_currency_reads_session_cart_once_when_no_subscription_in_cart() {
 		// Arrange: A regular item in the cart object and in the session, so every type check goes on to the session.
 		$cart_items = [
@@ -403,23 +403,27 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		WC()->cart->set_cart_contents( $cart_items );
 		WC()->session->set( 'cart', $cart_items );
 
-		// Arrange: WC_Session::get() passes its key through sanitize_key(), whose filter counts the reads.
-		$session_cart_reads = 0;
-		$count_reads        = function ( $key, $raw_key ) use ( &$session_cart_reads ) {
-			if ( 'cart' === $raw_key ) {
-				++$session_cart_reads;
-			}
-			return $key;
-		};
-		add_filter( 'sanitize_key', $count_reads, 10, 2 );
-
 		// Act.
-		$result = $this->woocommerce_subscriptions->override_selected_currency( false );
-		remove_filter( 'sanitize_key', $count_reads );
+		[ $result, $session_cart_reads ] = $this->override_selected_currency_counting_session_cart_reads();
 
 		// Assert: No currency to override with, after a single read.
 		$this->assertFalse( $result );
 		$this->assertSame( 1, $session_cart_reads );
+	}
+
+	// A renewal in the cart object, the first type checked, is found without reading the session cart.
+	public function test_override_selected_currency_does_not_read_session_cart_when_renewal_in_cart() {
+		// Arrange: A JPY renewal item in the cart object.
+		[ $mock_subscription, $cart_items ] = $this->get_mock_subscription_and_session_cart_items( 'renewal' );
+		$mock_subscription->set_currency( 'JPY' );
+		WC()->cart->set_cart_contents( $cart_items );
+
+		// Act.
+		[ $result, $session_cart_reads ] = $this->override_selected_currency_counting_session_cart_reads();
+
+		// Assert: The renewal's currency, found without reading the session cart.
+		$this->assertSame( 'JPY', $result );
+		$this->assertSame( 0, $session_cart_reads );
 	}
 
 	/**
@@ -1526,6 +1530,28 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		remove_action( $action, $listener );
 
 		return $result;
+	}
+
+	/**
+	 * Calls the override and counts the session cart reads it makes. WC_Session::get() passes its key through
+	 * sanitize_key(), whose filter sees each read.
+	 *
+	 * @return array The override's result and the number of session cart reads.
+	 */
+	private function override_selected_currency_counting_session_cart_reads(): array {
+		$session_cart_reads = 0;
+		$count_reads        = function ( $key, $raw_key ) use ( &$session_cart_reads ) {
+			if ( 'cart' === $raw_key ) {
+				++$session_cart_reads;
+			}
+			return $key;
+		};
+
+		add_filter( 'sanitize_key', $count_reads, 10, 2 );
+		$result = $this->woocommerce_subscriptions->override_selected_currency( false );
+		remove_filter( 'sanitize_key', $count_reads );
+
+		return [ $result, $session_cart_reads ];
 	}
 
 	/**

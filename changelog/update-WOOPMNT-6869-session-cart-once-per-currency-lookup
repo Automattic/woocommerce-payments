@@ -1,4 +1,4 @@
 Significance: patch
 Type: update
 
-Make store pages faster on Multi-Currency stores for shoppers with items in their cart: the saved cart is read once per currency lookup instead of up to twelve times.
+On stores with multiple currencies enabled, WooPayments now reads the saved cart at most once per currency lookup.

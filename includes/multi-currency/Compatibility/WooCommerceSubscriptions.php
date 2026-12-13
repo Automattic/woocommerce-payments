@@ -213,7 +213,7 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 			return $this->current_my_account_subscription->get_currency();
 		}
 
-		// Each session read unserializes the stored cart, and this runs on every selected-currency read,
+		// Each session read unserializes the stored cart, and this runs on each selected-currency lookup,
 		// so the checks below share one read of the session cart.
 		$session_cart = null;
 
@@ -533,11 +533,11 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	 *
 	 * The currency is kept per order, because this runs on every price read.
 	 *
-	 * @param array|null $session_cart The session cart if the caller already read it, null to read it here.
+	 * @param array $session_cart The session cart, already read by the caller.
 	 *
 	 * @return string|false Three letter currency code, or false if the cart is not paying for a signup order.
 	 */
-	private function get_initial_payment_order_currency( ?array $session_cart ) {
+	private function get_initial_payment_order_currency( array $session_cart ) {
 		$cart_item = $this->get_subscription_type_from_cart( 'initial_payment', null, $session_cart );
 		$order_id  = absint( $cart_item['subscription_initial_payment']['order_id'] ?? 0 );
 		if ( ! $order_id ) {
