@@ -1473,6 +1473,49 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods
+	 *
+	 * @param bool     $in_admin               Whether the list is built in an admin context, which skips the currency check.
+	 * @param int      $expected_country_reads How many times the account's country is read.
+	 * @param string[] $expected_ids           The enabled payment method IDs.
+	 */
+	public function test_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods( bool $in_admin, int $expected_country_reads, array $expected_ids ) {
+		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
+		if ( $in_admin ) {
+			// The WordPress test case's tear_down resets the screen.
+			set_current_screen( 'dashboard' );
+		}
+
+		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
+		$this->mock_wcpay_account->expects( $this->exactly( $expected_country_reads ) )->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
+		$this->mock_wcpay_account
+			->method( 'get_cached_account_data' )
+			->willReturn(
+				[
+					'capabilities' => [
+						'card_payments'       => 'active',
+						'affirm_payments'     => 'active',
+						'bancontact_payments' => 'active',
+					],
+				]
+			);
+		// At checkout, a method that fails a check must not end the loop: Affirm's minimum is 35 USD and Bancontact only takes EUR.
+		$this->card_gateway->settings['upe_enabled_payment_method_ids'] = [ Payment_Method::AFFIRM, Payment_Method::BANCONTACT, Payment_Method::CARD ];
+		$this->set_checkout_cart_total( 10 );
+
+		$this->assertSame( $expected_ids, array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
+	}
+
+	public function provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods(): array {
+		return [
+			// Once for the country each method is checked against, once to work out the domestic currency.
+			'checkout' => [ false, 2, [ 'card' ] ],
+			// The amount limits and the currency check are skipped, so the domestic currency is not worked out.
+			'admin'    => [ true, 1, [ 'affirm', 'bancontact', 'card' ] ],
+		];
+	}
+
+	/**
 	 * @dataProvider provider_klarna_limits_follow_customer_billing_country
 	 *
 	 * @param string $account_country Merchant's account country.
@@ -5541,6 +5584,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
 		$afterpay->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::P24, Payment_Method::BANCONTACT ] );
 		$this->prepare_gateway_for_availability_testing( $afterpay );
+
+		$this->assertFalse( $afterpay->is_available() );
+	}
+
+	public function test_disabled_split_gateway_is_unavailable_without_reading_the_account() {
+		$this->card_gateway->update_option( 'enabled', 'yes' );
+		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
+		$afterpay->update_option( 'enabled', 'no' );
+		$afterpay->init_settings();
+
+		// Each per-method check reads the account: its country, capabilities, supported currencies or status.
+		$this->mock_wcpay_account->expects( $this->never() )->method( $this->anything() );
 
 		$this->assertFalse( $afterpay->is_available() );
 	}
