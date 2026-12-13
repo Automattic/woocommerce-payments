@@ -10,6 +10,8 @@
  */
 class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 
+	private const ORDER_ID = '123';
+
 	/**
 	 * System under test.
 	 *
@@ -53,12 +55,11 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 		return [ 'woocommerce_payments' => WC_Payments::get_gateway() ];
 	}
 
-	public function test_classic_checkout_loads_wc_settings_without_the_blocks_scripts() {
+	public function test_classic_checkout_declares_wc_settings_without_the_blocks_scripts() {
 		$this->save_user->register_checkout_page_scripts();
 
 		$this->assertTrue( wp_script_is( 'WCPAY_WOOPAY', 'enqueued' ) );
-		$this->assertContains( 'wc-settings', wp_scripts()->registered['WCPAY_WOOPAY']->deps );
-		$this->assertNotContains( 'wc-blocks-checkout', wp_scripts()->registered['WCPAY_WOOPAY']->deps );
+		$this->assertSame( [ 'wc-settings' ], $this->get_dependencies_declared_beyond_the_build() );
 	}
 
 	public function test_block_checkout_page_declares_the_blocks_scripts_the_section_reads() {
@@ -70,8 +71,36 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 			unset( $GLOBALS['post'] );
 		}
 
-		$deps = wp_scripts()->registered['WCPAY_WOOPAY']->deps;
-		$this->assertContains( 'wc-blocks-checkout', $deps );
-		$this->assertContains( 'wc-blocks-data-store', $deps );
+		$this->assertSame( [ 'wc-settings', 'wc-blocks-checkout', 'wc-blocks-data-store' ], $this->get_dependencies_declared_beyond_the_build() );
+	}
+
+	public function test_pay_for_order_on_the_block_checkout_page_declares_no_blocks_scripts() {
+		global $wp;
+		$GLOBALS['post']             = $this->factory->post->create_and_get( [ 'post_content' => '<!-- wp:woocommerce/checkout /-->' ] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$wp->query_vars['order-pay'] = self::ORDER_ID;
+
+		try {
+			$this->save_user->register_checkout_page_scripts();
+		} finally {
+			unset( $GLOBALS['post'], $wp->query_vars['order-pay'] );
+		}
+
+		$this->assertSame( [ 'wc-settings' ], $this->get_dependencies_declared_beyond_the_build() );
+	}
+
+	/**
+	 * Returns the dependencies `WCPAY_WOOPAY` declares after the ones its built asset file lists.
+	 *
+	 * The built list depends on whatever `dist/` holds (none in CI, the blocks scripts in a build from before this
+	 * change), so it is read the way WooPayments reads it, under a handle of its own, and left out.
+	 *
+	 * @return array
+	 */
+	private function get_dependencies_declared_beyond_the_build(): array {
+		WC_Payments::register_script_with_dependencies( 'woopay-build-only', 'dist/woopay' );
+		$build_dependencies = wp_scripts()->registered['woopay-build-only']->deps;
+		wp_deregister_script( 'woopay-build-only' );
+
+		return array_slice( wp_scripts()->registered['WCPAY_WOOPAY']->deps, count( $build_dependencies ) );
 	}
 }
