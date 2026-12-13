@@ -15,6 +15,14 @@ if ( ! defined( 'ABSPATH' ) ) {
 trait WC_Payments_Subscriptions_Utilities {
 
 	/**
+	 * WooCommerce Subscriptions classes that were not found, each with the number of autoloaders registered and of
+	 * plugin activations at the time.
+	 *
+	 * @var array<string, int[]>
+	 */
+	private static $wcpay_missing_subscriptions_classes = [];
+
+	/**
 	 * Checks if subscriptions are enabled on the site.
 	 *
 	 * Subscriptions functionality is enabled if the WC Subscriptions plugin is active and greater than v 2.2, or the base feature is turned on.
@@ -27,7 +35,7 @@ trait WC_Payments_Subscriptions_Utilities {
 		}
 
 		// TODO update this once we know how the base library feature will be enabled.
-		return class_exists( 'WC_Subscriptions_Core_Plugin' );
+		return self::wcpay_subscriptions_class_exists( 'WC_Subscriptions_Core_Plugin' );
 	}
 
 	/**
@@ -103,7 +111,7 @@ trait WC_Payments_Subscriptions_Utilities {
 	 * @return bool
 	 */
 	public function is_subscription_item_in_cart() {
-		if ( class_exists( 'WC_Subscriptions_Cart' ) && $this->is_subscriptions_enabled() ) {
+		if ( self::wcpay_subscriptions_class_exists( 'WC_Subscriptions_Cart' ) && $this->is_subscriptions_enabled() ) {
 			return WC_Subscriptions_Cart::cart_contains_subscription() || $this->cart_contains_renewal();
 		}
 		return false;
@@ -127,7 +135,7 @@ trait WC_Payments_Subscriptions_Utilities {
 	 * @return bool Whether the plugin is active or not.
 	 */
 	public function is_subscriptions_plugin_active() {
-		return class_exists( 'WC_Subscriptions' );
+		return self::wcpay_subscriptions_class_exists( 'WC_Subscriptions' );
 	}
 
 	/**
@@ -137,6 +145,40 @@ trait WC_Payments_Subscriptions_Utilities {
 	 */
 	public function get_subscriptions_plugin_version() {
 		return class_exists( 'WC_Subscriptions' ) ? WC_Subscriptions::$version : null;
+	}
+
+	/**
+	 * Checks whether a WooCommerce Subscriptions class exists, without repeating a lookup that already failed.
+	 *
+	 * Stores without WooCommerce Subscriptions ask hundreds of times per request, and every failed class_exists()
+	 * runs all registered autoloaders. A failed lookup is remembered until the class is declared, the number of
+	 * registered autoloaders changes or a plugin is activated. This assumes that a class which becomes loadable after
+	 * plugins have loaded brings a new autoloader: WooCommerce Subscriptions and the bundled subscriptions-core each
+	 * register their own. The Jetpack autoloader can gain classes without a new registration, when a plugin is
+	 * activated in the request.
+	 *
+	 * @param string $class_name The class name.
+	 *
+	 * @return bool Whether the class exists.
+	 */
+	private static function wcpay_subscriptions_class_exists( string $class_name ): bool {
+		if ( class_exists( $class_name, false ) ) {
+			return true;
+		}
+
+		// Nothing is remembered before plugins_loaded fires; from then on, the autoloader and activation counts decide.
+		if ( ! did_action( 'plugins_loaded' ) ) {
+			return class_exists( $class_name );
+		}
+
+		$signal = [ count( spl_autoload_functions() ), did_action( 'activated_plugin' ) ];
+		if ( ( self::$wcpay_missing_subscriptions_classes[ $class_name ] ?? null ) === $signal ) {
+			return false;
+		}
+
+		self::$wcpay_missing_subscriptions_classes[ $class_name ] = $signal;
+
+		return class_exists( $class_name );
 	}
 
 	/**
