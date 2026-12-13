@@ -134,6 +134,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const EARLIER_ATTEMPT_INTENT_STATUS = 'requires_action';
 
 	/**
+	 * The charge whose payment method details that attempt stored.
+	 */
+	const EARLIER_ATTEMPT_CHARGE_ID = 'ch_test_earlier_attempt';
+
+	/**
 	 * The status a WooPayments attempt stores when its 3DS step failed.
 	 */
 	const FAILED_ATTEMPT_INTENT_STATUS = 'requires_payment_method';
@@ -755,6 +760,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_order_paid_with_other_gateway_loses_the_earlier_attempt() {
 		$order = $this->create_order_with_payment_details( self::OTHER_GATEWAY_ID );
 		$this->order_service->set_intention_status_for_order( $order, self::EARLIER_ATTEMPT_INTENT_STATUS );
+		$order->update_meta_data( '_wcpay_payment_method_details_charge_id', self::EARLIER_ATTEMPT_CHARGE_ID );
 		$this->order_service->store_payment_method_details( $order, self::LINK_PAYMENT_METHOD_DETAILS );
 
 		$this->order_service->maybe_remove_payment_details_for_other_gateway( $order );
@@ -763,6 +769,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $order->get_meta( '_stripe_customer_id' ) );
 		$this->assertSame( '', $order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
 		$this->assertSame( '', $order->get_meta( '_intent_id' ) );
 		$this->assertSame( '', $order->get_meta( '_intention_status' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_mode' ) );
@@ -6114,7 +6121,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->order_service->attach_intent_info_to_order( $this->order, $card_retry_intent );
 
-		$this->assertSame( '', wc_get_order( $this->order->get_id() )->get_meta( '_wcpay_payment_method_details' ) );
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
 	}
 
 	public function test_attach_intent_without_charge_removes_payment_method_details_when_no_intent_is_stored() {
