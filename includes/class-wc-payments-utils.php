@@ -1661,6 +1661,25 @@ class WC_Payments_Utils {
 	}
 
 	/**
+	 * Whether WooPayments may hold back the checkout scripts and styles that only serve a payment form: true on the
+	 * order-received endpoint, unless order-pay is also in the request, since WooCommerce then renders the payment form.
+	 *
+	 * Internal to WooPayments: not a page-type check for other code, and it may change with the assets it gates.
+	 * (Not tagged `@internal`: for a class in the global namespace, PHPStan then rejects every caller outside it.)
+	 *
+	 * @return bool
+	 */
+	public static function is_order_receipt_page(): bool {
+		global $wp;
+
+		// WooCommerce's own test, without its `woocommerce_is_order_received_page` filter: plugins that show the
+		// checkout form elsewhere return true from it on that form, which needs these assets.
+		$checkout_page_id = wc_get_page_id( 'checkout' );
+
+		return $checkout_page_id > 0 && is_page( $checkout_page_id ) && isset( $wp->query_vars['order-received'] ) && ! is_checkout_pay_page();
+	}
+
+	/**
 	 * Determine if the request that's currently being processed is a Store API request.
 	 *
 	 * @return bool True if request is a Store API request, false otherwise.
