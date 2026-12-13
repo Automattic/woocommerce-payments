@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\Jetpack\Constants;
+
 /**
  * Tests for the per-request option priming in woocommerce-payments.php.
  */
@@ -31,6 +33,7 @@ class WCPay_Option_Priming_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
+		Constants::clear_single_constant( 'DOING_AJAX' );
 		set_current_screen( 'front' );
 		parent::tear_down();
 	}
@@ -67,6 +70,20 @@ class WCPay_Option_Priming_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 1, $queries_on_the_front_end );
 		$this->assertSame( 0, $queries_in_admin );
+	}
+
+	public function test_admin_page_options_are_not_primed_on_admin_ajax_requests() {
+		set_current_screen( self::ADMIN_SCREEN );
+		Constants::set_constant( 'DOING_AJAX', true );
+
+		$this->prime_from_a_cold_cache();
+		$queries = $this->count_queries(
+			static function () {
+				get_option( self::ADMIN_OPTION );
+			}
+		);
+
+		$this->assertSame( 1, $queries );
 	}
 
 	public function test_nothing_is_primed_with_a_persistent_object_cache() {

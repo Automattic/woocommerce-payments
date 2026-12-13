@@ -130,9 +130,9 @@ function wcpay_prime_per_request_options() {
 		'wcpay_multi_currency_enable_auto_currency',
 	];
 
-	// Admin AJAX requests do not read these, but get them in the same query: telling them apart with
-	// wp_doing_ajax() would run its filter this early.
-	if ( is_admin() ) {
+	// Admin AJAX requests do not read these. The constant rather than wp_doing_ajax(), whose filter must not run
+	// this early; admin-ajax.php defines it before plugins load.
+	if ( is_admin() && ! Automattic\Jetpack\Constants::is_true( 'DOING_AJAX' ) ) {
 		array_push(
 			$options,
 			'wcpay_should_redirect_to_onboarding',
