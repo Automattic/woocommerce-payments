@@ -532,12 +532,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_should_show_woopay_button_page_not_supported() {
-		$gateway_passes       = 0;
-		$count_gateway_passes = static function ( $gateways ) use ( &$gateway_passes ) {
-			++$gateway_passes;
-			return $gateways;
-		};
-		add_filter( 'woocommerce_available_payment_gateways', $count_gateway_passes );
+		$gateway_passes_before = did_filter( 'woocommerce_available_payment_gateways' );
 
 		$this->mock_pr
 			->expects( $this->never() )
@@ -564,16 +559,13 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->method( 'is_express_checkout_method_enabled_at' );
 
 		$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
-		$this->assertSame( 0, $gateway_passes );
+		$this->assertSame( $gateway_passes_before, did_filter( 'woocommerce_available_payment_gateways' ) );
 	}
 
 	public function test_should_show_woopay_button_builds_gateways_on_page_not_supported() {
-		$gateway_builds       = 0;
-		$count_gateway_builds = static function () use ( &$gateway_builds ) {
-			++$gateway_builds;
-			return []; // Keeps gateway constructors out of the throwaway registry.
-		};
-		add_filter( 'woocommerce_payment_gateways', $count_gateway_builds, PHP_INT_MAX );
+		// Keeps gateway constructors out of the throwaway registry.
+		add_filter( 'woocommerce_payment_gateways', '__return_empty_array', PHP_INT_MAX );
+		$gateway_builds_before = did_filter( 'woocommerce_payment_gateways' );
 
 		$registry = new ReflectionProperty( WC_Payment_Gateways::class, '_instance' );
 		if ( PHP_VERSION_ID < 80100 ) {
@@ -585,10 +577,10 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
 		} finally {
 			$registry->setValue( null, $original_registry );
-			remove_filter( 'woocommerce_payment_gateways', $count_gateway_builds, PHP_INT_MAX );
+			remove_filter( 'woocommerce_payment_gateways', '__return_empty_array', PHP_INT_MAX );
 		}
 
-		$this->assertSame( 1, $gateway_builds );
+		$this->assertSame( $gateway_builds_before + 1, did_filter( 'woocommerce_payment_gateways' ) );
 	}
 
 	public function test_should_show_woopay_button_country_not_supported() {
