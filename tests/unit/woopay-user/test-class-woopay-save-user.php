@@ -159,15 +159,19 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 	 * Returns the dependencies `WCPAY_WOOPAY` declares after the ones its built asset file lists.
 	 *
 	 * The built list depends on whatever `dist/` holds (none in CI, the blocks scripts in a build from before this
-	 * change), so it is read the way WooPayments reads it, under a handle of its own, and left out.
+	 * change), so it is read the way WooPayments reads it, under a handle of its own, and left out. On WordPress 6.3
+	 * and older WooPayments may append `wp-polyfill` to every bundle's list, after the declared ones, so it is left out
+	 * of both lists.
 	 *
 	 * @return array
 	 */
 	private function get_dependencies_declared_beyond_the_build(): array {
 		WC_Payments::register_script_with_dependencies( 'woopay-build-only', 'dist/woopay' );
-		$build_dependencies = wp_scripts()->registered['woopay-build-only']->deps;
+		$build_dependencies = array_diff( wp_scripts()->registered['woopay-build-only']->deps, [ 'wp-polyfill' ] );
 		wp_deregister_script( 'woopay-build-only' );
 
-		return array_slice( wp_scripts()->registered['WCPAY_WOOPAY']->deps, count( $build_dependencies ) );
+		$dependencies = array_diff( wp_scripts()->registered['WCPAY_WOOPAY']->deps, [ 'wp-polyfill' ] );
+
+		return array_slice( $dependencies, count( $build_dependencies ) );
 	}
 }
