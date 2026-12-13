@@ -567,6 +567,30 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 0, $gateway_passes );
 	}
 
+	public function test_should_show_woopay_button_builds_gateways_on_page_not_supported() {
+		$gateway_builds       = 0;
+		$count_gateway_builds = static function () use ( &$gateway_builds ) {
+			++$gateway_builds;
+			return []; // Keeps gateway constructors out of the throwaway registry.
+		};
+		add_filter( 'woocommerce_payment_gateways', $count_gateway_builds, PHP_INT_MAX );
+
+		$registry = new ReflectionProperty( WC_Payment_Gateways::class, '_instance' );
+		if ( PHP_VERSION_ID < 80100 ) {
+			$registry->setAccessible( true );
+		}
+		$original_registry = $registry->getValue();
+		try {
+			$registry->setValue( null, null );
+			$this->assertFalse( $this->mock_pr->should_show_woopay_button() );
+		} finally {
+			$registry->setValue( null, $original_registry );
+			remove_filter( 'woocommerce_payment_gateways', $count_gateway_builds, PHP_INT_MAX );
+		}
+
+		$this->assertSame( 1, $gateway_builds );
+	}
+
 	public function test_should_show_woopay_button_country_not_supported() {
 		$this->mock_pr
 			->method( 'is_woopay_enabled' )
