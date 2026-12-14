@@ -399,6 +399,50 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 	}
 
 	/**
+	 * Returns a subscription that the order renews or resubscribes to in another currency than the order's.
+	 *
+	 * A renewal or resubscribe checked out through the cart is rebuilt from the subscription's own amounts, so
+	 * WooPayments refuses to charge it in another currency unless the
+	 * `wcpay_refuse_subscription_payment_in_another_currency` filter allows it.
+	 *
+	 * @param WC_Order $order                     The order being paid.
+	 * @param bool     $is_woopay_preflight_check Whether this is a WooPay preflight check WooPay proved it sent.
+	 *
+	 * @return WC_Subscription|null The first subscription in another currency, or null.
+	 */
+	private function get_subscription_in_another_currency( $order, bool $is_woopay_preflight_check ) {
+		// A subscription only reaches the gateway to change its payment method.
+		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) || wcs_is_subscription( $order ) ) {
+			return null;
+		}
+
+		$subscriptions = array_values( wcs_get_subscriptions_for_order( $order, [ 'order_type' => [ 'renewal', 'resubscribe' ] ] ) );
+
+		// WooPay's preflight check places the order before an early renewal or resubscribe is linked to its
+		// subscription, so also read the cart the order was built from (an order built from the cart is in its currency).
+		// Only there: on other routes, such as the order-pay page, the cart can hold a renewal unrelated to the order.
+		if ( $is_woopay_preflight_check && WC()->cart instanceof WC_Cart && get_woocommerce_currency() === $order->get_currency() ) {
+			$cart_items = [
+				'subscription_renewal'     => wcs_cart_contains_renewal(),
+				'subscription_resubscribe' => wcs_cart_contains_resubscribe(),
+			];
+			foreach ( $cart_items as $key => $cart_item ) {
+				if ( isset( $cart_item[ $key ]['subscription_id'] ) ) {
+					$subscriptions[] = wcs_get_subscription( $cart_item[ $key ]['subscription_id'] );
+				}
+			}
+		}
+
+		foreach ( $subscriptions as $subscription ) {
+			if ( $subscription instanceof WC_Subscription && $subscription->get_currency() !== $order->get_currency() ) {
+				return $subscription;
+			}
+		}
+
+		return null;
+	}
+
+	/**
 	 * Process a scheduled subscription payment.
 	 *
 	 * @param float    $amount The amount to charge.

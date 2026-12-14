@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Renew Stripe Billing subscriptions whose payment method changes after a renewal payment was due.

@@ -1134,6 +1134,11 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	public function enqueue_add_fee_breakdown_to_order_notes_from_webhook( WC_Order $order, string $intent_id ): void {
+		// The webhook only forwards PaymentIntents, but this method is public: other callers get the same check.
+		if ( $this->should_skip_fee_breakdown( $order->get_id(), $intent_id ) ) {
+			return;
+		}
+
 		// Card-funded too: the checkout may not have known the funding, and a payment still gets one note.
 		if ( ! $this->should_write_fee_breakdown_note_from_webhook( $order ) ) {
 			return;
@@ -1154,6 +1159,11 @@ class WC_Payments_Order_Service {
 	 * @param bool   $is_test_mode Whether to run the CRON job in test mode.
 	 */
 	public function add_fee_breakdown_to_order_notes( $order_id, $intent_id, $is_test_mode = false ) {
+		// Also covers jobs scheduled for a SetupIntent before enqueuing skipped them.
+		if ( $this->should_skip_fee_breakdown( $order_id, $intent_id ) ) {
+			return;
+		}
+
 		// Since this CRON job may have been created in test_mode, when the CRON job runs, it
 		// may lose the test_mode context. So, instead, we pass that context when creating
 		// the CRON job and apply the context here.
@@ -3321,10 +3331,17 @@ class WC_Payments_Order_Service {
 					// Canceling can't be undone and the switch may be a mistake, so the merchant decides.
 					if ( $is_open_authorization && ! $is_woopayments_order ) {
 						$transaction_url = WC_Payments_Utils::compose_transaction_url( $intent_id, $charge->get_id() );
-						$note            = sprintf(
+						// Uncaptured captures only the order's transaction ID, which the other payment method may have replaced.
+						if ( $order->get_transaction_id() === $intent_id ) {
+							/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
+							$note_text = __( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. Capture it under Payments > Transactions > Uncaptured, or let it expire.', 'woocommerce-payments' );
+						} else {
+							/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
+							$note_text = __( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. It can no longer be captured from this order and will expire.', 'woocommerce-payments' );
+						}
+						$note = sprintf(
 							WC_Payments_Utils::esc_interpolated_html(
-								/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
-								__( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. Capture it under Payments > Transactions > Uncaptured, or let it expire.', 'woocommerce-payments' ),
+								$note_text,
 								[ 'a' => ! empty( $transaction_url ) ? '<a href="%2$s" target="_blank" rel="noopener noreferrer">' : '<code>' ]
 							),
 							esc_html( WC_Payments_Utils::get_transaction_url_id( $intent_id, $charge->get_id() ) ),
@@ -4676,6 +4693,10 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	private function enqueue_add_fee_breakdown_to_order_notes( WC_Order $order, string $intent_id, ?string $amazon_pay_funding_type = null ) {
+		if ( $this->should_skip_fee_breakdown( $order->get_id(), $intent_id ) ) {
+			return;
+		}
+
 		if ( $this->should_write_fee_breakdown_note_from_webhook( $order, $amazon_pay_funding_type ) ) {
 			WC_Payments::get_action_scheduler_service()->schedule_job(
 				time() + HOUR_IN_SECONDS,
@@ -4723,6 +4744,33 @@ class WC_Payments_Order_Service {
 		}
 		$type = $charge->get_payment_method_details()['amazon_pay']['funding']['type'] ?? null;
 		return is_string( $type ) ? $type : null;
+	}
+
+	/**
+	 * Whether to skip the Fee details note because the intent is not a PaymentIntent, the only intent with a charge
+	 * and fees. Logs the skip.
+	 *
+	 * A $0 order, such as a WooCommerce Subscriptions resubscribe, completes from a SetupIntent (`seti_`), and the
+	 * timeline endpoint rejects any intent ID but a PaymentIntent's with a 400.
+	 *
+	 * @param int|string $order_id  The order ID, for the log.
+	 * @param mixed      $intent_id The intent ID. Mixed because the job callback's argument is untyped.
+	 *
+	 * @return bool
+	 */
+	private function should_skip_fee_breakdown( $order_id, $intent_id ): bool {
+		if ( is_string( $intent_id ) && 0 === strpos( $intent_id, 'pi_' ) ) {
+			return false;
+		}
+
+		Logger::log(
+			sprintf(
+				'Skipping the fee breakdown note for order %1$s: %2$s is not a payment intent.',
+				$order_id,
+				is_string( $intent_id ) ? $intent_id : wp_json_encode( $intent_id )
+			)
+		);
+		return true;
 	}
 
 	/**
