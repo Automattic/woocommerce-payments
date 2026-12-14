@@ -40,7 +40,7 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get authorizations summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts and total authorized amount for pending authorizations. Answers \'how much money is held in uncaptured authorizations?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'Return aggregate counts and total authorized amount for pending authorizations. Answers \'how much money is held in uncaptured authorizations?\'. When the authorizations span more than one currency (see all_currencies), total and currency are null and mixed_currencies is true, because no single amount exists.', 'woocommerce-payments' ),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -73,6 +73,27 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 	 * @return array|\WP_Error
 	 */
 	public static function execute( $_unused_input = null ) {
-		return AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/authorizations/summary' );
+		$result = AbilitiesRegistrar::delegate_to_rest_controller( 'GET', '/wc/v3/payments/authorizations/summary' );
+
+		if ( ! is_array( $result ) ) {
+			return $result;
+		}
+
+		$currencies = $result['all_currencies'] ?? null;
+		if ( ! is_array( $currencies ) ) {
+			return $result;
+		}
+
+		if ( count( $currencies ) < 2 ) {
+			return $result;
+		}
+
+		// The server adds amounts across currencies and labels the sum with one of them.
+		$result['total']            = null;
+		$result['currency']         = null;
+		$result['mixed_currencies'] = true;
+		$result['note']             = __( 'Authorizations span more than one currency, so there is no single total. List them with woocommerce-payments/get-authorizations to sum each currency.', 'woocommerce-payments' );
+
+		return $result;
 	}
 }
