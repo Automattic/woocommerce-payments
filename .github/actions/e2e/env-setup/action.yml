@@ -25,6 +25,14 @@ runs:
       shell: bash
       run: corepack enable
 
+    # A stalled cache download otherwise blocks the job for 10 minutes before
+    # actions/cache gives up. Every cache in this action can be reinstalled,
+    # downloaded or rebuilt in well under 2 minutes. Composite actions have no
+    # action-wide env, so set it for the rest of the job.
+    - name: Limit cache download time
+      shell: bash
+      run: echo "SEGMENT_DOWNLOAD_TIMEOUT_MINS=2" >> "$GITHUB_ENV"
+
     # Use node version from .nvmrc. Jobs that receive a prebuilt client install
     # only the E2E package (see below), so they skip restoring the ~290 MB pnpm store.
     - name: Setup NodeJS
@@ -121,10 +129,14 @@ runs:
       uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
       with:
         path: ~/.cache/ms-playwright
-        key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
+        # v2: the v1 entry for 1.65.1 holds older browser builds (1254), and
+        # cache entries cannot be overwritten.
+        key: ${{ runner.os }}-playwright-v2-${{ steps.playwright-version.outputs.version }}
 
+    # Runs on cache hits too: it is close to a no-op when the browsers are
+    # present, and it fills in anything a partial cache entry is missing. This
+    # is the only Playwright install in the E2E jobs.
     - name: Install Playwright browsers
-      if: ${{ steps.playwright-cache.outputs.cache-hit != 'true' }}
       shell: bash
       run: tests/e2e/node_modules/.bin/playwright install chromium
 

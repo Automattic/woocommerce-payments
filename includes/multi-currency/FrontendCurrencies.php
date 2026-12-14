@@ -29,6 +29,16 @@ class FrontendCurrencies {
 	private const ORDER_READ_BACKTRACE_DEPTH = 40;
 
 	/**
+	 * How many innermost backtrace frames to scan for the order setter that asked for the decimals.
+	 *
+	 * WC_Abstract_Order::set_total() and set_total_tax() call wc_get_price_decimals(), which runs the
+	 * filter through apply_filters(), so the setter sits a fixed few frames below the callback.
+	 *
+	 * @var int
+	 */
+	private const ORDER_SETTER_BACKTRACE_DEPTH = 10;
+
+	/**
 	 * Multi-Currency instance.
 	 *
 	 * @var MultiCurrency
@@ -145,6 +155,13 @@ class FrontendCurrencies {
 	private $maybe_loading_order = false;
 
 	/**
+	 * Currencies of the orders wc_save_order_items() is saving (innermost last).
+	 *
+	 * @var array
+	 */
+	private $saving_order_currencies = [];
+
+	/**
 	 * Constructor.
 	 *
 	 * @param MultiCurrency                      $multi_currency       The MultiCurrency instance.
@@ -219,7 +236,50 @@ class FrontendCurrencies {
 	 * @return bool
 	 */
 	private function is_storefront_request(): bool {
-		return ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
+		return ! Utils::is_admin_request() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
+	}
+
+	/**
+	 * Initializes the hook that keeps an order's amounts at its own currency's precision.
+	 *
+	 * Registered in every context, the storefront included, where get_price_decimals() runs after it at the
+	 * same priority; get_order_price_decimals() says why the storefront needs it too.
+	 *
+	 * @return void
+	 */
+	public function init_order_hooks() {
+		add_filter( 'wc_get_price_decimals', [ $this, 'get_order_price_decimals' ], 900 );
+		add_action( 'woocommerce_before_save_order_items', [ $this, 'init_saving_order_currency' ] );
+		add_action( 'woocommerce_saved_order_items', [ $this, 'clear_saving_order_currency' ] );
+	}
+
+	/**
+	 * Returns the number of decimals for WooCommerce, in every context, the storefront included.
+	 *
+	 * On the storefront get_price_decimals() only raises the decimals for enabled currencies or an order the
+	 * route names, so an order read again at payment time in a currency that is no longer enabled (e.g. a
+	 * subscription renewal) relies on this filter to keep its cents.
+	 *
+	 * The value from the earlier filters is returned untouched, except when the total or total tax setter of
+	 * an order in a currency other than the store's asks for it. Those round the amount they store, also
+	 * while the order is read, so the decimals are raised to the order's own currency's and an order in a
+	 * currency with more decimals than the store's is not rounded to the store's. The same applies while
+	 * wc_save_order_items() saves such an order, which rounds its tax lines and totals without going through
+	 * those setters. Orders in the store currency keep the store's decimals.
+	 *
+	 * @param mixed $decimals The decimals from the earlier filters.
+	 *
+	 * @return mixed The decimals.
+	 */
+	public function get_order_price_decimals( $decimals ) {
+		$order    = $this->get_order_asking_for_decimals();
+		$currency = null !== $order ? $order->get_currency( 'edit' ) : $this->get_saving_order_currency();
+
+		if ( ! is_string( $currency ) || '' === $currency || $this->get_store_currency()->get_code() === $currency ) {
+			return $decimals;
+		}
+
+		return max( absint( $decimals ), absint( $this->localization_service->get_currency_format( $currency )['num_decimals'] ) );
 	}
 
 	/**
@@ -585,8 +645,11 @@ class FrontendCurrencies {
 	}
 
 	/**
-	 * Fixes the decimals for the store currency when shipping rates are being determined.
-	 * Our `wc_get_price_decimals` filter returns the decimals for the selected currency during this calculation, which leads to incorrect results.
+	 * Sets the decimals WooCommerce rounds a shipping rate's cost to.
+	 *
+	 * Where FrontendPrices::convert_shipping_method_rate_cost() is registered it may have converted the cost
+	 * to the selected currency, so that currency's decimals are kept as well as the store currency's.
+	 * Elsewhere the cost is in the store currency.
 	 *
 	 * @param array  $args   The argument array to be filtered.
 	 * @param object $_unused_method The shipping method being calculated.
@@ -594,7 +657,13 @@ class FrontendCurrencies {
 	 * @return array
 	 */
 	public function fix_price_decimals_for_shipping_rates( array $args, $_unused_method ): array {
-		$args['price_decimals'] = absint( $this->localization_service->get_currency_format( $this->get_store_currency()->get_code() )['num_decimals'] );
+		$decimals = absint( $this->localization_service->get_currency_format( $this->get_store_currency()->get_code() )['num_decimals'] );
+
+		if ( false !== has_filter( 'woocommerce_shipping_method_add_rate_args', [ $this->multi_currency->get_frontend_prices(), 'convert_shipping_method_rate_cost' ] ) ) {
+			$decimals = max( $decimals, absint( $this->localization_service->get_currency_format( $this->multi_currency->get_selected_currency()->get_code() )['num_decimals'] ) );
+		}
+
+		$args['price_decimals'] = $decimals;
 		return $args;
 	}
 
@@ -699,6 +768,37 @@ class FrontendCurrencies {
 	}
 
 	/**
+	 * Records the currency of the order whose items are being saved.
+	 *
+	 * Runs on `woocommerce_before_save_order_items`. Entries left by a save that ended without its after
+	 * hook (it threw and the exception was caught) are dropped first: this save is already on the stack,
+	 * so the valid existing depth is the live count minus one.
+	 *
+	 * @param mixed $order_id The id of the order whose items are being saved.
+	 *
+	 * @return void
+	 */
+	public function init_saving_order_currency( $order_id ) {
+		if ( $this->saving_order_currencies ) {
+			$this->saving_order_currencies = array_slice( $this->saving_order_currencies, 0, max( 0, $this->count_order_item_saves() - 1 ) );
+		}
+
+		$order    = wc_get_order( $order_id );
+		$currency = $order instanceof WC_Order ? $order->get_currency( 'edit' ) : '';
+
+		$this->saving_order_currencies[] = $currency ? $currency : null;
+	}
+
+	/**
+	 * Releases the currency recorded by init_saving_order_currency(). Runs on `woocommerce_saved_order_items`.
+	 *
+	 * @return void
+	 */
+	public function clear_saving_order_currency() {
+		array_pop( $this->saving_order_currencies );
+	}
+
+	/**
 	 * Gets the currency code for us to use.
 	 *
 	 * @return string|null Three letter currency code.
@@ -789,6 +889,77 @@ class FrontendCurrencies {
 		}
 
 		return $this->utils->is_call_in_backtrace( $calls );
+	}
+
+	/**
+	 * Returns the order whose set_total() or set_total_tax() called wc_get_price_decimals(), if one did.
+	 *
+	 * Only the setters WC_Abstract_Order declares match, as inherited or through parent:: calls; a subclass's
+	 * own override asks for the decimals it wants and is left alone.
+	 *
+	 * Scans a few frames without arguments, so the common case stays cheap.
+	 *
+	 * @return \WC_Abstract_Order|null
+	 */
+	private function get_order_asking_for_decimals() {
+		$frames = debug_backtrace( DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS, self::ORDER_SETTER_BACKTRACE_DEPTH ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+		foreach ( $frames as $index => $frame ) {
+			if ( 'wc_get_price_decimals' !== $frame['function'] || isset( $frame['class'] ) ) {
+				continue;
+			}
+
+			$caller = $frames[ $index + 1 ] ?? null;
+			if (
+				null === $caller
+				|| ! in_array( $caller['function'], [ 'set_total', 'set_total_tax' ], true )
+				|| ! isset( $caller['class'] )
+				|| \WC_Abstract_Order::class !== $caller['class']
+			) {
+				return null;
+			}
+
+			$order = $caller['object'] ?? null;
+			return $order instanceof \WC_Abstract_Order ? $order : null;
+		}
+
+		return null;
+	}
+
+	/**
+	 * Returns the currency of the innermost order whose items are being saved, if a save is running.
+	 *
+	 * The stack is reconciled against the live wc_save_order_items() frames, so a save that threw before
+	 * its after hook does not keep its currency for the rest of the request.
+	 *
+	 * @return string|null
+	 */
+	private function get_saving_order_currency() {
+		if ( empty( $this->saving_order_currencies ) ) {
+			return null;
+		}
+
+		$active_saves = $this->count_order_item_saves();
+		if ( count( $this->saving_order_currencies ) > $active_saves ) {
+			$this->saving_order_currencies = array_slice( $this->saving_order_currencies, 0, $active_saves );
+		}
+
+		$currency = end( $this->saving_order_currencies );
+		return false === $currency ? null : $currency;
+	}
+
+	/**
+	 * Counts the wc_save_order_items() calls on the current stack. Only runs while a save is recorded.
+	 *
+	 * @return int
+	 */
+	private function count_order_item_saves(): int {
+		$count = 0;
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_IGNORE_ARGS ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			if ( 'wc_save_order_items' === $frame['function'] && ! isset( $frame['class'] ) ) {
+				++$count;
+			}
+		}
+		return $count;
 	}
 
 	/**

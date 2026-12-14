@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Multi-Currency: keep the cents of orders and converted shipping rates in currencies with more decimals than the store currency, so wp-admin captures charge the full authorized amount.

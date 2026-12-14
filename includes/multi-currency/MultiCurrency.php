@@ -7,6 +7,7 @@
 
 namespace WCPay\MultiCurrency;
 
+use WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyException;
 use WCPay\MultiCurrency\Exceptions\InvalidCurrencyRateException;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
@@ -174,6 +175,15 @@ class MultiCurrency {
 	 * @var Currency[]|null
 	 */
 	protected $enabled_currencies;
+
+	/**
+	 * Codes of currencies with no known exchange rate: no positive fetched rate, and not in manual
+	 * mode with a positive stored manual rate. They stay available and enabled, so the merchant's
+	 * settings are unchanged, but a shopper's selection of one is not used until a rate is known.
+	 *
+	 * @var array<string, true>
+	 */
+	private $currencies_without_rate = [];
 
 	/**
 	 * Instance of MultiCurrencySettingsInterface.
@@ -376,7 +386,7 @@ class MultiCurrency {
 		add_action( 'woocommerce_after_calculate_totals', [ $this, 'record_cart_totals_currency' ], PHP_INT_MAX );
 		add_action( 'woocommerce_cart_emptied', [ $this, 'clear_cart_totals_currency' ] );
 
-		$is_frontend_request = ! is_admin() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
+		$is_frontend_request = ! Utils::is_admin_request() && ! defined( 'DOING_CRON' ) && ! Utils::is_admin_api_request();
 
 		if ( $is_frontend_request || Utils::is_store_api_request() ) {
 			// Make sure that this runs after the main init function.
@@ -601,6 +611,8 @@ class MultiCurrency {
 		$admin_notices->init_hooks();
 		$user_settings->init_hooks();
 		$analytics->init_hooks();
+		// In every context, the storefront included, and before the storefront price hooks below.
+		$this->frontend_currencies->init_order_hooks();
 
 		// Use async (client-side) rendering only when should_use_async_rendering()
 		// is true: cache-optimized mode, no active session, and not a Store API
@@ -1068,10 +1080,17 @@ class MultiCurrency {
 	 * Multi-Currency has nothing of its own to assert, so a third-party `woocommerce_currency`
 	 * filter should be left alone.
 	 *
-	 * A compatibility override always counts. A stored session or user-meta code only counts when
-	 * more than one currency is enabled: with a single currency nothing could have been selected,
-	 * so a stored code is stale state (an old `?currency=` link, meta from a time the store had more
-	 * currencies), not a choice to assert over other plugins' filters.
+	 * A compatibility override always counts while its currency is enabled. The Subscriptions compatibility's own
+	 * override also counts after the merchant disables that currency, as long as it is still available and has a known
+	 * exchange rate: a cart rebuilt from a subscription or order keeps that order's amounts, so it keeps the order's
+	 * currency too.
+	 *
+	 * A stored session or user-meta code only counts when more than one currency is enabled: with a
+	 * single currency nothing could have been selected, so a stored code is stale state (an old
+	 * `?currency=` link, meta from a time the store had more currencies), not a choice to assert over
+	 * other plugins' filters.
+	 *
+	 * A stored code for a currency with no known exchange rate doesn't count either, until a rate is known.
 	 *
 	 * @return Currency|null
 	 */
@@ -1080,7 +1099,7 @@ class MultiCurrency {
 		$override_code      = $this->compatibility->override_selected_currency();
 
 		if ( $override_code ) {
-			return $enabled_currencies[ $override_code ] ?? null;
+			return $enabled_currencies[ $override_code ] ?? $this->get_disabled_subscription_currency( $override_code );
 		}
 
 		if ( count( $enabled_currencies ) < 2 ) {
@@ -1090,6 +1109,10 @@ class MultiCurrency {
 		$stored_code = $this->get_stored_currency_code();
 
 		if ( null === $stored_code || '' === $stored_code ) {
+			return null;
+		}
+
+		if ( isset( $this->currencies_without_rate[ $stored_code ] ) ) {
 			return null;
 		}
 
@@ -1103,6 +1126,30 @@ class MultiCurrency {
 	 */
 	public function get_selected_currency(): Currency {
 		return $this->get_explicit_selected_currency() ?? $this->get_default_currency();
+	}
+
+	/**
+	 * Gets the available currency for an override code the Subscriptions compatibility supplied, enabled or not.
+	 *
+	 * A disabled currency has no manual rate, so without a fetched rate the cart's other prices would be converted
+	 * at the 1.0 placeholder. Such a currency doesn't count, as for a stored selection.
+	 *
+	 * @param mixed $code The override code, which is not an enabled currency.
+	 *
+	 * @return Currency|null Null if another source supplied the code, or the currency isn't available or has no rate.
+	 */
+	private function get_disabled_subscription_currency( $code ): ?Currency {
+		foreach ( $this->compatibility->get_compatibility_classes() as $compatibility_class ) {
+			if ( $compatibility_class instanceof WooCommerceSubscriptions && $compatibility_class->is_overridden_currency( $code ) ) {
+				if ( isset( $this->currencies_without_rate[ $code ] ) ) {
+					return null;
+				}
+
+				return $this->get_available_currencies()[ $code ] ?? null;
+			}
+		}
+
+		return null;
 	}
 
 	/**
@@ -1295,13 +1342,21 @@ class MultiCurrency {
 			$from_currency = $this->get_default_currency()->get_code();
 		}
 
-		// We throw an exception if either of the currencies are not enabled.
+		// We throw an exception if either of the currencies is not enabled, unless it is the selected currency: a cart
+		// rebuilt from a subscription keeps the subscription's currency selected after the merchant disables it.
 		$to_currency   = strtoupper( $to_currency );
 		$from_currency = strtoupper( $from_currency );
 		foreach ( [ $to_currency, $from_currency ] as $code ) {
-			if ( ! isset( $enabled_currencies[ $code ] ) ) {
+			if ( isset( $enabled_currencies[ $code ] ) ) {
+				continue;
+			}
+
+			$selected_currency = $this->get_explicit_selected_currency();
+			if ( null === $selected_currency || $selected_currency->get_code() !== $code ) {
 				$this->log_and_throw_invalid_currency_exception( __FUNCTION__, $code );
 			}
+
+			$enabled_currencies[ $code ] = $selected_currency;
 		}
 
 		// Get the rates.
@@ -1912,7 +1967,7 @@ class MultiCurrency {
 	 * @return array The public config data including currencies, rates, and formatting.
 	 */
 	public function get_public_config(): array {
-		$enabled_currencies = $this->get_enabled_currencies();
+		$enabled_currencies = array_diff_key( $this->get_enabled_currencies(), $this->currencies_without_rate );
 		$default_currency   = $this->get_default_currency();
 
 		// Determine selected currency WITHOUT initializing a WC session.
@@ -2357,6 +2412,7 @@ class MultiCurrency {
 		// Add default store currency with a rate of 1.0.
 		$woocommerce_currency                                = $this->get_store_currency_code();
 		$this->available_currencies[ $woocommerce_currency ] = new Currency( $this->localization_service, $woocommerce_currency, 1.0 );
+		$this->currencies_without_rate                       = [];
 
 		$available_currencies = [];
 
@@ -2365,7 +2421,11 @@ class MultiCurrency {
 			$cache_data = $this->get_cached_currencies();
 
 			foreach ( $currencies as $currency_code ) {
-				$currency_rate = $cache_data['currencies'][ $currency_code ] ?? 1.0;
+				$fetched_rate = $cache_data['currencies'][ $currency_code ] ?? null;
+				if ( ( ! is_numeric( $fetched_rate ) || 0 >= $fetched_rate ) && $currency_code !== $woocommerce_currency ) {
+					$this->currencies_without_rate[ $currency_code ] = true;
+				}
+				$currency_rate = $fetched_rate ?? 1.0;
 				$update_time   = $cache_data['updated'] ?? null;
 				$new_currency  = new Currency( $this->localization_service, $currency_code, $currency_rate, $update_time );
 
@@ -2415,8 +2475,11 @@ class MultiCurrency {
 			// If the currency is set to be manual, set the rate to the stored manual rate.
 			$type = get_option( $this->id . '_exchange_rate_' . $currency->get_id(), 'automatic' );
 			if ( 'manual' === $type ) {
-				$manual_rate = get_option( $this->id . '_manual_rate_' . $currency->get_id(), $currency->get_rate() );
-				$currency->set_rate( $manual_rate );
+				$manual_rate = get_option( $this->id . '_manual_rate_' . $currency->get_id(), null );
+				$currency->set_rate( $manual_rate ?? $currency->get_rate() );
+				if ( is_numeric( $manual_rate ) && 0 < $manual_rate ) {
+					unset( $this->currencies_without_rate[ $currency->get_code() ] );
+				}
 			}
 
 			$this->enabled_currencies[ $currency->get_code() ] = $currency;
