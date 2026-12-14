@@ -53,6 +53,7 @@ import {
 } from './resolve-evidence-status';
 import {
 	Button,
+	ExternalLink,
 	HorizontalRule,
 	Spinner,
 	Flex,
@@ -119,6 +120,10 @@ export default ( { query }: { query: { id: string } } ) => {
 	const [ productType, setProductType ] = useState< string >( '' );
 	const [ isInitialLoading, setIsInitialLoading ] = useState( true );
 	const [ currentStep, setCurrentStep ] = useState( 0 );
+	const [ pageLimitError, setPageLimitError ] = useState< {
+		message?: string;
+	} >();
+	const pageLimitNoticeRef = useRef< HTMLElement >( null );
 	const [ isAccordionOpen, setIsAccordionOpen ] = useState( true );
 	const [ productDescription, setProductDescription ] = useState( '' );
 	const [ coverLetter, setCoverLetter ] = useState( '' );
@@ -584,28 +589,20 @@ export default ( { query }: { query: { id: string } } ) => {
 		}
 	};
 
-	const handleSaveError = ( err: any, submit: boolean ) => {
+	const handleSaveError = ( err: unknown, submit: boolean ) => {
+		const error = err as { code?: string; message?: string } | null;
 		recordEvent(
 			submit
 				? 'wcpay_dispute_submit_evidence_failed'
 				: 'wcpay_dispute_save_evidence_failed',
 			{
 				...getDisputeTracksProperties(),
-				error_code: err?.code,
+				error_code: error?.code,
 			}
 		);
 
-		if ( err?.code === 'dispute_evidence_page_limit_exceeded' ) {
-			createErrorNotice(
-				sprintf(
-					/* translators: %s: Stripe's error message, which includes the page limit and estimated page counts. */
-					__(
-						"Your evidence is over the card network's page limit. Shorten the cover letter or remove pages from your files, then try again. (%s)",
-						'woocommerce-payments'
-					),
-					getErrorMessage( err )
-				)
-			);
+		if ( error?.code === 'dispute_evidence_page_limit_exceeded' ) {
+			setPageLimitError( error );
 			return;
 		}
 
@@ -745,6 +742,7 @@ export default ( { query }: { query: { id: string } } ) => {
 				},
 			} );
 
+			setPageLimitError( undefined );
 			setDispute( updatedDispute );
 			if ( notify ) {
 				handleSaveSuccess( submit );
@@ -854,6 +852,10 @@ export default ( { query }: { query: { id: string } } ) => {
 		return () => clearTimeout( timeoutId );
 	}, [ currentStep ] );
 
+	useEffect( () => {
+		pageLimitNoticeRef.current?.focus();
+	}, [ pageLimitError ] );
+
 	// --- Initial loading state ---
 	if ( isInitialLoading ) {
 		return (
@@ -886,26 +888,23 @@ export default ( { query }: { query: { id: string } } ) => {
 	}
 
 	// --- Handle step changes ---
+	const goToStep = ( step: number ) => {
+		setCurrentStep( step );
+		window.scrollTo( { top: 0, behavior: 'smooth' } );
+	};
+
 	const handleStepChange = async ( newStep: number ) => {
-		// Only save if not in readOnly mode
 		if ( ! readOnly ) {
 			const saved = await doSave( false, false );
-			// Going back still works after a failed save, so merchants can reach their files to trim them.
 			if ( ! saved && newStep > currentStep ) {
 				return;
 			}
 		}
-		// Update step
-		setCurrentStep( newStep );
-		// Scroll to top of page
-		window.scrollTo( { top: 0, behavior: 'smooth' } );
+		goToStep( newStep );
 	};
 
-	const handleStepBack = ( step: number ) => {
-		setCurrentStep( step );
-		// Scroll to top of page
-		window.scrollTo( { top: 0, behavior: 'smooth' } );
-	};
+	// Each draft includes every step, even the evidence the merchant is trying to reach.
+	const canEditWithoutSaving = pageLimitError && ! isUploadingEvidence();
 
 	const updateProductType = ( newType: string ) => {
 		recordEvent( 'wcpay_dispute_product_selected', {
@@ -1547,7 +1546,7 @@ export default ( { query }: { query: { id: string } } ) => {
 				<div className="wcpay-dispute-evidence-new__button-row">
 					<Button
 						variant="secondary"
-						onClick={ () => handleStepBack( currentStep - 1 ) }
+						onClick={ () => goToStep( currentStep - 1 ) }
 						icon={ chevronLeft }
 						iconPosition="left"
 						__next40pxDefaultSize
@@ -1589,7 +1588,7 @@ export default ( { query }: { query: { id: string } } ) => {
 					variant="secondary"
 					icon={ chevronLeft }
 					iconPosition="left"
-					onClick={ () => handleStepBack( currentStep - 1 ) }
+					onClick={ () => goToStep( currentStep - 1 ) }
 					__next40pxDefaultSize
 				>
 					{ __( 'Back', 'woocommerce-payments' ) }
@@ -1686,11 +1685,50 @@ export default ( { query }: { query: { id: string } } ) => {
 							<StepperPanel
 								steps={ panelHeadings }
 								currentStep={ currentStep }
-								onStepClick={ ( stepIndex ) => {
-									handleStepChange( stepIndex );
-								} }
+								onStepClick={
+									canEditWithoutSaving
+										? goToStep
+										: handleStepChange
+								}
 							/>
 							<HorizontalRule className="wcpay-dispute-evidence-new__stepper-divider" />
+							{ pageLimitError && (
+								<InlineNotice
+									status="error"
+									icon
+									isDismissible={ false }
+								>
+									<strong
+										ref={ pageLimitNoticeRef }
+										tabIndex={ -1 }
+									>
+										{ __(
+											"Your evidence is over the card network's page limit. Your changes haven't been saved.",
+											'woocommerce-payments'
+										) }
+									</strong>
+									{ pageLimitError.message && (
+										<p>{ pageLimitError.message }</p>
+									) }
+									<p>
+										{ panelHeadings.length === 1
+											? __(
+													'Shorten your explanation or remove pages from your files, then try again.',
+													'woocommerce-payments'
+												)
+											: __(
+													'Select a step above to shorten your cover letter or remove pages from your files, then try again.',
+													'woocommerce-payments'
+												) }
+									</p>
+									<ExternalLink href="https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#be-relevant-concise">
+										{ __(
+											'Learn more about dispute evidence',
+											'woocommerce-payments'
+										) }
+									</ExternalLink>
+								</InlineNotice>
+							) }
 							<div className="wcpay-dispute-evidence-new__stepper-content">
 								{ renderStepContent() }
 								{ renderButtons() }
