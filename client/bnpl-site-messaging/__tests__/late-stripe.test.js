@@ -32,6 +32,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 	const VARIATION_ID = '30';
 	const VARIATION_AMOUNT = 4500;
 	const QUANTITY = '2';
+	const LATER_QUANTITY = '3';
 	const PRICE_MARGIN = '24px';
 	const PAGE_CART_TOTAL = 5000;
 	const UPDATED_CART_TOTAL = 6000;
@@ -139,7 +140,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		$( document.body ).off();
 	} );
 
-	it( 'should give the message the last amount asked for before it existed, once', async () => {
+	it( 'should give the message the last amount asked for before it existed, once, and later amounts as they come', async () => {
 		await loadProductPage();
 
 		// WooCommerce picks the default variation shortly after DOM ready: it sets the variation ID, fires
@@ -159,6 +160,14 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 			} )
 		);
 		expect( messageElement.update ).toHaveBeenCalledTimes( 1 );
+
+		$( '.quantity input' ).val( LATER_QUANTITY ).trigger( 'change' );
+
+		expect( messageElement.update ).toHaveBeenLastCalledWith( {
+			amount: 13500,
+			currency: 'USD',
+		} );
+		expect( messageElement.update ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'should not update the message when nothing changed before it existed', async () => {
@@ -250,8 +259,8 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		);
 	} );
 
-	// Last, because the cart's update handler leaves a one-second timer behind.
 	it( 'should mount one message, for the new total, when the cart updates before Stripe.js arrives', async () => {
+		jest.useFakeTimers();
 		await loadClassicCart();
 		request.mockResolvedValue( { total: UPDATED_CART_TOTAL } );
 
@@ -266,7 +275,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		await waitFor( () =>
 			expect( messageElement.mount ).toHaveBeenCalledTimes( 1 )
 		);
-		await settle();
+		await jest.runOnlyPendingTimersAsync();
 		expect( createElement ).toHaveBeenCalledTimes( 1 );
 		expect( createElement ).toHaveBeenCalledWith(
 			'paymentMethodMessaging',
