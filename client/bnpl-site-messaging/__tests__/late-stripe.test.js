@@ -87,12 +87,20 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 			script
 		);
 
-	const loadClassicCart = () =>
-		loadPage( CART_TOTALS, {
-			productVariations: [],
-			isCart: true,
-			cartTotal: PAGE_CART_TOTAL,
-		} );
+	const loadClassicCart = ( script ) =>
+		loadPage(
+			CART_TOTALS,
+			{
+				productVariations: [],
+				isCart: true,
+				cartTotal: PAGE_CART_TOTAL,
+			},
+			script
+		);
+
+	const stripeJs = () => ( {
+		elements: () => ( { create: createElement } ),
+	} );
 
 	// Lets everything that was waiting for a settled promise run.
 	const settle = () => new Promise( ( resolve ) => setTimeout( resolve ) );
@@ -118,8 +126,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		};
 		createElement = jest.fn( () => messageElement );
 		mockStripeJs = new Promise( ( resolve ) => {
-			stripeJsArrives = () =>
-				resolve( { elements: () => ( { create: createElement } ) } );
+			stripeJsArrives = () => resolve( stripeJs() );
 		} );
 		request.mockResolvedValue( {
 			success: true,
@@ -222,6 +229,25 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		expect( document.querySelector( '.pmme-loading' ) ).not.toBeNull();
 		await expect( messaging ).rejects.toThrow( 'Stripe object not found' );
 		expect( document.querySelector( '.pmme-loading' ) ).toBeNull();
+	} );
+
+	it( 'should mount only the newer of two cart updates when the older one sees Stripe.js last', async () => {
+		const { initializeBnplSiteMessaging } =
+			await loadClassicCart( '../stripe-element' );
+
+		// Two cart updates that both read the current container, each waiting for Stripe.js on its own.
+		const olderUpdate = initializeBnplSiteMessaging();
+		window.wcpayStripeSiteMessaging.cartTotal = UPDATED_CART_TOTAL;
+		mockStripeJs = Promise.resolve( stripeJs() );
+		await initializeBnplSiteMessaging();
+		stripeJsArrives();
+		await olderUpdate;
+
+		expect( createElement ).toHaveBeenCalledTimes( 1 );
+		expect( createElement ).toHaveBeenCalledWith(
+			'paymentMethodMessaging',
+			expect.objectContaining( { amount: 6000 } )
+		);
 	} );
 
 	// Last, because the cart's update handler leaves a one-second timer behind.
