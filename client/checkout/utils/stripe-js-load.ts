@@ -11,6 +11,9 @@ import { __ } from '@wordpress/i18n';
  * Block checkout's express availability check also waits this long for its
  * hidden Express Checkout Element, while every other payment method waits
  * on it.
+ *
+ * The pay-later message on product pages also stops its loading placeholder
+ * after this long without Stripe.js.
  */
 export const stripeJsSlowLoadMs = 5000;
 
