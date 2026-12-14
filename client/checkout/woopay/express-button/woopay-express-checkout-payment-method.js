@@ -84,15 +84,18 @@ const wooPayExpressCheckoutPaymentMethod = () => ( {
 		/>
 	),
 	canMakePayment: () => {
-		if ( hasConfig() || document.readyState !== 'loading' ) {
+		const isSettled = () =>
+			hasConfig() || document.readyState !== 'loading';
+		if ( isSettled() ) {
 			return hasConfig();
 		}
 		// Block themes print `wcpayConfig` after this script, and Blocks asks
 		// again only when the cart changes, so wait for it until the page is
-		// parsed. Blocks asks the express methods one at a time: answering as
-		// soon as it is there keeps the others from waiting for the parser.
+		// parsed. Blocks asks the express methods one at a time, and the
+		// regular methods after them: answering as soon as it is there keeps
+		// them all from waiting for the parser.
 		return new Promise( function check( resolve ) {
-			if ( hasConfig() || document.readyState !== 'loading' ) {
+			if ( isSettled() ) {
 				resolve( hasConfig() );
 			} else {
 				setTimeout( () => check( resolve ), 20 );
