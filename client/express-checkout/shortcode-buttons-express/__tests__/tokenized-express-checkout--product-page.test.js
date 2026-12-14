@@ -9,6 +9,7 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 import { cartWithItemsMock } from '../../__fixtures__/cart';
 import {
 	classicElementBlockUi,
@@ -1124,6 +1125,106 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 				await currency.promise;
 			} );
 			removeCurrencyFilter?.();
+		}
+	} );
+	it( 'should replay a selection made in the Add to Cart with Options block while Stripe.js was still loading', async () => {
+		const selectedVariationCart = {
+			...cartWithItemsMock,
+			totals: { ...cartWithItemsMock.totals, total_price: '5000' },
+		};
+		global.wcpayExpressCheckoutParams.product.product_type = 'variable';
+		page.rerender(
+			productPage(
+				<form
+					className="wp-block-add-to-cart-with-options is-invalid"
+					aria-label="Beanie options"
+				>
+					<div
+						className="wp-block-woocommerce-add-to-cart-with-options-variation-selector-attribute"
+						data-wp-context='{"name":"attribute_pa_color"}'
+					>
+						<button
+							type="button"
+							role="radio"
+							value="blue"
+							aria-checked="false"
+						>
+							Blue
+						</button>
+					</div>
+					<div className="single_variation_wrap">
+						<input type="hidden" name="product_id" value="140" />
+					</div>
+					<button type="submit">Add to cart</button>
+				</form>
+			)
+		);
+		apiFetch.mockImplementation( async () =>
+			Promise.resolve( {
+				json: () => Promise.resolve( selectedVariationCart ),
+				headers: new Map(),
+			} )
+		);
+		// `getStripe()` polls `window.Stripe` every 100 ms until Stripe.js has
+		// loaded, and only then does init register the handler.
+		const clock = installScopedBrowserClock();
+		const restoreStripe = replaceProperties( window, {
+			Stripe: undefined,
+		} );
+		delete global.Stripe;
+
+		try {
+			await initialize();
+
+			// The block reports a selection by re-rendering its selectors, and
+			// the change is dispatched once they have been still for 250 ms.
+			await act( async () => {
+				screen
+					.getByRole( 'radio', { name: 'Blue' } )
+					.setAttribute( 'aria-checked', 'true' );
+				screen
+					.getByRole( 'form', { name: 'Beanie options' } )
+					.classList.remove( 'is-invalid' );
+			} );
+			await act( async () => clock.advanceByAsync( 250 ) );
+			expect( apiFetch ).not.toHaveBeenCalled();
+
+			restoreStripe();
+			await act( async () => clock.advanceByAsync( 100 ) );
+
+			// The button is built for the page's price, then moved to the
+			// selected variation's.
+			expect( stripeInstance.elements ).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 1100 } )
+			);
+			expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+			expect( apiFetch ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					method: 'POST',
+					path: expect.stringContaining(
+						'/wc/store/v1/cart/add-item'
+					),
+					data: {
+						id: 140,
+						quantity: 1,
+						variation: [
+							{ attribute: 'attribute_pa_color', value: 'blue' },
+						],
+					},
+				} )
+			);
+			expect(
+				stripeInstance.elements.mock.results[ 0 ].value.update
+			).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 5000 } )
+			);
+		} finally {
+			try {
+				restoreStripe();
+				await act( async () => clock.runAllTimersAsync() );
+			} finally {
+				clock.restore();
+			}
 		}
 	} );
 } );
