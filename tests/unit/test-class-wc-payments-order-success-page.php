@@ -5,8 +5,12 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\EmailEditor\Engine\Logger\Email_Editor_Logger;
+use Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags\Personalization_Tags_Registry;
+use Automattic\WooCommerce\Internal\EmailEditor\PersonalizationTags\OrderTagsProvider;
 use WCPay\Payment_Methods\UPE_Payment_Method;
 use WCPay\Core\Server\Request\Get_Intention;
+use WCPay\Constants\Country_Code;
 use WCPay\Constants\Payment_Method;
 use WCPay\Constants\Intent_Status;
 use WCPay\Constants\Order_Status;
@@ -15,6 +19,11 @@ use WCPay\Constants\Order_Status;
  * WC_Payments_Order_Success_Page unit tests.
  */
 class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
+	const BANK_FUNDED_LINK_DETAILS = [
+		'type' => 'link',
+		'link' => [ 'funding_source_group' => 'lfsg_003' ],
+	];
+
 	/**
 	 * WC_Payments_Order_Success_Page Instance.
 	 *
@@ -231,6 +240,263 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 		}
 
 		$this->assertStringContainsString( 'alt="Link"', $result );
+	}
+
+	public function test_show_woocommerce_payments_payment_method_name_shows_link_funding_source() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( 'woocommerce_payments' );
+		WC_Payments::get_order_service()->store_payment_method_details( $order, self::BANK_FUNDED_LINK_DETAILS );
+		$order->save();
+
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		try {
+			$result = $this->payments_order_success_page->show_woocommerce_payments_payment_method_name( 'Card', $order );
+		} finally {
+			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		}
+
+		$this->assertStringContainsString( 'alt="Link"', $result );
+		$this->assertStringContainsString( 'Bank', $result );
+	}
+
+	public function test_order_totals_show_link_funding_source() {
+		$this->set_account_country( Country_Code::UNITED_STATES );
+		$order = $this->create_link_order( self::BANK_FUNDED_LINK_DETAILS );
+
+		$totals = $order->get_order_item_totals();
+
+		$this->assertSame( 'Link (bank)', $totals['payment_method']['value'] );
+	}
+
+	public function test_link_wallet_funding_on_order_confirmation() {
+		$order = $this->create_link_order(
+			[
+				'type' => Payment_Method::CARD,
+				'card' => [
+					'wallet' => [
+						'type' => Payment_Method::LINK,
+						'link' => [ 'funding_source_group' => 'lfsg_003' ],
+					],
+				],
+			]
+		);
+		$order->update_meta_data( '_wcpay_express_checkout_payment_method', Payment_Method::LINK );
+		$order->update_meta_data( 'last4', '4242' );
+		$order->save();
+
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		$this->payments_order_success_page->register_payment_method_override();
+		try {
+			$title = $order->get_payment_method_title();
+			add_filter( 'wc_payments_thank_you_page_lpm_payment_method_logo_url', '__return_empty_string' );
+			$without_logo = $order->get_payment_method_title();
+		} finally {
+			remove_filter( 'wc_payments_thank_you_page_lpm_payment_method_logo_url', '__return_empty_string' );
+			$this->payments_order_success_page->unregister_payment_method_override();
+			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		}
+
+		$this->assertStringContainsString( 'alt="Link"', $title );
+		$this->assertSame( 'Bank ••• 4242', trim( wp_strip_all_tags( $title ) ) );
+		$this->assertSame( 'Link (bank) ••• 4242', $without_logo );
+	}
+
+	/**
+	 * @dataProvider provider_express_link_without_funding_source
+	 */
+	public function test_express_link_without_funding_source_keeps_express_title( ?array $payment_method_details ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( 'woocommerce_payments' );
+		$order->set_payment_method_title( 'Link' );
+		$order->update_meta_data( '_wcpay_express_checkout_payment_method', Payment_Method::LINK );
+		$order->update_meta_data( 'last4', '4242' );
+		$order->save();
+		if ( null !== $payment_method_details ) {
+			WC_Payments::get_order_service()->store_payment_method_details( $order, $payment_method_details );
+		}
+
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		try {
+			$title = $this->payments_order_success_page->show_woocommerce_payments_payment_method_name( 'Link', $order );
+		} finally {
+			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		}
+
+		$this->assertStringContainsString( 'alt="Link"', $title );
+		$this->assertSame( '••• 4242', trim( wp_strip_all_tags( $title ) ) );
+	}
+
+	public function provider_express_link_without_funding_source(): array {
+		return [
+			'unknown funding source group' => [
+				[
+					'type' => Payment_Method::LINK,
+					'link' => [ 'funding_source_group' => 'lfsg_004' ],
+				],
+			],
+			'no payment method details'    => [ null ],
+		];
+	}
+
+	public function test_link_funding_filters_accept_one_argument() {
+		$rows    = [
+			'payment_method' => [
+				'label' => 'Payment method:',
+				'value' => 'Link',
+			],
+		];
+		$receipt = [ 'payment_method' => 'Link' ];
+		$args    = [ 'render_callback' => '__return_empty_string' ];
+
+		$this->assertSame( $rows, $this->payments_order_success_page->show_link_funding_source_in_order_totals( $rows ) );
+		$this->assertSame( $receipt, $this->payments_order_success_page->show_link_funding_source_on_receipt( $receipt ) );
+		$this->assertSame( $args, $this->payments_order_success_page->filter_order_confirmation_summary_args( $args ) );
+	}
+
+	public function test_confirmation_summary_shows_funding_without_the_status_block() {
+		global $wp;
+		if ( ! WP_Block_Type_Registry::get_instance()->is_registered( 'woocommerce/order-confirmation-summary' ) ) {
+			$this->markTestSkipped( 'WooCommerce does not register the order confirmation summary block.' );
+		}
+		$order = $this->create_link_order( self::BANK_FUNDED_LINK_DETAILS );
+		$order->set_customer_id( 0 );
+		$order->save();
+		$previous_id                      = get_query_var( 'order-received' );
+		$wp->query_vars['order-received'] = $order->get_id();
+		$_GET['key']                      = $order->get_order_key();
+		set_query_var( 'order-received', $order->get_id() );
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		try {
+			$html = do_blocks( '<!-- wp:woocommerce/order-confirmation-summary /-->' );
+			$raw  = $order->get_payment_method_title();
+		} finally {
+			set_query_var( 'order-received', $previous_id );
+			unset( $_GET['key'] );
+			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		}
+
+		$this->assertStringContainsString( 'alt="Link"', $html );
+		$this->assertStringContainsString( 'Bank', wp_strip_all_tags( $html ) );
+		$this->assertSame( 'Link', $raw );
+	}
+
+	public function test_link_funding_keeps_a_custom_payment_logo_renderer() {
+		$page  = new class() extends WC_Payments_Order_Success_Page {
+			public function show_lpm_payment_method_name( $gateway, $payment_method ) {
+				return 'Custom ' . $payment_method->get_title( $gateway->get_account_country() );
+			}
+		};
+		$order = $this->create_link_order( self::BANK_FUNDED_LINK_DETAILS );
+
+		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		try {
+			$title = $page->show_woocommerce_payments_payment_method_name( 'Link', $order );
+		} finally {
+			remove_filter( 'woocommerce_is_order_received_page', '__return_true' );
+		}
+
+		$this->assertSame( 'Custom Link Bank', $title );
+	}
+
+	public function test_totals_and_printable_receipt_keep_original_brand_and_digits() {
+		$this->set_account_country( Country_Code::UNITED_STATES );
+		$order = $this->create_link_order(
+			[
+				'type' => Payment_Method::CARD,
+				'card' => [
+					'last4'  => '4242',
+					'wallet' => [
+						'type' => Payment_Method::LINK,
+						'link' => [ 'funding_source_group' => 'lfsg_000' ],
+					],
+				],
+			]
+		);
+		$order->set_payment_method_title( 'Onelink' );
+		$order->save();
+
+		/** This filter is documented in woocommerce/includes/abstracts/abstract-wc-order.php. */
+		$rows = apply_filters( 'woocommerce_get_order_item_totals', [ 'payment_method' => [ 'value' => 'Onelink - 4242' ] ], $order, 'excl' );
+		/** This filter is documented in woocommerce/src/Internal/ReceiptRendering/ReceiptRenderingEngine.php. */
+		$data = apply_filters(
+			'woocommerce_printable_order_receipt_data',
+			[
+				'payment_method'            => 'Onelink',
+				'payment_info'              => [ 'card_last4' => '4242' ],
+				'show_payment_method_title' => false,
+			],
+			$order
+		);
+
+		$this->assertSame( 'Onelink (card) - 4242', $rows['payment_method']['value'] );
+		$this->assertSame( 'Onelink (card) - 4242', $data['payment_method'] );
+		$this->assertTrue( $data['show_payment_method_title'] );
+		$this->assertSame( 'Onelink', $order->get_payment_method_title() );
+	}
+
+	public function test_block_email_payment_method_tag_shows_funding_only_for_link_orders() {
+		if ( ! class_exists( OrderTagsProvider::class ) || ! method_exists( Personalization_Tags_Registry::class, 'unregister' ) ) {
+			$this->markTestSkipped( 'This WooCommerce version cannot replace an email personalization tag.' );
+		}
+
+		$registry = new Personalization_Tags_Registry( new Email_Editor_Logger() );
+		( new OrderTagsProvider() )->register_tags( $registry );
+		/** This filter is documented in the email editor's class-personalization-tags-registry.php. */
+		apply_filters( 'woocommerce_email_editor_register_personalization_tags', $registry );
+		$tag   = $registry->get_by_token( '[woocommerce/order-payment-method]' );
+		$order = $this->create_link_order( self::BANK_FUNDED_LINK_DETAILS );
+
+		$this->assertSame( 'Link (bank)', $tag->execute_callback( [ 'order' => $order ] ) );
+		$this->assertSame( 'Link', $order->get_payment_method_title() );
+
+		$order->set_payment_method( 'cod' );
+		$order->set_payment_method_title( 'Cash' );
+
+		$this->assertSame( 'Cash', $tag->execute_callback( [ 'order' => $order ] ) );
+		$this->assertSame( '', $tag->execute_callback( [] ) );
+	}
+
+	/**
+	 * @dataProvider provider_order_totals_keep_payment_method_title
+	 */
+	public function test_order_totals_keep_payment_method_title( string $payment_method, array $payment_method_details ) {
+		$order = $this->create_link_order( $payment_method_details );
+		$order->set_payment_method( $payment_method );
+		$order->save();
+
+		$totals = $order->get_order_item_totals();
+
+		$this->assertSame( 'Link', $totals['payment_method']['value'] );
+	}
+
+	public function provider_order_totals_keep_payment_method_title(): array {
+		return [
+			'unknown funding source group' => [
+				'woocommerce_payments',
+				[
+					'type' => 'link',
+					'link' => [ 'funding_source_group' => 'lfsg_004' ],
+				],
+			],
+			'no funding source group'      => [ 'woocommerce_payments', [ 'type' => 'link' ] ],
+			'other gateway'                => [ 'cod', self::BANK_FUNDED_LINK_DETAILS ],
+		];
+	}
+
+	/**
+	 * Builds a Link order on the card gateway with the given stored payment method details.
+	 *
+	 * @param array $payment_method_details The charge's payment method details.
+	 * @return WC_Order
+	 */
+	private function create_link_order( array $payment_method_details ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_payment_method( 'woocommerce_payments' );
+		$order->set_payment_method_title( 'Link' );
+		WC_Payments::get_order_service()->store_payment_method_details( $order, $payment_method_details );
+		$order->save();
+
+		return $order;
 	}
 
 	public function test_show_lpm_payment_method_name() {

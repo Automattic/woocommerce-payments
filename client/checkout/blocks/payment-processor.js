@@ -14,7 +14,7 @@ import clsx from 'clsx';
  * Internal dependencies
  */
 import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
-import { registerPlaceOrderCheck } from './guard-place-order';
+import { usePlaceOrderCheck } from './use-place-order-check';
 import { useCustomerData, getStripeElementOptions } from './utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
@@ -141,6 +141,7 @@ const PaymentProcessor = ( {
 	const isTestMode = getUPEConfig( 'testMode' );
 	const gatewayId = upeMethods[ paymentMethodId ].gatewayId;
 	const gatewayConfig = getPaymentMethods()[ gatewayId ];
+	const markCheckObserverRegistered = usePlaceOrderCheck( gatewayId );
 	const billingData = useCustomerData();
 
 	const checkoutLinkEmail = isCardMethod
@@ -290,11 +291,8 @@ const PaymentProcessor = ( {
 			return handlePaymentProcessing();
 		} );
 		// Only once the check above is in place can the Place Order guard let go.
-		const unregisterCheck = registerPlaceOrderCheck( gatewayId );
-		return () => {
-			unregisterCheck();
-			removeCheck();
-		};
+		markCheckObserverRegistered();
+		return removeCheck;
 	}, [
 		activePaymentMethod,
 		api,
@@ -308,6 +306,7 @@ const PaymentProcessor = ( {
 		errorMessage,
 		onPaymentSetup,
 		billingData,
+		markCheckObserverRegistered,
 	] );
 
 	usePaymentCompleteHandler(

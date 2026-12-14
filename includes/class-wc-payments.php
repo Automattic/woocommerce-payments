@@ -408,6 +408,7 @@ class WC_Payments {
 		include_once __DIR__ . '/core/server/request/class-get-account-login-data.php';
 		include_once __DIR__ . '/core/server/request/class-get-account-capital-link.php';
 		include_once __DIR__ . '/core/server/request/class-add-account-tos-agreement.php';
+		include_once __DIR__ . '/core/server/request/class-request-account-capability.php';
 		include_once __DIR__ . '/core/server/request/class-update-account.php';
 		include_once __DIR__ . '/core/server/request/class-get-charge.php';
 		include_once __DIR__ . '/core/server/request/class-woopay-create-intent.php';
@@ -643,6 +644,8 @@ class WC_Payments {
 		// Only register hooks of the new `src` service with the same feature of Duplicate_Payment_Prevention_Service.
 		// To avoid register the same hooks twice.
 		wcpay_get_container()->get( \WCPay\Internal\Service\DuplicatePaymentPreventionService::class )->init_hooks();
+
+		wcpay_get_container()->get( \WCPay\Internal\Service\PaymentMethodCapabilityRequestService::class )->init_hooks();
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsRedirectService::class )->init_hooks();
 

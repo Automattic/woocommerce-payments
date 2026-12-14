@@ -1,10 +1,13 @@
 /**
  * External dependencies
  */
-import { memoize } from 'lodash';
 import { applyFilters } from '@wordpress/hooks';
 import { dispatch } from '@wordpress/data';
-import type { Stripe, AvailablePaymentMethods } from '@stripe/stripe-js';
+import type {
+	Stripe,
+	AvailablePaymentMethods,
+	StripeExpressCheckoutElement,
+} from '@stripe/stripe-js';
 
 /**
  * Internal dependencies
@@ -32,6 +35,14 @@ interface Cart {
 }
 
 type PaymentMethod = keyof AvailablePaymentMethods;
+
+/**
+ * A hidden element check. `abandon()` removes the element when its answer is
+ * no longer wanted.
+ */
+type AvailabilityProbe = Promise< Partial< AvailablePaymentMethods > > & {
+	abandon: () => void;
+};
 
 /**
  * Gets the effective total price for Stripe initialization.
@@ -77,114 +88,276 @@ function checkAvailablePaymentMethods(
 	mode: string,
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
-): Promise< Partial< AvailablePaymentMethods > > {
+): AvailabilityProbe {
 	const useConfirmationToken =
 		getExpressCheckoutData( 'flags' )?.isEceUsingConfirmationTokens ?? true;
 	const isManualCaptureEnabled =
 		getExpressCheckoutData( 'is_manual_capture' ) ?? false;
 
 	let container: HTMLDivElement | null = null;
+	let eceButton: StripeExpressCheckoutElement | null = null;
+	// Stripe can still deliver an event queued before the element was removed.
+	let isAbandoned = false;
 
-	return new Promise( ( resolve ) => {
-		try {
-			container = document.createElement( 'div' );
-			container.style.position = 'absolute';
-			container.style.left = '-9999px';
-			container.style.top = '-9999px';
-			document.body.appendChild( container );
+	const probe = new Promise< Partial< AvailablePaymentMethods > >(
+		( resolve ) => {
+			try {
+				container = document.createElement( 'div' );
+				container.style.position = 'absolute';
+				container.style.left = '-9999px';
+				container.style.top = '-9999px';
+				document.body.appendChild( container );
 
-			const elements = stripe.elements( {
-				mode: mode as 'payment' | 'subscription',
-				amount: Math.max( amount, 1 ),
-				currency,
-				...( useConfirmationToken
-					? { paymentMethodTypes }
-					: { paymentMethodCreation: 'manual' } ),
-				...( useConfirmationToken && isManualCaptureEnabled
-					? { captureMethod: 'manual' }
-					: {} ),
-				...( useConfirmationToken && setupFutureUsage
-					? { setupFutureUsage }
-					: {} ),
-			} );
+				const elements = stripe.elements( {
+					mode: mode as 'payment' | 'subscription',
+					amount: Math.max( amount, 1 ),
+					currency,
+					...( useConfirmationToken
+						? { paymentMethodTypes }
+						: { paymentMethodCreation: 'manual' } ),
+					...( useConfirmationToken && isManualCaptureEnabled
+						? { captureMethod: 'manual' }
+						: {} ),
+					...( useConfirmationToken && setupFutureUsage
+						? { setupFutureUsage }
+						: {} ),
+				} );
 
-			const eceButton = elements.create( 'expressCheckout', {
-				buttonType: { applePay: 'plain', googlePay: 'plain' },
-				paymentMethods: {
-					applePay: 'always',
-					googlePay: 'always',
-					amazonPay: 'auto',
-					link: 'never',
-					paypal: 'never',
-					klarna: 'never',
-				},
-			} );
+				eceButton = elements.create( 'expressCheckout', {
+					buttonType: { applePay: 'plain', googlePay: 'plain' },
+					paymentMethods: {
+						applePay: 'always',
+						googlePay: 'always',
+						amazonPay: 'auto',
+						link: 'never',
+						paypal: 'never',
+						klarna: 'never',
+					},
+				} );
 
-			eceButton.on( 'ready', ( { availablePaymentMethods } ) => {
-				eceButton.unmount();
-				container?.remove();
-				resolve( availablePaymentMethods || {} );
-			} );
+				const settle = (
+					availablePaymentMethods: Partial< AvailablePaymentMethods >
+				) => {
+					if ( isAbandoned ) {
+						return;
+					}
+					eceButton?.unmount();
+					container?.remove();
+					resolve( availablePaymentMethods );
+				};
 
-			eceButton.on( 'loaderror', () => {
-				eceButton.unmount();
+				eceButton.on( 'ready', ( { availablePaymentMethods } ) =>
+					settle( availablePaymentMethods || {} )
+				);
+				eceButton.on( 'loaderror', () => settle( {} ) );
+
+				eceButton.mount( container );
+			} catch {
 				container?.remove();
 				resolve( {} );
-			} );
-
-			eceButton.mount( container );
-		} catch {
-			container?.remove();
-			resolve( {} );
+			}
 		}
-	} );
+	);
+
+	// Leaves the promise pending: nothing should act on an abandoned check.
+	const abandon = () => {
+		isAbandoned = true;
+		try {
+			eceButton?.unmount();
+		} catch {
+			// Already unmounted or destroyed by Stripe.
+		}
+		container?.remove();
+	};
+
+	return Object.assign( probe, { abandon } );
 }
 
-// Module-level cache for the Stripe promise and memoized check.
+// Module-level cache for the Stripe promise and the hidden element checks.
 let cachedStripePromise: Promise< Stripe > | null = null;
 // When the express checks stop waiting for `cachedStripePromise`.
 let stripeWaitDeadline = 0;
-let memoizedCheck:
-	| ( (
-			_amount: number,
-			_currency: string,
-			_mode: string,
-			_setupFutureUsage: SetupFutureUsage,
-			_paymentMethodTypes: string[]
-	  ) => Promise< Partial< AvailablePaymentMethods > > )
-	| null = null;
+// Each cart's hidden element check, by probe key, with when the express
+// checks stop waiting for it.
+let probes = new Map<
+	string,
+	{ probe: AvailabilityProbe; deadline: number }
+>();
+// The last check that ran out of time and is still waiting for its element.
+let timedOutProbe: { key: string; probe: AvailabilityProbe } | null = null;
 // The Stripe promise a re-check is already waiting on.
 let recheckPendingFor: Promise< Stripe > | null = null;
+
+const getProbeKey = (
+	amount: number,
+	currency: string,
+	mode: string,
+	setupFutureUsage: SetupFutureUsage,
+	paymentMethodTypes: string[]
+): string =>
+	`${ amount }-${ currency }-${ mode }-${ setupFutureUsage }-${ paymentMethodTypes.join(
+		','
+	) }`;
+
+// What the express checks already warned about stopping waiting for.
+const warnedWaits = new Set< string >();
+
+/**
+ * Express buttons that time out just stay hidden, with nothing on the page to
+ * say why, so say so where it can be diagnosed. Once per page load: every
+ * cart change mounts a new element that times out the same way.
+ */
+function warnWaitTimedOut( waitedFor: string, deadline: number ) {
+	if ( warnedWaits.has( waitedFor ) ) {
+		return;
+	}
+	warnedWaits.add( waitedFor );
+	const waitedMs = Date.now() - ( deadline - stripeJsSlowLoadMs );
+	// eslint-disable-next-line no-console
+	console.warn(
+		`WooPayments: stopped waiting for ${ waitedFor } after ${ waitedMs } ms (timeout: ${ stripeJsSlowLoadMs } ms). ` +
+			'Express payment methods stay hidden until it responds.'
+	);
+}
+
+/**
+ * Asks Blocks to run canMakePayment again. The action is internal to
+ * WooCommerce Blocks: without it, express buttons hidden after a wait just
+ * stay hidden until the next cart change.
+ */
+function requestAvailabilityRecheck() {
+	try {
+		const paymentStore = dispatch( 'wc/store/payment' ) as
+			| {
+					// WooCommerce Blocks owns this name.
+					// eslint-disable-next-line @typescript-eslint/naming-convention
+					__internalUpdateAvailablePaymentMethods?: () => void;
+			  }
+			| undefined;
+		paymentStore?.__internalUpdateAvailablePaymentMethods?.();
+	} catch {
+		// Same outcome as a missing action: wait for the next cart change.
+	}
+}
 
 /**
  * Blocks re-runs canMakePayment only when the cart changes, so express
  * buttons hidden after the wait would stay hidden even once a consent banner
  * or script optimizer releases Stripe.js. When it arrives, ask Blocks to check
- * again. The action is internal to WooCommerce Blocks: without it the buttons
- * just stay hidden until the next cart change.
+ * again.
  */
 function recheckWhenStripeArrives( stripePromise: Promise< Stripe > ) {
 	if ( recheckPendingFor === stripePromise ) {
 		return;
 	}
 	recheckPendingFor = stripePromise;
+	warnWaitTimedOut( 'Stripe.js', stripeWaitDeadline );
 
 	stripePromise.then(
 		( stripe ) => {
 			if ( ( stripe as unknown as { error: unknown } )?.error ) {
 				return;
 			}
-			const paymentStore = dispatch( 'wc/store/payment' ) as
-				| {
-						// WooCommerce Blocks owns this name.
-						// eslint-disable-next-line @typescript-eslint/naming-convention
-						__internalUpdateAvailablePaymentMethods?: () => void;
-				  }
-				| undefined;
-			paymentStore?.__internalUpdateAvailablePaymentMethods?.();
+			requestAvailabilityRecheck();
 		},
 		() => undefined
 	);
+}
+
+/**
+ * Same as above for a hidden element that reports after the wait, such as
+ * when its frames load slowly. It is left mounted so it still can.
+ */
+function recheckWhenProbeSettles( probe: AvailabilityProbe ) {
+	probe.then( ( availablePaymentMethods ) => {
+		if ( timedOutProbe?.probe === probe ) {
+			timedOutProbe = null;
+		}
+		if ( Object.values( availablePaymentMethods ).some( Boolean ) ) {
+			requestAvailabilityRecheck();
+		}
+	} );
+}
+
+/**
+ * A timed-out check answers for a cart the shopper has since changed, so
+ * remove its element instead of keeping one per cart change. Forgetting the
+ * check means going back to that cart checks again.
+ */
+function abandonTimedOutProbeUnless( currentKey: string ) {
+	if ( ! timedOutProbe || timedOutProbe.key === currentKey ) {
+		return;
+	}
+	timedOutProbe.probe.abandon();
+	probes.delete( timedOutProbe.key );
+	timedOutProbe = null;
+}
+
+/**
+ * Runs the hidden element check for this cart, or joins the one already
+ * running, and waits for it until the cart's deadline.
+ *
+ * The hidden element reports neither `ready` nor `loaderror` when Stripe's
+ * frames can't load (a `frame-src` CSP, or the frame pages failing). Stop
+ * waiting for the same reason as for Stripe.js; the checks for one cart
+ * share the wait.
+ */
+async function awaitProbeWithinDeadline(
+	stripe: Stripe,
+	amount: number,
+	currency: string,
+	setupFutureUsage: SetupFutureUsage,
+	paymentMethodTypes: string[]
+): Promise< Partial< AvailablePaymentMethods > > {
+	const probeKey = getProbeKey(
+		amount,
+		currency,
+		'payment',
+		setupFutureUsage,
+		paymentMethodTypes
+	);
+	abandonTimedOutProbeUnless( probeKey );
+
+	let entry = probes.get( probeKey );
+	if ( ! entry ) {
+		entry = {
+			probe: checkAvailablePaymentMethods(
+				stripe,
+				amount,
+				currency,
+				'payment',
+				setupFutureUsage,
+				paymentMethodTypes
+			),
+			deadline: Date.now() + stripeJsSlowLoadMs,
+		};
+		probes.set( probeKey, entry );
+	}
+	const { probe, deadline } = entry;
+
+	const availablePaymentMethods = await settleWithin(
+		probe,
+		Math.max( 0, deadline - Date.now() )
+	);
+
+	// An overlapping run for another cart may have timed out meanwhile.
+	abandonTimedOutProbeUnless( probeKey );
+
+	if ( availablePaymentMethods === settleTimeout ) {
+		// The express methods checked after the first find this probe here
+		// already, with its re-check in place.
+		if ( timedOutProbe?.probe !== probe ) {
+			timedOutProbe = { key: probeKey, probe };
+			warnWaitTimedOut(
+				"Stripe's hidden Express Checkout Element",
+				deadline
+			);
+			recheckWhenProbeSettles( probe );
+		}
+		return {};
+	}
+
+	return availablePaymentMethods;
 }
 
 /**
@@ -195,25 +368,26 @@ async function checkAllExpressMethodsAvailability(
 	amount: number,
 	currency: string,
 	setupFutureUsage: SetupFutureUsage,
-	paymentMethodTypes: string[],
-	mode = 'payment'
+	paymentMethodTypes: string[]
 ): Promise< Partial< AvailablePaymentMethods > > {
 	if ( ! cachedStripePromise ) {
 		cachedStripePromise = api.loadStripeForExpressCheckout();
 		stripeWaitDeadline = Date.now() + stripeJsSlowLoadMs;
 	}
+	// Another check may clear the cache while this one waits.
+	const stripePromise = cachedStripePromise;
 
 	let stripe: Stripe | typeof settleTimeout;
 	try {
 		// Blocks checks the express methods one after another, so they share
 		// a single wait rather than each adding their own.
 		stripe = await settleWithin(
-			cachedStripePromise,
+			stripePromise,
 			Math.max( 0, stripeWaitDeadline - Date.now() )
 		);
 	} catch {
 		cachedStripePromise = null;
-		memoizedCheck = null;
+		probes = new Map();
 		return {};
 	}
 
@@ -222,60 +396,20 @@ async function checkAllExpressMethodsAvailability(
 	// kept: a later check (with no wait left) still picks up a Stripe that
 	// has arrived since.
 	if ( stripe === settleTimeout ) {
-		recheckWhenStripeArrives( cachedStripePromise );
+		recheckWhenStripeArrives( stripePromise );
 		return {};
 	}
 
 	if ( ( stripe as unknown as { error: unknown } )?.error ) {
 		cachedStripePromise = null;
-		memoizedCheck = null;
+		probes = new Map();
 		return {};
 	}
 
-	if ( ! memoizedCheck ) {
-		memoizedCheck = memoize(
-			(
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_amount: number,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_currency: string,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_mode: string,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_setupFutureUsage: SetupFutureUsage,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_paymentMethodTypes: string[]
-			) =>
-				checkAvailablePaymentMethods(
-					stripe,
-					_amount,
-					_currency,
-					_mode,
-					_setupFutureUsage,
-					_paymentMethodTypes
-				),
-			(
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_amount: number,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_currency: string,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_mode: string,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_setupFutureUsage: SetupFutureUsage,
-				// eslint-disable-next-line @typescript-eslint/naming-convention
-				_paymentMethodTypes: string[]
-			) =>
-				`${ _amount }-${ _currency }-${ _mode }-${ _setupFutureUsage }-${ _paymentMethodTypes.join(
-					','
-				) }`
-		);
-	}
-
-	return memoizedCheck(
+	return awaitProbeWithinDeadline(
+		stripe,
 		amount,
 		currency,
-		mode,
 		setupFutureUsage,
 		paymentMethodTypes
 	);

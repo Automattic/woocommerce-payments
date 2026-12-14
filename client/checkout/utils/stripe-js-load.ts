@@ -7,6 +7,10 @@ import { __ } from '@wordpress/i18n';
  * How long checkout waits for Stripe.js before telling the shopper. Loading
  * keeps going after this: a consent banner or script optimizer can release
  * Stripe.js later, and the fields mount when it arrives.
+ *
+ * Block checkout's express availability check also waits this long for its
+ * hidden Express Checkout Element, while every other payment method waits
+ * on it.
  */
 export const stripeJsSlowLoadMs = 5000;
 

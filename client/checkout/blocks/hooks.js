@@ -10,7 +10,7 @@ import { dispatch, select } from '@wordpress/data';
  * Internal dependencies
  */
 import confirmCardPayment from './confirm-card-payment.js';
-import { registerPlaceOrderCheck } from './guard-place-order';
+import { usePlaceOrderCheck } from './use-place-order-check';
 import {
 	getPaymentFormLoadedMessage,
 	getStripeJsWaitMessage,
@@ -154,6 +154,10 @@ export const useStripeJsLoadGuard = (
 	const isStripeJsSlow = useIsStripeJsSlow( stripe );
 	const wasStripeJsSlow = usePrevious( isStripeJsSlow );
 	const isStripeMissing = ! stripe;
+	const markRefusalRegistered = usePlaceOrderCheck( gatewayId, {
+		isEnabled: isStripeMissing,
+		waitsForStripeJs: true,
+	} );
 
 	// The unavailable notice is announced when it appears. Without this, a
 	// screen reader user isn't told the fields came back after a late load.
@@ -208,19 +212,14 @@ export const useStripeJsLoadGuard = (
 		} );
 		// Only once the refusal above is in place can the Place Order guard
 		// let go.
-		const unregisterCheck = registerPlaceOrderCheck( gatewayId, {
-			waitsForStripeJs: true,
-		} );
-		return () => {
-			unregisterCheck();
-			removeRefusal();
-		};
+		markRefusalRegistered();
+		return removeRefusal;
 	}, [
 		isStripeMissing,
 		onPaymentSetup,
-		gatewayId,
 		isActive,
 		isStripeJsSlow,
+		markRefusalRegistered,
 	] );
 
 	return isStripeJsSlow;

@@ -4,7 +4,7 @@
 import { useEffect } from 'react';
 import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
 import { useSelect } from '@wordpress/data';
-import { registerPlaceOrderCheck } from './guard-place-order';
+import { usePlaceOrderCheck } from './use-place-order-check';
 
 export const SavedTokenHandler = ( {
 	api,
@@ -16,6 +16,7 @@ export const SavedTokenHandler = ( {
 		const store = select( 'wc/store/payment' );
 		return store.getPaymentMethodData();
 	} );
+	const markCheckObserverRegistered = usePlaceOrderCheck( gatewayId );
 
 	useEffect( () => {
 		const removeObserver = onPaymentSetup( () => {
@@ -34,12 +35,9 @@ export const SavedTokenHandler = ( {
 		} );
 		// Without the observer above, the order would go out with no fraud
 		// prevention token, so the Place Order guard holds until it's there.
-		const unregisterCheck = registerPlaceOrderCheck( gatewayId );
-		return () => {
-			unregisterCheck();
-			removeObserver();
-		};
-	}, [ onPaymentSetup, paymentMethodData, gatewayId ] );
+		markCheckObserverRegistered();
+		return removeObserver;
+	}, [ onPaymentSetup, paymentMethodData, markCheckObserverRegistered ] );
 
 	// Once the server has completed payment processing, confirm the intent of necessary.
 	usePaymentCompleteHandler(

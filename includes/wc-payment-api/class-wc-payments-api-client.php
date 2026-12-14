@@ -20,6 +20,7 @@ use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore;
 use WCPay\Constants\Currency_Code;
 use WCPay\Core\Server\Request;
 use WCPay\Core\Server\Request\List_Fraud_Outcome_Transactions;
+use WCPay\Core\Server\Request\Request_Account_Capability;
 use WCPay\Exceptions\Cannot_Combine_Currencies_Exception;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyApiClientInterface;
 
@@ -1137,12 +1138,16 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	/**
 	 * Request capability activation from the server
 	 *
+	 * @deprecated 11.4.0 Use `WCPay\Core\Server\Request\Request_Account_Capability` instead.
+	 *
 	 * @param   string $capability_id  Capability ID.
 	 * @param   bool   $requested      State.
 	 *
 	 * @return  array                   Request result.
 	 */
 	public function request_capability( string $capability_id, bool $requested ) {
+		wc_deprecated_function( __METHOD__, '11.4.0', Request_Account_Capability::class );
+
 		return $this->request(
 			[
 				'capability_id' => $capability_id,

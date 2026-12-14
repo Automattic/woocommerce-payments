@@ -1487,6 +1487,52 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			];
 		}
 
+		$is_request_composed_by_woopay = $this->is_request_composed_by_woopay();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$is_woopay_preflight_check = ! empty( $_POST['is-woopay-preflight-check'] ) && $is_request_composed_by_woopay;
+
+		// Not thrown, so the order keeps its status: a failed renewal order puts its subscription on hold. The Store API
+		// turns the notice into its error message, which the block checkout, express checkout and WooPay show.
+		$subscription_in_another_currency = $this->get_subscription_in_another_currency( $order, $is_woopay_preflight_check );
+
+		/**
+		 * Filters whether WooPayments refuses to pay a renewal or resubscribe order in another currency than its
+		 * subscription. Applied only when the currencies differ.
+		 *
+		 * Return false when a currency switcher converts renewal and resubscribe carts into the shopper's currency.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool            $refuse       Whether to refuse the payment. Default true.
+		 * @param WC_Order        $order        The order being paid.
+		 * @param WC_Subscription $subscription The subscription in another currency than the order.
+		 */
+		if ( $subscription_in_another_currency && false !== apply_filters( 'wcpay_refuse_subscription_payment_in_another_currency', true, $order, $subscription_in_another_currency ) ) {
+			Logger::error(
+				sprintf(
+					'Refused to process a payment for order #%1$d in %2$s: subscription #%3$d is in %4$s.',
+					$order->get_id(),
+					$order->get_currency(),
+					$subscription_in_another_currency->get_id(),
+					$subscription_in_another_currency->get_currency()
+				)
+			);
+			$order->add_order_note(
+				sprintf(
+					/* translators: 1: the order's currency code, 2: the subscription's currency code */
+					__( 'WooPayments did not process this payment: the order is in %1$s, but its subscription is in %2$s.', 'woocommerce-payments' ),
+					$order->get_currency(),
+					$subscription_in_another_currency->get_currency()
+				)
+			);
+			wc_add_notice( __( 'This order uses a different currency from your subscription. Please contact the store for help completing your payment.', 'woocommerce-payments' ), 'error' );
+
+			return [
+				'result'   => 'failure',
+				'redirect' => '',
+			];
+		}
+
 		// A card change passes the subscription itself. It lasts for years, so its declines count in the session only.
 		$rate_limited_order = function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ? null : $order;
 
@@ -1498,7 +1544,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		try {
 			$previous_intent_id = $this->order_service->get_intent_id_for_order( $order );
 
-			$is_request_composed_by_woopay = $this->is_request_composed_by_woopay();
 			// Reject an unverified dry run instead of turning it into a payment attempt.
 			// phpcs:ignore WordPress.Security.NonceVerification.Missing
 			if ( ! empty( $_POST['is-woopay-preflight-check'] ) && ! $is_request_composed_by_woopay ) {
@@ -1576,7 +1621,27 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 
 			$this->update_woopay_order_flag( $order, $is_request_composed_by_woopay );
+			$this->maybe_log_ignored_payment_method();
 			$payment_information = $this->prepare_payment_information( $order );
+
+			// The saved token is looked up by the posted payment method, which the Store API takes from the
+			// shopper's payment_data (see get_posted_payment_method()), so it may belong to another gateway.
+			$token = $payment_information->get_payment_token();
+			if ( null !== $token && $token->get_gateway_id() !== $this->id ) {
+				Logger::warning(
+					sprintf(
+						'Refusing a saved token of the %s gateway on the %s gateway (order #%d).',
+						$token->get_gateway_id(),
+						$this->id,
+						$order->get_id()
+					)
+				);
+				throw new Process_Payment_Exception(
+					__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
+					'payment_token_gateway_mismatch'
+				);
+			}
+
 			return $this->process_payment_for_order( WC()->cart, $payment_information );
 		} catch ( Exception $e ) {
 			// Log the exception.
@@ -2486,6 +2551,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					WC_Subscriptions_Change_Payment_Gateway::update_payment_method( $order, $this->id );
 				}
 
+				if ( ! $payment_needed && Intent_Status::SUCCEEDED === $status
+					&& function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ) {
+					$this->notify_subscription_payment_method_change( $order, $intent->get_payment_method_id() );
+				}
+
 				// Because this new payment does not require action/confirmation, remove this filter so that WC_Subscriptions_Change_Payment_Gateway proceeds to update all subscriptions if flagged.
 				remove_filter( 'woocommerce_subscriptions_update_payment_via_pay_shortcode', [ $this, 'update_payment_method_for_subscriptions' ], 10 );
 			}
@@ -2926,19 +2996,75 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Get the payment method chosen by the customer for the payment processing.
-	 * This payment method is needed in case of the deferred intent creation flow only, because this is the only time when the current gateway might process payments other than of the card type.
+	 * Get the payment method of the gateway processing the request, which is what the intent is created for.
+	 * When the request posts no payment method (subscription renewals, the card setup intent request), this is card.
 	 * Payment method is only one in case of the deferred intent creation flow, hence the first element of the array is returned.
 	 *
 	 * @return string|null Payment method to use for the intent.
 	 */
 	public function get_payment_method_to_use_for_intent() {
-		$requested_payment_method = sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		return $this->get_payment_methods_from_gateway_id( $requested_payment_method )[0];
+		return $this->get_payment_methods_from_gateway_id( $this->has_posted_payment_method() ? $this->id : '' )[0];
+	}
+
+	/**
+	 * Get the payment method posted with the request.
+	 *
+	 * The gateway processing the payment is the one WooCommerce validated, so the readers only check whether a
+	 * payment method is posted and then use this gateway's own payment method. With nothing posted
+	 * (subscription renewals, the card setup intent request) they keep their earlier fallbacks.
+	 *
+	 * @return string The posted payment method, or an empty string when none is posted.
+	 */
+	private function get_posted_payment_method(): string {
+		return sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+	}
+
+	/**
+	 * Whether the request posts a payment method.
+	 *
+	 * @return bool
+	 */
+	private function has_posted_payment_method(): bool {
+		return '' !== $this->get_posted_payment_method();
+	}
+
+	/**
+	 * Logs a posted payment method that does not belong to this gateway, which process_payment() then ignores.
+	 *
+	 * Called from process_payment() only: the subscription "new payment method" order note runs on the card gateway
+	 * while another gateway is legitimately posted, and must not log.
+	 */
+	private function maybe_log_ignored_payment_method(): void {
+		$posted_payment_method = $this->get_posted_payment_method();
+		if ( '' === $posted_payment_method || $posted_payment_method === $this->id ) {
+			return;
+		}
+
+		// Express checkout posts `card` to the card gateway, and the wallet gateways are card payments too.
+		$card_aliases = [
+			Payment_Method::CARD,
+			self::GATEWAY_ID . '_' . Payment_Method::APPLE_PAY,
+			self::GATEWAY_ID . '_' . Payment_Method::GOOGLE_PAY,
+		];
+		if ( self::GATEWAY_ID === $this->id && in_array( $posted_payment_method, $card_aliases, true ) ) {
+			return;
+		}
+
+		Logger::warning(
+			sprintf(
+				'Ignoring the posted payment method %s, which does not belong to the %s gateway processing the request.',
+				wp_json_encode( substr( $posted_payment_method, 0, 64 ) ),
+				$this->id
+			)
+		);
 	}
 
 	/**
 	 * Get payment method types to attach to intention request.
+	 *
+	 * Apart from validated express checkout types, the types follow the gateway this is called on, not the posted
+	 * payment method, so callers must use the gateway processing the payment. To resolve a specific gateway ID on
+	 * purpose, use get_payment_methods_from_gateway_id().
 	 *
 	 * @param Payment_Information $payment_information Payment information object for transaction.
 	 * @return array List of payment methods.
@@ -2983,13 +3109,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 		}
 
-		$requested_payment_method = sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		$token                    = $payment_information->get_payment_token();
-		$payment_methods          = [];
+		$token           = $payment_information->get_payment_token();
+		$payment_methods = [];
 
-		if ( ! empty( $requested_payment_method ) ) {
+		if ( $this->has_posted_payment_method() ) {
 			// All checkout requests should contain $_POST context, so we check this first.
-			$payment_methods = $this->get_payment_methods_from_gateway_id( $requested_payment_method );
+			$payment_methods = $this->get_payment_methods_from_gateway_id( $this->id );
 		} elseif ( ! is_null( $token ) ) {
 			// If $_POST is empty, this may be a subscription renewal, where saved payment token will be present instead.
 			$order           = $payment_information->get_order();
@@ -3636,6 +3761,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			if ( ! $is_woopay_enabled ) {
 				WooPay_Order_Status_Sync::remove_webhook();
+
+				// Turning WooPay off supersedes any platform default stored during onboarding, so drop it:
+				// otherwise a later visit to the connection success page re-enables WooPay. Only a real
+				// change counts, because settings saves post this value even when it is unchanged.
+				delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 			}
 		}
 	}
@@ -4442,6 +4572,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Capture previously authorized charge.
 	 *
+	 * Captures the intent in the order's transaction ID. A caller that checked another intent must compare it first.
+	 *
 	 * @param WC_Order $order - Order to capture charge on.
 	 * @param bool     $include_level3 - Whether to include level 3 data in payment intent.
 	 * @param array    $intent_metadata - Intent metadata retrieved earlier in the calling method.
@@ -4548,6 +4680,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 	/**
 	 * Cancel previously authorized charge.
+	 *
+	 * Voids the intent in the order's transaction ID. A caller that checked another intent must compare it first.
 	 *
 	 * @param WC_Order $order - Order to cancel authorization on.
 	 */
@@ -4806,7 +4940,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				// This is similar to how WC Stripe Gateway handles it - calling payment_complete()
 				// directly ensures the order transitions to the correct status and activates subscriptions.
 				// Otherwise, the order would be in a "Pending payment" state and the subscription would be "Pending".
-				if ( Intent_Status::SUCCEEDED === $status && ! $order->is_paid() && ! $is_subscription_payment_method_change ) {
+				if (
+					Intent_Status::SUCCEEDED === $status
+					&& ! $order->is_paid()
+					&& ! $is_subscription_payment_method_change
+					// Once completed, an order put back on hold, cancelled or failed stays that way when the callback runs again.
+					&& ! $this->order_service->is_order_completed_by_intent( $order, $intent_id )
+				) {
 					// $0 orders (free trials) confirm a SetupIntent with no charge to read the card from.
 					// Source the card details from the confirmed payment method so the order, its synced
 					// subscription, and the completion email show the real card instead of a generic "Card".
@@ -4821,17 +4961,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 						$this->store_card_details_meta_for_order( $order, $payment_method_details['type'], $payment_method_details );
 					}
 
+					$this->order_service->set_completed_intent_id_for_order( $order, $intent_id );
 					$order->payment_complete( $intent_id );
 
-					// Add a success note similar to mark_payment_completed().
-					$note = sprintf(
-					/* translators: %1: the successfully charged amount, %2: WooPayments, %3: transaction ID of the payment */
-						__( 'A payment of %1$s was successfully charged using %2$s (%3$s).', 'woocommerce-payments' ),
-						wc_price( $order->get_total(), [ 'currency' => $order->get_currency() ] ),
-						'WooPayments',
-						$intent_id
-					);
-					$order->add_order_note( $note );
+					$order->add_order_note( $this->order_service->generate_zero_amount_payment_success_note( $order, $intent_id ) );
 					$this->order_service->set_intention_status_for_order( $order, $status );
 					$order->save();
 				}
@@ -4850,11 +4983,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
 			}
 
+			// A subscription card change has no save checkbox. Notify once when its SetupIntent first succeeds.
+			$confirmed_subscription_change = $is_subscription_payment_method_change && Intent_Status::SUCCEEDED === $status
+				&& function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order )
+				&& Intent_Status::SUCCEEDED !== $this->order_service->get_intention_status_for_order( $order );
+
 			// Determine whether the payment method should be saved for this order. Subscriptions and
 			// subscription renewals must always save it so the subscription can be charged off-session
 			// for future renewals. is_payment_recurring() treats both as recurring — it accounts for
 			// renewals, which wcs_order_contains_subscription()'s default order types exclude. See WOOPMNT-2882.
-			$is_recurring_payment       = $this->is_payment_recurring( $order->get_id() );
+			$is_recurring_payment       = $confirmed_subscription_change || $this->is_payment_recurring( $order->get_id() );
 			$should_save_payment_method = $is_recurring_payment || ( isset( $_POST['should_save_payment_method'] ) && 'true' === $_POST['should_save_payment_method'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 			// Save and attach the payment token BEFORE updating the order status. Updating the status
@@ -4897,6 +5035,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			// A card change only saves the card: completing the subscription would pay its last unpaid renewal.
 			if ( $is_subscription_payment_method_change ) {
+				if ( $confirmed_subscription_change ) {
+					$this->notify_subscription_payment_method_change( $order, $payment_method_id );
+				}
 				// The cancel/capture handlers read a non-terminal status as an open authorization.
 				$this->order_service->set_intention_status_for_order( $order, $status );
 			} else {
@@ -6088,6 +6229,23 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return true;
 		}
 		return $is_changing_payment ?? $this->is_changing_payment_method_for_subscription();
+	}
+
+	/**
+	 * Notify listeners after attaching a newly confirmed subscription payment method.
+	 *
+	 * @param WC_Order    $subscription      Subscription whose payment method changed.
+	 * @param string|null $payment_method_id Payment method confirmed by the SetupIntent.
+	 * @throws Exception When the confirmed payment method was not saved on the subscription.
+	 */
+	private function notify_subscription_payment_method_change( $subscription, ?string $payment_method_id ): void {
+		$token = $this->get_payment_token( $subscription );
+		if ( ! $token || ! $payment_method_id || $token->get_token() !== $payment_method_id ) {
+			throw new Exception( __( 'Unable to save payment method for subscription. Please try again or use a different payment method.', 'woocommerce-payments' ) );
+		}
+
+		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php. */
+		do_action( 'woocommerce_payments_changed_subscription_payment_method', $subscription, $token );
 	}
 
 	/**

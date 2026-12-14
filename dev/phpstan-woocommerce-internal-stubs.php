@@ -29,3 +29,27 @@ class Users {
 		return true;
 	}
 }
+
+namespace Automattic\WooCommerce\EmailEditor\Engine\PersonalizationTags;
+
+/**
+ * The email editor ships as a separate package inside WooCommerce.
+ *
+ * @method string get_name()
+ * @method string get_token()
+ * @method string get_category()
+ * @method array get_attributes()
+ * @method string get_value_to_insert()
+ * @method array get_post_types()
+ * @method string get_value_type()
+ * @method string execute_callback(array $context, array $args)
+ */
+class Personalization_Tag {
+	public function __construct( string $name, string $token, string $category, callable $callback, array $attributes, ?string $value_to_insert, array $post_types, string $value_type ) {}
+}
+
+/**
+ * @method Personalization_Tag|null unregister(string $token)
+ * @method void register(Personalization_Tag $tag)
+ */
+class Personalization_Tags_Registry {}
