@@ -22,6 +22,11 @@ class WC_Payments_Payment_Request_Session {
 	const TOKENIZED_CART_SESSION_NONCE_ACTION = 'woopayments_tokenized_cart_session_nonce';
 
 	/**
+	 * Issuer of the tokenized cart session tokens.
+	 */
+	private const SESSION_TOKEN_ISSUER = 'woopayments/product-page';
+
+	/**
 	 * Name of the parameter added to the "order received" page for orders placed with the custom session handler on product pages.
 	 *
 	 * @var string Name of the parameter.
@@ -134,7 +139,7 @@ class WC_Payments_Payment_Request_Session {
 			[
 				'session_id' => WC()->session->session_id,
 				'exp'        => time() + intval( apply_filters( 'wc_session_expiration', DAY_IN_SECONDS * 2 ) ), // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- WooCommerce core hook, not defined by WooPayments.
-				'iss'        => 'woopayments/product-page',
+				'iss'        => self::SESSION_TOKEN_ISSUER,
 			],
 			'@' . wp_salt()
 		);
@@ -201,9 +206,13 @@ class WC_Payments_Payment_Request_Session {
 
 		// checking if the token is valid, if it's provided.
 		// there can also be a case where the token is not provided, but we should still use the custom session handler.
+		// WooCommerce signs its own tokens, such as Store API Cart-Tokens and checkout links, with the same secret, so the issuer is checked too.
 		$cart_token = wc_clean( wp_unslash( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'] ?? null ) );
 		if (
-			$cart_token && ! JsonWebToken::validate( $cart_token, '@' . wp_salt() )
+			$cart_token && (
+				! JsonWebToken::validate( $cart_token, '@' . wp_salt() ) ||
+				self::SESSION_TOKEN_ISSUER !== ( JsonWebToken::get_parts( $cart_token )->payload->iss ?? null )
+			)
 		) {
 			return $default_session_handler;
 		}

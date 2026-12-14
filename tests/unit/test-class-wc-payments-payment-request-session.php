@@ -281,6 +281,37 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 1, WC()->cart->cart_contents );
 	}
 
+	/**
+	 * @dataProvider provider_session_token_issuers
+	 */
+	public function test_uses_custom_session_handler_only_for_product_page_tokens( array $issuer_claim, string $expected_handler ) {
+		$payload = array_merge(
+			[
+				'session_id' => 't_session',
+				'exp'        => time() + HOUR_IN_SECONDS,
+			],
+			$issuer_claim
+		);
+
+		$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] = wp_create_nonce( WC_Payments_Payment_Request_Session::TOKENIZED_CART_SESSION_NONCE_ACTION );
+		$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION']       = \Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken::create( $payload, '@' . wp_salt() );
+		$_SERVER['REQUEST_URI']                                     = '/index.php';
+		$_REQUEST['rest_route']                                     = '/wc/store/v1/cart';
+
+		$handler = ( new WC_Payments_Payment_Request_Session() )->add_payment_request_store_api_session_handler( 'WC_Session_Handler' );
+
+		$this->assertSame( $expected_handler, $handler );
+	}
+
+	public function provider_session_token_issuers(): array {
+		return [
+			'product page token'   => [ [ 'iss' => 'woopayments/product-page' ], WC_Payments_Payment_Request_Session_Handler::class ],
+			'checkout link token'  => [ [ 'iss' => 'cart-link' ], 'WC_Session_Handler' ],
+			'Store API token'      => [ [ 'iss' => 'store-api' ], 'WC_Session_Handler' ],
+			'token without issuer' => [ [], 'WC_Session_Handler' ],
+		];
+	}
+
 	public function test_clears_cart_after_response_when_header_is_provided() {
 		$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] = wp_create_nonce( 'woopayments_tokenized_cart_session_nonce' );
 		$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION']       = '';
