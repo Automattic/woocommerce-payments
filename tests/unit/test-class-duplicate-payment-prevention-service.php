@@ -212,30 +212,46 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * @dataProvider provider_subscription_order_types
+	 * A renewal or resubscribe order whose hash matches the paid session order only because it was copied from a
+	 * subscription is charged, not deleted as a duplicate.
+	 *
+	 * @dataProvider provider_subscription_orders_for_another_purchase
 	 */
-	public function test_check_session_order_keeps_subscription_order_sharing_the_parent_cart_hash( string $order_type ) {
+	public function test_check_session_order_keeps_subscription_order_for_another_purchase( array $session_order_relations, array $current_order_relations ) {
 		$parent_cart_hash = 'FAKE_PARENT_CART_HASH';
 
-		// Arrange the paid parent order still named in the session.
+		// Arrange the paid order still named in the session.
 		$session_order = WC_Helper_Order::create_order();
 		$session_order->set_cart_hash( $parent_cart_hash );
 		$session_order->set_status( Order_Status::COMPLETED );
 		$session_order->save();
 		$this->service->maybe_update_session_processing_order( $session_order->get_id() );
 
-		// Arrange a pending renewal or resubscribe order that copied the parent's hash from its subscription.
+		// Arrange a pending order that copied the parent order's hash from its subscription.
 		$current_order = WC_Helper_Order::create_order();
 		$current_order->set_cart_hash( $parent_cart_hash );
 		$current_order->save();
-		$this->mock_subscription_relations( [ $current_order->get_id() => [ $order_type => [ self::SUBSCRIPTION_ID ] ] ] );
+		$this->mock_subscription_relations(
+			[
+				$session_order->get_id() => $session_order_relations,
+				$current_order->get_id() => $current_order_relations,
+			]
+		);
 
 		// Act.
 		$result = $this->service->check_against_session_processing_order( $current_order );
 
 		// Assert: no redirect, and the order being paid is kept.
 		$this->assertNull( $result );
-		$this->assertSame( Order_Status::PENDING, wc_get_order( $current_order->get_id() )->get_status() );
+		$this->assertSame( 'pending', wc_get_order( $current_order->get_id() )->get_status() );
+	}
+
+	public function provider_subscription_orders_for_another_purchase() {
+		return [
+			'renewal sharing the parent order hash'     => [ [], [ 'renewal' => [ self::SUBSCRIPTION_ID ] ] ],
+			'resubscribe sharing the parent order hash' => [ [], [ 'resubscribe' => [ self::SUBSCRIPTION_ID ] ] ],
+			'renewal of another subscription'           => [ [ 'renewal' => [ self::SUBSCRIPTION_ID ] ], [ 'renewal' => [ self::OTHER_SUBSCRIPTION_ID ] ] ],
+		];
 	}
 
 	/**
@@ -244,12 +260,19 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_subscription_order_types
 	 */
 	public function test_check_session_order_deletes_subscription_order_resubmitted_for_the_same_subscription( string $order_type ) {
+		$this->mock_gateway->method( 'get_return_url' )->willReturnCallback(
+			function ( WC_Order $order ) {
+				return self::RETURN_URL . '/' . $order->get_id();
+			}
+		);
+
 		// Arrange the paid order from the first submission, still named in the session.
 		$session_order = WC_Helper_Order::create_order();
 		$session_order->set_cart_hash( self::RETRY_CART_HASH );
 		$session_order->set_status( Order_Status::PROCESSING );
 		$session_order->save();
-		$this->service->maybe_update_session_processing_order( $session_order->get_id() );
+		$session_order_id = $session_order->get_id();
+		$this->service->maybe_update_session_processing_order( $session_order_id );
 
 		// Arrange the order the second submission of the same cart created, for the same subscription.
 		$current_order = WC_Helper_Order::create_order();
@@ -258,50 +281,24 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$current_order_id = $current_order->get_id();
 		$this->mock_subscription_relations(
 			[
-				$session_order->get_id() => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
-				$current_order_id        => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
+				$session_order_id => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
+				$current_order_id => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
 			]
 		);
 
 		// Act.
 		$result = $this->service->check_against_session_processing_order( $current_order );
 
-		// Assert: the shopper is sent to the paid order, and the second order is deleted.
-		$this->assertIsArray( $result );
-		$this->assertSame( 'success', $result['result'] );
-		$this->assertStringContainsString( 'wcpay_paid_for_previous_order=yes', $result['redirect'] );
-		$notes = wc_get_order_notes( [ 'order_id' => $session_order->get_id() ] );
-		$this->assertStringContainsString( 'detected and deleted order ID ' . $current_order_id, $notes[0]->content );
-	}
-
-	public function test_check_session_order_keeps_renewal_of_another_subscription() {
-		$parent_cart_hash = 'FAKE_PARENT_CART_HASH';
-
-		// Arrange a paid renewal order of one subscription, named in the session. Both subscriptions copied the
-		// hash of the parent order they were bought in.
-		$session_order = WC_Helper_Order::create_order();
-		$session_order->set_cart_hash( $parent_cart_hash );
-		$session_order->set_status( Order_Status::PROCESSING );
-		$session_order->save();
-		$this->service->maybe_update_session_processing_order( $session_order->get_id() );
-
-		// Arrange a pending renewal order of the other subscription.
-		$current_order = WC_Helper_Order::create_order();
-		$current_order->set_cart_hash( $parent_cart_hash );
-		$current_order->save();
-		$this->mock_subscription_relations(
+		// Assert: the shopper is sent to the paid order, which records that the second order was deleted.
+		$this->assertSame(
 			[
-				$session_order->get_id() => [ 'renewal' => [ self::SUBSCRIPTION_ID ] ],
-				$current_order->get_id() => [ 'renewal' => [ self::OTHER_SUBSCRIPTION_ID ] ],
-			]
+				'result'   => 'success',
+				'redirect' => 'https://example.com/order-received/' . $session_order_id . '?wcpay_paid_for_previous_order=yes',
+			],
+			$result
 		);
-
-		// Act.
-		$result = $this->service->check_against_session_processing_order( $current_order );
-
-		// Assert: no redirect, and the order being paid is kept.
-		$this->assertNull( $result );
-		$this->assertSame( Order_Status::PENDING, wc_get_order( $current_order->get_id() )->get_status() );
+		$notes = wc_get_order_notes( [ 'order_id' => $session_order_id ] );
+		$this->assertStringContainsString( 'detected and deleted order ID ' . $current_order_id . ',', $notes[0]->content );
 	}
 
 	public function provider_subscription_order_types() {
