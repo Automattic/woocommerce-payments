@@ -326,4 +326,23 @@ class WC_Subscriptions {
 	public static function set_wcs_is_checkout_blocks_api_request( $callback ) {
 		self::$wcs_is_checkout_blocks_api_request = $callback;
 	}
+
+	/**
+	 * Makes wcs_get_subscriptions_for_order() return the subscription for this order only, and only when the requested
+	 * order types name the relation (the real function defaults to parent and switch).
+	 *
+	 * @param WC_Order        $order        The related order.
+	 * @param string          $relation     The relation type, such as 'renewal'.
+	 * @param WC_Subscription $subscription The subscription to return.
+	 */
+	public static function mock_related_subscription( WC_Order $order, string $relation, $subscription ) {
+		self::set_wcs_get_subscriptions_for_order(
+			function ( $order_or_id, $args = [] ) use ( $order, $relation, $subscription ) {
+				$order_id   = $order_or_id instanceof WC_Order ? $order_or_id->get_id() : (int) $order_or_id;
+				$order_type = (array) ( $args['order_type'] ?? [ 'parent', 'switch' ] );
+
+				return $order_id === $order->get_id() && in_array( $relation, $order_type, true ) ? [ 1 => $subscription ] : [];
+			}
+		);
+	}
 }
