@@ -228,6 +228,9 @@ export const placeOrder = async ( page: Page, maxAttempts = 3 ) => {
 	}
 };
 
+const placeOrderWCBMaxAttempts = 3;
+const placeOrderWCBSubmissionTimeout = 5000;
+
 export const placeOrderWCB = async (
 	page: Page,
 	confirmOrderReceived = true
@@ -235,16 +238,100 @@ export const placeOrderWCB = async (
 	const placeOrderButton = page.getByRole( 'button', {
 		name: 'Place Order',
 	} );
+	// The block checkout disables Place Order as soon as a submission starts
+	// and keeps it disabled while it processes and redirects.
+	const busyPlaceOrderButton = page.locator(
+		'.wc-block-components-checkout-place-order-button:is(:disabled, [aria-disabled="true"])'
+	);
+	const errorNotice = page
+		.locator(
+			'.wc-block-components-notice-banner.is-error, .woocommerce-error'
+		)
+		.first();
+	const checkoutUrl = page.url();
 
-	await placeOrderButton.focus();
-	await expect( placeOrderButton ).toBeEnabled();
 	// Payment methods without fields (e.g. Alipay) give the test nothing to
 	// wait on, so it can click before Stripe's Payment Element is ready.
 	await expect(
 		page.locator( '.wcpay-payment-element-skeleton:not(.is-hidden)' )
 	).toHaveCount( 0 );
 
-	await placeOrderButton.click();
+	for ( let attempt = 1; attempt <= placeOrderWCBMaxAttempts; attempt++ ) {
+		// A retry's click may have landed after its wait ended. Clicking again
+		// would then place a second order.
+		if (
+			attempt > 1 &&
+			( page.url() !== checkoutUrl ||
+				( await busyPlaceOrderButton.count() ) > 0 )
+		) {
+			break;
+		}
+
+		await placeOrderButton.focus();
+		await expect( placeOrderButton ).toBeEnabled();
+
+		// A decline banner from an earlier submission on the same page
+		// shouldn't count as a result of this click.
+		const hadStaleErrorNotice = await errorNotice.isVisible();
+
+		try {
+			await placeOrderButton.click();
+		} catch ( error ) {
+			if (
+				navigationTeardownErrorPattern.test(
+					( error as Error ).message
+				)
+			) {
+				break;
+			}
+			throw error;
+		}
+
+		const submissionStartedWaits = [
+			busyPlaceOrderButton.waitFor( {
+				state: 'attached',
+				timeout: placeOrderWCBSubmissionTimeout,
+			} ),
+			page.waitForURL( ( url ) => url.toString() !== checkoutUrl, {
+				timeout: placeOrderWCBSubmissionTimeout,
+			} ),
+		];
+
+		if ( ! hadStaleErrorNotice ) {
+			submissionStartedWaits.push(
+				errorNotice.waitFor( {
+					state: 'visible',
+					timeout: placeOrderWCBSubmissionTimeout,
+				} )
+			);
+		}
+
+		// Mark the waits that lose the race as handled, so Playwright doesn't
+		// fail the test on their later rejections.
+		submissionStartedWaits.forEach( ( wait ) =>
+			wait.catch( () => undefined )
+		);
+
+		try {
+			await Promise.race( submissionStartedWaits );
+			break;
+		} catch ( error ) {
+			if (
+				navigationTeardownErrorPattern.test(
+					( error as Error ).message
+				)
+			) {
+				break;
+			}
+
+			// No sign of a submission: the Stripe card element can swallow the
+			// click while it holds focus. After the last attempt, the caller's
+			// own assertions report the outcome.
+			if ( attempt < placeOrderWCBMaxAttempts ) {
+				await page.waitForTimeout( 1000 );
+			}
+		}
+	}
 
 	if ( confirmOrderReceived ) {
 		await page.waitForURL( /\/order-received\// );
