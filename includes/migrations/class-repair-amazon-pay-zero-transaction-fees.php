@@ -10,6 +10,7 @@ namespace WCPay\Migrations;
 defined( 'ABSPATH' ) || exit;
 
 use Exception;
+use RuntimeException;
 use Throwable;
 use WC_Order;
 use WC_Payment_Gateway_WCPay;
@@ -146,7 +147,14 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * part-way does not end the run; repaired orders no longer match the candidate query.
 	 */
 	public function process_batch(): void {
-		$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
+		try {
+			$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
+		} catch ( RuntimeException $e ) {
+			$this->log( 'warning', sprintf( 'Could not query orders to repair; retrying in an hour: %s', $e->getMessage() ) );
+			$this->schedule( HOUR_IN_SECONDS );
+			return;
+		}
+
 		if ( empty( $order_ids ) ) {
 			$this->log( 'info', 'Finished: no orders left to repair.' );
 			delete_option( self::LAST_ORDER_ID_OPTION );
@@ -217,6 +225,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 *
 	 * @param int $limit Maximum number of IDs to return.
 	 * @return int[] Order IDs in ascending order, above the last processed ID.
+	 * @throws RuntimeException When the query fails; an empty result would read as "nothing left".
 	 */
 	public function get_candidate_order_ids( int $limit ): array {
 		global $wpdb;
@@ -254,7 +263,12 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $sql interpolates only $wpdb-provided table names; all dynamic values are bound via placeholders in $wpdb->prepare().
-		return array_map( 'intval', $wpdb->get_col( $wpdb->prepare( $sql, $params ) ) );
+		$order_ids = $wpdb->get_col( $wpdb->prepare( $sql, $params ) );
+		if ( '' !== $wpdb->last_error ) {
+			throw new RuntimeException( esc_html( $wpdb->last_error ) );
+		}
+
+		return array_map( 'intval', $order_ids );
 	}
 
 	/**

@@ -322,6 +322,25 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
+	public function test_process_batch_keeps_its_place_and_retries_in_an_hour_when_the_query_fails() {
+		global $wpdb;
+		$this->create_order();
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION, 5 );
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+		$break_query = function ( $query ) use ( $wpdb ) {
+			return false !== strpos( $query, 'SELECT DISTINCT orders.' ) ? "SELECT missing_column FROM {$wpdb->posts}" : $query;
+		};
+		add_filter( 'query', $break_query );
+		$suppress = $wpdb->suppress_errors( true );
+
+		$this->repair->process_batch();
+
+		$wpdb->suppress_errors( $suppress );
+		remove_filter( 'query', $break_query );
+		$this->assertSame( 5, (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertGreaterThanOrEqual( time() + HOUR_IN_SECONDS - 60, as_next_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
 	public function test_process_batch_retries_later_when_the_connection_check_fails() {
 		$account = $this->createMock( WC_Payments_Account::class );
 		$account->method( 'try_is_stripe_connected' )->willThrowException( new Exception( 'Failed to detect connection status' ) );
