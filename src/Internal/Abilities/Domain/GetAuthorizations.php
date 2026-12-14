@@ -52,7 +52,7 @@ class GetAuthorizations extends AbstractWCPayAbility implements AbilityDefinitio
 
 		return [
 			'label'               => __( 'List authorizations', 'woocommerce-payments' ),
-			'description'         => __( 'List uncaptured authorizations. Answers \'which authorizations expire soon / still need capture?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'List the authorizations shown under Payments > Transactions > Uncaptured.', 'woocommerce-payments' ),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

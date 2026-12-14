@@ -128,8 +128,7 @@ const ManualCaptureControl = (): JSX.Element => {
 					<p>
 						{ interpolateComponents( {
 							mixedString: __(
-								'Payments {{strong}}must be captured on the order details screen within 7 days ' +
-									'of authorization (28 days for Klarna){{/strong}}, otherwise the authorization and order will be canceled.',
+								'Capture card payments {{strong}}within 7 days of authorization{{/strong}}. Klarna authorizations expire {{strong}}at 00:00 UTC on the 28th day after the payment request{{/strong}}.',
 								'woocommerce-payments'
 							),
 							components: {
@@ -155,7 +154,7 @@ const ManualCaptureControl = (): JSX.Element => {
 					</p>
 					<InlineNotice status="info" isDismissible={ false }>
 						{ __(
-							"Manual capture is available for card and Klarna payments only. Payment methods that don't support it will be disabled.",
+							"Payment methods that don't support manual capture will be disabled.",
 							'woocommerce-payments'
 						) }
 					</InlineNotice>

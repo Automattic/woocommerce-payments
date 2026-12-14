@@ -66,20 +66,17 @@ describe( 'ManualCaptureControl', () => {
 		const checkbox = screen.getByLabelText( 'Enable manual capture' );
 		await user.click( checkbox );
 
-		expect( screen.getByRole( 'dialog' ) ).toBeInTheDocument();
-		expect(
-			screen.getByText(
-				( content, element ) =>
-					element?.tagName === 'P' &&
-					!! element?.textContent?.includes(
-						'must be captured on the order details screen within 7 days of authorization (28 days for Klarna)'
-					)
-			)
-		).toBeInTheDocument();
-		const notices = screen.getAllByText(
-			/Manual capture is available for card and Klarna payments only.*will be disabled/i
+		const dialog = screen.getByRole( 'dialog' );
+
+		expect( dialog ).toHaveTextContent(
+			'Capture card payments within 7 days of authorization.'
 		);
-		expect( notices.length ).toBeGreaterThan( 0 );
+		expect( dialog ).toHaveTextContent(
+			'Klarna authorizations expire at 00:00 UTC on the 28th day after the payment request.'
+		);
+		expect( dialog ).toHaveTextContent(
+			"Payment methods that don't support manual capture will be disabled."
+		);
 	} );
 
 	it( 'enables manual capture when confirmed', async () => {
