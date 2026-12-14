@@ -2229,6 +2229,26 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( 0.0, $max );
 	}
 
+	/**
+	 * With prices entered without tax and shown with it, the widget adds tax to its ends before snapping them, while
+	 * a shown price is converted and rounded first and taxed after. A $41.50 product shows as £34 + 20% = £40.80, so
+	 * the widget's $50 maximum must not become £40 (50 × 0.8), which would sit below it.
+	 */
+	public function test_convert_price_filter_widget_max_amount_covers_tax_added_after_rounding() {
+		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
+		// Converts at 0.8 and rounds up to whole pounds, as a rounding step of 1.00 does.
+		$this->mock_multi_currency->method( 'get_price' )->willReturnCallback( static fn( $value ) => ceil( round( (float) $value * 0.8, 6 ) ) );
+		$this->use_tax_rates( [ '' => 20.0 ] );
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_tax_display_shop', 'incl' );
+
+		// $41.50 + 20% is $49.80, which the widget snapped up to $50.
+		$max = $this->frontend_prices->convert_price_filter_widget_max_amount( 50.0 );
+
+		// £50 less its tax is £41.67, which converts to £34 and shows as £40.80, snapped up to the step.
+		$this->assertEquals( 50, $max );
+	}
+
 	public function test_convert_price_filter_widget_amounts_same_currency_is_a_no_op() {
 		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
 		$this->mock_multi_currency->expects( $this->never() )->method( 'get_price' );

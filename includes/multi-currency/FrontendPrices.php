@@ -758,6 +758,10 @@ class FrontendPrices {
 	 * Converts as shown prices are, so the ends hold the cheapest and dearest displayed prices, then rounds
 	 * outwards to the step: converting breaks the grid the widget snapped to ($70 is £52.50 at 0.75).
 	 *
+	 * When prices are entered without tax and shown with it, the widget has already added tax to its ends, but a
+	 * shown price is converted and rounded first and taxed after, which can make it higher. So the tax comes off
+	 * first and goes back on after converting, at the rates the widget used.
+	 *
 	 * @param mixed $amount The store-currency end.
 	 * @param bool  $is_max Whether it is the highest end.
 	 *
@@ -771,9 +775,33 @@ class FrontendPrices {
 
 		/** This filter is documented in WooCommerce's WC_Widget_Price_Filter::widget(). */
 		$step      = max( (float) apply_filters( 'woocommerce_price_filter_widget_step', 10 ), 1 ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+		$tax_rates = $this->get_price_filter_widget_tax_rates();
+		if ( $tax_rates ) {
+			$amount = (float) $amount - WC_Tax::get_tax_total( WC_Tax::calc_inclusive_tax( (float) $amount, $tax_rates ) );
+		}
 		$converted = $this->multi_currency->get_price( $amount, 'product' );
+		if ( $tax_rates ) {
+			$converted += WC_Tax::get_tax_total( WC_Tax::calc_exclusive_tax( (float) $converted, $tax_rates ) );
+		}
 
 		return $is_max ? ceil( $converted / $step ) * $step : floor( $converted / $step ) * $step;
+	}
+
+	/**
+	 * The tax rates the classic price filter widget added to its ends: those of the standard class, or the one the
+	 * `woocommerce_price_filter_widget_tax_class` filter picks, when prices are entered without tax and shown with it.
+	 *
+	 * @return array The rates, or an empty array when the widget added no tax.
+	 */
+	private function get_price_filter_widget_tax_rates(): array {
+		if ( ! wc_tax_enabled() || wc_prices_include_tax() || 'incl' !== get_option( 'woocommerce_tax_display_shop' ) ) {
+			return [];
+		}
+
+		/** This filter is documented in WooCommerce's WC_Widget_Price_Filter::widget(). */
+		$tax_class = apply_filters( 'woocommerce_price_filter_widget_tax_class', '' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment
+
+		return WC_Tax::get_rates( $tax_class );
 	}
 
 	/**
