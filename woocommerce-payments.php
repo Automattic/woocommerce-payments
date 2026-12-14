@@ -259,7 +259,10 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 	 * Initialise subscriptions-core if WC Subscriptions (the plugin) isn't loaded
 	 */
 	function wcpay_init_subscriptions_core() {
-		if ( ! class_exists( 'WooCommerce' ) || ! WC_Payments_Features::is_wcpay_subscriptions_enabled() ) {
+		// Hooked twice (see below), so it loads subscriptions-core at most once.
+		static $is_loaded = false;
+
+		if ( $is_loaded || ! class_exists( 'WooCommerce' ) || ! WC_Payments_Features::is_wcpay_subscriptions_enabled() ) {
 			return;
 		}
 
@@ -329,10 +332,15 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 
 		require_once $wcs_core_path . 'includes/class-wc-subscriptions-core-plugin.php';
 		new WC_Subscriptions_Core_Plugin();
+		$is_loaded = true;
 
 		add_filter( 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data', PHP_INT_MAX );
 	}
 }
+// Run before WooCommerce fires `woocommerce_loaded` (`plugins_loaded` priority -1): subscriptions-core attaches some of its callbacks on that action.
+add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', -2 );
+// Run again after it, for stores that turn the feature on with a `wcpay_is_wcpay_subscriptions_enabled` callback added on `woocommerce_loaded`.
+// subscriptions-core then misses its `woocommerce_loaded` callbacks, as it did when it loaded at this priority.
 add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', 0 );
 
 if ( ! function_exists( 'wcpay_prepare_subscriptions_copied_data' ) ) {

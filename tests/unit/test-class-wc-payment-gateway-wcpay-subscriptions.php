@@ -30,6 +30,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	const CHARGE_ID         = 'ch_mock';
 	const PAYMENT_INTENT_ID = 'pi_mock';
 	const SETUP_INTENT_ID   = 'seti_mock';
+	const SUBSCRIPTION_ID   = 123;
 
 	/**
 	 * System under test.
@@ -116,6 +117,13 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	private $mock_duplicates_detection_service;
 
 	/**
+	 * The database cache to restore after a test that stands in for a request WooPay signed.
+	 *
+	 * @var WCPay\Database_Cache
+	 */
+	private $database_cache;
+
+	/**
 	 * @var WC_Payment_Gateway_WCPay
 	 */
 	private $original_gateway;
@@ -128,6 +136,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 		$this->original_cart_contains_subscription = WC_Subscriptions_Cart::cart_contains_subscription();
+
+		$this->database_cache = WC_Payments::get_database_cache();
 
 		wp_set_current_user( self::USER_ID );
 
@@ -204,6 +214,14 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
+		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
+		WC_Subscriptions::set_wcs_is_subscription( null );
+		WC_Subscriptions::set_wcs_get_subscription( null );
+		WC_Subscriptions::wcs_cart_contains_renewal( null );
+		WC_Subscriptions::wcs_cart_contains_resubscribe( null );
+		unset( $_POST['is-woopay-preflight-check'] );
+		remove_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
+		WC_Payments::set_database_cache( $this->database_cache );
 		WC_Payments::set_gateway( $this->original_gateway );
 		WC_Subscriptions_Cart::set_cart_contains_subscription( $this->original_cart_contains_subscription );
 
@@ -2043,5 +2061,117 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'pending', wc_get_order( $subscription->get_id() )->get_status() );
 
 		WC_Subscriptions::set_wcs_is_subscription( null );
+	}
+
+	/**
+	 * A renewal or resubscribe checked out in another currency than its subscription is refused before any request
+	 * to the server, and the order keeps its status.
+	 *
+	 * @dataProvider provider_orders_rebuilt_from_a_subscription
+	 *
+	 * @param string $relation How the order relates to the subscription.
+	 */
+	public function test_process_payment_refuses_an_order_in_another_currency_than_its_subscription( string $relation ) {
+		$order        = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR );
+		$subscription = new WC_Subscription();
+		$subscription->set_currency( Currency_Code::POUND_STERLING );
+		WC_Subscriptions::mock_related_subscription( $order, $relation, $subscription );
+		WC_Subscriptions::set_wcs_is_subscription( '__return_false' );
+		wc_clear_notices();
+
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$result = $this->wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( 'failure', $result['result'] );
+		$this->assertSame( 'This order uses a different currency from your subscription. Please contact the store for help completing your payment.', wc_get_notices( 'error' )[0]['notice'] );
+		$this->assertSame( 'pending', wc_get_order( $order->get_id() )->get_status() );
+		$this->assertContains( 'WooPayments did not process this payment: the order is in USD, but its subscription is in GBP.', wp_list_pluck( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ), 'content' ) );
+	}
+
+	/**
+	 * Orders whose cart is rebuilt from a subscription's amounts.
+	 *
+	 * @return array
+	 */
+	public function provider_orders_rebuilt_from_a_subscription(): array {
+		return [
+			'renewal, early renewal included' => [ 'renewal' ],
+			'resubscribe'                     => [ 'resubscribe' ],
+		];
+	}
+
+	/**
+	 * WooPay's preflight check places the order before Subscriptions links an early renewal or a resubscribe to its
+	 * subscription, so the cart item is what names the subscription.
+	 *
+	 * @dataProvider provider_cart_items_rebuilt_from_a_subscription
+	 *
+	 * @param string $set_cart_contains The WC_Subscriptions setter that stubs the cart lookup.
+	 * @param string $cart_item_key     The cart item key that holds the subscription ID.
+	 */
+	public function test_process_payment_refuses_a_cart_item_in_another_currency_during_the_woopay_preflight_check( string $set_cart_contains, string $cart_item_key ) {
+		$order        = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR );
+		$subscription = new WC_Subscription();
+		$subscription->set_currency( Currency_Code::POUND_STERLING );
+		WC_Subscriptions::set_wcs_is_subscription( '__return_false' );
+		WC_Subscriptions::$set_cart_contains(
+			function () use ( $cart_item_key ) {
+				return [ $cart_item_key => [ 'subscription_id' => self::SUBSCRIPTION_ID ] ];
+			}
+		);
+		WC_Subscriptions::set_wcs_get_subscription(
+			function ( $subscription_id ) use ( $subscription ) {
+				return self::SUBSCRIPTION_ID === $subscription_id ? $subscription : false;
+			}
+		);
+		$this->simulate_request_signed_by_woopay();
+		$_POST['is-woopay-preflight-check'] = true;
+		wc_clear_notices();
+
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$result = $this->wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( 'failure', $result['result'] );
+		$this->assertSame( 'This order uses a different currency from your subscription. Please contact the store for help completing your payment.', wc_get_notices( 'error' )[0]['notice'] );
+	}
+
+	/**
+	 * Cart items that Subscriptions rebuilds from a subscription's amounts.
+	 *
+	 * @return array
+	 */
+	public function provider_cart_items_rebuilt_from_a_subscription(): array {
+		return [
+			'renewal, early renewal included' => [ 'wcs_cart_contains_renewal', 'subscription_renewal' ],
+			'resubscribe'                     => [ 'wcs_cart_contains_resubscribe', 'subscription_resubscribe' ],
+		];
+	}
+
+	/**
+	 * Stands in for a request WooPay signed, on a store the platform keeps on the signed path.
+	 */
+	private function simulate_request_signed_by_woopay(): void {
+		$cache = $this->createMock( WCPay\Database_Cache::class );
+		$cache->method( 'get' )->willReturn( [ 'platform_woopay_force_signed_requests' => true ] );
+
+		WC_Payments::set_database_cache( $cache );
+		add_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
+	}
+
+	/**
+	 * Creates an order in the given currency.
+	 *
+	 * @param string $currency Currency code.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_order_in( string $currency ): WC_Order {
+		$order = WC_Helper_Order::create_order( self::USER_ID );
+		$order->set_currency( $currency );
+		$order->save();
+
+		return $order;
 	}
 }

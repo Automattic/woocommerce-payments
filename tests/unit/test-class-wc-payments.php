@@ -52,6 +52,29 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 10, $install_actions_priority );
 	}
 
+	public function test_it_inits_subscriptions_core_before_woocommerce_loaded_is_fired() {
+		$init_priority               = has_action( 'plugins_loaded', 'wcpay_init_subscriptions_core' );
+		$woocommerce_loaded_priority = has_action( 'plugins_loaded', [ WC(), 'on_plugins_loaded' ] );
+
+		$this->assertIsInt( $init_priority );
+		$this->assertLessThan( $woocommerce_loaded_priority, $init_priority );
+	}
+
+	public function test_it_inits_subscriptions_core_again_after_woocommerce_loaded_is_fired() {
+		// A `wcpay_is_wcpay_subscriptions_enabled` callback added on `woocommerce_loaded` can only be read by a later call.
+		$early_priority = has_action( 'plugins_loaded', 'wcpay_init_subscriptions_core' );
+		remove_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', $early_priority );
+		try {
+			$late_priority = has_action( 'plugins_loaded', 'wcpay_init_subscriptions_core' );
+		} finally {
+			add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', $early_priority );
+		}
+		$woocommerce_loaded_priority = has_action( 'plugins_loaded', [ WC(), 'on_plugins_loaded' ] );
+
+		$this->assertIsInt( $late_priority );
+		$this->assertGreaterThan( $woocommerce_loaded_priority, $late_priority );
+	}
+
 	public function test_it_does_not_clean_up_deprecated_notes_on_admin_init() {
 		$this->assertFalse( has_action( 'admin_init', [ WC_Payments::class, 'remove_deprecated_notes' ] ) );
 	}

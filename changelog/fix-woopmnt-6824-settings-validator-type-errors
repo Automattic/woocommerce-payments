@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Return a 400 error instead of a fatal error when settings REST requests send a parameter of the wrong type.
