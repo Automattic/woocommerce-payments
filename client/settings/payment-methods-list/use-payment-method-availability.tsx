@@ -61,6 +61,12 @@ const usePaymentMethodAvailability = ( id: string ) => {
 		allows_manual_capture: isAllowingManualCapture,
 	} = methodsConfiguration[ id ];
 
+	const disabledByManualCapture =
+		isManualCaptureEnabled && ! isAllowingManualCapture;
+	// Keep the selection until the merchant saves, in case they turn manual capture back off.
+	const isChecked =
+		! disabledByManualCapture && enabledPaymentMethods.includes( id );
+
 	const { status } = paymentMethodStatuses[ stripeKey ] ?? {
 		status: upeCapabilityStatuses.UNREQUESTED,
 		requirements: [],
@@ -68,6 +74,7 @@ const usePaymentMethodAvailability = ( id: string ) => {
 
 	if ( upeCapabilityStatuses.INACTIVE === status ) {
 		return {
+			isChecked,
 			isActionable: false,
 			chip: __( 'More information needed', 'woocommerce-payments' ),
 			notice: interpolateComponents( {
@@ -102,6 +109,7 @@ const usePaymentMethodAvailability = ( id: string ) => {
 		];
 
 		return {
+			isChecked,
 			isActionable: false,
 			chip: __( 'Approval pending', 'woocommerce-payments' ),
 			notice: paymentMethodsWithDelayedApproval.includes( id )
@@ -136,6 +144,7 @@ const usePaymentMethodAvailability = ( id: string ) => {
 
 	if ( upeCapabilityStatuses.PENDING_VERIFICATION === status ) {
 		return {
+			isChecked,
 			isActionable: false,
 			chip: __( 'Pending verification', 'woocommerce-payments' ),
 			notice: interpolateComponents( {
@@ -164,6 +173,7 @@ const usePaymentMethodAvailability = ( id: string ) => {
 
 	if ( upeCapabilityStatuses.REJECTED === status ) {
 		return {
+			isChecked,
 			isActionable: false,
 			chip: __( 'Rejected', 'woocommerce-payments' ),
 			chipType: 'alert' as ChipType,
@@ -195,8 +205,9 @@ const usePaymentMethodAvailability = ( id: string ) => {
 		};
 	}
 
-	if ( isManualCaptureEnabled && ! isAllowingManualCapture ) {
+	if ( disabledByManualCapture ) {
 		return {
+			isChecked,
 			isActionable: false,
 		};
 	}
@@ -204,11 +215,12 @@ const usePaymentMethodAvailability = ( id: string ) => {
 	if (
 		! wcpaySettings.isMultiCurrencyEnabled &&
 		id !== PAYMENT_METHOD_IDS.CARD &&
-		enabledPaymentMethods.includes( id )
+		isChecked
 	) {
 		const currency = wcpaySettings.storeCurrency;
 		if ( currencies.indexOf( currency ) < 0 ) {
 			return {
+				isChecked,
 				isActionable: true,
 				notice: getMissingCurrenciesTooltipMessage( label, currencies ),
 			};
@@ -216,6 +228,7 @@ const usePaymentMethodAvailability = ( id: string ) => {
 	}
 
 	return {
+		isChecked,
 		isActionable: true,
 	};
 };

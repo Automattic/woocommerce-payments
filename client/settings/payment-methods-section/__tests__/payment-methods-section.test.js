@@ -12,6 +12,9 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
  * Internal dependencies
  */
 import PaymentMethodsSection from '..';
+import BuyNowPayLaterSection from 'wcpay/settings/buy-now-pay-later-section';
+import ManualCaptureControl from 'wcpay/settings/transactions/manual-capture-control';
+import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import { store } from 'wcpay/data/settings';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import DuplicatedPaymentMethodsContext from 'wcpay/settings/settings-manager/duplicated-payment-methods-context';
@@ -325,6 +328,51 @@ describe( 'PaymentMethodsSection', () => {
 				'This payment method is enabled by other extensions. Review extensions to improve the shopper experience.'
 			)
 		).toBeInTheDocument();
+	} );
+
+	it( 'restores incompatible selections when manual capture is turned off before saving', async () => {
+		const enabled = [
+			PAYMENT_METHOD_IDS.CARD,
+			PAYMENT_METHOD_IDS.BANCONTACT,
+			PAYMENT_METHOD_IDS.KLARNA,
+		];
+		settings.updateSettings( {
+			available_payment_method_ids: [
+				...enabled,
+				PAYMENT_METHOD_IDS.AFFIRM,
+			],
+			enabled_payment_method_ids: enabled,
+		} );
+		renderSection(
+			<>
+				<PaymentMethodsSection />
+				<BuyNowPayLaterSection />
+				<ManualCaptureControl />
+			</>
+		);
+		const manualCapture = screen.getByLabelText( 'Enable manual capture' );
+		const bancontact = screen.getByLabelText( 'Bancontact' );
+		const klarna = screen.getByLabelText( 'Klarna' );
+
+		expect( bancontact ).toBeChecked();
+
+		await user.click( manualCapture );
+		await user.click(
+			screen.getByRole( 'button', { name: 'Enable manual capture' } )
+		);
+
+		expect( bancontact ).toBeDisabled();
+		expect( bancontact ).not.toBeChecked();
+		expect( screen.getByLabelText( 'Credit / Debit Cards' ) ).toBeChecked();
+		expect( klarna ).toBeChecked();
+
+		await user.click( klarna );
+		await user.click( manualCapture );
+
+		expect( bancontact ).toBeEnabled();
+		expect( bancontact ).toBeChecked();
+		expect( screen.getByLabelText( 'Affirm' ) ).not.toBeChecked();
+		expect( klarna ).not.toBeChecked();
 	} );
 
 	it( 'should show manual capture banner when manual capture is enabled', () => {

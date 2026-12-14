@@ -38,7 +38,6 @@ import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import usePaymentMethodAvailability from './use-payment-method-availability';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
-import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
 
 interface PaymentMethodProps {
@@ -144,10 +143,10 @@ const PaymentMethod = ( {
 	// APMs are not actionable if they are inactive or if Progressive Onboarding is enabled and not yet complete.
 	const {
 		isActionable,
+		isChecked,
 		notice,
 		noticeType = 'warning' as const,
 	} = usePaymentMethodAvailability( id );
-	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
 
 	const { accountFees }: { accountFees?: Record< string, FeeStructure > } =
 		useContext( WCPaySettingsContext );
@@ -184,7 +183,7 @@ const PaymentMethod = ( {
 		>
 			<PaymentMethodItem.Checkbox
 				label={ label }
-				checked={ enabledMethodIds.includes( id ) }
+				checked={ isChecked }
 				disabled={ ! isActionable || locked }
 				onChange={ handleChange }
 			/>

@@ -196,6 +196,9 @@ export function* saveSettings() {
 		// otherwise mid-save edits linger in the store with `isDirty` falsely false
 		yield updateSettings( {
 			...settings,
+			enabled_payment_method_ids:
+				response.data.enabled_payment_method_ids ??
+				settings.enabled_payment_method_ids,
 			payment_method_statuses: response.data.payment_method_statuses,
 		} );
 
