@@ -409,8 +409,7 @@ jQuery( function ( $ ) {
 			await mountStripePaymentElements(
 				api,
 				$upeElements.toArray(),
-				elementsLocation,
-				restrictPaymentMethodToLocation
+				elementsLocation
 			);
 		}
 	}
