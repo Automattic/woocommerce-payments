@@ -456,15 +456,11 @@ export async function mountStripePaymentElement(
  * @param {Object}        api              The API object.
  * @param {HTMLElement[]} domElements      The UPE elements to mount.
  * @param {string}        elementsLocation The location of the UPE elements.
- * @param {Function}      onMounted        Called with each element after its mount
- *                                         attempt, including boxes that were
- *                                         skipped.
  */
 export async function mountStripePaymentElements(
 	api,
 	domElements,
-	elementsLocation,
-	onMounted = () => {}
+	elementsLocation
 ) {
 	const cancelSlowNotice = startStripeJsSlowNotice( domElements );
 	try {
@@ -474,7 +470,6 @@ export async function mountStripePaymentElements(
 				domElement,
 				elementsLocation
 			);
-			onMounted( domElement );
 		}
 	} catch ( error ) {
 		// Only a failed wait for a Stripe.js that isn't ready is what the

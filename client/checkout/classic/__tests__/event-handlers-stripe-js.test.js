@@ -103,8 +103,7 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		expect( mountStripePaymentElements ).toHaveBeenCalledWith(
 			expect.anything(),
 			[ upeElement ],
-			'shortcode_checkout',
-			expect.any( Function )
+			'shortcode_checkout'
 		);
 	} );
 
@@ -149,8 +148,7 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 			expect( isolatedMount ).toHaveBeenCalledWith(
 				expect.anything(),
 				[ document.querySelector( '.wcpay-upe-element' ) ],
-				elementsLocation,
-				expect.any( Function )
+				elementsLocation
 			);
 		}
 	);
@@ -161,17 +159,6 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		// The mocked mount loop never mounts, as while Stripe.js loads.
 		$( document.body ).trigger( 'updated_checkout' );
 
-		expect( togglePaymentMethodForCountry ).toHaveBeenCalledWith(
-			upeElement
-		);
-	} );
-
-	test( 'wiring: restricts each mounted method to the billing country', () => {
-		$( document.body ).trigger( 'updated_checkout' );
-		hasPaymentMethodCountryRestrictions.mockReturnValueOnce( true );
-
-		const onMounted = mountStripePaymentElements.mock.calls[ 0 ][ 3 ];
-		onMounted( upeElement );
 		expect( togglePaymentMethodForCountry ).toHaveBeenCalledWith(
 			upeElement
 		);

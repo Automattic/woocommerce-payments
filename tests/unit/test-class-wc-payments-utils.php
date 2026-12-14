@@ -1756,11 +1756,8 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_stripe_js_keeps_the_loading_strategy_another_plugin_registered_it_with() {
-		$this->register_stripe_js_with_dependents( [] );
-		wp_deregister_script( 'stripe' );
-		wp_register_script( 'stripe', 'https://js.stripe.com/v3/', [], null, [ 'strategy' => 'defer' ] ); // phpcs:ignore WordPress.WP.EnqueuedResourceParameters.MissingVersion -- As the other plugin registers it.
-		wp_register_script( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'https://example.org/ece.js', [ 'stripe' ], '1.0', true );
-		wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
+		wp_script_add_data( 'stripe', 'strategy', 'defer' );
 
 		// WordPress prints it blocking, because our bundle is blocking, and marks the strategy it set aside.
 		$tag = $this->get_printed_stripe_js_tag();
@@ -1784,15 +1781,15 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		);
 		$this->register_stripe_js_with_dependents( [ 'WCPAY_EXPRESS_CHECKOUT_ECE' => [ 'stripe' ] ] );
 
-		// The order WordPress writes attributes in changed between versions, so read the loading attributes alone.
-		preg_match_all( '/\s((?:async|defer)(?:="[^"]*")?)(?=[\s>])/', $this->get_printed_stripe_js_tag(), $loading_attributes );
+		// The order WordPress writes attributes in changed between versions, so read the loading attributes alone. Without html5 `script` theme support, WordPress 6.4 to 6.9 write `defer="defer"` for a bare `defer`.
+		preg_match_all( '/\s(async|defer)(?:="\1")?(?=[\s>])/', $this->get_printed_stripe_js_tag(), $loading_attributes );
 		$this->assertSame( [ $expected_attribute ], $loading_attributes[1] );
 	}
 
 	public function loading_attribute_provider(): array {
 		return [
 			'defer' => [ 'defer', true, 'defer' ],
-			'async' => [ 'async', 'async', 'async="async"' ],
+			'async' => [ 'async', 'async', 'async' ],
 		];
 	}
 
@@ -1854,7 +1851,8 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 	}
 
 	private function assert_script_tag_is_async( string $tag ) {
-		$this->assertMatchesRegularExpression( '/\sasync[\s>]/', $tag );
+		// WordPress 6.4 to 6.9 write `async="async"` without html5 `script` theme support.
+		$this->assertMatchesRegularExpression( '/\sasync(?:="async")?[\s>]/', $tag );
 	}
 
 	private function assert_script_tag_is_blocking( string $tag ) {
