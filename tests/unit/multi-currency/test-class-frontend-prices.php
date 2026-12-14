@@ -87,6 +87,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		remove_all_filters( 'wc_tax_enabled' );
 		remove_all_filters( 'woocommerce_find_rates' );
+		remove_all_filters( 'woocommerce_get_tax_location' );
 		foreach ( $this->created_tax_classes as $tax_class ) {
 			WC_Tax::delete_tax_class_by( 'slug', $tax_class );
 		}
@@ -1719,7 +1720,97 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			],
 			// The max widens by |charm| × 1.2 plus the tax's rounding: 59.45 + 0.61, at 0.5.
 			'negative charm widens the max more' => [ 'incl', [ '' => 20.0 ], 0.5, -0.5, '60', '59.45', '117', '121' ],
-			'shown without tax'                  => [ 'excl', [ '' => 20.0 ], 0.92, 0.0, '60', '60', '64', '66' ],
+			// Only the tax's own rounding moves the max: 74.01 at 0.5 is 148.02, so 149 rather than 148.
+			'tax rounding widens the max'        => [ 'incl', [ '' => 7.25 ], 0.5, 0.0, '74', '74', '145', '149' ],
+		];
+	}
+
+	/**
+	 * Tax widens the bounds only when shown prices add it: taxes on, prices entered without tax, shown with it.
+	 *
+	 * @dataProvider price_filter_bound_without_added_tax_provider
+	 *
+	 * @param string $tax_display        How the shop shows prices: incl or excl.
+	 * @param bool   $taxes_enabled      Whether taxes are on.
+	 * @param string $prices_include_tax Whether prices are entered with tax: yes or no.
+	 */
+	public function test_convert_price_filter_query_vars_ignores_tax_shown_prices_do_not_add( string $tax_display, bool $taxes_enabled, string $prices_include_tax ) {
+		$this->use_price_filter_currencies( Currency_Code::EURO, '1.00', 0.92 );
+		$this->convert_price_filters_at_rate( 0.92 );
+		$this->use_tax_rates( [ '' => 20.0 ] );
+		if ( ! $taxes_enabled ) {
+			add_filter( 'wc_tax_enabled', '__return_false', 20 );
+		}
+		update_option( 'woocommerce_prices_include_tax', $prices_include_tax );
+		update_option( 'woocommerce_tax_display_shop', $tax_display );
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => '60',
+				'max_price' => '60',
+			]
+		);
+
+		// As without tax: 59 and 60 at 0.92.
+		$this->assertSame( [ '64', '66' ], [ $vars['min_price'], $vars['max_price'] ] );
+	}
+
+	public function price_filter_bound_without_added_tax_provider() {
+		return [
+			'shown without tax'       => [ 'excl', true, 'no' ],
+			'taxes off'               => [ 'incl', false, 'no' ],
+			'prices entered with tax' => [ 'incl', true, 'yes' ],
+		];
+	}
+
+	/**
+	 * The shop page takes tax off at the customer's location and the Product Filters clauses at the store's base, so
+	 * the highest rate at either location widens the bounds.
+	 *
+	 * @dataProvider price_filter_bound_tax_location_provider
+	 *
+	 * @param float $base_rate     The percent rate at the store's base.
+	 * @param float $customer_rate The percent rate at the customer's location.
+	 */
+	public function test_convert_price_filter_query_vars_widens_by_the_highest_rate_at_either_location( float $base_rate, float $customer_rate ) {
+		$this->use_price_filter_currencies( Currency_Code::EURO, '1.00', 0.92 );
+		$this->convert_price_filters_at_rate( 0.92 );
+		update_option( 'woocommerce_default_country', 'US:CA' );
+		add_filter( 'wc_tax_enabled', '__return_true' );
+		add_filter( 'woocommerce_get_tax_location', static fn() => [ 'DE', '', '', '' ] );
+		add_filter(
+			'woocommerce_find_rates',
+			static function ( $matched, $args ) use ( $base_rate, $customer_rate ) {
+				return [
+					1 => [
+						'rate'     => 'US' === $args['country'] ? $base_rate : $customer_rate,
+						'label'    => 'Tax',
+						'shipping' => 'yes',
+						'compound' => 'no',
+					],
+				];
+			},
+			50,
+			2
+		);
+		update_option( 'woocommerce_prices_include_tax', 'no' );
+		update_option( 'woocommerce_tax_display_shop', 'incl' );
+
+		$vars = $this->frontend_prices->convert_price_filter_query_vars(
+			[
+				'min_price' => '60',
+				'max_price' => '60',
+			]
+		);
+
+		// As at 20% everywhere: 60 less 1.20 and 0.01 is 58.79, 63 at 0.92. At 10% it would be 64.
+		$this->assertSame( [ '63', '66' ], [ $vars['min_price'], $vars['max_price'] ] );
+	}
+
+	public function price_filter_bound_tax_location_provider() {
+		return [
+			"higher at the customer's location" => [ 10.0, 20.0 ],
+			"higher at the store's base"        => [ 20.0, 10.0 ],
 		];
 	}
 
