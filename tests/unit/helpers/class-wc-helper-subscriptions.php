@@ -21,6 +21,11 @@ function wcs_get_subscriptions_for_order( $order, $args = [] ) {
 	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order, $args );
 }
 
+// Same as subscriptions-core: the 'resubscribe' relation lookup.
+function wcs_get_subscriptions_for_resubscribe_order( $order ) {
+	return wcs_get_subscriptions_for_order( $order, [ 'order_type' => 'resubscribe' ] );
+}
+
 function wcs_get_subscriptions_for_renewal_order( $order ) {
 	if ( ! WC_Subscriptions::$wcs_get_subscriptions_for_renewal_order ) {
 		return [];
@@ -89,6 +94,13 @@ function wcs_order_contains_renewal( $order ) {
 		return;
 	}
 	return ( WC_Subscriptions::$wcs_order_contains_renewal )( $order );
+}
+
+function wcs_order_contains_resubscribe( $order ) {
+	if ( ! WC_Subscriptions::$wcs_order_contains_resubscribe ) {
+		return false;
+	}
+	return ( WC_Subscriptions::$wcs_order_contains_resubscribe )( $order );
 }
 
 function wcs_get_orders_with_meta_query( $args ) {
@@ -224,6 +236,13 @@ class WC_Subscriptions {
 	public static $wcs_order_contains_renewal = null;
 
 	/**
+	 * wcs_order_contains_resubscribe mock.
+	 *
+	 * @var function
+	 */
+	public static $wcs_order_contains_resubscribe = null;
+
+	/**
 	 * wcs_is_manual_renewal_required mock.
 	 *
 	 * @var function
@@ -309,6 +328,10 @@ class WC_Subscriptions {
 
 	public static function wcs_order_contains_renewal( $callback ) {
 		self::$wcs_order_contains_renewal = $callback;
+	}
+
+	public static function wcs_order_contains_resubscribe( $callback ) {
+		self::$wcs_order_contains_resubscribe = $callback;
 	}
 
 	public static function is_duplicate_site() {

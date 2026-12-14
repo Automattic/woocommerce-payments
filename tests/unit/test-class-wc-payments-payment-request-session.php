@@ -368,7 +368,32 @@ class WC_Payments_Payment_Request_Session_Test extends WCPAY_UnitTestCase {
 			'marker text in another query arg'  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&ref=woopayments-custom-session', false ],
 			'marker in the path'                => [ '/woopayments-custom-session/1/?key=wc_order_FFFFFFFFFFFFF', false ],
 			'no request URI (CLI, cron)'        => [ null, false ],
+			'order pay link'                    => [ '/checkout/order-pay/1/?pay_for_order=true&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', false ],
+			'order pay link, plain permalinks'  => [ '/my-account/?order-pay=1&pay_for_order=true&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', false ],
+			'order pay query arg alone'         => [ '/?page_id=7&order-pay=1&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1', false ],
+			'receipt paying another order'      => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1&pay_for_order=true', false ],
+			'receipt ordering again'            => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1&order_again=1', false ],
+			'receipt renewing'                  => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1&subscription_renewal=true', false ],
+			'receipt renewing early'            => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1&subscription_renewal_early=3', false ],
+			'receipt resubscribing'             => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1&resubscribe=3', false ],
+			'receipt switching'                 => [ '/checkout/order-received/1/?key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1&switch-subscription=3', false ],
 		];
+	}
+
+	public function test_empties_cart_on_order_pay_link_carrying_the_marker() {
+		$_SERVER['REQUEST_URI'] = '/checkout/order-pay/1/?pay_for_order=true&key=wc_order_FFFFFFFFFFFFF&woopayments-custom-session=1';
+
+		$session = new WC_Payments_Payment_Request_Session();
+		$session->init();
+
+		WC()->session->init();
+		WC()->cart->add_to_cart( WC_Helper_Product::create_simple_product()->get_id(), 1 );
+		WC()->cart->calculate_totals();
+
+		WC()->cart->empty_cart();
+
+		// WooCommerce empties the cart before filling it from the order, so the cart must not be restored.
+		$this->assertCount( 0, WC()->cart->cart_contents );
 	}
 
 	public function test_does_not_restore_cart_data_when_missing_query_parameter() {
