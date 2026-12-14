@@ -40,7 +40,7 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get authorizations summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return aggregate counts and total authorized amount for pending authorizations. Answers \'how much money is held in uncaptured authorizations?\'. When the authorizations span more than one currency (see all_currencies), total and currency are null and mixed_currencies is true, because no single amount exists.', 'woocommerce-payments' ),
+			'description'         => __( 'Return the count and total of uncaptured authorizations. For multiple holds, total and currency are null unless the cached list contains only the reported currency. If it lists several currencies, mixed_currencies is true.', 'woocommerce-payments' ),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -79,21 +79,29 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 			return $result;
 		}
 
-		$currencies = $result['all_currencies'] ?? null;
-		if ( ! is_array( $currencies ) ) {
+		// The cached currency list can outlast a hold, but the count is current.
+		if ( ( $result['count'] ?? 0 ) < 2 ) {
 			return $result;
 		}
 
-		if ( count( $currencies ) < 2 ) {
+		$currencies = $result['all_currencies'] ?? [];
+		if ( isset( $result['currency'] ) && [ $result['currency'] ] === $currencies ) {
 			return $result;
 		}
 
 		// The server adds amounts across currencies and labels the sum with one of them.
-		// Same guard as the Uncaptured page in client/transactions/uncaptured/index.tsx.
-		$result['total']            = null;
-		$result['currency']         = null;
-		$result['mixed_currencies'] = true;
-		$result['note']             = __( 'Authorizations span more than one currency, so there is no single total. List them with woocommerce-payments/get-authorizations to sum each currency.', 'woocommerce-payments' );
+		$result['total']    = null;
+		$result['currency'] = null;
+		if ( is_array( $currencies ) && count( $currencies ) > 1 ) {
+			$result['mixed_currencies'] = true;
+		}
+
+		$result['note'] = sprintf(
+			/* translators: 1: Ability name, 2: Number of uncaptured authorizations. */
+			__( 'No reliable total is available. Fetch pages from %1$s until you have %2$d distinct authorizations or reach an empty page. Sum amounts by currency only if the list is complete.', 'woocommerce-payments' ),
+			GetAuthorizations::get_name(),
+			$result['count']
+		);
 
 		return $result;
 	}

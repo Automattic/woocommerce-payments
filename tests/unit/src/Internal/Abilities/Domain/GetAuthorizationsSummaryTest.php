@@ -15,31 +15,48 @@ use WCPay\Internal\Abilities\Domain\GetAuthorizationsSummary;
  */
 class GetAuthorizationsSummaryTest extends WCPAY_UnitTestCase {
 
-	public function test_execute_returns_single_currency_summary_unchanged(): void {
-		$canned = [
-			'count'          => 7,
-			'total'          => 500,
-			'currency'       => 'usd',
-			'all_currencies' => [ 'usd' ],
-		];
+	/**
+	 * @dataProvider provider_unambiguous_summaries
+	 */
+	public function test_execute_returns_unambiguous_summary_unchanged( array $summary ): void {
+		$result = $this->execute_with_summary_response( new \WP_REST_Response( $summary, 200 ) );
 
-		$result = $this->execute_with_summary_response( new \WP_REST_Response( $canned, 200 ) );
+		$this->assertSame( $summary, $result );
+	}
 
-		$this->assertSame(
-			[
-				'count'          => 7,
-				'total'          => 500,
-				'currency'       => 'usd',
-				'all_currencies' => [ 'usd' ],
+	public function provider_unambiguous_summaries(): array {
+		return [
+			'one currency'       => [
+				[
+					'count'          => 7,
+					'total'          => 500,
+					'currency'       => 'usd',
+					'all_currencies' => [ 'usd' ],
+				],
 			],
-			$result,
-			'execute() must delegate to /wc/v3/payments/authorizations/summary and unwrap the response.'
-		);
+			'one hold left'      => [
+				[
+					'count'          => 1,
+					'total'          => 10000,
+					'currency'       => 'usd',
+					'all_currencies' => [ 'eur', 'usd' ],
+				],
+			],
+			'all holds captured' => [
+				[
+					'count'          => 0,
+					'total'          => 0,
+					'currency'       => null,
+					'all_currencies' => [ 'eur', 'usd' ],
+				],
+			],
+			'no holds or list'   => [ [ 'count' => 0 ] ],
+		];
 	}
 
 	public function test_execute_hides_total_when_holds_span_several_currencies(): void {
 		$canned = [
-			'count'          => 3,
+			'count'          => 26,
 			'total'          => 4500,
 			'currency'       => 'usd',
 			'all_currencies' => [ 'eur', 'usd' ],
@@ -47,26 +64,56 @@ class GetAuthorizationsSummaryTest extends WCPAY_UnitTestCase {
 
 		$result = $this->execute_with_summary_response( new \WP_REST_Response( $canned, 200 ) );
 
-		$this->assertSame( 3, $result['count'] );
+		$this->assertSame( 26, $result['count'] );
 		$this->assertNull( $result['total'] );
 		$this->assertNull( $result['currency'] );
 		$this->assertSame( [ 'eur', 'usd' ], $result['all_currencies'] );
 		$this->assertTrue( $result['mixed_currencies'] );
-		$this->assertIsString( $result['note'] );
+		$this->assertStringContainsString( 'Fetch pages from woocommerce-payments/get-authorizations until you have 26 distinct authorizations', $result['note'] );
 	}
 
-	public function test_execute_returns_summary_without_currency_list_unchanged(): void {
-		$canned = [ 'count' => 0 ];
+	/**
+	 * @dataProvider provider_unconfirmed_currencies
+	 */
+	public function test_execute_hides_unconfirmed_total_without_claiming_mixed_currencies( array $currency_data ): void {
+		$canned = [
+			'count'    => 2,
+			'total'    => 15000,
+			'currency' => 'usd',
+		] + $currency_data;
 
 		$result = $this->execute_with_summary_response( new \WP_REST_Response( $canned, 200 ) );
 
-		$this->assertSame( [ 'count' => 0 ], $result );
+		$this->assertSame( 2, $result['count'] );
+		$this->assertNull( $result['total'] );
+		$this->assertNull( $result['currency'] );
+		$this->assertArrayNotHasKey( 'mixed_currencies', $result );
+		$this->assertStringContainsString( '2 distinct authorizations', $result['note'] );
+	}
+
+	public function provider_unconfirmed_currencies(): array {
+		return [
+			'empty list'     => [ [ 'all_currencies' => [] ] ],
+			'missing list'   => [ [] ],
+			'malformed list' => [ [ 'all_currencies' => 'usd,eur' ] ],
+			'stale currency' => [ [ 'all_currencies' => [ 'eur' ] ] ],
+		];
 	}
 
 	public function test_execute_returns_endpoint_error(): void {
 		$error = new \WP_Error( 'wcpay_server_error', 'Server unavailable', [ 'status' => 500 ] );
 
-		$result = $this->execute_with_summary_response( $error );
+		$discard_ability_log = static function ( $message, $level, $context ) {
+			$fixture_message = 'AbilitiesRegistrar delegation failed [GET /wc/v3/payments/authorizations/summary]: Server unavailable (wcpay_server_error)';
+			return 'woopayments-abilities' === ( $context['source'] ?? null ) && $fixture_message === $message ? null : $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $discard_ability_log, 10, 3 );
+
+		try {
+			$result = $this->execute_with_summary_response( $error );
+		} finally {
+			remove_filter( 'woocommerce_logger_log_message', $discard_ability_log );
+		}
 
 		$this->assertWPError( $result );
 		$this->assertSame( 'wcpay_server_error', $result->get_error_code() );
@@ -81,6 +128,8 @@ class GetAuthorizationsSummaryTest extends WCPAY_UnitTestCase {
 	private function execute_with_summary_response( $response ) {
 		$filter = function ( $result, $server, $request ) use ( $response ) {
 			if ( $request->get_route() === '/wc/v3/payments/authorizations/summary' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+
 				return $response;
 			}
 			return $result;
