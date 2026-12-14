@@ -6938,6 +6938,37 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 	}
 
+	public function test_update_is_woopay_enabled_turning_woopay_off_clears_woopay_enabled_by_default_flag() {
+		$this->card_gateway->update_option( 'platform_checkout', 'yes' );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		$this->card_gateway->update_is_woopay_enabled( false );
+
+		$this->assertSame( 'no', $this->card_gateway->get_option( 'platform_checkout' ) );
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_update_is_woopay_enabled_false_while_already_off_keeps_woopay_enabled_by_default_flag() {
+		// A settings save posts is_woopay_enabled even when unchanged; that is not a choice to turn WooPay off.
+		$this->card_gateway->update_option( 'platform_checkout', 'no' );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		$this->card_gateway->update_is_woopay_enabled( false );
+
+		$this->assertSame( 'no', $this->card_gateway->get_option( 'platform_checkout' ) );
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_update_is_woopay_enabled_true_keeps_woopay_enabled_by_default_flag() {
+		$this->card_gateway->update_option( 'platform_checkout', 'no' );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		$this->card_gateway->update_is_woopay_enabled( true );
+
+		$this->assertSame( 'yes', $this->card_gateway->get_option( 'platform_checkout' ) );
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
 	/**
 	 * Arranges a checkout page with a payable cart and the given account eligibility.
 	 *
