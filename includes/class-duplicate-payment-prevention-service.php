@@ -413,8 +413,8 @@ class Duplicate_Payment_Prevention_Service {
 	 * Whether a renewal or resubscribe order pays for something other than the paid session order, despite the
 	 * matching cart hash.
 	 *
-	 * Renewal and early renewal orders can carry the parent order's hash, copied from their subscription, so
-	 * a hash matching the parent order says nothing about the cart. A matching hash does mean a resubmitted cart
+	 * A renewal order created from its subscription carries the parent order's hash, copied from the subscription,
+	 * so a hash matching the parent order says nothing about the cart. A matching hash does mean a resubmitted cart
 	 * when the paid order renews or resubscribes to the same subscription: resubscribe and early renewal orders
 	 * are created at checkout, so a second submission of the same cart creates a second such order.
 	 *
