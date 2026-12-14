@@ -23,7 +23,7 @@ class GetAuthorizationsSummaryTest extends WCPAY_UnitTestCase {
 			'all_currencies' => [ 'usd' ],
 		];
 
-		$result = $this->execute_with_summary_response( $canned );
+		$result = $this->execute_with_summary_response( new \WP_REST_Response( $canned, 200 ) );
 
 		$this->assertSame(
 			[
@@ -45,7 +45,7 @@ class GetAuthorizationsSummaryTest extends WCPAY_UnitTestCase {
 			'all_currencies' => [ 'eur', 'usd' ],
 		];
 
-		$result = $this->execute_with_summary_response( $canned );
+		$result = $this->execute_with_summary_response( new \WP_REST_Response( $canned, 200 ) );
 
 		$this->assertSame( 3, $result['count'] );
 		$this->assertNull( $result['total'] );
@@ -55,16 +55,33 @@ class GetAuthorizationsSummaryTest extends WCPAY_UnitTestCase {
 		$this->assertIsString( $result['note'] );
 	}
 
+	public function test_execute_returns_summary_without_currency_list_unchanged(): void {
+		$canned = [ 'count' => 0 ];
+
+		$result = $this->execute_with_summary_response( new \WP_REST_Response( $canned, 200 ) );
+
+		$this->assertSame( [ 'count' => 0 ], $result );
+	}
+
+	public function test_execute_returns_endpoint_error(): void {
+		$error = new \WP_Error( 'wcpay_server_error', 'Server unavailable', [ 'status' => 500 ] );
+
+		$result = $this->execute_with_summary_response( $error );
+
+		$this->assertWPError( $result );
+		$this->assertSame( 'wcpay_server_error', $result->get_error_code() );
+	}
+
 	/**
-	 * Runs the ability against a canned summary endpoint response.
+	 * Runs the ability against a canned summary endpoint result.
 	 *
-	 * @param array $canned Response data for the summary endpoint.
+	 * @param \WP_REST_Response|\WP_Error $response What the summary endpoint returns.
 	 * @return array|\WP_Error
 	 */
-	private function execute_with_summary_response( array $canned ) {
-		$filter = function ( $result, $server, $request ) use ( $canned ) {
+	private function execute_with_summary_response( $response ) {
+		$filter = function ( $result, $server, $request ) use ( $response ) {
 			if ( $request->get_route() === '/wc/v3/payments/authorizations/summary' ) {
-				return new \WP_REST_Response( $canned, 200 );
+				return $response;
 			}
 			return $result;
 		};
