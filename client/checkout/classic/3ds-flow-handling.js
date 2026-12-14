@@ -33,7 +33,9 @@ export const showAuthenticationModalIfRequired = ( api ) => {
 		return Promise.resolve();
 	}
 
-	cleanupURL();
+	// The hash is the only way to continue after a reload, and Stripe.js can
+	// still be loading: drop it once the confirmation can start.
+	api.waitForStripe().then( cleanupURL, cleanupURL );
 
 	return confirmationRequest
 		.then( ( redirectUrl ) => {

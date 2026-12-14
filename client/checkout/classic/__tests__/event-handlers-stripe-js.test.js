@@ -155,10 +155,20 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		}
 	);
 
-	test( 'wiring: restricts each mounted method to the billing country', () => {
+	test( 'restricts the methods to the billing country before waiting for Stripe.js', () => {
 		hasPaymentMethodCountryRestrictions.mockReturnValueOnce( true );
 
+		// The mocked mount loop never mounts, as while Stripe.js loads.
 		$( document.body ).trigger( 'updated_checkout' );
+
+		expect( togglePaymentMethodForCountry ).toHaveBeenCalledWith(
+			upeElement
+		);
+	} );
+
+	test( 'wiring: restricts each mounted method to the billing country', () => {
+		$( document.body ).trigger( 'updated_checkout' );
+		hasPaymentMethodCountryRestrictions.mockReturnValueOnce( true );
 
 		const onMounted = mountStripePaymentElements.mock.calls[ 0 ][ 3 ];
 		onMounted( upeElement );

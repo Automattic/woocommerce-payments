@@ -58,6 +58,7 @@ describe( 'showAuthenticationModalIfRequired', () => {
 		document.body.appendChild( savePayment );
 		const apiMock = {
 			confirmIntent: jest.fn().mockResolvedValue( VERIFIED_DESTINATION ),
+			waitForStripe: jest.fn().mockResolvedValue(),
 		};
 
 		await showAuthenticationModalIfRequired( apiMock );
@@ -73,5 +74,26 @@ describe( 'showAuthenticationModalIfRequired', () => {
 		expect( redirectTo ).toHaveBeenCalledWith(
 			'https://example.com/checkout/order-received/123/'
 		);
+	} );
+
+	it( 'keeps the confirmation fragment until Stripe.js can start the confirmation', async () => {
+		history.replaceState( null, '', CONFIRMATION_PATH );
+		const stripeJs = Promise.withResolvers();
+		const apiMock = {
+			confirmIntent: jest.fn( () => new Promise( () => {} ) ),
+			waitForStripe: jest.fn( () => stripeJs.promise ),
+		};
+
+		showAuthenticationModalIfRequired( apiMock );
+		await Promise.resolve();
+
+		// A reload now still finds the fragment and continues the payment.
+		expect( window.location.hash ).toBe(
+			'#wcpay-confirm-pi:123:secret:nonce'
+		);
+
+		stripeJs.resolve();
+		await stripeJs.promise;
+		expect( window.location.hash ).toBe( '' );
 	} );
 } );

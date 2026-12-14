@@ -739,10 +739,12 @@ jQuery( ( $ ) => {
 					).filter( Boolean ).length
 				);
 
-				if ( thisButton.hasPaymentMethods ) {
-					showButtonIfReady( thisButton );
-				} else {
+				if ( ! thisButton.hasPaymentMethods ) {
 					closeRowWithoutWallet( thisButton );
+				} else if ( getOnClickOptions() ) {
+					// After a failed refetch a tap would be rejected, so stay
+					// hidden until a later one succeeds and shows the button.
+					showButtonIfReady( thisButton );
 				}
 			} );
 		},
@@ -1069,8 +1071,11 @@ jQuery( ( $ ) => {
 
 						// Nothing trustworthy is left, so hide the button and
 						// reject clicks until a later refetch succeeds, rather
-						// than keep the pre-refetch snapshot.
+						// than keep the pre-refetch snapshot. That includes the
+						// page's product data, which a first refetch may not
+						// have replaced yet.
 						cachedCartData = null;
+						wcpayExpressCheckoutParams.product = null;
 						expressCheckoutButtonUi.hideContainer();
 						// A lingering block would make `blockButton()` a no-op
 						// for the rest of the page life.
