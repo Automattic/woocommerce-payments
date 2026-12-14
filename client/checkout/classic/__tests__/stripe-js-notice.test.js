@@ -300,6 +300,63 @@ describe( 'Stripe.js slow to load', () => {
 		expect( getNotice( cardElement ) ).toBeNull();
 	} );
 
+	describe( 'while an async Stripe.js is still downloading', () => {
+		let readyState;
+
+		// The download holds back the window's load event.
+		beforeEach( () => {
+			const tag = document.createElement( 'script' );
+			tag.id = 'stripe-js';
+			tag.async = true;
+			tag.setAttribute( 'src', 'https://js.stripe.com/v3/' );
+			document.head.appendChild( tag );
+			readyState = jest
+				.spyOn( document, 'readyState', 'get' )
+				.mockReturnValue( 'loading' );
+		} );
+
+		afterEach( () => {
+			readyState.mockRestore();
+		} );
+
+		const finishPageLoad = () => {
+			readyState.mockReturnValue( 'complete' );
+			window.dispatchEvent( new Event( 'load' ) );
+		};
+
+		test( 'waits for the page to load before showing the notice', async () => {
+			startStripeJsSlowNotice( [ cardElement ] );
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+			jest.useRealTimers();
+			await processPayment( apiMock, checkoutForm, 'card' );
+			await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+			expect( getNotice( cardElement ) ).toBeNull();
+			expect( speak ).not.toHaveBeenCalled();
+			expect( showErrorCheckout ).toHaveBeenCalledWith(
+				'The payment details are still loading. Please try again in a moment.'
+			);
+
+			finishPageLoad();
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+			expect( speak ).toHaveBeenCalledWith(
+				getNotice( cardElement ).textContent,
+				'assertive'
+			);
+		} );
+
+		test( 'shows no notice when Stripe.js arrives before the page loads', () => {
+			startStripeJsSlowNotice( [ cardElement ] );
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+
+			window.Stripe = jest.fn();
+			finishPageLoad();
+
+			expect( getNotice( cardElement ) ).toBeNull();
+		} );
+	} );
+
 	test( 'clears the notice when the element mounts late', async () => {
 		showSlowNotice( cardElement );
 
