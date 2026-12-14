@@ -403,6 +403,9 @@ jQuery( function ( $ ) {
 		const $upeElements = $upeForms.find( '.wcpay-upe-element' );
 
 		if ( $upeElements.length && ! $upeElements.children().length ) {
+			// Mounting waits for Stripe.js, so hide the methods the billing
+			// country can't use now, before the shopper can pick one.
+			$upeElements.toArray().forEach( restrictPaymentMethodToLocation );
 			await mountStripePaymentElements(
 				api,
 				$upeElements.toArray(),
