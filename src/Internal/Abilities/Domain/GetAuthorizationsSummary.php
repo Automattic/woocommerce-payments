@@ -89,6 +89,7 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 		}
 
 		// The server adds amounts across currencies and labels the sum with one of them.
+		// Same guard as the Uncaptured page in client/transactions/uncaptured/index.tsx.
 		$result['total']            = null;
 		$result['currency']         = null;
 		$result['mixed_currencies'] = true;
