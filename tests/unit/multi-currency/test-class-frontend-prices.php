@@ -1781,10 +1781,16 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * A `pre_get_posts` callback that ran first keeps its change when there is nothing to convert, as on develop.
+	 * A `pre_get_posts` callback that ran first keeps its change in every currency: in the store currency, as on
+	 * develop, and in another one, where converting the shopper's amount would replace it.
+	 *
+	 * @dataProvider earlier_price_filter_change_currency_provider
+	 *
+	 * @param string $currency The selected currency.
 	 */
-	public function test_convert_main_query_price_filter_vars_keeps_earlier_changes_when_nothing_converts() {
-		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+	public function test_convert_main_query_price_filter_vars_keeps_changes_an_earlier_callback_made( string $currency ) {
+		$this->use_price_filter_currencies( $currency );
+		$this->convert_price_filters_at_rate();
 		$query = $this->main_product_query(
 			'product_query',
 			[
@@ -1799,6 +1805,13 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 
 		$this->assertSame( '25', $query->get( 'min_price' ) );
 		$this->assertArrayNotHasKey( 'max_price', $query->query_vars );
+	}
+
+	public function earlier_price_filter_change_currency_provider() {
+		return [
+			'store currency'   => [ Currency_Code::UNITED_STATES_DOLLAR ],
+			'another currency' => [ Currency_Code::POUND_STERLING ],
+		];
 	}
 
 	/**

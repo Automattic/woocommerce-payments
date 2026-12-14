@@ -324,8 +324,9 @@ class FrontendPrices {
 	 * WordPress's own copy (`$wp->query_vars`, and `$wp->query_string` built from it) and `$_GET` keep the
 	 * shopper's amounts, because WooCommerce copies them into URLs, such as the geolocation redirect.
 	 *
-	 * Converts from the query's original arguments, which WordPress never changes, so another `get_posts()` on
-	 * the same query converts the shopper's amounts again rather than the converted ones.
+	 * Converts from the query's original arguments, which WordPress never changes, and only while the query var
+	 * still holds them. Another `get_posts()` on the same query then leaves the converted amounts alone rather than
+	 * converting them twice.
 	 *
 	 * @param \WP_Query $query The query about to run.
 	 *
@@ -344,8 +345,9 @@ class FrontendPrices {
 			]
 		);
 		foreach ( $this->convert_price_filter_query_vars( $bounds ) as $key => $value ) {
-			// A bound left as it was stays untouched, so a callback that changed it before this one keeps its change.
-			if ( $value !== $bounds[ $key ] ) {
+			// Only a bound the query still holds as the shopper typed it is converted, so a callback that changed or
+			// removed it before this one keeps its change, in every currency.
+			if ( $value !== $bounds[ $key ] && $query->get( $key ) === $bounds[ $key ] ) {
 				$query->set( $key, $value );
 			}
 		}
