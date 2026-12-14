@@ -30,6 +30,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 	const SETUP_INTENT_ID   = 'si_mock';
 	const PAYMENT_INTENT_ID = 'pi_mock';
 	const TOKEN_REQUEST_KEY = 'wc-' . WC_Payment_Gateway_WCPay::GATEWAY_ID . '-payment-token';
+	const SUBSCRIPTION_ID   = 123;
 
 	/**
 	 * System under test.
@@ -218,6 +219,11 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		$_GET     = [];
 		$_POST    = [];
 		$_REQUEST = [];
+		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
+		WC_Subscriptions::set_wcs_is_subscription( null );
+		WC_Subscriptions::set_wcs_get_subscription( null );
+		WC_Subscriptions::wcs_cart_contains_renewal( null );
+		remove_all_filters( 'wcpay_refuse_subscription_payment_in_another_currency' );
 		parent::tear_down();
 	}
 
@@ -544,6 +550,86 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		}
 	}
 
+	public function test_renewal_in_its_subscription_currency_is_charged() {
+		$order = WC_Helper_Order::create_order( self::USER_ID );
+		$order->set_currency( Currency_Code::POUND_STERLING );
+		$order->save();
+		$subscription = new WC_Subscription();
+		$subscription->set_currency( Currency_Code::POUND_STERLING );
+		WC_Subscriptions::mock_related_subscription( $order, 'renewal', $subscription );
+		$this->mock_wcs_order_contains_subscription( false );
+		WC_Subscriptions::set_wcs_is_subscription( '__return_false' );
+		$this->expect_charge_in( 'gbp', WC_Helper_Intention::create_intention( [ 'currency' => 'gbp' ] ) );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
+	/**
+	 * Pays with the saved token and expects one intent, in the given currency.
+	 *
+	 * @param string                 $currency_code The currency code the intent is created in.
+	 * @param WC_Payments_API_Intent $intention     The intent the request returns.
+	 */
+	private function expect_charge_in( string $currency_code, $intention ) {
+		$_POST = [
+			'payment_method'        => WC_Payment_Gateway_WCPay::GATEWAY_ID,
+			self::TOKEN_REQUEST_KEY => $this->token->get_id(),
+		];
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->method( 'set_amount' )->willReturn( $request );
+		$request->method( 'set_capture_method' )->willReturn( $request );
+		$request->expects( $this->once() )
+			->method( 'set_currency_code' )
+			->with( $currency_code )
+			->willReturn( $request );
+		$request->method( 'format_response' )->willReturn( $intention );
+	}
+
+	/**
+	 * Outside WooPay's preflight check, the cart can hold a renewal that has nothing to do with the order being paid,
+	 * such as an order paid on the order-pay page.
+	 */
+	public function test_order_unrelated_to_a_cart_renewal_in_another_currency_is_charged() {
+		$order        = WC_Helper_Order::create_order( self::USER_ID );
+		$subscription = new WC_Subscription();
+		$subscription->set_currency( Currency_Code::POUND_STERLING );
+		$this->mock_wcs_order_contains_subscription( false );
+		WC_Subscriptions::set_wcs_is_subscription( '__return_false' );
+		WC_Subscriptions::wcs_cart_contains_renewal(
+			function () {
+				return [ 'subscription_renewal' => [ 'subscription_id' => self::SUBSCRIPTION_ID ] ];
+			}
+		);
+		WC_Subscriptions::set_wcs_get_subscription(
+			function ( $subscription_id ) use ( $subscription ) {
+				return self::SUBSCRIPTION_ID === $subscription_id ? $subscription : false;
+			}
+		);
+		$this->expect_charge_in( 'usd', $this->payment_intent );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
+	public function test_renewal_in_another_currency_is_charged_when_a_filter_allows_it() {
+		$order        = WC_Helper_Order::create_order( self::USER_ID );
+		$subscription = new WC_Subscription();
+		$subscription->set_currency( Currency_Code::POUND_STERLING );
+		WC_Subscriptions::mock_related_subscription( $order, 'renewal', $subscription );
+		$this->mock_wcs_order_contains_subscription( false );
+		WC_Subscriptions::set_wcs_is_subscription( '__return_false' );
+		add_filter( 'wcpay_refuse_subscription_payment_in_another_currency', '__return_false' );
+		$this->expect_charge_in( 'usd', $this->payment_intent );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
 	public function test_saved_card_zero_dollar_subscription() {
 		$order         = WC_Helper_Order::create_order( self::USER_ID, 0 );
 		$subscriptions = [ new WC_Subscription() ];
@@ -631,6 +717,27 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Process_Payment_Test extends WCPAY_
 		// are tested in WC_Payment_Gateway_WCPay_Subscriptions_Test.
 		$payment_tokens = $order->get_payment_tokens();
 		$this->assertEquals( $this->token->get_id(), end( $payment_tokens ) );
+	}
+
+	public function test_card_change_is_not_checked_against_the_subscription_it_resubscribed_from() {
+		$subscription = WC_Helper_Order::create_order( self::USER_ID, 0 );
+		$_GET         = [ 'change_payment_method' => 10 ];
+		$this->mock_wcs_order_contains_subscription( false );
+		WC_Subscriptions::set_wcs_is_subscription( '__return_true' );
+		// A resubscribe links the new subscription to the old one, which may be in another currency.
+		$old_subscription = new WC_Subscription();
+		$old_subscription->set_currency( Currency_Code::POUND_STERLING );
+		WC_Subscriptions::mock_related_subscription( $subscription, 'resubscribe', $old_subscription );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
+		$request->method( 'format_response' )->willReturn( $this->setup_intent );
+		$this->mock_token_service
+			->method( 'add_payment_method_to_user' )
+			->willReturn( $this->token );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $subscription->get_id() );
+
+		$this->assertSame( 'success', $result['result'] );
 	}
 
 	public function test_card_change_counts_declines_in_the_session_only() {

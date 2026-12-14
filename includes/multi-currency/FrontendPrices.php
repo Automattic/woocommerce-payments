@@ -86,7 +86,7 @@ class FrontendPrices {
 	 * @return void
 	 */
 	public function init_hooks() {
-		if ( defined( 'DOING_CRON' ) || is_admin() || Utils::is_admin_api_request() ) {
+		if ( defined( 'DOING_CRON' ) || Utils::is_admin_request() || Utils::is_admin_api_request() ) {
 			return;
 		}
 

@@ -1487,6 +1487,52 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			];
 		}
 
+		$is_request_composed_by_woopay = $this->is_request_composed_by_woopay();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$is_woopay_preflight_check = ! empty( $_POST['is-woopay-preflight-check'] ) && $is_request_composed_by_woopay;
+
+		// Not thrown, so the order keeps its status: a failed renewal order puts its subscription on hold. The Store API
+		// turns the notice into its error message, which the block checkout, express checkout and WooPay show.
+		$subscription_in_another_currency = $this->get_subscription_in_another_currency( $order, $is_woopay_preflight_check );
+
+		/**
+		 * Filters whether WooPayments refuses to pay a renewal or resubscribe order in another currency than its
+		 * subscription. Applied only when the currencies differ.
+		 *
+		 * Return false when a currency switcher converts renewal and resubscribe carts into the shopper's currency.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool            $refuse       Whether to refuse the payment. Default true.
+		 * @param WC_Order        $order        The order being paid.
+		 * @param WC_Subscription $subscription The subscription in another currency than the order.
+		 */
+		if ( $subscription_in_another_currency && false !== apply_filters( 'wcpay_refuse_subscription_payment_in_another_currency', true, $order, $subscription_in_another_currency ) ) {
+			Logger::error(
+				sprintf(
+					'Refused to process a payment for order #%1$d in %2$s: subscription #%3$d is in %4$s.',
+					$order->get_id(),
+					$order->get_currency(),
+					$subscription_in_another_currency->get_id(),
+					$subscription_in_another_currency->get_currency()
+				)
+			);
+			$order->add_order_note(
+				sprintf(
+					/* translators: 1: the order's currency code, 2: the subscription's currency code */
+					__( 'WooPayments did not process this payment: the order is in %1$s, but its subscription is in %2$s.', 'woocommerce-payments' ),
+					$order->get_currency(),
+					$subscription_in_another_currency->get_currency()
+				)
+			);
+			wc_add_notice( __( 'This order uses a different currency from your subscription. Please contact the store for help completing your payment.', 'woocommerce-payments' ), 'error' );
+
+			return [
+				'result'   => 'failure',
+				'redirect' => '',
+			];
+		}
+
 		// A card change passes the subscription itself. It lasts for years, so its declines count in the session only.
 		$rate_limited_order = function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ? null : $order;
 
@@ -1498,7 +1544,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		try {
 			$previous_intent_id = $this->order_service->get_intent_id_for_order( $order );
 
-			$is_request_composed_by_woopay = $this->is_request_composed_by_woopay();
 			// Reject an unverified dry run instead of turning it into a payment attempt.
 			// phpcs:ignore WordPress.Security.NonceVerification.Missing
 			if ( ! empty( $_POST['is-woopay-preflight-check'] ) && ! $is_request_composed_by_woopay ) {
