@@ -513,159 +513,104 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		);
 	} );
 
-	it( 'should not let a refresh superseded while Stripe.js is still loading build Elements over the newer one', async () => {
-		// `getStripe()` polls `window.Stripe` every 100 ms until Stripe.js has
-		// loaded, so a refresh can be superseded while it waits there, after it
-		// has already published its cart data.
-		const clock = installScopedBrowserClock();
-		const restoreStripe = replaceProperties( window, {
-			Stripe: undefined,
-		} );
-		delete global.Stripe;
+	// `getStripe()` polls `window.Stripe` every 100 ms until Stripe.js has
+	// loaded, so a setup can be superseded while it waits there, after it has
+	// already published its cart data. A is the older setup, B the newer one.
+	it.each( [
+		{
+			name: 'a refresh superseded by a later refresh',
+			buttonContext: 'checkout',
+			firstEvent: 'updated_checkout',
+			secondEvent: 'updated_checkout',
+		},
+		{
+			// The cart page sets the button up on load, with no refresh number.
+			name: 'the cart page load superseded by a refresh',
+			buttonContext: 'cart',
+			firstEvent: null,
+			secondEvent: 'updated_cart_totals',
+		},
+	] )(
+		'should not let $name while Stripe.js is still loading build Elements over the newer one',
+		async ( { buttonContext, firstEvent, secondEvent } ) => {
+			const clock = installScopedBrowserClock();
+			const restoreStripe = replaceProperties( window, {
+				Stripe: undefined,
+			} );
+			delete global.Stripe;
+			global.wcpayExpressCheckoutParams.button_context = buttonContext;
 
-		try {
-			// Refresh A carries a different total than B, so the generation
-			// that ends up owning Elements is observable.
-			apiFetch.mockImplementation( async () =>
-				Promise.resolve( {
-					json: () =>
-						Promise.resolve( {
-							...cartWithItemsMock,
-							totals: {
-								...cartWithItemsMock.totals,
-								total_price: '5000',
-							},
-						} ),
-					headers: new Map(),
-				} )
-			);
-			await initialize();
-			$( document.body ).trigger( 'updated_checkout' );
-			await act( async () => {
-				await Promise.resolve();
-			} );
-
-			// Refresh B starts 50 ms later, so its poll ticks between A's.
-			apiFetch.mockImplementation( async () =>
-				Promise.resolve( {
-					json: () => Promise.resolve( cartWithItemsMock ),
-					headers: new Map(),
-				} )
-			);
-			await act( async () => {
-				clock.advanceBy( 50 );
-			} );
-			$( document.body ).trigger( 'updated_checkout' );
-			await act( async () => {
-				await Promise.resolve();
-			} );
-
-			// Stripe.js lands right after A's tick at 100 ms found it missing:
-			// B's tick at 150 ms proceeds first, A's at 200 ms resumes last.
-			await act( async () => {
-				clock.advanceBy( 60 );
-			} );
-			restoreStripe();
-			await act( async () => {
-				clock.advanceBy( 50 );
-			} );
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
-			await act( async () => {
-				clock.advanceBy( 100 );
-			} );
-
-			// Only B built and mounted a generation; A's stale total never did.
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
-			expect( stripeInstance.elements ).toHaveBeenCalledWith(
-				expect.objectContaining( { amount: 3697 } )
-			);
-			expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 );
-		} finally {
 			try {
+				// A carries a different total than B, so the generation that
+				// ends up owning Elements is observable.
+				apiFetch.mockImplementation( async () =>
+					Promise.resolve( {
+						json: () =>
+							Promise.resolve( {
+								...cartWithItemsMock,
+								totals: {
+									...cartWithItemsMock.totals,
+									total_price: '5000',
+								},
+							} ),
+						headers: new Map(),
+					} )
+				);
+				await initialize();
+				if ( firstEvent ) {
+					$( document.body ).trigger( firstEvent );
+				}
+				await act( async () => {
+					await Promise.resolve();
+				} );
+
+				// B starts 50 ms later, so its poll ticks between A's.
+				apiFetch.mockImplementation( async () =>
+					Promise.resolve( {
+						json: () => Promise.resolve( cartWithItemsMock ),
+						headers: new Map(),
+					} )
+				);
+				await act( async () => {
+					clock.advanceBy( 50 );
+				} );
+				$( document.body ).trigger( secondEvent );
+				await act( async () => {
+					await Promise.resolve();
+				} );
+
+				// Stripe.js lands right after A's tick at 100 ms found it
+				// missing: B's tick at 150 ms proceeds first, A's at 200 ms
+				// resumes last.
+				await act( async () => {
+					clock.advanceBy( 60 );
+				} );
 				restoreStripe();
-				await act( async () => clock.runAllTimersAsync() );
+				await act( async () => {
+					clock.advanceBy( 50 );
+				} );
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+				await act( async () => {
+					clock.advanceBy( 100 );
+				} );
+
+				// Only B built and mounted a generation; A's stale total never did.
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+				expect( stripeInstance.elements ).toHaveBeenCalledWith(
+					expect.objectContaining( { amount: 3697 } )
+				);
+				expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 );
+				expect( stripeElementMock.destroy ).not.toHaveBeenCalled();
 			} finally {
-				clock.restore();
+				try {
+					restoreStripe();
+					await act( async () => clock.runAllTimersAsync() );
+				} finally {
+					clock.restore();
+				}
 			}
 		}
-	} );
-
-	it( 'should not let the cart page load build Elements over a refresh that started while Stripe.js was still loading', async () => {
-		// The cart page sets the button up on load, with no refresh number, and
-		// waits on the same 100 ms `getStripe()` poll as the refreshes above.
-		const clock = installScopedBrowserClock();
-		const restoreStripe = replaceProperties( window, {
-			Stripe: undefined,
-		} );
-		delete global.Stripe;
-		global.wcpayExpressCheckoutParams.button_context = 'cart';
-
-		try {
-			// The page loads with a different total than the refresh brings.
-			apiFetch.mockImplementation( async () =>
-				Promise.resolve( {
-					json: () =>
-						Promise.resolve( {
-							...cartWithItemsMock,
-							totals: {
-								...cartWithItemsMock.totals,
-								total_price: '5000',
-							},
-						} ),
-					headers: new Map(),
-				} )
-			);
-			await initialize();
-			await act( async () => {
-				await Promise.resolve();
-			} );
-
-			// The shopper changes the cart 50 ms later, so the refresh's poll
-			// ticks between the page load's.
-			apiFetch.mockImplementation( async () =>
-				Promise.resolve( {
-					json: () => Promise.resolve( cartWithItemsMock ),
-					headers: new Map(),
-				} )
-			);
-			await act( async () => {
-				clock.advanceBy( 50 );
-			} );
-			$( document.body ).trigger( 'updated_cart_totals' );
-			await act( async () => {
-				await Promise.resolve();
-			} );
-
-			// Stripe.js lands right after the page load's tick found it missing:
-			// the refresh's next tick proceeds first, the page load's resumes last.
-			await act( async () => {
-				clock.advanceBy( 60 );
-			} );
-			restoreStripe();
-			await act( async () => {
-				clock.advanceBy( 50 );
-			} );
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
-			await act( async () => {
-				clock.advanceBy( 100 );
-			} );
-
-			// The refresh's button is still the only one, at the cart's new total.
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
-			expect( stripeInstance.elements ).toHaveBeenCalledWith(
-				expect.objectContaining( { amount: 3697 } )
-			);
-			expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 );
-			expect( stripeElementMock.destroy ).not.toHaveBeenCalled();
-		} finally {
-			try {
-				restoreStripe();
-				await act( async () => clock.runAllTimersAsync() );
-			} finally {
-				clock.restore();
-			}
-		}
-	} );
+	);
 
 	it( 'should hide the button, lift the overlay, and reject clicks when the cart data could not be fetched', async () => {
 		await initialize();
