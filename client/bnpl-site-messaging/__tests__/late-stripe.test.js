@@ -125,16 +125,17 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		$( document.body ).off();
 	} );
 
-	it( 'should give the message the variation chosen before it existed, once', async () => {
+	it( 'should give the message the last amount asked for before it existed, once', async () => {
 		await loadProductPage();
 
 		// WooCommerce picks the default variation shortly after DOM ready: it sets the variation ID, fires
-		// `change` on the quantity, then `show_variation`.
+		// `change` on the quantity, then `show_variation`. The shopper then raises the quantity.
 		$( 'input[name="variation_id"]' ).val( VARIATION_ID );
-		$( '.quantity input' ).val( QUANTITY ).trigger( 'change' );
+		$( '.quantity input' ).trigger( 'change' );
 		$( '.single_variation_wrap' ).trigger( 'show_variation', [
 			{ variation_id: VARIATION_ID },
 		] );
+		$( '.quantity input' ).val( QUANTITY ).trigger( 'change' );
 		stripeJsArrives();
 
 		await waitFor( () =>
