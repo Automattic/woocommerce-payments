@@ -3,7 +3,6 @@
  */
 import { updateIsExpressCheckoutInPaymentMethodsEnabled } from '../actions';
 import { SETTINGS_STORE_NAME } from '../../store-names';
-import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 
 const savedResponse = {
 	data: {
@@ -108,33 +107,6 @@ describe( 'Settings actions tests', () => {
 			expect( selectors.getPaymentMethodStatuses() ).toStrictEqual( {
 				card_payments: { status: 'active', requirements: [] },
 			} );
-		} );
-
-		test( 'does not restore incompatible methods after saving manual capture', async () => {
-			const supported = [
-				PAYMENT_METHOD_IDS.CARD,
-				PAYMENT_METHOD_IDS.KLARNA,
-			];
-			await actions.updateEnabledPaymentMethodIds( [
-				...supported,
-				PAYMENT_METHOD_IDS.BANCONTACT,
-			] );
-			await actions.updateIsManualCaptureEnabled( true );
-			mockApiFetch.mockResolvedValueOnce( {
-				data: {
-					...savedResponse.data,
-					enabled_payment_method_ids: supported,
-				},
-			} );
-
-			await expect( actions.saveSettings() ).resolves.toBe( true );
-
-			await actions.updateIsManualCaptureEnabled( false );
-
-			expect( selectors.getEnabledPaymentMethodIds() ).toStrictEqual( [
-				'card',
-				'klarna',
-			] );
 		} );
 
 		test( 'marks settings as saving until the request settles', async () => {

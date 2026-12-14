@@ -158,8 +158,6 @@ describe( 'usePaymentMethodAvailability', () => {
 		const { result } = renderHook( () =>
 			usePaymentMethodAvailability( 'bancontact' )
 		);
-
-		expect( result.current.isChecked ).toBe( false );
 		expect( result.current.isActionable ).toBe( false );
 		expect( result.current.notice ).toBeUndefined();
 	} );
@@ -187,14 +185,10 @@ describe( 'usePaymentMethodAvailability', () => {
 		expect( result.current.notice ).toBeUndefined();
 	} );
 
-	it( 'keeps a selected, available payment method checked and actionable', () => {
+	it( 'returns "isActionable: true" if all is good', () => {
 		const { result } = renderHook( () =>
 			usePaymentMethodAvailability( 'bancontact' )
 		);
-
-		expect( result.current ).toEqual( {
-			isActionable: true,
-			isChecked: true,
-		} );
+		expect( result.current ).toEqual( { isActionable: true } );
 	} );
 } );

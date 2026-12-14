@@ -184,7 +184,6 @@ global.wooPaymentsPaymentMethodDefinitions = {
 		'Klarna',
 		[ 'EUR', 'GBP', 'USD', 'DKK', 'NOK', 'SEK' ],
 		{
-			allows_manual_capture: true,
 			allows_pay_later: true,
 			accepts_only_domestic_payment: true,
 		}
