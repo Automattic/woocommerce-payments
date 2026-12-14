@@ -213,13 +213,9 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 			return $this->current_my_account_subscription->get_currency();
 		}
 
-		// Each session read unserializes the stored cart, and this runs on each selected-currency lookup,
-		// so the checks below share one read of the session cart.
-		$session_cart = null;
-
 		// Loop through subscription types and check for cart items.
 		foreach ( self::SUBSCRIPTION_TYPES as $type ) {
-			$cart_item = $this->get_subscription_type_from_cart( $type, null, $session_cart );
+			$cart_item = $this->get_subscription_type_from_cart( $type );
 			if ( $cart_item ) {
 				// If we have a cart item, then we can get the order or subscription to pull the currency from.
 				$subscription_type = 'subscription_' . $type;
@@ -230,7 +226,7 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 		}
 
 		// A failed or pending signup order is paid again through a cart rebuilt from it, in the order's currency.
-		$initial_payment_currency = $this->get_initial_payment_order_currency( $session_cart );
+		$initial_payment_currency = $this->get_initial_payment_order_currency();
 		if ( $initial_payment_currency ) {
 			return $initial_payment_currency;
 		}
@@ -487,14 +483,12 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	 * If a product is passed, only the cart item holding that product object is a match. The objects are compared rather
 	 * than the IDs, as the same product can also be in the cart as a regular item.
 	 *
-	 * @param string      $type         The type of subscription to look for in the cart.
-	 * @param object|null $product      Optional. The product object the cart item needs to hold.
-	 * @param array|null  $session_cart Optional. The session cart, for a caller that checks several types to read it
-	 *                                  once. While null, it is read here when needed and handed back.
+	 * @param string      $type    The type of subscription to look for in the cart.
+	 * @param object|null $product Optional. The product object the cart item needs to hold.
 	 *
 	 * @return mixed False if none found, or the subscription cart item as an array.
 	 */
-	private function get_subscription_type_from_cart( $type, $product = null, ?array &$session_cart = null ) {
+	private function get_subscription_type_from_cart( $type, $product = null ) {
 		// Make sure we're looking for allowed types.
 		if ( ! in_array( $type, array_merge( self::SUBSCRIPTION_TYPES, self::ORDER_PAYMENT_TYPES ), true ) ) {
 			return false;
@@ -518,13 +512,11 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 		}
 
 		// Go through each session cart item and if it matches the type, return that item.
-		if ( null === $session_cart ) {
-			$session_cart = isset( WC()->session ) ? WC()->session->get( 'cart' ) : null;
-			$session_cart = is_array( $session_cart ) ? $session_cart : [];
-		}
-		foreach ( $session_cart as $cart_item ) {
-			if ( isset( $cart_item[ $subscription_type ] ) ) {
-				return $cart_item;
+		if ( isset( WC()->session ) && is_array( WC()->session->get( 'cart' ) ) && ! empty( WC()->session->get( 'cart' ) ) ) {
+			foreach ( WC()->session->get( 'cart' ) as $cart_item ) {
+				if ( isset( $cart_item[ $subscription_type ] ) ) {
+					return $cart_item;
+				}
 			}
 		}
 
@@ -536,12 +528,10 @@ class WooCommerceSubscriptions extends BaseCompatibility {
 	 *
 	 * The currency is kept per order, because this runs on every price read.
 	 *
-	 * @param array $session_cart The session cart, already read by the caller.
-	 *
 	 * @return string|false Three letter currency code, or false if the cart is not paying for a signup order.
 	 */
-	private function get_initial_payment_order_currency( array $session_cart ) {
-		$cart_item = $this->get_subscription_type_from_cart( 'initial_payment', null, $session_cart );
+	private function get_initial_payment_order_currency() {
+		$cart_item = $this->get_subscription_type_from_cart( 'initial_payment' );
 		$order_id  = absint( $cart_item['subscription_initial_payment']['order_id'] ?? 0 );
 		if ( ! $order_id ) {
 			return false;

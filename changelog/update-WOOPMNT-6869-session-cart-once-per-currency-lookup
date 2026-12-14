@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-On stores with multiple currencies enabled, WooPayments now reads the saved cart at most once per currency lookup.
