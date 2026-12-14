@@ -16,6 +16,7 @@ use WCPay\Constants\Intent_Status;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\Connection_Exception;
+use WCPay\Exceptions\Process_Payment_Exception;
 use WCPay\Internal\Logger as InternalLogger;
 use WCPay\Session_Rate_Limiter;
 use WCPay\Constants\Payment_Method;
@@ -198,6 +199,8 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_dpps     = $this->createMock( Duplicate_Payment_Prevention_Service::class );
 		$mock_payment_method = $this->createMock( UPE_Payment_Method::class );
+		// The gateway derives its ID from the payment method, so the card gateway needs a card one.
+		$mock_payment_method->method( 'get_id' )->willReturn( Payment_Method::CARD );
 		/** @var WC_Payments_Fraud_Service&MockObject $fraud_service */
 		$fraud_service = $this->createMock( WC_Payments_Fraud_Service::class );
 		/** @var Duplicates_Detection_Service&MockObject $duplicates_detection_service */
@@ -2151,6 +2154,175 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	/**
+	 * The Store API checks only the top-level gateway and then fills $_POST from the shopper's payment_data,
+	 * so the payment method posted there can name another gateway, even a disabled one. Express checkout posts
+	 * the card type itself, and the wallet gateways map to card. Whatever is posted, the card gateway pays by card.
+	 *
+	 * @dataProvider provider_posted_payment_method
+	 *
+	 * @param string $posted_payment_method The payment_method value the client posted.
+	 */
+	public function test_process_payment_creates_a_card_intent_whatever_payment_method_is_posted( string $posted_payment_method ) {
+		$order                   = WC_Helper_Order::create_order();
+		$_POST['payment_method'] = $posted_payment_method;
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'set_payment_methods' )
+			->with( [ 'card' ] );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention() );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
+	/**
+	 * The payment method type also decides the offline payment handling, so it must follow the gateway too.
+	 *
+	 * @dataProvider provider_posted_payment_method
+	 *
+	 * @param string $posted_payment_method The payment_method value the client posted.
+	 */
+	public function test_prepare_payment_information_uses_the_gateway_payment_method( string $posted_payment_method ) {
+		$_POST['payment_method'] = $posted_payment_method;
+
+		$payment_information = $this->prepare_payment_information( WC_Helper_Order::create_order() );
+
+		$this->assertSame( 'card', $payment_information->get_payment_method_stripe_id() );
+	}
+
+	/**
+	 * A payment method posted for another gateway is logged once per request, while express checkout's `card` is not.
+	 *
+	 * @dataProvider provider_payment_method_mismatch_logging
+	 *
+	 * @param string $posted_payment_method The payment_method value the client posted.
+	 * @param int    $expected_warnings     How many warnings naming the posted value the request logs.
+	 */
+	public function test_process_payment_logs_a_posted_payment_method_of_another_gateway( string $posted_payment_method, int $expected_warnings ) {
+		$order                   = WC_Helper_Order::create_order();
+		$_POST['payment_method'] = $posted_payment_method;
+		$logged                  = $this->capture_wcpay_logs();
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->method( 'format_response' )->willReturn( WC_Helper_Intention::create_intention() );
+
+		$this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		$this->assertCount( $expected_warnings, $this->filter_warnings_naming( $logged, $posted_payment_method ) );
+	}
+
+	/**
+	 * The subscription "new payment method" order note calls prepare_payment_information() on the card gateway while
+	 * another gateway is legitimately posted, so preparing the payment information alone logs nothing.
+	 */
+	public function test_prepare_payment_information_does_not_log_a_posted_payment_method_of_another_gateway() {
+		$_POST['payment_method'] = WC_Payment_Gateway_WCPay::GATEWAY_ID . '_amazon_pay';
+		$logged                  = $this->capture_wcpay_logs();
+
+		$this->prepare_payment_information( WC_Helper_Order::create_order() );
+
+		$this->assertCount( 0, $this->filter_warnings_naming( $logged, 'woocommerce_payments_amazon_pay' ) );
+	}
+
+	/**
+	 * Posted payment methods and how many mismatch warnings they log.
+	 *
+	 * @return array
+	 */
+	public function provider_payment_method_mismatch_logging(): array {
+		return [
+			'another gateway'       => [ 'woocommerce_payments_klarna', 1 ],
+			'unprefixed value'      => [ 'multibanco', 1 ],
+			'express checkout type' => [ 'card', 0 ],
+			'Apple Pay gateway'     => [ 'woocommerce_payments_apple_pay', 0 ],
+			'Google Pay gateway'    => [ 'woocommerce_payments_google_pay', 0 ],
+			'this gateway'          => [ 'woocommerce_payments', 0 ],
+		];
+	}
+
+	/**
+	 * The gateway only uses saved tokens of its own; a token of another gateway ends the payment.
+	 */
+	public function test_process_payment_refuses_a_saved_token_of_another_gateway() {
+		$user_id = self::factory()->user->create( [ 'role' => 'customer' ] );
+		wp_set_current_user( $user_id );
+		$other_gateway_id = WC_Payment_Gateway_WCPay::GATEWAY_ID . '_sepa_debit';
+		$token            = WC_Helper_Token::create_token( 'pm_sepa_mock', $user_id, $other_gateway_id );
+		$order            = WC_Helper_Order::create_order( $user_id );
+
+		$_POST['payment_method']                               = $other_gateway_id;
+		$_POST[ 'wc-' . $other_gateway_id . '-payment-token' ] = (string) $token->get_id();
+
+		// Assert: the other gateway's token is never charged.
+		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
+
+		$error_codes = [];
+		$on_failure  = function ( $failed_order, $e ) use ( &$error_codes ) {
+			$error_codes[] = $e instanceof Process_Payment_Exception ? $e->get_error_code() : get_class( $e );
+		};
+		add_action( 'woocommerce_payments_order_failed', $on_failure, 10, 2 );
+
+		$result = $this->mock_wcpay_gateway->process_payment( $order->get_id() );
+
+		remove_action( 'woocommerce_payments_order_failed', $on_failure, 10 );
+
+		$this->assertSame( 'fail', $result['result'] );
+		$this->assertSame( [ 'payment_token_gateway_mismatch' ], $error_codes );
+	}
+
+	/**
+	 * The card gateway still uses the shopper's own saved card when the request names it.
+	 */
+	public function test_prepare_payment_information_uses_a_saved_token_of_this_gateway() {
+		$user_id = self::factory()->user->create( [ 'role' => 'customer' ] );
+		wp_set_current_user( $user_id );
+		$token = WC_Helper_Token::create_token( 'pm_card_mock', $user_id );
+
+		$_POST['payment_method']                        = WC_Payment_Gateway_WCPay::GATEWAY_ID;
+		$_POST['wc-woocommerce_payments-payment-token'] = (string) $token->get_id();
+
+		$payment_information = $this->prepare_payment_information( WC_Helper_Order::create_order( $user_id ) );
+
+		$this->assertSame( $token->get_id(), $payment_information->get_payment_token()->get_id() );
+	}
+
+	/**
+	 * Calls the gateway's protected prepare_payment_information().
+	 *
+	 * @param WC_Order $order The order being paid.
+	 *
+	 * @return WCPay\Payment_Information
+	 */
+	private function prepare_payment_information( WC_Order $order ): WCPay\Payment_Information {
+		$method = new ReflectionMethod( WC_Payment_Gateway_WCPay::class, 'prepare_payment_information' );
+		$method->setAccessible( true );
+
+		return $method->invoke( $this->mock_wcpay_gateway, $order );
+	}
+
+	/**
+	 * Payment method values posted to the card gateway.
+	 *
+	 * @return array
+	 */
+	public function provider_posted_payment_method(): array {
+		return [
+			'card gateway ID'          => [ 'woocommerce_payments' ],
+			'express checkout type'    => [ 'card' ],
+			'Apple Pay gateway ID'     => [ 'woocommerce_payments_apple_pay' ],
+			'Google Pay gateway ID'    => [ 'woocommerce_payments_google_pay' ],
+			'disabled redirect method' => [ 'woocommerce_payments_klarna' ],
+			'disabled debit method'    => [ 'woocommerce_payments_sepa_debit' ],
+			'offline method'           => [ 'woocommerce_payments_multibanco' ],
+			'unknown method'           => [ 'woocommerce_payments_nonesuch' ],
+		];
+	}
+
 	public function test_process_payment_check_session_with_failed_intent_then_order_id_saved_to_session() {
 		// Arrange the order is being processed.
 		$current_order    = WC_Helper_Order::create_order();
@@ -3198,6 +3370,24 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		WC_Payments::mode()->dev();
 
 		return $logged;
+	}
+
+	/**
+	 * Returns the captured warnings that name a posted value, as the mismatch log JSON-encodes it.
+	 *
+	 * @param ArrayObject $logged Captured log entries.
+	 * @param string      $posted The posted value.
+	 * @return array
+	 */
+	private function filter_warnings_naming( ArrayObject $logged, string $posted ): array {
+		return array_values(
+			array_filter(
+				$logged->getArrayCopy(),
+				function ( $entry ) use ( $posted ) {
+					return 'warning' === $entry['level'] && false !== strpos( $entry['message'], wp_json_encode( $posted ) );
+				}
+			)
+		);
 	}
 
 	/**
