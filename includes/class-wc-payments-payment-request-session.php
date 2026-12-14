@@ -34,6 +34,21 @@ class WC_Payments_Payment_Request_Session {
 	private static $prevent_empty_cart_parameter = 'woopayments-custom-session';
 
 	/**
+	 * Query args of requests that fill the cart from an order or subscription: paying for an order, ordering again,
+	 * and the WooCommerce Subscriptions renewal, early renewal, resubscribe and switch links.
+	 * Only these names are known; an extension that fills the cart from an order under another query arg isn't covered.
+	 */
+	private const CART_SETUP_QUERY_ARGS = [
+		'pay_for_order',
+		'order-pay',
+		'order_again',
+		'subscription_renewal',
+		'subscription_renewal_early',
+		'resubscribe',
+		'switch-subscription',
+	];
+
+	/**
 	 * Used as a temporary reference to cart data, so it can be restored later.
 	 *
 	 * @var null|WC_Cart Temporary reference to cart data.
@@ -124,9 +139,20 @@ class WC_Payments_Payment_Request_Session {
 		$query_args = [];
 		wp_parse_str( $query, $query_args );
 
-		return isset( $query_args[ self::$prevent_empty_cart_parameter ], $query_args['key'] )
-			&& is_string( $query_args['key'] )
-			&& '' !== $query_args['key'];
+		if ( ! isset( $query_args[ self::$prevent_empty_cart_parameter ], $query_args['key'] )
+			|| ! is_string( $query_args['key'] )
+			|| '' === $query_args['key'] ) {
+			return false;
+		}
+
+		// These fill the cart from an order or subscription, which needs WooCommerce's cart session to empty the cart first.
+		foreach ( self::CART_SETUP_QUERY_ARGS as $cart_setup_query_arg ) {
+			if ( isset( $query_args[ $cart_setup_query_arg ] ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
