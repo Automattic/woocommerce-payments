@@ -10,6 +10,7 @@ import {
 	removeAction,
 	applyFilters,
 	doAction,
+	didAction,
 } from '@wordpress/hooks';
 
 /**
@@ -574,6 +575,10 @@ jQuery( ( $ ) => {
 				'wcpay.express-checkout.update-button-data',
 				'automattic/wcpay/express-checkout'
 			);
+			// Until the handler is added back below, a dispatch reaches nothing.
+			const updatesBeforeInit = didAction(
+				'wcpay.express-checkout.update-button-data'
+			);
 
 			const isProductContext =
 				getExpressCheckoutData( 'button_context' ) === 'product';
@@ -815,12 +820,16 @@ jQuery( ( $ ) => {
 				}
 			);
 
-			// A variation or quantity change during init blocked the button and
-			// dispatched to no handler, so replay it now that one is registered.
+			// A change during init dispatched to no handler, so replay it now
+			// that one is registered. The classic form and the quantity field
+			// block the button first; the Add to Cart with Options block and
+			// the deposit options only dispatch, so those are counted.
 			if (
 				isProductContext &&
 				! isForcedRefresh &&
-				expressCheckoutButtonUi.isBlocked()
+				( expressCheckoutButtonUi.isBlocked() ||
+					didAction( 'wcpay.express-checkout.update-button-data' ) >
+						updatesBeforeInit )
 			) {
 				doAction( 'wcpay.express-checkout.update-button-data' );
 			}
