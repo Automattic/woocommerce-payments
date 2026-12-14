@@ -51,7 +51,7 @@ For feature-specific investigations, the architecture reference indexes payment 
 
 - Base PRs on `develop`; `trunk` is the release branch.
 - Before pushing, check whether the branch belonged to a merged PR. If so, create a new branch from `develop`. Push only the current branch with `git push origin HEAD` (or `git push -u origin HEAD`). Pull with rebase.
-- Before creating a PR, add and commit a changelog entry with `pnpm run changelog:add --type=<type> --entry="<description>"`. Use [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) and open the PR in draft mode.
+- Before creating a PR, add and commit a changelog entry with `pnpm run changelog:add --type=<type> --entry="<description>"`. For CI, dev-only dependency, agent or contributor doc changes, and fixes to unreleased changes, use `--entry="" --comment="<what changed>"` so the release changelog skips the entry; test-only changes keep visible text. The development reference has the full rule. Use [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) and open the PR in draft mode.
 - After creating the PR, ask the author to review its description and testing instructions, then manually test. Add `pr: needs review` and reviewers only after manual testing and only when explicitly requested.
 - Explain non-obvious constraints once, near their owner, and avoid comments that narrate the code. Update affected comments, reference docs and the PR description when the implementation changes.
 - Keep incident details and command catalogs in the linked references. Add agent rules only when they apply beyond the incident that prompted them, once, in the appropriate owner, and update living reference dates when editing them.

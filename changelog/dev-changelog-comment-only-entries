@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Document when a changelog entry stays out of changelog.txt, and let changelog:add write comment-only entries; contributor docs and tooling only.
+
+
