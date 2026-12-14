@@ -3641,6 +3641,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			if ( ! $is_woopay_enabled ) {
 				WooPay_Order_Status_Sync::remove_webhook();
+
+				// Turning WooPay off supersedes any platform default stored during onboarding, so drop it:
+				// otherwise a later visit to the connection success page re-enables WooPay. Only a real
+				// change counts, because settings saves post this value even when it is unchanged.
+				delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 			}
 		}
 	}
