@@ -2245,6 +2245,11 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	public function test_localize_price_filter_widget_currency_merges_the_selected_currency_into_the_params() {
 		$this->use_price_filter_currencies( Currency_Code::POUND_STERLING );
 		$this->report_woocommerce_currency( Currency_Code::POUND_STERLING );
+		// Separators and a symbol position that differ from the defaults, so swapping them, or breaking the format's
+		// placeholders, changes the result.
+		update_option( 'woocommerce_price_decimal_sep', ',' );
+		update_option( 'woocommerce_price_thousand_sep', '.' );
+		update_option( 'woocommerce_currency_pos', 'right_space' );
 		// WooCommerce's widget registered the script, with the store currency's params, when widgets were set up.
 		$original_data   = wp_scripts()->get_data( 'wc-price-slider', 'data' );
 		$original_before = wp_scripts()->get_data( 'wc-price-slider', 'before' );
@@ -2258,10 +2263,35 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		// A second declaration of the object would replace a theme's whole localization.
 		$this->assertSame( $original_data, $data );
 		// WordPress prints `before` scripts after every localization of the handle.
-		$merge = end( $before );
-		$this->assertStringStartsWith( 'window.woocommerce_price_slider_params = Object.assign( window.woocommerce_price_slider_params || {}, ', $merge );
-		$this->assertStringContainsString( '"currency_format_symbol":' . wp_json_encode( '£' ), $merge );
-		$this->assertStringNotContainsString( 'currency_format_num_decimals', $merge );
+		$merge  = end( $before );
+		$prefix = 'window.woocommerce_price_slider_params = Object.assign( window.woocommerce_price_slider_params || {}, ';
+		$suffix = ' );';
+		$this->assertStringStartsWith( $prefix, $merge );
+		$this->assertStringEndsWith( $suffix, $merge );
+		// Only the currency's keys, so a theme's number of decimals survives; the format in the slider's %s/%v form.
+		$this->assertSame(
+			[
+				'currency_format_symbol'       => '£',
+				'currency_format_decimal_sep'  => ',',
+				'currency_format_thousand_sep' => '.',
+				'currency_format'              => "%v\u{00A0}%s",
+			],
+			json_decode( substr( $merge, strlen( $prefix ), -strlen( $suffix ) ), true )
+		);
+	}
+
+	/**
+	 * In the store currency, the params WooCommerce localized already hold the right symbol and format.
+	 */
+	public function test_localize_price_filter_widget_currency_leaves_the_params_in_the_store_currency() {
+		$this->use_price_filter_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		$original_before = wp_scripts()->get_data( 'wc-price-slider', 'before' );
+
+		$this->frontend_prices->localize_price_filter_widget_currency();
+		$before = wp_scripts()->get_data( 'wc-price-slider', 'before' );
+		wp_scripts()->add_data( 'wc-price-slider', 'before', $original_before );
+
+		$this->assertSame( $original_before, $before );
 	}
 
 	/**
