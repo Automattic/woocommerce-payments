@@ -8,6 +8,7 @@ import { waitFor } from '@testing-library/react';
  * Internal dependencies
  */
 import request from 'wcpay/checkout/utils/request';
+import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 
 // Stripe.js loaded with `async`: `getStripe()` stays pending until the test lets Stripe.js arrive.
 let mockStripeJs;
@@ -34,6 +35,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 	const PRICE_MARGIN = '24px';
 	const PAGE_CART_TOTAL = 5000;
 	const UPDATED_CART_TOTAL = 6000;
+	const STRIPE_JS_ERROR = 'Stripe object not found';
 	const CART_TOTALS =
 		'<div class="cart_totals"><div id="payment-method-message"></div></div>';
 
@@ -41,7 +43,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 	let createElement;
 	let messageElement;
 
-	const loadPage = async ( html, messagingData ) => {
+	const loadPage = async ( html, messagingData, script ) => {
 		document.body.innerHTML = html;
 		window.wcpayStripeSiteMessaging = {
 			shouldInitializePMME: true,
@@ -53,12 +55,15 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 			...messagingData,
 		};
 
+		let module;
 		await jest.isolateModulesAsync( async () => {
-			await import( '../product-and-classic-cart' );
+			module = await import( script || '../product-and-classic-cart' );
 		} );
+		return module;
 	};
 
-	const loadProductPage = () =>
+	// Runs the page's script, or loads another module of the bundle for the test to call.
+	const loadProductPage = ( script ) =>
 		loadPage(
 			`<p class="price" style="margin-bottom: ${ PRICE_MARGIN }"></p>
 			<form class="cart">
@@ -78,7 +83,8 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 				},
 				isCart: false,
 				shouldShowPMME: true,
-			}
+			},
+			script
 		);
 
 	const loadClassicCart = () =>
@@ -122,6 +128,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 	} );
 
 	afterEach( () => {
+		jest.useRealTimers();
 		$( document.body ).off();
 	} );
 
@@ -160,6 +167,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 	} );
 
 	it( 'should reserve the space before Stripe.js arrives and keep the placeholder until the message is ready', async () => {
+		jest.useFakeTimers();
 		await loadProductPage();
 
 		const container = document.getElementById( 'payment-method-message' );
@@ -177,11 +185,43 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 				expect.any( Function )
 			)
 		);
+		// A message that is slow to get ready keeps its placeholder: Stripe.js itself was not late.
+		jest.advanceTimersByTime( stripeJsSlowLoadMs );
 		expect( container.contains( placeholder ) ).toBe( true );
 
 		messageElement.on.mock.calls[ 0 ][ 1 ]();
 
 		expect( container.querySelector( '.pmme-loading' ) ).toBeNull();
+	} );
+
+	it( 'should stop the placeholder once Stripe.js is clearly late, and bring it back for a late message', async () => {
+		jest.useFakeTimers();
+		await loadProductPage();
+
+		const container = document.getElementById( 'payment-method-message' );
+		jest.advanceTimersByTime( stripeJsSlowLoadMs );
+
+		expect( container.querySelector( '.pmme-loading' ) ).toBeNull();
+
+		stripeJsArrives();
+
+		await waitFor( () =>
+			expect( messageElement.mount ).toHaveBeenCalledTimes( 1 )
+		);
+		expect( container.querySelector( '.pmme-loading' ) ).not.toBeNull();
+	} );
+
+	it( 'should stop the placeholder when the wait for Stripe.js fails', async () => {
+		// Called directly: the page's script leaves a failed wait unhandled, which fails a test.
+		const { initializeBnplSiteMessaging } =
+			await loadProductPage( '../stripe-element' );
+		mockStripeJs = Promise.reject( new Error( STRIPE_JS_ERROR ) );
+
+		const messaging = initializeBnplSiteMessaging();
+
+		expect( document.querySelector( '.pmme-loading' ) ).not.toBeNull();
+		await expect( messaging ).rejects.toThrow( 'Stripe object not found' );
+		expect( document.querySelector( '.pmme-loading' ) ).toBeNull();
 	} );
 
 	// Last, because the cart's update handler leaves a one-second timer behind.

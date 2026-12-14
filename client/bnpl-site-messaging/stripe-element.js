@@ -11,6 +11,7 @@ import {
 	dispatchAppearanceEvent,
 } from 'wcpay/utils/appearance-cache';
 import apiRequest from 'wcpay/checkout/utils/request';
+import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 
 const elementsLocations = {
 	bnplProductPage: 'bnpl_product_page',
@@ -212,7 +213,16 @@ export const initializeBnplSiteMessaging = async () => {
 		};
 	}
 
-	const stripe = await api.getStripe();
+	// A Stripe.js that is held back or blocked must not leave the placeholder pulsing for the rest of the visit. It
+	// leaves once Stripe.js is clearly late or the wait fails, and the container keeps the space.
+	const slowLoadTimer = setTimeout(
+		() => paymentMessageLoading?.remove(),
+		stripeJsSlowLoadMs
+	);
+	const stripe = await api.getStripe().finally( () => {
+		clearTimeout( slowLoadTimer );
+		paymentMessageLoading?.remove();
+	} );
 
 	// WooCommerce replaces the cart totals, this container included, on every cart update, and the update
 	// calls this function again. A call that was still waiting for Stripe.js then leaves the message to it.
@@ -223,9 +233,8 @@ export const initializeBnplSiteMessaging = async () => {
 	const paymentMessageElement = stripe
 		.elements( elementsOptions )
 		.create( 'paymentMethodMessaging', options );
-	// Stripe empties the container it mounts into, and warns when it had children, so the placeholder steps out
-	// and back in.
-	paymentMessageLoading?.remove();
+	// Stripe empties the container it mounts into, and warns when it had children, so the placeholder, taken out
+	// above, comes back after the mount.
 	paymentMessageElement.mount( '#payment-method-message' );
 	if ( paymentMessageLoading ) {
 		paymentMessageContainer.prepend( paymentMessageLoading );
