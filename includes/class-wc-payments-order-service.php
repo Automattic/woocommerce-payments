@@ -3348,7 +3348,7 @@ class WC_Payments_Order_Service {
 						$request->set_amount_to_capture( WC_Payments_Utils::prepare_amount( $order->get_total(), $order->get_currency() ) );
 						// Without fresh Level 3 data, Stripe checks the capture against the data saved at
 						// authorization and refuses an edited total. Same Level 3 rule as capture_charge().
-						if ( 'woocommerce_payments_amazon_pay' !== $order->get_payment_method() ) {
+						if ( ! in_array( $order->get_payment_method(), [ 'woocommerce_payments_amazon_pay', 'woocommerce_payments_klarna' ], true ) ) {
 							$request->set_level3( wcpay_get_container()->get( Level3Service::class )->get_data_from_order( $order->get_id() ) );
 						}
 						$request->set_hook_args( $order );

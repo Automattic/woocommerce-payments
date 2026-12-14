@@ -127,7 +127,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			'title'       => 'Manual capture',
 			'label'       => 'Issue an authorization on checkout, and capture later.',
 			'type'        => 'checkbox',
-			'description' => 'Charge must be captured within 7 days of authorization, otherwise the authorization and order will be canceled.',
+			'description' => 'Charge must be captured within 7 days of authorization (28 days for Klarna), otherwise the authorization and order will be canceled.',
 			'default'     => 'no',
 		],
 		'saved_cards'                       => [
@@ -621,7 +621,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				'title'       => __( 'Manual capture', 'woocommerce-payments' ),
 				'label'       => __( 'Issue an authorization on checkout, and capture later.', 'woocommerce-payments' ),
 				'type'        => 'checkbox',
-				'description' => __( 'Charge must be captured within 7 days of authorization, otherwise the authorization and order will be canceled.', 'woocommerce-payments' ),
+				'description' => __( 'Charge must be captured within 7 days of authorization (28 days for Klarna), otherwise the authorization and order will be canceled.', 'woocommerce-payments' ),
 				'default'     => 'no',
 			],
 			'saved_cards'                       => [
@@ -3399,7 +3399,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return new WP_Error(
 				'uncaptured-payment',
 				/* translators: an error message which will appear if a user tries to refund an order which is has been authorized but not yet charged. */
-				__( "This payment is not captured yet. To cancel this order, please go to 'Order Actions' > 'Cancel authorization'. To proceed with a refund, please go to 'Order Actions' > 'Capture charge' to charge the payment card, and then trigger a refund via the 'Refund' button.", 'woocommerce-payments' )
+				__( "This payment is not captured yet. To cancel this order, please go to 'Order Actions' > 'Cancel authorization'. To proceed with a refund, please go to 'Order Actions' > 'Capture charge' to charge the customer, and then trigger a refund via the 'Refund' button.", 'woocommerce-payments' )
 			);
 		}
 
@@ -4472,7 +4472,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$capture_intention_request->set_amount_to_capture( WC_Payments_Utils::prepare_amount( $amount, $order->get_currency() ) );
 			$capture_intention_request->set_metadata( $merged_metadata );
 			$capture_intention_request->set_hook_args( $order );
-			if ( $include_level3 && 'woocommerce_payments_amazon_pay' !== $order->get_payment_method() ) {
+			if ( $include_level3 && ! in_array( $order->get_payment_method(), [ 'woocommerce_payments_amazon_pay', 'woocommerce_payments_klarna' ], true ) ) {
 				$capture_intention_request->set_level3( $this->get_level3_data_from_order( $order ) );
 			}
 			$intent = $capture_intention_request->send();

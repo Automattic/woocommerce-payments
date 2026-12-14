@@ -434,6 +434,37 @@ describe( 'PaymentDetailsSummary', () => {
 			expect( container ).toMatchSnapshot();
 		} );
 
+		test( 'gives Klarna authorizations 28 days to capture', () => {
+			mockUseAuthorization.mockReturnValueOnce( {
+				authorization: {
+					captured: false,
+					charge_id: 'ch_mock',
+					amount: 1000,
+					currency: 'usd',
+					created: '2023-09-08T12:33:37Z',
+					order_id: 123,
+					risk_level: 1,
+					customer_country: 'US',
+					customer_email: 'test@example.com',
+					customer_name: 'Test Customer',
+					payment_intent_id: 'pi_mock',
+				},
+				isLoading: false,
+				isRequesting: false,
+				doCaptureAuthorization: jest.fn(),
+				doCancelAuthorization: jest.fn(),
+			} );
+			const charge = getBaseCharge();
+			charge.captured = false;
+			charge.payment_method_details.type = 'klarna';
+
+			renderCharge( charge );
+
+			expect(
+				screen.getByTitle( 'Oct 6, 2023 / 12:33pm' )
+			).toHaveTextContent( '28 days' );
+		} );
+
 		test( 'renders the fraud outcome buttons', () => {
 			mockUseAuthorization.mockReturnValueOnce( {
 				authorization: {

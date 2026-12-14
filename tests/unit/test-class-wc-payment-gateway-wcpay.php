@@ -3364,6 +3364,18 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assert_successful_capture( $order, $result, 'pi_mock', '/(?<![+\x{2212}0-9-])\$50\.00(?![.,]?[0-9])/u' );
 	}
 
+	public function test_capture_charge_skips_level3_for_klarna() {
+		$order = $this->create_capture_order();
+		$order->set_payment_method( 'woocommerce_payments_klarna' );
+		$order->save();
+		$sent = [];
+		$this->intercept_capture( $sent, $order, 5000 );
+
+		$this->card_gateway->capture_charge( $order );
+
+		$this->assertSame( [], $sent[0]['params']['level3'] );
+	}
+
 	/**
 	 * Check the merchant's capture result, note and saved order state.
 	 *
@@ -5473,7 +5485,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK, Payment_Method::KLARNA, Payment_Method::AMAZON_PAY ] );
 
 		$this->assertSame(
-			[ 'card', 'link', 'amazon_pay' ],
+			[ 'card', 'link', 'klarna', 'amazon_pay' ],
 			array_values( $gateway->get_upe_enabled_payment_method_ids_based_on_manual_capture() )
 		);
 	}

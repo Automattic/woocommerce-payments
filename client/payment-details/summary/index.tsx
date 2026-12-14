@@ -311,6 +311,8 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	);
 
 	const isFraudOutcomeReview = isOnHoldByFraudTools( charge, paymentIntent );
+	const captureWindowDays =
+		charge.payment_method_details?.type === 'klarna' ? 28 : 7;
 
 	const disputes = getChargeDisputes( charge );
 
@@ -967,16 +969,21 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 								// TODO: is this string?
 								moment
 									.utc( authorization.created )
-									.add( 7, 'days' )
+									.add( captureWindowDays, 'days' )
 									.toISOString(),
 								{ includeTime: true }
 							) }
 						>
 							<b>
 								{ moment
-									.utc( authorization.created )
-									.add( 7, 'days' )
-									.fromNow( true ) }
+									.duration(
+										moment
+											.utc( authorization.created )
+											.add( captureWindowDays, 'days' )
+											.diff( moment() )
+									)
+									// moment calls 26+ days "a month" by default.
+									.humanize( false, { d: 29 } ) }
 							</b>
 						</abbr>
 						{ isFraudOutcomeReview &&

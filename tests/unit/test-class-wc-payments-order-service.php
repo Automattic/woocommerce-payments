@@ -7977,10 +7977,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Amazon Pay captures carry no Level 3 data, as in the Capture charge action.
+	 * Amazon Pay and Klarna captures carry no Level 3 data, as in the Capture charge action.
+	 *
+	 * @dataProvider non_level3_gateway_provider
 	 */
-	public function test_capture_authorization_on_order_status_change_skips_level3_data_for_amazon_pay() {
-		$this->order->set_payment_method( 'woocommerce_payments_amazon_pay' );
+	public function test_capture_authorization_on_order_status_change_skips_level3_data( string $gateway_id ) {
+		$this->order->set_payment_method( $gateway_id );
 		$this->complete_order_with_open_authorization( self::REDUCED_ORDER_TOTAL );
 		$this->replace_level3_service_with( self::ORDER_LEVEL3_DATA );
 		$this->mock_get_intention_with_open_authorization();
@@ -7993,6 +7995,13 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->capture_authorization_on_order_status_change( $this->order->get_id() );
 
 		$this->assertSame( 'succeeded', $this->order_service->get_intention_status_for_order( wc_get_order( $this->order->get_id() ) ) );
+	}
+
+	public function non_level3_gateway_provider(): array {
+		return [
+			'amazon_pay' => [ 'woocommerce_payments_amazon_pay' ],
+			'klarna'     => [ 'woocommerce_payments_klarna' ],
+		];
 	}
 
 	/**

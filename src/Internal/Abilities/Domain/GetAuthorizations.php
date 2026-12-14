@@ -15,7 +15,7 @@ defined( 'ABSPATH' ) || exit;
 /**
  * Registers the `woocommerce-payments/get-authorizations` ability.
  *
- * Paginated list of uncaptured card authorizations. Returns the WC 10.9
+ * Paginated list of uncaptured authorizations. Returns the WC 10.9
  * paginated envelope: `{ authorizations: [...], total_pages, page, per_page }`.
  * `page` / `per_page` echo what the ability sent to the controller (the
  * caller's input, or this class's defaults).
@@ -52,7 +52,7 @@ class GetAuthorizations extends AbstractWCPayAbility implements AbilityDefinitio
 
 		return [
 			'label'               => __( 'List authorizations', 'woocommerce-payments' ),
-			'description'         => __( 'List uncaptured card authorizations. Answers \'which authorizations expire soon / still need capture?\'.', 'woocommerce-payments' ),
+			'description'         => __( 'List uncaptured authorizations. Answers \'which authorizations expire soon / still need capture?\'.', 'woocommerce-payments' ),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',

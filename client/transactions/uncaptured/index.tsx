@@ -147,7 +147,7 @@ export const AuthorizationsList = (): JSX.Element => {
 					} )
 				),
 			},
-			// Payments are authorized for a maximum of 7 days
+			// 7 days is the card limit. Klarna allows 28, but authorizations don't say which method they're for.
 			capture_by: {
 				value: formatDateTimeFromString(
 					moment.utc( auth.created ).add( 7, 'd' ).toISOString(),

@@ -72,12 +72,12 @@ describe( 'ManualCaptureControl', () => {
 				( content, element ) =>
 					element?.tagName === 'P' &&
 					!! element?.textContent?.includes(
-						'must be captured on the order details screen within 7 days of authorization'
+						'must be captured on the order details screen within 7 days of authorization (28 days for Klarna)'
 					)
 			)
 		).toBeInTheDocument();
 		const notices = screen.getAllByText(
-			/Manual capture is available for card payments only.*will be disabled/i
+			/Manual capture is available for card and Klarna payments only.*will be disabled/i
 		);
 		expect( notices.length ).toBeGreaterThan( 0 );
 	} );
