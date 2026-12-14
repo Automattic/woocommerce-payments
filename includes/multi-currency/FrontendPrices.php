@@ -495,8 +495,10 @@ class FrontendPrices {
 	 * - When prices are entered without tax and shown with it, WooCommerce adds tax to the rounded price, so both
 	 *   gaps grow by the tax rate, plus the tax's own rounding to the minor unit.
 	 *
-	 * The filter then never excludes a product shown inside the shopper's range, and may include a few shown
-	 * just outside it.
+	 * The filter then keeps every product shown inside the shopper's range, and may include a few shown just
+	 * outside it. One exception: with three or more tax rates, each rounded to the minor unit, a shown price can sit
+	 * more than one minor unit from its raw value, so a product shown exactly at a bound can drop out. WooCommerce
+	 * drops it in the store currency too.
 	 *
 	 * @param mixed $value  The bound, in the selected currency.
 	 * @param bool  $is_max Whether the bound is the maximum.
