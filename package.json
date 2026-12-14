@@ -166,7 +166,6 @@
 		"@wordpress/jest-preset-default": "12.44.0",
 		"@wordpress/plugins": "4.4.3",
 		"@wordpress/primitives": "3.30.0",
-		"@wordpress/scripts": "30.18.0",
 		"@wordpress/stylelint-config": "19.1.0",
 		"@wordpress/url": "3.7.1",
 		"archiver": "8.0.0",
