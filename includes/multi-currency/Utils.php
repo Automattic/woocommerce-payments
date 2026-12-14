@@ -62,6 +62,31 @@ class Utils {
 	}
 
 	/**
+	 * Returns the object whose method is the innermost of the given calls in the current backtrace.
+	 *
+	 * Like is_call_in_backtrace_within(), but hands back the `$this` of the matched frame so a caller
+	 * can ask the object about itself. Objects are collected, which the other backtrace helpers avoid,
+	 * so call this only once a cheaper check has established that the call is on the stack.
+	 *
+	 * @param array $calls Array of the calls to check for, in the Class->method or Class::method form.
+	 * @param int   $limit Maximum number of frames to scan.
+	 *
+	 * @return object|null The matched frame's object, or null when nothing matched or the frame has no
+	 *                     object (a static call, for example).
+	 */
+	public function get_object_from_backtrace_within( array $calls, int $limit ) {
+		// Objects are needed here, but arguments are not, and collecting them on an order read would
+		// copy every prop that was passed along the way.
+		foreach ( debug_backtrace( DEBUG_BACKTRACE_PROVIDE_OBJECT | DEBUG_BACKTRACE_IGNORE_ARGS, $limit ) as $frame ) { // phpcs:ignore WordPress.PHP.DevelopmentFunctions
+			$name = ( $frame['class'] ?? '' ) . ( $frame['type'] ?? '' ) . $frame['function'];
+			if ( in_array( $name, $calls, true ) ) {
+				return $frame['object'] ?? null;
+			}
+		}
+		return null;
+	}
+
+	/**
 	 * Counts how many frames in the current backtrace match the given call.
 	 *
 	 * @param string $call Call string in the form rendered by wp_debug_backtrace_summary (for example Class->method).

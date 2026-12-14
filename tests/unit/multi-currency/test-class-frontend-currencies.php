@@ -77,6 +77,13 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 */
 	private $use_hpos;
 
+	/**
+	 * The shopper's selected currency in tests built with reinit_for_unlisted_currency_reads().
+	 *
+	 * @var string
+	 */
+	private $selected_currency;
+
 	public function set_up() {
 		parent::set_up();
 
@@ -104,6 +111,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 	public function tear_down() {
 		remove_all_filters( 'wcpay_multi_currency_currency_settings' );
+		remove_filter( 'pre_option_woocommerce_price_num_decimals', '__return_zero' );
 
 		if ( null !== $this->use_hpos ) {
 			remove_filter( 'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, $this->use_hpos );
@@ -357,7 +365,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			->willReturn( true );
 		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( new Currency( $this->localization_service, 'ISK' ) );
 
-		$this->mock_order->set_currency( 'USD' );
+		$this->mock_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$this->frontend_currencies->init_order_currency( $this->mock_order );
 
 		// USD has 2 decimals; the selected ISK has none.
@@ -401,7 +409,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			->willReturn( false );
 		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( new Currency( $this->localization_service, 'ISK' ) );
 
-		$this->mock_order->set_currency( 'USD' );
+		$this->mock_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$this->frontend_currencies->init_order_currency( $this->mock_order );
 
 		$this->assertEquals( 0, $this->frontend_currencies->get_price_decimals( 2 ) );
@@ -586,8 +594,11 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	/**
 	 * Replaces the set_up instance's currency hooks with a FrontendCurrencies built on a real Utils, so
 	 * is_call_in_backtrace() inspects the genuine call stack rather than a mock. Returns the instance.
+	 *
+	 * @param array $enabled_currencies Codes to report as enabled. Pass a set that leaves an order's
+	 *                                  currency out to exercise the unlisted-currency path.
 	 */
-	private function reinit_with_real_utils(): FrontendCurrencies {
+	private function reinit_with_real_utils( array $enabled_currencies = [ 'USD', 'JPY' ] ): FrontendCurrencies {
 		$hooks = [
 			'woocommerce_currency',
 			'wc_get_price_decimals',
@@ -605,14 +616,14 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			remove_all_filters( $hook );
 		}
 
+		$enabled = [];
+		foreach ( $enabled_currencies as $code ) {
+			$enabled[ $code ] = new Currency( $this->localization_service, $code );
+		}
+
 		$this->mock_multi_currency
 			->method( 'get_enabled_currencies' )
-			->willReturn(
-				[
-					'USD' => new Currency( $this->localization_service, 'USD' ),
-					'JPY' => new Currency( $this->localization_service, 'JPY' ),
-				]
-			);
+			->willReturn( $enabled );
 
 		$frontend_currencies = new FrontendCurrencies( $this->mock_multi_currency, $this->localization_service, new Utils(), $this->mock_compatibility );
 		$frontend_currencies->init_hooks();
@@ -635,6 +646,57 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		}
 	}
 
+	/**
+	 * Builds the currency hooks on a real Utils with only JPY enabled, and a shopper selection that starts
+	 * on USD, so orders written in the test keep their two-decimal totals. Move the shopper and the store
+	 * with switch_to_jpy_on_a_zero_decimal_store().
+	 */
+	private function reinit_for_unlisted_currency_reads(): FrontendCurrencies {
+		$this->selected_currency = Currency_Code::UNITED_STATES_DOLLAR;
+		$frontend_currencies     = $this->reinit_with_real_utils( [ Currency_Code::JAPANESE_YEN ] );
+		$this->mock_multi_currency
+			->method( 'get_selected_currency' )
+			->willReturnCallback(
+				function () {
+					return new Currency( $this->localization_service, $this->selected_currency );
+				}
+			);
+		return $frontend_currencies;
+	}
+
+	/**
+	 * Creates and saves an order in the given currency with the given total.
+	 *
+	 * @param string $currency Currency code.
+	 * @param string $total    Order total.
+	 */
+	private function create_order_in( string $currency, string $total ): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( $currency );
+		$order->set_total( $total );
+		$order->save();
+		return $order;
+	}
+
+	/**
+	 * Moves the shopper to JPY and the store to zero decimals, so an order in USD is reachable from neither
+	 * the store currency nor the enabled set.
+	 *
+	 * @param FrontendCurrencies $frontend_currencies The instance from reinit_for_unlisted_currency_reads().
+	 */
+	private function switch_to_jpy_on_a_zero_decimal_store( FrontendCurrencies $frontend_currencies ) {
+		$this->selected_currency = Currency_Code::JAPANESE_YEN;
+		$frontend_currencies->selected_currency_changed();
+		$this->use_zero_decimal_store();
+	}
+
+	/**
+	 * Sets the store to zero decimals for the rest of the test; tear_down() removes the filter.
+	 */
+	private function use_zero_decimal_store() {
+		add_filter( 'pre_option_woocommerce_price_num_decimals', '__return_zero' );
+	}
+
 	public function test_loading_a_real_order_keeps_its_currency_decimals() {
 		$frontend_currencies = $this->reinit_with_real_utils();
 
@@ -648,7 +710,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			);
 
 		$order = WC_Helper_Order::create_order();
-		$order->set_currency( 'USD' );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->set_total( '10.49' );
 		$order->save();
 		$order_id = $order->get_id();
@@ -681,7 +743,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			);
 
 		$order = WC_Helper_Order::create_order();
-		$order->set_currency( 'USD' );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->set_total( '10.49' );
 		$order->save();
 		$order_id = $order->get_id();
@@ -710,7 +772,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			);
 
 		$order = WC_Helper_Order::create_order();
-		$order->set_currency( 'USD' );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->set_total( '10.49' );
 		$order->save();
 		$order_id = $order->get_id();
@@ -739,11 +801,11 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			->willReturn( new Currency( $this->localization_service, 'USD' ) );
 
 		$other_order = WC_Helper_Order::create_order();
-		$other_order->set_currency( 'JPY' );
+		$other_order->set_currency( Currency_Code::JAPANESE_YEN );
 		$other_order->save();
 
 		$order = WC_Helper_Order::create_order();
-		$order->set_currency( 'USD' );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		$order->set_total( '10.49' );
 		$order->save();
 		$order_id = $order->get_id();
@@ -763,35 +825,367 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	 */
 	public function test_reading_the_query_var_order_while_another_order_loads_caches_it_at_full_precision() {
 		$this->use_hpos_or_skip();
-		$zero_decimal_store = function () {
-			return 0;
+		$this->reinit_with_real_utils();
+		$this->mock_multi_currency
+			->method( 'get_selected_currency' )
+			->willReturn( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
+
+		// Created at the default 2 decimals, before the store switches to zero decimals below.
+		$named_order  = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '10.49' );
+		$loaded_order = WC_Helper_Order::create_order();
+
+		$this->use_zero_decimal_store();
+
+		global $wp;
+		$wp->query_vars['order-received'] = $named_order->get_id();
+
+		wp_cache_flush();
+		wc_get_order( $loaded_order->get_id() );
+
+		$this->assertSame( '10.49', wc_get_order( $named_order->get_id() )->get_total() );
+	}
+
+	/**
+	 * An order in a currency that is neither the store currency nor an enabled currency keeps its own
+	 * precision while loading. The store is at zero decimals, so the enabled-currency floor alone would
+	 * round 13.19 to 13. See WOOPMNT-6763.
+	 */
+	public function test_loading_an_order_in_an_unlisted_currency_keeps_its_currency_decimals() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$order               = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		$this->assertSame( '13.19', wc_get_order( $order->get_id() )->get_total() );
+	}
+
+	/**
+	 * A persistent object cache returns a serialized order, and unserializing it re-reads the order
+	 * through the constructor rather than WC_Order_Factory, so no order id is announced. The order's
+	 * currency still has to win, or the reported bug comes back on every warm page view.
+	 * See WOOPMNT-6763.
+	 */
+	public function test_waking_a_persisted_order_in_an_unlisted_currency_keeps_its_currency_decimals() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$order               = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		// serialize()/unserialize() reproduces what a persistent object cache does on a hit: WC_Data
+		// stores only the id and re-reads on wakeup.
+		$woken = unserialize( serialize( wc_get_order( $order->get_id() ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize, WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+
+		$this->assertSame( '13.19', $woken->get_total() );
+	}
+
+	/**
+	 * A list page reads several orders in one batch. The currencies are learned together, so the batch's
+	 * highest precision applies and neither order is rounded.
+	 */
+	public function test_loading_a_mixed_currency_batch_keeps_the_highest_precision() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$usd                 = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' );
+		$jpy                 = $this->create_order_in( Currency_Code::JAPANESE_YEN, '3000' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		$orders = WC_Order_Factory::get_orders( [ $usd->get_id(), $jpy->get_id() ] );
+		$totals = [];
+		foreach ( $orders as $order ) {
+			$totals[ $order->get_currency() ] = $order->get_total();
+		}
+
+		$this->assertSame( '13.19', $totals['USD'] );
+		$this->assertSame( 3000.0, (float) $totals['JPY'] );
+	}
+
+	/**
+	 * A loop of single reads never gives the factory a chance to go off the stack, so each read starts
+	 * inside the previous one's window. Every order in the loop must still keep its own precision.
+	 */
+	public function test_a_loop_of_single_reads_keeps_each_order_precision() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$created             = [];
+		for ( $i = 0; $i < 3; $i++ ) {
+			$created[] = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' )->get_id();
+		}
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		foreach ( $created as $id ) {
+			$this->assertSame( '13.19', wc_get_order( $id )->get_total(), "Order {$id} lost its decimals." );
+		}
+	}
+
+	/**
+	 * The tax total is rounded on read too (set_total_tax()), so it needs the order's precision as well.
+	 */
+	public function test_loading_an_order_in_an_unlisted_currency_keeps_its_tax_decimals() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$order               = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_cart_tax( '1.19' );
+		$order->set_shipping_tax( '0.19' );
+		$order->set_total( '13.19' );
+		$order->save();
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		$this->assertSame( '1.38', wc_get_order( $order->get_id() )->get_total_tax() );
+	}
+
+	/**
+	 * A persistent object cache can wake an order while the factory is still reading a lower-precision
+	 * one, for example from a listener on the factory read. The woken order is rounded in its own
+	 * setter, so it keeps its own precision rather than the order the factory is reading.
+	 */
+	public function test_waking_an_order_inside_another_order_read_keeps_its_own_precision() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$usd                 = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' );
+		$jpy                 = $this->create_order_in( Currency_Code::JAPANESE_YEN, '3000' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		// serialize()/unserialize() reproduces what a persistent object cache does on a hit: WC_Data
+		// stores only the id and re-reads on wakeup.
+		$serialized_usd = serialize( wc_get_order( $usd->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		wp_cache_flush();
+
+		$woken_total = null;
+		$wake_usd    = function ( $classname ) use ( $serialized_usd, &$woken_total ) {
+			if ( null === $woken_total ) {
+				$woken_total = unserialize( $serialized_usd )->get_total(); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+			}
+			return $classname;
 		};
+		// After flag_order_loading() at 900, so the JPY read has already started.
+		add_filter( 'woocommerce_order_class', $wake_usd, 1000 );
 
 		try {
-			$this->reinit_with_real_utils();
-			$this->mock_multi_currency
-				->method( 'get_selected_currency' )
-				->willReturn( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR ) );
-
-			// Created at the default 2 decimals, before the store switches to zero decimals below.
-			$named_order = WC_Helper_Order::create_order();
-			$named_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
-			$named_order->set_total( '10.49' );
-			$named_order->save();
-			$loaded_order = WC_Helper_Order::create_order();
-
-			add_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
-
-			global $wp;
-			$wp->query_vars['order-received'] = $named_order->get_id();
-
-			wp_cache_flush();
-			wc_get_order( $loaded_order->get_id() );
-
-			$this->assertSame( '10.49', wc_get_order( $named_order->get_id() )->get_total() );
+			wc_get_order( $jpy->get_id() );
 		} finally {
-			remove_filter( 'pre_option_woocommerce_price_num_decimals', $zero_decimal_store );
+			remove_filter( 'woocommerce_order_class', $wake_usd, 1000 );
 		}
+
+		$this->assertSame( '13.19', $woken_total );
+	}
+
+	/**
+	 * The precision of the order whose setter is rounding is added to the loading floor.
+	 */
+	public function test_loading_takes_the_precision_of_the_order_being_rounded() {
+		$this->mock_utils->method( 'is_call_in_backtrace' )->willReturn( true );
+		$order = new WC_Order();
+		$order->set_currency( 'KWD' );
+		$this->mock_utils->method( 'get_object_from_backtrace_within' )->willReturn( $order );
+		$this->frontend_currencies->flag_order_loading( 'WC_Order' );
+
+		$this->assertSame( 3, $this->frontend_currencies->get_price_decimals( 0 ) );
+	}
+
+	/**
+	 * A data store that sets the total before the currency leaves the order without a currency when it
+	 * is rounded. That must fall back to the existing floor rather than error or lower it.
+	 */
+	public function test_loading_an_order_without_a_currency_yet_keeps_the_existing_floor() {
+		$this->mock_utils->method( 'is_call_in_backtrace' )->willReturn( true );
+		$this->mock_utils->method( 'get_object_from_backtrace_within' )->willReturn( new WC_Order() );
+		$this->frontend_currencies->flag_order_loading( 'WC_Order' );
+
+		// No enabled currencies and no order in the URL, so the floor is the value passed in.
+		$this->assertSame( 0, $this->frontend_currencies->get_price_decimals( 0 ) );
+		$this->assertSame( 2, $this->frontend_currencies->get_price_decimals( 2 ) );
+	}
+
+	/**
+	 * Once no order is loading, the selected currency governs again and a previously loaded order's
+	 * precision does not linger, neither for other prices nor for the next order read.
+	 */
+	public function test_loading_an_order_does_not_change_later_prices_on_the_request() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$usd                 = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' );
+		$jpy                 = $this->create_order_in( Currency_Code::JAPANESE_YEN, '3000' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		$this->assertSame( '13.19', wc_get_order( $usd->get_id() )->get_total() );
+
+		// No order is loading now, so the selected JPY governs again and the USD order's 2 decimals
+		// must not linger.
+		$this->assertSame( 0, $frontend_currencies->get_price_decimals( 2 ) );
+
+		// Nor may they carry over to the next order read: the JPY order is stored as 3000.00, and is
+		// read back at its own zero decimals.
+		$this->assertSame( '3000', wc_get_order( $jpy->get_id() )->get_total() );
+	}
+
+	/**
+	 * Each object-cache wakeup reads one order on its own, outside any factory read, so the precision
+	 * an earlier wakeup needed must not carry over to the next woken order.
+	 */
+	public function test_waking_an_order_does_not_inherit_an_earlier_wakeup_precision() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$usd                 = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' );
+		$jpy                 = $this->create_order_in( Currency_Code::JAPANESE_YEN, '3000' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		// serialize()/unserialize() reproduces what a persistent object cache does on a hit: WC_Data
+		// stores only the id and re-reads on wakeup. Both are serialized first so the two wakeups run
+		// back to back, with no factory read in between to reset the precision.
+		$serialized_usd = serialize( wc_get_order( $usd->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		$serialized_jpy = serialize( wc_get_order( $jpy->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+
+		$this->assertSame( '13.19', unserialize( $serialized_usd )->get_total() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+		// The JPY order is stored as 3000.00 and must be read back at its own zero decimals.
+		$this->assertSame( '3000', unserialize( $serialized_jpy )->get_total() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+	}
+
+	/**
+	 * On a single-order page whose order currency is not resolved yet, the first price lookup reads the
+	 * page's order. That nested read must not leave the woken order at the page order's precision.
+	 */
+	public function test_waking_an_order_keeps_its_precision_when_the_page_order_is_read_mid_wakeup() {
+		global $wp;
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+
+		// The taxes give the read lookups to make: only the first one reads the page's order, and later
+		// lookups in the same wakeup record the woken order again.
+		$usd = WC_Helper_Order::create_order();
+		$usd->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$usd->set_discount_total( '1.19' );
+		$usd->set_discount_tax( '0.19' );
+		$usd->set_shipping_total( '10.19' );
+		$usd->set_shipping_tax( '0.19' );
+		$usd->set_cart_tax( '0.19' );
+		$usd->set_total( '13.19' );
+		$usd->save();
+		$page_order = $this->create_order_in( Currency_Code::JAPANESE_YEN, '3000' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		// serialize()/unserialize() reproduces a persistent object cache hit: the order is re-read on
+		// wakeup, outside WC_Order_Factory. The page's order is named only after serializing, so the
+		// first lookup during the wakeup is what reads it.
+		$serialized_usd               = serialize( wc_get_order( $usd->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		$wp->query_vars['view-order'] = $page_order->get_id();
+		wp_cache_flush();
+
+		// Record what each lookup made for the woken order returns. The page order's read happens inside
+		// WC_Order_Factory and is left out.
+		$utils         = new Utils();
+		$wakeup_floors = [];
+		add_filter(
+			'wc_get_price_decimals',
+			function ( $decimals ) use ( $utils, &$wakeup_floors ) {
+				if ( ! $utils->is_call_in_backtrace( [ 'WC_Order_Factory::get_order' ] ) ) {
+					$wakeup_floors[] = $decimals;
+				}
+				return $decimals;
+			},
+			1000
+		);
+
+		$woken = unserialize( $serialized_usd ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+
+		$this->assertSame( '13.19', $woken->get_total() );
+		$this->assertNotEmpty( $wakeup_floors );
+		$this->assertSame( [ 2 ], array_values( array_unique( $wakeup_floors ) ) );
+	}
+
+	/**
+	 * A refund woken from a persistent object cache is constructed the same way as an order, so it needs
+	 * its own currency's precision too, or its total is rounded on every cached page view.
+	 */
+	public function test_waking_a_refund_keeps_its_own_precision() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+
+		$order  = WC_Helper_Order::create_order();
+		$refund = new WC_Order_Refund();
+		$refund->set_parent_id( $order->get_id() );
+		$refund->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$refund->set_amount( '1.19' );
+		$refund->set_total( '-1.19' );
+		$refund->save();
+
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		// serialize()/unserialize() reproduces a persistent object cache hit: the refund is re-read on
+		// wakeup, outside WC_Order_Factory.
+		$serialized_refund = serialize( wc_get_order( $refund->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		wp_cache_flush();
+
+		$this->assertSame( '-1.19', unserialize( $serialized_refund )->get_total() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+	}
+
+	/**
+	 * A factory read that follows an object-cache wakeup starts its own window, so the precision the
+	 * woken order needed must not carry over to the order read next.
+	 */
+	public function test_reading_an_order_after_a_wakeup_does_not_inherit_its_precision() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$usd                 = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' );
+		$jpy                 = $this->create_order_in( Currency_Code::JAPANESE_YEN, '3000' );
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		// serialize()/unserialize() reproduces what a persistent object cache does on a hit: WC_Data
+		// stores only the id and re-reads on wakeup, outside WC_Order_Factory.
+		$serialized_usd = serialize( wc_get_order( $usd->get_id() ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_serialize
+		$this->assertSame( '13.19', unserialize( $serialized_usd )->get_total() ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
+
+		// The JPY order is stored as 3000.00 and must be read back at its own zero decimals.
+		wp_cache_flush();
+		$this->assertSame( '3000', wc_get_order( $jpy->get_id() )->get_total() );
+	}
+
+	/**
+	 * A currency code no locale knows must not break the read. WC_Order::set_currency() rejects it, so
+	 * the order loads without a currency and the existing floor applies, as on develop.
+	 */
+	public function test_loading_an_order_in_an_unknown_currency_does_not_break_the_read() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$order_id            = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' )->get_id();
+
+		// Write a currency code no locale knows, bypassing WC_Order's own validation.
+		update_post_meta( $order_id, '_order_currency', 'ZZZ' );
+		if ( OrderUtil::custom_orders_table_usage_is_enabled() ) {
+			global $wpdb;
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Test fixture.
+			$wpdb->update( $wpdb->prefix . 'wc_orders', [ 'currency' => 'ZZZ' ], [ 'id' => $order_id ] );
+		}
+
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		wp_cache_flush();
+		$order = wc_get_order( $order_id );
+
+		$this->assertInstanceOf( WC_Order::class, $order );
+		$this->assertSame( '', $order->get_currency( 'edit' ) );
+	}
+
+	/**
+	 * An order read before its currency changes must not hold the request at the old currency's
+	 * precision, or a zero-decimal total renders with decimals.
+	 */
+	public function test_changing_an_order_currency_does_not_round_a_later_read() {
+		$frontend_currencies = $this->reinit_for_unlisted_currency_reads();
+		$order_id            = $this->create_order_in( Currency_Code::UNITED_STATES_DOLLAR, '13.19' )->get_id();
+		$this->switch_to_jpy_on_a_zero_decimal_store( $frontend_currencies );
+
+		// Read the order once while it is still USD.
+		wp_cache_flush();
+		$this->assertSame( '13.19', wc_get_order( $order_id )->get_total() );
+
+		$order = wc_get_order( $order_id );
+		$order->set_currency( Currency_Code::JAPANESE_YEN );
+		$order->set_total( '3000' );
+		$order->save();
+
+		// The order is JPY now, so its stored 3000 reads back without decimals.
+		wp_cache_flush();
+		$this->assertSame( '3000', wc_get_order( $order_id )->get_total() );
 	}
 
 	/**
@@ -837,7 +1231,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			);
 
 		$order = new WC_Order();
-		$order->set_currency( 'USD' );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		foreach ( [ '1.49', '1.49', '1.45' ] as $price ) {
 			$product = new WC_Product_Simple();
 			$product->set_regular_price( $price );
@@ -877,7 +1271,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		// A zero-decimal inner order whose recalculation throws after our before hook pushed its currency
 		// but before its after hook pops it, as an exception inside calculate_totals() would.
 		$inner_order = new WC_Order();
-		$inner_order->set_currency( 'JPY' );
+		$inner_order->set_currency( Currency_Code::JAPANESE_YEN );
 
 		// Keep the callback in a variable and remove it in finally, so it does not survive into later tests
 		// (tear_down() does not strip arbitrary woocommerce_order_before_calculate_totals callbacks).
@@ -897,7 +1291,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		try {
 			// Outer order in the store currency (2 decimals), three lines summing to 4.43.
 			$outer_order = new WC_Order();
-			$outer_order->set_currency( 'USD' );
+			$outer_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 			foreach ( [ '1.49', '1.49', '1.45' ] as $price ) {
 				$product = new WC_Product_Simple();
 				$product->set_regular_price( $price );
@@ -938,7 +1332,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		// Build the USD order (2 decimals, three lines summing to 4.43) while USD is selected, so its line
 		// totals are not pre-rounded.
 		$order = new WC_Order();
-		$order->set_currency( 'USD' );
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
 		foreach ( [ '1.49', '1.49', '1.45' ] as $price ) {
 			$product = new WC_Product_Simple();
 			$product->set_regular_price( $price );
@@ -962,7 +1356,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 		try {
 			$failed_order = new WC_Order();
-			$failed_order->set_currency( 'JPY' );
+			$failed_order->set_currency( Currency_Code::JAPANESE_YEN );
 			try {
 				$failed_order->calculate_totals();
 			} catch ( \Exception $e ) {
