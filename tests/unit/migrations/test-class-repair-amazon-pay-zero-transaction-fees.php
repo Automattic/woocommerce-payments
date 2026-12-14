@@ -47,6 +47,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->repair = new Repair_Amazon_Pay_Zero_Transaction_Fees( $this->mock_account );
 
 		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION );
+		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION );
 		as_unschedule_all_actions( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
 	}
 
@@ -55,6 +56,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	 */
 	public function tear_down() {
 		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION );
+		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION );
 		as_unschedule_all_actions( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
 
 		parent::tear_down();
@@ -339,19 +341,44 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$wpdb->suppress_errors( $suppress );
 		remove_filter( 'query', $break_query );
 		$this->assertSame( 5, (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertSame( 1, (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION ) );
 		$this->assertGreaterThanOrEqual( time() + HOUR_IN_SECONDS - 60, as_next_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
 	public function test_process_batch_retries_later_when_the_connection_check_fails() {
 		$account = $this->createMock( WC_Payments_Account::class );
 		$account->method( 'try_is_stripe_connected' )->willThrowException( new Exception( 'Failed to detect connection status' ) );
-		$this->create_order();
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION, 5 );
 		$this->mock_wcpay_request( Get_Charge::class, 0 );
 
 		( new Repair_Amazon_Pay_Zero_Transaction_Fees( $account ) )->process_batch();
 
-		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertSame( 5, (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertSame( 1, (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION ) );
 		$this->assertTrue( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
+	public function test_process_batch_gives_up_after_the_last_retry() {
+		$account = $this->createMock( WC_Payments_Account::class );
+		$account->method( 'try_is_stripe_connected' )->willThrowException( new Exception( 'Failed to detect connection status' ) );
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION, 5 );
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION, Repair_Amazon_Pay_Zero_Transaction_Fees::MAX_RETRIES );
+
+		( new Repair_Amazon_Pay_Zero_Transaction_Fees( $account ) )->process_batch();
+
+		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION ) );
+	}
+
+	public function test_process_batch_resets_the_retry_count_once_the_query_succeeds() {
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION, 3 );
+		$this->create_order();
+		$this->mock_charge( $this->charge( 1200, 1135 ) );
+
+		$this->repair->process_batch();
+
+		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION ) );
 	}
 
 	/**
@@ -447,11 +474,14 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$account = $this->createMock( WC_Payments_Account::class );
 		$account->method( 'try_is_stripe_connected' )->willReturn( false );
 		$this->create_order();
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION, 5 );
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION, 3 );
 		$this->mock_wcpay_request( Get_Charge::class, 0 );
 
 		( new Repair_Amazon_Pay_Zero_Transaction_Fees( $account ) )->process_batch();
 
-		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertSame( 5, (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION ) );
+		$this->assertFalse( get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION ) );
 		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 

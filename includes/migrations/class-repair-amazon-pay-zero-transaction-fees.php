@@ -50,6 +50,16 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const LAST_ORDER_ID_OPTION = 'wcpay_amazon_pay_fee_repair_last_order_id';
 
 	/**
+	 * Option counting hourly retries in a row after a failed connection check or order query.
+	 */
+	const RETRIES_OPTION = 'wcpay_amazon_pay_fee_repair_retries';
+
+	/**
+	 * Hourly retries before the repair gives up, so a store whose account lookup always fails stops after a day.
+	 */
+	const MAX_RETRIES = 24;
+
+	/**
 	 * Orders per batch. Each order costs one platform request.
 	 */
 	const BATCH_SIZE = 20;
@@ -157,33 +167,33 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		try {
 			$connected = $this->account->try_is_stripe_connected();
 		} catch ( Exception $e ) {
-			$this->log( 'warning', sprintf( 'Could not check the WooPayments connection; retrying in an hour: %s', $e->getMessage() ) );
-			$this->schedule( HOUR_IN_SECONDS );
+			$this->retry_later( sprintf( 'Could not check the WooPayments connection: %s', $e->getMessage() ) );
 			return;
 		}
 
 		if ( ! $connected ) {
 			$this->log( 'info', 'Stopped: the store is not connected to WooPayments.' );
+			delete_option( self::RETRIES_OPTION );
 			return;
 		}
 
 		if ( ! $this->account_requested_amazon_pay() ) {
 			$this->log( 'info', 'Finished: the account never requested Amazon Pay.' );
-			delete_option( self::LAST_ORDER_ID_OPTION );
+			$this->end_run();
 			return;
 		}
 
 		try {
 			$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
 		} catch ( RuntimeException $e ) {
-			$this->log( 'warning', sprintf( 'Could not query orders to repair; retrying in an hour: %s', $e->getMessage() ) );
-			$this->schedule( HOUR_IN_SECONDS );
+			$this->retry_later( sprintf( 'Could not query orders to repair: %s', $e->getMessage() ) );
 			return;
 		}
+		delete_option( self::RETRIES_OPTION );
 
 		if ( empty( $order_ids ) ) {
 			$this->log( 'info', 'Finished: no orders left to repair.' );
-			delete_option( self::LAST_ORDER_ID_OPTION );
+			$this->end_run();
 			return;
 		}
 
@@ -219,6 +229,34 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		$status  = is_array( $account ) ? ( $account['capabilities'][ self::AMAZON_PAY_CAPABILITY ] ?? 'unrequested' ) : 'unrequested';
 
 		return 'unrequested' !== $status;
+	}
+
+	/**
+	 * Try the batch again in an hour, or give up after MAX_RETRIES retries in a row.
+	 *
+	 * The cursor stays, so a retry resumes where the run stopped.
+	 *
+	 * @param string $reason Why the batch could not run.
+	 */
+	private function retry_later( string $reason ): void {
+		$retries = (int) get_option( self::RETRIES_OPTION, 0 ) + 1;
+		if ( $retries > self::MAX_RETRIES ) {
+			$this->log( 'error', sprintf( 'Stopped after %d hourly retries: %s', self::MAX_RETRIES, $reason ) );
+			$this->end_run();
+			return;
+		}
+
+		update_option( self::RETRIES_OPTION, $retries, false );
+		$this->log( 'warning', sprintf( '%s; retry %d of %d in an hour.', $reason, $retries, self::MAX_RETRIES ) );
+		$this->schedule( HOUR_IN_SECONDS );
+	}
+
+	/**
+	 * Delete the run's options.
+	 */
+	private function end_run(): void {
+		delete_option( self::LAST_ORDER_ID_OPTION );
+		delete_option( self::RETRIES_OPTION );
 	}
 
 	/**
