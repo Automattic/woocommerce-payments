@@ -4811,7 +4811,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				// This is similar to how WC Stripe Gateway handles it - calling payment_complete()
 				// directly ensures the order transitions to the correct status and activates subscriptions.
 				// Otherwise, the order would be in a "Pending payment" state and the subscription would be "Pending".
-				if ( Intent_Status::SUCCEEDED === $status && ! $order->is_paid() && ! $is_subscription_payment_method_change ) {
+				if (
+					Intent_Status::SUCCEEDED === $status
+					&& ! $order->is_paid()
+					&& ! $is_subscription_payment_method_change
+					// Once completed, an order put back on hold, cancelled or failed stays that way when the callback runs again.
+					&& ! $this->order_service->is_order_completed_by_intent( $order, $intent_id )
+				) {
 					// $0 orders (free trials) confirm a SetupIntent with no charge to read the card from.
 					// Source the card details from the confirmed payment method so the order, its synced
 					// subscription, and the completion email show the real card instead of a generic "Card".
@@ -4826,17 +4832,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 						$this->store_card_details_meta_for_order( $order, $payment_method_details['type'], $payment_method_details );
 					}
 
+					$this->order_service->set_completed_intent_id_for_order( $order, $intent_id );
 					$order->payment_complete( $intent_id );
 
-					// Add a success note similar to mark_payment_completed().
-					$note = sprintf(
-					/* translators: %1: the successfully charged amount, %2: WooPayments, %3: transaction ID of the payment */
-						__( 'A payment of %1$s was successfully charged using %2$s (%3$s).', 'woocommerce-payments' ),
-						wc_price( $order->get_total(), [ 'currency' => $order->get_currency() ] ),
-						'WooPayments',
-						$intent_id
-					);
-					$order->add_order_note( $note );
+					$order->add_order_note( $this->order_service->generate_zero_amount_payment_success_note( $order, $intent_id ) );
 					$this->order_service->set_intention_status_for_order( $order, $status );
 					$order->save();
 				}
