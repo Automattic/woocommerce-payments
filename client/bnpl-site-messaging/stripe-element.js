@@ -20,8 +20,10 @@ const elementsLocations = {
 
 // Tracks the height of the cart's BNPL message. Replaced each time a cart update re-mounts the element.
 let resizeObserver;
+let latestCall = 0;
 
 export const initializeBnplSiteMessaging = async () => {
+	const call = ++latestCall;
 	const {
 		productVariations,
 		country,
@@ -225,8 +227,9 @@ export const initializeBnplSiteMessaging = async () => {
 	} );
 
 	// WooCommerce replaces the cart totals, this container included, on every cart update, and the update
-	// calls this function again. A call that was still waiting for Stripe.js then leaves the message to it.
-	if ( ! paymentMessageContainer.isConnected ) {
+	// calls this function again. A call that was still waiting for Stripe.js then leaves the message to it. Two
+	// calls can hold the same container and see Stripe.js in either order, so only the latest one mounts.
+	if ( ! paymentMessageContainer.isConnected || call !== latestCall ) {
 		return;
 	}
 

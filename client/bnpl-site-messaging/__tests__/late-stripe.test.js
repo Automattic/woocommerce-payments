@@ -32,6 +32,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 	const VARIATION_ID = '30';
 	const VARIATION_AMOUNT = 4500;
 	const QUANTITY = '2';
+	const LATER_QUANTITY = '3';
 	const PRICE_MARGIN = '24px';
 	const PAGE_CART_TOTAL = 5000;
 	const UPDATED_CART_TOTAL = 6000;
@@ -87,12 +88,20 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 			script
 		);
 
-	const loadClassicCart = () =>
-		loadPage( CART_TOTALS, {
-			productVariations: [],
-			isCart: true,
-			cartTotal: PAGE_CART_TOTAL,
-		} );
+	const loadClassicCart = ( script ) =>
+		loadPage(
+			CART_TOTALS,
+			{
+				productVariations: [],
+				isCart: true,
+				cartTotal: PAGE_CART_TOTAL,
+			},
+			script
+		);
+
+	const stripeJs = () => ( {
+		elements: () => ( { create: createElement } ),
+	} );
 
 	// Lets everything that was waiting for a settled promise run.
 	const settle = () => new Promise( ( resolve ) => setTimeout( resolve ) );
@@ -118,8 +127,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		};
 		createElement = jest.fn( () => messageElement );
 		mockStripeJs = new Promise( ( resolve ) => {
-			stripeJsArrives = () =>
-				resolve( { elements: () => ( { create: createElement } ) } );
+			stripeJsArrives = () => resolve( stripeJs() );
 		} );
 		request.mockResolvedValue( {
 			success: true,
@@ -132,7 +140,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		$( document.body ).off();
 	} );
 
-	it( 'should give the message the last amount asked for before it existed, once', async () => {
+	it( 'should give the message the last amount asked for before it existed, once, and later amounts as they come', async () => {
 		await loadProductPage();
 
 		// WooCommerce picks the default variation shortly after DOM ready: it sets the variation ID, fires
@@ -152,6 +160,14 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 			} )
 		);
 		expect( messageElement.update ).toHaveBeenCalledTimes( 1 );
+
+		$( '.quantity input' ).val( LATER_QUANTITY ).trigger( 'change' );
+
+		expect( messageElement.update ).toHaveBeenLastCalledWith( {
+			amount: 13500,
+			currency: 'USD',
+		} );
+		expect( messageElement.update ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'should not update the message when nothing changed before it existed', async () => {
@@ -224,8 +240,27 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		expect( document.querySelector( '.pmme-loading' ) ).toBeNull();
 	} );
 
-	// Last, because the cart's update handler leaves a one-second timer behind.
+	it( 'should mount only the newer of two cart updates when the older one sees Stripe.js last', async () => {
+		const { initializeBnplSiteMessaging } =
+			await loadClassicCart( '../stripe-element' );
+
+		// Two cart updates that both read the current container, each waiting for Stripe.js on its own.
+		const olderUpdate = initializeBnplSiteMessaging();
+		window.wcpayStripeSiteMessaging.cartTotal = UPDATED_CART_TOTAL;
+		mockStripeJs = Promise.resolve( stripeJs() );
+		await initializeBnplSiteMessaging();
+		stripeJsArrives();
+		await olderUpdate;
+
+		expect( createElement ).toHaveBeenCalledTimes( 1 );
+		expect( createElement ).toHaveBeenCalledWith(
+			'paymentMethodMessaging',
+			expect.objectContaining( { amount: 6000 } )
+		);
+	} );
+
 	it( 'should mount one message, for the new total, when the cart updates before Stripe.js arrives', async () => {
+		jest.useFakeTimers();
 		await loadClassicCart();
 		request.mockResolvedValue( { total: UPDATED_CART_TOTAL } );
 
@@ -240,7 +275,7 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		await waitFor( () =>
 			expect( messageElement.mount ).toHaveBeenCalledTimes( 1 )
 		);
-		await settle();
+		await jest.runOnlyPendingTimersAsync();
 		expect( createElement ).toHaveBeenCalledTimes( 1 );
 		expect( createElement ).toHaveBeenCalledWith(
 			'paymentMethodMessaging',
