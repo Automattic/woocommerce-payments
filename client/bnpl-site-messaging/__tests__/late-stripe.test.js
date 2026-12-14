@@ -1,0 +1,210 @@
+/**
+ * External dependencies
+ */
+import $ from 'jquery';
+import { waitFor } from '@testing-library/react';
+
+/**
+ * Internal dependencies
+ */
+import request from 'wcpay/checkout/utils/request';
+
+// Stripe.js loaded with `async`: `getStripe()` stays pending until the test lets Stripe.js arrive.
+let mockStripeJs;
+jest.mock(
+	'wcpay/checkout/api',
+	() =>
+		class {
+			getStripe() {
+				return mockStripeJs;
+			}
+		}
+);
+jest.mock( 'wcpay/checkout/utils/request', () => jest.fn() );
+jest.mock( 'wcpay/checkout/upe-styles', () => ( {
+	getAppearance: () => ( {} ),
+	getFontRulesFromPage: () => [],
+} ) );
+
+describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () => {
+	const PRODUCT_AMOUNT = 1800;
+	const VARIATION_ID = '30';
+	const VARIATION_AMOUNT = 4500;
+	const QUANTITY = '2';
+	const PRICE_MARGIN = '24px';
+	const PAGE_CART_TOTAL = 5000;
+	const UPDATED_CART_TOTAL = 6000;
+	const CART_TOTALS =
+		'<div class="cart_totals"><div id="payment-method-message"></div></div>';
+
+	let stripeJsArrives;
+	let createElement;
+	let messageElement;
+
+	const loadPage = async ( html, messagingData ) => {
+		document.body.innerHTML = html;
+		window.wcpayStripeSiteMessaging = {
+			shouldInitializePMME: true,
+			productId: 'base_product',
+			country: 'US',
+			currencyCode: 'USD',
+			wcAjaxUrl: '/?wc-ajax=%%endpoint%%',
+			nonce: { get_cart_total: 'nonce', is_bnpl_available: 'nonce' },
+			...messagingData,
+		};
+
+		await jest.isolateModulesAsync( async () => {
+			await import( '../product-and-classic-cart' );
+		} );
+	};
+
+	const loadProductPage = () =>
+		loadPage(
+			`<p class="price" style="margin-bottom: ${ PRICE_MARGIN }"></p>
+			<form class="cart">
+				<div class="single_variation_wrap">
+					<input name="variation_id" value="" />
+					<div class="quantity"><input type="number" value="1" /></div>
+				</div>
+			</form>
+			<div id="payment-method-message"></div>`,
+			{
+				productVariations: {
+					base_product: { amount: PRODUCT_AMOUNT, currency: 'USD' },
+					[ VARIATION_ID ]: {
+						amount: VARIATION_AMOUNT,
+						currency: 'USD',
+					},
+				},
+				isCart: false,
+				shouldShowPMME: true,
+			}
+		);
+
+	const loadClassicCart = () =>
+		loadPage( CART_TOTALS, {
+			productVariations: [],
+			isCart: true,
+			cartTotal: PAGE_CART_TOTAL,
+		} );
+
+	// Lets everything that was waiting for a settled promise run.
+	const settle = () => new Promise( ( resolve ) => setTimeout( resolve ) );
+
+	beforeEach( () => {
+		global.$ = global.jQuery = $;
+		$.fn.ready = ( callback ) => callback( $ );
+		$.fn.slideUp = jest.fn();
+		$.fn.slideDown = jest.fn();
+		messageElement = {
+			// Like Stripe, which warns about a container that has child nodes, and empties it.
+			mount: jest.fn( ( selector ) => {
+				const container = document.querySelector( selector );
+				if ( container.hasChildNodes() ) {
+					// eslint-disable-next-line no-console
+					console.warn( 'The container has child nodes.' );
+				}
+				container.innerHTML =
+					'<div class="__PrivateStripeElement"></div>';
+			} ),
+			on: jest.fn(),
+			update: jest.fn(),
+		};
+		createElement = jest.fn( () => messageElement );
+		mockStripeJs = new Promise( ( resolve ) => {
+			stripeJsArrives = () =>
+				resolve( { elements: () => ( { create: createElement } ) } );
+		} );
+		request.mockResolvedValue( {
+			success: true,
+			data: { is_available: true },
+		} );
+	} );
+
+	afterEach( () => {
+		$( document.body ).off();
+	} );
+
+	it( 'should give the message the variation chosen before it existed, once', async () => {
+		await loadProductPage();
+
+		// WooCommerce picks the default variation shortly after DOM ready: it sets the variation ID, fires
+		// `change` on the quantity, then `show_variation`.
+		$( 'input[name="variation_id"]' ).val( VARIATION_ID );
+		$( '.quantity input' ).val( QUANTITY ).trigger( 'change' );
+		$( '.single_variation_wrap' ).trigger( 'show_variation', [
+			{ variation_id: VARIATION_ID },
+		] );
+		stripeJsArrives();
+
+		await waitFor( () =>
+			expect( messageElement.update ).toHaveBeenCalledWith( {
+				amount: 9000,
+				currency: 'USD',
+			} )
+		);
+		expect( messageElement.update ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'should not update the message when nothing changed before it existed', async () => {
+		await loadProductPage();
+
+		stripeJsArrives();
+
+		await waitFor( () =>
+			expect( messageElement.mount ).toHaveBeenCalledTimes( 1 )
+		);
+		await settle();
+		expect( messageElement.update ).not.toHaveBeenCalled();
+	} );
+
+	it( 'should reserve the space before Stripe.js arrives and keep the placeholder until the message is ready', async () => {
+		await loadProductPage();
+
+		const container = document.getElementById( 'payment-method-message' );
+		const placeholder = container.querySelector( '.pmme-loading' );
+		expect( placeholder ).not.toBeNull();
+		expect(
+			container.style.getPropertyValue( '--wc-bnpl-margin-bottom' )
+		).toBe( '24px' );
+
+		stripeJsArrives();
+
+		await waitFor( () =>
+			expect( messageElement.on ).toHaveBeenCalledWith(
+				'ready',
+				expect.any( Function )
+			)
+		);
+		expect( container.contains( placeholder ) ).toBe( true );
+
+		messageElement.on.mock.calls[ 0 ][ 1 ]();
+
+		expect( container.querySelector( '.pmme-loading' ) ).toBeNull();
+	} );
+
+	// Last, because the cart's update handler leaves a one-second timer behind.
+	it( 'should mount one message, for the new total, when the cart updates before Stripe.js arrives', async () => {
+		await loadClassicCart();
+		request.mockResolvedValue( { total: UPDATED_CART_TOTAL } );
+
+		// WooCommerce replaces `.cart_totals`, the message container included, and then announces it.
+		$( '.cart_totals' ).replaceWith( CART_TOTALS );
+		$( document.body ).trigger( 'updated_cart_totals' );
+		await waitFor( () =>
+			expect( window.wcpayStripeSiteMessaging.cartTotal ).toBe( 6000 )
+		);
+		stripeJsArrives();
+
+		await waitFor( () =>
+			expect( messageElement.mount ).toHaveBeenCalledTimes( 1 )
+		);
+		await settle();
+		expect( createElement ).toHaveBeenCalledTimes( 1 );
+		expect( createElement ).toHaveBeenCalledWith(
+			'paymentMethodMessaging',
+			expect.objectContaining( { amount: 6000 } )
+		);
+		expect( messageElement.mount ).toHaveBeenCalledTimes( 1 );
+	} );
+} );

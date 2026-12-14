@@ -8,7 +8,7 @@ import { initializeBnplSiteMessaging } from './stripe-element';
 import request from 'wcpay/checkout/utils/request';
 import { buildAjaxURL } from 'wcpay/utils/express-checkout';
 
-jQuery( async function ( $ ) {
+jQuery( function ( $ ) {
 	/**
 	 * Check for the existence of the `wcpayStripeSiteMessaging` variable on the window object.
 	 * This variable holds the configuration for Stripe site messaging and contains the following keys:
@@ -57,7 +57,21 @@ jQuery( async function ( $ ) {
 	const VARIATION_ID_SELECTOR = 'input[name="variation_id"]';
 
 	const quantityInput = $( QUANTITY_INPUT_SELECTOR );
-	const bnplPaymentMessageElement = await initializeBnplSiteMessaging();
+	// Stripe.js may arrive after WooCommerce's first events (the default variation, an early cart update), so
+	// the listeners below don't wait for the message. Until it exists, this stand-in keeps the last update
+	// asked for, which the message gets when it arrives.
+	let pendingMessageUpdate = null;
+	let bnplPaymentMessageElement = {
+		update: ( options ) => {
+			pendingMessageUpdate = options;
+		},
+	};
+	initializeBnplSiteMessaging().then( ( paymentMessageElement ) => {
+		bnplPaymentMessageElement = paymentMessageElement;
+		if ( pendingMessageUpdate ) {
+			paymentMessageElement?.update( pendingMessageUpdate );
+		}
+	} );
 	const hasVariations = Object.keys( productVariations ).length > 1;
 
 	/**

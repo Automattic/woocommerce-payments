@@ -81,13 +81,6 @@ export const initializeBnplSiteMessaging = async () => {
 		fonts: getFontRulesFromPage(),
 	};
 
-	const stripe = await api.getStripe();
-
-	const paymentMessageElement = stripe
-		.elements( elementsOptions )
-		.create( 'paymentMethodMessaging', options );
-	paymentMessageElement.mount( '#payment-method-message' );
-
 	// This function converts relative units (rem/em) to pixels based on the current font size.
 	function convertToPixels( value, baseFontSize ) {
 		const units = value.slice( -2 );
@@ -109,6 +102,11 @@ export const initializeBnplSiteMessaging = async () => {
 	const cartTotalElement = document.querySelector(
 		'.cart_totals .shop_table'
 	);
+
+	// The margin and the placeholder are set before the wait for Stripe.js below, which can take seconds when
+	// Stripe.js loads with `async`: the page keeps the look it has at DOM ready in the meantime.
+	let paymentMessageLoading;
+	let onReady;
 
 	// Only attempt to adjust the margins if the price element is found.
 	if ( priceElement || cartTotalElement ) {
@@ -137,14 +135,13 @@ export const initializeBnplSiteMessaging = async () => {
 			bottomMargin
 		);
 
-		let paymentMessageLoading;
 		if ( ! isCart ) {
 			paymentMessageLoading = document.createElement( 'div' );
 			paymentMessageLoading.classList.add( 'pmme-loading' );
 			paymentMessageContainer.prepend( paymentMessageLoading );
 		}
 
-		paymentMessageElement.on( 'ready', () => {
+		onReady = () => {
 			// On the cart page, get the height of the PMME after it's rendered and store it in a CSS variable. This helps
 			// prevent layout shifts when the PMME is loaded asynchronously upon cart total update.
 			if ( isCart ) {
@@ -212,7 +209,29 @@ export const initializeBnplSiteMessaging = async () => {
 			} else {
 				paymentMessageLoading?.remove();
 			}
-		} );
+		};
+	}
+
+	const stripe = await api.getStripe();
+
+	// WooCommerce replaces the cart totals, this container included, on every cart update, and the update
+	// calls this function again. A call that was still waiting for Stripe.js then leaves the message to it.
+	if ( ! paymentMessageContainer.isConnected ) {
+		return;
+	}
+
+	const paymentMessageElement = stripe
+		.elements( elementsOptions )
+		.create( 'paymentMethodMessaging', options );
+	// Stripe empties the container it mounts into, and warns when it had children, so the placeholder steps out
+	// and back in.
+	paymentMessageLoading?.remove();
+	paymentMessageElement.mount( '#payment-method-message' );
+	if ( paymentMessageLoading ) {
+		paymentMessageContainer.prepend( paymentMessageLoading );
+	}
+	if ( onReady ) {
+		paymentMessageElement.on( 'ready', onReady );
 	}
 
 	return paymentMessageElement;
