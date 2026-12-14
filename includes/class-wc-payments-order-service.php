@@ -3285,6 +3285,22 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
+	 * The merchant can change the order's gateway after authorization.
+	 *
+	 * @param WC_Order   $order          Authorized order.
+	 * @param array|null $charge_details Payment method details from the live charge, if available.
+	 * @return bool
+	 */
+	public function should_send_level3_data_for_capture( WC_Order $order, ?array $charge_details = null ): bool {
+		$type = $charge_details['type'] ?? $this->get_payment_method_details( $order )['type'] ?? null;
+		if ( empty( $type ) ) {
+			$type = str_replace( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_', '', $order->get_payment_method() );
+		}
+
+		return ! in_array( $type, [ Payment_Method::AMAZON_PAY, Payment_Method::KLARNA ], true );
+	}
+
+	/**
 	 * Handles the change of an order status.
 	 *
 	 * This function is triggered when the status of an order is changed.
@@ -3348,7 +3364,7 @@ class WC_Payments_Order_Service {
 						$request->set_amount_to_capture( WC_Payments_Utils::prepare_amount( $order->get_total(), $order->get_currency() ) );
 						// Without fresh Level 3 data, Stripe checks the capture against the data saved at
 						// authorization and refuses an edited total. Same Level 3 rule as capture_charge().
-						if ( ! in_array( $order->get_payment_method(), [ 'woocommerce_payments_amazon_pay', 'woocommerce_payments_klarna' ], true ) ) {
+						if ( $this->should_send_level3_data_for_capture( $order, $charge->get_payment_method_details() ) ) {
 							$request->set_level3( wcpay_get_container()->get( Level3Service::class )->get_data_from_order( $order->get_id() ) );
 						}
 						$request->set_hook_args( $order );

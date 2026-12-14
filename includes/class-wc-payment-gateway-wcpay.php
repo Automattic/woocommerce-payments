@@ -4472,7 +4472,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$capture_intention_request->set_amount_to_capture( WC_Payments_Utils::prepare_amount( $amount, $order->get_currency() ) );
 			$capture_intention_request->set_metadata( $merged_metadata );
 			$capture_intention_request->set_hook_args( $order );
-			if ( $include_level3 && ! in_array( $order->get_payment_method(), [ 'woocommerce_payments_amazon_pay', 'woocommerce_payments_klarna' ], true ) ) {
+			if ( $include_level3 && $this->order_service->should_send_level3_data_for_capture( $order ) ) {
 				$capture_intention_request->set_level3( $this->get_level3_data_from_order( $order ) );
 			}
 			$intent = $capture_intention_request->send();
