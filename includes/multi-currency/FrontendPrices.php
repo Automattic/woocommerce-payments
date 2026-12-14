@@ -100,6 +100,13 @@ class FrontendPrices {
 	private $price_filter_get_params_query = null;
 
 	/**
+	 * What get_highest_added_tax_factor() found, kept for the rest of the request, or null before its first call.
+	 *
+	 * @var float|null
+	 */
+	private $highest_added_tax_factor = null;
+
+	/**
 	 * The classic price filter widget's lowest end, as WooCommerce gave it (`store`) and as converted
 	 * (`converted`), from the minimum filter until the maximum filter that follows it reads it; null otherwise.
 	 *
@@ -553,19 +560,26 @@ class FrontendPrices {
 	 * standard class at the customer's location, and the Product Filters clauses use each product's own class, at
 	 * the store's base by default. So this is the highest rate of any tax class, at either location.
 	 *
+	 * Worked out once per request: every bound of every price filter needs it, and the tax settings and the
+	 * customer's location do not change while a page builds its product queries.
+	 *
 	 * @return float The factor, or 1 when shown prices do not add tax.
 	 */
 	private function get_highest_added_tax_factor(): float {
-		if ( ! wc_tax_enabled() || wc_prices_include_tax() || 'incl' !== get_option( 'woocommerce_tax_display_shop' ) ) {
-			return 1.0;
+		if ( null !== $this->highest_added_tax_factor ) {
+			return $this->highest_added_tax_factor;
 		}
 
 		$factor = 1.0;
-		foreach ( array_merge( [ '' ], WC_Tax::get_tax_class_slugs() ) as $tax_class ) {
-			foreach ( [ WC_Tax::get_rates( $tax_class ), WC_Tax::get_base_tax_rates( $tax_class ) ] as $rates ) {
-				$factor = max( $factor, 1.0 + array_sum( WC_Tax::calc_tax( 1.0, $rates ) ) );
+		if ( wc_tax_enabled() && ! wc_prices_include_tax() && 'incl' === get_option( 'woocommerce_tax_display_shop' ) ) {
+			foreach ( array_merge( [ '' ], WC_Tax::get_tax_class_slugs() ) as $tax_class ) {
+				foreach ( [ WC_Tax::get_rates( $tax_class ), WC_Tax::get_base_tax_rates( $tax_class ) ] as $rates ) {
+					$factor = max( $factor, 1.0 + array_sum( WC_Tax::calc_tax( 1.0, $rates ) ) );
+				}
 			}
 		}
+
+		$this->highest_added_tax_factor = $factor;
 
 		return $factor;
 	}
