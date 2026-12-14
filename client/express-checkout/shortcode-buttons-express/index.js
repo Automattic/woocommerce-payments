@@ -801,8 +801,10 @@ jQuery( ( $ ) => {
 		 */
 		init: async ( { refreshId = null } = {} ) => {
 			const isForcedRefresh = refreshId !== null;
-			const isSuperseded = () =>
-				isForcedRefresh && refreshId !== latestForcedRefreshId;
+			// A call with no number of its own, like the one on page load,
+			// yields to any refresh that starts after it.
+			const startRefreshId = refreshId ?? latestForcedRefreshId;
+			const isSuperseded = () => startRefreshId !== latestForcedRefreshId;
 
 			removeAction(
 				'wcpay.express-checkout.update-button-data',
