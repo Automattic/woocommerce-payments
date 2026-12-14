@@ -146,8 +146,8 @@ function wcpay_prime_per_request_options() {
 	wcpay_prime_option_caches( $options );
 }
 
-// Before the first reader: wcpay_init_subscriptions_core(), at priority 0.
-add_action( 'plugins_loaded', 'wcpay_prime_per_request_options', -1 );
+// Before the first reader: wcpay_init_subscriptions_core(), at priority -2.
+add_action( 'plugins_loaded', 'wcpay_prime_per_request_options', -3 );
 
 
 /**
