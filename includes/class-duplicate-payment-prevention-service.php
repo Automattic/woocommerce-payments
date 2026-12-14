@@ -370,9 +370,7 @@ class Duplicate_Payment_Prevention_Service {
 			return;
 		}
 
-		// Renewal and resubscribe orders can copy the parent order's hash from their subscription.
-		if ( ( function_exists( 'wcs_order_contains_renewal' ) && wcs_order_contains_renewal( $current_order ) )
-			|| ( function_exists( 'wcs_order_contains_resubscribe' ) && wcs_order_contains_resubscribe( $current_order ) ) ) {
+		if ( $this->is_subscription_order_for_another_purchase( $current_order, $session_order ) ) {
 			return;
 		}
 
@@ -409,6 +407,41 @@ class Duplicate_Payment_Prevention_Service {
 			'result'   => 'success',
 			'redirect' => $return_url,
 		];
+	}
+
+	/**
+	 * Whether a renewal or resubscribe order pays for something other than the paid session order, despite the
+	 * matching cart hash.
+	 *
+	 * Renewal and early renewal orders can carry the parent order's hash, copied from their subscription, so
+	 * a hash matching the parent order says nothing about the cart. A matching hash does mean a resubmitted cart
+	 * when the paid order renews or resubscribes to the same subscription: resubscribe and early renewal orders
+	 * are created at checkout, so a second submission of the same cart creates a second such order.
+	 *
+	 * @param WC_Order $current_order Current order in process_payment.
+	 * @param WC_Order $session_order The paid order named in the session.
+	 *
+	 * @return bool True when the current order renews or resubscribes to a subscription the session order doesn't.
+	 *              False for any other order, which the remaining checks decide.
+	 */
+	private function is_subscription_order_for_another_purchase( WC_Order $current_order, WC_Order $session_order ): bool {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			return false;
+		}
+
+		foreach ( [ 'renewal', 'resubscribe' ] as $relation ) {
+			$subscriptions = wcs_get_subscriptions_for_order( $current_order, [ 'order_type' => $relation ] );
+			if ( empty( $subscriptions ) ) {
+				continue;
+			}
+
+			$session_subscriptions = wcs_get_subscriptions_for_order( $session_order, [ 'order_type' => $relation ] );
+
+			// Keyed by subscription ID.
+			return [] === array_intersect_key( $subscriptions, $session_subscriptions );
+		}
+
+		return false;
 	}
 
 	/**

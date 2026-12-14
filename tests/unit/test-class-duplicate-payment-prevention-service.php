@@ -32,9 +32,11 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	const WOOPAY_INTENT_ID = 'pi_woopay_intent_id';
 
-	const RETRY_CART_HASH = 'checkout-retry-cart';
-	const GUEST_EMAIL     = 'guest-checkout@example.org';
-	const ORDER_OWNER_ID  = 1;
+	const RETRY_CART_HASH       = 'checkout-retry-cart';
+	const GUEST_EMAIL           = 'guest-checkout@example.org';
+	const ORDER_OWNER_ID        = 1;
+	const SUBSCRIPTION_ID       = 501;
+	const OTHER_SUBSCRIPTION_ID = 502;
 
 	/**
 	 * System under test.
@@ -100,6 +102,7 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		wc_clear_notices();
 		WC()->session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER, null );
 		WC()->session->set( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER_OWNER, null );
+		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
 		WC_Subscriptions::wcs_order_contains_renewal( null );
 		WC_Subscriptions::wcs_order_contains_resubscribe( null );
 		$_POST = $this->original_post;
@@ -225,14 +228,73 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$current_order = WC_Helper_Order::create_order();
 		$current_order->set_cart_hash( $parent_cart_hash );
 		$current_order->save();
-		$is_current_order = function ( $order = null ) use ( $current_order ) {
-			return null === $order || $order->get_id() === $current_order->get_id();
-		};
-		if ( 'renewal' === $order_type ) {
-			WC_Subscriptions::wcs_order_contains_renewal( $is_current_order );
-		} else {
-			WC_Subscriptions::wcs_order_contains_resubscribe( $is_current_order );
-		}
+		$this->mock_subscription_relations( [ $current_order->get_id() => [ $order_type => [ self::SUBSCRIPTION_ID ] ] ] );
+
+		// Act.
+		$result = $this->service->check_against_session_processing_order( $current_order );
+
+		// Assert: no redirect, and the order being paid is kept.
+		$this->assertNull( $result );
+		$this->assertSame( Order_Status::PENDING, wc_get_order( $current_order->get_id() )->get_status() );
+	}
+
+	/**
+	 * A resubscribe or early renewal checkout placed again after the webhook paid the first order.
+	 *
+	 * @dataProvider provider_subscription_order_types
+	 */
+	public function test_check_session_order_deletes_subscription_order_resubmitted_for_the_same_subscription( string $order_type ) {
+		// Arrange the paid order from the first submission, still named in the session.
+		$session_order = WC_Helper_Order::create_order();
+		$session_order->set_cart_hash( self::RETRY_CART_HASH );
+		$session_order->set_status( Order_Status::PROCESSING );
+		$session_order->save();
+		$this->service->maybe_update_session_processing_order( $session_order->get_id() );
+
+		// Arrange the order the second submission of the same cart created, for the same subscription.
+		$current_order = WC_Helper_Order::create_order();
+		$current_order->set_cart_hash( self::RETRY_CART_HASH );
+		$current_order->save();
+		$current_order_id = $current_order->get_id();
+		$this->mock_subscription_relations(
+			[
+				$session_order->get_id() => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
+				$current_order_id        => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
+			]
+		);
+
+		// Act.
+		$result = $this->service->check_against_session_processing_order( $current_order );
+
+		// Assert: the shopper is sent to the paid order, and the second order is deleted.
+		$this->assertIsArray( $result );
+		$this->assertSame( 'success', $result['result'] );
+		$this->assertStringContainsString( 'wcpay_paid_for_previous_order=yes', $result['redirect'] );
+		$notes = wc_get_order_notes( [ 'order_id' => $session_order->get_id() ] );
+		$this->assertStringContainsString( 'detected and deleted order ID ' . $current_order_id, $notes[0]->content );
+	}
+
+	public function test_check_session_order_keeps_renewal_of_another_subscription() {
+		$parent_cart_hash = 'FAKE_PARENT_CART_HASH';
+
+		// Arrange a paid renewal order of one subscription, named in the session. Both subscriptions copied the
+		// hash of the parent order they were bought in.
+		$session_order = WC_Helper_Order::create_order();
+		$session_order->set_cart_hash( $parent_cart_hash );
+		$session_order->set_status( Order_Status::PROCESSING );
+		$session_order->save();
+		$this->service->maybe_update_session_processing_order( $session_order->get_id() );
+
+		// Arrange a pending renewal order of the other subscription.
+		$current_order = WC_Helper_Order::create_order();
+		$current_order->set_cart_hash( $parent_cart_hash );
+		$current_order->save();
+		$this->mock_subscription_relations(
+			[
+				$session_order->get_id() => [ 'renewal' => [ self::SUBSCRIPTION_ID ] ],
+				$current_order->get_id() => [ 'renewal' => [ self::OTHER_SUBSCRIPTION_ID ] ],
+			]
+		);
 
 		// Act.
 		$result = $this->service->check_against_session_processing_order( $current_order );
@@ -1292,6 +1354,39 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		// Assert: the stale session entry is cleared so it cannot mislead a later submission.
 		$this->assertNull(
 			WC()->session->get( Duplicate_Payment_Prevention_Service::SESSION_KEY_PROCESSING_ORDER )
+		);
+	}
+
+	/**
+	 * Makes wcs_get_subscriptions_for_order() return, for each order, the subscriptions it relates to by the
+	 * requested relation, keyed by subscription ID as Subscriptions does. wcs_order_contains_renewal() and
+	 * wcs_order_contains_resubscribe() answer from the same relations, as they do in Subscriptions.
+	 *
+	 * @param array $relations_by_order_id Subscription IDs, by order ID, then by relation such as 'renewal'.
+	 */
+	private function mock_subscription_relations( array $relations_by_order_id ) {
+		$get_subscriptions = function ( $order, $args = [] ) use ( $relations_by_order_id ) {
+			$order_id      = $order instanceof WC_Order ? $order->get_id() : (int) $order;
+			$subscriptions = [];
+			foreach ( (array) ( $args['order_type'] ?? [ 'parent', 'switch' ] ) as $relation ) {
+				foreach ( $relations_by_order_id[ $order_id ][ $relation ] ?? [] as $subscription_id ) {
+					$subscriptions[ $subscription_id ] = new WC_Subscription();
+				}
+			}
+
+			return $subscriptions;
+		};
+
+		WC_Subscriptions::set_wcs_get_subscriptions_for_order( $get_subscriptions );
+		WC_Subscriptions::wcs_order_contains_renewal(
+			function ( $order ) use ( $get_subscriptions ) {
+				return [] !== $get_subscriptions( $order, [ 'order_type' => 'renewal' ] );
+			}
+		);
+		WC_Subscriptions::wcs_order_contains_resubscribe(
+			function ( $order ) use ( $get_subscriptions ) {
+				return [] !== $get_subscriptions( $order, [ 'order_type' => 'resubscribe' ] );
+			}
 		);
 	}
 }
