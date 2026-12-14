@@ -75,6 +75,11 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const CUTOFF_DATE = '2026-05-04';
 
 	/**
+	 * Account capability that Amazon Pay payments need.
+	 */
+	const AMAZON_PAY_CAPABILITY = Payment_Method::AMAZON_PAY . '_payments';
+
+	/**
 	 * Logger source.
 	 */
 	const LOG_SOURCE = 'wcpay-amazon-pay-fee-repair';
@@ -143,10 +148,31 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	/**
 	 * Process one batch of candidate orders.
 	 *
+	 * The account check comes before the order query so that stores whose account never
+	 * requested Amazon Pay finish without it; on posts storage the query reads every order.
 	 * The next batch is scheduled before any order is processed, so a batch that PHP stops
 	 * part-way does not end the run; repaired orders no longer match the candidate query.
 	 */
 	public function process_batch(): void {
+		try {
+			$connected = $this->account->try_is_stripe_connected();
+		} catch ( Exception $e ) {
+			$this->log( 'warning', sprintf( 'Could not check the WooPayments connection; retrying in an hour: %s', $e->getMessage() ) );
+			$this->schedule( HOUR_IN_SECONDS );
+			return;
+		}
+
+		if ( ! $connected ) {
+			$this->log( 'info', 'Stopped: the store is not connected to WooPayments.' );
+			return;
+		}
+
+		if ( ! $this->account_requested_amazon_pay() ) {
+			$this->log( 'info', 'Finished: the account never requested Amazon Pay.' );
+			delete_option( self::LAST_ORDER_ID_OPTION );
+			return;
+		}
+
 		try {
 			$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
 		} catch ( RuntimeException $e ) {
@@ -158,19 +184,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		if ( empty( $order_ids ) ) {
 			$this->log( 'info', 'Finished: no orders left to repair.' );
 			delete_option( self::LAST_ORDER_ID_OPTION );
-			return;
-		}
-
-		try {
-			$connected = $this->account->try_is_stripe_connected();
-		} catch ( Exception $e ) {
-			$this->log( 'warning', sprintf( 'Could not check the WooPayments connection; retrying in an hour: %s', $e->getMessage() ) );
-			$this->schedule( HOUR_IN_SECONDS );
-			return;
-		}
-
-		if ( ! $connected ) {
-			$this->log( 'info', 'Stopped: the store is not connected to WooPayments.' );
 			return;
 		}
 
@@ -191,6 +204,21 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		}
 		update_option( self::LAST_ORDER_ID_OPTION, $last_id, false );
 		$this->log( 'info', sprintf( 'Batch up to order %d: %s', $last_id, wp_json_encode( $results ) ) );
+	}
+
+	/**
+	 * Whether the account ever requested the Amazon Pay capability.
+	 *
+	 * A capability never requested is missing from the account data or reported as
+	 * `unrequested`. Turning Amazon Pay off in the settings leaves it listed.
+	 *
+	 * @return bool
+	 */
+	private function account_requested_amazon_pay(): bool {
+		$account = $this->account->get_cached_account_data();
+		$status  = is_array( $account ) ? ( $account['capabilities'][ self::AMAZON_PAY_CAPABILITY ] ?? 'unrequested' ) : 'unrequested';
+
+		return 'unrequested' !== $status;
 	}
 
 	/**

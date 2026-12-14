@@ -43,6 +43,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_account = $this->createMock( WC_Payments_Account::class );
 		$this->mock_account->method( 'try_is_stripe_connected' )->willReturn( true );
+		$this->mock_account->method( 'get_cached_account_data' )->willReturn( [ 'capabilities' => [ 'amazon_pay_payments' => 'active' ] ] );
 		$this->repair = new Repair_Amazon_Pay_Zero_Transaction_Fees( $this->mock_account );
 
 		delete_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION );
@@ -353,13 +354,54 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
-	public function test_process_batch_finishes_without_a_connection_check_when_no_order_needs_repair() {
+	/**
+	 * Account data, and whether the batch queries orders for it.
+	 *
+	 * @return array
+	 */
+	public function provider_amazon_pay_capability(): array {
+		return [
+			'never requested'      => [ [ 'capabilities' => [ 'card_payments' => 'active' ] ], false ],
+			'unrequested'          => [ [ 'capabilities' => [ 'amazon_pay_payments' => 'unrequested' ] ], false ],
+			'no capabilities'      => [ [ 'id' => 'acct_123' ], false ],
+			'active'               => [ [ 'capabilities' => [ 'amazon_pay_payments' => 'active' ] ], true ],
+			'turned off by seller' => [ [ 'capabilities' => [ 'amazon_pay_payments' => 'disabled' ] ], true ],
+			'pending verification' => [ [ 'capabilities' => [ 'amazon_pay_payments' => 'pending_verification' ] ], true ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_amazon_pay_capability
+	 *
+	 * @param array $account_data Cached account data.
+	 * @param bool  $runs         Whether the batch queries and repairs orders.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_amazon_pay_capability' )]
+	public function test_process_batch_queries_orders_only_when_the_account_requested_amazon_pay( array $account_data, bool $runs ) {
 		$account = $this->createMock( WC_Payments_Account::class );
-		$account->expects( $this->never() )->method( 'try_is_stripe_connected' );
+		$account->method( 'try_is_stripe_connected' )->willReturn( true );
+		$account->method( 'get_cached_account_data' )->willReturn( $account_data );
+		$order = $this->create_order();
+		if ( $runs ) {
+			$this->mock_charge( $this->charge( 1200, 1135 ) );
+		} else {
+			$this->mock_wcpay_request( Get_Charge::class, 0 );
+		}
+		$candidate_queries = 0;
+		$count_queries     = function ( $query ) use ( &$candidate_queries ) {
+			if ( false !== strpos( $query, 'SELECT DISTINCT orders.' ) ) {
+				++$candidate_queries;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count_queries );
 
 		( new Repair_Amazon_Pay_Zero_Transaction_Fees( $account ) )->process_batch();
 
-		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+		remove_filter( 'query', $count_queries );
+		$this->assertSame( $runs ? 1 : 0, $candidate_queries );
+		$this->assertEquals( $runs ? 0.65 : 0, wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( $runs, as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
 	public function test_process_batch_carries_on_after_an_error_in_one_order() {
