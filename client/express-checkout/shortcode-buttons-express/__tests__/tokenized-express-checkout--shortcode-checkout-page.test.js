@@ -590,6 +590,83 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		}
 	} );
 
+	it( 'should not let the cart page load build Elements over a refresh that started while Stripe.js was still loading', async () => {
+		// The cart page sets the button up on load, with no refresh number, and
+		// waits on the same 100 ms `getStripe()` poll as the refreshes above.
+		const clock = installScopedBrowserClock();
+		const restoreStripe = replaceProperties( window, {
+			Stripe: undefined,
+		} );
+		delete global.Stripe;
+		global.wcpayExpressCheckoutParams.button_context = 'cart';
+
+		try {
+			// The page loads with a different total than the refresh brings.
+			apiFetch.mockImplementation( async () =>
+				Promise.resolve( {
+					json: () =>
+						Promise.resolve( {
+							...cartWithItemsMock,
+							totals: {
+								...cartWithItemsMock.totals,
+								total_price: '5000',
+							},
+						} ),
+					headers: new Map(),
+				} )
+			);
+			await initialize();
+			await act( async () => {
+				await Promise.resolve();
+			} );
+
+			// The shopper changes the cart 50 ms later, so the refresh's poll
+			// ticks between the page load's.
+			apiFetch.mockImplementation( async () =>
+				Promise.resolve( {
+					json: () => Promise.resolve( cartWithItemsMock ),
+					headers: new Map(),
+				} )
+			);
+			await act( async () => {
+				clock.advanceBy( 50 );
+			} );
+			$( document.body ).trigger( 'updated_cart_totals' );
+			await act( async () => {
+				await Promise.resolve();
+			} );
+
+			// Stripe.js lands right after the page load's tick found it missing:
+			// the refresh's next tick proceeds first, the page load's resumes last.
+			await act( async () => {
+				clock.advanceBy( 60 );
+			} );
+			restoreStripe();
+			await act( async () => {
+				clock.advanceBy( 50 );
+			} );
+			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+			await act( async () => {
+				clock.advanceBy( 100 );
+			} );
+
+			// The refresh's button is still the only one, at the cart's new total.
+			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+			expect( stripeInstance.elements ).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 3697 } )
+			);
+			expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 );
+			expect( stripeElementMock.destroy ).not.toHaveBeenCalled();
+		} finally {
+			try {
+				restoreStripe();
+				await act( async () => clock.runAllTimersAsync() );
+			} finally {
+				clock.restore();
+			}
+		}
+	} );
+
 	it( 'should hide the button, lift the overlay, and reject clicks when the cart data could not be fetched', async () => {
 		await initialize();
 
