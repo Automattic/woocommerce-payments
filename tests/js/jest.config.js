@@ -102,7 +102,6 @@ module.exports = {
 			'(',
 			'(@woocommerce/.+)',
 			'|@wordpress/dataviews/',
-			// From 1.0.0, @wordpress/theme ships only ES modules (`.mjs`). @wordpress/ui requires it.
 			'|@wordpress/theme/',
 			'|gridicons',
 			'|@automattic/components/',
