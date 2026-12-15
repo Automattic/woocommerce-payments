@@ -1716,6 +1716,54 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_append_payment_meta_copies_subscription_customer_id_to_renewal_order() {
+		$subscription = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$subscription->set_payment_method( $this->wcpay_gateway->id );
+		$subscription->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+
+		// A renewal created before the subscription's customer was repaired keeps the old one.
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->set_payment_method( $this->wcpay_gateway->id );
+		$renewal_order->save();
+
+		$this->wcpay_gateway->append_payment_meta( [], $renewal_order, $subscription );
+
+		$this->assertSame( 'cus_card_owner', wc_get_order( $renewal_order->get_id() )->get_meta( '_stripe_customer_id', true ) );
+		$this->assertContains(
+			'WooPayments changed the Stripe customer ID from cus_previous_owner to cus_card_owner to match the payment method.',
+			wp_list_pluck( wc_get_order_notes( [ 'order_id' => $renewal_order->get_id() ] ), 'content' )
+		);
+	}
+
+	public function test_append_payment_meta_keeps_renewal_order_customer_id_when_it_matches() {
+		$subscription = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$subscription->set_payment_method( $this->wcpay_gateway->id );
+		$subscription->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+
+		$renewal_order = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$renewal_order->set_payment_method( $this->wcpay_gateway->id );
+		$renewal_order->save();
+
+		$this->wcpay_gateway->append_payment_meta( [], $renewal_order, $subscription );
+
+		$this->assertSame( 'cus_card_owner', wc_get_order( $renewal_order->get_id() )->get_meta( '_stripe_customer_id', true ) );
+		$this->assertSame( [], wc_get_order_notes( [ 'order_id' => $renewal_order->get_id() ] ) );
+	}
+
+	public function test_append_payment_meta_keeps_renewal_order_customer_id_when_subscription_has_none() {
+		$subscription = WC_Helper_Order::create_order( self::USER_ID );
+		$subscription->set_payment_method( $this->wcpay_gateway->id );
+		$subscription->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->set_payment_method( $this->wcpay_gateway->id );
+		$renewal_order->save();
+
+		$this->wcpay_gateway->append_payment_meta( [], $renewal_order, $subscription );
+
+		$this->assertSame( 'cus_previous_owner', wc_get_order( $renewal_order->get_id() )->get_meta( '_stripe_customer_id', true ) );
+	}
+
 	public function test_append_payment_meta_non_wcpay() {
 		$subscription = WC_Helper_Order::create_order( self::USER_ID );
 

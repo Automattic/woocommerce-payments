@@ -689,6 +689,14 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 			return $payment_meta;
 		}
 
+		// Subscriptions copies the card to an unpaid renewal order before a retry or after a card update. The renewal
+		// keeps the customer it was created with, so if the subscription's customer was repaired since, the copied
+		// card would still be charged with the old customer.
+		$subscription_customer_id = $this->order_service->get_customer_id_for_order( $subscription );
+		if ( '' !== $subscription_customer_id ) {
+			$this->set_order_customer_id( $order, $subscription_customer_id );
+		}
+
 		return array_merge( $payment_meta, $this->get_payment_meta( $subscription ) );
 	}
 
