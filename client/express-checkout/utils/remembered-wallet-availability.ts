@@ -9,7 +9,7 @@ import { getExpressCheckoutData } from '.';
  * Stored: three booleans and when they were checked, keyed by the store's
  * Stripe account (publishable key and account ID) and the settings the check
  * depends on: currency, enabled methods, whether the cart saves the payment
- * method, whether it is empty, and the capture and confirmation settings.
+ * method, whether it is empty or priced, and the capture and confirmation settings.
  * Nothing about the shopper.
  */
 export type WalletAvailability = {

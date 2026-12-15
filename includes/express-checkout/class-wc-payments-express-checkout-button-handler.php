@@ -285,7 +285,8 @@ class WC_Payments_Express_Checkout_Button_Handler {
 					 * Return false to check the express buttons' availability on every page view, as before.
 					 * What is stored: which wallets the device offered and when, keyed by the store's Stripe
 					 * account and the settings the check depends on (currency, enabled methods, whether the
-					 * cart saves the payment method, capture and confirmation settings). Nothing about the shopper.
+					 * cart saves the payment method, whether the cart is empty or priced, capture and
+					 * confirmation settings). Nothing about the shopper.
 					 *
 					 * @since 11.4.0
 					 *
