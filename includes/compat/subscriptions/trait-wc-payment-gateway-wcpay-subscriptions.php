@@ -468,6 +468,10 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 			return;
 		}
 
+		if ( $token instanceof WC_Payment_Token ) {
+			$this->maybe_sync_renewal_customer_id( $renewal_order, $token );
+		}
+
 		$customer_id = $this->order_service->get_customer_id_for_order( $renewal_order );
 
 		try {
@@ -534,6 +538,36 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 
 				$renewal_order->add_order_note( $note );
 			}
+		}
+	}
+
+	/**
+	 * Points a renewal order at its card owner's Stripe customer when its subscription's customer was repaired since.
+	 *
+	 * A renewal keeps the customer it was created with. The admin "Retry Renewal Payment" action charges it without
+	 * copying the subscription's payment details first, so a renewal created before the repair would fail again.
+	 * Renewals whose customer matches their subscription's are left alone.
+	 *
+	 * @param WC_Order         $renewal_order The renewal order about to be charged.
+	 * @param WC_Payment_Token $token         The card the renewal will be charged with.
+	 */
+	private function maybe_sync_renewal_customer_id( $renewal_order, WC_Payment_Token $token ) {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_renewal_order' ) ) {
+			return;
+		}
+
+		$renewal_customer_id = $this->order_service->get_customer_id_for_order( $renewal_order );
+		foreach ( wcs_get_subscriptions_for_renewal_order( $renewal_order ) as $subscription ) {
+			if ( ! $subscription instanceof WC_Order ) {
+				continue;
+			}
+
+			$subscription_customer_id = $this->order_service->get_customer_id_for_order( $subscription );
+			if ( '' !== $subscription_customer_id && $subscription_customer_id !== $renewal_customer_id ) {
+				// The card decides the customer: a renewal still holding the previous owner's card keeps its customer.
+				$this->set_order_customer_id_from_token( $renewal_order, $token );
+			}
+			return;
 		}
 	}
 

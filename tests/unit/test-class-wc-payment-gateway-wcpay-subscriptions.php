@@ -586,6 +586,78 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_scheduled_subscription_payment_syncs_renewal_customer_id_after_subscription_repair() {
+		// A renewal created before the subscription's customer was repaired, retried with the admin order action.
+		$subscription  = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ $subscription->get_id() => $subscription ] );
+
+		$this->mock_customer_service
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'set_customer' )
+			->with( 'cus_card_owner' );
+		$request->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention() );
+
+		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
+
+		$this->assertContains(
+			'WooPayments changed the Stripe customer ID from cus_previous_owner to cus_card_owner to match the payment method.',
+			wp_list_pluck( wc_get_order_notes( [ 'order_id' => $renewal_order->get_id() ] ), 'content' )
+		);
+	}
+
+	public function test_scheduled_subscription_payment_keeps_renewal_customer_id_that_owns_its_card() {
+		// The subscription moved to another customer, but this renewal still holds the previous owner's card.
+		$subscription  = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ $subscription->get_id() => $subscription ] );
+
+		$this->mock_customer_service
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::PREVIOUS_CUSTOMER_ID );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'set_customer' )
+			->with( 'cus_previous_owner' );
+		$request->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention() );
+
+		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
+
+		$this->assertNotContains(
+			'WooPayments changed the Stripe customer ID from cus_previous_owner to cus_card_owner to match the payment method.',
+			wp_list_pluck( wc_get_order_notes( [ 'order_id' => $renewal_order->get_id() ] ), 'content' )
+		);
+	}
+
+	public function test_scheduled_subscription_payment_does_not_look_up_customer_when_renewal_matches_subscription() {
+		$subscription  = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ $subscription->get_id() => $subscription ] );
+
+		$this->mock_customer_service
+			->expects( $this->never() )
+			->method( 'get_customer_id_by_user_id' );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'set_customer' )
+			->with( 'cus_previous_owner' );
+		$request->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention() );
+
+		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
+	}
+
 	public function test_scheduled_subscription_payment_with_saved_customer_id() {
 		$saved_customer_id = self::CUSTOMER_ID . '_old';
 
