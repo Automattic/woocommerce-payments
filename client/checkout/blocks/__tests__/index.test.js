@@ -27,16 +27,6 @@ jest.mock(
 jest.mock( 'wcpay/hooks/use-stripe-async', () => ( {
 	useStripeForUPE: jest.fn( () => null ),
 } ) );
-jest.mock( 'fraud-scripts', () => jest.fn() );
-jest.mock( 'wcpay/express-checkout/block-buttons', () => ( {
-	expressCheckoutElementApplePay: jest.fn(),
-	expressCheckoutElementGooglePay: jest.fn(),
-	expressCheckoutElementAmazonPay: jest.fn(),
-} ) );
-jest.mock(
-	'wcpay/checkout/woopay/express-button/woopay-express-checkout-payment-method',
-	() => jest.fn()
-);
 
 const CARD_GATEWAY_ID = 'woocommerce_payments';
 const SEPA_GATEWAY_ID = 'woocommerce_payments_sepa_debit';
