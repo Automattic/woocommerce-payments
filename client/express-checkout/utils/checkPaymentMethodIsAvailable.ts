@@ -15,6 +15,13 @@ import type {
 import type WCPayAPI from 'wcpay/checkout/api';
 import { getExpressCheckoutData, type SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
+import {
+	WALLETS,
+	getRememberedAvailabilityContext,
+	readRememberedAvailability,
+	rememberAvailability,
+	type WalletAvailability,
+} from './remembered-wallet-availability';
 import { transformPrice } from '../transformers/wc-to-stripe';
 import {
 	settleTimeout,
@@ -327,6 +334,9 @@ function abandonTimedOutProbeUnless( currentProbe?: AvailabilityProbe ) {
  * frames can't load (a `frame-src` CSP, or the frame pages failing). Stop
  * waiting for the same reason as for Stripe.js; the checks for one cart
  * share the wait.
+ *
+ * Resolves `null` when the element failed to load or ran out of time: that
+ * says nothing about the device.
  */
 async function awaitProbeWithinDeadline(
 	stripe: Stripe,
@@ -334,7 +344,7 @@ async function awaitProbeWithinDeadline(
 	currency: string,
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
-): Promise< Partial< AvailablePaymentMethods > > {
+): Promise< Partial< AvailablePaymentMethods > | null > {
 	const probeKey = getProbeKey(
 		amount,
 		currency,
@@ -396,7 +406,7 @@ async function awaitProbeWithinDeadline(
 			recheckWhenProbeSettles( probe );
 		}
 		timedOutProbe.amounts.add( amount );
-		return {};
+		return null;
 	}
 
 	// The replaced element may have answered the express methods checked
@@ -410,19 +420,21 @@ async function awaitProbeWithinDeadline(
 		requestAvailabilityRecheck();
 	}
 
-	return availablePaymentMethods;
+	return probe.hasFailedToLoad() ? null : availablePaymentMethods;
 }
 
 /**
- * Checks which express payment methods are available on the current device/browser.
+ * Checks which express payment methods are available on the current
+ * device/browser. Resolves `null` when Stripe.js or the hidden element gave
+ * no answer.
  */
-async function checkAllExpressMethodsAvailability(
+async function runAvailabilityCheck(
 	api: WCPayAPI,
 	amount: number,
 	currency: string,
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
-): Promise< Partial< AvailablePaymentMethods > > {
+): Promise< Partial< AvailablePaymentMethods > | null > {
 	if ( ! cachedStripePromise ) {
 		cachedStripePromise = api.loadStripeForExpressCheckout();
 		stripeWaitDeadline = Date.now() + stripeJsSlowLoadMs;
@@ -441,7 +453,7 @@ async function checkAllExpressMethodsAvailability(
 	} catch {
 		cachedStripePromise = null;
 		probes = new Map();
-		return {};
+		return null;
 	}
 
 	// Block checkout lists no payment method at all until every express
@@ -450,13 +462,13 @@ async function checkAllExpressMethodsAvailability(
 	// has arrived since.
 	if ( stripe === settleTimeout ) {
 		recheckWhenStripeArrives( stripePromise );
-		return {};
+		return null;
 	}
 
 	if ( ( stripe as unknown as { error: unknown } )?.error ) {
 		cachedStripePromise = null;
 		probes = new Map();
-		return {};
+		return null;
 	}
 
 	return awaitProbeWithinDeadline(
@@ -466,6 +478,115 @@ async function checkAllExpressMethodsAvailability(
 		setupFutureUsage,
 		paymentMethodTypes
 	);
+}
+
+type AvailabilityCheck =
+	() => Promise< Partial< AvailablePaymentMethods > | null >;
+
+// The contexts whose real check has answered or given up on this page view.
+const realCheckRanFor = new Set< string >();
+// The contexts whose real check is already waiting for the page to load.
+const verificationScheduledFor = new Set< string >();
+
+function whenPageHasLoadedAndIdle( callback: () => void ) {
+	const afterIdle = () => {
+		if ( typeof window.requestIdleCallback === 'function' ) {
+			window.requestIdleCallback( callback, { timeout: 2000 } );
+		} else {
+			setTimeout( callback, 1 );
+		}
+	};
+	if ( document.readyState === 'complete' ) {
+		afterIdle();
+	} else {
+		window.addEventListener( 'load', afterIdle, { once: true } );
+	}
+}
+
+/**
+ * Runs the real check for a context answered from storage, once per page
+ * view. After `load` the visible buttons' Stripe frames are in the HTTP cache,
+ * so the check costs nothing on the way to the payment form. When its answer
+ * differs, Blocks asks again and gets it.
+ */
+function verifyAfterPageLoad(
+	context: string,
+	remembered: WalletAvailability,
+	run: AvailabilityCheck
+) {
+	if ( verificationScheduledFor.has( context ) ) {
+		return;
+	}
+	verificationScheduledFor.add( context );
+
+	whenPageHasLoadedAndIdle( async () => {
+		const answer = await run().catch( () => null );
+		realCheckRanFor.add( context );
+		if ( answer ) {
+			rememberAvailability( context, answer );
+		}
+		const current = answer ?? {};
+		if (
+			WALLETS.some(
+				( wallet ) =>
+					Boolean( current[ wallet ] ) !== remembered[ wallet ]
+			)
+		) {
+			requestAvailabilityRecheck();
+		}
+	} );
+}
+
+/**
+ * Answers from the answer an earlier page view stored, when there is a fresh
+ * one for this context, and checks again after the page has loaded.
+ *
+ * Invariant: once the real check has answered or given up on this page view,
+ * every later answer comes from `runAvailabilityCheck()`, unchanged. The
+ * stored answer only changes what happens before that.
+ */
+async function checkAllExpressMethodsAvailability(
+	api: WCPayAPI,
+	amount: number,
+	currency: string,
+	setupFutureUsage: SetupFutureUsage,
+	paymentMethodTypes: string[]
+): Promise< Partial< AvailablePaymentMethods > > {
+	const run: AvailabilityCheck = () =>
+		runAvailabilityCheck(
+			api,
+			amount,
+			currency,
+			setupFutureUsage,
+			paymentMethodTypes
+		);
+	const context = getRememberedAvailabilityContext(
+		getProbeKey(
+			amount,
+			currency,
+			'payment',
+			setupFutureUsage,
+			paymentMethodTypes
+		)
+	);
+	if ( ! context ) {
+		return ( await run() ) ?? {};
+	}
+
+	if ( ! realCheckRanFor.has( context ) ) {
+		const remembered = readRememberedAvailability( context );
+		if ( remembered ) {
+			verifyAfterPageLoad( context, remembered, run );
+			return remembered;
+		}
+	}
+
+	const answer = await run();
+	realCheckRanFor.add( context );
+	if ( answer ) {
+		rememberAvailability( context, answer );
+	}
+	return answer ?? {};
 }
 
 /**

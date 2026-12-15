@@ -7,6 +7,7 @@ import { dispatch } from '@wordpress/data';
  * Internal dependencies
  */
 import { replaceProperties } from '../../__fixtures__/properties';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 const ENABLED_METHODS = [ 'payment_request', 'amazon_pay' ];
 
@@ -1164,6 +1165,269 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					'wc/store/payment'
 				);
 			} );
+		} );
+	} );
+
+	describe( 'when wallet availability is remembered', () => {
+		const STORAGE_KEY = 'wcpay_express_wallet_availability';
+		const PUBLISHABLE_KEY = 'pk_test_123';
+		const ACCOUNT_ID = 'acct_123';
+		const USD_CHECK_KEY = 'priced-usd-payment-null-card,amazon_pay';
+		const USD_CONTEXT = `${ PUBLISHABLE_KEY }|${ ACCOUNT_ID }|${ USD_CHECK_KEY }`;
+		const NOW = Date.UTC( 2026, 11, 15, 9, 0, 0 );
+		const HOUR_MS = 60 * 60 * 1000;
+		const DAY_MS = 24 * HOUR_MS;
+		const SLOW_LOAD_MS = 5000;
+		// What the file's mock element reports.
+		const ELEMENT_METHODS = {
+			applePay: true,
+			googlePay: false,
+			amazonPay: true,
+		};
+		const OTHER_METHODS = {
+			applePay: false,
+			googlePay: true,
+			amazonPay: false,
+		};
+		let restoreReadyState;
+		let addEventListener;
+
+		const seed = ( methods, { context = USD_CONTEXT, at = NOW } = {} ) => {
+			const item = JSON.stringify( { [ context ]: { at, methods } } );
+			localStorage.setItem( STORAGE_KEY, item );
+			return item;
+		};
+
+		const storedEntry = () =>
+			JSON.parse( localStorage.getItem( STORAGE_KEY ) )?.[ USD_CONTEXT ];
+
+		const ask = ( paymentMethod, totalPrice = '1000' ) =>
+			checkPaymentMethodIsAvailable(
+				paymentMethod,
+				createCart( totalPrice, 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+
+		const askAll = async () => [
+			await ask( 'applePay' ),
+			await ask( 'googlePay' ),
+			await ask( 'amazonPay' ),
+		];
+
+		const markPageLoaded = () => {
+			restoreReadyState?.();
+			restoreReadyState = null;
+		};
+
+		// Lets the wait for an idle moment pass, and the check that follows it
+		// run until it needs time to pass.
+		const passIdleWait = () => jest.runOnlyPendingTimersAsync();
+
+		const finishLoading = async () => {
+			markPageLoaded();
+			window.dispatchEvent( new Event( 'load' ) );
+			await passIdleWait();
+		};
+
+		beforeEach( () => {
+			window.wcpayExpressCheckoutParams.flags = {
+				isWalletAvailabilityRemembered: true,
+			};
+			window.wcpayExpressCheckoutParams.stripe = {
+				publishableKey: PUBLISHABLE_KEY,
+				accountId: ACCOUNT_ID,
+			};
+			localStorage.clear();
+			jest.useFakeTimers( { now: NOW } );
+			restoreReadyState = overrideProperty(
+				document,
+				'readyState',
+				'loading'
+			);
+			addEventListener = jest.spyOn( window, 'addEventListener' );
+		} );
+
+		afterEach( () => {
+			// A page view that never loaded leaves its check waiting for `load`.
+			addEventListener.mock.calls
+				.filter( ( [ type ] ) => type === 'load' )
+				.forEach( ( [ type, listener, options ] ) =>
+					window.removeEventListener( type, listener, options )
+				);
+			addEventListener.mockRestore();
+			markPageLoaded();
+			localStorage.clear();
+			jest.useRealTimers();
+		} );
+
+		it( 'stores the answer of the first check', async () => {
+			expect( await ask( 'applePay' ) ).toBe( true );
+
+			expect( storedEntry().methods ).toEqual( {
+				applePay: true,
+				googlePay: false,
+				amazonPay: true,
+			} );
+		} );
+
+		it( 'answers from the stored answer without loading Stripe.js', async () => {
+			seed( OTHER_METHODS );
+
+			expect( await askAll() ).toEqual( [ false, true, false ] );
+			expect(
+				mockApi.loadStripeForExpressCheckout
+			).not.toHaveBeenCalled();
+			expect( mockStripe.elements ).not.toHaveBeenCalled();
+		} );
+
+		it( 'runs the real check once after the page has loaded', async () => {
+			seed( OTHER_METHODS );
+			await askAll();
+			await passIdleWait();
+			expect( mockStripe.elements ).not.toHaveBeenCalled();
+
+			await finishLoading();
+
+			expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
+				1
+			);
+		} );
+
+		it( 'runs the real check without waiting when the page has already loaded', async () => {
+			markPageLoaded();
+			seed( OTHER_METHODS );
+
+			await ask( 'applePay' );
+			await passIdleWait();
+
+			expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it( 'corrects the page and the stored answer when the real check differs', async () => {
+			seed( OTHER_METHODS );
+			await ask( 'applePay' );
+
+			await finishLoading();
+
+			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
+				1
+			);
+			expect( storedEntry().methods ).toEqual( {
+				applePay: true,
+				googlePay: false,
+				amazonPay: true,
+			} );
+			expect( await ask( 'applePay' ) ).toBe( true );
+		} );
+
+		it( 'changes nothing on the page when the real check agrees, and renews the stored answer', async () => {
+			seed( ELEMENT_METHODS, { at: NOW - HOUR_MS } );
+			await ask( 'applePay' );
+
+			await finishLoading();
+
+			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
+			expect( storedEntry().at ).toBe( Date.now() );
+		} );
+
+		it.each( [
+			[
+				'a wallet',
+				{ applePay: true, googlePay: false, amazonPay: false },
+				1,
+			],
+			[
+				'no wallet',
+				{ applePay: false, googlePay: false, amazonPay: false },
+				0,
+			],
+		] )(
+			'keeps the stored answer when the real check gets no answer, for an answer with %s',
+			async ( _, methods, expectedRecheckCount ) => {
+				notifyOnMount = jest.fn();
+				const item = seed( methods, { at: NOW - HOUR_MS } );
+				await ask( 'applePay' );
+
+				await finishLoading();
+				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
+
+				expect( await ask( 'applePay' ) ).toBe( false );
+				expect( localStorage.getItem( STORAGE_KEY ) ).toBe( item );
+				expect(
+					mockUpdateAvailablePaymentMethods
+				).toHaveBeenCalledTimes( expectedRecheckCount );
+				expect( console ).toHaveWarned();
+			}
+		);
+
+		it( 'uses the real check for later cart changes on the same view', async () => {
+			seed( OTHER_METHODS );
+			await ask( 'applePay' );
+			await finishLoading();
+
+			expect( await ask( 'applePay', '2500' ) ).toBe( true );
+			expect( await ask( 'googlePay', '2500' ) ).toBe( false );
+			expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		it.each( [
+			[ 'is older than 24 hours', { at: NOW - DAY_MS - 1 } ],
+			[
+				'is for a cart in another currency',
+				{
+					context: `${ PUBLISHABLE_KEY }|${ ACCOUNT_ID }|priced-eur-payment-null-card,amazon_pay`,
+				},
+			],
+			[
+				'is for another account',
+				{
+					context: `${ PUBLISHABLE_KEY }|acct_other|${ USD_CHECK_KEY }`,
+				},
+			],
+		] )( 'ignores a stored answer that %s', async ( _, seedOptions ) => {
+			seed( OTHER_METHODS, seedOptions );
+
+			const result = ask( 'applePay' );
+			await jest.advanceTimersByTimeAsync( 0 );
+			expect(
+				mockApi.loadStripeForExpressCheckout
+			).toHaveBeenCalledTimes( 1 );
+
+			expect( await result ).toBe( true );
+		} );
+
+		it.each( [
+			[ 'turns it off', { isWalletAvailabilityRemembered: false } ],
+			[ 'does not say', {} ],
+		] )(
+			'neither reads nor writes when the store %s',
+			async ( _, flags ) => {
+				window.wcpayExpressCheckoutParams.flags = flags;
+				const item = seed( OTHER_METHODS );
+
+				expect( await ask( 'applePay' ) ).toBe( true );
+				expect( localStorage.getItem( STORAGE_KEY ) ).toBe( item );
+			}
+		);
+
+		it( 'works as before when storage is unavailable', async () => {
+			const throwBlocked = () => {
+				throw new Error( 'SecurityError' );
+			};
+			const getItem = jest
+				.spyOn( Storage.prototype, 'getItem' )
+				.mockImplementation( throwBlocked );
+			const setItem = jest
+				.spyOn( Storage.prototype, 'setItem' )
+				.mockImplementation( throwBlocked );
+			try {
+				expect( await ask( 'applePay' ) ).toBe( true );
+			} finally {
+				getItem.mockRestore();
+				setItem.mockRestore();
+			}
 		} );
 	} );
 } );
