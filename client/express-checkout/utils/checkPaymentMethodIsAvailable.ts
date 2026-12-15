@@ -120,6 +120,9 @@ function checkAvailablePaymentMethods(
 				container.style.top = '-9999px';
 				document.body.appendChild( container );
 
+				// The stored answer's key (getRememberedAvailabilityContext)
+				// must change with every option here, or a stored answer is
+				// served for a different element.
 				const elements = stripe.elements( {
 					mode: mode as 'payment' | 'subscription',
 					amount: Math.max( amount, 1 ),
@@ -594,7 +597,9 @@ async function checkAllExpressMethodsAvailability(
 
 /**
  * Checks if a specific express payment method is available.
- * Delegates to checkAllExpressMethodsAvailability for the actual Stripe probe.
+ * Delegates to checkAllExpressMethodsAvailability, which answers from a stored
+ * answer when there is one and otherwise runs the Stripe check
+ * (runAvailabilityCheck).
  *
  * `enabledMethods` must come from the live cart, same as the button: the
  * page-load list can still hold a method the cart's current currency doesn't
