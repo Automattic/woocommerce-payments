@@ -2,3 +2,9 @@
 .wcpay-editor-placeholder .wcpay-skeleton__element::after {
 	display: none;
 }
+
+// In normal flow the skeleton's margin takes up space, so match the 1rem gap
+// the Stripe fields leave below them at checkout.
+.wcpay-editor-placeholder .wcpay-payment-element-skeleton {
+	margin-bottom: 1rem;
+}
