@@ -8,6 +8,7 @@
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Order_Mode;
 use WCPay\Core\Server\Request\Get_Charge;
+use WCPay\Core\Server\Request\List_Transactions;
 use WCPay\Exceptions\API_Exception;
 use WCPay\Migrations\Repair_Amazon_Pay_Zero_Transaction_Fees;
 
@@ -300,6 +301,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	public function test_process_batch_carries_on_after_a_failed_read_and_schedules_the_next_batch() {
 		$failing  = $this->create_order();
 		$repaired = $this->create_order();
+		$this->mock_amazon_pay_transactions( true );
 		$this->mock_failed_charge();
 		$this->mock_charge( $this->charge( 1200, 1135 ) );
 
@@ -313,11 +315,13 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 
 	public function test_process_batch_finishes_when_no_candidates_remain() {
 		$order = $this->create_order();
+		$this->mock_amazon_pay_transactions( true );
 		$this->mock_charge( $this->charge( 1200, 1135 ) );
 		$this->repair->process_batch();
 		as_unschedule_all_actions( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
 
 		$this->mock_wcpay_request( Get_Charge::class, 0 );
+		$this->mock_wcpay_request( List_Transactions::class, 0 );
 		$this->repair->process_batch();
 
 		$this->assertEquals( 0.65, wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
@@ -374,6 +378,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 	public function test_process_batch_resets_the_retry_count_once_the_query_succeeds() {
 		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION, 3 );
 		$this->create_order();
+		$this->mock_amazon_pay_transactions( true );
 		$this->mock_charge( $this->charge( 1200, 1135 ) );
 
 		$this->repair->process_batch();
@@ -410,8 +415,10 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$account->method( 'get_cached_account_data' )->willReturn( $account_data );
 		$order = $this->create_order();
 		if ( $runs ) {
+			$this->mock_amazon_pay_transactions( true );
 			$this->mock_charge( $this->charge( 1200, 1135 ) );
 		} else {
+			$this->mock_wcpay_request( List_Transactions::class, 0 );
 			$this->mock_wcpay_request( Get_Charge::class, 0 );
 		}
 		$candidate_queries = 0;
@@ -431,10 +438,76 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $runs, as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
 	}
 
+	public function test_process_batch_finishes_without_the_query_when_the_account_took_no_amazon_pay_payments() {
+		$order = $this->create_order();
+		$this->mock_amazon_pay_transactions( false );
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+		$candidate_queries = 0;
+		$count_queries     = function ( $query ) use ( &$candidate_queries ) {
+			if ( false !== strpos( $query, 'SELECT DISTINCT orders.' ) ) {
+				++$candidate_queries;
+			}
+			return $query;
+		};
+		add_filter( 'query', $count_queries );
+
+		$this->repair->process_batch();
+
+		remove_filter( 'query', $count_queries );
+		$this->assertSame( 0, $candidate_queries );
+		$this->assertSame( '0', wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertFalse( as_has_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
+	/**
+	 * Failures of the transactions request.
+	 *
+	 * @return array
+	 */
+	public function provider_transactions_failures(): array {
+		return [
+			'API error'             => [ new API_Exception( 'Server error', 'server_error', 500 ) ],
+			'unexpected body shape' => [ new TypeError( 'Cannot access offset of type string on string' ) ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_transactions_failures
+	 *
+	 * @param Throwable $failure What the request throws.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_transactions_failures' )]
+	public function test_process_batch_retries_in_an_hour_when_the_transactions_request_fails( Throwable $failure ) {
+		$order   = $this->create_order();
+		$request = $this->mock_wcpay_request( List_Transactions::class );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willThrowException( $failure );
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+
+		$this->repair->process_batch();
+
+		$this->assertSame( '0', wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+		$this->assertSame( 1, (int) get_option( Repair_Amazon_Pay_Zero_Transaction_Fees::RETRIES_OPTION ) );
+		$this->assertGreaterThanOrEqual( time() + HOUR_IN_SECONDS - 60, as_next_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK ) );
+	}
+
+	public function test_process_batch_skips_the_transactions_check_once_the_cursor_has_moved() {
+		$order = $this->create_order();
+		update_option( Repair_Amazon_Pay_Zero_Transaction_Fees::LAST_ORDER_ID_OPTION, $order->get_id() - 1 );
+		$this->mock_wcpay_request( List_Transactions::class, 0 );
+		$this->mock_charge( $this->charge( 1200, 1135 ) );
+
+		$this->repair->process_batch();
+
+		$this->assertEquals( 0.65, wc_get_order( $order->get_id() )->get_meta( '_wcpay_transaction_fee' ) );
+	}
+
 	public function test_process_batch_carries_on_after_an_error_in_one_order() {
 		$failing  = $this->create_order();
 		$repaired = $this->create_order();
-		$request  = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_123' );
+		$this->mock_amazon_pay_transactions( true );
+		$request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_123' );
 		$request->expects( $this->once() )
 			->method( 'format_response' )
 			->willThrowException( new Error( 'Unexpected failure' ) );
@@ -460,6 +533,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 				return false;
 			}
 		};
+		$this->mock_amazon_pay_transactions( true );
 		$this->mock_charge( $this->charge( 1200, 1135 ) );
 
 		$repair->process_batch();
@@ -578,6 +652,23 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$request->expects( $this->once() )
 			->method( 'format_response' )
 			->willReturn( $charge );
+	}
+
+	/**
+	 * Expect one request for Amazon Pay transactions since the cutoff.
+	 *
+	 * @param bool $found Whether the platform lists one.
+	 */
+	private function mock_amazon_pay_transactions( bool $found ): void {
+		$request = $this->mock_wcpay_request( List_Transactions::class, 1, null, [ 'data' => $found ? [ [ 'transaction_id' => 'txn_123' ] ] : [] ] );
+		$request->expects( $this->once() )
+			->method( 'set_filters' )
+			->with(
+				[
+					'source_is'  => 'amazon_pay',
+					'date_after' => '2026-05-04 00:00:00',
+				]
+			);
 	}
 
 	/**

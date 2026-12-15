@@ -21,6 +21,7 @@ use WC_Payments_Utils;
 use WCPay\Constants\Order_Mode;
 use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request\Get_Charge;
+use WCPay\Core\Server\Request\List_Transactions;
 
 /**
  * Restores the transaction fee and net on Amazon Pay orders that store a $0 fee.
@@ -50,7 +51,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const LAST_ORDER_ID_OPTION = 'wcpay_amazon_pay_fee_repair_last_order_id';
 
 	/**
-	 * Option counting hourly retries in a row after a failed connection check or order query.
+	 * Option counting hourly retries in a row after a failed connection check, transactions request or order query.
 	 */
 	const RETRIES_OPTION = 'wcpay_amazon_pay_fee_repair_retries';
 
@@ -158,8 +159,10 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	/**
 	 * Process one batch of candidate orders.
 	 *
-	 * The account check comes before the order query so that stores whose account never
-	 * requested Amazon Pay finish without it; on posts storage the query reads every order.
+	 * The account checks come before the order query so that stores that took no Amazon Pay
+	 * payments finish without it; on posts storage the query reads every order. The
+	 * transactions check runs only until the first batch moves the cursor, since a moved
+	 * cursor means the store had orders to repair.
 	 * The next batch is scheduled before any order is processed, so a batch that PHP stops
 	 * part-way does not end the run; repaired orders no longer match the candidate query.
 	 */
@@ -181,6 +184,22 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 			$this->log( 'info', 'Finished: the account never requested Amazon Pay.' );
 			$this->end_run();
 			return;
+		}
+
+		if ( 0 === (int) get_option( self::LAST_ORDER_ID_OPTION, 0 ) ) {
+			try {
+				$took_amazon_pay = $this->took_amazon_pay_payments();
+			} catch ( Throwable $e ) {
+				// Throwable: a response body that isn't the expected JSON raises an Error while parsing.
+				$this->retry_later( sprintf( 'Could not list Amazon Pay transactions: %s', $e->getMessage() ) );
+				return;
+			}
+
+			if ( ! $took_amazon_pay ) {
+				$this->log( 'info', sprintf( 'Finished: the account took no Amazon Pay payments in %s mode since the cutoff.', WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION ) );
+				$this->end_run();
+				return;
+			}
 		}
 
 		try {
@@ -229,6 +248,32 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		$status  = is_array( $account ) ? ( $account['capabilities'][ self::AMAZON_PAY_CAPABILITY ] ?? 'unrequested' ) : 'unrequested';
 
 		return 'unrequested' !== $status;
+	}
+
+	/**
+	 * Whether the account has an Amazon Pay transaction since the cutoff.
+	 *
+	 * Onboarding requests Amazon Pay by default, so the capability alone says little.
+	 * The platform lists transactions for the store's current mode, the only mode whose
+	 * orders repair_order() can fix.
+	 *
+	 * @return bool
+	 * @throws Exception When the platform request fails.
+	 * @throws \Error When the response body is not the expected JSON.
+	 */
+	private function took_amazon_pay_payments(): bool {
+		$request = List_Transactions::create();
+		$request->set_page( 1 );
+		$request->set_page_size( 1 );
+		$request->set_filters(
+			[
+				'source_is'  => Payment_Method::AMAZON_PAY,
+				'date_after' => self::CUTOFF_DATE . ' 00:00:00',
+			]
+		);
+		$response = $request->send();
+
+		return ! empty( $response['data'] );
 	}
 
 	/**
