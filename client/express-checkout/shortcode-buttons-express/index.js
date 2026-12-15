@@ -309,9 +309,13 @@ jQuery( ( $ ) => {
 				);
 
 			const buttonStyleSettings = getExpressCheckoutButtonStyleSettings();
-			const walletGroups = splitAmazonPayFromWallets(
-				buttonStyleSettings.paymentMethods
-			);
+			// The style settings read the localized methods, which can still
+			// list Amazon Pay after the resolved currency dropped it.
+			const walletGroups = enabledMethods.includes( 'amazon_pay' )
+				? splitAmazonPayFromWallets(
+						buttonStyleSettings.paymentMethods
+					)
+				: [ buttonStyleSettings.paymentMethods ];
 			const groupContainers =
 				walletGroups.length > 1
 					? expressCheckoutButtonUi.createGroupContainers(
