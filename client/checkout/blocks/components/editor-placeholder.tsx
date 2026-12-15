@@ -13,7 +13,7 @@ import './editor-placeholder.scss';
 
 interface EditorPlaceholderProps {
 	paymentMethodId: string;
-	testingInstructions?: string;
+	testingInstructions: string;
 }
 
 /**

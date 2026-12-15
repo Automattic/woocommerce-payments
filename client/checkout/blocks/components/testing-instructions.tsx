@@ -10,7 +10,7 @@ import clsx from 'clsx';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 
 interface TestingInstructionsProps {
-	instructions?: string;
+	instructions: string;
 	theme?: string;
 }
 
@@ -31,7 +31,7 @@ export const TestingInstructions = ( {
 				[ `theme--${ theme }` ]: theme,
 			} ) }
 			dangerouslySetInnerHTML={ {
-				__html: instructions ?? '',
+				__html: instructions,
 			} }
 		/>
 	);
