@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { Page, expect } from '@playwright/test';
+import { Page, Request, expect } from '@playwright/test';
 /**
  * Internal dependencies
  */
@@ -228,9 +228,19 @@ export const placeOrder = async ( page: Page, maxAttempts = 3 ) => {
 	}
 };
 
+// The first request a Blocks checkout submission sends: Stripe creating the
+// payment method for a new card, or the Store API checkout for a saved one.
+const isBlocksCheckoutSubmission = ( request: Request ) =>
+	request.method() === 'POST' &&
+	( request.url().startsWith( 'https://api.stripe.com/v1/payment_methods' ) ||
+		request.url().includes( '/wc/store/v1/checkout' ) );
+
+const blocksCheckoutSubmissionTimeout = 10000;
+
 export const placeOrderWCB = async (
 	page: Page,
-	confirmOrderReceived = true
+	confirmOrderReceived = true,
+	maxAttempts = 3
 ) => {
 	const placeOrderButton = page.getByRole( 'button', {
 		name: 'Place Order',
@@ -244,14 +254,55 @@ export const placeOrderWCB = async (
 		page.locator( '.wcpay-payment-element-skeleton:not(.is-hidden)' )
 	).toHaveCount( 0 );
 
-	await placeOrderButton.click();
-
-	if ( confirmOrderReceived ) {
-		await page.waitForURL( /\/order-received\// );
-		await expect(
-			page.getByRole( 'heading', { name: 'Order received' } )
-		).toBeVisible();
+	// Callers that expect an error may get one from Stripe's frame without
+	// any request, so they keep the single click.
+	if ( ! confirmOrderReceived ) {
+		await placeOrderButton.click();
+		return;
 	}
+
+	// On WC 11.x the button can still be moving when it's clicked, and the
+	// checkout then ignores the click: nothing is sent and the test times out
+	// waiting for the order-received page. Click again only when the previous
+	// click sent nothing.
+	for ( let attempt = 1; attempt <= maxAttempts; attempt++ ) {
+		const submission = page.waitForRequest( isBlocksCheckoutSubmission, {
+			timeout: blocksCheckoutSubmissionTimeout,
+		} );
+		// Marks a rejection as handled if the click below throws first.
+		submission.catch( () => undefined );
+
+		try {
+			await placeOrderButton.click();
+		} catch ( error ) {
+			// A late submission from the previous click can navigate away
+			// while this click waits for the button.
+			if (
+				navigationTeardownErrorPattern.test(
+					( error as Error ).message
+				)
+			) {
+				break;
+			}
+			throw error;
+		}
+
+		try {
+			await submission;
+			break;
+		} catch {
+			if ( attempt === maxAttempts ) {
+				throw new Error(
+					`Clicking Place Order ${ maxAttempts } times sent no checkout request.`
+				);
+			}
+		}
+	}
+
+	await page.waitForURL( /\/order-received\// );
+	await expect(
+		page.getByRole( 'heading', { name: 'Order received' } )
+	).toBeVisible();
 };
 
 const ensureSavedCardNotSelected = async ( page: Page ) => {
