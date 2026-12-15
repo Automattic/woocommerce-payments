@@ -42,7 +42,17 @@ const SubscriptionsSection: React.FC = () => (
 				},
 			} ) }
 		</p>
-		{ wcpaySettings.isStripeBillingEligible && <StripeBillingSection /> }
+		{ wcpaySettings.isStripeBillingEligible && (
+			<>
+				<p>
+					{ __(
+						'Optionally, US stores can use Stripe Billing instead for future subscriptions.',
+						'woocommerce-payments'
+					) }
+				</p>
+				<StripeBillingSection />
+			</>
+		) }
 	</>
 );
 

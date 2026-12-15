@@ -63,6 +63,8 @@ describe( 'AdvancedSettings', () => {
 		const NON_US_STORE = false;
 
 		const statusText = /WooCommerce Subscriptions is active/;
+		const optionalLeadInText =
+			'Optionally, US stores can use Stripe Billing instead for future subscriptions.';
 
 		let originalWcpaySettings;
 
@@ -112,6 +114,27 @@ describe( 'AdvancedSettings', () => {
 			);
 		} );
 
+		it( 'presents Stripe Billing to US merchants as an optional alternative', () => {
+			renderWith( WCS_ACTIVE, US_STORE );
+
+			const status = screen.getByText( statusText );
+			const leadIn = screen.getByText( optionalLeadInText );
+			const stripeBillingToggle = screen.getByLabelText(
+				'Enable Stripe Billing for future subscriptions'
+			);
+
+			expect(
+				// eslint-disable-next-line no-bitwise
+				status.compareDocumentPosition( leadIn ) &
+					Node.DOCUMENT_POSITION_FOLLOWING
+			).toBeTruthy();
+			expect(
+				// eslint-disable-next-line no-bitwise
+				leadIn.compareDocumentPosition( stripeBillingToggle ) &
+					Node.DOCUMENT_POSITION_FOLLOWING
+			).toBeTruthy();
+		} );
+
 		it( 'keeps the Stripe Billing setting for US stores already using it', () => {
 			useStripeBilling.mockReturnValue( [ true, jest.fn() ] );
 
@@ -131,6 +154,9 @@ describe( 'AdvancedSettings', () => {
 				screen.getByRole( 'heading', { name: 'Subscriptions' } )
 			).toBeInTheDocument();
 			expect( screen.getByText( statusText ) ).toBeInTheDocument();
+			expect(
+				screen.queryByText( optionalLeadInText )
+			).not.toBeInTheDocument();
 			expect(
 				screen.queryByText(
 					'Enable Stripe Billing for future subscriptions'
