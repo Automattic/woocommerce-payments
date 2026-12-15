@@ -49,6 +49,25 @@ const expressCheckoutButtonUi = {
 		}
 	},
 
+	// One child per Stripe Element when the wallets are split over several.
+	// Each starts hidden and is shown once its Element has a wallet to offer.
+	createGroupContainers: ( count ) => {
+		const container = get$Container().get( 0 );
+
+		if ( ! container ) {
+			return [];
+		}
+
+		return Array.from( { length: count }, () => {
+			const groupContainer = document.createElement( 'div' );
+			groupContainer.className = 'wcpay-express-checkout-element__group';
+			groupContainer.hidden = true;
+			container.appendChild( groupContainer );
+
+			return groupContainer;
+		} );
+	},
+
 	hideContainer: () => {
 		get$Container().removeClass( 'is-ready' ).hide();
 	},

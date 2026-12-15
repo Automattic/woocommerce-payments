@@ -31,6 +31,7 @@ import {
 	displayLoginConfirmation,
 	filterCartMethodsByLocation,
 } from '../utils';
+import { splitAmazonPayFromWallets } from '../utils/payment-method-overrides';
 import { resolveExpressCheckoutCurrency } from '../utils/resolve-currency';
 import { getResolvedCurrency } from '../utils/resolved-currency-cache';
 import { rememberElementCurrency } from '../utils/element-currency-cache';
@@ -156,7 +157,8 @@ const getOnClickOptions = () => {
 	}
 };
 
-let elements;
+// One Stripe Elements instance per mounted Express Checkout Element.
+let mountedElements = [];
 let destroyMountedElement = null;
 
 jQuery( ( $ ) => {
@@ -253,9 +255,6 @@ jQuery( ( $ ) => {
 		 */
 		startExpressCheckoutElement: async ( creationOptions ) => {
 			const { isSuperseded = () => false } = creationOptions;
-			let addToCartErrorMessage = '';
-			let addToCartPromise = Promise.resolve();
-			let isWalletOpen = false;
 			const stripe = await api.getStripe();
 
 			if ( isSuperseded() ) {
@@ -285,7 +284,7 @@ jQuery( ( $ ) => {
 			destroyMountedElement?.();
 
 			// https://docs.stripe.com/js/elements_object/create_without_intent
-			const buttonElements = stripe.elements( {
+			const elementsOptions = {
 				mode: 'payment',
 				amount: creationOptions.total,
 				currency: rememberElementCurrency( creationOptions.currency ),
@@ -300,11 +299,7 @@ jQuery( ( $ ) => {
 					: {} ),
 				appearance: getExpressCheckoutButtonAppearance(),
 				locale: getExpressCheckoutData( 'stripe' )?.locale ?? 'en',
-			} );
-			elements = buttonElements;
-			// Apple Pay keeps its sheet open after the button is replaced.
-			// Stripe checks that sheet against the old Elements, so its events can't use the new one.
-			const isReplaced = () => elements !== buttonElements;
+			};
 			const abortReplacedPayment = () =>
 				wcpayECE.abortPayment(
 					__(
@@ -313,250 +308,313 @@ jQuery( ( $ ) => {
 					)
 				);
 
-			const eceButton = elements.create(
-				'expressCheckout',
-				getExpressCheckoutButtonStyleSettings()
+			const buttonStyleSettings = getExpressCheckoutButtonStyleSettings();
+			const walletGroups = splitAmazonPayFromWallets(
+				buttonStyleSettings.paymentMethods
 			);
+			const groupContainers =
+				walletGroups.length > 1
+					? expressCheckoutButtonUi.createGroupContainers(
+							walletGroups.length
+						)
+					: [];
+			let hasReadyGroup = false;
+			mountedElements = [];
 
-			expressCheckoutButtonUi.renderButton( eceButton );
+			const mountWalletGroup = ( paymentMethods, groupContainer ) => {
+				let addToCartErrorMessage = '';
+				let addToCartPromise = Promise.resolve();
+				let isWalletOpen = false;
+				const buttonElements = stripe.elements( elementsOptions );
+				mountedElements.push( buttonElements );
+				// Apple Pay keeps its sheet open after the button is replaced.
+				// Stripe checks that sheet against the old Elements, so its events can't use the new one.
+				const isReplaced = () =>
+					! mountedElements.includes( buttonElements );
 
-			eceButton.on( 'loaderror', () => {
-				if ( ! document.getElementById( 'wcpay-woopay-button' ) ) {
-					expressCheckoutButtonUi.getButtonSeparator().hide();
+				const eceButton = buttonElements.create( 'expressCheckout', {
+					...buttonStyleSettings,
+					paymentMethods,
+				} );
+
+				if ( groupContainer ) {
+					eceButton.mount( groupContainer );
+				} else {
+					expressCheckoutButtonUi.renderButton( eceButton );
 				}
-			} );
 
-			eceButton.on( 'click', function ( event ) {
-				addToCartErrorMessage = '';
-				// If login is required for checkout, display redirect confirmation dialog.
-				if ( getExpressCheckoutData( 'login_confirmation' ) ) {
-					displayLoginConfirmation( event.expressPaymentType );
-					return;
-				}
+				eceButton.on( 'loaderror', () => {
+					if (
+						! hasReadyGroup &&
+						! document.getElementById( 'wcpay-woopay-button' )
+					) {
+						expressCheckoutButtonUi.getButtonSeparator().hide();
+					}
+				} );
 
-				// The Element mounted before a refresh stays clickable throughout it.
-				// The overlay alone is not enough: an element-level blockUI block
-				// intercepts pointers, not keyboard or assistive-tech activation.
-				if ( expressCheckoutButtonUi.isBlocked() ) {
-					event.reject();
-					announceRefreshInProgress();
-					return;
-				}
-
-				const options = getOnClickOptions();
-				if ( ! options ) {
-					event.reject();
-					return;
-				}
-
-				if (
-					getExpressCheckoutData( 'button_context' ) === 'product'
-				) {
-					if ( isAddToCartBlocked() ) {
-						window.alert(
-							isVariationUnavailable()
-								? window?.wc_add_to_cart_variation_params
-										?.i18n_unavailable_text ||
-										__(
-											'Sorry, this product is unavailable. Please choose a different combination.',
-											'woocommerce-payments'
-										)
-								: __(
-										'Please select your product options before proceeding.',
-										'woocommerce-payments'
-									)
-						);
+				eceButton.on( 'click', function ( event ) {
+					addToCartErrorMessage = '';
+					// If login is required for checkout, display redirect confirmation dialog.
+					if ( getExpressCheckoutData( 'login_confirmation' ) ) {
+						displayLoginConfirmation( event.expressPaymentType );
 						return;
 					}
 
-					// on product pages, we need to interact with an anonymous cart to check out the product,
-					// so that we don't affect the products in the main cart.
-					// On cart, checkout, place order pages we instead use the cart itself.
-					getCartApiHandler().useSeparateCart();
+					// The Element mounted before a refresh stays clickable throughout it.
+					// The overlay alone is not enough: an element-level blockUI block
+					// intercepts pointers, not keyboard or assistive-tech activation.
+					if ( expressCheckoutButtonUi.isBlocked() ) {
+						event.reject();
+						announceRefreshInProgress();
+						return;
+					}
 
-					// Add products to the cart if everything is right.
-					// we are storing the promise to ensure that the "add to cart" call is completed,
-					// before the `shippingaddresschange` is triggered when the dialog is opened.
-					// Otherwise, it might happen that the `shippingaddresschange` is triggered before the "add to cart" call is done,
-					// which can cause errors.
-					addToCartPromise = getCartApiHandler().addProductToCart();
-					addToCartPromise
-						.catch( () => {
-							addToCartErrorMessage = __(
-								'There was an error processing the product with this payment method. ' +
-									'Please add the product to the cart, instead.',
-								'woocommerce-payments'
+					const options = getOnClickOptions();
+					if ( ! options ) {
+						event.reject();
+						return;
+					}
+
+					if (
+						getExpressCheckoutData( 'button_context' ) === 'product'
+					) {
+						if ( isAddToCartBlocked() ) {
+							window.alert(
+								isVariationUnavailable()
+									? window?.wc_add_to_cart_variation_params
+											?.i18n_unavailable_text ||
+											__(
+												'Sorry, this product is unavailable. Please choose a different combination.',
+												'woocommerce-payments'
+											)
+									: __(
+											'Please select your product options before proceeding.',
+											'woocommerce-payments'
+										)
 							);
-							// if the product has not been added to the cart due to a server-side error,
-							// but after the customer clicked on the button, we need to completely remove the ECE element.
-							// I am displaying a generic error message.
-							// Technically, the error message could be parsed from the cart response. But it's not always useful.
-							getCartApiHandler().emptyCart();
+							return;
+						}
 
-							// the following instructions might not consistently work on all browsers
-							// We'll keep them here for the browsers they work with, but the fallback mechanism is on the `confirm` handler.
-							eceButton.unmount();
-							elements = null;
-							wcpayECE.abortPayment( addToCartErrorMessage );
-							expressCheckoutButtonUi.hideContainer();
-							expressCheckoutButtonUi.getButtonSeparator().hide();
-						} )
-						.finally( () => {
-							addToCartPromise = Promise.resolve();
-						} );
-				}
+						// on product pages, we need to interact with an anonymous cart to check out the product,
+						// so that we don't affect the products in the main cart.
+						// On cart, checkout, place order pages we instead use the cart itself.
+						getCartApiHandler().useSeparateCart();
 
-				const shippingOptionsWithFallback =
-					// server-side data on the product page initialization doesn't provide any shipping rates.
-					! options.shippingRates ||
-					// but it can also happen that there are no rates in the array.
-					options.shippingRates.length === 0
-						? [
-								// fallback for initialization (and initialization _only_), before an address is provided by the ECE.
-								{
-									id: 'pending',
-									displayName: __(
-										'Pending',
-										'woocommerce-payments'
-									),
-									amount: 0,
-								},
-							]
-						: options.shippingRates;
+						// Add products to the cart if everything is right.
+						// we are storing the promise to ensure that the "add to cart" call is completed,
+						// before the `shippingaddresschange` is triggered when the dialog is opened.
+						// Otherwise, it might happen that the `shippingaddresschange` is triggered before the "add to cart" call is done,
+						// which can cause errors.
+						addToCartPromise =
+							getCartApiHandler().addProductToCart();
+						addToCartPromise
+							.catch( () => {
+								addToCartErrorMessage = __(
+									'There was an error processing the product with this payment method. ' +
+										'Please add the product to the cart, instead.',
+									'woocommerce-payments'
+								);
+								// if the product has not been added to the cart due to a server-side error,
+								// but after the customer clicked on the button, we need to completely remove the ECE element.
+								// I am displaying a generic error message.
+								// Technically, the error message could be parsed from the cart response. But it's not always useful.
+								getCartApiHandler().emptyCart();
 
-				onClickHandler( event );
-				isWalletOpen = true;
-				event.resolve( {
-					// `options.displayItems`, `options.shippingAddressRequired`, `options.requestPhone`, `options.shippingRates`,
-					// are all coming from prior of the initialization.
-					// The "real" values will be updated once the button loads.
-					// They are preemptively initialized because the `event.resolve({})`
-					// needs to be called within 1 second of the `click` event.
-					business: {
-						name: getExpressCheckoutData( 'store_name' ),
-					},
-					emailRequired: true,
-					...options,
-					shippingRates: options.shippingAddressRequired
-						? shippingOptionsWithFallback
-						: undefined,
-					allowedShippingCountries:
-						getExpressCheckoutData( 'checkout' )
-							.allowed_shipping_countries,
-				} );
-			} );
+								// the following instructions might not consistently work on all browsers
+								// We'll keep them here for the browsers they work with,
+								// but the fallback mechanism is on the `confirm` handler.
+								// Only this group's button: the click proves it is
+								// still mounted. The next init destroys the rest.
+								eceButton.unmount();
+								mountedElements = [];
+								wcpayECE.abortPayment( addToCartErrorMessage );
+								expressCheckoutButtonUi.hideContainer();
+								expressCheckoutButtonUi
+									.getButtonSeparator()
+									.hide();
+							} )
+							.finally( () => {
+								addToCartPromise = Promise.resolve();
+							} );
+					}
 
-			eceButton.on( 'shippingaddresschange', async ( event ) => {
-				await addToCartPromise;
+					const shippingOptionsWithFallback =
+						// server-side data on the product page initialization doesn't provide any shipping rates.
+						! options.shippingRates ||
+						// but it can also happen that there are no rates in the array.
+						options.shippingRates.length === 0
+							? [
+									// fallback for initialization (and initialization _only_), before an address is provided by the ECE.
+									{
+										id: 'pending',
+										displayName: __(
+											'Pending',
+											'woocommerce-payments'
+										),
+										amount: 0,
+									},
+								]
+							: options.shippingRates;
 
-				if ( addToCartErrorMessage ) {
-					// pretending like everything is fine - the payment will not be confirmed in the `confirm` method, later.
-					// this will prevent showing the "Invalid shipping address" message on the payment sheet, which can be misleading.
-					// Unfortunately, we don't have the ability to show an error message on the payment sheet.
-					return event.resolve();
-				}
-
-				if ( isReplaced() ) {
-					abortReplacedPayment();
-					return event.reject();
-				}
-
-				return shippingAddressChangeHandler(
-					event,
-					elements,
-					wcpayECE.abortPayment
-				);
-			} );
-
-			eceButton.on( 'shippingratechange', async ( event ) => {
-				if ( isReplaced() ) {
-					abortReplacedPayment();
-					return event.reject();
-				}
-
-				return shippingRateChangeHandler(
-					event,
-					elements,
-					cachedCartData,
-					wcpayECE.abortPayment
-				);
-			} );
-
-			eceButton.on( 'confirm', async ( event ) => {
-				isWalletOpen = false;
-
-				if ( addToCartErrorMessage ) {
-					// the message should have already been displayed earlier, but this will also remove any additional overlays.
-					wcpayECE.abortPayment( addToCartErrorMessage );
-					return;
-				}
-
-				if ( isReplaced() ) {
-					abortReplacedPayment();
-					event.paymentFailed();
-					return;
-				}
-
-				return onConfirmHandler(
-					api,
-					stripe,
-					elements,
-					wcpayECE.completePayment,
-					wcpayECE.abortPayment,
-					event,
-					paymentMethodTypes
-				);
-			} );
-
-			const handleWalletCancel = () => {
-				isWalletOpen = false;
-
-				if (
-					getExpressCheckoutData( 'button_context' ) === 'product'
-				) {
-					// waiting for the "add to cart" promise to complete, before we remove the products.
-					// otherwise there's the risk that the promise hasn't completed yet and the cart isn't emptied.
-					addToCartPromise.finally( () => {
-						// clearing the cart to avoid issues with products with low or limited availability
-						// being held hostage by customers cancelling the ECE.
-						getCartApiHandler().emptyCart();
+					onClickHandler( event );
+					isWalletOpen = true;
+					event.resolve( {
+						// `options.displayItems`, `options.shippingAddressRequired`, `options.requestPhone`, `options.shippingRates`,
+						// are all coming from prior of the initialization.
+						// The "real" values will be updated once the button loads.
+						// They are preemptively initialized because the `event.resolve({})`
+						// needs to be called within 1 second of the `click` event.
+						business: {
+							name: getExpressCheckoutData( 'store_name' ),
+						},
+						emailRequired: true,
+						...options,
+						shippingRates: options.shippingAddressRequired
+							? shippingOptionsWithFallback
+							: undefined,
+						allowedShippingCountries:
+							getExpressCheckoutData( 'checkout' )
+								.allowed_shipping_countries,
 					} );
-				}
+				} );
 
-				onCancelHandler();
+				eceButton.on( 'shippingaddresschange', async ( event ) => {
+					await addToCartPromise;
+
+					if ( addToCartErrorMessage ) {
+						// pretending like everything is fine - the payment will not be confirmed in the `confirm` method, later.
+						// this will prevent showing the "Invalid shipping address" message on the payment sheet, which can be misleading.
+						// Unfortunately, we don't have the ability to show an error message on the payment sheet.
+						return event.resolve();
+					}
+
+					if ( isReplaced() ) {
+						abortReplacedPayment();
+						return event.reject();
+					}
+
+					return shippingAddressChangeHandler(
+						event,
+						buttonElements,
+						wcpayECE.abortPayment
+					);
+				} );
+
+				eceButton.on( 'shippingratechange', async ( event ) => {
+					if ( isReplaced() ) {
+						abortReplacedPayment();
+						return event.reject();
+					}
+
+					return shippingRateChangeHandler(
+						event,
+						buttonElements,
+						cachedCartData,
+						wcpayECE.abortPayment
+					);
+				} );
+
+				eceButton.on( 'confirm', async ( event ) => {
+					isWalletOpen = false;
+
+					if ( addToCartErrorMessage ) {
+						// the message should have already been displayed earlier, but this will also remove any additional overlays.
+						wcpayECE.abortPayment( addToCartErrorMessage );
+						return;
+					}
+
+					if ( isReplaced() ) {
+						abortReplacedPayment();
+						event.paymentFailed();
+						return;
+					}
+
+					return onConfirmHandler(
+						api,
+						stripe,
+						buttonElements,
+						wcpayECE.completePayment,
+						wcpayECE.abortPayment,
+						event,
+						paymentMethodTypes
+					);
+				} );
+
+				const handleWalletCancel = () => {
+					isWalletOpen = false;
+
+					if (
+						getExpressCheckoutData( 'button_context' ) === 'product'
+					) {
+						// waiting for the "add to cart" promise to complete, before we remove the products.
+						// otherwise there's the risk that the promise hasn't completed yet and the cart isn't emptied.
+						addToCartPromise.finally( () => {
+							// clearing the cart to avoid issues with products with low or limited availability
+							// being held hostage by customers cancelling the ECE.
+							getCartApiHandler().emptyCart();
+						} );
+					}
+
+					onCancelHandler();
+				};
+
+				eceButton.on( 'cancel', handleWalletCancel );
+
+				// Mounting another Element over this one would close its open wallet
+				// sheet but leave Stripe's page overlay behind. Destroying it removes
+				// the overlay, but Stripe sends no `cancel`, so cancel ourselves.
+				const destroyWalletGroup = () => {
+					try {
+						eceButton.destroy();
+					} catch ( e ) {
+						// Stripe destroys the Element itself after `loaderror`.
+					}
+
+					if ( isWalletOpen ) {
+						handleWalletCancel();
+					}
+				};
+
+				eceButton.on( 'ready', ( onReadyParams ) => {
+					onReadyHandler( onReadyParams );
+
+					if (
+						onReadyParams?.availablePaymentMethods &&
+						Object.values(
+							onReadyParams.availablePaymentMethods
+						).filter( Boolean ).length
+					) {
+						hasReadyGroup = true;
+						// A group with no wallet to show stays hidden, so it
+						// leaves no gap next to the other one.
+						if ( groupContainer ) {
+							groupContainer.hidden = false;
+						}
+						expressCheckoutButtonUi.showContainer();
+						expressCheckoutButtonUi.getButtonSeparator().show();
+					}
+				} );
+
+				return destroyWalletGroup;
 			};
 
-			eceButton.on( 'cancel', handleWalletCancel );
-
-			// Mounting another Element over this one would close its open wallet
-			// sheet but leave Stripe's page overlay behind. Destroying it removes
-			// the overlay, but Stripe sends no `cancel`, so cancel ourselves.
+			// Set before mounting, so a group that fails to mount still leaves
+			// the groups before it and the containers with a cleanup.
+			const destroyWalletGroups = [];
 			destroyMountedElement = () => {
 				destroyMountedElement = null;
-
-				try {
-					eceButton.destroy();
-				} catch ( e ) {
-					// Stripe destroys the Element itself after `loaderror`.
-				}
-
-				if ( isWalletOpen ) {
-					handleWalletCancel();
-				}
+				destroyWalletGroups.forEach( ( destroyWalletGroup ) =>
+					destroyWalletGroup()
+				);
+				groupContainers.forEach( ( groupContainer ) =>
+					groupContainer.remove()
+				);
 			};
 
-			eceButton.on( 'ready', ( onReadyParams ) => {
-				onReadyHandler( onReadyParams );
-
-				if (
-					onReadyParams?.availablePaymentMethods &&
-					Object.values(
-						onReadyParams.availablePaymentMethods
-					).filter( Boolean ).length
-				) {
-					expressCheckoutButtonUi.showContainer();
-					expressCheckoutButtonUi.getButtonSeparator().show();
-				}
+			walletGroups.forEach( ( paymentMethods, index ) => {
+				destroyWalletGroups.push(
+					mountWalletGroup( paymentMethods, groupContainers[ index ] )
+				);
 			} );
 		},
 
@@ -774,12 +832,16 @@ jQuery( ( $ ) => {
 								? { amount: newTotal }
 								: {} ),
 						};
-						if ( ! elements ) {
+						if ( ! mountedElements.length ) {
 							wcpayECE.init();
 						} else if (
 							Object.keys( elementsUpdateOptions ).length
 						) {
-							await elements.update( elementsUpdateOptions );
+							await Promise.all(
+								mountedElements.map( ( elements ) =>
+									elements.update( elementsUpdateOptions )
+								)
+							);
 						}
 
 						// Check if cart is eligible (filter allows extensions to override)
