@@ -143,6 +143,27 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 		$this->assertSame( 'off_session', $params['setup_future_usage'] );
 	}
 
+	public function test_get_express_checkout_params_remembers_wallet_availability_by_default() {
+		$this->mock_ece_button_helper->method( 'get_common_button_settings' )->willReturn( [] );
+
+		$params = $this->system_under_test->get_express_checkout_params();
+
+		$this->assertTrue( $params['flags']['isWalletAvailabilityRemembered'] );
+	}
+
+	public function test_get_express_checkout_params_lets_the_store_turn_off_remembering_wallet_availability() {
+		$this->mock_ece_button_helper->method( 'get_common_button_settings' )->willReturn( [] );
+		add_filter( 'wcpay_express_checkout_remember_wallet_availability', '__return_false' );
+
+		try {
+			$params = $this->system_under_test->get_express_checkout_params();
+		} finally {
+			remove_filter( 'wcpay_express_checkout_remember_wallet_availability', '__return_false' );
+		}
+
+		$this->assertFalse( $params['flags']['isWalletAvailabilityRemembered'] );
+	}
+
 	public function test_payment_fields_js_config_on_cart_page_with_cart_disabled() {
 		$this->mock_ece_button_helper
 			->method( 'get_button_context' )
