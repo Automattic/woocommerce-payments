@@ -428,8 +428,13 @@ jQuery( ( $ ) => {
 								// We'll keep them here for the browsers they work with,
 								// but the fallback mechanism is on the `confirm` handler.
 								// Only this group's button: the click proves it is
-								// still mounted. The next init destroys the rest.
+								// still mounted. The next init destroys the rest,
+								// which stay hidden until then so that showing the
+								// container can't bring back a button that no longer works.
 								eceButton.unmount();
+								groupContainers.forEach( ( container ) => {
+									container.hidden = true;
+								} );
 								mountedElements = [];
 								wcpayECE.abortPayment( addToCartErrorMessage );
 								expressCheckoutButtonUi.hideContainer();

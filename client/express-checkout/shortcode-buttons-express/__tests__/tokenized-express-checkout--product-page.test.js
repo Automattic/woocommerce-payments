@@ -532,6 +532,46 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 				within( slot ).getAllByTitle( 'Express payment' )
 			).toHaveLength( 2 );
 		} );
+
+		it( 'keeps the other Element hidden when the buttons are shown again after adding to the cart fails', async () => {
+			apiFetch.mockImplementation( async ( { path, method } ) => {
+				if (
+					path.includes( '/wc/store/v1/cart/add-item' ) &&
+					method === 'POST'
+				) {
+					throw new Error( 'Store API is unavailable' );
+				}
+
+				return cartResponse( { items: [] } );
+			} );
+			let doAction;
+			await initialize( async () => {
+				( { doAction } = await import( '@wordpress/hooks' ) );
+			} );
+			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+			const [ , amazonPayFrame ] =
+				await within( slot ).findAllByTitle( 'Express payment' );
+			const [ walletsElement, amazonPayElement ] = walletElements;
+			walletsElement.reportReady( { googlePay: true } );
+			amazonPayElement.reportReady( { amazonPay: true } );
+			expect( amazonPayFrame ).toBeVisible();
+
+			walletsElement.trigger( 'click', {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'google_pay',
+			} );
+			await waitFor( () => expect( slot ).not.toBeVisible() );
+
+			// A blocked product shows the buttons again without mounting new ones.
+			screen
+				.getByRole( 'button', { name: 'Add to cart' } )
+				.classList.add( 'disabled' );
+			doAction( 'wcpay.express-checkout.update-button-data' );
+
+			expect( slot ).toBeVisible();
+			expect( amazonPayFrame ).not.toBeVisible();
+		} );
 	} );
 
 	it( 'should unmount and show an error message if a network issue happens after clicking the button', async () => {
