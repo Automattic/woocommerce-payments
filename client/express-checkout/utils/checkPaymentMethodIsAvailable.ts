@@ -100,6 +100,8 @@ function checkAvailablePaymentMethods(
 	let eceButton: StripeExpressCheckoutElement | null = null;
 	// Stripe can still deliver an event queued before the element was removed.
 	let isAbandoned = false;
+	// The first of `ready` and `loaderror` decides; Stripe could send both.
+	let isSettled = false;
 	let hasFailedToLoad = false;
 
 	const probe = new Promise< Partial< AvailablePaymentMethods > >(
@@ -139,11 +141,14 @@ function checkAvailablePaymentMethods(
 				} );
 
 				const settle = (
-					availablePaymentMethods: Partial< AvailablePaymentMethods >
+					availablePaymentMethods: Partial< AvailablePaymentMethods >,
+					failedToLoad = false
 				) => {
-					if ( isAbandoned ) {
+					if ( isAbandoned || isSettled ) {
 						return;
 					}
+					isSettled = true;
+					hasFailedToLoad = failedToLoad;
 					eceButton?.unmount();
 					container?.remove();
 					resolve( availablePaymentMethods );
@@ -152,14 +157,12 @@ function checkAvailablePaymentMethods(
 				eceButton.on( 'ready', ( { availablePaymentMethods } ) =>
 					settle( availablePaymentMethods || {} )
 				);
-				eceButton.on( 'loaderror', () => {
-					hasFailedToLoad = true;
-					settle( {} );
-				} );
+				eceButton.on( 'loaderror', () => settle( {}, true ) );
 
 				eceButton.mount( container );
 			} catch {
 				container?.remove();
+				isSettled = true;
 				hasFailedToLoad = true;
 				resolve( {} );
 			}

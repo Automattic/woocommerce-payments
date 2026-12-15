@@ -237,6 +237,26 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		expect( mountedContainers[ 0 ] ).not.toBeInTheDocument();
 	} );
 
+	it( 'reuses the check for a new total when the element reported a load error after ready', async () => {
+		notifyOnMount.mockImplementationOnce( () => {
+			eventHandlers.ready( {
+				availablePaymentMethods: { applePay: true },
+			} );
+			eventHandlers.loaderror();
+		} );
+		const check = ( totalPrice ) =>
+			checkPaymentMethodIsAvailable(
+				'applePay',
+				createCart( totalPrice, 'USD' ),
+				mockApi,
+				ENABLED_METHODS
+			);
+
+		expect( await check( '1000' ) ).toBe( true );
+		expect( await check( '2500' ) ).toBe( true );
+		expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+	} );
+
 	it( 'different methods with same cart share one check', async () => {
 		await checkPaymentMethodIsAvailable(
 			'applePay',
