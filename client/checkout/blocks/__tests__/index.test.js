@@ -1,9 +1,11 @@
 /**
  * External dependencies
  */
+import { cloneElement } from 'react';
 import { render, screen } from '@testing-library/react';
 // eslint-disable-next-line import/no-unresolved
 import { registerPaymentMethod } from '@woocommerce/blocks-registry';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 /**
  * Internal dependencies
@@ -48,21 +50,22 @@ const SEPA_TITLE = 'SEPA Direct Debit';
 
 describe( 'Checkout block payment method registration', () => {
 	let registeredMethods;
+	let restoreConfig;
+	let restoreTestMode;
 	const getRegisteredMethod = ( gatewayId ) =>
 		registeredMethods.find( ( config ) => config.name === gatewayId );
 	// WooCommerce Blocks clones `content` and `edit` with these props.
 	const renderWithBlockProps = ( element, gatewayId ) =>
 		render(
-			<element.type
-				{ ...element.props }
-				activePaymentMethod={ gatewayId }
-				eventRegistration={ { onPaymentSetup: jest.fn() } }
-				components={ {} }
-			/>
+			cloneElement( element, {
+				activePaymentMethod: gatewayId,
+				eventRegistration: { onPaymentSetup: jest.fn() },
+				components: {},
+			} )
 		);
 
 	beforeAll( () => {
-		global.wcpay_upe_config = {
+		restoreConfig = overrideProperty( global, 'wcpay_upe_config', {
 			publishableKey: PUBLISHABLE_KEY,
 			accountId: ACCOUNT_ID,
 			cartTotal: CART_TOTAL,
@@ -81,7 +84,7 @@ describe( 'Checkout block payment method registration', () => {
 					testingInstructions: '',
 				},
 			},
-		};
+		} );
 
 		// The module registers the payment methods on import, so it has to be
 		// loaded after the config above is in place.
@@ -93,11 +96,12 @@ describe( 'Checkout block payment method registration', () => {
 	} );
 
 	afterEach( () => {
-		delete global.wcpay_upe_config.testMode;
+		restoreTestMode?.();
+		restoreTestMode = undefined;
 	} );
 
 	afterAll( () => {
-		delete global.wcpay_upe_config;
+		restoreConfig();
 	} );
 
 	it.each( [
@@ -134,7 +138,11 @@ describe( 'Checkout block payment method registration', () => {
 	] )(
 		'shows the testing instructions in the editor when test mode is %s',
 		( testMode, expectedCount ) => {
-			global.wcpay_upe_config.testMode = testMode;
+			restoreTestMode = overrideProperty(
+				global.wcpay_upe_config,
+				'testMode',
+				testMode
+			);
 			const { edit } = getRegisteredMethod( CARD_GATEWAY_ID );
 
 			renderWithBlockProps( edit, CARD_GATEWAY_ID );
