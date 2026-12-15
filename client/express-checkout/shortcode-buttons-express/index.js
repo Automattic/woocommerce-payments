@@ -344,6 +344,10 @@ jQuery( ( $ ) => {
 				}
 
 				eceButton.on( 'loaderror', () => {
+					if ( groupContainer ) {
+						groupContainer.hidden = true;
+					}
+
 					if (
 						! hasReadyGroup &&
 						! document.getElementById( 'wcpay-woopay-button' )
@@ -585,13 +589,13 @@ jQuery( ( $ ) => {
 						).filter( Boolean ).length
 					) {
 						hasReadyGroup = true;
-						// A group with no wallet to show stays hidden, so it
-						// leaves no gap next to the other one.
-						if ( groupContainer ) {
-							groupContainer.hidden = false;
-						}
+						groupContainer?.classList.add( 'is-ready' );
 						expressCheckoutButtonUi.showContainer();
 						expressCheckoutButtonUi.getButtonSeparator().show();
+					} else if ( groupContainer ) {
+						// A group with no wallet to show leaves no gap next
+						// to the other one.
+						groupContainer.hidden = true;
 					}
 				} );
 

@@ -345,6 +345,9 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			expect( walletElements[ 1 ].mount ).toHaveBeenCalledWith(
 				slot.children[ 1 ]
 			);
+			// Stripe measures the container it mounts into, so neither is hidden.
+			expect( slot.children[ 0 ] ).not.toHaveAttribute( 'hidden' );
+			expect( slot.children[ 1 ] ).not.toHaveAttribute( 'hidden' );
 			expect( walletElements[ 0 ].options.paymentMethods ).toEqual( {
 				applePay: 'always',
 				googlePay: 'always',

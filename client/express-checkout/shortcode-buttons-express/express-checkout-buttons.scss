@@ -22,9 +22,14 @@
 		// Amazon Pay is its own Stripe Element below Apple Pay and Google Pay.
 		// Stripe's -4px margin collapses into this one, which leaves the same
 		// 12px between the buttons as between the rows of one Element.
-		.wcpay-express-checkout-element__group:not( [hidden] )
-			~ .wcpay-express-checkout-element__group:not( [hidden] ) {
+		.wcpay-express-checkout-element__group.is-ready
+			~ .wcpay-express-checkout-element__group.is-ready {
 			margin-top: 8px;
+		}
+
+		// A theme's own `display` rule would otherwise beat the browser's.
+		.wcpay-express-checkout-element__group[hidden] {
+			display: none;
 		}
 	}
 
