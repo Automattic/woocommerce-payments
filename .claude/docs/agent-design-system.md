@@ -4,33 +4,26 @@
 
 Read this before you build or review UI with `@wordpress/ui`, `@wordpress/components` or `@wordpress/theme`. It points to the maintained sources. Do not copy their content into this repository.
 
-## Sources
+## Order of sources
+
+Use the first source available in the current session, then verify exports against our installed packages:
+
+1. **`wordpress-design-system` MCP server** (when connected in this session) for current patterns, components and design tokens.
+2. **Gutenberg agent skills via `gh api`** (when network access is available) for composition, review and defensive-data guidance.
+3. **Installed `node_modules` types and READMEs** when offline or in a network-blocked sandbox.
 
 ### Design System MCP server
 
-The `wordpress-design-system` MCP server (`@wordpress/design-system-mcp`) returns the recommended components, patterns and design tokens. Add it to your agent's MCP configuration. Its [README](https://github.com/WordPress/gutenberg/blob/trunk/packages/design-system-mcp/README.md) gives the setup command or file for each client it supports. Clients that read an `mcpServers` JSON object take this entry:
+If the `wordpress-design-system` MCP server (`@wordpress/design-system-mcp`) is connected, check which tools it exposes in this session:
 
-```json
-{
-	"mcpServers": {
-		"wordpress-design-system": {
-			"command": "npx",
-			"args": [
-				"-y",
-				"--ignore-scripts",
-				"--min-release-age=2",
-				"@wordpress/design-system-mcp@latest"
-			]
-		}
-	}
-}
-```
+- When building a flow and `get_patterns` / `get_pattern_details` are available, call them first to check whether a pattern fits.
+- Use `get_components`, `get_component_details` and `get_design_tokens` for component props, examples and `--wpds-*` tokens.
 
-When you build a flow, call `get_patterns` first, then `get_pattern_details` for the pattern that fits. Then use `get_components`, `get_component_details` and `get_design_tokens`.
+If the server is not configured and the user wants to enable it, point them to the [@wordpress/design-system-mcp README](https://github.com/WordPress/gutenberg/blob/trunk/packages/design-system-mcp/README.md).
 
 ### Gutenberg agent skills
 
-Read these skills live from Gutenberg trunk. Do not copy them.
+Read these skills live from Gutenberg `trunk` rather than copying them into this repo:
 
 | Task | Skill |
 |---|---|
@@ -42,13 +35,13 @@ Read these skills live from Gutenberg trunk. Do not copy them.
 gh api repos/WordPress/gutenberg/contents/.agents/skills/<name>/SKILL.md -H 'Accept: application/vnd.github.raw'
 ```
 
-The skills use relative links. Resolve them against the same trunk tree. For example, `../../../docs/contributors/design/design-system-packages.md` is `docs/contributors/design/design-system-packages.md`:
+The skills use relative links. Resolve them against the same `trunk` tree. For example, `../../../docs/contributors/design/design-system-packages.md` is `docs/contributors/design/design-system-packages.md`:
 
 ```bash
 gh api repos/WordPress/gutenberg/contents/docs/contributors/design/design-system-packages.md -H 'Accept: application/vnd.github.raw'
 ```
 
-In an agent sandbox that blocks network access, `gh api` can need approval.
+If a skill path returns 404, list `repos/WordPress/gutenberg/contents/.agents/skills` to find its current name. In a sandbox that blocks network access, `gh api` may require approval or be unavailable; fall back to installed `node_modules` types and READMEs.
 
 ## Which source answers what
 
