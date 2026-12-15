@@ -156,6 +156,19 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		}
 	}
 
+	public function test_signed_link_ignores_a_special_jetpack_blog_token() {
+		Constants::set_constant( 'JETPACK_BLOG_TOKEN', ';special;.secret' );
+
+		try {
+			$_GET = $this->signed_query( 'overview' );
+			$this->run_redirect();
+
+			$this->assertSame( wp_login_url( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Foverview' ) ), $this->redirect_location );
+		} finally {
+			Constants::clear_single_constant( 'JETPACK_BLOG_TOKEN' );
+		}
+	}
+
 	public function test_checking_a_signed_link_leaves_locked_connection_tokens_in_place() {
 		( new Tokens() )->set_lock();
 		update_option( 'siteurl', 'https://other.example' );

@@ -252,7 +252,9 @@ class AdminRedirectService {
 			return null;
 		}
 
-		$token      = $tokens->get_access_token();
+		// Without a key, Jetpack returns a special `;`-prefixed token from JETPACK_BLOG_TOKEN before the
+		// blog token, which isn't the one WordPress.com signs with.
+		$token      = $tokens->get_access_token( false, Tokens::MAGIC_NORMAL_TOKEN_KEY );
 		$blog_token = $token->secret ?? null;
 		if ( ! is_string( $blog_token ) || '' === $blog_token ) {
 			return null;
