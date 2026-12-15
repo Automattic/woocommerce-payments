@@ -238,6 +238,36 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		expect( mountedContainers[ 0 ] ).not.toBeInTheDocument();
 	} );
 
+	it( 'keeps a positive answer when the element also reports a load error after it', async () => {
+		notifyOnMount.mockImplementationOnce( () => {
+			eventHandlers.ready( {
+				availablePaymentMethods: {
+					applePay: true,
+					googlePay: false,
+					amazonPay: true,
+				},
+			} );
+			eventHandlers.loaderror();
+		} );
+		const cart = createCart( '1000', 'USD' );
+
+		const applePay = await checkPaymentMethodIsAvailable(
+			'applePay',
+			cart,
+			mockApi,
+			ENABLED_METHODS
+		);
+		const amazonPay = await checkPaymentMethodIsAvailable(
+			'amazonPay',
+			cart,
+			mockApi,
+			ENABLED_METHODS
+		);
+
+		expect( applePay ).toBe( true );
+		expect( amazonPay ).toBe( true );
+	} );
+
 	it( 'different methods with same cart share one check', async () => {
 		await checkPaymentMethodIsAvailable(
 			'applePay',
