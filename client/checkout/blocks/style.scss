@@ -20,7 +20,9 @@
 .wcpay-payment-element-skeleton {
 	opacity: 1;
 	transition: opacity 300ms ease-out;
-	margin-bottom: 2rem;
+	// Only takes up space in normal flow (the editor placeholder), where it
+	// matches the 1rem gap the Stripe fields leave below them at checkout.
+	margin-bottom: 1rem;
 
 	&.is-hidden {
 		opacity: 0;
