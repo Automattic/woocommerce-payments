@@ -65,9 +65,44 @@ describe( 'remembered wallet availability', () => {
 			} );
 
 			expect( getRememberedAvailabilityContext( CHECK_KEY ) ).toBe(
-				'pk_test_123|acct_123|priced-usd-payment-undefined-card'
+				'pk_test_123|acct_123|priced-usd-payment-undefined-card|confirmation-tokens|automatic-capture'
 			);
 		} );
+
+		// Both change the options the hidden check gives Stripe.
+		it.each( [
+			[
+				'manual capture',
+				{ isWalletAvailabilityRemembered: true },
+				true,
+				'pk_test_123|acct_123|priced-usd-payment-undefined-card|confirmation-tokens|manual-capture',
+			],
+			[
+				'confirmation tokens off',
+				{
+					isWalletAvailabilityRemembered: true,
+					isEceUsingConfirmationTokens: false,
+				},
+				false,
+				'pk_test_123|acct_123|priced-usd-payment-undefined-card|manual-creation|automatic-capture',
+			],
+		] )(
+			'keys the context on %s',
+			( _, flags, isManualCapture, expectedContext ) => {
+				setParams( {
+					flags,
+					is_manual_capture: isManualCapture,
+					stripe: {
+						publishableKey: PUBLISHABLE_KEY,
+						accountId: ACCOUNT_ID,
+					},
+				} );
+
+				expect( getRememberedAvailabilityContext( CHECK_KEY ) ).toBe(
+					expectedContext
+				);
+			}
+		);
 
 		it.each( [
 			[

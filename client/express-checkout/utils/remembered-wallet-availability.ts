@@ -6,8 +6,11 @@ import { getExpressCheckoutData } from '.';
 /**
  * Which express checkout wallets a device offered on an earlier page view, so
  * that the Cart and Checkout blocks can answer at once on the next one.
- * Nothing about the shopper is stored: three booleans and when they were
- * checked, keyed by the account and the check they answer.
+ * Stored: three booleans and when they were checked, keyed by the store's
+ * Stripe account (publishable key and account ID) and the settings the check
+ * depends on: currency, enabled methods, whether the cart saves the payment
+ * method, whether it is empty, and the capture and confirmation settings.
+ * Nothing about the shopper.
  */
 export type WalletAvailability = {
 	applePay: boolean;
@@ -52,7 +55,14 @@ export function getRememberedAvailabilityContext(
 	) {
 		return null;
 	}
-	return `${ publishableKey }|${ accountId }|${ checkKey }`;
+	// Both change the options Stripe gets, so they are part of the check.
+	const useConfirmationToken =
+		getExpressCheckoutData( 'flags' )?.isEceUsingConfirmationTokens ?? true;
+	const isManualCaptureEnabled =
+		getExpressCheckoutData( 'is_manual_capture' ) ?? false;
+	return `${ publishableKey }|${ accountId }|${ checkKey }|${
+		useConfirmationToken ? 'confirmation-tokens' : 'manual-creation'
+	}|${ isManualCaptureEnabled ? 'manual-capture' : 'automatic-capture' }`;
 }
 
 // A blocked, full or corrupt storage means nothing is remembered.

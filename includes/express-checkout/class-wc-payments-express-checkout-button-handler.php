@@ -283,7 +283,9 @@ class WC_Payments_Express_Checkout_Button_Handler {
 					 * page view can show them at once while the check runs again after the page has loaded.
 					 *
 					 * Return false to check the express buttons' availability on every page view, as before.
-					 * Nothing about the shopper is stored: only which wallets the device offered, and when.
+					 * What is stored: which wallets the device offered and when, keyed by the store's Stripe
+					 * account and the settings the check depends on (currency, enabled methods, whether the
+					 * cart saves the payment method, capture and confirmation settings). Nothing about the shopper.
 					 *
 					 * @since 11.4.0
 					 *
