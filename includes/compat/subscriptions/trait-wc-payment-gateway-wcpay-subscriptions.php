@@ -17,6 +17,7 @@ use WCPay\Exceptions\Order_Not_Found_Exception;
 use WCPay\Logger;
 use WCPay\Payment_Information;
 use WCPay\Session_Rate_Limiter;
+use WCPay\Constants\Order_Mode;
 use WCPay\Constants\Payment_Type;
 use WCPay\Constants\Payment_Initiated_By;
 use WCPay\PaymentMethods\Configs\Definitions\AmazonPayDefinition;
@@ -647,18 +648,7 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 		// and later renewals inherit the subscription's customer, so a stale one would fail every renewal from now on.
 		$renewal_customer_id = $this->order_service->get_customer_id_for_order( $renewal_order );
 		if ( ! empty( $renewal_customer_id ) ) {
-			$subscription_customer_id = $this->order_service->get_customer_id_for_order( $subscription );
-			$this->order_service->set_customer_id_for_order( $subscription, $renewal_customer_id );
-			if ( $subscription_customer_id !== $renewal_customer_id ) {
-				$subscription->add_order_note(
-					sprintf(
-						/* translators: %1$s: previous Stripe customer ID, %2$s: new Stripe customer ID. */
-						__( 'WooPayments changed this subscription\'s Stripe customer ID from %1$s to %2$s to match its payment method.', 'woocommerce-payments' ),
-						esc_html( '' === $subscription_customer_id ? __( '(none)', 'woocommerce-payments' ) : $subscription_customer_id ),
-						esc_html( $renewal_customer_id )
-					)
-				);
-			}
+			$this->set_order_customer_id( $subscription, $renewal_customer_id );
 		}
 	}
 
@@ -811,7 +801,116 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 			return;
 		}
 
+		$previous_token = $this->get_payment_token( $subscription );
 		$this->add_token_to_order( $subscription, $token );
+
+		// Subscriptions saves payment meta on every subscription save, so only a card the admin actually changed
+		// may move the customer. Otherwise an unrelated save could replace a customer that owns the card.
+		// The same hook also copies a subscription's card to an unpaid renewal order before a retry.
+		if ( is_null( $previous_token ) || $previous_token->get_id() !== $token->get_id() ) {
+			$this->set_order_customer_id_from_token( $subscription, $token );
+		}
+	}
+
+	/**
+	 * Points a subscription or renewal order at the Stripe customer of its saved card's owner.
+	 *
+	 * Stripe charges a saved card only with the customer that owns it, and renewals use the subscription's stored
+	 * customer. When an admin moves a subscription to another user and picks that user's card, the stored customer
+	 * would otherwise stay with the previous user and every renewal would fail.
+	 *
+	 * @param WC_Order         $order The subscription or renewal order to update.
+	 * @param WC_Payment_Token $token The card now saved on it.
+	 */
+	private function set_order_customer_id_from_token( $order, WC_Payment_Token $token ) {
+		// User 0 would make the lookup fall back to the session, which in admin is the admin's own customer.
+		$user_id = (int) $token->get_user_id();
+		if ( 0 === $user_id ) {
+			return;
+		}
+
+		// Customer IDs differ between test and live mode, so a lookup in the other mode would return the wrong one.
+		$order_mode   = $this->get_stored_payment_mode( $order );
+		$current_mode = WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION;
+		if ( '' !== $order_mode && $current_mode !== $order_mode ) {
+			return;
+		}
+
+		// Without a customer for the owner, keep the stored one: an empty ID would make the renewal create a new
+		// customer, which can't own this card either.
+		$customer_id = $this->customer_service->get_customer_id_by_user_id( $user_id );
+		if ( empty( $customer_id ) ) {
+			return;
+		}
+
+		$this->set_order_customer_id( $order, $customer_id );
+	}
+
+	/**
+	 * Returns the mode a subscription or order was paid in, or an empty string when it is unknown.
+	 *
+	 * Subscriptions created at checkout copy the order's meta before the payment records its mode, so they often
+	 * have none of their own; their parent order has it. An unpaid renewal order has no mode until it is paid, so
+	 * its subscription's mode is used.
+	 *
+	 * @param WC_Order $order The subscription or order.
+	 *
+	 * @return string
+	 */
+	private function get_stored_payment_mode( $order ): string {
+		$mode = $this->get_own_or_parent_payment_mode( $order );
+		if ( '' !== $mode || ! function_exists( 'wcs_get_subscriptions_for_renewal_order' ) ) {
+			return $mode;
+		}
+
+		foreach ( wcs_get_subscriptions_for_renewal_order( $order ) as $subscription ) {
+			if ( $subscription instanceof WC_Order ) {
+				return $this->get_own_or_parent_payment_mode( $subscription );
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Returns the mode stored on an order, or on its parent order when it has none.
+	 *
+	 * @param WC_Order $order The subscription or order.
+	 *
+	 * @return string
+	 */
+	private function get_own_or_parent_payment_mode( $order ): string {
+		$mode = (string) $order->get_meta( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, true );
+		if ( '' !== $mode || ! is_callable( [ $order, 'get_parent' ] ) ) {
+			return $mode;
+		}
+
+		$parent = $order->get_parent();
+
+		return $parent instanceof WC_Order ? (string) $parent->get_meta( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, true ) : '';
+	}
+
+	/**
+	 * Stores the Stripe customer ID on a subscription or order, with a note when it changes.
+	 *
+	 * @param WC_Order $order       The subscription or order to update.
+	 * @param string   $customer_id The Stripe customer ID that owns the payment method.
+	 */
+	private function set_order_customer_id( $order, string $customer_id ) {
+		$previous_customer_id = $this->order_service->get_customer_id_for_order( $order );
+		if ( $previous_customer_id === $customer_id ) {
+			return;
+		}
+
+		$this->order_service->set_customer_id_for_order( $order, $customer_id );
+		$order->add_order_note(
+			sprintf(
+				/* translators: %1$s: previous Stripe customer ID, %2$s: new Stripe customer ID. */
+				__( 'WooPayments changed the Stripe customer ID from %1$s to %2$s to match the payment method.', 'woocommerce-payments' ),
+				esc_html( '' === $previous_customer_id ? __( '(none)', 'woocommerce-payments' ) : $previous_customer_id ),
+				esc_html( $customer_id )
+			)
+		);
 	}
 
 	/**
