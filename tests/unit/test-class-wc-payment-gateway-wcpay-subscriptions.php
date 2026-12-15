@@ -658,6 +658,57 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
 	}
 
+	public function test_scheduled_subscription_payment_syncs_renewal_customer_id_from_a_later_subscription() {
+		$unrelated_subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$repaired_subscription  = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$renewal_order          = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+		$this->mock_wcs_get_subscriptions_for_renewal_order(
+			[
+				$unrelated_subscription->get_id() => $unrelated_subscription,
+				$repaired_subscription->get_id()  => $repaired_subscription,
+			]
+		);
+
+		$this->mock_customer_service
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'set_customer' )
+			->with( 'cus_card_owner' );
+		$request->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention() );
+
+		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
+	}
+
+	public function test_scheduled_subscription_payment_keeps_renewal_customer_id_when_subscription_mode_differs() {
+		$subscription = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$subscription->update_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'prod' : 'test' );
+		$subscription->save();
+
+		// An unpaid renewal order has no mode of its own until it is paid, so its subscription's mode is used.
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( [ $subscription->get_id() => $subscription ] );
+
+		$this->mock_customer_service
+			->expects( $this->never() )
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'set_customer' )
+			->with( 'cus_previous_owner' );
+		$request->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention() );
+
+		$this->wcpay_gateway->scheduled_subscription_payment( $renewal_order->get_total(), $renewal_order );
+	}
+
 	public function test_scheduled_subscription_payment_with_saved_customer_id() {
 		$saved_customer_id = self::CUSTOMER_ID . '_old';
 
@@ -1403,6 +1454,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_meta_in_order_tokens_sets_card_owner_customer_id_when_card_changes() {
+		$this->mock_wcs_is_subscription( true );
 		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
 		$subscription->add_payment_token( WC_Helper_Token::create_token( 'pm_previous_card', self::USER_ID + 1 ) );
 		$new_token = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
@@ -1423,6 +1475,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_meta_in_order_tokens_does_not_add_note_when_customer_id_already_matches() {
+		$this->mock_wcs_is_subscription( true );
 		$subscription = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
 		$new_token    = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
 
@@ -1437,13 +1490,15 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_meta_in_order_tokens_keeps_customer_id_when_card_is_unchanged() {
+		$this->mock_wcs_is_subscription( true );
 		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
 		$token        = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
 		$subscription->add_payment_token( $token );
 
 		$this->mock_customer_service
 			->expects( $this->never() )
-			->method( 'get_customer_id_by_user_id' );
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
 
 		$this->wcpay_gateway->save_meta_in_order_tokens( $subscription, 'wc_order_tokens', 'token', strval( $token->get_id() ) );
 
@@ -1451,6 +1506,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_meta_in_order_tokens_keeps_customer_id_when_subscription_mode_differs() {
+		$this->mock_wcs_is_subscription( true );
 		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
 		$subscription->update_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'prod' : 'test' );
 		$subscription->save();
@@ -1458,7 +1514,8 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_customer_service
 			->expects( $this->never() )
-			->method( 'get_customer_id_by_user_id' );
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
 
 		$this->wcpay_gateway->save_meta_in_order_tokens( $subscription, 'wc_order_tokens', 'token', strval( $new_token->get_id() ) );
 
@@ -1466,6 +1523,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_meta_in_order_tokens_keeps_customer_id_when_parent_order_mode_differs() {
+		$this->mock_wcs_is_subscription( true );
 		$parent_order = WC_Helper_Order::create_order( self::USER_ID );
 		$parent_order->update_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'prod' : 'test' );
 		$parent_order->save();
@@ -1490,55 +1548,70 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_customer_service
 			->expects( $this->never() )
-			->method( 'get_customer_id_by_user_id' );
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
 
 		$this->wcpay_gateway->save_meta_in_order_tokens( $subscription, 'wc_order_tokens', 'token', strval( $new_token->get_id() ) );
 
 		$this->assertSame( 'cus_previous_owner', wc_get_order( $subscription->get_id() )->get_meta( '_stripe_customer_id', true ) );
 	}
 
-	public function test_save_meta_in_order_tokens_sets_card_owner_customer_id_on_unpaid_renewal_order() {
-		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
-		$renewal_order->add_payment_token( WC_Helper_Token::create_token( 'pm_failed_card', self::USER_ID ) );
-		$subscription_token = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
+	public function test_save_meta_in_order_tokens_sets_card_owner_customer_id_when_mode_matches() {
+		$this->mock_wcs_is_subscription( true );
+		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$subscription->update_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'test' : 'prod' );
+		$subscription->save();
+		$new_token = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
 
 		$this->mock_customer_service
 			->method( 'get_customer_id_by_user_id' )
 			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
 
-		// Subscriptions' wcs_copy_payment_method_to_order() saves the subscription's card on the unpaid renewal
-		// before a retry, which reaches this method through wcs_save_other_payment_meta.
-		$this->wcpay_gateway->save_meta_in_order_tokens( $renewal_order, 'wc_order_tokens', 'token', strval( $subscription_token->get_id() ) );
+		$this->wcpay_gateway->save_meta_in_order_tokens( $subscription, 'wc_order_tokens', 'token', strval( $new_token->get_id() ) );
 
-		$renewal_order_tokens = wc_get_order( $renewal_order->get_id() )->get_payment_tokens();
-		$this->assertSame( $subscription_token->get_id(), end( $renewal_order_tokens ) );
-		$this->assertSame( 'cus_card_owner', wc_get_order( $renewal_order->get_id() )->get_meta( '_stripe_customer_id', true ) );
-		$this->assertContains(
-			'WooPayments changed the Stripe customer ID from cus_previous_owner to cus_card_owner to match the payment method.',
-			wp_list_pluck( wc_get_order_notes( [ 'order_id' => $renewal_order->get_id() ] ), 'content' )
-		);
+		$this->assertSame( 'cus_card_owner', wc_get_order( $subscription->get_id() )->get_meta( '_stripe_customer_id', true ) );
 	}
 
-	public function test_save_meta_in_order_tokens_keeps_customer_id_when_renewal_subscription_mode_differs() {
-		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
-		$subscription->update_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'prod' : 'test' );
-		$subscription->save();
-		$this->mock_wcs_get_subscriptions_for_renewal_order( [ $subscription->get_id() => $subscription ] );
-
-		// An unpaid renewal order has no mode of its own until it is paid.
-		$renewal_order      = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+	public function test_save_meta_in_order_tokens_keeps_customer_id_on_renewal_order() {
+		$this->mock_wcs_is_subscription( false );
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->add_payment_token( WC_Helper_Token::create_token( 'pm_failed_card', self::USER_ID ) );
 		$subscription_token = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
 
 		$this->mock_customer_service
 			->expects( $this->never() )
-			->method( 'get_customer_id_by_user_id' );
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
 
+		// Subscriptions' wcs_copy_payment_method_to_order() saves the subscription's card on an unpaid renewal,
+		// which reaches this method through wcs_save_other_payment_meta. append_payment_meta() has already given
+		// the renewal its subscription's customer.
 		$this->wcpay_gateway->save_meta_in_order_tokens( $renewal_order, 'wc_order_tokens', 'token', strval( $subscription_token->get_id() ) );
 
+		$renewal_order_tokens = wc_get_order( $renewal_order->get_id() )->get_payment_tokens();
+		$this->assertSame( $subscription_token->get_id(), end( $renewal_order_tokens ) );
 		$this->assertSame( 'cus_previous_owner', wc_get_order( $renewal_order->get_id() )->get_meta( '_stripe_customer_id', true ) );
 	}
 
+	public function test_save_meta_in_order_tokens_keeps_customer_id_on_stripe_billing_subscription() {
+		$this->mock_wcs_is_subscription( true );
+		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$subscription->update_meta_data( '_wcpay_subscription_id', 'sub_mock' );
+		$subscription->save();
+		$new_token = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
+
+		$this->mock_customer_service
+			->expects( $this->never() )
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
+
+		$this->wcpay_gateway->save_meta_in_order_tokens( $subscription, 'wc_order_tokens', 'token', strval( $new_token->get_id() ) );
+
+		$this->assertSame( 'cus_previous_owner', wc_get_order( $subscription->get_id() )->get_meta( '_stripe_customer_id', true ) );
+	}
+
 	public function test_save_meta_in_order_tokens_keeps_customer_id_when_card_owner_has_no_customer() {
+		$this->mock_wcs_is_subscription( true );
 		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
 		$new_token    = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID );
 
@@ -1553,12 +1626,14 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_meta_in_order_tokens_keeps_customer_id_when_card_has_no_owner() {
+		$this->mock_wcs_is_subscription( true );
 		$subscription = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
 		$new_token    = WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, 0 );
 
 		$this->mock_customer_service
 			->expects( $this->never() )
-			->method( 'get_customer_id_by_user_id' );
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
 
 		$this->wcpay_gateway->save_meta_in_order_tokens( $subscription, 'wc_order_tokens', 'token', strval( $new_token->get_id() ) );
 
@@ -1805,6 +1880,38 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 			'WooPayments changed the Stripe customer ID from cus_previous_owner to cus_card_owner to match the payment method.',
 			wp_list_pluck( wc_get_order_notes( [ 'order_id' => $renewal_order->get_id() ] ), 'content' )
 		);
+	}
+
+	public function test_append_payment_meta_keeps_renewal_order_customer_id_when_subscription_has_no_card() {
+		$subscription = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$subscription->set_payment_method( $this->wcpay_gateway->id );
+		$subscription->save();
+
+		// With no card to copy, the renewal keeps its own card, so it must keep that card's customer.
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->set_payment_method( $this->wcpay_gateway->id );
+		$renewal_order->add_payment_token( WC_Helper_Token::create_token( 'pm_renewal_card', self::USER_ID ) );
+		$renewal_order->save();
+
+		$this->wcpay_gateway->append_payment_meta( [], $renewal_order, $subscription );
+
+		$this->assertSame( 'cus_previous_owner', wc_get_order( $renewal_order->get_id() )->get_meta( '_stripe_customer_id', true ) );
+	}
+
+	public function test_append_payment_meta_keeps_renewal_order_customer_id_for_stripe_billing_subscription() {
+		$subscription = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$subscription->set_payment_method( $this->wcpay_gateway->id );
+		$subscription->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
+		$subscription->update_meta_data( '_wcpay_subscription_id', 'sub_mock' );
+		$subscription->save();
+
+		$renewal_order = $this->create_subscription_with_customer_id( self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->set_payment_method( $this->wcpay_gateway->id );
+		$renewal_order->save();
+
+		$this->wcpay_gateway->append_payment_meta( [], $renewal_order, $subscription );
+
+		$this->assertSame( 'cus_previous_owner', wc_get_order( $renewal_order->get_id() )->get_meta( '_stripe_customer_id', true ) );
 	}
 
 	public function test_append_payment_meta_keeps_renewal_order_customer_id_when_it_matches() {

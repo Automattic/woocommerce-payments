@@ -566,8 +566,8 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 			if ( '' !== $subscription_customer_id && $subscription_customer_id !== $renewal_customer_id ) {
 				// The card decides the customer: a renewal still holding the previous owner's card keeps its customer.
 				$this->set_order_customer_id_from_token( $renewal_order, $token );
+				return;
 			}
-			return;
 		}
 	}
 
@@ -708,6 +708,9 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 	/**
 	 * Append payment meta if order and subscription are using WCPay as payment method and if passed payment meta is an array.
 	 *
+	 * Also saves the subscription's Stripe customer ID on the order, with an order note when it changes, so the card
+	 * copied to the order is charged with the customer that owns it.
+	 *
 	 * @param array           $payment_meta Associative array of meta data required for automatic payments.
 	 * @param WC_Order        $order        The subscription's related order.
 	 * @param WC_Subscription $subscription The subscription order.
@@ -725,9 +728,10 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 
 		// Subscriptions copies the card to an unpaid renewal order before a retry or after a card update. The renewal
 		// keeps the customer it was created with, so if the subscription's customer was repaired since, the copied
-		// card would still be charged with the old customer.
+		// card would still be charged with the old customer. Without a card to copy, the order keeps its own card,
+		// so it keeps the customer that goes with it.
 		$subscription_customer_id = $this->order_service->get_customer_id_for_order( $subscription );
-		if ( '' !== $subscription_customer_id ) {
+		if ( '' !== $subscription_customer_id && null !== $this->get_payment_token( $subscription ) && ! $this->is_stripe_billing_order( $subscription ) ) {
 			$this->set_order_customer_id( $order, $subscription_customer_id );
 		}
 
@@ -848,8 +852,10 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 
 		// Subscriptions saves payment meta on every subscription save, so only a card the admin actually changed
 		// may move the customer. Otherwise an unrelated save could replace a customer that owns the card.
-		// The same hook also copies a subscription's card to an unpaid renewal order before a retry.
-		if ( is_null( $previous_token ) || $previous_token->get_id() !== $token->get_id() ) {
+		// The same hook also copies a subscription's card to an unpaid renewal order; append_payment_meta() has
+		// already given that order its subscription's customer, so only subscriptions are updated here.
+		$is_subscription = function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $subscription );
+		if ( $is_subscription && ( is_null( $previous_token ) || $previous_token->get_id() !== $token->get_id() ) ) {
 			$this->set_order_customer_id_from_token( $subscription, $token );
 		}
 	}
@@ -868,6 +874,11 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 		// User 0 would make the lookup fall back to the session, which in admin is the admin's own customer.
 		$user_id = (int) $token->get_user_id();
 		if ( 0 === $user_id ) {
+			return;
+		}
+
+		// A Stripe Billing subscription stays attached to its customer in Stripe, whatever is stored here.
+		if ( $this->is_stripe_billing_order( $order ) ) {
 			return;
 		}
 
@@ -906,12 +917,25 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 		}
 
 		foreach ( wcs_get_subscriptions_for_renewal_order( $order ) as $subscription ) {
-			if ( $subscription instanceof WC_Order ) {
-				return $this->get_own_or_parent_payment_mode( $subscription );
+			$mode = $subscription instanceof WC_Order ? $this->get_own_or_parent_payment_mode( $subscription ) : '';
+			if ( '' !== $mode ) {
+				return $mode;
 			}
 		}
 
 		return '';
+	}
+
+	/**
+	 * Whether a subscription or its renewal order is billed through Stripe Billing (WooPayments Subscriptions).
+	 *
+	 * @param WC_Order $order The subscription or renewal order.
+	 *
+	 * @return bool
+	 */
+	private function is_stripe_billing_order( $order ): bool {
+		return class_exists( 'WC_Payments_Subscription_Service' )
+			&& $order->meta_exists( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY );
 	}
 
 	/**
