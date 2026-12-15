@@ -47,12 +47,7 @@ export function getRememberedAvailabilityContext(
 	const stripe = getExpressCheckoutData( 'stripe' );
 	const publishableKey = stripe?.publishableKey;
 	const accountId = stripe?.accountId;
-	if (
-		typeof publishableKey !== 'string' ||
-		! publishableKey ||
-		typeof accountId !== 'string' ||
-		! accountId
-	) {
+	if ( ! publishableKey || ! accountId ) {
 		return null;
 	}
 	// Both change the options Stripe gets, so they are part of the check.
@@ -102,14 +97,7 @@ export function readRememberedAvailability(
 	context: string
 ): WalletAvailability | null {
 	const entry = readAll()[ context ];
-	if ( ! isFreshEntry( entry ) ) {
-		return null;
-	}
-	return {
-		applePay: entry.methods.applePay,
-		googlePay: entry.methods.googlePay,
-		amazonPay: entry.methods.amazonPay,
-	};
+	return isFreshEntry( entry ) ? entry.methods : null;
 }
 
 /**
