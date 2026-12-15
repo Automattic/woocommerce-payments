@@ -155,11 +155,7 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 		$this->mock_ece_button_helper->method( 'get_common_button_settings' )->willReturn( [] );
 		add_filter( 'wcpay_express_checkout_remember_wallet_availability', '__return_false' );
 
-		try {
-			$params = $this->system_under_test->get_express_checkout_params();
-		} finally {
-			remove_filter( 'wcpay_express_checkout_remember_wallet_availability', '__return_false' );
-		}
+		$params = $this->system_under_test->get_express_checkout_params();
 
 		$this->assertFalse( $params['flags']['isWalletAvailabilityRemembered'] );
 	}

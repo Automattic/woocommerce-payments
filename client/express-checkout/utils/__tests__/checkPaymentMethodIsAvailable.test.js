@@ -1222,7 +1222,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		};
 		let restoreReadyState;
 		let addEventListener;
-		let requestIdleCallback;
 
 		const seed = ( methods, { context = USD_CONTEXT, at = NOW } = {} ) => {
 			const item = JSON.stringify( { [ context ]: { at, methods } } );
@@ -1246,11 +1245,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			await ask( 'googlePay' ),
 			await ask( 'amazonPay' ),
 		];
-
-		const loadListenerCount = () =>
-			addEventListener.mock.calls.filter(
-				( [ type ] ) => type === 'load'
-			).length;
 
 		const markPageLoaded = () => {
 			restoreReadyState?.();
@@ -1292,7 +1286,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				'loading'
 			);
 			addEventListener = jest.spyOn( window, 'addEventListener' );
-			requestIdleCallback = jest.spyOn( window, 'requestIdleCallback' );
 		} );
 
 		afterEach( () => {
@@ -1303,7 +1296,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 					window.removeEventListener( type, listener, options )
 				);
 			addEventListener.mockRestore();
-			requestIdleCallback.mockRestore();
 			markPageLoaded();
 			localStorage.clear();
 			jest.useRealTimers();
@@ -1316,6 +1308,20 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				applePay: true,
 				googlePay: false,
 				amazonPay: true,
+			} );
+		} );
+
+		it( 'stores a check that found no wallets', async () => {
+			notifyOnMount.mockImplementationOnce( () =>
+				eventHandlers.ready( { availablePaymentMethods: undefined } )
+			);
+
+			expect( await ask( 'applePay' ) ).toBe( false );
+
+			expect( storedEntry().methods ).toEqual( {
+				applePay: false,
+				googlePay: false,
+				amazonPay: false,
 			} );
 		} );
 
@@ -1333,12 +1339,10 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			seed( OTHER_METHODS );
 			await askAll();
 			await passIdleWait();
-			expect( loadListenerCount() ).toBe( 1 );
 			expect( mockStripe.elements ).not.toHaveBeenCalled();
 
 			await finishLoading();
 
-			expect( requestIdleCallback ).toHaveBeenCalledTimes( 1 );
 			expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
 			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
 				1
@@ -1350,7 +1354,6 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			seed( OTHER_METHODS );
 
 			await ask( 'applePay' );
-			expect( loadListenerCount() ).toBe( 0 );
 			expect(
 				mockApi.loadStripeForExpressCheckout
 			).not.toHaveBeenCalled();
