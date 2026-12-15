@@ -119,7 +119,7 @@ class WC_Payments_Status {
 					'button'   => __( 'Clear', 'woocommerce-payments' ),
 					'desc'     => sprintf(
 						/* translators: %1$s: WooPayments */
-						__( 'This tool will clear all of the data %1$s has cached, such as account, onboarding and dispute data. %1$s fetches it again when it is next needed. It works before a %1$s account is set up, so use it when setting up %1$s gets stuck.', 'woocommerce-payments' ),
+						__( 'This tool will clear the data %1$s has cached, such as onboarding and dispute data, and refresh the account data instead of clearing it. %1$s fetches the cleared data again when it is next needed. It works before a %1$s account is set up, so use it when setting up %1$s gets stuck.', 'woocommerce-payments' ),
 						'WooPayments'
 					),
 					'callback' => [ $this, 'clear_cached_data' ],
@@ -266,7 +266,9 @@ class WC_Payments_Status {
 	 *
 	 * The account entry is force-refreshed instead of deleted: a failed refresh keeps the previous
 	 * account data, while a deleted entry would make a connected store look disconnected, and hide
-	 * WooPayments at checkout, until the next successful fetch.
+	 * WooPayments at checkout, until the next successful fetch. The refresh's result can't tell a
+	 * failure from a success (a failure returns the kept data), so the message says the account
+	 * data was refreshed where possible rather than claiming it was cleared.
 	 *
 	 * @return string Success or error message.
 	 */
@@ -285,7 +287,7 @@ class WC_Payments_Status {
 
 		return sprintf(
 			/* translators: %s: WooPayments */
-			__( '%s cached data cleared.', 'woocommerce-payments' ),
+			__( '%s cached data cleared. The account data was refreshed where possible and kept otherwise.', 'woocommerce-payments' ),
 			'WooPayments'
 		);
 	}

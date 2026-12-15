@@ -133,7 +133,7 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'Clear all WooPayments cached data', $tool['name'] );
 		$this->assertSame( 'Clear', $tool['button'] );
 		$this->assertSame(
-			'This tool will clear all of the data WooPayments has cached, such as account, onboarding and dispute data. WooPayments fetches it again when it is next needed. It works before a WooPayments account is set up, so use it when setting up WooPayments gets stuck.',
+			'This tool will clear the data WooPayments has cached, such as onboarding and dispute data, and refresh the account data instead of clearing it. WooPayments fetches the cleared data again when it is next needed. It works before a WooPayments account is set up, so use it when setting up WooPayments gets stuck.',
 			$tool['desc']
 		);
 		$this->assertSame( [ $this->status, 'clear_cached_data' ], $tool['callback'] );
@@ -150,7 +150,7 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 
 		$result = $this->status->clear_cached_data();
 
-		$this->assertSame( 'WooPayments cached data cleared.', $result );
+		$this->assertSame( 'WooPayments cached data cleared. The account data was refreshed where possible and kept otherwise.', $result );
 		foreach ( array_diff( Database_Cache::ALL_KEYS, [ Database_Cache::ACCOUNT_KEY ] ) as $key ) {
 			$this->assertFalse( get_option( $key ), "Cache entry $key was not cleared." );
 		}
