@@ -27,6 +27,12 @@
 .wcpay-settings-screen__controls {
 	.payment-methods-list {
 		margin-block-end: 0;
+
+		.payment-method-item,
+		.payment-method-item:not( :last-child ),
+		.payment-method-item:first-child {
+			box-shadow: none;
+		}
 	}
 
 	.payment-method-item {

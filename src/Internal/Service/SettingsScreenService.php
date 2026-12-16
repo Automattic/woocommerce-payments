@@ -202,22 +202,13 @@ class SettingsScreenService {
 				'label' => $label,
 			];
 		};
-		$select   = static function ( string $id, string $label, array $options ): array {
-			return [
-				'id'       => $id,
-				'type'     => 'text',
-				'label'    => $label,
-				'Edit'     => 'select',
-				'elements' => array_map(
-					static fn( $value, $option_label ) => [
-						'value' => $value,
-						'label' => $option_label,
-					],
-					array_keys( $options ),
-					$options
-				),
-			];
-		};
+		$select   = fn( string $id, string $label, array $options ): array => [
+			'id'       => $id,
+			'type'     => 'text',
+			'label'    => $label,
+			'Edit'     => 'select',
+			'elements' => $this->format_select_elements( $options ),
+		];
 
 		$intervals = [
 			'daily'   => __( 'Daily', 'woocommerce-payments' ),
@@ -328,13 +319,7 @@ class SettingsScreenService {
 		}
 
 		// The payment methods control shows the express checkouts too, in tabs inside its card.
-		$payment_methods = [
-			'id'     => 'enabled_payment_method_ids',
-			'layout' => [
-				'type'          => 'regular',
-				'labelPosition' => 'none',
-			],
-		];
+		$payment_methods = $this->unlabelled_field( 'enabled_payment_method_ids' );
 
 		// Frequency and day sit side by side.
 		$payout_schedule     = [
@@ -342,30 +327,23 @@ class SettingsScreenService {
 			'layout'   => [ 'type' => 'row' ],
 			'children' => [ 'deposit_schedule_interval', 'deposit_schedule_weekly_anchor', 'deposit_schedule_monthly_anchor' ],
 		];
-		$unlabelled          = static fn( string $id ): array => [
-			'id'     => $id,
-			'layout' => [
-				'type'          => 'regular',
-				'labelPosition' => 'none',
-			],
-		];
-		$payout_bank_account = $unlabelled( 'payout_bank_account' );
-		$fraud_rules_link    = $unlabelled( 'fraud_rules_link' );
+		$payout_bank_account = $this->unlabelled_field( 'payout_bank_account' );
+		$fraud_rules_link    = $this->unlabelled_field( 'fraud_rules_link' );
 
 		$cards = [
-			'fraud-protection'        => [ __( 'Fraud protection', 'woocommerce-payments' ), [ $unlabelled( 'fraud_protection_error' ), 'current_protection_level', $fraud_rules_link ] ],
-			'payouts'                 => [ __( 'Payout schedule', 'woocommerce-payments' ), [ $unlabelled( 'payout_schedule_notice' ), $payout_schedule, $payout_bank_account ] ],
+			'fraud-protection'        => [ __( 'Fraud protection', 'woocommerce-payments' ), [ $this->unlabelled_field( 'fraud_protection_error' ), 'current_protection_level', $fraud_rules_link ] ],
+			'payouts'                 => [ __( 'Payout schedule', 'woocommerce-payments' ), [ $this->unlabelled_field( 'payout_schedule_notice' ), $payout_schedule, $payout_bank_account ] ],
 			'payment-methods'         => [ __( 'Payment methods', 'woocommerce-payments' ), [ $payment_methods ] ],
 			'transactions'            => [ __( 'Transaction preferences', 'woocommerce-payments' ), [ 'is_saved_cards_enabled', 'is_manual_capture_enabled', 'is_multi_currency_enabled', 'is_stripe_billing_enabled' ] ],
-			'account-details'         => [ __( 'Account details', 'woocommerce-payments' ), [ $unlabelled( 'account_details_summary' ), 'account_communications_email' ] ],
+			'account-details'         => [ __( 'Account details', 'woocommerce-payments' ), [ $this->unlabelled_field( 'account_details_summary' ), 'account_communications_email' ] ],
 			'customer-facing-details' => [ __( 'Customer-facing details', 'woocommerce-payments' ), [ 'account_statement_descriptor', 'account_statement_descriptor_kanji', 'account_statement_descriptor_kana', 'account_business_support_email', 'account_business_support_phone' ] ],
 			'debug'                   => [ __( 'Debug mode', 'woocommerce-payments' ), [ 'is_debug_log_enabled' ] ],
 		];
 
 		// Notices about the whole account sit above the cards; the connection card starts collapsed with its status badge.
 		$fields = [
-			$unlabelled( 'test_account_notice' ),
-			$unlabelled( 'account_status_notice' ),
+			$this->unlabelled_field( 'test_account_notice' ),
+			$this->unlabelled_field( 'account_status_notice' ),
 			[
 				'id'       => 'connection',
 				'label'    => __( 'WooPayments connection', 'woocommerce-payments' ),
@@ -380,23 +358,14 @@ class SettingsScreenService {
 						],
 					],
 				],
-				'children' => [ $unlabelled( 'is_test_mode_enabled' ) ],
+				'children' => [ $this->unlabelled_field( 'is_test_mode_enabled' ) ],
 			],
 		];
 		foreach ( $cards as $id => [ $label, $children ] ) {
 			if ( isset( self::CARD_DESCRIPTIONS[ $id ] ) ) {
-				array_unshift( $children, $unlabelled( self::CARD_DESCRIPTIONS[ $id ] ) );
+				array_unshift( $children, $this->unlabelled_field( self::CARD_DESCRIPTIONS[ $id ] ) );
 			}
-			$fields[] = [
-				'id'       => $id,
-				'label'    => $label,
-				'layout'   => [
-					'type'          => 'card',
-					'isCollapsible' => true,
-					'isOpened'      => true,
-				],
-				'children' => $children,
-			];
+			$fields[] = $this->collapsible_card( $id, $label, $children );
 		}
 
 		return $config->merge(
@@ -545,6 +514,61 @@ class SettingsScreenService {
 		}
 		$data = $response->get_data();
 		return new WP_REST_Response( array_merge( is_array( $data ) ? $data : [], [ 'id' => $id ] ) );
+	}
+
+	/**
+	 * Formats a `[ value => label ]` map into DataForm `elements`.
+	 *
+	 * @param array<string|int, string> $options Key-label pairs.
+	 * @return array<int, array{value: string|int, label: string}>
+	 */
+	private function format_select_elements( array $options ): array {
+		return array_map(
+			static fn( $value, $option_label ): array => [
+				'value' => $value,
+				'label' => $option_label,
+			],
+			array_keys( $options ),
+			$options
+		);
+	}
+
+	/**
+	 * Builds a DataForm field layout entry without a field label.
+	 *
+	 * @param string $id Field ID.
+	 * @return array
+	 */
+	private function unlabelled_field( string $id ): array {
+		return [
+			'id'     => $id,
+			'layout' => [
+				'type'          => 'regular',
+				'labelPosition' => 'none',
+			],
+		];
+	}
+
+	/**
+	 * Builds a collapsible DataForm card layout entry.
+	 *
+	 * @param string  $id        Card ID.
+	 * @param string  $label     Card title.
+	 * @param array[] $children  Field IDs or layout entries inside the card.
+	 * @param bool    $is_opened Whether the card starts expanded.
+	 * @return array
+	 */
+	private function collapsible_card( string $id, string $label, array $children, bool $is_opened = true ): array {
+		return [
+			'id'       => $id,
+			'label'    => $label,
+			'layout'   => [
+				'type'          => 'card',
+				'isCollapsible' => true,
+				'isOpened'      => $is_opened,
+			],
+			'children' => $children,
+		];
 	}
 
 	/**
