@@ -174,6 +174,7 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 		$this->assertJsonStringEqualsJsonString(
 			wp_json_encode(
 				[
+					'code'         => 'CHF',
 					'symbol'       => 'CHF',
 					'decimals'     => 3,
 					'decimal_sep'  => ',',
@@ -237,27 +238,18 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 	 * config loads, so it needs the code as well as the formatting fields.
 	 */
 	public function test_enqueue_async_renderer_localizes_currency_code() {
-		$force_eur = function () {
-			return 'EUR';
+		$force_eur = static function () {
+			return Currency_Code::EURO;
 		};
 		add_filter( 'woocommerce_currency', $force_eur, 901 );
 
-		wp_register_script( 'wcpay-multi-currency-async-renderer', false, [], '1.0', true );
+		try {
+			[ $config ] = $this->enqueue_renderer_assets();
+		} finally {
+			remove_filter( 'woocommerce_currency', $force_eur, 901 );
+		}
 
-		$this->mock_multi_currency
-			->method( 'register_script_with_dependencies' )
-			->willReturn( null );
-		$this->mock_multi_currency
-			->method( 'get_file_version' )
-			->willReturn( '1.0' );
-
-		$this->renderer->enqueue_async_renderer();
-
-		$data = wp_scripts()->get_data( 'wcpay-multi-currency-async-renderer', 'data' );
-
-		$this->assertStringContainsString( '"defaultCurrency":{"code":"EUR"', $data );
-
-		remove_filter( 'woocommerce_currency', $force_eur, 901 );
+		$this->assertSame( 'EUR', $config['defaultCurrency']['code'] );
 	}
 
 	/**
