@@ -415,10 +415,14 @@ class Duplicate_Payment_Prevention_Service {
 	 * matching cart hash.
 	 *
 	 * A renewal order created from its subscription carries the hash copied from the subscription, such as the parent
-	 * order's, so a matching hash says nothing about the cart. A matching hash does mean a resubmitted cart when the
-	 * paid order renews or resubscribes to the same subscription and the current order came from checkout:
-	 * resubscribe and early renewal orders are created at checkout, so a second submission of the same cart creates
-	 * a second such order.
+	 * order's, so a matching hash says nothing about the cart. Resubscribe and early renewal orders are created at
+	 * checkout, so a second submission of the same cart creates a second such order for the same subscription, which
+	 * this treats as a duplicate.
+	 *
+	 * The hash can't tell a resubmission from a second, deliberate early renewal of the same subscription: on classic
+	 * checkout, Subscriptions copies the subscription's hash onto every early renewal order, replacing the cart's. That
+	 * second renewal is deleted only while the session still names the first one, paid without its order-received page
+	 * loading. Nothing is charged, and the deletion clears the session, so the shopper's next attempt goes through.
 	 *
 	 * @param WC_Order $current_order Current order in process_payment.
 	 * @param WC_Order $session_order The paid order named in the session.
