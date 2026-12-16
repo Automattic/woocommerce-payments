@@ -1,0 +1,28 @@
+name: PCI Sentinel delivery test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  delivery-test:
+    name: Send labeled PCI Sentinel test
+    if: >-
+      github.repository == 'Automattic/woocommerce-payments' &&
+      github.ref == 'refs/heads/develop' &&
+      github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send test notification
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa
+        with:
+          webhook: ${{ secrets.BRANCH_PROTECTION_ALERT_SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          errors: true
+          retries: 0
+          payload: |
+            {
+              "text": "[TEST — NO ACTION REQUIRED] PCI Sentinel delivery verification. No branch protection rule changed. Reference: WOOPMNT-6229-PCI-${{ github.run_id }}"
+            }
