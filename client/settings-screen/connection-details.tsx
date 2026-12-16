@@ -1,9 +1,15 @@
 /**
  * External dependencies
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Badge, Button, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
+
+/**
+ * Internal dependencies
+ */
+import TestModeConfirmationModal from '../settings/general-settings/test-mode-confirm-modal';
+import { recordEvent } from 'wcpay/tracks';
 
 type Settings = Record< string, unknown >;
 
@@ -38,6 +44,7 @@ export const ConnectionStatusBadge = ( { item }: { item: Settings } ) => {
  * in `@wordpress/ui` (WordPress/gutenberg#86676).
  */
 export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
+	const [ isTestModeModalOpen, setTestModeModalOpen ] = useState( false );
 	const isTest = isTestModeActive( data );
 	const isLocked = isTestAccount( data ) || data.is_dev_mode_enabled === true;
 	const accountStatus = wcpaySettings.accountStatus;
@@ -51,162 +58,195 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
 
 	return (
-		<ul className="wcpay-settings-screen__item-group">
-			<li className="wcpay-settings-screen__item-group-row">
-				<Stack
-					direction="row"
-					justify="space-between"
-					align="center"
-					gap="md"
-				>
+		<>
+			<ul className="wcpay-settings-screen__item-group">
+				<li className="wcpay-settings-screen__item-group-row">
+					<Stack
+						direction="row"
+						justify="space-between"
+						align="center"
+						gap="md"
+					>
+						<Stack direction="column" gap="xs">
+							<Stack direction="row" align="center" gap="sm">
+								<Text className="wcpay-settings-screen__item-label">
+									{ __(
+										'Connection status',
+										'woocommerce-payments'
+									) }
+								</Text>
+								<Badge intent={ isTest ? 'medium' : 'stable' }>
+									{ isTest
+										? __( 'Test', 'woocommerce-payments' )
+										: __( 'Live', 'woocommerce-payments' ) }
+								</Badge>
+							</Stack>
+							<Text
+								variant="body-sm"
+								className="wcpay-settings-screen__item-muted"
+							>
+								{ isTest
+									? __(
+											'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
+											'woocommerce-payments'
+										)
+									: __(
+											'WooPayments is accepting real payments.',
+											'woocommerce-payments'
+										) }
+							</Text>
+						</Stack>
+						<Button
+							className="wcpay-settings-screen__connection-action"
+							variant="outline"
+							size="compact"
+							disabled={ isLocked }
+							onClick={ () => {
+								if ( isTest ) {
+									onChange( { is_test_mode_enabled: false } );
+								} else {
+									setTestModeModalOpen( true );
+								}
+							} }
+						>
+							{ isTest
+								? __(
+										'Switch to live mode',
+										'woocommerce-payments'
+									)
+								: __(
+										'Switch to test mode',
+										'woocommerce-payments'
+									) }
+						</Button>
+					</Stack>
+				</li>
+
+				<li className="wcpay-settings-screen__item-group-row">
 					<Stack direction="column" gap="xs">
 						<Stack direction="row" align="center" gap="sm">
 							<Text className="wcpay-settings-screen__item-label">
 								{ __(
-									'Connection status',
+									'Accepting payments',
 									'woocommerce-payments'
 								) }
 							</Text>
-							<Badge intent={ isTest ? 'medium' : 'stable' }>
-								{ isTest
-									? __( 'Test', 'woocommerce-payments' )
-									: __( 'Live', 'woocommerce-payments' ) }
+							<Badge
+								intent={ paymentsEnabled ? 'stable' : 'high' }
+							>
+								{ paymentsEnabled
+									? __( 'Active', 'woocommerce-payments' )
+									: __(
+											'Restricted',
+											'woocommerce-payments'
+										) }
 							</Badge>
 						</Stack>
 						<Text
 							variant="body-sm"
 							className="wcpay-settings-screen__item-muted"
 						>
-							{ isTest
-								? __(
-										'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
-										'woocommerce-payments'
-									)
-								: __(
-										'WooPayments is accepting real payments.',
-										'woocommerce-payments'
-									) }
-						</Text>
-					</Stack>
-					<Button
-						className="wcpay-settings-screen__connection-action"
-						variant="outline"
-						size="compact"
-						disabled={ isLocked }
-						onClick={ () =>
-							onChange( { is_test_mode_enabled: ! isTest } )
-						}
-					>
-						{ isTest
-							? __(
-									'Switch to live mode',
+							{ paymentsEnabled ? (
+								__(
+									'Customers can pay at checkout.',
 									'woocommerce-payments'
 								)
-							: __(
-									'Switch to test mode',
-									'woocommerce-payments'
-								) }
-					</Button>
-				</Stack>
-			</li>
-
-			<li className="wcpay-settings-screen__item-group-row">
-				<Stack direction="column" gap="xs">
-					<Stack direction="row" align="center" gap="sm">
-						<Text className="wcpay-settings-screen__item-label">
-							{ __(
-								'Accepting payments',
-								'woocommerce-payments'
+							) : (
+								<>
+									{ __(
+										'Payments are currently restricted.',
+										'woocommerce-payments'
+									) }{ ' ' }
+									{ overviewUrl && (
+										<Link href={ overviewUrl }>
+											{ __(
+												'View payments overview',
+												'woocommerce-payments'
+											) }
+										</Link>
+									) }
+								</>
 							) }
 						</Text>
-						<Badge intent={ paymentsEnabled ? 'stable' : 'high' }>
-							{ paymentsEnabled
-								? __( 'Active', 'woocommerce-payments' )
-								: __( 'Restricted', 'woocommerce-payments' ) }
-						</Badge>
 					</Stack>
-					<Text
-						variant="body-sm"
-						className="wcpay-settings-screen__item-muted"
-					>
-						{ paymentsEnabled ? (
-							__(
-								'Customers can pay at checkout.',
-								'woocommerce-payments'
-							)
-						) : (
-							<>
+				</li>
+
+				<li className="wcpay-settings-screen__item-group-row">
+					<Stack direction="column" gap="xs">
+						<Stack direction="row" align="center" gap="sm">
+							<Text className="wcpay-settings-screen__item-label">
 								{ __(
-									'Payments are currently restricted.',
+									'Receiving payouts',
 									'woocommerce-payments'
-								) }{ ' ' }
-								{ overviewUrl && (
-									<Link href={ overviewUrl }>
-										{ __(
-											'View overview',
+								) }
+							</Text>
+							<Badge
+								intent={ payoutsEnabled ? 'stable' : 'high' }
+							>
+								{ payoutsEnabled
+									? __( 'Active', 'woocommerce-payments' )
+									: __(
+											'Restricted',
 											'woocommerce-payments'
 										) }
-									</Link>
-								) }
-							</>
-						) }
-					</Text>
-				</Stack>
-			</li>
-
-			<li className="wcpay-settings-screen__item-group-row">
-				<Stack direction="column" gap="xs">
-					<Stack direction="row" align="center" gap="sm">
-						<Text className="wcpay-settings-screen__item-label">
-							{ __(
-								'Receiving payouts',
-								'woocommerce-payments'
+							</Badge>
+						</Stack>
+						<Text
+							variant="body-sm"
+							className="wcpay-settings-screen__item-muted"
+						>
+							{ payoutsEnabled ? (
+								<>
+									{ __(
+										'Payouts are sent to your bank account.',
+										'woocommerce-payments'
+									) }{ ' ' }
+									{ payoutsUrl && (
+										<Link href={ payoutsUrl }>
+											{ __(
+												'View payouts',
+												'woocommerce-payments'
+											) }
+										</Link>
+									) }
+								</>
+							) : (
+								<>
+									{ __(
+										'Payouts are currently unavailable.',
+										'woocommerce-payments'
+									) }{ ' ' }
+									{ overviewUrl && (
+										<Link href={ overviewUrl }>
+											{ __(
+												'View payments overview',
+												'woocommerce-payments'
+											) }
+										</Link>
+									) }
+								</>
 							) }
 						</Text>
-						<Badge intent={ payoutsEnabled ? 'stable' : 'high' }>
-							{ payoutsEnabled
-								? __( 'Active', 'woocommerce-payments' )
-								: __( 'Restricted', 'woocommerce-payments' ) }
-						</Badge>
 					</Stack>
-					<Text
-						variant="body-sm"
-						className="wcpay-settings-screen__item-muted"
-					>
-						{ payoutsEnabled ? (
-							<>
-								{ __(
-									'Payouts are sent to your bank account.',
-									'woocommerce-payments'
-								) }{ ' ' }
-								{ payoutsUrl && (
-									<Link href={ payoutsUrl }>
-										{ __(
-											'View payouts',
-											'woocommerce-payments'
-										) }
-									</Link>
-								) }
-							</>
-						) : (
-							<>
-								{ __(
-									'Payouts are currently unavailable.',
-									'woocommerce-payments'
-								) }{ ' ' }
-								{ overviewUrl && (
-									<Link href={ overviewUrl }>
-										{ __(
-											'View overview',
-											'woocommerce-payments'
-										) }
-									</Link>
-								) }
-							</>
-						) }
-					</Text>
-				</Stack>
-			</li>
-		</ul>
+				</li>
+			</ul>
+			{ isTestModeModalOpen && (
+				<TestModeConfirmationModal
+					onClose={ () => {
+						recordEvent( 'wcpay_test_mode_modal_exit', {
+							source: 'wcadmin-settings-screen',
+						} );
+						setTestModeModalOpen( false );
+					} }
+					onConfirm={ () => {
+						recordEvent( 'wcpay_test_mode_enabled', {
+							source: 'wcadmin-settings-screen',
+						} );
+						onChange( { is_test_mode_enabled: true } );
+						setTestModeModalOpen( false );
+					} }
+				/>
+			) }
+		</>
 	);
 };

@@ -55,24 +55,147 @@ const isPayoutScheduleLocked = ( { item }: { item: Settings } ) =>
 	item.deposit_restrictions === 'schedule_restricted' ||
 	item.deposit_completed_waiting_period !== true;
 
-// Matches the notes under the payout schedule on the existing settings page.
-const getPayoutIntervalNote = ( interval: unknown ) =>
-	(
-		( {
-			daily: __(
-				'Payouts will occur every business day.',
+const validWeeklyAnchors = new Set( [
+	'monday',
+	'tuesday',
+	'wednesday',
+	'thursday',
+	'friday',
+] );
+
+const validMonthlyAnchors = new Set( [
+	...Array.from( { length: 28 }, ( unused, index ) => index + 1 ),
+	31,
+] );
+
+const getAccountStatusNotice = (): {
+	status: 'warning' | 'error';
+	title: string;
+	message: string;
+} | null => {
+	const accountStatus = wcpaySettings.accountStatus?.status;
+	if ( typeof accountStatus !== 'string' ) {
+		return null;
+	}
+	if ( accountStatus.startsWith( 'rejected' ) ) {
+		return {
+			status: 'error',
+			title: __(
+				'Your account has been rejected',
 				'woocommerce-payments'
 			),
-			weekly: __(
-				'Payouts that fall on a holiday will initiate on the next business day.',
+			message: __(
+				'Your WooPayments account application was not approved, so payments and payouts are disabled.',
 				'woocommerce-payments'
 			),
-			monthly: __(
-				'Payouts scheduled on a weekend will be sent on the next business day.',
+		};
+	}
+	if ( accountStatus === 'under_review' ) {
+		return {
+			status: 'warning',
+			title: __( 'Your account is under review', 'woocommerce-payments' ),
+			message: __(
+				'Payments and payouts are paused while your account is being reviewed.',
 				'woocommerce-payments'
 			),
-		} ) as Record< string, string >
-	 )[ String( interval ) ];
+		};
+	}
+	if ( accountStatus === 'restricted' ) {
+		return {
+			status: 'error',
+			title: __( 'Your account is restricted', 'woocommerce-payments' ),
+			message: __(
+				'Payments or payouts are currently restricted. Update your account details to restore full access.',
+				'woocommerce-payments'
+			),
+		};
+	}
+	if ( accountStatus === 'restricted_soon' ) {
+		return {
+			status: 'warning',
+			title: __(
+				'Action required to keep your account active',
+				'woocommerce-payments'
+			),
+			message: __(
+				'Additional information is needed to prevent restrictions on your payments and payouts.',
+				'woocommerce-payments'
+			),
+		};
+	}
+	return null;
+};
+
+/** Tells a merchant with a restricted, under-review, or rejected account where to resolve it. */
+const AccountStatusNotice = () => {
+	const notice = getAccountStatusNotice();
+	if ( ! notice ) {
+		return null;
+	}
+	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
+	return (
+		<InlineNotice
+			status={ notice.status }
+			isDismissible={ false }
+			icon
+			className="wcpay-settings-screen__test-account-notice"
+		>
+			<strong>{ notice.title }</strong>
+			<p>{ notice.message }</p>
+			{ overviewUrl && (
+				<Button variant="secondary" size="compact" href={ overviewUrl }>
+					{ __( 'View payments overview', 'woocommerce-payments' ) }
+				</Button>
+			) }
+		</InlineNotice>
+	);
+};
+
+// Matches the payout schedule description copy with interval-specific clauses.
+const getPayoutScheduleDescription = (
+	delayDays: unknown,
+	interval: unknown
+): string => {
+	const days = String( delayDays ?? '' );
+	switch ( String( interval ) ) {
+		case 'daily':
+			return sprintf(
+				/* translators: %s: number of business days. */
+				__(
+					'Funds are available for payout %s business days after they’re received, and payouts will occur every business day.',
+					'woocommerce-payments'
+				),
+				days
+			);
+		case 'weekly':
+			return sprintf(
+				/* translators: %s: number of business days. */
+				__(
+					'Funds are available for payout %s business days after they’re received, and payouts that fall on a holiday will initiate on the next business day.',
+					'woocommerce-payments'
+				),
+				days
+			);
+		case 'monthly':
+			return sprintf(
+				/* translators: %s: number of business days. */
+				__(
+					'Funds are available for payout %s business days after they’re received, and payouts scheduled on a weekend will be sent on the next business day.',
+					'woocommerce-payments'
+				),
+				days
+			);
+		default:
+			return sprintf(
+				/* translators: %s: number of business days. */
+				__(
+					'Funds are available for payout %s business days after they’re received.',
+					'woocommerce-payments'
+				),
+				days
+			);
+	}
+};
 
 /** Explains why the payout schedule can't be changed, as the classic settings page does. */
 const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
@@ -135,32 +258,19 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 	},
 	payouts_description: {
 		render: ( { item } ) => (
-			<>
-				<CardDescription
-					text={ sprintf(
-						/* translators: %s: number of business days. */
-						__(
-							'Funds are available for payout %s business days after they’re received.',
-							'woocommerce-payments'
-						),
-						String( item.deposit_delay_days ?? '' )
-					) }
-					link={ {
-						href: 'https://woocommerce.com/document/woopayments/payouts/payout-schedule/',
-						label: __(
-							'Learn more about payout schedules',
-							'woocommerce-payments'
-						),
-					} }
-				/>
-				{ getPayoutIntervalNote( item.deposit_schedule_interval ) && (
-					<p className="wcpay-settings-screen__card-description">
-						{ getPayoutIntervalNote(
-							item.deposit_schedule_interval
-						) }
-					</p>
+			<CardDescription
+				text={ getPayoutScheduleDescription(
+					item.deposit_delay_days,
+					item.deposit_schedule_interval
 				) }
-			</>
+				link={ {
+					href: 'https://woocommerce.com/document/woopayments/payouts/payout-schedule/',
+					label: __(
+						'Learn more about payout schedules',
+						'woocommerce-payments'
+					),
+				} }
+			/>
 		),
 	},
 	payout_bank_account: {
@@ -255,6 +365,11 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		render: TestAccountNotice,
 		isVisible: isTestAccount,
 	},
+	account_status_notice: {
+		render: AccountStatusNotice,
+		isVisible: ( item ) =>
+			! isTestAccount( item ) && getAccountStatusNotice() !== null,
+	},
 	fraud_protection_error: {
 		render: () => (
 			<InlineNotice status="error" isDismissible={ false } icon>
@@ -311,7 +426,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	is_manual_capture_enabled: {
 		description: interpolateComponents( {
 			mixedString: __(
-				'Issue an authorization on checkout and capture later. {{learnMoreLink}}Learn more{{/learnMoreLink}}.',
+				'Issue an authorization on checkout and capture later. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
 				'woocommerce-payments'
 			),
 			components: {
@@ -333,6 +448,26 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		// An account without a schedule has no interval, which would fail validation and block saving.
 		isVisible: ( item ) => Boolean( item.deposit_schedule_interval ),
 		isDisabled: isPayoutScheduleLocked,
+		setValue: ( { item, value } ) => {
+			const edits: Settings = { deposit_schedule_interval: value };
+			if (
+				value === 'weekly' &&
+				! validWeeklyAnchors.has(
+					String( item.deposit_schedule_weekly_anchor ?? '' )
+				)
+			) {
+				edits.deposit_schedule_weekly_anchor = 'monday';
+			}
+			if (
+				value === 'monthly' &&
+				! validMonthlyAnchors.has(
+					Number( item.deposit_schedule_monthly_anchor )
+				)
+			) {
+				edits.deposit_schedule_monthly_anchor = 1;
+			}
+			return edits;
+		},
 	},
 	deposit_schedule_weekly_anchor: {
 		isVisible: ( item ) => item.deposit_schedule_interval === 'weekly',
@@ -340,13 +475,18 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	},
 	deposit_schedule_monthly_anchor: {
 		// Days 1 to 28, and 31 for the last day of the month.
-		elements: [
-			...Array.from( { length: 28 }, ( unused, index ) => index + 1 ),
-			31,
-		].map( ( anchor ) => ( {
+		elements: [ ...validMonthlyAnchors ].map( ( anchor ) => ( {
 			value: anchor,
 			label: getDepositMonthlyAnchorLabel( { monthlyAnchor: anchor } ),
 		} ) ),
+		getValue: ( { item } ) => {
+			const raw = item.deposit_schedule_monthly_anchor;
+			if ( raw === null || raw === undefined || raw === '' ) {
+				return raw;
+			}
+			const parsed = Number( raw );
+			return Number.isNaN( parsed ) ? raw : parsed;
+		},
 		isVisible: ( item ) => item.deposit_schedule_interval === 'monthly',
 		isDisabled: isPayoutScheduleLocked,
 	},

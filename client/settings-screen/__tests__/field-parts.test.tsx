@@ -72,3 +72,173 @@ it( 'shows the fraud protection error only when the rules failed to load', () =>
 		error.isVisible?.( { advanced_fraud_protection_settings: [] } )
 	).toBe( false );
 } );
+
+describe( 'payout schedule fields', () => {
+	const {
+		deposit_schedule_interval: interval,
+		deposit_schedule_monthly_anchor: monthlyAnchor,
+		payouts_description: description,
+	} = getFieldParts();
+
+	it( 'defaults the weekly and monthly anchors when switching from daily', () => {
+		expect(
+			interval.setValue?.( {
+				item: {
+					deposit_schedule_interval: 'daily',
+					deposit_schedule_weekly_anchor: '',
+					deposit_schedule_monthly_anchor: null,
+				},
+				value: 'weekly',
+			} )
+		).toEqual( {
+			deposit_schedule_interval: 'weekly',
+			deposit_schedule_weekly_anchor: 'monday',
+		} );
+
+		expect(
+			interval.setValue?.( {
+				item: {
+					deposit_schedule_interval: 'daily',
+					deposit_schedule_weekly_anchor: '',
+					deposit_schedule_monthly_anchor: null,
+				},
+				value: 'monthly',
+			} )
+		).toEqual( {
+			deposit_schedule_interval: 'monthly',
+			deposit_schedule_monthly_anchor: 1,
+		} );
+	} );
+
+	it( 'preserves existing valid weekly and monthly anchors when switching interval', () => {
+		expect(
+			interval.setValue?.( {
+				item: {
+					deposit_schedule_interval: 'daily',
+					deposit_schedule_weekly_anchor: 'friday',
+				},
+				value: 'weekly',
+			} )
+		).toEqual( {
+			deposit_schedule_interval: 'weekly',
+		} );
+
+		expect(
+			interval.setValue?.( {
+				item: {
+					deposit_schedule_interval: 'daily',
+					deposit_schedule_monthly_anchor: 15,
+				},
+				value: 'monthly',
+			} )
+		).toEqual( {
+			deposit_schedule_interval: 'monthly',
+		} );
+	} );
+
+	it( 'coerces string monthly anchors to integers', () => {
+		expect(
+			monthlyAnchor.getValue?.( {
+				item: { deposit_schedule_monthly_anchor: '15' },
+			} )
+		).toBe( 15 );
+		expect(
+			monthlyAnchor.getValue?.( {
+				item: { deposit_schedule_monthly_anchor: null },
+			} )
+		).toBeNull();
+	} );
+
+	it( 'renders the weekly payout description as a single sentence with the link', () => {
+		const Description = description.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+		render(
+			<Description
+				item={ {
+					deposit_delay_days: 2,
+					deposit_schedule_interval: 'weekly',
+				} }
+			/>
+		);
+		expect(
+			screen.getByText(
+				/Funds are available for payout 2 business days after they’re received, and payouts that fall on a holiday will initiate on the next business day\./
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', {
+				name: /Learn more about payout schedules/,
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/payouts/payout-schedule/'
+		);
+	} );
+} );
+
+describe( 'account status notice', () => {
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+	const originalConfig = ( global as Record< string, unknown > )
+		.wcpaySettingsScreenConfig;
+
+	beforeEach( () => {
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			overviewUrl: 'https://example.com/overview',
+		};
+	} );
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+			originalConfig;
+	} );
+
+	it( 'shows for restricted and rejected accounts and stays hidden for complete or test accounts', () => {
+		const { account_status_notice: notice } = getFieldParts();
+		const Notice = notice.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { status: 'complete' },
+		};
+		expect( notice.isVisible?.( { is_test_mode_onboarding: false } ) ).toBe(
+			false
+		);
+
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { status: 'restricted' },
+		};
+		expect( notice.isVisible?.( { is_test_mode_onboarding: true } ) ).toBe(
+			false
+		);
+		expect( notice.isVisible?.( { is_test_mode_onboarding: false } ) ).toBe(
+			true
+		);
+
+		const { rerender } = render( <Notice item={ {} } /> );
+		expect(
+			screen.getByText( 'Your account is restricted' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', { name: 'View payments overview' } )
+		).toHaveAttribute( 'href', 'https://example.com/overview' );
+
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { status: 'rejected.fraud' },
+		};
+		rerender( <Notice item={ {} } /> );
+		expect(
+			screen.getByText( 'Your account has been rejected' )
+		).toBeInTheDocument();
+	} );
+} );
+
+it( 'omits a trailing period after the manual capture Learn more link', () => {
+	const { is_manual_capture_enabled: manualCapture } = getFieldParts();
+	const { container } = render( <>{ manualCapture.description }</> );
+	expect( container.textContent ).not.toMatch( /\.$/ );
+} );
