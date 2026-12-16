@@ -6,6 +6,7 @@
  */
 
 // Set up subscriptions mocks.
+
 function wcs_order_contains_subscription( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_subscription ) {
 		return;
@@ -13,11 +14,16 @@ function wcs_order_contains_subscription( $order ) {
 	return ( WC_Subscriptions::$wcs_order_contains_subscription )( $order );
 }
 
-function wcs_get_subscriptions_for_order( $order ) {
+function wcs_get_subscriptions_for_order( $order, $args = [] ) {
 	if ( ! WC_Subscriptions::$wcs_get_subscriptions_for_order ) {
 		return [];
 	}
-	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order );
+	return ( WC_Subscriptions::$wcs_get_subscriptions_for_order )( $order, $args );
+}
+
+// Same as subscriptions-core: the 'resubscribe' relation lookup.
+function wcs_get_subscriptions_for_resubscribe_order( $order ) {
+	return wcs_get_subscriptions_for_order( $order, [ 'order_type' => 'resubscribe' ] );
 }
 
 function wcs_get_subscriptions_for_renewal_order( $order ) {
@@ -83,11 +89,18 @@ function wcs_get_subscriptions( $args ) {
 	return ( WC_Subscriptions::$wcs_get_subscriptions )( $args );
 }
 
-function wcs_order_contains_renewal() {
+function wcs_order_contains_renewal( $order ) {
 	if ( ! WC_Subscriptions::$wcs_order_contains_renewal ) {
 		return;
 	}
-	return ( WC_Subscriptions::$wcs_order_contains_renewal )();
+	return ( WC_Subscriptions::$wcs_order_contains_renewal )( $order );
+}
+
+function wcs_order_contains_resubscribe( $order ) {
+	if ( ! WC_Subscriptions::$wcs_order_contains_resubscribe ) {
+		return false;
+	}
+	return ( WC_Subscriptions::$wcs_order_contains_resubscribe )( $order );
 }
 
 function wcs_get_orders_with_meta_query( $args ) {
@@ -223,6 +236,13 @@ class WC_Subscriptions {
 	public static $wcs_order_contains_renewal = null;
 
 	/**
+	 * wcs_order_contains_resubscribe mock.
+	 *
+	 * @var function
+	 */
+	public static $wcs_order_contains_resubscribe = null;
+
+	/**
 	 * wcs_is_manual_renewal_required mock.
 	 *
 	 * @var function
@@ -242,6 +262,25 @@ class WC_Subscriptions {
 	 * @var function
 	 */
 	public static $wcs_is_checkout_blocks_api_request = null;
+
+	/**
+	 * Finds the slot of the card gateway that registered a Subscriptions callback.
+	 *
+	 * @param string $hook Hook name.
+	 * @param string $method Gateway method.
+	 * @return string|null Callback slot on the integration's default priority.
+	 */
+	public static function find_gateway_hook_slot( string $hook, string $method ): ?string {
+		foreach ( $GLOBALS['wp_filter'][ $hook ]->callbacks[10] ?? [] as $slot => $entry ) {
+			$callback = $entry['function'];
+			if ( is_array( $callback ) && $callback[0] instanceof WC_Payment_Gateway_WCPay &&
+				WC_Payment_Gateway_WCPay::GATEWAY_ID === $callback[0]->id && $method === $callback[1] ) {
+				return $slot;
+			}
+		}
+
+		return null;
+	}
 
 	public static function set_wcs_order_contains_subscription( $callback ) {
 		self::$wcs_order_contains_subscription = $callback;
@@ -291,6 +330,10 @@ class WC_Subscriptions {
 		self::$wcs_order_contains_renewal = $callback;
 	}
 
+	public static function wcs_order_contains_resubscribe( $callback ) {
+		self::$wcs_order_contains_resubscribe = $callback;
+	}
+
 	public static function is_duplicate_site() {
 		return false;
 	}
@@ -305,5 +348,24 @@ class WC_Subscriptions {
 
 	public static function set_wcs_is_checkout_blocks_api_request( $callback ) {
 		self::$wcs_is_checkout_blocks_api_request = $callback;
+	}
+
+	/**
+	 * Makes wcs_get_subscriptions_for_order() return the subscription for this order only, and only when the requested
+	 * order types name the relation (the real function defaults to parent and switch).
+	 *
+	 * @param WC_Order        $order        The related order.
+	 * @param string          $relation     The relation type, such as 'renewal'.
+	 * @param WC_Subscription $subscription The subscription to return.
+	 */
+	public static function mock_related_subscription( WC_Order $order, string $relation, $subscription ) {
+		self::set_wcs_get_subscriptions_for_order(
+			function ( $order_or_id, $args = [] ) use ( $order, $relation, $subscription ) {
+				$order_id   = $order_or_id instanceof WC_Order ? $order_or_id->get_id() : (int) $order_or_id;
+				$order_type = (array) ( $args['order_type'] ?? [ 'parent', 'switch' ] );
+
+				return $order_id === $order->get_id() && in_array( $relation, $order_type, true ) ? [ 1 => $subscription ] : [];
+			}
+		);
 	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Check WooPay connection and direct checkout handoffs in Jest.

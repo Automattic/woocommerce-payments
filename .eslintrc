@@ -8,8 +8,7 @@
 	"extends": [
 		"plugin:jsx-a11y/recommended",
 		"prettier",
-		"plugin:@woocommerce/eslint-plugin/recommended",
-		"prettier/react"
+		"plugin:@woocommerce/eslint-plugin/recommended"
 	],
 	"plugins": [ "jsx-a11y", "jest", "jsdoc-alignment", "wpcalypso" ],
 	"env": {
@@ -175,9 +174,7 @@
 			"extends": [
 				"plugin:jsx-a11y/recommended",
 				"plugin:@typescript-eslint/recommended",
-				"prettier",
-				"prettier/react",
-				"prettier/@typescript-eslint"
+				"prettier"
 			],
 			"rules": {
 				"camelcase": "off",
@@ -203,6 +200,18 @@
 				"jsdoc/require-param-type": 0,
 				"jsdoc/require-returns-type": 0,
 				"valid-jsdoc": "off"
+			}
+		},
+		// PR E2E jobs install only tests/e2e/package.json, so an import of a
+		// package listed only in the root package.json fails there with
+		// "Cannot find module". Catch it at lint time instead.
+		{
+			"files": [ "tests/e2e/**" ],
+			"rules": {
+				"import/no-extraneous-dependencies": [
+					"error",
+					{ "packageDir": [ "./tests/e2e" ], "devDependencies": true }
+				]
 			}
 		}
 	]

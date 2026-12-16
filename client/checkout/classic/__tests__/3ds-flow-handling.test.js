@@ -11,37 +11,67 @@ jest.mock( 'wcpay/utils/navigation', () => ( {
 } ) );
 
 describe( 'showAuthenticationModalIfRequired', () => {
+	const CHECKOUT_PATH = '/checkout/order-pay/123/?key=wc_order_test';
+	const CONFIRMATION_PATH = `${ CHECKOUT_PATH }#wcpay-confirm-pi:123:secret:nonce`;
+	const VERIFIED_DESTINATION =
+		'https://example.com/checkout/order-received/123/';
+	let originalUrl;
+	let originalState;
+	let savePayment;
+
 	beforeEach( () => {
-		redirectTo.mockClear();
+		originalUrl = window.location.href;
+		originalState = history.state;
 	} );
 
-	it( 'Should stop processing when no confirmation is needed', () => {
-		const replaceStateSpy = jest.spyOn( history, 'replaceState' );
+	afterEach( () => {
+		history.replaceState( originalState, '', originalUrl );
+		savePayment?.remove();
+		savePayment = undefined;
+	} );
+
+	it( 'preserves the current checkout URL when no confirmation is needed', async () => {
+		history.replaceState( { checkout: true }, '', CHECKOUT_PATH );
 		const apiMock = {
 			confirmIntent: jest.fn( () => true ),
 		};
 
-		showAuthenticationModalIfRequired( apiMock );
+		await showAuthenticationModalIfRequired( apiMock );
 
-		expect( apiMock.confirmIntent ).toHaveBeenCalled();
-		expect( replaceStateSpy ).not.toHaveBeenCalled();
+		expect( apiMock.confirmIntent ).toHaveBeenCalledWith(
+			new URL( CHECKOUT_PATH, window.location.origin ).href,
+			false
+		);
+		expect( window.location.pathname + window.location.search ).toBe(
+			'/checkout/order-pay/123/?key=wc_order_test'
+		);
+		expect( history.state ).toEqual( { checkout: true } );
 		expect( redirectTo ).not.toHaveBeenCalled();
 	} );
 
-	it( 'Should cleanup the URL when confirmation is needed', async () => {
-		const cleanupURLSpy = jest.spyOn( history, 'replaceState' );
-		const mockedRequest = Promise.resolve( 'https://example.com/checkout' );
-
+	it( 'clears the confirmation fragment and uses the verified redirect', async () => {
+		history.replaceState( null, '', CONFIRMATION_PATH );
+		savePayment = document.createElement( 'input' );
+		savePayment.type = 'checkbox';
+		savePayment.id = 'wc-woocommerce_payments-new-payment-method';
+		savePayment.checked = true;
+		document.body.appendChild( savePayment );
 		const apiMock = {
-			confirmIntent: jest.fn( () => mockedRequest ),
+			confirmIntent: jest.fn().mockResolvedValue( VERIFIED_DESTINATION ),
 		};
 
 		await showAuthenticationModalIfRequired( apiMock );
 
-		expect( apiMock.confirmIntent ).toHaveBeenCalled();
-		expect( cleanupURLSpy ).toHaveBeenCalled();
+		expect( apiMock.confirmIntent ).toHaveBeenCalledWith(
+			new URL( CONFIRMATION_PATH, window.location.origin ).href,
+			true
+		);
+		expect( window.location.pathname + window.location.search ).toBe(
+			'/checkout/order-pay/123/?key=wc_order_test'
+		);
+		expect( window.location.hash ).toBe( '' );
 		expect( redirectTo ).toHaveBeenCalledWith(
-			'https://example.com/checkout'
+			'https://example.com/checkout/order-received/123/'
 		);
 	} );
 } );

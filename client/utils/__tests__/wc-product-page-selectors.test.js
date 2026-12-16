@@ -27,29 +27,36 @@ const pill = ( value, checked ) =>
 	}">${ value }</button>`;
 
 describe( 'wc-product-page-selectors', () => {
+	let productPage;
+
 	beforeEach( () => {
-		document.body.innerHTML = '';
+		productPage = document.createElement( 'div' );
+		document.body.appendChild( productPage );
+	} );
+
+	afterEach( () => {
+		productPage.remove();
 	} );
 
 	describe( 'getAddToCartButtonElement', () => {
 		it( 'returns the classic add-to-cart button', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<button class="single_add_to_cart_button">Add to cart</button>';
 			expect( getAddToCartButtonElement() ).toBe(
-				document.querySelector( '.single_add_to_cart_button' )
+				productPage.querySelector( '.single_add_to_cart_button' )
 			);
 		} );
 
 		it( 'returns the new block submit button', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<div class="wp-block-add-to-cart-with-options"><button type="submit">Add to cart</button></div>';
 			expect( getAddToCartButtonElement() ).toBe(
-				document.querySelector( 'button[type="submit"]' )
+				productPage.querySelector( 'button[type="submit"]' )
 			);
 		} );
 
 		it( 'prefers classic button when both exist', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<button class="single_add_to_cart_button" value="10">Add to cart</button>',
 				'<div class="wp-block-add-to-cart-with-options"><button type="submit">Add to cart</button></div>',
 			].join( '' );
@@ -65,7 +72,7 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'getProductId', () => {
 		it( 'returns product ID from classic button value', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<button class="single_add_to_cart_button" value="42">Add to cart</button>';
 			expect( getProductId() ).toBe( '42' );
 		} );
@@ -73,7 +80,7 @@ describe( 'wc-product-page-selectors', () => {
 		it( 'returns parent product ID for a classic variable product', () => {
 			// Variable products render the add-to-cart button with no value
 			// attribute; the parent ID lives in a hidden input in the form.
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="variations_form cart">',
 				'  <input type="hidden" name="product_id" value="55" />',
 				'  <input type="hidden" name="variation_id" class="variation_id" value="0" />',
@@ -84,7 +91,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'prefers the classic button value when it is set', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="cart">',
 				'  <input type="hidden" name="product_id" value="55" />',
 				'  <button type="submit" class="single_add_to_cart_button" value="42">Add to cart</button>',
@@ -94,7 +101,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'returns product ID from new block hidden input', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<div class="wp-block-add-to-cart-with-options"><input type="hidden" name="add-to-cart" value="99" /></div>';
 			expect( getProductId() ).toBe( '99' );
 		} );
@@ -104,7 +111,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'does not match add-to-cart input outside the new block', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<input type="hidden" name="add-to-cart" value="77" />';
 			expect( getProductId() ).toBeUndefined();
 		} );
@@ -112,13 +119,13 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'getQuantity', () => {
 		it( 'returns the quantity input value', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<div class="quantity"><input class="qty" value="3" /></div>';
 			expect( getQuantity() ).toBe( 3 );
 		} );
 
 		it( 'preserves a decimal quantity for fractional-unit stores', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<div class="quantity"><input class="qty" value="0.25" /></div>';
 
 			expect( getQuantity() ).toBe( 0.25 );
@@ -129,7 +136,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'defaults to 1 when quantity input has invalid value', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<div class="quantity"><input class="qty" value="" /></div>';
 			expect( getQuantity() ).toBe( 1 );
 		} );
@@ -137,13 +144,13 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'isIAPIBlock', () => {
 		it( 'returns true when the IAPI block form is present', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<form class="wp-block-add-to-cart-with-options"></form>';
 			expect( isIAPIBlock() ).toBe( true );
 		} );
 
 		it( 'returns false when only the classic form is present', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<form class="variations_form cart"></form>';
 			expect( isIAPIBlock() ).toBe( false );
 		} );
@@ -155,7 +162,7 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'getIAPIVariationId', () => {
 		it( 'returns variation ID from the IAPI block hidden input', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				'  <input type="hidden" name="variation_id" value="263" />',
 				'</form>',
@@ -164,7 +171,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'returns null when variation_id is empty', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				'  <input type="hidden" name="variation_id" value="" />',
 				'</form>',
@@ -173,7 +180,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'returns null when variation_id is 0', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				'  <input type="hidden" name="variation_id" value="0" />',
 				'</form>',
@@ -186,7 +193,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'prefers the IAPI block input over the classic input', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				'  <input type="hidden" name="variation_id" value="500" />',
 				'</form>',
@@ -198,11 +205,11 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'getIAPIVariationAttributes', () => {
 		it( 'reads the checked pill value from each attribute group', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				attributeGroup(
 					'Flavor',
-					pill( 'orange-flavor', true ) + pill( 'unflavored', false )
+					pill( 'unflavored', false ) + pill( 'orange-flavor', true )
 				),
 				attributeGroup(
 					'Size',
@@ -218,7 +225,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'reads the value from a dropdown (select) attribute group', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				attributeGroup(
 					'Flavor',
@@ -233,7 +240,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'skips groups with no selection', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				attributeGroup(
 					'Flavor',
@@ -252,7 +259,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'returns an empty array when there are no attribute groups', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<form class="wp-block-add-to-cart-with-options"></form>';
 			expect( getIAPIVariationAttributes() ).toEqual( [] );
 		} );
@@ -260,7 +267,7 @@ describe( 'wc-product-page-selectors', () => {
 		it( 'reads label-valued custom attributes verbatim', () => {
 			// Custom (non-taxonomy) attributes use the label as the value,
 			// special characters and all — these must round-trip unchanged.
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options">',
 				attributeGroup(
 					'棒球',
@@ -277,7 +284,7 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'getClassicVariationAttributes', () => {
 		it( 'reads label and slug pairs from the classic variations form', () => {
-			document.body.innerHTML = [
+			productPage.innerHTML = [
 				'<form class="variations_form">',
 				'  <table class="variations"><tbody>',
 				'    <tr><th><label for="pa_color">Color</label></th>',
@@ -295,7 +302,7 @@ describe( 'wc-product-page-selectors', () => {
 		} );
 
 		it( 'returns an empty array when there is no classic form', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<form class="wp-block-add-to-cart-with-options"></form>';
 			expect( getClassicVariationAttributes() ).toEqual( [] );
 		} );
@@ -303,25 +310,25 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'isAddToCartBlocked', () => {
 		it( 'is true when the IAPI block form is invalid', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<form class="wp-block-add-to-cart-with-options is-invalid"></form>';
 			expect( isAddToCartBlocked() ).toBe( true );
 		} );
 
 		it( 'is false when the IAPI block form is valid', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<form class="wp-block-add-to-cart-with-options"></form>';
 			expect( isAddToCartBlocked() ).toBe( false );
 		} );
 
 		it( 'is true when the classic add-to-cart button is disabled', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<button class="single_add_to_cart_button disabled">Add</button>';
 			expect( isAddToCartBlocked() ).toBe( true );
 		} );
 
 		it( 'is false when the classic add-to-cart button is enabled', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<button class="single_add_to_cart_button">Add</button>';
 			expect( isAddToCartBlocked() ).toBe( false );
 		} );
@@ -329,19 +336,19 @@ describe( 'wc-product-page-selectors', () => {
 
 	describe( 'isVariationUnavailable', () => {
 		it( 'is true for an unavailable classic combination', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<button class="single_add_to_cart_button disabled wc-variation-is-unavailable">Add</button>';
 			expect( isVariationUnavailable() ).toBe( true );
 		} );
 
 		it( 'is false for a classic button that is merely disabled', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<button class="single_add_to_cart_button disabled">Add</button>';
 			expect( isVariationUnavailable() ).toBe( false );
 		} );
 
 		it( 'is always false for the IAPI block (no unavailable sub-state)', () => {
-			document.body.innerHTML =
+			productPage.innerHTML =
 				'<form class="wp-block-add-to-cart-with-options is-invalid"></form>';
 			expect( isVariationUnavailable() ).toBe( false );
 		} );

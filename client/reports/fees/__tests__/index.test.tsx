@@ -1,14 +1,21 @@
-/** @format */
+/**
+ * @format
+ * @jest-environment ./tests/js/jest-environment-dataviews.js
+ */
 
 /**
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { recordEvent } from 'tracks';
 
 import { expectPresetButtonBefore } from '../../test-helpers';
+import {
+	installScopedBrowserClock,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 
 const mockUseReportsFees = jest.fn();
 const mockUseReportsFeesSummary = jest.fn();
@@ -110,6 +117,11 @@ const filteredMarchQuery = {
 	payment_method_type: 'card',
 };
 const fixedDateFilterNow = new Date( '2026-05-15T12:00:00.000Z' );
+const freezeDateFilterNow = () =>
+	installScopedBrowserClock( {
+		dateOnly: true,
+		now: fixedDateFilterNow.getTime(),
+	} ).restore;
 const previousMonthRange: [ string, string ] = [ '2026-04-01', '2026-04-30' ];
 const previousYearRange: [ string, string ] = [ '2025-01-01', '2025-12-31' ];
 
@@ -235,6 +247,10 @@ afterAll( () => {
 } );
 /* eslint-enable no-console */
 
+let restoreSettings: Array< () => void >;
+let announcementClock:
+	ReturnType< typeof installScopedBrowserClock > | undefined;
+
 beforeEach( () => {
 	mockUseReportsFees.mockReset();
 	mockUseReportsFeesSummary.mockReset();
@@ -244,14 +260,26 @@ beforeEach( () => {
 	mockSpeak.mockReset();
 	mockRecordEvent.mockReset();
 
-	( window as unknown as Record< string, unknown > ).wcpaySettings = {
-		currentUserEmail: 'a@b.test',
-	};
-	( window as unknown as Record< string, unknown > ).wcSettings = {
-		locale: { userLocale: 'en_US' },
-	};
+	restoreSettings = [
+		overrideWindowMethod( 'wcpaySettings', {
+			currentUserEmail: 'a@b.test',
+		} ),
+		overrideWindowMethod( 'wcSettings', {
+			locale: { userLocale: 'en_US' },
+		} ),
+	];
 
 	mockFeesReportState();
+} );
+
+afterEach( () => {
+	try {
+		cleanup();
+	} finally {
+		announcementClock?.restore();
+		announcementClock = undefined;
+		restoreSettings.forEach( ( restore ) => restore() );
+	}
 } );
 
 describe( 'FeesReport (DataViews)', () => {
@@ -501,16 +529,15 @@ describe( 'FeesReport (DataViews)', () => {
 	] )(
 		'applies the $label preset from the between date filter as a complete calendar range',
 		async ( { label, expectedDateBetween } ) => {
-			jest.useFakeTimers();
+			const restoreRenderDate = freezeDateFilterNow();
 			try {
-				jest.setSystemTime( fixedDateFilterNow );
 				mockGetQuery.mockReturnValue( {
 					date_between: [ '2026-05-01', '2026-05-14' ],
 				} );
 
 				render( <FeesReport /> );
 			} finally {
-				jest.useRealTimers();
+				restoreRenderDate();
 			}
 
 			const filterPopover = await openFeesDateRangePopover();
@@ -532,14 +559,13 @@ describe( 'FeesReport (DataViews)', () => {
 				'Last 7 days'
 			);
 
-			jest.useFakeTimers();
+			const restoreClickDate = freezeDateFilterNow();
 			try {
-				jest.setSystemTime( fixedDateFilterNow );
 				act( () => {
 					presetButton.click();
 				} );
 			} finally {
-				jest.useRealTimers();
+				restoreClickDate();
 			}
 
 			expect( mockUpdateQueryString ).toHaveBeenCalledWith(
@@ -566,16 +592,15 @@ describe( 'FeesReport (DataViews)', () => {
 	] )(
 		'shows the $label preset as selected instead of Custom when the between date filter matches it',
 		async ( { label, value } ) => {
-			jest.useFakeTimers();
+			const restoreRenderDate = freezeDateFilterNow();
 			try {
-				jest.setSystemTime( fixedDateFilterNow );
 				mockGetQuery.mockReturnValue( {
 					date_between: value,
 				} );
 
 				render( <FeesReport /> );
 			} finally {
-				jest.useRealTimers();
+				restoreRenderDate();
 			}
 
 			const filterPopover = await openFeesDateRangePopover();
@@ -752,34 +777,26 @@ describe( 'FeesReport (DataViews)', () => {
 	} );
 
 	it( 'announces the report-loaded status when the loading flag flips false (debounced)', () => {
-		// The speak() announcement is debounced 500ms and de-duplicated to
-		// keep rapid filter changes from spamming AT users — use fake timers
-		// so we can flush the debounce deterministically.
-		jest.useFakeTimers();
-		try {
-			mockFeesState( {
-				feesRows: [],
-				isLoading: true,
-			} );
-			const { rerender } = render( <FeesReport /> );
-			mockSpeak.mockClear();
+		const clock = ( announcementClock = installScopedBrowserClock() );
+		mockFeesState( {
+			feesRows: [],
+			isLoading: true,
+		} );
+		const { rerender } = render( <FeesReport /> );
+		mockSpeak.mockClear();
 
-			mockFeesState();
-			rerender( <FeesReport /> );
+		mockFeesState();
+		rerender( <FeesReport /> );
 
-			// Pre-flush: debounce timer hasn't elapsed yet.
-			expect( mockSpeak ).not.toHaveBeenCalled();
+		expect( mockSpeak ).not.toHaveBeenCalled();
 
-			act( () => {
-				jest.advanceTimersByTime( 500 );
-			} );
+		act( () => {
+			clock.advanceBy( 500 );
+		} );
 
-			expect( mockSpeak ).toHaveBeenCalledWith(
-				expect.stringMatching( /loaded/i ),
-				'polite'
-			);
-		} finally {
-			jest.useRealTimers();
-		}
+		expect( mockSpeak ).toHaveBeenCalledWith(
+			expect.stringMatching( /loaded/i ),
+			'polite'
+		);
 	} );
 } );

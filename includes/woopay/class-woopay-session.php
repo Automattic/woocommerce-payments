@@ -8,6 +8,7 @@
 namespace WCPay\WooPay;
 
 use Automattic\Jetpack\Connection\Rest_Authentication;
+use Automattic\WooCommerce\Blocks\Utils\CartCheckoutUtils;
 use Automattic\WooCommerce\StoreApi\RoutesController;
 use Automattic\WooCommerce\StoreApi\StoreApi;
 use Automattic\WooCommerce\StoreApi\Utilities\JsonWebToken;
@@ -127,14 +128,11 @@ class WooPay_Session {
 	 * @return string The session handler class name.
 	 */
 	public static function add_woopay_store_api_session_handler( $default_session_handler ) {
-		$cart_token = wc_clean( wp_unslash( $_SERVER['HTTP_CART_TOKEN'] ?? null ) );
-
+		// WooCommerce signs other tokens with the same secret, such as the link token in a shared checkout URL, so the issuer is checked too.
 		if (
-		$cart_token &&
 		self::is_request_from_woopay() &&
 		\WC_Payments_Utils::is_store_api_request() &&
-		class_exists( JsonWebToken::class ) &&
-		JsonWebToken::validate( $cart_token, '@' . wp_salt() )
+		self::is_valid_request_with_cart_token()
 		) {
 			return SessionHandler::class;
 		}
@@ -391,9 +389,9 @@ class WooPay_Session {
 	 *
 	 * @param bool      $needs_payment If the order needs payment.
 	 * @param \WC_Order $order The order.
-	 * @param array     $_unused_valid_order_statuses The valid order statuses.
+	 * @param array     $valid_order_statuses The valid order statuses.
 	 */
-	public static function woopay_trial_subscriptions_handler( $needs_payment, $order, $_unused_valid_order_statuses ) {
+	public static function woopay_trial_subscriptions_handler( $needs_payment, $order, $valid_order_statuses ) {
 		if ( ! self::is_request_from_woopay() || ! \WC_Payments_Utils::is_store_api_request() ) {
 			return $needs_payment;
 		}
@@ -403,6 +401,12 @@ class WooPay_Session {
 		}
 
 		if ( ! class_exists( 'WC_Subscriptions_Cart' ) || $order->get_total() > 0 ) {
+			return $needs_payment;
+		}
+
+		// Only an order still awaiting payment and placed from this cart may borrow the cart's answer.
+		$cart_hash = WC()->cart instanceof \WC_Cart ? WC()->cart->get_cart_hash() : '';
+		if ( ! $order->has_status( $valid_order_statuses ) || '' === $cart_hash || ! $order->has_cart_hash( $cart_hash ) ) {
 			return $needs_payment;
 		}
 
@@ -437,7 +441,7 @@ class WooPay_Session {
 			}
 
 			// Store API namespace is used as the token issuer.
-			if ( ! preg_match( self::STORE_API_NAMESPACE_PATTERN, $payload->iss ) ) {
+			if ( ! isset( $payload->iss ) || ! is_string( $payload->iss ) || ! preg_match( self::STORE_API_NAMESPACE_PATTERN, $payload->iss ) ) {
 				return null;
 			}
 
@@ -726,6 +730,7 @@ class WooPay_Session {
 				'blocks_data'                    => $blocks_data_extractor->get_data(),
 				'checkout_schema_namespaces'     => $blocks_data_extractor->get_checkout_schema_namespaces(),
 				'optional_fields_status'         => self::get_option_fields_status(),
+				'checkout_phone_field'           => self::get_checkout_phone_field(),
 			],
 			'user_session'         => null,
 			'preloaded_requests'   => ! $is_pay_for_order ? [
@@ -1808,6 +1813,22 @@ class WooPay_Session {
 		];
 
 		return str_replace( array_keys( $replacement_map ), array_values( $replacement_map ), $custom_message );
+	}
+
+	/**
+	 * Returns the phone field setting the store's checkout validates against: required, optional or hidden.
+	 *
+	 * `optional_fields_status` reads the Checkout block's attributes, which WooCommerce no longer
+	 * uses for this setting, so they can be stale.
+	 *
+	 * @return string|null The setting, or null on WooCommerce versions without it.
+	 */
+	private static function get_checkout_phone_field(): ?string {
+		if ( ! method_exists( CartCheckoutUtils::class, 'get_phone_field_visibility' ) ) { // @phpstan-ignore function.alreadyNarrowedType (the stubs describe the latest WooCommerce only)
+			return null;
+		}
+
+		return CartCheckoutUtils::get_phone_field_visibility();
 	}
 
 	/**

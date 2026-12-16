@@ -68,7 +68,7 @@ class WCPay_Multi_Currency_WooCommerceBookings_Tests extends WCPAY_UnitTestCase 
 		$this->mock_utils               = $this->createMock( Utils::class );
 		$this->mock_frontend_currencies = $this->createMock( FrontendCurrencies::class );
 		$this->woocommerce_bookings     = new WooCommerceBookings( $this->mock_multi_currency, $this->mock_utils, $this->mock_frontend_currencies );
-		$this->localization_service     = new WC_Payments_Localization_Service();
+		$this->localization_service     = WC_Payments::get_localization_service();
 
 		$this->mock_product = $this->createMock( \WC_Product::class );
 		$this->mock_product

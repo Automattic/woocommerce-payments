@@ -65,7 +65,7 @@ This mode runs locally, from code you have checked out:
 npx @wp-playground/cli@3.1.64 server --login --blueprint=dev/playground/blueprint-local-connect.json --mount-dir dev/playground/mu-plugins /wordpress/wp-content/mu-plugins
 ```
 
-It has no link in the pull request comment on purpose. Whatever code runs in the preview can read the connection that is pasted in, and a link cannot promise whose code that is: Playground's artifact proxy picks a build by branch name, so it serves the newest build of any pull request whose branch has that name, forks included.
+It has no link in the pull request comment on purpose. Whatever code runs in the preview can read the connection that is pasted in, so only paste one into code you have checked out and trust. The public demo and unconnected links download the build and preview plugin by their exact GitHub Actions artifact IDs, taken from the same workflow run. They also include the PR number so the proxy can check that each upload came from a pull-request run with the same source repository, branch and latest commit as the PR. They do not use the proxy's branch-name lookup, and fail if the PR gets another commit or either upload is deleted or expires. After pushing a commit, wait for a successful build to refresh the links. Pinning the uploads prevents substitution by another run; it does not make the PR's code trusted.
 
 The "Sandbox connection" page shows a WP-CLI command to run on a sandbox site that is already connected to WooPayments. It prints one line of JSON with that site's blog ID and Jetpack tokens; paste it into the page and the preview uses that connection. A "Remove the connection" button takes it out again.
 

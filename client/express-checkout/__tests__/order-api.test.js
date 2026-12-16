@@ -7,35 +7,46 @@ import apiFetch from '@wordpress/api-fetch';
  * Internal dependencies
  */
 import ExpressCheckoutOrderApi from '../order-api';
+import { replaceProperties } from '../__fixtures__/properties';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-global.wcpayExpressCheckoutParams = {};
-global.wcpayExpressCheckoutParams.nonce = {};
-global.wcpayExpressCheckoutParams.nonce.store_api_nonce =
-	'global_store_api_nonce';
-
 describe( 'ExpressCheckoutOrderApi', () => {
+	let restoreConfig;
+
+	beforeEach( () => {
+		restoreConfig = replaceProperties( global, {
+			wcpayExpressCheckoutParams: {
+				nonce: { store_api_nonce: 'global_store_api_nonce' },
+			},
+		} );
+	} );
+
 	afterEach( () => {
-		jest.resetAllMocks();
+		apiFetch.mockReset();
+		restoreConfig();
 	} );
 
 	it( 'gets order data with the provided arguments', async () => {
 		const api = new ExpressCheckoutOrderApi( {
 			orderId: '1',
 			key: 'key_123',
-			billingEmail: 'cheese@toast.com',
+			billingEmail: 'buyer+wallet@example.com',
 		} );
 
 		await api.getCart();
-		expect( apiFetch ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				method: 'GET',
-				path: expect.stringMatching(
-					// I am using a regex to ensure the order of the parameters doesn't matter.
-					/(?=.*\/wc\/store\/v1\/order\/1)(?=.*billing_email=cheese%40toast.com)(?=.*key=key_123)/
-				),
-			} )
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		const [ { method, path } ] = apiFetch.mock.calls[ 0 ];
+		const url = new URL( path, 'https://example.com' );
+		expect( method ).toBe( 'GET' );
+		expect( url.pathname ).toBe( '/wc/store/v1/order/1' );
+		expect( url.searchParams.getAll( 'key' ) ).toStrictEqual( [
+			'key_123',
+		] );
+		expect( url.searchParams.getAll( 'billing_email' ) ).toHaveLength( 1 );
+		expect( url.search.slice( 1 ).split( '&' ) ).toContain(
+			'billing_email=buyer%2Bwallet%40example.com'
 		);
 	} );
 

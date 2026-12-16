@@ -1,11 +1,14 @@
 <?php
 /**
- * Class List_Deposits_Test
+ * Class List_Fraud_Outcome_Transactions_Test
  *
  * @package WooCommerce\Payments\Tests
  */
 
 use PHPUnit\Framework\MockObject\MockObject;
+use WCPay\Constants\Currency_Code;
+use WCPay\Constants\Fraud_Meta_Box_Type;
+use WCPay\Constants\Intent_Status;
 use WCPay\Core\Exceptions\Server\Request\Invalid_Request_Parameter_Exception;
 use WCPay\Core\Server\Request\List_Fraud_Outcome_Transactions;
 
@@ -13,6 +16,8 @@ use WCPay\Core\Server\Request\List_Fraud_Outcome_Transactions;
  * WCPay\Core\Server\List_Fraud_Outcome_Transactions_Test unit tests.
  */
 class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
+	private const EARLIER = 1681136843;
+	private const LATER   = 1681136943;
 
 	/**
 	 * Mock WC_Payments_API_Client.
@@ -73,472 +78,247 @@ class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response() {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'succeeded' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review_approved' );
-		$mock_second_order->save();
-
-		$mock_response = [
+		$first_order = $this->create_order(
+			'pi_local_first',
 			[
-				'order_id'          => $mock_first_order->get_id(),
-				'payment_intent_id' => 'pi_123',
+				'billing_first_name' => 'Ada   Lou',
+				'billing_last_name'  => 'Mercer',
+				'currency'           => Currency_Code::POUND_STERLING,
+				'total'              => '43.21',
+			]
+		);
+
+		$second_order = $this->create_order(
+			'pi_local_second',
+			[
+				'billing_first_name' => 'Benoit',
+				'billing_last_name'  => 'Nguyen',
+				'currency'           => Currency_Code::JAPANESE_YEN,
+				'total'              => '31',
+			]
+		);
+
+		$reviewed_order = $this->create_order( 'pi_reviewed', [], Fraud_Meta_Box_Type::REVIEW_ALLOWED );
+		$captured_order = $this->create_order( 'pi_captured', [], Fraud_Meta_Box_Type::REVIEW, Intent_Status::SUCCEEDED );
+
+		$response = [
+			[
+				'order_id'          => $first_order->get_id(),
+				'created'           => self::EARLIER,
+				'payment_intent_id' => 'pi_server_first',
 			],
 			[
-				'order_id' => $mock_second_order->get_id(),
+				'order_id' => $second_order->get_id(),
+				'created'  => self::LATER,
 			],
+			[ 'order_id' => $reviewed_order->get_id() ],
+			[ 'order_id' => $captured_order->get_id() ],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'asc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [] );
-		$request->set_status( 'review' );
-
-		$result = $request->format_response( $mock_response );
+		$result = $this->request()->format_response( $response );
 
 		$expected = [
 			[
-				'order_id'            => $mock_first_order->get_id(),
+				'order_id'            => $first_order->get_id(),
+				'created'             => 1681136843,
 				'payment_intent'      => [
-					'id'     => 'pi_123',
+					'id'     => 'pi_server_first',
 					'status' => 'requires_capture',
 				],
-				'amount'              => 5000,
-				'currency'            => $mock_first_order->get_currency(),
-				'customer_name'       => wc_clean( $mock_first_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
+				'amount'              => 4321,
+				'currency'            => 'GBP',
+				'customer_name'       => 'Ada Lou Mercer',
+				'fraud_meta_box_type' => 'review',
+			],
+			[
+				'order_id'            => $second_order->get_id(),
+				'created'             => 1681136943,
+				'payment_intent'      => [
+					'id'     => 'pi_local_second',
+					'status' => 'requires_capture',
+				],
+				'amount'              => 31,
+				'currency'            => 'JPY',
+				'customer_name'       => 'Benoit Nguyen',
 				'fraud_meta_box_type' => 'review',
 			],
 		];
 
-		$this->assertEquals( $expected, $result );
+		$this->assert_report_rows( $expected, $result );
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response_invalid_response() {
-		$mock_response = null;
+		$result = $this->request()->format_response( null );
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'asc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [] );
-		$request->set_status( 'review' );
-
-		$result = $request->format_response( $mock_response );
-
-		$this->assertEquals( $mock_response, $result );
+		$this->assertNull( $result );
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response_correct_order_desc() {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_intent_id', 'pi_123' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_second_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_second_order->save();
-
-		$mock_response = [
+		$earlier_order = $this->create_order( 'pi_earlier' );
+		$later_order   = $this->create_order( 'pi_later' );
+		$response      = [
 			[
-				'order_id' => $mock_first_order->get_id(),
-				'created'  => 1681136843,
+				'order_id' => $earlier_order->get_id(),
+				'created'  => self::EARLIER,
 			],
 			[
-				'order_id' => $mock_second_order->get_id(),
-				'created'  => 1681136943,
+				'order_id' => $later_order->get_id(),
+				'created'  => self::LATER,
 			],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'desc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [] );
-		$request->set_status( 'review' );
+		$result = $this->request( 'desc' )->format_response( $response );
 
-		$result = $request->format_response( $mock_response );
-
-		$expected = [
-			array_merge(
-				$mock_response[1],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_234',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_second_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_second_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-			array_merge(
-				$mock_response[0],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_123',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_first_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_first_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-		];
-
-		$this->assertEquals( $expected, $result );
+		$this->assertSame( [ $later_order->get_id(), $earlier_order->get_id() ], array_column( $result, 'order_id' ) );
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response_correct_order_asc() {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_intent_id', 'pi_123' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_second_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_second_order->save();
-
-		$mock_response = [
+		$earlier_order = $this->create_order( 'pi_earlier' );
+		$later_order   = $this->create_order( 'pi_later' );
+		$response      = [
 			[
-				'order_id' => $mock_first_order->get_id(),
-				'created'  => 1681136843,
+				'order_id' => $later_order->get_id(),
+				'created'  => self::LATER,
 			],
 			[
-				'order_id' => $mock_second_order->get_id(),
-				'created'  => 1681136943,
+				'order_id' => $earlier_order->get_id(),
+				'created'  => self::EARLIER,
 			],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'asc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [] );
-		$request->set_status( 'review' );
+		$result = $this->request()->format_response( $response );
 
-		$result = $request->format_response( $mock_response );
-
-		$expected = [
-			array_merge(
-				$mock_response[0],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_123',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_first_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_first_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-			array_merge(
-				$mock_response[1],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_234',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_second_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_second_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-		];
-
-		$this->assertEquals( $expected, $result );
+		$this->assertSame( [ $earlier_order->get_id(), $later_order->get_id() ], array_column( $result, 'order_id' ) );
 	}
 
 	/**
 	 * @dataProvider provider_get_sort_key
 	 */
-	public function test_list_fraud_outcome_transactions_request_format_response_correct_order_sort_key( $sort_key ) {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_intent_id', 'pi_123' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_second_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_second_order->save();
-
-		$mock_response = [
+	public function test_list_fraud_outcome_transactions_request_format_response_correct_order_sort_key( $sort_key, $first_timestamp ) {
+		$second_order = $this->create_order( 'pi_second' );
+		$first_order  = $this->create_order( 'pi_first' );
+		$response     = [
 			[
-				'order_id' => $mock_first_order->get_id(),
-				'created'  => 1681136843,
+				'order_id' => $first_order->get_id(),
+				'created'  => $first_timestamp,
 			],
 			[
-				'order_id' => $mock_second_order->get_id(),
-				'created'  => 1681136843,
+				'order_id' => $second_order->get_id(),
+				'created'  => self::EARLIER,
 			],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'asc' );
+		$request = $this->request();
 		$request->set_sort_by( $sort_key );
-		$request->set_search( [] );
-		$request->set_status( 'review' );
+		$result = $request->format_response( $response );
 
-		$result = $request->format_response( $mock_response );
-
-		$expected = [
-			array_merge(
-				$mock_response[0],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_123',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_first_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_first_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-			array_merge(
-				$mock_response[1],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_234',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_second_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_second_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-		];
-
-		$this->assertEquals( $expected, $result );
+		$this->assertSame( [ $first_order->get_id(), $second_order->get_id() ], array_column( $result, 'order_id' ) );
 	}
 
 	public function provider_get_sort_key(): array {
 		return [
-			[ 'date' ],
-			[ 'invalid-key' ],
+			[ 'date', self::EARLIER ],
+			[ 'invalid-key', self::LATER ],
 		];
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response_filtered_by_search_order_id() {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_intent_id', 'pi_123' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_second_order->save();
-
-		$mock_response = [
-			[
-				'order_id' => $mock_first_order->get_id(),
-				'created'  => 1681136843,
-			],
-			[
-				'order_id' => $mock_second_order->get_id(),
-				'created'  => 1681136943,
-			],
+		$first_order  = $this->create_order( 'pi_first' );
+		$second_order = $this->create_order( 'pi_second' );
+		$response     = [
+			[ 'order_id' => $first_order->get_id() ],
+			[ 'order_id' => $second_order->get_id() ],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'desc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [ 'Order #' . $mock_first_order->get_id() ] );
-		$request->set_status( 'review' );
+		$request = $this->request();
+		$request->set_search( [ 'Order #' . $first_order->get_id() ] );
+		$result = $request->format_response( $response );
 
-		$result = $request->format_response( $mock_response );
-
-		$expected = [
-			array_merge(
-				$mock_response[0],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_123',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_first_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_first_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-		];
-
-		$this->assertEquals( $expected, $result );
+		$this->assertSame( [ $first_order->get_id() ], array_column( $result, 'order_id' ) );
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response_filtered_by_search_multiple_search_parameters() {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_intent_id', 'pi_123' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_second_order->save();
-
-		$mock_response = [
+		$first_order  = $this->create_order( 'pi_first', [ 'billing_first_name' => 'Ada' ] );
+		$second_order = $this->create_order( 'pi_second', [ 'billing_first_name' => 'Benoit' ] );
+		$third_order  = $this->create_order( 'pi_third', [ 'billing_first_name' => 'Carla' ] );
+		$response     = [
 			[
-				'order_id' => $mock_first_order->get_id(),
-				'created'  => 1681136843,
+				'order_id' => $first_order->get_id(),
+				'created'  => self::EARLIER,
 			],
 			[
-				'order_id' => $mock_second_order->get_id(),
-				'created'  => 1681136943,
+				'order_id' => $second_order->get_id(),
+				'created'  => self::LATER,
 			],
+			[ 'order_id' => $third_order->get_id() ],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'desc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [ 'Order #' . $mock_first_order->get_id(), wc_clean( $mock_first_order->get_billing_first_name() ) ] );
-		$request->set_status( 'review' );
+		$request = $this->request( 'desc' );
+		$request->set_search( [ 'Order #' . $first_order->get_id(), 'Benoit' ] );
+		$result = $request->format_response( $response );
 
-		$result = $request->format_response( $mock_response );
-
-		$expected = [
-			array_merge(
-				$mock_response[0],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_123',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_first_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_first_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-		];
-
-		$this->assertEquals( $expected, $result );
+		$this->assertSame( [ $second_order->get_id(), $first_order->get_id() ], array_column( $result, 'order_id' ) );
 	}
 
 	public function test_list_fraud_outcome_transactions_request_format_response_filtered_by_search_customer_name() {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_intent_id', 'pi_123' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->set_billing_last_name( 'Doe' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_second_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_second_order->save();
-
-		$mock_response = [
-			[
-				'order_id' => $mock_first_order->get_id(),
-				'created'  => 1681136843,
-			],
-			[
-				'order_id' => $mock_second_order->get_id(),
-				'created'  => 1681136943,
-			],
+		$first_order  = $this->create_order( 'pi_first', [ 'billing_last_name' => 'Mercer' ] );
+		$second_order = $this->create_order( 'pi_second', [ 'billing_last_name' => 'Nguyen' ] );
+		$response     = [
+			[ 'order_id' => $first_order->get_id() ],
+			[ 'order_id' => $second_order->get_id() ],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'desc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [ $mock_first_order->get_billing_last_name() ] );
-		$request->set_status( 'review' );
+		$request = $this->request();
+		$request->set_search( [ 'mercer' ] );
+		$result = $request->format_response( $response );
 
-		$result = $request->format_response( $mock_response );
-
-		$expected = [
-			array_merge(
-				$mock_response[0],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_123',
-						'status' => 'requires_capture',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_first_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_first_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_first_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review',
-				]
-			),
-		];
-
-		$this->assertEquals( $expected, $result );
+		$this->assertSame( [ $first_order->get_id() ], array_column( $result, 'order_id' ) );
 	}
 
 	public function test_list_fraud_outcome_transactions_request_filters_out_non_blocked_outcomes() {
-		$mock_first_order = WC_Helper_Order::create_order();
-		$mock_first_order->add_meta_data( '_intention_status', 'requires_capture' );
-		$mock_first_order->add_meta_data( '_intent_id', 'pi_123' );
-		$mock_first_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review' );
-		$mock_first_order->set_billing_last_name( 'Doe' );
-		$mock_first_order->save();
-
-		$mock_second_order = WC_Helper_Order::create_order();
-		$mock_second_order->add_meta_data( '_intention_status', 'canceled' );
-		$mock_second_order->add_meta_data( '_intent_id', 'pi_234' );
-		$mock_second_order->add_meta_data( '_wcpay_fraud_meta_box_type', 'review_blocked' );
-		$mock_second_order->save();
-
-		$mock_response = [
+		$review_order  = $this->create_order( 'pi_review' );
+		$blocked_order = $this->create_order(
+			'pi_blocked',
 			[
-				'order_id' => $mock_first_order->get_id(),
-				'created'  => 1681136843,
+				'billing_first_name' => 'Carla',
+				'billing_last_name'  => 'Silva',
+				'currency'           => Currency_Code::UNITED_STATES_DOLLAR,
+				'total'              => '19.50',
+			],
+			Fraud_Meta_Box_Type::REVIEW_BLOCKED,
+			Intent_Status::CANCELED
+		);
+		$response      = [
+			[
+				'order_id' => $review_order->get_id(),
+				'created'  => self::EARLIER,
 			],
 			[
-				'order_id' => $mock_second_order->get_id(),
-				'created'  => 1681136943,
+				'order_id' => $blocked_order->get_id(),
+				'created'  => self::LATER,
 			],
 		];
 
-		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
-		$request->set_sort_direction( 'desc' );
-		$request->set_sort_by( 'date' );
-		$request->set_search( [] );
+		$request = $this->request( 'desc' );
 		$request->set_status( 'block' );
-
-		$result = $request->format_response( $mock_response );
+		$result = $request->format_response( $response );
 
 		$expected = [
-			array_merge(
-				$mock_response[1],
-				[
-					'payment_intent'      => [
-						'id'     => 'pi_234',
-						'status' => 'canceled',
-					],
-					'amount'              => 5000,
-					'currency'            => $mock_second_order->get_currency(),
-					'customer_name'       => wc_clean( $mock_second_order->get_billing_first_name() ) . ' ' . wc_clean( $mock_second_order->get_billing_last_name() ),
-					'fraud_meta_box_type' => 'review_blocked',
-				]
-			),
+			[
+				'order_id'            => $blocked_order->get_id(),
+				'created'             => 1681136943,
+				'payment_intent'      => [
+					'id'     => 'pi_blocked',
+					'status' => 'canceled',
+				],
+				'amount'              => 1950,
+				'currency'            => 'USD',
+				'customer_name'       => 'Carla Silva',
+				'fraud_meta_box_type' => 'review_blocked',
+			],
 		];
 
-		$this->assertEquals( $expected, $result );
+		$this->assert_report_rows( $expected, $result );
 	}
 
 	/**
@@ -564,5 +344,63 @@ class List_Fraud_Outcome_Transactions_Test extends WCPAY_UnitTestCase {
 
 	public function provider_get_api_exception_on_invalid_status(): array {
 		return [ [ 'invalid' ], [ null ] ];
+	}
+
+	/**
+	 * Compares report rows in order while allowing fields within each row to be reordered.
+	 *
+	 * @param array $expected Expected report rows.
+	 * @param mixed $actual Returned report rows.
+	 */
+	private function assert_report_rows( array $expected, $actual ): void {
+		$this->assertIsArray( $actual );
+
+		$sort_fields = static function ( $row ) {
+			if ( is_array( $row ) ) {
+				ksort( $row );
+				if ( is_array( $row['payment_intent'] ?? null ) ) {
+					ksort( $row['payment_intent'] );
+				}
+			}
+
+			return $row;
+		};
+
+		$this->assertSame( array_map( $sort_fields, $expected ), array_map( $sort_fields, $actual ) );
+	}
+
+	/**
+	 * Builds a report request with its required default parameters.
+	 *
+	 * @param string $direction Sort direction.
+	 */
+	private function request( string $direction = 'asc' ): List_Fraud_Outcome_Transactions {
+		$request = new List_Fraud_Outcome_Transactions( $this->mock_api_client, $this->mock_wc_payments_http_client );
+		$request->set_sort_direction( $direction );
+		$request->set_sort_by( 'date' );
+		$request->set_search( [] );
+		// This is the request filter value, independent of the fraud meta box type.
+		$request->set_status( 'review' );
+
+		return $request;
+	}
+
+	/**
+	 * Saves just the order fields and metadata read by the report.
+	 *
+	 * @param string $intent_id Stored payment intent ID.
+	 * @param array  $props Order fields for the case.
+	 * @param string $review_type Fraud review type.
+	 * @param string $intent_status Stored payment intent status.
+	 */
+	private function create_order( string $intent_id, array $props = [], string $review_type = Fraud_Meta_Box_Type::REVIEW, string $intent_status = Intent_Status::REQUIRES_CAPTURE ): WC_Order {
+		$order = new WC_Order();
+		$order->set_props( $props );
+		$order->update_meta_data( '_intent_id', $intent_id );
+		$order->update_meta_data( '_intention_status', $intent_status );
+		$order->update_meta_data( '_wcpay_fraud_meta_box_type', $review_type );
+		$order->save();
+
+		return $order;
 	}
 }

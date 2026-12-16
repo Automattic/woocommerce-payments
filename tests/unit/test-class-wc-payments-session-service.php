@@ -97,7 +97,12 @@ class WC_Payments_Session_Service_Test extends WCPAY_UnitTestCase {
 		$user_id                       = self::factory()->user->create();
 		$this->migration_session_ids[] = (string) $user_id;
 
-		$paid_order = WC_Helper_Order::create_order();
+		// Both orders belong to the same customer, separate from the logged-in user.
+		$order_customer_id = 1;
+
+		$paid_order = new WC_Order();
+		$paid_order->set_customer_id( $order_customer_id );
+		$paid_order->set_total( '50' );
 		$paid_order->set_status( Order_Status::COMPLETED );
 		$paid_order->set_payment_method( 'woocommerce_payments' );
 		$paid_order->set_cart_hash( 'same_cart' );
@@ -143,7 +148,10 @@ class WC_Payments_Session_Service_Test extends WCPAY_UnitTestCase {
 		$gateway->method( 'get_return_url' )->willReturn( 'https://example.com/order-received/' );
 		$duplicate_service = new Duplicate_Payment_Prevention_Service();
 		$duplicate_service->init( $gateway, $this->createMock( WC_Payments_Order_Service::class ) );
-		$new_order = WC_Helper_Order::create_order();
+		$new_order = new WC_Order();
+		$new_order->set_customer_id( $order_customer_id );
+		$new_order->set_total( '50' );
+		$new_order->set_status( Order_Status::PENDING );
 		$new_order->set_cart_hash( 'same_cart' );
 		$new_order->save();
 		$new_order_id = $new_order->get_id();

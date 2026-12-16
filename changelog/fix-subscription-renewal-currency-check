@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Don't charge a subscription renewal or resubscribe in a different currency than the subscription; ask the customer to contact the store instead. The `wcpay_refuse_subscription_payment_in_another_currency` filter can allow these payments.

@@ -51,13 +51,21 @@ class Capture_Intention_Test extends WCPAY_UnitTestCase {
 
 		$request = new Capture_Intention( $this->mock_api_client, $this->mock_wc_payments_http_client, $intent_id );
 		$request->set_amount_to_capture( $amount );
-		$request->set_level3( [ 'level3' => 'level3' ] );
+		$request->set_level3( [ 'merchant_reference' => 'order-1' ] );
 		$params = $request->get_params();
 
 		$this->assertIsArray( $params );
-		$this->assertSame( $amount, $params['amount_to_capture'] );
-		$this->assertArrayHasKey( 'level3', $params );
+		$this->assertSame( 1, $params['amount_to_capture'] );
+		$this->assertSame( 'order-1', $params['level3']['merchant_reference'] );
+		$this->assertCount( 1, $params['level3']['line_items'] );
+		$line = $params['level3']['line_items'][0];
+		$this->assertSame( 'empty-order', $line['product_code'] );
+		$this->assertSame( 'The order is empty', $line['product_description'] );
+		$this->assertSame( 1, $line['quantity'] );
+		$this->assertSame( 0, $line['unit_cost'] );
+		$this->assertSame( 0, $line['tax_amount'] );
+		$this->assertSame( 0, $line['discount_amount'] );
 		$this->assertSame( 'POST', $request->get_method() );
-		$this->assertSame( WC_Payments_API_Client::INTENTIONS_API . '/' . $intent_id . '/capture', $request->get_api() );
+		$this->assertSame( 'intentions/pi_1/capture', $request->get_api() );
 	}
 }

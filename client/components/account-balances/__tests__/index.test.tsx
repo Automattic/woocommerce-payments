@@ -13,6 +13,7 @@ import {
 	useInstantDeposit,
 } from 'wcpay/data/deposits';
 import { useSelectedCurrency } from 'wcpay/overview/hooks';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type * as AccountOverview from 'wcpay/types/account-overview';
 
 const mockAccount: AccountOverview.Account = {
@@ -89,10 +90,6 @@ const mockOverviews = ( currencies: AccountOverview.Overview[] ) => {
 
 // Mocks the useSelectedCurrency hook to return no previously selected currency.
 const mockSetSelectedCurrency = jest.fn();
-mockUseSelectedCurrency.mockReturnValue( {
-	selectedCurrency: undefined,
-	setSelectedCurrency: mockSetSelectedCurrency,
-} );
 
 const mockUseInstantDeposit = useInstantDeposit as jest.MockedFunction<
 	typeof useInstantDeposit
@@ -130,8 +127,8 @@ const createMockOverview = (
 			automatic: false,
 			currency: null,
 			bankAccount: null,
-			created: Date.now(),
-			date: Date.now(),
+			created: 1577987162000,
+			date: 1577987162000,
 			fee: 0,
 			fee_percentage: 0,
 			status: 'paid',
@@ -147,12 +144,28 @@ const createMockOverview = (
 };
 
 describe( 'AccountBalances', () => {
+	const originalSettings = global.wcpaySettings;
+	let restoreAnnouncements: () => void;
+
 	beforeEach( () => {
-		global.wcpaySettings = mockWcPaySettings;
+		restoreAnnouncements = preserveWordPressAnnouncements();
+		global.wcpaySettings = { ...originalSettings, ...mockWcPaySettings };
+		mockUseSelectedCurrency.mockReturnValue( {
+			selectedCurrency: undefined,
+			setSelectedCurrency: mockSetSelectedCurrency,
+		} );
 	} );
 
-	test( 'renders USD currency correctly', () => {
-		mockOverviews( [ createMockOverview( 'usd', 10000, 20000, 0 ) ] );
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
+		restoreAnnouncements();
+	} );
+
+	test( 'renders the first currency when no currency was selected', () => {
+		mockOverviews( [
+			createMockOverview( 'usd', 10000, 20000, 0 ),
+			createMockOverview( 'jpy', 2000, 9000, 0 ),
+		] );
 
 		// Use a query method returned by the render function: (you could also use `container` which will represent `document`)
 		const { getByText, getByLabelText } = render( <AccountBalances /> );
@@ -333,33 +346,28 @@ describe( 'AccountBalances', () => {
 	} );
 
 	test( 'does not render ineligibility notice when not previously eligible', () => {
-		global.wcpaySettings = {
-			...mockWcPaySettings,
-			instantDepositsPreviouslyEligible: false,
-		};
-		const mockOverview = createMockOverview( 'usd', 10000, 20000, 0 );
-		mockOverview.instant = undefined;
-		mockOverviews( [ mockOverview ] );
-		render( <AccountBalances /> );
-
-		expect(
-			screen.queryByText( /Instant payouts are currently unavailable/ )
-		).not.toBeInTheDocument();
-	} );
-
-	test( 'renders ineligibility notice when previously eligible and instant balance is undefined', () => {
-		global.wcpaySettings = {
-			...mockWcPaySettings,
-			instantDepositsPreviouslyEligible: true,
-		};
 		const mockOverview = createMockOverview( 'usd', 10000, 20000, 0 );
 		mockOverview.instant = undefined;
 		mockOverviews( [ mockOverview ] );
 		const { container } = render( <AccountBalances /> );
 
 		expect(
-			container.querySelector(
-				'.wcpay-account-balances__instant-deposit-unavailable'
+			within( container ).queryByText(
+				/Instant payouts are currently unavailable/
+			)
+		).not.toBeInTheDocument();
+	} );
+
+	test( 'renders ineligibility notice when previously eligible and instant balance is undefined', () => {
+		global.wcpaySettings.instantDepositsPreviouslyEligible = true;
+		const mockOverview = createMockOverview( 'usd', 10000, 20000, 0 );
+		mockOverview.instant = undefined;
+		mockOverviews( [ mockOverview ] );
+		const { container } = render( <AccountBalances /> );
+
+		expect(
+			within( container ).getByText(
+				/Instant payouts are currently unavailable/
 			)
 		).toBeInTheDocument();
 		expect(
@@ -373,34 +381,30 @@ describe( 'AccountBalances', () => {
 	} );
 
 	test( 'renders ineligibility notice when previously eligible and instant balance amount is 0', () => {
-		global.wcpaySettings = {
-			...mockWcPaySettings,
-			instantDepositsPreviouslyEligible: true,
-		};
+		global.wcpaySettings.instantDepositsPreviouslyEligible = true;
 		mockOverviews( [ createMockOverview( 'usd', 10000, 20000, 0 ) ] );
 		const { container } = render( <AccountBalances /> );
 
 		expect(
-			container.querySelector(
-				'.wcpay-account-balances__instant-deposit-unavailable'
+			within( container ).getByText(
+				/Instant payouts are currently unavailable/
 			)
 		).toBeInTheDocument();
 	} );
 
 	test( 'does not render ineligibility notice when eligible with funds', () => {
-		global.wcpaySettings = {
-			...mockWcPaySettings,
-			instantDepositsPreviouslyEligible: true,
-		};
+		global.wcpaySettings.instantDepositsPreviouslyEligible = true;
 		mockOverviews( [ createMockOverview( 'usd', 10000, 20000, 30000 ) ] );
-		render( <AccountBalances /> );
+		const { container } = render( <AccountBalances /> );
 
 		// The button should be shown, not the ineligibility notice.
 		expect(
 			screen.getByRole( 'button', { name: 'Get $300.00 now' } )
 		).toBeInTheDocument();
 		expect(
-			screen.queryByText( /Instant payouts are currently unavailable/ )
+			within( container ).queryByText(
+				/Instant payouts are currently unavailable/
+			)
 		).not.toBeInTheDocument();
 	} );
 } );

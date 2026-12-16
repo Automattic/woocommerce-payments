@@ -3,107 +3,108 @@
 /**
  * External dependencies
  */
-import { useSelect } from '@wordpress/data';
+import apiFetch from '@wordpress/api-fetch';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
+import { renderHook, waitFor } from '@testing-library/react';
+import { createElement, PropsWithChildren } from 'react';
 
 /**
  * Internal dependencies
  */
-import { useCharge, useChargeFromOrder } from '../';
-import { STORE_NAME } from '../store';
+import { useCharge, useChargeFromOrder } from '..';
+import { store } from '../store';
 import { chargeId, chargeMock } from '../../payment-intents/__fixtures__';
 
-jest.mock( '@wordpress/data' );
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-const orderId = '42';
+const mockApiFetch = jest.mocked( apiFetch );
+const orderId = '123';
+const lookups = [
+	{
+		lookup: 'a charge ID',
+		hook: useCharge,
+		id: chargeId,
+		path: '/wc/v3/payments/charges/ch_mock',
+	},
+	{
+		lookup: 'an order ID',
+		hook: useChargeFromOrder,
+		id: orderId,
+		path: '/wc/v3/payments/charges/order/123',
+	},
+];
 
 describe( 'Charges data hooks', () => {
-	let selectors: Record< string, () => any >;
+	let registry: ReturnType< typeof createRegistry > & {
+		register: ( descriptor: typeof store ) => void;
+	};
 
 	beforeEach( () => {
-		selectors = {};
-
-		const selectMock = jest.fn( ( storeName ) =>
-			STORE_NAME === storeName ? selectors : {}
-		);
-
-		( useSelect as jest.Mock ).mockImplementation(
-			( cb: ( callback: any ) => jest.Mock ) => cb( selectMock )
-		);
-	} );
-
-	describe( 'useCharge', () => {
-		it( 'should return the correct data', async () => {
-			selectors = {
-				getCharge: jest.fn().mockReturnValue( chargeMock ),
-				getChargeError: jest.fn().mockReturnValue( undefined ),
-				isResolving: jest.fn().mockReturnValue( false ),
-				hasFinishedResolution: jest.fn().mockReturnValue( true ),
-			};
-
-			const result = useCharge( chargeId );
-
-			expect( result ).toEqual( {
-				data: chargeMock,
-				error: undefined,
-				isLoading: false,
-			} );
-		} );
-
-		it( 'should return the correct error', async () => {
-			const error = { code: 'error' };
-
-			selectors = {
-				getCharge: jest.fn().mockReturnValue( undefined ),
-				getChargeError: jest.fn().mockReturnValue( error ),
-				isResolving: jest.fn().mockReturnValue( false ),
-				hasFinishedResolution: jest.fn().mockReturnValue( true ),
-			};
-
-			const result = useCharge( chargeId );
-
-			expect( result ).toEqual( {
-				data: undefined,
-				error: error,
-				isLoading: false,
-			} );
+		registry = createRegistry() as typeof registry;
+		registry.register( store );
+		// WP admin supplies core/notices. The observable result here is the
+		// error published by the charge store after the API rejects.
+		registry.registerStore( 'core/notices', {
+			reducer: ( state = {} ) => state,
+			actions: {
+				createErrorNotice: () => ( { type: 'CREATE_ERROR_NOTICE' } ),
+			},
 		} );
 	} );
 
-	describe( 'useChargeFromOrder', () => {
-		it( 'should return the correct data', async () => {
-			selectors = {
-				getChargeFromOrder: jest.fn().mockReturnValue( chargeMock ),
-				getChargeFromOrderError: jest.fn().mockReturnValue( undefined ),
-				isResolving: jest.fn().mockReturnValue( false ),
-				hasFinishedResolution: jest.fn().mockReturnValue( true ),
-			};
-
-			const result = useChargeFromOrder( orderId );
-
-			expect( result ).toEqual( {
-				data: chargeMock,
-				error: undefined,
-				isLoading: false,
-			} );
-		} );
-
-		it( 'should return the correct error', async () => {
-			const error = { code: 'error' };
-
-			selectors = {
-				getChargeFromOrder: jest.fn().mockReturnValue( undefined ),
-				getChargeFromOrderError: jest.fn().mockReturnValue( error ),
-				isResolving: jest.fn().mockReturnValue( false ),
-				hasFinishedResolution: jest.fn().mockReturnValue( true ),
-			};
-
-			const result = useChargeFromOrder( orderId );
-
-			expect( result ).toEqual( {
-				data: undefined,
-				error: error,
-				isLoading: false,
-			} );
-		} );
+	afterEach( () => {
+		mockApiFetch.mockReset();
 	} );
+
+	const renderCharge = ( hook: typeof useCharge, id: string ) =>
+		renderHook( () => hook( id ), {
+			wrapper: ( { children }: PropsWithChildren ) =>
+				createElement( RegistryProvider, {
+					value: registry,
+					children,
+				} ),
+		} );
+
+	it.each( lookups )(
+		'loads the charge for $lookup',
+		async ( { hook, id, path } ) => {
+			mockApiFetch.mockResolvedValueOnce( chargeMock );
+
+			const { result } = renderCharge( hook, id );
+			const initial = result.current;
+
+			await waitFor( () =>
+				expect( result.current ).toStrictEqual( {
+					data: chargeMock,
+					error: {},
+					isLoading: false,
+				} )
+			);
+			expect( initial.isLoading ).toBe( true );
+			expect( mockApiFetch.mock.calls ).toStrictEqual( [ [ { path } ] ] );
+		}
+	);
+
+	it.each( lookups )(
+		'returns the lookup error for $lookup',
+		async ( { hook, id, path } ) => {
+			const error = {
+				code: 'charge_missing',
+				message: 'Charge not found',
+				data: { status: 404 },
+			};
+			mockApiFetch.mockRejectedValueOnce( error );
+
+			const { result } = renderCharge( hook, id );
+
+			await waitFor( () =>
+				expect( result.current ).toStrictEqual( {
+					data: {},
+					error,
+					isLoading: false,
+				} )
+			);
+			expect( mockApiFetch.mock.calls ).toStrictEqual( [ [ { path } ] ] );
+		}
+	);
 } );

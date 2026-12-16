@@ -4,7 +4,13 @@
  * External dependencies
  */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+	cleanup,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 
 /**
@@ -12,6 +18,7 @@ import apiFetch from '@wordpress/api-fetch';
  */
 import IssuerEvidenceList from '../evidence-list';
 import { useFiles } from 'wcpay/data/files';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 const mockCreateNotice = jest.fn();
 
@@ -28,8 +35,9 @@ jest.mock( '@wordpress/data', () => ( {
 const mockApiFetch = apiFetch as jest.MockedFunction< typeof apiFetch >;
 const mockUseFiles = useFiles as jest.MockedFunction< typeof useFiles >;
 
-describe( 'IssuerEvidenceList file download', () => {
+describe( 'IssuerEvidenceList file requests', () => {
 	const fileName = 'evidence.pdf';
+	let restoreAnchorClick: () => void;
 
 	const renderWithFileId = ( fileId: string ) => {
 		mockUseFiles.mockReturnValue( {
@@ -56,22 +64,27 @@ describe( 'IssuerEvidenceList file download', () => {
 	};
 
 	beforeEach( () => {
-		jest.clearAllMocks();
-		mockApiFetch.mockResolvedValue( { file_content: '' } );
-		// jsdom cannot navigate to the generated download link.
-		jest.spyOn( HTMLAnchorElement.prototype, 'click' ).mockImplementation(
+		mockApiFetch.mockResolvedValue( { file_content: 'ZXZpZGVuY2U=' } );
+		// Keep jsdom navigation out of the evidence request tests.
+		restoreAnchorClick = overrideProperty(
+			HTMLAnchorElement.prototype,
+			'click',
 			() => undefined
 		);
 	} );
 
 	afterEach( () => {
-		jest.restoreAllMocks();
+		try {
+			cleanup();
+		} finally {
+			restoreAnchorClick();
+		}
 	} );
 
-	it( 'encodes the file ID in the download path', async () => {
-		const invalidFileId = 'file_1/../../x?y';
+	it( 'requests the evidence content for the encoded file ID', async () => {
+		const fileId = 'file_1/../../x?y';
 
-		renderWithFileId( invalidFileId );
+		renderWithFileId( fileId );
 
 		await waitFor( () => {
 			expect( mockApiFetch ).toHaveBeenCalledWith( {
@@ -79,9 +92,15 @@ describe( 'IssuerEvidenceList file download', () => {
 				method: 'GET',
 			} );
 		} );
+		await waitFor( () => {
+			expect(
+				screen.getByRole( 'button', { name: 'evidence.pdf' } )
+			).toBeEnabled();
+		} );
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( 'does not download a file with an invalid ID', async () => {
+	it( 'rejects an invalid evidence file ID before requesting the content', async () => {
 		renderWithFileId( '..' );
 
 		await waitFor( () => {
@@ -91,5 +110,8 @@ describe( 'IssuerEvidenceList file download', () => {
 			);
 		} );
 		expect( mockApiFetch ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', { name: 'evidence.pdf' } )
+		).toBeEnabled();
 	} );
 } );

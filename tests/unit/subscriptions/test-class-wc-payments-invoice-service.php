@@ -55,33 +55,31 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Removes retries scheduled by a test so they do not leak into the next one.
-	 */
-	public function tear_down() {
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
-		parent::tear_down();
-	}
-
-	/**
 	 * Tests for WC_Payments_Invoice_Service::mark_pending_invoice_for_subscription()
 	 */
 	public function test_mark_pending_invoice_for_subscription() {
-		$mock_subscription = new WC_Subscription();
-		$invoice_id        = 'in_123abc';
+		$subscription = new WC_Subscription();
+		$subscription->set_content( 'Subscription awaiting payment' );
+		$subscription->save();
 
-		$this->invoice_service->mark_pending_invoice_for_subscription( $mock_subscription, $invoice_id );
-		$this->assertEquals( $invoice_id, $mock_subscription->get_meta( self::PENDING_INVOICE_ID_KEY, true ) );
+		$this->invoice_service->mark_pending_invoice_for_subscription( $subscription, 'in_123abc' );
+
+		$this->assertSame( 'in_123abc', get_post_meta( $subscription->get_id(), self::PENDING_INVOICE_ID_KEY, true ) );
 	}
 
 	/**
 	 * Tests for WC_Payments_Invoice_Service::mark_pending_invoice_paid_for_subscription()
 	 */
 	public function test_mark_pending_invoice_paid_for_subscription() {
-		$mock_subscription = new WC_Subscription();
-		$mock_subscription->update_meta_data( self::PENDING_INVOICE_ID_KEY, 'in_123abc' );
+		$subscription = new WC_Subscription();
+		$subscription->set_content( 'Subscription awaiting payment' );
+		$subscription->update_meta_data( self::PENDING_INVOICE_ID_KEY, 'in_123abc' );
+		$subscription->save();
+		$this->assertSame( 'in_123abc', get_post_meta( $subscription->get_id(), self::PENDING_INVOICE_ID_KEY, true ) );
 
-		$this->invoice_service->mark_pending_invoice_paid_for_subscription( $mock_subscription );
-		$this->assertEquals( '', $mock_subscription->get_meta( self::PENDING_INVOICE_ID_KEY, true ) );
+		$this->invoice_service->mark_pending_invoice_paid_for_subscription( $subscription );
+
+		$this->assertSame( '', get_post_meta( $subscription->get_id(), self::PENDING_INVOICE_ID_KEY, true ) );
 	}
 
 	/**
@@ -94,20 +92,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 
 		$mock_subscription->update_meta_data( self::PENDING_INVOICE_ID_KEY, 'in_test123' );
 		$this->assertEquals( 'in_test123', $this->invoice_service->get_pending_invoice_id( $mock_subscription ) );
-	}
-
-	/**
-	 * Tests for WC_Payments_Invoice_Service::set_pending_invoice_id()
-	 */
-	public function test_set_pending_invoice_id() {
-		$mock_subscription = new WC_Subscription();
-
-		PHPUnit_Utils::call_method(
-			$this->invoice_service,
-			'set_pending_invoice_id',
-			[ $mock_subscription, 'in_test_abc' ]
-		);
-		$this->assertEquals( 'in_test_abc', $mock_subscription->get_meta( self::PENDING_INVOICE_ID_KEY, true ) );
 	}
 
 	/**
@@ -236,42 +220,52 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	 * Tests for WC_Payments_Invoice_Service::maybe_record_invoice_payment()
 	 */
 	public function test_maybe_record_invoice_payment() {
-		$invoice_id        = 'in_foo123';
-		$mock_order        = WC_Helper_Order::create_order();
-		$mock_subscription = new WC_Subscription();
+		$order = new WC_Order();
+		$order->save();
 
-		$mock_subscription->payment_tokens = [ uniqid( 'pm_' ) ];
-		$mock_subscription->payment_method = 'woocommerce_payments';
-		$mock_subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123abc' );
-		$mock_subscription->save();
+		$subscription = new WC_Subscription();
+		$subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, 'sub_123abc' );
+		$subscription->update_meta_data( self::ORDER_INVOICE_ID_KEY, 'in_first' );
+		$subscription->save();
 
-		// With the following calls to `maybe_record_first_invoice_payment()`, we only expect 2 calls (see Positive Cases) to result in an API call.
-		$this->mock_api_client->expects( $this->exactly( 2 ) )
-			->method( 'charge_invoice' )
-			->with( $invoice_id, [ 'paid_out_of_band' => 'true' ] );
+		$payments = [];
+		$this->mock_api_client->method( 'charge_invoice' )->willReturnCallback(
+			static function ( $invoice_id, $params ) use ( &$payments ) {
+				$payments[] = [ $invoice_id, $params ];
+				return [
+					'id'     => $invoice_id,
+					'status' => 'paid',
+				];
+			}
+		);
 
-		$mock_subscription->update_meta_data( self::ORDER_INVOICE_ID_KEY, $invoice_id );
-		$mock_subscription->save();
+		$this->mock_wcs_get_subscriptions_for_order( [ $subscription ] );
+		$this->invoice_service->maybe_record_invoice_payment( $order->get_id() );
+		$this->assertSame( [ [ 'in_first', [ 'paid_out_of_band' => 'true' ] ] ], $payments );
 
-		// Positive Cases.
-		// First Invoice.
-		$this->mock_wcs_get_subscriptions_for_order( [ $mock_subscription ] );
-		$this->invoice_service->maybe_record_invoice_payment( $mock_order->get_id() );
-		// Manual Renewal.
-		$mock_subscription->set_requires_manual_renewal( true );
-		$this->invoice_service->maybe_record_invoice_payment( $mock_order->get_id() );
-		$this->assertNotTrue( $mock_subscription->is_manual() );
+		$subscription->set_requires_manual_renewal( true );
+		$subscription->update_meta_data( self::ORDER_INVOICE_ID_KEY, 'in_renewal' );
+		$subscription->save();
+		$payments = [];
+		$this->invoice_service->maybe_record_invoice_payment( $order->get_id() );
+		$this->assertSame( [ [ 'in_renewal', [ 'paid_out_of_band' => 'true' ] ] ], $payments );
+		$this->assertFalse( $subscription->is_manual() );
 
-		// Negative Cases.
-		// Order contains invoice ID meta.
-		$mock_order->update_meta_data( self::ORDER_INVOICE_ID_KEY, $invoice_id );
-		$mock_order->save();
-		$this->invoice_service->maybe_record_invoice_payment( $mock_order->get_id() );
-		// Invalid order ID.
+		$order->update_meta_data( self::ORDER_INVOICE_ID_KEY, 'in_renewal' );
+		$order->save_meta_data();
+		$payments = [];
+		$this->invoice_service->maybe_record_invoice_payment( $order->get_id() );
+		$this->assertSame( [], $payments, 'An order already linked to an invoice needs no update.' );
+
 		$this->invoice_service->maybe_record_invoice_payment( 0 );
-		// Order isn't related to a subscription.
+		$this->assertSame( [], $payments, 'An invalid order ID needs no update.' );
+
+		$order->delete_meta_data( self::ORDER_INVOICE_ID_KEY );
+		$order->save_meta_data();
 		$this->mock_wcs_get_subscriptions_for_order( [] );
-		$this->invoice_service->maybe_record_invoice_payment( $mock_order->get_id() );
+		$this->invoice_service->maybe_record_invoice_payment( $order->get_id() );
+		$this->assertSame( [], $payments, 'An order without a subscription needs no update.' );
 	}
 
 	/**
@@ -357,8 +351,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $sub->get_meta( '_cancelled' . self::SUBSCRIPTION_ID_META_KEY, true ) );
 		$this->assertTrue( WC_Payments_Subscription_Service::is_wcpay_subscription( $sub ) );
 		$this->assertNotFalse( $this->get_scheduled_retry( $order, $sub, $invoice_id, 2 ) );
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -411,8 +403,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Action_Scheduler_Service::GROUP_ID
 			)
 		);
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -454,8 +444,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Action_Scheduler_Service::GROUP_ID
 			)
 		);
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -480,12 +468,13 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client->expects( $this->never() )->method( 'get_subscription' );
 		$this->mock_api_client->expects( $this->never() )->method( 'cancel_subscription' );
 
+		$retries_before = $this->get_outstanding_retry_action_ids();
 		$this->run_retry_attempt( $order, $sub, $invoice_id, 1 );
 
 		// Link kept untouched, and no retry scheduled.
 		$this->assertSame( 'sub_mode', $sub->get_meta( self::SUBSCRIPTION_ID_META_KEY, true ) );
 		$this->assertTrue( WC_Payments_Subscription_Service::is_wcpay_subscription( $sub ) );
-		$this->assertFalse( (bool) as_next_scheduled_action( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK ) );
+		$this->assertSame( $retries_before, $this->get_outstanding_retry_action_ids() );
 
 		// A durable, merchant-visible note explains why reconciliation was skipped and points at the store's mode.
 		$this->assertStringContainsString( 'different WooPayments mode', implode( "\n", $sub->order_notes ) );
@@ -528,8 +517,6 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				WC_Payments_Action_Scheduler_Service::GROUP_ID
 			)
 		);
-
-		as_unschedule_all_actions( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK );
 	}
 
 	/**
@@ -729,6 +716,7 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client->expects( $this->never() )
 			->method( 'cancel_subscription' );
 
+		$retries_before = $this->get_outstanding_retry_action_ids();
 		$this->invoice_service->retry_record_invoice_payment(
 			[
 				'order_id'        => $order->get_id(),
@@ -740,7 +728,7 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 
 		// Left active and linked, not suspended, and no further retry is scheduled (the loop stops at the bound).
 		$this->assertTrue( WC_Payments_Subscription_Service::is_wcpay_subscription( $sub ) );
-		$this->assertFalse( (bool) as_next_scheduled_action( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK ) );
+		$this->assertSame( $retries_before, $this->get_outstanding_retry_action_ids() );
 
 		// A durable, merchant-visible note records the exhausted state for manual review.
 		$this->assertStringContainsString( 'could not record the payment for invoice in_exhaust123', implode( "\n", $sub->order_notes ) );
@@ -764,10 +752,11 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_api_client->expects( $this->never() )->method( 'charge_invoice' );
 		$this->mock_api_client->expects( $this->never() )->method( 'get_subscription' );
 
+		$retries_before = $this->get_outstanding_retry_action_ids();
 		$this->run_retry_attempt( $order, $sub, $invoice_id, 1 );
 
 		$this->assertSame( 'sub_ended', $sub->get_meta( self::SUBSCRIPTION_ID_META_KEY, true ) );
-		$this->assertFalse( (bool) as_next_scheduled_action( WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK ) );
+		$this->assertSame( $retries_before, $this->get_outstanding_retry_action_ids() );
 		$this->assertSame( [], (array) $sub->order_notes );
 	}
 
@@ -839,6 +828,24 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 				'attempt'         => $attempt,
 			]
 		);
+	}
+
+	/**
+	 * Read the pending and running retries that Action Scheduler reports as outstanding.
+	 *
+	 * @return array
+	 */
+	private function get_outstanding_retry_action_ids(): array {
+		$ids = as_get_scheduled_actions(
+			[
+				'hook'     => WC_Payments_Invoice_Service::RECORD_INVOICE_PAYMENT_RETRY_HOOK,
+				'status'   => [ ActionScheduler_Store::STATUS_PENDING, ActionScheduler_Store::STATUS_RUNNING ],
+				'per_page' => -1,
+			],
+			'ids'
+		);
+		sort( $ids );
+		return $ids;
 	}
 
 	/**
@@ -1204,9 +1211,11 @@ class WC_Payments_Invoice_Service_Test extends WCPAY_UnitTestCase {
 	 * @return WC_Order
 	 */
 	private function create_order_with_two_lines( $total, string $currency ): WC_Order {
-		$order = WC_Helper_Order::create_order( 1, $total );
+		$order = new WC_Order();
+		$order->add_item( new WC_Order_Item_Product() );
+		$order->add_item( new WC_Order_Item_Shipping() );
+		$order->set_total( (string) $total );
 		$order->set_currency( $currency );
-		$order->save();
 
 		return $order;
 	}

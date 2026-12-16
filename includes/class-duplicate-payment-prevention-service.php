@@ -364,7 +364,15 @@ class Duplicate_Payment_Prevention_Service {
 			return;
 		}
 
-		if ( $current_order->get_cart_hash() !== $session_order->get_cart_hash() ) {
+		// Merchant-created orders have an empty hash.
+		$cart_hash = $current_order->get_cart_hash();
+		if ( '' === (string) $cart_hash || $cart_hash !== $session_order->get_cart_hash() ) {
+			return;
+		}
+
+		// Renewal and resubscribe orders can copy the parent order's hash from their subscription.
+		if ( ( function_exists( 'wcs_order_contains_renewal' ) && wcs_order_contains_renewal( $current_order ) )
+			|| ( function_exists( 'wcs_order_contains_resubscribe' ) && wcs_order_contains_resubscribe( $current_order ) ) ) {
 			return;
 		}
 
