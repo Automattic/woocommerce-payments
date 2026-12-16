@@ -1,11 +1,7 @@
 /**
  * External dependencies
  */
-<<<<<<< HEAD
-import React, { useState } from 'react';
-=======
-import React, { ReactNode } from 'react';
->>>>>>> 2a5ef0893 (fix(settings): don't report restricted payments or payouts that couldn't be loaded)
+import React, { ReactNode, useState } from 'react';
 import { useEntityRecord } from '@wordpress/core-data';
 import { Badge, CheckboxControl, Link, Stack, Text } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';

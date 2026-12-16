@@ -171,19 +171,27 @@ const AccountStatusNotice = () => {
 	}
 	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
 	return (
-		<InlineNotice
-			status={ notice.status }
-			isDismissible={ false }
-			icon
-			className="wcpay-settings-screen__test-account-notice"
-		>
-			<strong>{ notice.title }</strong>
-			<p>{ notice.message }</p>
-			{ overviewUrl && (
-				<Button variant="secondary" size="compact" href={ overviewUrl }>
-					{ __( 'View payments overview', 'woocommerce-payments' ) }
-				</Button>
-			) }
+		<InlineNotice status={ notice.status } isDismissible={ false } icon>
+			<Stack direction="column" gap="md">
+				<Stack direction="column" gap="xs">
+					<strong>{ notice.title }</strong>
+					<Text render={ <p /> }>{ notice.message }</Text>
+				</Stack>
+				{ overviewUrl && (
+					<Stack direction="row" gap="md" align="center" wrap="wrap">
+						<Button
+							variant="secondary"
+							size="compact"
+							href={ overviewUrl }
+						>
+							{ __(
+								'View payments overview',
+								'woocommerce-payments'
+							) }
+						</Button>
+					</Stack>
+				) }
+			</Stack>
 		</InlineNotice>
 	);
 };
