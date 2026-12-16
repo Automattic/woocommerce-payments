@@ -10,10 +10,8 @@ namespace WCPay\Migrations;
 defined( 'ABSPATH' ) || exit;
 
 use Exception;
-use RuntimeException;
 use Throwable;
 use WC_Order;
-use WC_Payment_Gateway_WCPay;
 use WC_Payments;
 use WC_Payments_Account;
 use WC_Payments_Order_Service;
@@ -21,15 +19,16 @@ use WC_Payments_Utils;
 use WCPay\Constants\Order_Mode;
 use WCPay\Constants\Payment_Method;
 use WCPay\Core\Server\Request\Get_Charge;
-use WCPay\Core\Server\Request\List_Transactions;
+use WCPay\Core\Server\Request\List_Transactions_Without_Order_Info;
 
 /**
  * Restores the transaction fee and net on Amazon Pay orders that store a $0 fee.
  *
  * When the platform refunded its application fee on an Amazon Pay payment, the fee
  * breakdown it forwarded to the store reported a $0 fee and a net equal to the gross.
- * The store saved those values over the correct ones. This migration reads each
- * affected charge again and stores the fee and net as they stood at capture.
+ * The store saved those values over the correct ones. This migration lists the account's
+ * Amazon Pay charges from the platform, reads each one whose order stores a $0 fee again,
+ * and stores the fee and net as they stood at capture.
  *
  * @since 11.4.0
  */
@@ -46,12 +45,12 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const ACTION_HOOK = 'wcpay_repair_amazon_pay_zero_transaction_fees';
 
 	/**
-	 * Option holding the highest order ID already processed.
+	 * Option counting the listed transactions the run has gone through.
 	 */
-	const LAST_ORDER_ID_OPTION = 'wcpay_amazon_pay_fee_repair_last_order_id';
+	const PROCESSED_OPTION = 'wcpay_amazon_pay_fee_repair_processed';
 
 	/**
-	 * Option counting hourly retries in a row after a failed connection check, transactions request or order query.
+	 * Option counting hourly retries in a row after a failed connection check or transactions request.
 	 */
 	const RETRIES_OPTION = 'wcpay_amazon_pay_fee_repair_retries';
 
@@ -61,7 +60,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const MAX_RETRIES = 24;
 
 	/**
-	 * Orders per batch. Each order costs one platform request.
+	 * Transactions per batch: one page of the platform's list. Each order still storing a $0 fee costs one charge read.
 	 */
 	const BATCH_SIZE = 20;
 
@@ -77,11 +76,11 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	const TIME_BUDGET = 20;
 
 	/**
-	 * Earliest order creation date to scan.
+	 * Earliest transaction date to list.
 	 *
 	 * The platform began refunding the application fee on Amazon Pay payments on
-	 * 2026-06-03. Amazon Pay keeps an uncaptured charge authorized for up to 30 days,
-	 * so orders created that long before could still be captured after that date.
+	 * 2026-06-03. A transaction is dated at capture, so this leaves a margin of the
+	 * 30 days Amazon Pay keeps an uncaptured charge authorized.
 	 */
 	const CUTOFF_DATE = '2026-05-04';
 
@@ -157,14 +156,11 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	}
 
 	/**
-	 * Process one batch of candidate orders.
+	 * Process one page of the account's Amazon Pay transactions.
 	 *
-	 * The account checks come before the order query so that stores that took no Amazon Pay
-	 * payments finish without it; on posts storage the query reads every order. The
-	 * transactions check runs only until the first batch moves the cursor, since a moved
-	 * cursor means the store had orders to repair.
 	 * The next batch is scheduled before any order is processed, so a batch that PHP stops
-	 * part-way does not end the run; repaired orders no longer match the candidate query.
+	 * part-way does not end the run. A batch that runs out of time leaves the rest of its
+	 * page to the next one, which requests the same page again.
 	 */
 	public function process_batch(): void {
 		try {
@@ -186,32 +182,24 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 			return;
 		}
 
-		if ( 0 === (int) get_option( self::LAST_ORDER_ID_OPTION, 0 ) ) {
-			try {
-				$took_amazon_pay = $this->took_amazon_pay_payments();
-			} catch ( Throwable $e ) {
-				// Throwable: a response body that isn't the expected JSON raises an Error while parsing.
-				$this->retry_later( sprintf( 'Could not list Amazon Pay transactions: %s', $e->getMessage() ) );
-				return;
-			}
-
-			if ( ! $took_amazon_pay ) {
-				$this->log( 'info', sprintf( 'Finished: the account took no Amazon Pay payments in %s mode since the cutoff.', WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION ) );
-				$this->end_run();
-				return;
-			}
-		}
-
+		$processed = (int) get_option( self::PROCESSED_OPTION, 0 );
 		try {
-			$order_ids = $this->get_candidate_order_ids( self::BATCH_SIZE );
-		} catch ( RuntimeException $e ) {
-			$this->retry_later( sprintf( 'Could not query orders to repair: %s', $e->getMessage() ) );
+			$transactions = $this->list_amazon_pay_transactions( intdiv( $processed, self::BATCH_SIZE ) + 1 );
+		} catch ( Throwable $e ) {
+			// Throwable: a response body that isn't the expected JSON raises an Error while parsing.
+			$this->retry_later( sprintf( 'Could not list Amazon Pay transactions: %s', $e->getMessage() ) );
 			return;
 		}
 		delete_option( self::RETRIES_OPTION );
 
-		if ( empty( $order_ids ) ) {
-			$this->log( 'info', 'Finished: no orders left to repair.' );
+		$transactions = array_slice( $transactions, $processed % self::BATCH_SIZE );
+		if ( empty( $transactions ) ) {
+			$this->log(
+				'info',
+				0 === $processed
+					? sprintf( 'Finished: the account took no Amazon Pay payments in %s mode since the cutoff.', WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION )
+					: sprintf( 'Finished: checked %d Amazon Pay transactions.', $processed )
+			);
 			$this->end_run();
 			return;
 		}
@@ -221,25 +209,26 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 		$this->batch_started = microtime( true );
 
 		$results = [];
-		$last_id = 0;
-		foreach ( $order_ids as $order_id ) {
-			if ( 0 !== $last_id && ! $this->has_time_left() ) {
+		$done    = 0;
+		foreach ( $transactions as $transaction ) {
+			if ( 0 !== $done && ! $this->has_time_left() ) {
 				break;
 			}
 
-			$result             = $this->repair_order_by_id( (int) $order_id );
+			$result             = $this->repair_transaction( $transaction );
 			$results[ $result ] = ( $results[ $result ] ?? 0 ) + 1;
-			$last_id            = (int) $order_id;
+			++$done;
 		}
-		update_option( self::LAST_ORDER_ID_OPTION, $last_id, false );
-		$this->log( 'info', sprintf( 'Batch up to order %d: %s', $last_id, wp_json_encode( $results ) ) );
+		update_option( self::PROCESSED_OPTION, $processed + $done, false );
+		$this->log( 'info', sprintf( 'Batch of transactions %d to %d: %s', $processed + 1, $processed + $done, wp_json_encode( $results ) ) );
 	}
 
 	/**
 	 * Whether the account ever requested the Amazon Pay capability.
 	 *
 	 * A capability never requested is missing from the account data or reported as
-	 * `unrequested`. Turning Amazon Pay off in the settings leaves it listed.
+	 * `unrequested`. Turning Amazon Pay off in the settings leaves it listed. Onboarding
+	 * requests Amazon Pay by default, so this spares only stores that opted out of it.
 	 *
 	 * @return bool
 	 */
@@ -251,29 +240,43 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	}
 
 	/**
-	 * Whether the account has an Amazon Pay transaction since the cutoff.
+	 * One page of the account's Amazon Pay charges since the cutoff, oldest first.
 	 *
-	 * Onboarding requests Amazon Pay by default, so the capability alone says little.
 	 * The platform lists transactions for the store's current mode, the only mode whose
-	 * orders repair_order() can fix.
+	 * orders repair_order() can fix. Charges captured after the run started go to the end
+	 * of the list, so earlier pages keep their rows.
 	 *
-	 * @return bool
+	 * @param int $page Page number, from 1.
+	 * @return array[] Transactions, each with `order_id` and `charge_id`; a row that isn't an array becomes an empty one, so the page keeps its count.
 	 * @throws Exception When the platform request fails.
 	 * @throws \Error When the response body is not the expected JSON.
 	 */
-	private function took_amazon_pay_payments(): bool {
-		$request = List_Transactions::create();
-		$request->set_page( 1 );
-		$request->set_page_size( 1 );
+	private function list_amazon_pay_transactions( int $page ): array {
+		$request = List_Transactions_Without_Order_Info::create();
+		$request->set_page( $page );
+		$request->set_page_size( self::BATCH_SIZE );
+		$request->set_sort_by( 'date' );
+		$request->set_sort_direction( 'asc' );
 		$request->set_filters(
 			[
 				'source_is'  => Payment_Method::AMAZON_PAY,
+				'type_is_in' => [ 'charge', 'payment' ],
 				'date_after' => self::CUTOFF_DATE . ' 00:00:00',
 			]
 		);
 		$response = $request->send();
 
-		return ! empty( $response['data'] );
+		$transactions = $response['data'] ?? null;
+		if ( ! is_array( $transactions ) ) {
+			return [];
+		}
+
+		return array_map(
+			static function ( $transaction ): array {
+				return is_array( $transaction ) ? $transaction : [];
+			},
+			array_values( $transactions )
+		);
 	}
 
 	/**
@@ -300,7 +303,7 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * Delete the run's options.
 	 */
 	private function end_run(): void {
-		delete_option( self::LAST_ORDER_ID_OPTION );
+		delete_option( self::PROCESSED_OPTION );
 		delete_option( self::RETRIES_OPTION );
 	}
 
@@ -314,72 +317,34 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	}
 
 	/**
-	 * Repair one order, logging any failure so the batch can carry on.
+	 * Repair the order of one listed transaction, logging any failure so the batch can carry on.
 	 *
-	 * @param int $order_id Order ID.
+	 * The order must still hold the transaction's charge, which guards against an order ID
+	 * that now names another order, as on a copy of the site.
+	 *
+	 * @param array $transaction Transaction from the platform.
 	 * @return string One of the RESULT_* constants.
 	 */
-	private function repair_order_by_id( int $order_id ): string {
+	private function repair_transaction( array $transaction ): string {
+		$order_id  = (int) ( $transaction['order_id'] ?? 0 );
+		$charge_id = (string) ( $transaction['charge_id'] ?? '' );
+		if ( 0 === $order_id || '' === $charge_id ) {
+			$this->log( 'info', sprintf( 'Skipped transaction %s: no order ID or charge ID.', $transaction['transaction_id'] ?? '' ) );
+			return self::RESULT_SKIPPED;
+		}
+
 		try {
 			$order = wc_get_order( $order_id );
-			return $order instanceof WC_Order ? $this->repair_order( $order ) : self::RESULT_SKIPPED;
+			if ( ! $order instanceof WC_Order || $order->get_meta( '_charge_id' ) !== $charge_id ) {
+				$this->log( 'info', sprintf( 'Skipped charge %s: order %d does not hold it.', $charge_id, $order_id ) );
+				return self::RESULT_SKIPPED;
+			}
+
+			return $this->repair_order( $order );
 		} catch ( Throwable $e ) {
 			$this->log( 'error', sprintf( 'Could not repair order %d: %s', $order_id, $e->getMessage() ) );
 			return self::RESULT_ERROR;
 		}
-	}
-
-	/**
-	 * Find Amazon Pay orders since the cutoff that store a $0 fee and have a charge ID.
-	 *
-	 * DISTINCT because an order can hold more than one row for the same meta key.
-	 *
-	 * @param int $limit Maximum number of IDs to return.
-	 * @return int[] Order IDs in ascending order, above the last processed ID.
-	 * @throws RuntimeException When the query fails; an empty result would read as "nothing left".
-	 */
-	public function get_candidate_order_ids( int $limit ): array {
-		global $wpdb;
-
-		$params = [ self::get_gateway_id(), self::CUTOFF_DATE . ' 00:00:00', (int) get_option( self::LAST_ORDER_ID_OPTION, 0 ), $limit ];
-
-		if ( WC_Payments_Utils::is_hpos_tables_usage_enabled() ) {
-			$orders_table = $wpdb->prefix . 'wc_orders';
-			$meta_table   = $wpdb->prefix . 'wc_orders_meta';
-
-			$sql = "SELECT DISTINCT orders.id
-				FROM {$orders_table} orders
-				INNER JOIN {$meta_table} fee_meta ON fee_meta.order_id = orders.id AND fee_meta.meta_key = '_wcpay_transaction_fee'
-				INNER JOIN {$meta_table} charge_meta ON charge_meta.order_id = orders.id AND charge_meta.meta_key = '_charge_id' AND charge_meta.meta_value <> ''
-				WHERE orders.type = 'shop_order'
-					AND orders.payment_method = %s
-					AND orders.date_created_gmt >= %s
-					AND orders.id > %d
-					AND fee_meta.meta_value = '0'
-				ORDER BY orders.id ASC
-				LIMIT %d";
-		} else {
-			$sql = "SELECT DISTINCT orders.ID
-				FROM {$wpdb->posts} orders
-				INNER JOIN {$wpdb->postmeta} method_meta ON method_meta.post_id = orders.ID AND method_meta.meta_key = '_payment_method'
-				INNER JOIN {$wpdb->postmeta} fee_meta ON fee_meta.post_id = orders.ID AND fee_meta.meta_key = '_wcpay_transaction_fee'
-				INNER JOIN {$wpdb->postmeta} charge_meta ON charge_meta.post_id = orders.ID AND charge_meta.meta_key = '_charge_id' AND charge_meta.meta_value <> ''
-				WHERE orders.post_type = 'shop_order'
-					AND method_meta.meta_value = %s
-					AND orders.post_date_gmt >= %s
-					AND orders.ID > %d
-					AND fee_meta.meta_value = '0'
-				ORDER BY orders.ID ASC
-				LIMIT %d";
-		}
-
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $sql interpolates only $wpdb-provided table names; all dynamic values are bound via placeholders in $wpdb->prepare().
-		$order_ids = $wpdb->get_col( $wpdb->prepare( $sql, $params ) );
-		if ( '' !== $wpdb->last_error ) {
-			throw new RuntimeException( esc_html( $wpdb->last_error ) );
-		}
-
-		return array_map( 'intval', $order_ids );
 	}
 
 	/**
@@ -396,11 +361,12 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 			return self::RESULT_SKIPPED;
 		}
 
-		// The candidate query can match a stale meta row, or another batch got here first.
-		$old_fee = (float) $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY );
-		if ( 0.0 !== $old_fee ) {
+		// Most listed orders store a correct fee. An order that stores none is left alone too.
+		$stored_fee = $order->get_meta( WC_Payments_Order_Service::WCPAY_TRANSACTION_FEE_META_KEY );
+		if ( '' === $stored_fee || 0.0 !== (float) $stored_fee ) {
 			return self::RESULT_UNCHANGED;
 		}
+		$old_fee = 0.0;
 
 		$charge_id = (string) $order->get_meta( '_charge_id' );
 		try {
@@ -495,15 +461,6 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 */
 	private function schedule( int $delay ): void {
 		as_schedule_single_action( time() + $delay, self::ACTION_HOOK, [], 'woocommerce-payments' );
-	}
-
-	/**
-	 * The Amazon Pay gateway ID stored as the order's payment method.
-	 *
-	 * @return string
-	 */
-	private static function get_gateway_id(): string {
-		return WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::AMAZON_PAY;
 	}
 
 	/**
