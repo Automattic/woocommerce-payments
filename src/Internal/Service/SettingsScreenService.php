@@ -68,6 +68,13 @@ class SettingsScreenService {
 	];
 
 	/**
+	 * Integer fields that the gateway can store as numeric strings.
+	 */
+	private const INTEGER_FIELDS = [
+		'deposit_schedule_monthly_anchor',
+	];
+
+	/**
 	 * Whether the experimental payment settings screen is available (WooCommerce's feature flag is on
 	 * and WordPress 7.2's Entity Fields API is present).
 	 *
@@ -513,7 +520,13 @@ class SettingsScreenService {
 			return $response;
 		}
 		$data = $response->get_data();
-		return new WP_REST_Response( array_merge( is_array( $data ) ? $data : [], [ 'id' => $id ] ) );
+		$data = is_array( $data ) ? $data : [];
+		foreach ( self::INTEGER_FIELDS as $field ) {
+			if ( isset( $data[ $field ] ) && rest_is_integer( $data[ $field ] ) ) {
+				$data[ $field ] = (int) $data[ $field ];
+			}
+		}
+		return new WP_REST_Response( array_merge( $data, [ 'id' => $id ] ) );
 	}
 
 	/**

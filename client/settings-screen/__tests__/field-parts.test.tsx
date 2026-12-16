@@ -147,6 +147,25 @@ describe( 'payout schedule fields', () => {
 				item: { deposit_schedule_monthly_anchor: null },
 			} )
 		).toBeNull();
+		expect( monthlyAnchor.setValue?.( { item: {}, value: '15' } ) ).toEqual(
+			{ deposit_schedule_monthly_anchor: 15 }
+		);
+	} );
+
+	it( 'hides the test account notice in development mode', () => {
+		const { test_account_notice: testNotice } = getFieldParts();
+		expect(
+			testNotice.isVisible?.( {
+				is_test_mode_onboarding: true,
+				is_dev_mode_enabled: false,
+			} )
+		).toBe( true );
+		expect(
+			testNotice.isVisible?.( {
+				is_test_mode_onboarding: true,
+				is_dev_mode_enabled: true,
+			} )
+		).toBe( false );
 	} );
 
 	it( 'renders the weekly payout description as a single sentence with the link', () => {
