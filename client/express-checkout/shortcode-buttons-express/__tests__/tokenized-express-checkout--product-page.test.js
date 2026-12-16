@@ -604,6 +604,74 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			expect( slot ).not.toBeVisible();
 			expect( separator ).not.toBeVisible();
 		} );
+
+		it( 'confirms an Amazon Pay payment through the Amazon Pay Element', async () => {
+			apiFetch.mockImplementation( async () =>
+				cartResponse( cartWithItemsMock )
+			);
+			await initialize();
+			await waitFor( () => expect( walletElements ).toHaveLength( 2 ) );
+			const [ walletsElement, amazonPayElement ] = walletElements;
+			walletsElement.reportReady( { googlePay: true } );
+			amazonPayElement.reportReady( { amazonPay: true } );
+			// Stop the payment right after Stripe validates the Elements.
+			elementsInstance( 1 ).submit.mockResolvedValue( {
+				error: { message: 'Stopped by the test.' },
+			} );
+
+			const resolve = jest.fn();
+			amazonPayElement.trigger( 'click', {
+				resolve,
+				reject: jest.fn(),
+				expressPaymentType: 'amazon_pay',
+			} );
+			expect( resolve ).toHaveBeenCalled();
+			await amazonPayElement.trigger( 'confirm', {
+				expressPaymentType: 'amazon_pay',
+				billingDetails: { email: 'shopper@example.com' },
+				paymentFailed: jest.fn(),
+			} );
+
+			expect( elementsInstance( 1 ).submit ).toHaveBeenCalledTimes( 1 );
+			expect( elementsInstance( 0 ).submit ).not.toHaveBeenCalled();
+		} );
+
+		it( 'mounts a single Element when the resolved methods drop Amazon Pay', async () => {
+			// Without server-side product data, the methods come from the cart.
+			global.wcpayExpressCheckoutParams.product = undefined;
+			global.wcpayExpressCheckoutParams.methods_enabled_at_location = [
+				'payment_request',
+				'amazon_pay',
+			];
+			apiFetch.mockImplementation( async () =>
+				cartResponse( {
+					...cartWithItemsMock,
+					extensions: {
+						wcpay: {
+							express_checkout_methods: [ 'payment_request' ],
+						},
+					},
+				} )
+			);
+
+			await initialize();
+			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+			await waitFor( () => expect( walletElements ).toHaveLength( 1 ) );
+
+			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+			expect(
+				slot.querySelectorAll(
+					'.wcpay-express-checkout-element__group'
+				)
+			).toHaveLength( 0 );
+			expect( walletElements[ 0 ].options.paymentMethods ).toEqual(
+				expect.objectContaining( {
+					applePay: 'always',
+					googlePay: 'always',
+					amazonPay: 'auto',
+				} )
+			);
+		} );
 	} );
 
 	it( 'should unmount and show an error message if a network issue happens after clicking the button', async () => {
