@@ -413,16 +413,18 @@ class Duplicate_Payment_Prevention_Service {
 	 * Whether a renewal or resubscribe order pays for something other than the paid session order, despite the
 	 * matching cart hash.
 	 *
-	 * A renewal order created from its subscription carries the parent order's hash, copied from the subscription,
-	 * so a hash matching the parent order says nothing about the cart. A matching hash does mean a resubmitted cart
-	 * when the paid order renews or resubscribes to the same subscription: resubscribe and early renewal orders
-	 * are created at checkout, so a second submission of the same cart creates a second such order.
+	 * A renewal order created from its subscription carries the hash copied from the subscription, such as the parent
+	 * order's, so a matching hash says nothing about the cart. A matching hash does mean a resubmitted cart when the
+	 * paid order renews or resubscribes to the same subscription and the current order came from checkout:
+	 * resubscribe and early renewal orders are created at checkout, so a second submission of the same cart creates
+	 * a second such order.
 	 *
 	 * @param WC_Order $current_order Current order in process_payment.
 	 * @param WC_Order $session_order The paid order named in the session.
 	 *
-	 * @return bool True when the current order renews or resubscribes to a subscription the session order doesn't.
-	 *              False for any other order, which the remaining checks decide.
+	 * @return bool True when the current order is a renewal created from its subscription, or renews or resubscribes
+	 *              to a subscription the session order doesn't. False for any other order, which the remaining
+	 *              checks decide.
 	 */
 	private function is_subscription_order_for_another_purchase( WC_Order $current_order, WC_Order $session_order ): bool {
 		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
@@ -433,6 +435,10 @@ class Duplicate_Payment_Prevention_Service {
 			$subscriptions = wcs_get_subscriptions_for_order( $current_order, [ 'order_type' => $relation ] );
 			if ( empty( $subscriptions ) ) {
 				continue;
+			}
+
+			if ( 'renewal' === $relation && ! wcs_order_contains_early_renewal( $current_order ) ) {
+				return true;
 			}
 
 			$session_subscriptions = wcs_get_subscriptions_for_order( $session_order, [ 'order_type' => $relation ] );

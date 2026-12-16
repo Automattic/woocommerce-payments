@@ -105,6 +105,7 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		WC_Subscriptions::set_wcs_get_subscriptions_for_order( null );
 		WC_Subscriptions::wcs_order_contains_renewal( null );
 		WC_Subscriptions::wcs_order_contains_resubscribe( null );
+		WC_Subscriptions::wcs_order_contains_early_renewal( null );
 		$_POST = $this->original_post;
 		foreach ( $this->original_session_values as $key => $value ) {
 			WC()->session->set( $key, $value );
@@ -212,8 +213,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * A renewal or resubscribe order whose hash matches the paid session order only because it was copied from a
-	 * subscription is charged, not deleted as a duplicate.
+	 * A renewal or resubscribe order whose hash matches the paid session order is charged, not deleted as a
+	 * duplicate, when it was created from its subscription or is for another subscription.
 	 *
 	 * @dataProvider provider_subscription_orders_for_another_purchase
 	 */
@@ -250,16 +251,26 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		return [
 			'renewal sharing the parent order hash'     => [ [], [ 'renewal' => [ self::SUBSCRIPTION_ID ] ] ],
 			'resubscribe sharing the parent order hash' => [ [], [ 'resubscribe' => [ self::SUBSCRIPTION_ID ] ] ],
-			'renewal of another subscription'           => [ [ 'renewal' => [ self::SUBSCRIPTION_ID ] ], [ 'renewal' => [ self::OTHER_SUBSCRIPTION_ID ] ] ],
+			'early renewal of another subscription'     => [
+				[
+					'renewal'       => [ self::SUBSCRIPTION_ID ],
+					'early_renewal' => true,
+				],
+				[
+					'renewal'       => [ self::OTHER_SUBSCRIPTION_ID ],
+					'early_renewal' => true,
+				],
+			],
+			'second renewal of the same subscription'   => [ [ 'renewal' => [ self::SUBSCRIPTION_ID ] ], [ 'renewal' => [ self::SUBSCRIPTION_ID ] ] ],
 		];
 	}
 
 	/**
 	 * A resubscribe or early renewal checkout placed again after the webhook paid the first order.
 	 *
-	 * @dataProvider provider_subscription_order_types
+	 * @dataProvider provider_subscription_orders_created_at_checkout
 	 */
-	public function test_check_session_order_deletes_subscription_order_resubmitted_for_the_same_subscription( string $order_type ) {
+	public function test_check_session_order_deletes_subscription_order_resubmitted_for_the_same_subscription( array $relations ) {
 		$this->mock_gateway->method( 'get_return_url' )->willReturnCallback(
 			function ( WC_Order $order ) {
 				return self::RETURN_URL . '/' . $order->get_id();
@@ -281,8 +292,8 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$current_order_id = $current_order->get_id();
 		$this->mock_subscription_relations(
 			[
-				$session_order_id => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
-				$current_order_id => [ $order_type => [ self::SUBSCRIPTION_ID ] ],
+				$session_order_id => $relations,
+				$current_order_id => $relations,
 			]
 		);
 
@@ -301,10 +312,15 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertStringContainsString( 'detected and deleted order ID ' . $current_order_id . ',', $notes[0]->content );
 	}
 
-	public function provider_subscription_order_types() {
+	public function provider_subscription_orders_created_at_checkout() {
 		return [
-			'renewal'     => [ 'renewal' ],
-			'resubscribe' => [ 'resubscribe' ],
+			'early renewal' => [
+				[
+					'renewal'       => [ self::SUBSCRIPTION_ID ],
+					'early_renewal' => true,
+				],
+			],
+			'resubscribe'   => [ [ 'resubscribe' => [ self::SUBSCRIPTION_ID ] ] ],
 		];
 	}
 
@@ -1357,9 +1373,12 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Makes wcs_get_subscriptions_for_order() return, for each order, the subscriptions it relates to by the
 	 * requested relation, keyed by subscription ID as Subscriptions does. wcs_order_contains_renewal() and
-	 * wcs_order_contains_resubscribe() answer from the same relations, as they do in Subscriptions.
+	 * wcs_order_contains_resubscribe() answer from the same relations, as they do in Subscriptions; the service no
+	 * longer calls them, but they make the deletion test fail against the earlier check that skipped every renewal
+	 * and resubscribe order. wcs_order_contains_early_renewal() answers from the 'early_renewal' flag.
 	 *
-	 * @param array $relations_by_order_id Subscription IDs, by order ID, then by relation such as 'renewal'.
+	 * @param array $relations_by_order_id Subscription IDs, by order ID, then by relation such as 'renewal'; or
+	 *                                     'early_renewal' => true for an early renewal.
 	 */
 	private function mock_subscription_relations( array $relations_by_order_id ) {
 		$get_subscriptions = function ( $order, $args = [] ) use ( $relations_by_order_id ) {
@@ -1383,6 +1402,11 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 		WC_Subscriptions::wcs_order_contains_resubscribe(
 			function ( $order ) use ( $get_subscriptions ) {
 				return [] !== $get_subscriptions( $order, [ 'order_type' => 'resubscribe' ] );
+			}
+		);
+		WC_Subscriptions::wcs_order_contains_early_renewal(
+			function ( $order ) use ( $relations_by_order_id ) {
+				return ! empty( $relations_by_order_id[ $order->get_id() ]['early_renewal'] );
 			}
 		);
 	}
