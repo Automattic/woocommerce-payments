@@ -38,7 +38,6 @@ export const WooPayGlobalThemeSupportControl = ( {
 			// As on the classic page: the theme only applies while WooPay is on.
 			disabled={ data.is_woopay_enabled !== true }
 			checked={ data.is_woopay_global_theme_support_enabled === true }
-			disabled={ data.is_woopay_enabled !== true }
 			onCheckedChange={ ( checked ) =>
 				onChange( { is_woopay_global_theme_support_enabled: checked } )
 			}
