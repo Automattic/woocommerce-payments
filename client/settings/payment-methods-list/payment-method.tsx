@@ -41,7 +41,7 @@ import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
 import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
-import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement';
+import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
 interface PaymentMethodProps {
 	id: string;

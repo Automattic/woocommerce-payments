@@ -8,7 +8,7 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import BannerNotice from 'wcpay/components/banner-notice';
-import { useKlarnaAutoEnablementNotice } from '.';
+import { useKlarnaAutoEnablementNotice } from './hooks';
 import './notice.scss';
 
 /**

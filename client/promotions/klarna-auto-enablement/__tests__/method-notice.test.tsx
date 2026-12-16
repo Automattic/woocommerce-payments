@@ -10,7 +10,7 @@ import { dispatch, register, select } from '@wordpress/data';
  * Internal dependencies
  */
 import KlarnaAutoEnablementMethodNotice from '../method-notice';
-import KlarnaAutoEnablementNotice from '../page-notice';
+import KlarnaAutoEnablementNotice from '..';
 import { saveOption } from 'wcpay/data/settings/actions';
 import { speak } from '@wordpress/a11y';
 

@@ -39,7 +39,7 @@ import StripeSpinner from 'wcpay/components/stripe-spinner';
 import { getAdminUrl, isInTestModeOnboarding } from 'wcpay/utils';
 import { EmbeddedConnectNotificationBanner } from 'wcpay/embedded-components';
 import SpotlightPromotion from 'promotions/spotlight';
-import KlarnaAutoEnablementNotice from 'promotions/klarna-auto-enablement/page-notice';
+import KlarnaAutoEnablementNotice from 'promotions/klarna-auto-enablement';
 
 const OverviewPageError = () => {
 	const queryParams = getQuery();
