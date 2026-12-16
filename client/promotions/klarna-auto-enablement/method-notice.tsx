@@ -7,8 +7,9 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import BannerNotice from 'wcpay/components/banner-notice';
 import { useKlarnaAutoEnablementNotice } from '.';
-import KlarnaAutoEnablementNoticeLayout from './notice';
+import './notice.scss';
 
 /**
  * Notice below Klarna's settings row after Klarna was turned on automatically.
@@ -24,16 +25,22 @@ const KlarnaAutoEnablementMethodNotice: React.FC = () => {
 	}
 
 	return (
-		<KlarnaAutoEnablementNoticeLayout onDismiss={ dismiss }>
-			{ sprintf(
-				/* translators: %s: WooPayments version, e.g. 11.4.0. */
-				__(
-					'Klarna was turned on automatically when your store updated to WooPayments %s.',
-					'woocommerce-payments'
-				),
-				notice.pluginVersion
-			) }
-		</KlarnaAutoEnablementNoticeLayout>
+		<BannerNotice
+			className="wcpay-klarna-auto-enablement-notice"
+			icon
+			onRemove={ dismiss }
+		>
+			<p className="wcpay-klarna-auto-enablement-notice__text">
+				{ sprintf(
+					/* translators: %s: WooPayments version, e.g. 11.4.0. */
+					__(
+						'Klarna was turned on automatically when your store updated to WooPayments %s.',
+						'woocommerce-payments'
+					),
+					notice.pluginVersion
+				) }
+			</p>
+		</BannerNotice>
 	);
 };
 

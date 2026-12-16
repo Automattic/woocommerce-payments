@@ -12,7 +12,9 @@ import { dispatch, register, select } from '@wordpress/data';
 import KlarnaAutoEnablementNotice from '../page-notice';
 import { dismissKlarnaAutoEnablementNotices } from '..';
 import { saveOption } from 'wcpay/data/settings/actions';
+import { speak } from '@wordpress/a11y';
 
+jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 jest.mock( 'wcpay/data/settings/actions', () => ( {
 	saveOption: jest.fn(),
 } ) );
@@ -83,6 +85,21 @@ describe( 'KlarnaAutoEnablementNotice', () => {
 		).toHaveAttribute(
 			'href',
 			'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-klarna'
+		);
+	} );
+
+	it( 'announces the notice to screen readers', () => {
+		render( <KlarnaAutoEnablementNotice /> );
+
+		expect( speak ).toHaveBeenCalledWith(
+			expect.stringContaining( 'Klarna was turned on automatically' ),
+			'polite'
+		);
+		expect( speak ).toHaveBeenCalledWith(
+			expect.stringContaining(
+				'Eligible customers can now choose Klarna at checkout'
+			),
+			'polite'
 		);
 	} );
 

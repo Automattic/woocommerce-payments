@@ -3,13 +3,13 @@
  */
 import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
-import { Button } from '@wordpress/components';
 
 /**
  * Internal dependencies
  */
+import BannerNotice from 'wcpay/components/banner-notice';
 import { klarnaSettingsUrl, useKlarnaAutoEnablementNotice } from '.';
-import KlarnaAutoEnablementNoticeLayout from './notice';
+import './notice.scss';
 
 /**
  * Notice shown at the top of the Overview and settings pages after Klarna was turned on automatically.
@@ -25,40 +25,39 @@ const KlarnaAutoEnablementNotice: React.FC = () => {
 	}
 
 	return (
-		<KlarnaAutoEnablementNoticeLayout
-			title={ __(
-				'Klarna was turned on automatically',
-				'woocommerce-payments'
-			) }
-			onDismiss={ dismiss }
-			actions={
-				<>
-					<Button
-						variant="primary"
-						onClick={ dismiss }
-						size="compact"
-					>
-						{ __( 'Leave Klarna on', 'woocommerce-payments' ) }
-					</Button>
-					<Button
-						variant="secondary"
-						href={ klarnaSettingsUrl }
-						size="compact"
-					>
-						{ __( 'Turn off in Settings', 'woocommerce-payments' ) }
-					</Button>
-				</>
-			}
+		<BannerNotice
+			className="wcpay-klarna-auto-enablement-notice"
+			icon
+			onRemove={ dismiss }
+			actions={ [
+				{
+					label: __( 'Leave Klarna on', 'woocommerce-payments' ),
+					variant: 'primary',
+					onClick: dismiss,
+				},
+				{
+					label: __( 'Turn off in Settings', 'woocommerce-payments' ),
+					url: klarnaSettingsUrl,
+				},
+			] }
 		>
-			{ sprintf(
-				/* translators: %s: WooPayments version, e.g. 11.4.0. */
-				__(
-					"Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime.",
+			<p className="wcpay-klarna-auto-enablement-notice__title">
+				{ __(
+					'Klarna was turned on automatically',
 					'woocommerce-payments'
-				),
-				notice.pluginVersion
-			) }
-		</KlarnaAutoEnablementNoticeLayout>
+				) }
+			</p>
+			<p className="wcpay-klarna-auto-enablement-notice__text">
+				{ sprintf(
+					/* translators: %s: WooPayments version, e.g. 11.4.0. */
+					__(
+						"Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime.",
+						'woocommerce-payments'
+					),
+					notice.pluginVersion
+				) }
+			</p>
+		</BannerNotice>
 	);
 };
 
