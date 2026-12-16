@@ -331,12 +331,6 @@ class KlarnaAutoEnablementService {
 			return;
 		}
 
-		// The merchant may have enabled Klarna while the capability was reviewed.
-		if ( $this->is_klarna_enabled() ) {
-			$this->end( $state, self::STATUS_SKIPPED, 'already_enabled' );
-			return;
-		}
-
 		$this->activate( $state );
 	}
 
@@ -363,19 +357,43 @@ class KlarnaAutoEnablementService {
 	/**
 	 * Turns Klarna on, ends the promotion as activated and tells the merchant with an Inbox note.
 	 *
-	 * @param array $state Stored state.
+	 * An activation can follow remote calls (the capability request and account fetches), during which another
+	 * request may have changed the promotion, e.g. the merchant turned Klarna on and off, or saved gateway settings.
+	 * Both are read again from the database right before writing, so those changes are kept instead of overwritten
+	 * with what this request read earlier.
+	 *
+	 * @param array $state Stored state, as read when the activation started.
 	 *
 	 * @return void
 	 */
 	private function activate( array $state ): void {
-		if ( ! $this->enable_klarna() ) {
-			$this->end( $state, self::STATUS_FAILED, 'enable_failed' );
+		$this->forget_cached_option( self::STATE_OPTION );
+		$current_state = $this->get_state();
+		if ( ( $current_state['status'] ?? null ) !== ( $state['status'] ?? null ) ) {
+			$this->logger->info( 'Klarna auto-enablement: the promotion changed meanwhile; leaving it.' );
 			return;
 		}
 
+		$klarna_gateway = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_by_id', Payment_Method::KLARNA );
+		if ( ! $klarna_gateway instanceof WC_Payment_Gateway_WCPay ) {
+			$this->logger->warning( 'Klarna auto-enablement: no Klarna gateway.' );
+			$this->end( $current_state, self::STATUS_FAILED, 'enable_failed' );
+			return;
+		}
+
+		$gateways = $this->get_gateways_with_current_settings( $klarna_gateway );
+
+		// The merchant may have enabled Klarna meanwhile.
+		if ( $this->is_klarna_enabled() ) {
+			$this->end( $current_state, self::STATUS_SKIPPED, 'already_enabled' );
+			return;
+		}
+
+		$this->enable_klarna( $klarna_gateway, $gateways );
+
 		// Shown in the notices, which tell merchants which update turned Klarna on.
-		$state['plugin_version'] = WCPAY_VERSION_NUMBER;
-		$this->end( $state, self::STATUS_ACTIVATED );
+		$current_state['plugin_version'] = WCPAY_VERSION_NUMBER;
+		$this->end( $current_state, self::STATUS_ACTIVATED );
 
 		try {
 			$this->add_inbox_note();
@@ -433,33 +451,51 @@ class KlarnaAutoEnablementService {
 	}
 
 	/**
+	 * Returns every gateway instance an activation reads or writes, with its settings read again from the database:
+	 * the main gateway, Klarna's and every gateway holding a copy of the enabled list.
+	 *
+	 * @param WC_Payment_Gateway_WCPay $klarna_gateway Klarna's gateway.
+	 *
+	 * @return WC_Payment_Gateway_WCPay[]
+	 */
+	private function get_gateways_with_current_settings( WC_Payment_Gateway_WCPay $klarna_gateway ): array {
+		$gateway_map = (array) $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_map' );
+
+		$gateways = [];
+		foreach ( array_merge( [ $this->gateway, $klarna_gateway ], array_values( $gateway_map ) ) as $gateway ) {
+			$gateways[ spl_object_id( $gateway ) ] = $gateway;
+		}
+
+		foreach ( $gateways as $gateway ) {
+			$this->forget_cached_option( $gateway->get_option_key() );
+			$gateway->init_settings();
+		}
+
+		return array_values( $gateways );
+	}
+
+	/**
 	 * Enables Klarna's gateway and adds Klarna to the enabled list of every gateway instance.
 	 *
 	 * Mirrors the settings controller, which keeps the per-gateway copies of the list in sync.
 	 *
-	 * @return bool False when there is no Klarna gateway.
+	 * @param WC_Payment_Gateway_WCPay   $klarna_gateway Klarna's gateway.
+	 * @param WC_Payment_Gateway_WCPay[] $gateways       Gateways holding a copy of the enabled list.
+	 *
+	 * @return void
 	 */
-	private function enable_klarna(): bool {
-		$klarna_gateway = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_by_id', Payment_Method::KLARNA );
-		if ( ! $klarna_gateway instanceof WC_Payment_Gateway_WCPay ) {
-			$this->logger->warning( 'Klarna auto-enablement: no Klarna gateway.' );
-			return false;
-		}
-
+	private function enable_klarna( WC_Payment_Gateway_WCPay $klarna_gateway, array $gateways ): void {
 		$klarna_gateway->enable();
 
-		$gateway_map = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_map' );
-		foreach ( (array) $gateway_map as $payment_gateway ) {
-			$enabled_ids = (array) $payment_gateway->get_upe_enabled_payment_method_ids();
+		foreach ( $gateways as $gateway ) {
+			$enabled_ids = (array) $gateway->get_upe_enabled_payment_method_ids();
 			if ( in_array( Payment_Method::KLARNA, $enabled_ids, true ) ) {
 				continue;
 			}
 
 			$enabled_ids[] = Payment_Method::KLARNA;
-			$payment_gateway->update_option( 'upe_enabled_payment_method_ids', $enabled_ids );
+			$gateway->update_option( 'upe_enabled_payment_method_ids', $enabled_ids );
 		}
-
-		return true;
 	}
 
 	/**
@@ -501,6 +537,28 @@ class KlarnaAutoEnablementService {
 		$this->save_state( $state );
 
 		$this->logger->info( 'Klarna auto-enablement: ' . $status . ( '' !== $reason ? ' (' . $reason . ')' : '' ) . '.' );
+	}
+
+	/**
+	 * Drops an option from this request's option caches, so the next read comes from the database.
+	 *
+	 * Options read earlier in the request are served from these caches, which would hide a value another request saved
+	 * since.
+	 *
+	 * @param string $option Option name.
+	 *
+	 * @return void
+	 */
+	private function forget_cached_option( string $option ): void {
+		wp_cache_delete( $option, 'options' );
+
+		foreach ( [ 'alloptions', 'notoptions' ] as $cache_key ) {
+			$options = wp_cache_get( $cache_key, 'options' );
+			if ( is_array( $options ) && array_key_exists( $option, $options ) ) {
+				unset( $options[ $option ] );
+				wp_cache_set( $cache_key, $options, 'options' );
+			}
+		}
 	}
 
 	/**

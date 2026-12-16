@@ -690,6 +690,93 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'enable_failed', $state['reason'] );
 	}
 
+	public function test_active_capability_keeps_merchant_choice_saved_by_another_request() {
+		$this->set_requested_state();
+		// The completion reads the state first, then a settings save in another request ends the promotion before
+		// Klarna is turned on. Writing straight to the database leaves this request's cached copy stale, as it is
+		// in a background job.
+		get_option( self::OPTION_NAME );
+		$this->save_option_in_another_request(
+			self::OPTION_NAME,
+			[
+				'status' => 'skipped',
+				'reason' => 'disabled_by_merchant',
+			]
+		);
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertSame( [ 'card' ], $this->enabled_payment_method_ids );
+		$this->assertSame(
+			[
+				'status' => 'skipped',
+				'reason' => 'disabled_by_merchant',
+			],
+			$this->get_option_from_database( self::OPTION_NAME )
+		);
+		$this->assertSame( [], $this->get_inbox_note_ids() );
+	}
+
+	public function test_activation_keeps_gateway_settings_saved_by_another_request() {
+		$gateway      = $this->create_gateway_with_stored_settings();
+		$option_key   = $gateway->get_option_key();
+		$legacy_proxy = $this->createMock( LegacyProxy::class );
+		$legacy_proxy->method( 'call_static' )->willReturnCallback(
+			function ( $class_name, $method_name ) use ( $gateway ) {
+				return 'get_payment_gateway_by_id' === $method_name ? $gateway : [ self::PAYMENT_METHOD => $gateway ];
+			}
+		);
+		$mock_mode = $this->createMock( Mode::class );
+		$mock_mode->method( 'is_live' )->willReturn( true );
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'get_cached_account_data' )->willReturn( self::LIVE_ACCOUNT );
+		$sut = new KlarnaAutoEnablementService(
+			$this->mock_capability_request_service,
+			$gateway,
+			$mock_account,
+			$mock_mode,
+			$legacy_proxy,
+			$this->mock_logger
+		);
+		$this->set_requested_state();
+
+		try {
+			update_option(
+				$option_key,
+				[
+					'enabled'                        => 'no',
+					'upe_enabled_payment_method_ids' => [ 'card' ],
+					'title'                          => 'Old title',
+				]
+			);
+			// Loaded when the job started; the merchant then saves another setting in another request.
+			$gateway->init_settings();
+			$this->save_option_in_another_request(
+				$option_key,
+				[
+					'enabled'                        => 'no',
+					'upe_enabled_payment_method_ids' => [ 'card' ],
+					'title'                          => 'New title',
+				]
+			);
+
+			$sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+			$this->assertSame(
+				[
+					'enabled'                        => 'yes',
+					'upe_enabled_payment_method_ids' => [ 'card', 'klarna' ],
+					'title'                          => 'New title',
+				],
+				$this->get_option_from_database( $option_key )
+			);
+			$this->assertSame( 'activated', $this->get_option_from_database( self::OPTION_NAME )['status'] );
+		} finally {
+			delete_option( $option_key );
+		}
+	}
+
 	public function test_active_capability_fails_when_enabling_throws() {
 		$this->set_requested_state();
 		$this->payment_method_gateway_enable_throws = true;
@@ -842,6 +929,48 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			],
 			'corrupted value' => [ 'activated' ],
 		];
+	}
+
+	/**
+	 * Saves an option the way another request would: in the database only, leaving this request's option caches
+	 * as they were.
+	 *
+	 * @param string $name  Option name.
+	 * @param mixed  $value Option value.
+	 */
+	private function save_option_in_another_request( string $name, $value ): void {
+		global $wpdb;
+		$wpdb->update( $wpdb->options, [ 'option_value' => maybe_serialize( $value ) ], [ 'option_name' => $name ] ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
+	 * Reads an option from the database, bypassing this request's option caches.
+	 *
+	 * @param string $name Option name.
+	 *
+	 * @return mixed
+	 */
+	private function get_option_from_database( string $name ) {
+		global $wpdb;
+		return maybe_unserialize( $wpdb->get_var( $wpdb->prepare( "SELECT option_value FROM $wpdb->options WHERE option_name = %s", $name ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+	}
+
+	/**
+	 * Creates a gateway that loads and saves its settings like a real one, under a test option.
+	 *
+	 * @return WC_Payment_Gateway_WCPay|MockObject
+	 */
+	private function create_gateway_with_stored_settings() {
+		$gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'get_upe_available_payment_methods' ] )
+			->getMock();
+		$gateway->id = 'wcpay_klarna_auto_enablement_test';
+		// As the card gateway, which loads its settings without looking up its payment method.
+		$stripe_id = new \ReflectionProperty( WC_Payment_Gateway_WCPay::class, 'stripe_id' );
+		$stripe_id->setAccessible( true );
+		$stripe_id->setValue( $gateway, 'card' );
+		return $gateway;
 	}
 
 	/**
