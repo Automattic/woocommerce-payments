@@ -26,6 +26,7 @@ import type { DisputeReason } from 'wcpay/types/disputes';
 import { useGetSettings, useSettings } from 'wcpay/data/settings';
 import { useDisputeEvidence } from 'wcpay/data/disputes';
 import { PAYMENT_INTENTS_STORE_NAME } from 'wcpay/data/store-names';
+import { recordEvent } from 'tracks';
 
 // Mock the API fetch calls
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
@@ -521,6 +522,24 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 	} );
 
 	describe( 'Visa Compliance save functionality', () => {
+		it( 'explains how to shorten evidence on the single-step form', async () => {
+			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
+			const save = await screen.findByRole( 'button', {
+				name: 'Save for later',
+			} );
+			mockApiFetch.mockRejectedValueOnce( {
+				code: 'dispute_evidence_page_limit_exceeded',
+			} );
+
+			fireEvent.click( save );
+
+			expect(
+				await screen.findByText(
+					'Shorten your explanation or remove pages from your files, then try again.'
+				)
+			).toBeVisible();
+		} );
+
 		it( 'should save evidence when Save for later is clicked', async () => {
 			const createSuccessNotice = jest.fn();
 			( mockUseDispatch as jest.Mock ).mockReturnValue( {
@@ -987,6 +1006,204 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 				} )
 			).toHaveFocus();
 		} );
+	} );
+
+	const clickStep = ( name: string ) =>
+		fireEvent.click( screen.getByRole( 'button', { name } ) );
+
+	describe( 'when Stripe rejects evidence over the page limit', () => {
+		const pageLimitError = {
+			code: 'dispute_evidence_page_limit_exceeded',
+			message: 'Error: 22 pages. Limit: 17.',
+			data: null,
+		};
+
+		it( 'keeps the failed step open and lets the merchant remove a saved shipping file', async () => {
+			const draft = {
+				...regularDispute,
+				metadata: { __product_type: 'physical_product' },
+				evidence: { shipping_documentation: 'file_shipping' },
+			};
+			mockApiFetch.mockImplementation( ( { path, method } ) => {
+				if ( path?.startsWith( '/wc/v3/payments/file/' ) ) {
+					return Promise.resolve( {
+						filename: 'proof.pdf',
+						size: 500,
+					} );
+				}
+				if ( method !== 'post' ) {
+					return Promise.resolve( draft );
+				}
+				return disputeWrites().length === 1
+					? Promise.reject( pageLimitError )
+					: Promise.resolve( regularDispute );
+			} );
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Next' } )
+			);
+
+			expect(
+				await screen.findByText( 'Error: 22 pages. Limit: 17.' )
+			).toBeVisible();
+			expect(
+				screen.getByText( "Let's gather the basics" )
+			).toBeVisible();
+			expect(
+				screen.getByText(
+					"Your evidence is over the card network's page limit. Your changes haven't been saved."
+				)
+			).toHaveFocus();
+			expect(
+				screen.getByRole( 'link', {
+					name: /^Learn more about dispute evidence/,
+				} )
+			).toHaveAttribute(
+				'href',
+				'https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#format-size-limits'
+			);
+			expect( recordEvent ).toHaveBeenCalledWith(
+				'wcpay_dispute_save_evidence_failed',
+				{
+					dispute_id: 'dp_test_456',
+					dispute_status: 'needs_response',
+					dispute_reason: 'fraudulent',
+					error_code: 'dispute_evidence_page_limit_exceeded',
+				}
+			);
+
+			clickStep( 'Shipping details' );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Remove file' } )
+			);
+			fireEvent.click( screen.getByRole( 'button', { name: 'Next' } ) );
+
+			expect(
+				await screen.findByLabelText( 'COVER LETTER' )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText( 'Error: 22 pages. Limit: 17.' )
+			).not.toBeInTheDocument();
+			expect(
+				disputeWrites().map( ( write ) => write.data )
+			).toMatchObject( [
+				{
+					submit: false,
+					evidence: { shipping_documentation: 'file_shipping' },
+				},
+				{ submit: false, evidence: { shipping_documentation: '' } },
+			] );
+		} );
+
+		it( 'keeps focus on the notice when going back hits the limit', async () => {
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Next' } )
+			);
+			await waitFor( () =>
+				expect(
+					screen.getByRole( 'heading', {
+						name: 'Review your cover letter',
+					} )
+				).toHaveFocus()
+			);
+			mockApiFetch.mockRejectedValueOnce( pageLimitError );
+
+			clickStep( 'Purchase info' );
+			const notice = await screen.findByText(
+				"Your evidence is over the card network's page limit. Your changes haven't been saved."
+			);
+			await act(
+				() => new Promise( ( resolve ) => setTimeout( resolve, 150 ) )
+			);
+
+			expect( notice ).toHaveFocus();
+			expect( screen.getByLabelText( 'COVER LETTER' ) ).toBeVisible();
+		} );
+
+		it( 'lets the merchant return to a rejected cover letter and save a shorter one', async () => {
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Next' } )
+			);
+			const letter = await screen.findByLabelText( 'COVER LETTER' );
+			fireEvent.change( letter, {
+				target: { value: 'My edited cover letter.' },
+			} );
+			mockApiFetch.mockRejectedValueOnce( pageLimitError );
+			fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+			expect(
+				await screen.findByText( 'Error: 22 pages. Limit: 17.' )
+			).toBeVisible();
+			expect( recordEvent ).toHaveBeenCalledWith(
+				'wcpay_dispute_submit_evidence_failed',
+				expect.objectContaining( {
+					error_code: 'dispute_evidence_page_limit_exceeded',
+				} )
+			);
+
+			clickStep( 'Purchase info' );
+
+			expect(
+				screen.getByText( "Let's gather the basics" )
+			).toBeVisible();
+
+			clickStep( 'Review' );
+			const recovered = screen.getByLabelText( 'COVER LETTER' );
+
+			expect( recovered ).toHaveValue( 'My edited cover letter.' );
+			expect(
+				screen.getByText( 'Error: 22 pages. Limit: 17.' )
+			).toBeVisible();
+			expect( disputeWrites() ).toHaveLength( 2 );
+
+			fireEvent.change( recovered, { target: { value: 'Shorter.' } } );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Save for later' } )
+			);
+
+			await waitFor( () =>
+				expect(
+					screen.queryByText( 'Error: 22 pages. Limit: 17.' )
+				).not.toBeInTheDocument()
+			);
+			expect( disputeWrites()[ 2 ].data ).toMatchObject( {
+				submit: false,
+				evidence: { uncategorized_text: 'Shorter.' },
+			} );
+		} );
+	} );
+
+	it( 'stops on other save errors but still lets the merchant go back', async () => {
+		const createErrorNotice = jest.fn();
+		( mockUseDispatch as jest.Mock ).mockReturnValue( {
+			createErrorNotice,
+		} );
+		render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+		const next = await screen.findByRole( 'button', { name: 'Next' } );
+		mockApiFetch.mockRejectedValueOnce( new Error( 'Offline' ) );
+		fireEvent.click( next );
+
+		await waitFor( () =>
+			expect( createErrorNotice ).toHaveBeenCalledWith(
+				'Failed to save evidence. (Offline)'
+			)
+		);
+		expect( screen.getByText( "Let's gather the basics" ) ).toBeVisible();
+
+		fireEvent.click( next );
+		await screen.findByLabelText( 'COVER LETTER' );
+		mockApiFetch.mockRejectedValueOnce( new Error( 'Offline' ) );
+		clickStep( 'Purchase info' );
+
+		expect(
+			await screen.findByRole( 'heading', {
+				name: "Let's gather the basics",
+			} )
+		).toBeInTheDocument();
+		expect( createErrorNotice ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'should include empty document fields when saving to clear them on the server', async () => {

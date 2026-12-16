@@ -18,6 +18,7 @@ import React from 'react';
  * Internal dependencies
  */
 import PaymentDetailsSummary from '../';
+import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import { useAuthorization } from 'wcpay/data/authorizations';
 import { paymentIntentMock } from 'wcpay/data/payment-intents/__fixtures__';
 import { recordEvent } from 'wcpay/tracks';
@@ -433,6 +434,27 @@ describe( 'PaymentDetailsSummary', () => {
 
 			expect( container ).toMatchSnapshot();
 		} );
+
+		test.each( [
+			[ '2023-09-08T12:33:37Z', 'Oct 6, 2023 / 12:00am', '27 days' ],
+			[ '2023-08-12T23:59:59Z', 'Sep 9, 2023 / 12:00am', '11 hours' ],
+		] )(
+			'counts down to midnight UTC for Klarna charges from %s',
+			( created, deadline, remaining ) => {
+				mockUseAuthorization.mockReturnValueOnce( {
+					authorization: { captured: false, created },
+				} );
+				const charge = getBaseCharge();
+				charge.captured = false;
+				charge.payment_method_details.type = PAYMENT_METHOD_IDS.KLARNA;
+
+				renderCharge( charge );
+
+				expect( screen.getByTitle( deadline ) ).toHaveTextContent(
+					remaining
+				);
+			}
+		);
 
 		test( 'renders the fraud outcome buttons', () => {
 			mockUseAuthorization.mockReturnValueOnce( {
