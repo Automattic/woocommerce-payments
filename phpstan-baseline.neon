@@ -1621,6 +1621,12 @@ parameters:
 			path: includes/woopay/class-woopay-session.php
 
 		-
+			rawMessage: Instanceof between WC_Cart and WC_Cart will always evaluate to true.
+			identifier: instanceof.alwaysTrue
+			count: 1
+			path: includes/woopay/class-woopay-session.php
+
+		-
 			rawMessage: Instanceof between WC_Order and WC_Order will always evaluate to true.
 			identifier: instanceof.alwaysTrue
 			count: 1

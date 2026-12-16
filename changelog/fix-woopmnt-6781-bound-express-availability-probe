@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show other payment methods at block checkout when Stripe's frames don't load.

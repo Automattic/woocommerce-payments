@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -81,7 +81,17 @@ describe( 'CustomerDetails', () => {
 	it( 'renders dashes for missing data', () => {
 		const dispute = { charge: {}, order: {} };
 		render( <CustomerDetails dispute={ dispute as any } /> );
-		expect( screen.getAllByText( '-' ).length ).toBeGreaterThan( 0 );
+		for ( const label of [
+			'NAME',
+			'PHONE',
+			'EMAIL',
+			'IP ADDRESS',
+			'BILLING ADDRESS',
+		] ) {
+			const field = screen.getByText( label )
+				.parentElement as HTMLElement;
+			expect( within( field ).getByText( '-' ) ).toBeInTheDocument();
+		}
 	} );
 
 	it( 'renders email as mailto link', () => {

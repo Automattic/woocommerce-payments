@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Catch unmatched HTTP requests in the owning Jest test.

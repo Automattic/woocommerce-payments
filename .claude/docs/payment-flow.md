@@ -1,6 +1,6 @@
 # Payment Flow — Detailed Reference
 
-**Last updated:** 2026-11-25
+**Last updated:** 2026-12-07
 
 This documents the exact call chain for payment operations in WooPayments. Read this when working on payment processing, refunds, or API communication.
 
@@ -9,6 +9,7 @@ This documents the exact call chain for payment operations in WooPayments. Read 
 ### 1. Gateway Entry
 
 **`WC_Payment_Gateway_WCPay::process_payment($order_id)`** _(called by WC Core)_
+- Refuses a renewal or resubscribe whose currency differs from its subscription's (`get_subscription_in_another_currency()`, read from the order's relations, and from the cart only during a verified WooPay preflight check), before any request to the server; returns `failure` with a notice and keeps the order's status. The `wcpay_refuse_subscription_payment_in_another_currency` filter returning false lets the payment continue, for currency switchers that convert renewal carts
 - Validates fraud prevention token via `Fraud_Prevention_Service`
 - Checks the rate limiter and reserves an attempt via `$this->failed_transaction_rate_limiter->is_limited_or_reserve()`; a counted decline keeps it, and anything else releases it
 - Delegates to `process_payment_for_order($cart, $payment_information)`
@@ -127,7 +128,7 @@ Key difference from shortcode path: The shortcode path uses `should_show_express
 
 - `WCPayAPI` class wraps Stripe interactions
 - `getStripeForUPE(paymentMethodType)` — gets Stripe instance
-- `confirmIntent(redirectUrl, shouldSavePaymentMethod)` — handles post-payment confirmation
+- `confirmIntent(redirectUrl, shouldSavePaymentMethod, usedIsolatedCart)` — handles post-payment confirmation; `usedIsolatedCart` keeps the shopper's regular cart when a product-page express order used its own cart
 - AJAX calls to `update_order_status` action for server-side status updates
 
 ## Data Transformations

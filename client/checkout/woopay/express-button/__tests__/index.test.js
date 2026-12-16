@@ -1,70 +1,106 @@
 /**
  * External dependencies
  */
-import { screen, act } from '@testing-library/react';
+import { screen, act, within } from '@testing-library/react';
+import React from 'react';
+import * as ReactDOMClient from 'react-dom/client';
 
-/**
- * Internal dependencies
- */
-import '..';
+const mockReact = React;
+const mockReactDOMClient = ReactDOMClient;
 
-jest.mock( 'utils/checkout', () => ( {
-	getConfig: jest.fn(),
-} ) );
-
-jest.mock( '../preferred-card-utils', () => ( {
-	...jest.requireActual( '../preferred-card-utils' ),
-	getCachedPreferredCard: jest.fn().mockReturnValue( null ),
-	setCachedPreferredCard: jest.fn(),
-} ) );
+jest.unmock( 'tracks' );
 
 jest.mock( '../preferred-card-fetch', () => ( {
 	fetchPreferredCard: jest.fn().mockResolvedValue( null ),
 } ) );
 
-jest.mock( '../woopay-express-checkout-button', () => ( {
-	__esModule: true,
-	WoopayExpressCheckoutButton: () => {
-		return <div>WooPay Express Button</div>;
-	},
-} ) );
+const CACHE_KEY = 'woopay_preferred_card';
+
+const firePageLoad = () =>
+	act( async () => {
+		window.dispatchEvent( new Event( 'load' ) );
+	} );
 
 describe( 'renderWooPayExpressButton', () => {
-	// placeholder to attach react component.
-	const expressButtonContainer = document.createElement( 'div' );
-	expressButtonContainer.setAttribute( 'id', 'wcpay-woopay-button' );
+	let addListener;
+	let createRoot;
+	let placeholder;
+	let savedCard;
+	let originalConfig;
 
 	beforeEach( () => {
-		document.body.innerHTML = '';
+		savedCard = localStorage.getItem( CACHE_KEY );
+		localStorage.removeItem( CACHE_KEY );
+		originalConfig = Object.getOwnPropertyDescriptor(
+			window,
+			'wcpayConfig'
+		);
+		window.wcpayConfig = {
+			woopayButton: { type: 'default', theme: 'dark', height: '48' },
+			isShopperTrackingEnabled: false,
+		};
+		addListener = jest.spyOn( window, 'addEventListener' );
+		createRoot = jest.spyOn( ReactDOMClient, 'createRoot' );
+		jest.isolateModules( () => {
+			// Keep the same React runtime as the renderer across isolated page loads.
+			jest.doMock( 'react', () => mockReact );
+			jest.doMock( 'react-dom/client', () => mockReactDOMClient );
+			require( '..' );
+		} );
+	} );
+
+	afterEach( () => {
+		try {
+			for ( const [ type, listener ] of addListener.mock.calls ) {
+				if ( type === 'load' ) {
+					window.removeEventListener( type, listener );
+				}
+			}
+			act( () => {
+				for ( const { value: root } of createRoot.mock.results ) {
+					root?.unmount();
+				}
+			} );
+		} finally {
+			addListener.mockRestore();
+			createRoot.mockRestore();
+			jest.dontMock( 'react' );
+			jest.dontMock( 'react-dom/client' );
+			if ( originalConfig ) {
+				Object.defineProperty( window, 'wcpayConfig', originalConfig );
+			} else {
+				delete window.wcpayConfig;
+			}
+			placeholder?.remove();
+			placeholder = undefined;
+			if ( savedCard !== null ) {
+				localStorage.setItem( CACHE_KEY, savedCard );
+			} else {
+				localStorage.removeItem( CACHE_KEY );
+			}
+		}
 	} );
 
 	test( 'render the button component in placeholder', async () => {
-		document.body.appendChild( expressButtonContainer );
+		placeholder = document.createElement( 'div' );
+		placeholder.id = 'wcpay-woopay-button';
+		document.body.appendChild( placeholder );
 
-		// trigger window load.
-		await act( async () => {
-			window.dispatchEvent( new Event( 'load' ) );
-
-			// giving React some time to render
-			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
-		} );
+		await firePageLoad();
 
 		expect(
-			await screen.findByText( 'WooPay Express Button' )
+			await within( placeholder ).findByRole( 'button', {
+				name: 'WooPay',
+			} )
 		).toBeInTheDocument();
 	} );
 
 	test( 'should not render the express button component if placeholder is absent', async () => {
-		// trigger window load.
-		await act( async () => {
-			window.dispatchEvent( new Event( 'load' ) );
-
-			// giving React some time to render
-			await new Promise( ( resolve ) => setTimeout( resolve, 0 ) );
-		} );
+		await firePageLoad();
 
 		expect(
-			screen.queryByText( 'WooPay Express Button' )
+			screen.queryByRole( 'button', { name: 'WooPay' } )
 		).not.toBeInTheDocument();
+		expect( createRoot ).not.toHaveBeenCalled();
 	} );
 } );

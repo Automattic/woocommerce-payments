@@ -93,12 +93,11 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 			$this->createMock( MultiCurrencySettingsInterface::class ),
 			$mock_api_client,
 			$mock_account,
-			new WC_Payments_Localization_Service(),
+			WC_Payments::get_localization_service(),
 			$mock_cache,
 			$this->createMock( Utils::class ),
 			null
 		);
-		$this->multi_currency->init_widgets();
 		$this->multi_currency->init();
 		$this->multi_currency->update_selected_currency( $code );
 	}
@@ -132,6 +131,8 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 		// The zone-based flat rate fires woocommerce_evaluate_shipping_cost_args; the legacy global method does not.
 		$zone        = WC_Shipping_Zones::get_zone( 0 );
 		$instance_id = $zone->add_shipping_method( 'flat_rate' );
+		// Older WooCommerce can keep a cached count of zero when a method is added in the same second.
+		delete_transient( 'wc_shipping_method_count_legacy' );
 		$zone->save();
 		$method = WC_Shipping_Zones::get_shipping_method( $instance_id );
 		update_option(
@@ -341,16 +342,33 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 	 * 15,000 JPY of shipping. With the store's two decimals left on, the item totals come out 100 times off.
 	 * A plugin that sets item prices when the calculation starts must also see JPY's decimal separator, not
 	 * the store's comma.
+	 *
+	 * @throws RuntimeException If an unrelated exception interrupts the calculation.
 	 */
 	public function test_fee_that_throws_does_not_leave_store_currency_decimals_for_the_next_cart_calculation() {
 		update_option( 'woocommerce_price_decimal_sep', ',' );
 		update_option( 'woocommerce_price_thousand_sep', '.' );
 		$this->use_currency( Currency_Code::JAPANESE_YEN, 150 );
-		$this->assertSame( 15000.0, $this->shipping_total_for( '[fee percent="10"]' ) );
-		$method = new class() extends WC_Shipping_Flat_Rate {
+		$formula = '[fee percent="10"]';
+		$this->assertSame( 15000.0, $this->with_fee_shortcode_preserved( fn() => $this->shipping_total_for( $formula ) ) );
+
+		$fee_failure = new RuntimeException( 'The fee could not be worked out.' );
+		$method      = new class( $fee_failure ) extends WC_Shipping_Flat_Rate {
+			/** @var RuntimeException */
+			private $failure;
+
+			/** @var string|null */
+			public $fee_decimal_separator;
+
+			public function __construct( RuntimeException $failure ) {
+				parent::__construct();
+				$this->failure = $failure;
+			}
+
 			public function fee( $atts ) {
 				shortcode_atts( [ 'percent' => '' ], $atts, 'fee' );
-				throw new Exception( 'The fee could not be worked out.' );
+				$this->fee_decimal_separator = wc_get_price_decimal_separator();
+				throw $this->failure;
 			}
 
 			public function evaluate( string $formula, float $cost ) {
@@ -364,24 +382,53 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 			}
 		};
 
+		$caught_fee_failure = false;
 		try {
-			$method->evaluate( '[fee percent="10"]', 15000 );
-		} catch ( Exception $e ) {
-			unset( $e );
-		}
-		remove_shortcode( 'fee' );
-		$separator_seen_by_pricing_plugins = null;
-		add_action(
-			'woocommerce_before_calculate_totals',
-			function () use ( &$separator_seen_by_pricing_plugins ) {
-				$separator_seen_by_pricing_plugins = wc_get_price_decimal_separator();
+			$this->with_fee_shortcode_preserved( fn() => $method->evaluate( $formula, 15000 ) );
+		} catch ( RuntimeException $e ) {
+			if ( $e !== $fee_failure ) {
+				throw $e;
 			}
-		);
-		WC()->session->__unset( 'shipping_for_package_0' );
-		WC()->cart->calculate_totals();
+			$caught_fee_failure = true;
+		}
+		$this->assertTrue( $caught_fee_failure, 'WooCommerce should reach the throwing fee callback.' );
+		$this->assertSame( ',', $method->fee_decimal_separator );
+
+		$separator_seen_by_pricing_plugins = null;
+		$observe_separator                 = static function () use ( &$separator_seen_by_pricing_plugins ) {
+			$separator_seen_by_pricing_plugins = wc_get_price_decimal_separator();
+		};
+		add_action( 'woocommerce_before_calculate_totals', $observe_separator );
+		try {
+			WC()->session->__unset( 'shipping_for_package_0' );
+			$this->with_fee_shortcode_preserved( static fn() => WC()->cart->calculate_totals() );
+		} finally {
+			remove_action( 'woocommerce_before_calculate_totals', $observe_separator );
+		}
 
 		$this->assertSame( 165000.0, (float) WC()->cart->get_total( 'edit' ) );
 		$this->assertSame( '.', $separator_seen_by_pricing_plugins );
+	}
+
+	/**
+	 * Keeps an existing fee shortcode owner when WooCommerce temporarily replaces the callback.
+	 *
+	 * @template T
+	 * @param callable(): T $calculate The fee calculation.
+	 * @return T
+	 */
+	private function with_fee_shortcode_preserved( callable $calculate ) {
+		global $shortcode_tags;
+		$original_fee = $shortcode_tags['fee'] ?? null;
+		try {
+			return $calculate();
+		} finally {
+			if ( null === $original_fee ) {
+				remove_shortcode( 'fee' );
+			} else {
+				add_shortcode( 'fee', $original_fee );
+			}
+		}
 	}
 
 	/**
@@ -393,5 +440,33 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 		update_option( 'wcpay_multi_currency_manual_rate_usd', 0.5 );
 		$this->use_currency( Currency_Code::POUND_STERLING, 0.8 );
 		$this->assertSame( 80.0, $this->shipping_total_for( '[fee percent="10"]' ) );
+	}
+
+	/**
+	 * On a store whose currency has no decimals, a converted rate keeps the decimals of the currency it was
+	 * converted to: 370 JPY at 1 USD = 150 JPY with USD price rounding None is 2.47 USD, not 2.00. That
+	 * holds while a live-rate integration has the store currency reported during its calculation, as the
+	 * UPS compatibility does, because the cost is still converted to the selected currency.
+	 *
+	 * @dataProvider provider_reported_currency_during_rate_calculation
+	 */
+	public function test_converted_rate_keeps_the_selected_currency_decimals_on_a_zero_decimal_store( bool $store_currency_reported ) {
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		update_option( 'woocommerce_price_num_decimals', '0' );
+		update_option( 'wcpay_multi_currency_price_rounding_usd', '0' );
+		// use_currency() sets the given code's rate last, so USD gets 1/150 here.
+		$this->use_currency( Currency_Code::UNITED_STATES_DOLLAR, 1 / 150 );
+		if ( $store_currency_reported ) {
+			add_filter( 'wcpay_multi_currency_should_return_store_currency', '__return_true' );
+		}
+
+		$this->assertSame( 2.47, $this->shipping_total_for( '370', 370 ) );
+	}
+
+	public function provider_reported_currency_during_rate_calculation(): array {
+		return [
+			'selected currency reported' => [ false ],
+			'store currency reported'    => [ true ],
+		];
 	}
 }

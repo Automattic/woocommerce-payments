@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\AsyncPriceRenderer;
 use WCPay\MultiCurrency\MultiCurrency;
 
@@ -141,25 +142,70 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 	 * Test that enqueue_async_renderer registers the script and localizes the config.
 	 */
 	public function test_enqueue_async_renderer_localizes_config_data() {
-		// Register the script manually since register_script_with_dependencies is mocked.
-		wp_register_script( 'wcpay-multi-currency-async-renderer', false, [], '1.0', true );
+		update_option( 'woocommerce_price_num_decimals', '3' );
+		update_option( 'woocommerce_price_decimal_sep', ',' );
+		update_option( 'woocommerce_price_thousand_sep', '.' );
+		update_option( 'woocommerce_currency_pos', 'right_space' );
+		$force_chf = static function () {
+			return Currency_Code::SWISS_FRANC;
+		};
+		$translate = static function ( $translated, $text, $domain ) {
+			if ( 'woocommerce' !== $domain ) {
+				return $translated;
+			}
 
-		$this->mock_multi_currency
-			->method( 'register_script_with_dependencies' )
-			->willReturn( null );
-		$this->mock_multi_currency
-			->method( 'get_file_version' )
-			->willReturn( '1.0' );
+			return [
+				'Original price was: %s.'        => 'Original amount: %1$s.',
+				'Current price is: %s.'          => 'Current amount: %s.',
+				'Price range: %1$s through %2$s' => 'Up to %2$s from %1$s',
+			][ $text ] ?? $translated;
+		};
 
-		$this->renderer->enqueue_async_renderer();
+		add_filter( 'woocommerce_currency', $force_chf, 901 );
+		add_filter( 'gettext', $translate, 10, 3 );
+		try {
+			[ $config, $script_enqueued, $style_enqueued ] = $this->enqueue_renderer_assets();
+		} finally {
+			remove_filter( 'gettext', $translate, 10 );
+			remove_filter( 'woocommerce_currency', $force_chf, 901 );
+		}
 
-		$data = wp_scripts()->get_data( 'wcpay-multi-currency-async-renderer', 'data' );
-		$this->assertNotEmpty( $data, 'wp_localize_script should have set data on the script handle.' );
-		$this->assertStringContainsString( 'wcpayAsyncPriceConfig', $data );
-		$this->assertStringContainsString( 'apiUrl', $data );
-		$this->assertStringContainsString( 'defaultCurrency', $data );
-		$this->assertTrue( wp_script_is( 'wcpay-multi-currency-async-renderer', 'enqueued' ) );
-		$this->assertTrue( wp_style_is( 'wcpay-multi-currency-async-renderer', 'enqueued' ) );
+		$this->assertSame( rest_url( 'wc/v3/payments/multi-currency/public/config' ), $config['apiUrl'] );
+		$this->assertJsonStringEqualsJsonString(
+			wp_json_encode(
+				[
+					'symbol'       => 'CHF',
+					'decimals'     => 3,
+					'decimal_sep'  => ',',
+					'thousand_sep' => '.',
+					'symbol_pos'   => 'right_space',
+				]
+			),
+			wp_json_encode( $config['defaultCurrency'] )
+		);
+		$sr_text = $config['srText'];
+		foreach ( [
+			'sale_original' => 'CHF 40.50',
+			'sale_current'  => 'CHF 19.00',
+		] as $kind => $price ) {
+			$sr_text[ $kind ] = preg_replace( '/%(?:1\$)?s/', $price, $sr_text[ $kind ], -1, $markers );
+			$this->assertSame( 1, $markers );
+		}
+		$this->assertStringContainsString( '%1$s', $sr_text['range'] );
+		$this->assertStringContainsString( '%2$s', $sr_text['range'] );
+		$sr_text['range'] = strtr(
+			$sr_text['range'],
+			[
+				'%1$s' => 'CHF 10.00',
+				'%2$s' => 'CHF 55.00',
+			]
+		);
+		$this->assertJsonStringEqualsJsonString(
+			'{"sale_original":"Original amount: CHF 40.50.","sale_current":"Current amount: CHF 19.00.","range":"Up to CHF 55.00 from CHF 10.00"}',
+			wp_json_encode( $sr_text )
+		);
+		$this->assertTrue( $script_enqueued );
+		$this->assertTrue( $style_enqueued );
 	}
 
 	/**
@@ -169,32 +215,19 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 	 * The localized data must contain the decoded character, not the raw entity.
 	 */
 	public function test_enqueue_async_renderer_decodes_currency_symbol_entities() {
-		// Use a filter to override the currency reliably in the test environment.
-		// Priority 901 is needed to override FrontendCurrencies which hooks at 900.
-		$force_eur = function () {
-			return 'EUR';
+		$force_eur = static function () {
+			return Currency_Code::EURO;
 		};
 		add_filter( 'woocommerce_currency', $force_eur, 901 );
 
-		wp_register_script( 'wcpay-multi-currency-async-renderer', false, [], '1.0', true );
+		try {
+			[ $config ] = $this->enqueue_renderer_assets();
+		} finally {
+			remove_filter( 'woocommerce_currency', $force_eur, 901 );
+		}
 
-		$this->mock_multi_currency
-			->method( 'register_script_with_dependencies' )
-			->willReturn( null );
-		$this->mock_multi_currency
-			->method( 'get_file_version' )
-			->willReturn( '1.0' );
-
-		$this->renderer->enqueue_async_renderer();
-
-		$data = wp_scripts()->get_data( 'wcpay-multi-currency-async-renderer', 'data' );
-
-		// Decoded euro sign must be present; raw entity must not.
-		$this->assertStringContainsString( json_encode( '€' ), $data );
-		$this->assertStringNotContainsString( '&euro;', $data );
-		$this->assertStringNotContainsString( '&#', $data );
-
-		remove_filter( 'woocommerce_currency', $force_eur, 901 );
+		$this->assertSame( '€', $config['defaultCurrency']['symbol'] );
+		$this->assertStringNotContainsString( '&#', wp_json_encode( $config ) );
 	}
 
 	/**
@@ -277,27 +310,6 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 		);
 	}
 
-	/**
-	 * Test that enqueue_async_renderer localizes srText strings.
-	 */
-	public function test_enqueue_async_renderer_localizes_sr_text() {
-		wp_register_script( 'wcpay-multi-currency-async-renderer', false, [], '1.0', true );
-
-		$this->mock_multi_currency
-			->method( 'register_script_with_dependencies' )
-			->willReturn( null );
-		$this->mock_multi_currency
-			->method( 'get_file_version' )
-			->willReturn( '1.0' );
-
-		$this->renderer->enqueue_async_renderer();
-
-		$data = wp_scripts()->get_data( 'wcpay-multi-currency-async-renderer', 'data' );
-		$this->assertStringContainsString( 'srText', $data );
-		$this->assertStringContainsString( 'sale_original', $data );
-		$this->assertStringContainsString( 'sale_current', $data );
-		$this->assertStringContainsString( 'range', $data );
-	}
 
 	/**
 	 * Test that annotate_sale_price_sr_text does not annotate wcpay-price-placeholder spans.
@@ -319,8 +331,55 @@ class WCPay_Multi_Currency_Async_Price_Renderer_Tests extends WCPAY_UnitTestCase
 	 */
 	public function tear_down() {
 		delete_option( '_wcpay_feature_mc_cache_optimized' );
-		wp_deregister_script( 'wcpay-multi-currency-async-renderer' );
-		wp_deregister_style( 'wcpay-multi-currency-async-renderer' );
 		parent::tear_down();
+	}
+
+	/**
+	 * Capture the localized data and enqueue state without altering the caller's asset registries.
+	 *
+	 * @return array
+	 */
+	private function enqueue_renderer_assets(): array {
+		$handle     = 'wcpay-multi-currency-async-renderer';
+		$registries = [
+			'wp_scripts' => 'wp_scripts',
+			'wp_styles'  => 'wp_styles',
+		];
+		$original   = array_intersect_key( $GLOBALS, $registries );
+		try {
+			foreach ( $registries as $key => $get_registry ) {
+				$registry = clone $get_registry();
+				$registry->dequeue( $handle );
+				$registry->remove( $handle );
+				$GLOBALS[ $key ] = $registry;
+			}
+
+			$currencies = new MultiCurrency(
+				WC_Payments::get_settings_service(),
+				WC_Payments::get_payments_api_client(),
+				WC_Payments::get_account_service(),
+				WC_Payments::get_localization_service(),
+				WC_Payments::get_database_cache()
+			);
+			$renderer   = new AsyncPriceRenderer( $currencies );
+			$renderer->enqueue_async_renderer();
+
+			$data = wp_scripts()->get_data( $handle, 'data' );
+			$this->assertSame( 1, preg_match( '/^\s*var\s+wcpayAsyncPriceConfig\s*=\s*(.*?);\s*$/s', (string) $data, $match ) );
+
+			return [
+				json_decode( $match[1], true ),
+				wp_script_is( $handle, 'enqueued' ),
+				wp_style_is( $handle, 'enqueued' ),
+			];
+		} finally {
+			foreach ( array_keys( $registries ) as $key ) {
+				if ( array_key_exists( $key, $original ) ) {
+					$GLOBALS[ $key ] = $original[ $key ];
+				} else {
+					unset( $GLOBALS[ $key ] );
+				}
+			}
+		}
 	}
 }

@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Stop a Place Order press made as block checkout finishes loading from submitting a WooPayments method before its payment details are attached.

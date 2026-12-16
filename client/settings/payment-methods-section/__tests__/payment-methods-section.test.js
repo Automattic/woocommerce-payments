@@ -4,108 +4,73 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { userEvent as user } from 'jest-utils/user-event-timers';
-import { select } from '@wordpress/data';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
 import PaymentMethodsSection from '..';
-import {
-	useEnabledPaymentMethodIds,
-	useGetAvailablePaymentMethodIds,
-	useGetPaymentMethodStatuses,
-	useManualCapture,
-	useSelectedPaymentMethod,
-	useUnselectedPaymentMethod,
-	useGetDuplicatedPaymentMethodIds,
-} from 'wcpay/data/settings';
+import { store } from 'wcpay/data/settings';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import DuplicatedPaymentMethodsContext from 'wcpay/settings/settings-manager/duplicated-payment-methods-context';
-
-jest.mock( '@woocommerce/components', () => {
-	return {
-		Pill: ( { className, children } ) => (
-			<span className={ className }>{ children }</span>
-		),
-	};
-} );
 
 jest.mock( 'wcpay/data/pm-promotions', () => ( {
 	usePmPromotions: jest
 		.fn()
 		.mockReturnValue( { pmPromotions: [], isLoading: false } ),
 } ) );
-jest.mock( 'wcpay/data/settings', () => ( {
-	useEnabledPaymentMethodIds: jest.fn(),
-	useGetAvailablePaymentMethodIds: jest.fn(),
-	useGetPaymentMethodStatuses: jest.fn().mockReturnValue( {} ),
-	useManualCapture: jest.fn(),
-	useSelectedPaymentMethod: jest.fn(),
-	useUnselectedPaymentMethod: jest.fn(),
-	useGetDuplicatedPaymentMethodIds: jest.fn(),
-	useSettings: jest.fn().mockReturnValue( { isLoading: false } ),
-} ) );
-
 jest.mock( 'multi-currency/interface/data', () => ( {
 	useCurrencies: jest.fn().mockReturnValue( { isLoading: true } ),
 	useEnabledCurrencies: jest.fn().mockReturnValue( {} ),
 } ) );
 
-jest.mock( 'multi-currency/interface/data', () => ( {
-	useCurrencies: jest.fn().mockReturnValue( { isLoading: true } ),
-	useEnabledCurrencies: jest.fn().mockReturnValue( {} ),
-} ) );
-
-jest.mock( '@wordpress/data', () => ( {
-	useDispatch: jest.fn().mockReturnValue( {} ),
-	select: jest.fn(),
-} ) );
+const methodRow = ( name ) =>
+	within( screen.getByRole( 'checkbox', { name } ).closest( 'li' ) );
 
 describe( 'PaymentMethodsSection', () => {
+	const originalSettings = global.wcpaySettings;
+	let registry;
+	let settings;
+
+	const renderSection = ( ui = <PaymentMethodsSection /> ) =>
+		render(
+			<RegistryProvider value={ registry }>{ ui }</RegistryProvider>
+		);
+
 	beforeEach( () => {
-		useEnabledPaymentMethodIds.mockReturnValue( [ [], jest.fn() ] );
-		useSelectedPaymentMethod.mockReturnValue( [ [], jest.fn() ] );
-		useUnselectedPaymentMethod.mockReturnValue( [ [], jest.fn() ] );
-		useGetAvailablePaymentMethodIds.mockReturnValue( [
-			'card',
-			'au_becs_debit',
-			'bancontact',
-			'eps',
-			'ideal',
-			'p24',
-			'sepa_debit',
-		] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			card_payments: upeCapabilityStatuses.ACTIVE,
-			au_becs_debit: upeCapabilityStatuses.ACTIVE,
-			bancontact_payments: upeCapabilityStatuses.ACTIVE,
-			eps_payments: upeCapabilityStatuses.ACTIVE,
-			ideal_payments: upeCapabilityStatuses.ACTIVE,
-			p24_payments: upeCapabilityStatuses.ACTIVE,
-			sepa_debit_payments: upeCapabilityStatuses.ACTIVE,
+		registry = createRegistry();
+		registry.register( store );
+		settings = registry.dispatch( store );
+		settings.updateSettings( {
+			available_payment_method_ids: [ 'card' ],
+			enabled_payment_method_ids: [],
 		} );
-		useManualCapture.mockReturnValue( [ false, jest.fn() ] );
+		settings.finishResolution( 'getSettings', [] );
 		global.wcpaySettings = {
 			isMultiCurrencyEnabled: true,
 			storeCurrency: 'USD',
 			accountEmail: 'admin@example.com',
 		};
-		select.mockImplementation( () => ( {
-			getSettings: jest.fn().mockReturnValue( {
-				account_country: 'US',
-			} ),
-		} ) );
-		useGetDuplicatedPaymentMethodIds.mockReturnValue( [] );
+	} );
+
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
 	} );
 
 	it( 'renders payment methods', () => {
-		useEnabledPaymentMethodIds.mockReturnValue( [
-			[ 'card', 'sepa_debit' ],
-		] );
+		settings.updateSettings( {
+			available_payment_method_ids: [
+				'card',
+				'au_becs_debit',
+				'sepa_debit',
+				'klarna',
+			],
+			enabled_payment_method_ids: [ 'card', 'sepa_debit' ],
+		} );
 
-		render( <PaymentMethodsSection /> );
+		renderSection();
 
 		const card = screen.getByRole( 'checkbox', {
 			name: 'Credit / Debit Cards',
@@ -126,120 +91,165 @@ describe( 'PaymentMethodsSection', () => {
 	} );
 
 	it( 'renders notice pills on inactive and pending payment methods', () => {
-		useGetAvailablePaymentMethodIds.mockReturnValue( [
-			'card',
-			'au_becs_debit',
-			'bancontact',
-			'eps',
-			'ideal',
-			'p24',
-			'sepa_debit',
-		] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			card_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
-			},
-			au_becs_debit: {
-				status: upeCapabilityStatuses.INACTIVE,
-				requirements: [],
-			},
-			bancontact_payments: {
-				status: upeCapabilityStatuses.INACTIVE,
-				requirements: [],
-			},
-			eps_payments: {
-				status: upeCapabilityStatuses.PENDING_APPROVAL,
-				requirements: [],
-			},
-			ideal_payments: {
-				status: upeCapabilityStatuses.INACTIVE,
-				requirements: [],
-			},
-			p24_payments: {
-				status: upeCapabilityStatuses.INACTIVE,
-				requirements: [],
-			},
-			sepa_debit_payments: {
-				status: upeCapabilityStatuses.PENDING_VERIFICATION,
-				requirements: [ 'individual.identification_number' ],
+		settings.updateSettings( {
+			available_payment_method_ids: [
+				'card',
+				'au_becs_debit',
+				'bancontact',
+				'eps',
+				'ideal',
+				'p24',
+				'sepa_debit',
+			],
+			payment_method_statuses: {
+				card_payments: {
+					status: upeCapabilityStatuses.ACTIVE,
+					requirements: [],
+				},
+				au_becs_debit_payments: {
+					status: upeCapabilityStatuses.INACTIVE,
+					requirements: [],
+				},
+				bancontact_payments: {
+					status: upeCapabilityStatuses.INACTIVE,
+					requirements: [],
+				},
+				eps_payments: {
+					status: upeCapabilityStatuses.PENDING_APPROVAL,
+					requirements: [],
+				},
+				ideal_payments: {
+					status: upeCapabilityStatuses.INACTIVE,
+					requirements: [],
+				},
+				p24_payments: {
+					status: upeCapabilityStatuses.INACTIVE,
+					requirements: [],
+				},
+				sepa_debit_payments: {
+					status: upeCapabilityStatuses.PENDING_VERIFICATION,
+					requirements: [ 'individual.identification_number' ],
+				},
 			},
 		} );
 
-		render( <PaymentMethodsSection /> );
+		renderSection();
 
+		const cards = methodRow( 'Credit / Debit Cards' );
 		expect(
-			screen.queryAllByText( /pending/i, {
-				ignore: '.a11y-speak-region,.components-flex-item',
-			} ).length
-		).toEqual( 4 );
+			cards.queryAllByText( /pending|more information (?:is )?needed/i )
+		).toHaveLength( 0 );
+
+		for ( const name of [
+			'BECS Direct Debit',
+			'Bancontact',
+			'iDEAL | Wero',
+			'Przelewy24 (P24)',
+		] ) {
+			const row = methodRow( name );
+			expect(
+				row.getAllByText( 'More information needed' )[ 0 ]
+			).toBeVisible();
+			expect(
+				row.getByText(
+					/More information is needed to finish setting up this payment method/
+				)
+			).toBeVisible();
+		}
+
+		const eps = methodRow( 'EPS' );
+		expect( eps.getAllByText( 'Approval pending' )[ 0 ] ).toBeVisible();
 		expect(
-			screen.queryAllByText( /more information needed/i, {
-				ignore: '.a11y-speak-region,.components-flex-item',
-			} ).length
-		).toEqual( 6 );
+			eps.getByText(
+				"This payment method is pending approval. It won't be available at checkout until it's approved."
+			)
+		).toBeVisible();
+
+		const sepa = methodRow( 'SEPA Direct Debit' );
+		expect(
+			sepa.getAllByText( 'Pending verification' )[ 0 ]
+		).toBeVisible();
+		expect(
+			sepa.getByRole( 'link', { name: 'Payments overview' } )
+		).toBeVisible();
 	} );
 
 	it( 'renders the activation modal when requirements exist for the payment method', async () => {
-		useEnabledPaymentMethodIds.mockReturnValue( [ [], jest.fn() ] );
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'bancontact' ] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			bancontact_payments: {
-				status: upeCapabilityStatuses.UNREQUESTED,
-				requirements: [ 'company.tax_id' ],
+		settings.updateSettings( {
+			available_payment_method_ids: [ 'bancontact' ],
+			enabled_payment_method_ids: [ 'card' ],
+			payment_method_statuses: {
+				bancontact_payments: {
+					status: upeCapabilityStatuses.UNREQUESTED,
+					requirements: [ 'company.tax_id' ],
+				},
 			},
 		} );
 
-		render( <PaymentMethodsSection /> );
+		renderSection();
 
-		expect(
-			screen.queryByRole( 'checkbox', { name: /Bancontact/ } )
-		).toBeInTheDocument();
-
-		const bancontactCheckbox = screen.queryByRole( 'checkbox', {
-			name: /Bancontact/,
+		const bancontactCheckbox = screen.getByRole( 'checkbox', {
+			name: 'Bancontact',
 		} );
-
 		expect( bancontactCheckbox ).not.toBeChecked();
 
 		jest.useFakeTimers();
 
-		// Enabling a PM with requirements should show the activation modal
-		await user.click( bancontactCheckbox );
-		jest.runOnlyPendingTimers();
+		try {
+			await user.click( bancontactCheckbox );
+			jest.runOnlyPendingTimers();
 
-		expect(
-			screen.queryByText(
-				/You need to provide more information to enable Bancontact on your checkout/
-			)
-		).toBeInTheDocument();
+			const dialog = screen.getByRole( 'dialog', {
+				name: 'One more step to enable Bancontact',
+			} );
+			expect(
+				within( dialog ).getByText(
+					/You need to provide more information to enable Bancontact on your checkout/
+				)
+			).toBeVisible();
+			expect( bancontactCheckbox ).not.toBeChecked();
+			expect(
+				registry.select( store ).getEnabledPaymentMethodIds()
+			).toStrictEqual( [ 'card' ] );
 
-		jest.useRealTimers();
+			await user.click(
+				within( dialog ).getByRole( 'button', { name: 'Continue' } )
+			);
+
+			expect( bancontactCheckbox ).toBeChecked();
+			expect(
+				registry.select( store ).getEnabledPaymentMethodIds()
+			).toStrictEqual( [ 'card', 'bancontact' ] );
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+		} finally {
+			jest.useRealTimers();
+		}
 	} );
 
 	it( 'disables an already active payment method without confirmation modal', async () => {
-		const mockUnselect = jest.fn();
-		useUnselectedPaymentMethod.mockReturnValue( [ null, mockUnselect ] );
-		useEnabledPaymentMethodIds.mockReturnValue( [
-			[ 'bancontact' ],
-			jest.fn(),
-		] );
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'bancontact' ] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			bancontact_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
+		settings.updateSettings( {
+			available_payment_method_ids: [ 'bancontact' ],
+			enabled_payment_method_ids: [ 'card', 'bancontact' ],
+			payment_method_statuses: {
+				bancontact_payments: {
+					status: upeCapabilityStatuses.ACTIVE,
+					requirements: [],
+				},
 			},
 		} );
 
-		render( <PaymentMethodsSection /> );
+		renderSection();
 
 		const bancontactCheckbox = screen.getByLabelText( 'Bancontact' );
 		expect( bancontactCheckbox ).toBeChecked();
 
 		await user.click( bancontactCheckbox );
 
-		expect( mockUnselect ).toHaveBeenCalledWith( 'bancontact' );
+		expect( bancontactCheckbox ).not.toBeChecked();
+		expect(
+			registry.select( store ).getEnabledPaymentMethodIds()
+		).toStrictEqual( [ 'card' ] );
+		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		expect(
 			screen.queryByText(
 				/Your customers will no longer be able to pay using Bancontact\./
@@ -250,19 +260,18 @@ describe( 'PaymentMethodsSection', () => {
 	it( "renders the setup tooltip correctly when multi currency is disabled and store currency doesn't support the LPM", () => {
 		global.wcpaySettings.isMultiCurrencyEnabled = false;
 		global.wcpaySettings.storeCurrency = 'TRY';
-		useEnabledPaymentMethodIds.mockReturnValue( [
-			[ 'bancontact' ],
-			jest.fn(),
-		] );
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'bancontact' ] );
-		useGetPaymentMethodStatuses.mockReturnValue( {
-			bancontact_payments: {
-				status: upeCapabilityStatuses.ACTIVE,
-				requirements: [],
+		settings.updateSettings( {
+			available_payment_method_ids: [ 'bancontact' ],
+			enabled_payment_method_ids: [ 'bancontact' ],
+			payment_method_statuses: {
+				bancontact_payments: {
+					status: upeCapabilityStatuses.ACTIVE,
+					requirements: [],
+				},
 			},
 		} );
 
-		render( <PaymentMethodsSection /> );
+		renderSection();
 
 		// Checkbox should be rendered.
 		expect( screen.queryByLabelText( 'Bancontact' ) ).toBeInTheDocument();
@@ -277,10 +286,7 @@ describe( 'PaymentMethodsSection', () => {
 
 	it( 'should not render duplicate notices when they have been dismissed', () => {
 		const GATEWAYS_ENABLING_CARD = [ 'other_gateway' ];
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'card' ] );
-		useGetDuplicatedPaymentMethodIds.mockReturnValue( [ 'card' ] );
-
-		render(
+		renderSection(
 			<DuplicatedPaymentMethodsContext.Provider
 				value={ {
 					duplicates: { card: GATEWAYS_ENABLING_CARD },
@@ -302,10 +308,7 @@ describe( 'PaymentMethodsSection', () => {
 	} );
 
 	it( 'should render duplicate notice when they have not been dismissed', () => {
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'card' ] );
-		useGetDuplicatedPaymentMethodIds.mockReturnValue( [ 'card' ] );
-
-		render(
+		renderSection(
 			<DuplicatedPaymentMethodsContext.Provider
 				value={ {
 					duplicates: { card: '' },
@@ -325,9 +328,9 @@ describe( 'PaymentMethodsSection', () => {
 	} );
 
 	it( 'should show manual capture banner when manual capture is enabled', () => {
-		useManualCapture.mockReturnValue( [ true, jest.fn() ] );
+		settings.updateIsManualCaptureEnabled( true );
 
-		render( <PaymentMethodsSection /> );
+		renderSection();
 
 		expect(
 			screen.queryByText(
@@ -340,9 +343,7 @@ describe( 'PaymentMethodsSection', () => {
 	} );
 
 	it( 'should not show manual capture banner when manual capture is disabled', () => {
-		useManualCapture.mockReturnValue( [ false, jest.fn() ] );
-
-		render( <PaymentMethodsSection /> );
+		renderSection();
 
 		expect(
 			screen.queryByText(

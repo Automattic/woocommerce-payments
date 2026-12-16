@@ -110,6 +110,37 @@ class Utils {
 		return 0 === stripos( wp_get_referer(), admin_url() ) && WC()->is_rest_api_request() && ! self::is_store_api_request();
 	}
 
+	/**
+	 * Checks if is a wp-admin request, as is_admin() reports it, unless WooCommerce processes it as a storefront checkout.
+	 *
+	 * The is_admin() function is also true on AJAX endpoints such as admin-ajax.php, where WooCommerce processes a checkout too:
+	 * WC_AJAX::checkout() for `action=woocommerce_checkout`, and WC_Form_Handler::checkout_action() for any AJAX
+	 * request that posts `woocommerce_checkout_place_order` or `woocommerce_checkout_update_totals`. Those are the
+	 * only callers of WC_Checkout::process_checkout(). Such a checkout gets the same currency and prices as one sent
+	 * to `?wc-ajax=checkout`. Every other AJAX request, wp-admin's own included, is still an admin request.
+	 *
+	 * @return bool
+	 */
+	public static function is_admin_request(): bool {
+		if ( ! is_admin() ) {
+			return false;
+		}
+
+		if ( ! wp_doing_ajax() ) {
+			return true;
+		}
+
+		// Only identifies the request, comparing `action` as admin-ajax.php dispatches it. WooCommerce verifies the
+		// checkout nonce when it processes the checkout.
+		// phpcs:disable WordPress.Security.NonceVerification
+		$is_checkout = ( isset( $_REQUEST['action'] ) && 'woocommerce_checkout' === $_REQUEST['action'] )
+			|| isset( $_POST['woocommerce_checkout_place_order'] )
+			|| isset( $_POST['woocommerce_checkout_update_totals'] );
+		// phpcs:enable WordPress.Security.NonceVerification
+
+		return ! $is_checkout;
+	}
+
 
 	/**
 	 * Writes the session into the client cookie.

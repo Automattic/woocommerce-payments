@@ -140,7 +140,7 @@ describe( 'ExpressCheckout', () => {
 		expect( screen.queryByText( 'Link' ) ).toBeNull();
 	} );
 
-	it( 'show link payment if card payment method is active', async () => {
+	it( 'shows a checked Link checkbox when cards and Link are enabled', () => {
 		const context = { accountStatus: {}, featureFlags: { woopay: true } };
 		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'link', 'card' ] );
 		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card', 'link' ] ] );
@@ -150,21 +150,7 @@ describe( 'ExpressCheckout', () => {
 				<ExpressCheckout />
 			</WCPaySettingsContext.Provider>
 		);
-
-		expect( screen.getByLabelText( 'Link' ) ).toBeInTheDocument();
-	} );
-
-	it( 'test stripe link checkbox checked', async () => {
-		const context = { accountStatus: {}, featureFlags: { woopay: true } };
-		useGetAvailablePaymentMethodIds.mockReturnValue( [ 'link', 'card' ] );
-		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card', 'link' ] ] );
-
-		const container = render(
-			<WCPaySettingsContext.Provider value={ context }>
-				<ExpressCheckout />
-			</WCPaySettingsContext.Provider>
-		);
-		const linkCheckbox = container.getByLabelText( 'Link' );
+		const linkCheckbox = screen.getByRole( 'checkbox', { name: 'Link' } );
 		expect( linkCheckbox ).toBeChecked();
 	} );
 
@@ -366,6 +352,34 @@ describe( 'ExpressCheckout', () => {
 				'One or more of your extensions are incompatible with WooPay.'
 			)
 		).toBeInTheDocument();
+	} );
+
+	it( 'renders each express checkout row with the ID the settings redirect links to', () => {
+		const context = {
+			accountStatus: {},
+			featureFlags: { woopay: true, amazonPay: true },
+		};
+		useGetAvailablePaymentMethodIds.mockReturnValue( [
+			'link',
+			'card',
+			'amazon_pay',
+		] );
+		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card', 'link' ] ] );
+
+		render(
+			<WCPaySettingsContext.Provider value={ context }>
+				<ExpressCheckout />
+			</WCPaySettingsContext.Provider>
+		);
+
+		[
+			'express-checkouts-woopay',
+			'express-checkouts-apple-google-pay',
+			'express-checkouts-link',
+			'express-checkouts-amazon-pay',
+		].forEach( ( rowId ) => {
+			expect( document.getElementById( rowId ) ).toBeInTheDocument();
+		} );
 	} );
 
 	it( 'should render Amazon Pay when the feature flag is enabled', () => {
