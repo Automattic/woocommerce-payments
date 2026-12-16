@@ -370,10 +370,6 @@ class Duplicate_Payment_Prevention_Service {
 			return;
 		}
 
-		if ( $this->is_subscription_order_for_another_purchase( $current_order, $session_order ) ) {
-			return;
-		}
-
 		if ( ! $session_order->has_status( wc_get_is_paid_statuses() ) ) {
 			return;
 		}
@@ -389,6 +385,11 @@ class Duplicate_Payment_Prevention_Service {
 		if ( $session_order->get_customer_id() !== $current_order->get_customer_id() ) {
 			return;
 		}
+
+		if ( $this->is_subscription_order_for_another_purchase( $current_order, $session_order ) ) {
+			return;
+		}
+
 		$session_order->add_order_note(
 			sprintf(
 				/* translators: order ID integer number */
@@ -423,8 +424,8 @@ class Duplicate_Payment_Prevention_Service {
 	 * @param WC_Order $session_order The paid order named in the session.
 	 *
 	 * @return bool True when the current order is a renewal created from its subscription, or renews or resubscribes
-	 *              to a subscription the session order doesn't. False for any other order, which the remaining
-	 *              checks decide.
+	 *              to a subscription the session order doesn't. False for any other order, which the caller treats
+	 *              as a duplicate.
 	 */
 	private function is_subscription_order_for_another_purchase( WC_Order $current_order, WC_Order $session_order ): bool {
 		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
