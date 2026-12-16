@@ -498,12 +498,14 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @param array|bool $account_data Account data when the request completes.
 	 * @param bool       $live_mode    Whether the plugin is in live mode when the request completes.
 	 */
-	public function test_active_capability_waits_while_store_is_ineligible( $account_data, bool $live_mode ) {
-		$stored_state = [
-			'status'   => 'requested',
-			'attempts' => 1,
-		];
-		update_option( self::OPTION_NAME, $stored_state );
+	public function test_active_capability_tries_again_later_while_store_is_ineligible( $account_data, bool $live_mode ) {
+		update_option(
+			self::OPTION_NAME,
+			[
+				'status'   => 'requested',
+				'attempts' => 1,
+			]
+		);
 		$this->account_data = $account_data;
 		$this->live_mode    = $live_mode;
 
@@ -511,7 +513,10 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 
 		$this->assertFalse( $this->payment_method_gateway_enabled );
 		$this->assertSame( [ 'card' ], $this->enabled_payment_method_ids );
-		$this->assertSame( $stored_state, get_option( self::OPTION_NAME ) );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'requested', $state['status'] );
+		$this->assertSame( 2, $state['attempts'] );
+		$this->assertEqualsWithDelta( time() + DAY_IN_SECONDS, $state['retry_at'], 5 );
 		$this->assertSame( [], $this->get_inbox_note_ids() );
 	}
 
@@ -520,8 +525,55 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			'switched to test mode' => [ self::LIVE_ACCOUNT, false ],
 			'sandbox account'       => [ array_merge( self::LIVE_ACCOUNT, [ 'is_live' => false ] ), true ],
 			'test drive'            => [ array_merge( self::LIVE_ACCOUNT, [ 'is_test_drive' => true ] ), true ],
-			'flag removed'          => [ array_merge( self::LIVE_ACCOUNT, [ self::ACCOUNT_FLAG => false ] ), true ],
 			'no account data'       => [ false, true ],
+		];
+	}
+
+	public function test_active_capability_fails_when_store_is_not_live_on_last_attempt() {
+		update_option(
+			self::OPTION_NAME,
+			[
+				'status'   => 'requested',
+				'attempts' => 2,
+			]
+		);
+		$this->live_mode = false;
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'failed', $state['status'] );
+		$this->assertSame( 'not_live', $state['reason'] );
+		$this->assertSame( 3, $state['attempts'] );
+	}
+
+	/**
+	 * @dataProvider provider_accounts_without_promotion_flag
+	 *
+	 * @param array $account_data Account data when the request completes.
+	 */
+	public function test_active_capability_skips_when_flag_was_removed( array $account_data ) {
+		$this->set_requested_state();
+		$this->account_data = $account_data;
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'skipped', $state['status'] );
+		$this->assertSame( 'flag_removed', $state['reason'] );
+	}
+
+	public function provider_accounts_without_promotion_flag(): array {
+		return [
+			'flag off'     => [ array_merge( self::LIVE_ACCOUNT, [ self::ACCOUNT_FLAG => false ] ) ],
+			'flag missing' => [
+				[
+					'is_live'       => true,
+					'is_test_drive' => false,
+				],
+			],
 		];
 	}
 

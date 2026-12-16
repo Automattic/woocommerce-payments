@@ -297,7 +297,7 @@ class KlarnaAutoEnablementService {
 	}
 
 	/**
-	 * Enables Klarna if the capability is active, or leaves the state requested to try again.
+	 * Enables Klarna if the capability is active and the store still qualifies; otherwise ends the promotion or tries again later.
 	 *
 	 * @param array  $state  Stored state.
 	 * @param string $status Capability status.
@@ -306,24 +306,28 @@ class KlarnaAutoEnablementService {
 	 */
 	private function complete( array $state, string $status ): void {
 		if ( 'active' !== $status ) {
-			$reason            = 'capability_' . ( '' === $status ? 'unknown' : $status );
-			$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
-			if ( $state['attempts'] >= self::MAX_ATTEMPTS ) {
-				$this->end( $state, self::STATUS_FAILED, $reason );
-				return;
-			}
-
-			$state['retry_at'] = time() + self::RETRY_DELAY;
-			$this->save_state( $state );
-			$this->logger->info( 'Klarna auto-enablement: will try again (' . $reason . ').' );
+			$this->retry_later( $state, 'capability_' . ( '' === $status ? 'unknown' : $status ) );
 			return;
 		}
 
-		// The store may have left the live environment, or the account the promotion, while the capability was reviewed.
-		// The state stays requested, without using an attempt, so a later refresh in a live environment requests it again.
+		// The account or the store may have changed while the capability was reviewed. The capability service has just
+		// refreshed the account data, so the cached copy is current.
 		$account = $this->account->get_cached_account_data();
-		if ( ! is_array( $account ) || true !== ( $account[ self::ACCOUNT_FLAG ] ?? false ) || ! $this->is_live_environment( $account ) ) {
-			$this->logger->info( 'Klarna auto-enablement: will try again once the store is eligible.' );
+		if ( ! is_array( $account ) ) {
+			$this->retry_later( $state, 'no_account_data' );
+			return;
+		}
+
+		// The server no longer includes the account in the promotion.
+		if ( true !== ( $account[ self::ACCOUNT_FLAG ] ?? false ) ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'flag_removed' );
+			return;
+		}
+
+		// Uses an attempt, so a store that background jobs see as not live (a staging clone, test mode, a filter
+		// applied only to some requests) stops after `MAX_ATTEMPTS` instead of requesting the capability on every refresh.
+		if ( ! $this->is_live_environment( $account ) ) {
+			$this->retry_later( $state, 'not_live' );
 			return;
 		}
 
@@ -334,6 +338,26 @@ class KlarnaAutoEnablementService {
 		}
 
 		$this->activate( $state );
+	}
+
+	/**
+	 * Counts an attempt that did not enable Klarna, then waits before the next one or fails when attempts run out.
+	 *
+	 * @param array  $state  Stored state.
+	 * @param string $reason Why the attempt did not enable Klarna.
+	 *
+	 * @return void
+	 */
+	private function retry_later( array $state, string $reason ): void {
+		$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
+		if ( $state['attempts'] >= self::MAX_ATTEMPTS ) {
+			$this->end( $state, self::STATUS_FAILED, $reason );
+			return;
+		}
+
+		$state['retry_at'] = time() + self::RETRY_DELAY;
+		$this->save_state( $state );
+		$this->logger->info( 'Klarna auto-enablement: will try again (' . $reason . ').' );
 	}
 
 	/**
