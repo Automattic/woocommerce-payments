@@ -34,7 +34,6 @@ describe( 'renderWooPayExpressButton', () => {
 
 	beforeEach( () => {
 		originalJQuery = global.jQuery;
-		cartChangeHandler = undefined;
 		// The module subscribes to cart and checkout updates on jQuery's ready.
 		global.jQuery = ( callback ) =>
 			callback( () => ( {
@@ -128,6 +127,7 @@ describe( 'renderWooPayExpressButton', () => {
 			global.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
 		}
 
+		expect( createRoot ).toHaveBeenCalledTimes( 2 );
 		expect(
 			within( placeholder ).getByRole( 'button', { name: 'WooPay' } )
 		).toBeInTheDocument();
