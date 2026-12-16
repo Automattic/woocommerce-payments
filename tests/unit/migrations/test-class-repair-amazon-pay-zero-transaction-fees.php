@@ -111,6 +111,69 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees_Test extends WCPAY_UnitTestCase {
 		$this->assertCount( 1, $pending );
 	}
 
+	/**
+	 * Site times of the upgrade, and when the first batch's window opens.
+	 *
+	 * @return array
+	 */
+	public function provider_upgrade_times(): array {
+		return [
+			'afternoon'           => [ '2026-12-16 15:00:00', '2026-12-17 01:00:00' ],
+			'just after midnight' => [ '2026-12-16 00:30:00', '2026-12-16 01:00:00' ],
+			'during the window'   => [ '2026-12-16 02:00:00', '2026-12-17 01:00:00' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_upgrade_times
+	 *
+	 * @param string $upgraded_at   Site time of the upgrade.
+	 * @param string $window_opens  Site time the first batch's window opens.
+	 */
+	#[\PHPUnit\Framework\Attributes\DataProvider( 'provider_upgrade_times' )]
+	public function test_maybe_migrate_schedules_the_first_batch_in_the_coming_night( string $upgraded_at, string $window_opens ) {
+		update_option( 'woocommerce_woocommerce_payments_version', '11.3.0' );
+		update_option( 'timezone_string', 'Europe/Madrid' );
+		$timezone = new DateTimeZone( 'Europe/Madrid' );
+		$now      = ( new DateTimeImmutable( $upgraded_at, $timezone ) )->getTimestamp();
+		$opens    = ( new DateTimeImmutable( $window_opens, $timezone ) )->getTimestamp();
+		$repair   = new class( $this->mock_account, $now ) extends Repair_Amazon_Pay_Zero_Transaction_Fees {
+			/**
+			 * Fixed current time.
+			 *
+			 * @var int
+			 */
+			private $fixed_now;
+
+			/**
+			 * Constructor.
+			 *
+			 * @param WC_Payments_Account $account   Account service.
+			 * @param int                 $fixed_now Fixed current time.
+			 */
+			public function __construct( WC_Payments_Account $account, int $fixed_now ) {
+				parent::__construct( $account );
+				$this->fixed_now = $fixed_now;
+			}
+
+			/**
+			 * Fixed current time.
+			 *
+			 * @return int
+			 */
+			protected function now(): int {
+				return $this->fixed_now;
+			}
+		};
+
+		$repair->maybe_migrate();
+
+		update_option( 'timezone_string', '' );
+		$scheduled = as_next_scheduled_action( Repair_Amazon_Pay_Zero_Transaction_Fees::ACTION_HOOK );
+		$this->assertGreaterThanOrEqual( $opens, $scheduled );
+		$this->assertLessThan( $opens + 4 * HOUR_IN_SECONDS, $scheduled );
+	}
+
 	public function test_repair_order_writes_fee_and_net_at_capture_and_adds_a_note() {
 		$order = $this->create_order();
 		$this->mock_charge( $this->charge( 1200, 1135 ) );

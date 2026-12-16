@@ -9,6 +9,7 @@ namespace WCPay\Migrations;
 
 defined( 'ABSPATH' ) || exit;
 
+use DateTimeImmutable;
 use Exception;
 use Throwable;
 use WC_Order;
@@ -68,6 +69,16 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	 * Seconds between batches.
 	 */
 	const BATCH_INTERVAL = 60;
+
+	/**
+	 * Hour of the night, in the site's timezone, at which the first batch may start.
+	 */
+	const FIRST_RUN_HOUR = 1;
+
+	/**
+	 * Seconds after FIRST_RUN_HOUR within which the first batch starts, at random: four hours.
+	 */
+	const FIRST_RUN_WINDOW = 14400;
 
 	/**
 	 * Seconds a batch spends on orders before it leaves the rest to the next batch.
@@ -145,14 +156,41 @@ class Repair_Amazon_Pay_Zero_Transaction_Fees {
 	}
 
 	/**
-	 * Schedule the repair when upgrading from a release that predates it.
+	 * Schedule the repair for the coming night when upgrading from a release that predates it.
 	 */
 	public function maybe_migrate(): void {
 		$previous_version = get_option( 'woocommerce_woocommerce_payments_version', '' );
 		if ( version_compare( self::VERSION, $previous_version, '>' ) && ! as_has_scheduled_action( self::ACTION_HOOK, [], 'woocommerce-payments' ) ) {
 			// Unique, because concurrent requests can run the upgrade together.
-			as_schedule_single_action( time() + self::BATCH_INTERVAL, self::ACTION_HOOK, [], 'woocommerce-payments', true );
+			as_schedule_single_action( $this->get_first_run_time(), self::ACTION_HOOK, [], 'woocommerce-payments', true );
 		}
+	}
+
+	/**
+	 * A random time in the next FIRST_RUN_WINDOW that starts at FIRST_RUN_HOUR, site time.
+	 *
+	 * Stores take the fewest orders at night, and the random start spreads the platform
+	 * requests of stores that update together.
+	 *
+	 * @return int Unix timestamp.
+	 */
+	private function get_first_run_time(): int {
+		$now   = $this->now();
+		$start = ( new DateTimeImmutable( '@' . $now ) )->setTimezone( wp_timezone() )->setTime( self::FIRST_RUN_HOUR, 0 );
+		if ( $start->getTimestamp() <= $now ) {
+			$start = $start->modify( '+1 day' );
+		}
+
+		return $start->getTimestamp() + wp_rand( 0, self::FIRST_RUN_WINDOW - 1 );
+	}
+
+	/**
+	 * The current Unix time.
+	 *
+	 * @return int
+	 */
+	protected function now(): int {
+		return time();
 	}
 
 	/**
