@@ -542,11 +542,13 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 	}
 
 	/**
-	 * Points a renewal order at its card owner's Stripe customer when its subscription's customer was repaired since.
+	 * Gives a renewal order its subscription's Stripe customer when that customer was repaired since and owns the card.
 	 *
 	 * A renewal keeps the customer it was created with. The admin "Retry Renewal Payment" action charges it without
 	 * copying the subscription's payment details first, so a renewal created before the repair would fail again.
-	 * Renewals whose customer matches their subscription's are left alone.
+	 * Like append_payment_meta() on the copy path, the renewal takes its subscription's customer; it moves only when
+	 * the card it will be charged with belongs to that customer's user, so a renewal still holding another card
+	 * keeps its own customer.
 	 *
 	 * @param WC_Order         $renewal_order The renewal order about to be charged.
 	 * @param WC_Payment_Token $token         The card the renewal will be charged with.
@@ -557,15 +559,20 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 		}
 
 		$renewal_customer_id = $this->order_service->get_customer_id_for_order( $renewal_order );
+		$owner_customer_id   = null;
 		foreach ( wcs_get_subscriptions_for_renewal_order( $renewal_order ) as $subscription ) {
 			if ( ! $subscription instanceof WC_Order ) {
 				continue;
 			}
 
 			$subscription_customer_id = $this->order_service->get_customer_id_for_order( $subscription );
-			if ( '' !== $subscription_customer_id && $subscription_customer_id !== $renewal_customer_id ) {
-				// The card decides the customer: a renewal still holding the previous owner's card keeps its customer.
-				$this->set_order_customer_id_from_token( $renewal_order, $token );
+			if ( '' === $subscription_customer_id || $subscription_customer_id === $renewal_customer_id ) {
+				continue;
+			}
+
+			$owner_customer_id = $owner_customer_id ?? $this->get_token_owner_customer_id( $renewal_order, $token );
+			if ( $subscription_customer_id === $owner_customer_id ) {
+				$this->set_order_customer_id( $renewal_order, $subscription_customer_id );
 				return;
 			}
 		}
@@ -726,12 +733,10 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 			return $payment_meta;
 		}
 
-		// Subscriptions copies the card to an unpaid renewal order before a retry or after a card update. The renewal
-		// keeps the customer it was created with, so if the subscription's customer was repaired since, the copied
-		// card would still be charged with the old customer. Without a card to copy, the order keeps its own card,
-		// so it keeps the customer that goes with it.
+		// Subscriptions copies the card to an unpaid renewal order before a retry or after a card update. Without a
+		// card to copy, the order keeps its own card, so it keeps the customer that goes with it.
 		$subscription_customer_id = $this->order_service->get_customer_id_for_order( $subscription );
-		if ( '' !== $subscription_customer_id && null !== $this->get_payment_token( $subscription ) && ! $this->is_stripe_billing_order( $subscription ) ) {
+		if ( '' !== $subscription_customer_id && null !== $this->get_payment_token( $subscription ) && ! $this->is_stripe_billing_subscription( $subscription ) ) {
 			$this->set_order_customer_id( $order, $subscription_customer_id );
 		}
 
@@ -854,49 +859,47 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 		// may move the customer. Otherwise an unrelated save could replace a customer that owns the card.
 		// The same hook also copies a subscription's card to an unpaid renewal order; append_payment_meta() has
 		// already given that order its subscription's customer, so only subscriptions are updated here.
-		$is_subscription = function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $subscription );
-		if ( $is_subscription && ( is_null( $previous_token ) || $previous_token->get_id() !== $token->get_id() ) ) {
-			$this->set_order_customer_id_from_token( $subscription, $token );
+		if ( ! wcs_is_subscription( $subscription ) || $this->is_stripe_billing_subscription( $subscription ) ) {
+			return;
+		}
+
+		if ( is_null( $previous_token ) || $previous_token->get_id() !== $token->get_id() ) {
+			$customer_id = $this->get_token_owner_customer_id( $subscription, $token );
+			if ( '' !== $customer_id ) {
+				$this->set_order_customer_id( $subscription, $customer_id );
+			}
 		}
 	}
 
 	/**
-	 * Points a subscription or renewal order at the Stripe customer of its saved card's owner.
+	 * Returns the Stripe customer of a saved card's owner, or an empty string when it can't be trusted.
 	 *
-	 * Stripe charges a saved card only with the customer that owns it, and renewals use the subscription's stored
-	 * customer. When an admin moves a subscription to another user and picks that user's card, the stored customer
-	 * would otherwise stay with the previous user and every renewal would fail.
+	 * Stripe charges a saved card only with the customer that owns it. When an admin moves a subscription to another
+	 * user and picks that user's card, the stored customer would otherwise stay with the previous user and every
+	 * renewal would fail.
 	 *
-	 * @param WC_Order         $order The subscription or renewal order to update.
-	 * @param WC_Payment_Token $token The card now saved on it.
+	 * @param WC_Order         $order The subscription or renewal order the card is saved on.
+	 * @param WC_Payment_Token $token The card.
+	 *
+	 * @return string
 	 */
-	private function set_order_customer_id_from_token( $order, WC_Payment_Token $token ) {
+	private function get_token_owner_customer_id( $order, WC_Payment_Token $token ): string {
 		// User 0 would make the lookup fall back to the session, which in admin is the admin's own customer.
 		$user_id = (int) $token->get_user_id();
 		if ( 0 === $user_id ) {
-			return;
-		}
-
-		// A Stripe Billing subscription stays attached to its customer in Stripe, whatever is stored here.
-		if ( $this->is_stripe_billing_order( $order ) ) {
-			return;
+			return '';
 		}
 
 		// Customer IDs differ between test and live mode, so a lookup in the other mode would return the wrong one.
 		$order_mode   = $this->get_stored_payment_mode( $order );
 		$current_mode = WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION;
 		if ( '' !== $order_mode && $current_mode !== $order_mode ) {
-			return;
+			return '';
 		}
 
 		// Without a customer for the owner, keep the stored one: an empty ID would make the renewal create a new
 		// customer, which can't own this card either.
-		$customer_id = $this->customer_service->get_customer_id_by_user_id( $user_id );
-		if ( empty( $customer_id ) ) {
-			return;
-		}
-
-		$this->set_order_customer_id( $order, $customer_id );
+		return (string) $this->customer_service->get_customer_id_by_user_id( $user_id );
 	}
 
 	/**
@@ -927,15 +930,19 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 	}
 
 	/**
-	 * Whether a subscription or its renewal order is billed through Stripe Billing (WooPayments Subscriptions).
+	 * Whether a subscription is billed through Stripe Billing (WooPayments Subscriptions).
 	 *
-	 * @param WC_Order $order The subscription or renewal order.
+	 * Only the subscription's own meta is authoritative: unlinking or migrating a subscription removes it there,
+	 * while renewal orders created earlier keep their copy. Renewals are checked through their subscriptions by
+	 * is_wcpay_subscription_renewal_order() before they are charged.
+	 *
+	 * @param WC_Order $subscription The subscription.
 	 *
 	 * @return bool
 	 */
-	private function is_stripe_billing_order( $order ): bool {
+	private function is_stripe_billing_subscription( $subscription ): bool {
 		return class_exists( 'WC_Payments_Subscription_Service' )
-			&& $order->meta_exists( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY );
+			&& $subscription->meta_exists( WC_Payments_Subscription_Service::SUBSCRIPTION_ID_META_KEY );
 	}
 
 	/**
