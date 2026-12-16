@@ -546,9 +546,10 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 	 *
 	 * A renewal keeps the customer it was created with. The admin "Retry Renewal Payment" action charges it without
 	 * copying the subscription's payment details first, so a renewal created before the repair would fail again.
-	 * Like append_payment_meta() on the copy path, the renewal takes its subscription's customer; it moves only when
-	 * the card it will be charged with belongs to that customer's user, so a renewal still holding another card
-	 * keeps its own customer.
+	 * The renewal moves only when the subscription's customer is the one stored for the card owner's user, so a
+	 * renewal still holding another user's card keeps its own customer. This checks the user, not the Stripe
+	 * attachment: it relies on a user's stored customer owning that user's saved cards. Unlike
+	 * append_payment_meta(), the renewal keeps its own card, which may be an older card of the same user.
 	 *
 	 * @param WC_Order         $renewal_order The renewal order about to be charged.
 	 * @param WC_Payment_Token $token         The card the renewal will be charged with.
@@ -859,24 +860,26 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 		// may move the customer. Otherwise an unrelated save could replace a customer that owns the card.
 		// The same hook also copies a subscription's card to an unpaid renewal order; append_payment_meta() has
 		// already given that order its subscription's customer, so only subscriptions are updated here.
-		if ( ! wcs_is_subscription( $subscription ) || $this->is_stripe_billing_subscription( $subscription ) ) {
+		if ( ! wcs_is_subscription( $subscription )
+			|| $this->is_stripe_billing_subscription( $subscription )
+			|| ( null !== $previous_token && $previous_token->get_id() === $token->get_id() )
+		) {
 			return;
 		}
 
-		if ( is_null( $previous_token ) || $previous_token->get_id() !== $token->get_id() ) {
-			$customer_id = $this->get_token_owner_customer_id( $subscription, $token );
-			if ( '' !== $customer_id ) {
-				$this->set_order_customer_id( $subscription, $customer_id );
-			}
+		// Without a customer for the owner, keep the stored one: an empty ID would make the next renewal create a
+		// new customer, which can't own this card either.
+		$customer_id = $this->get_token_owner_customer_id( $subscription, $token );
+		if ( '' !== $customer_id ) {
+			$this->set_order_customer_id( $subscription, $customer_id );
 		}
 	}
 
 	/**
 	 * Returns the Stripe customer of a saved card's owner, or an empty string when it can't be trusted.
 	 *
-	 * Stripe charges a saved card only with the customer that owns it. When an admin moves a subscription to another
-	 * user and picks that user's card, the stored customer would otherwise stay with the previous user and every
-	 * renewal would fail.
+	 * Stripe charges a saved card only with the customer that owns it, so callers compare this with the customer
+	 * stored on the order. An empty string means the caller must keep the stored customer.
 	 *
 	 * @param WC_Order         $order The subscription or renewal order the card is saved on.
 	 * @param WC_Payment_Token $token The card.
@@ -897,8 +900,6 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 			return '';
 		}
 
-		// Without a customer for the owner, keep the stored one: an empty ID would make the renewal create a new
-		// customer, which can't own this card either.
 		return (string) $this->customer_service->get_customer_id_by_user_id( $user_id );
 	}
 
@@ -934,7 +935,8 @@ trait WC_Payment_Gateway_WCPay_Subscriptions_Trait {
 	 *
 	 * Only the subscription's own meta is authoritative: unlinking or migrating a subscription removes it there,
 	 * while renewal orders created earlier keep their copy. Renewals are checked through their subscriptions by
-	 * is_wcpay_subscription_renewal_order() before they are charged.
+	 * is_wcpay_subscription_renewal_order() before they are charged. Unlike that check, this one also treats a
+	 * subscription as Stripe Billing on a duplicate (staging) site, so card changes there leave its customer alone.
 	 *
 	 * @param WC_Order $subscription The subscription.
 	 *

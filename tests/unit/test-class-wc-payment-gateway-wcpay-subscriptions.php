@@ -602,6 +602,30 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_scheduled_subscription_payment_syncs_customer_id_of_renewal_left_from_unlinked_stripe_billing_subscription() {
+		// The renewal kept _wcpay_subscription_id from before its subscription was unlinked from Stripe Billing.
+		$subscription  = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
+		$renewal_order = $this->create_renewal_order_with_customer_id( [ $subscription ], self::PREVIOUS_CUSTOMER_ID );
+		$renewal_order->update_meta_data( '_wcpay_subscription_id', 'sub_unlinked' );
+		$renewal_order->save();
+		$this->mock_customer_service
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( self::CARD_OWNER_CUSTOMER_ID );
+
+		// The Stripe Billing check needs a WC_Subscription, which the test helper doesn't make a WC_Order, so it
+		// gets the unlinked subscription and the customer sync gets the order standing in for it.
+		$unlinked_subscription = new WC_Subscription();
+		$unlinked_subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$calls = 0;
+		WC_Subscriptions::set_wcs_get_subscriptions_for_renewal_order(
+			static function () use ( &$calls, $unlinked_subscription, $subscription ) {
+				return 1 === ++$calls ? [ $unlinked_subscription ] : [ $subscription ];
+			}
+		);
+
+		$this->charge_renewal_order_expecting_customer( $renewal_order, 'cus_card_owner' );
+	}
+
 	public function test_scheduled_subscription_payment_keeps_renewal_customer_id_when_card_belongs_to_it() {
 		// The subscription moved to another customer, but this renewal still holds the previous owner's card.
 		$subscription  = $this->create_subscription_with_customer_id( self::CARD_OWNER_CUSTOMER_ID );
@@ -1625,11 +1649,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		$renewal_order = $this->create_subscription_with_customer_id( $customer_id );
 		$renewal_order->add_payment_token( WC_Helper_Token::create_token( self::PAYMENT_METHOD_ID, self::USER_ID ) );
 
-		$related = [];
-		foreach ( $subscriptions as $subscription ) {
-			$related[ $subscription->get_id() ] = $subscription;
-		}
-		$this->mock_wcs_get_subscriptions_for_renewal_order( $related );
+		$this->mock_wcs_get_subscriptions_for_renewal_order( $subscriptions );
 
 		return $renewal_order;
 	}
