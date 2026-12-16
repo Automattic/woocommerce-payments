@@ -99,6 +99,7 @@ class SettingsScreenService {
 	 */
 	private const INTEGER_FIELDS = [
 		'deposit_schedule_monthly_anchor',
+		'payment_request_button_border_radius',
 	];
 
 	/**
@@ -589,7 +590,11 @@ class SettingsScreenService {
 		$countries            = WC()->countries->get_countries();
 		$account_country_name = $countries[ $account_country ] ?? $account_country;
 
-		WC_Payments::register_script_with_dependencies( self::SCRIPT_HANDLE, 'dist/settings-screen', $this->register_subpage_route() );
+		WC_Payments::register_script_with_dependencies(
+			self::SCRIPT_HANDLE,
+			'dist/settings-screen',
+			array_merge( $this->register_subpage_route(), [ 'wp-api-request' ] )
+		);
 		wp_localize_script(
 			self::SCRIPT_HANDLE,
 			'wcpaySettingsScreenConfig',

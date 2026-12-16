@@ -27,11 +27,11 @@ export type { EditProps };
 const woopayConfig = wcpaySettings as typeof wcpaySettings & {
 	woopayAppearance?: unknown;
 	woopayFontRules?: unknown;
-	isWooPayGlobalThemeSupportEligible?: boolean;
+	isWooPayGlobalThemeSupportEligible?: boolean | string;
 };
 
 export const isWooPayGlobalThemeSupportEligible = () =>
-	woopayConfig.isWooPayGlobalThemeSupportEligible === true;
+	Boolean( woopayConfig.isWooPayGlobalThemeSupportEligible );
 
 /**
  * Checkbox with an inline `Beta` badge. DataForm field labels are plain strings, so a custom Edit
@@ -45,6 +45,7 @@ export const WooPayGlobalThemeSupportControl = ( {
 		<CheckboxControl
 			className="wcpay-settings-screen__beta-checkbox"
 			checked={ data.is_woopay_global_theme_support_enabled === true }
+			disabled={ data.is_woopay_enabled !== true }
 			onChange={ ( value: boolean ) =>
 				onChange( { is_woopay_global_theme_support_enabled: value } )
 			}
