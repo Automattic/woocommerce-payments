@@ -18,14 +18,10 @@ import { __ } from '@wordpress/i18n';
  */
 import WooPayFileUpload from '../settings/express-checkout-settings/file-upload';
 import WooPayPreview from '../settings/express-checkout-settings/woopay-preview';
+import type { EditProps } from './connection-details';
 
 export type Settings = Record< string, unknown >;
-
-/** The props DataForm passes to a field's custom control. */
-export type EditProps = {
-	data: Settings;
-	onChange: ( edits: Settings ) => void;
-};
+export type { EditProps };
 
 // Set for the existing WooPay settings, but not typed in the globals.
 const woopayConfig = wcpaySettings as typeof wcpaySettings & {

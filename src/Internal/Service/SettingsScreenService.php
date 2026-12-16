@@ -643,23 +643,13 @@ class SettingsScreenService {
 			'label'    => __( 'Description', 'woocommerce-payments' ),
 			'readOnly' => true,
 		];
-		$select    = function ( string $id, string $label, string $edit ): array {
-			$options = $this->get_form_field_options( $id );
-			return [
-				'id'       => $id,
-				'type'     => 'text',
-				'label'    => $label,
-				'Edit'     => $edit,
-				'elements' => array_map(
-					static fn( $value, $option_label ) => [
-						'value' => $value,
-						'label' => $option_label,
-					],
-					array_keys( $options ),
-					$options
-				),
-			];
-		};
+		$select    = fn( string $id, string $label, string $edit ): array => [
+			'id'       => $id,
+			'type'     => 'text',
+			'label'    => $label,
+			'Edit'     => $edit,
+			'elements' => $this->format_select_elements( $this->get_form_field_options( $id ) ),
+		];
 
 		$fields = [ $read_only( "{$method}_placement_description" ) ];
 		foreach ( [
@@ -724,31 +714,14 @@ class SettingsScreenService {
 			return $config;
 		}
 
-		$card       = static fn( string $id, string $label, array $children ): array => [
-			'id'       => $id,
-			'label'    => $label,
-			'layout'   => [
-				'type'          => 'card',
-				'isCollapsible' => false,
-			],
-			'children' => $children,
-		];
-		$unlabelled = static fn( string $id ): array => [
-			'id'     => $id,
-			'layout' => [
-				'type'          => 'regular',
-				'labelPosition' => 'none',
-			],
-		];
-
 		$cards = [
-			$card( 'placement', __( 'Button placement', 'woocommerce-payments' ), [ $unlabelled( "{$method}_placement_description" ), "{$method}_on_product", "{$method}_on_cart", "{$method}_on_checkout" ] ),
+			$this->collapsible_card( 'placement', __( 'Button placement', 'woocommerce-payments' ), [ $this->unlabelled_field( "{$method}_placement_description" ), "{$method}_on_product", "{$method}_on_cart", "{$method}_on_checkout" ] ),
 		];
 		if ( 'woopay' === $method ) {
-			$cards[] = $card( 'appearance', __( 'Checkout appearance', 'woocommerce-payments' ), [ 'woopay_store_logo', $unlabelled( 'is_woopay_global_theme_support_enabled' ), 'woopay_custom_message', $unlabelled( 'woopay_checkout_preview' ) ] );
+			$cards[] = $this->collapsible_card( 'appearance', __( 'Checkout appearance', 'woocommerce-payments' ), [ 'woopay_store_logo', $this->unlabelled_field( 'is_woopay_global_theme_support_enabled' ), 'woopay_custom_message', $this->unlabelled_field( 'woopay_checkout_preview' ) ] );
 		}
 		if ( 'amazon_pay' !== $method ) {
-			$cards[] = $card( 'button-style', __( 'Button style', 'woocommerce-payments' ), [ $unlabelled( 'button_style_description' ), 'payment_request_button_type', 'payment_request_button_size', 'payment_request_button_theme', 'payment_request_button_border_radius', $unlabelled( 'button_preview' ) ] );
+			$cards[] = $this->collapsible_card( 'button-style', __( 'Button style', 'woocommerce-payments' ), [ $this->unlabelled_field( 'button_style_description' ), 'payment_request_button_type', 'payment_request_button_size', 'payment_request_button_theme', 'payment_request_button_border_radius', $this->unlabelled_field( 'button_preview' ) ] );
 		}
 
 		return $config->merge(
@@ -951,10 +924,10 @@ class SettingsScreenService {
 	/**
 	 * Builds a collapsible DataForm card layout entry.
 	 *
-	 * @param string  $id       Card ID.
-	 * @param string  $label    Card title.
-	 * @param array[] $children Field IDs or layout entries inside the card.
-	 * @param array   $layout   Extra card layout overrides.
+	 * @param string                   $id       Card ID.
+	 * @param string                   $label    Card title.
+	 * @param array<int, string|array> $children Field IDs or layout entries inside the card.
+	 * @param array                    $layout   Extra card layout overrides.
 	 * @return array
 	 */
 	private function collapsible_card( string $id, string $label, array $children, array $layout = [] ): array {
