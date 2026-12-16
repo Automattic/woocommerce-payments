@@ -112,6 +112,8 @@ const ownUploadErrorCodes = [
 const getDisputePath = ( id: string ) =>
 	`/wc/v3/payments/disputes/${ encodePathSegment( id ) }`;
 
+type SaveResult = 'saved' | 'unsaved' | 'over_page_limit';
+
 // --- Main Component ---
 export default ( { query }: { query: { id: string } } ) => {
 	const disputeId = query.id;
@@ -589,7 +591,7 @@ export default ( { query }: { query: { id: string } } ) => {
 		}
 	};
 
-	const handleSaveError = ( err: unknown, submit: boolean ) => {
+	const handleSaveError = ( err: unknown, submit: boolean ): SaveResult => {
 		const error = err as { code?: string; message?: string } | null;
 		recordEvent(
 			submit
@@ -603,19 +605,20 @@ export default ( { query }: { query: { id: string } } ) => {
 
 		if ( error?.code === 'dispute_evidence_page_limit_exceeded' ) {
 			setPageLimitError( error );
-			return;
+			return 'over_page_limit';
 		}
 
 		const message = submit
 			? __( 'Failed to submit evidence. (%s)', 'woocommerce-payments' )
 			: __( 'Failed to save evidence. (%s)', 'woocommerce-payments' );
 		createErrorNotice( sprintf( message, getErrorMessage( err ) ) );
+		return 'unsaved';
 	};
 
 	const doSave = async (
 		submit: boolean,
 		notify = true
-	): Promise< boolean > => {
+	): Promise< SaveResult > => {
 		// Prevent submit if upload is in progress
 		if ( isUploadingEvidence() ) {
 			createInfoNotice(
@@ -624,7 +627,7 @@ export default ( { query }: { query: { id: string } } ) => {
 					'woocommerce-payments'
 				)
 			);
-			return false;
+			return 'unsaved';
 		}
 
 		try {
@@ -759,10 +762,9 @@ export default ( { query }: { query: { id: string } } ) => {
 			if ( submit ) {
 				setEvidence( {} );
 			}
-			return true;
+			return 'saved';
 		} catch ( err ) {
-			handleSaveError( err, submit );
-			return false;
+			return handleSaveError( err, submit );
 		}
 	};
 
@@ -895,8 +897,12 @@ export default ( { query }: { query: { id: string } } ) => {
 
 	const handleStepChange = async ( newStep: number ) => {
 		if ( ! readOnly ) {
-			const saved = await doSave( false, false );
-			if ( ! saved && newStep > currentStep ) {
+			const result = await doSave( false, false );
+			// Even going back would move focus and the announcement off the notice.
+			if ( result === 'over_page_limit' ) {
+				return;
+			}
+			if ( result === 'unsaved' && newStep > currentStep ) {
 				return;
 			}
 		}
@@ -1721,7 +1727,7 @@ export default ( { query }: { query: { id: string } } ) => {
 													'woocommerce-payments'
 												) }
 									</p>
-									<ExternalLink href="https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#be-relevant-concise">
+									<ExternalLink href="https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#format-size-limits">
 										{ __(
 											'Learn more about dispute evidence',
 											'woocommerce-payments'

@@ -31,11 +31,6 @@ import { recordEvent } from 'tracks';
 // Mock the API fetch calls
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-jest.mock( 'tracks', () => ( {
-	...jest.requireActual( 'tracks' ),
-	recordEvent: jest.fn(),
-} ) );
-
 // Mock the data hooks
 jest.mock( 'wcpay/data/settings', () => ( {
 	useGetSettings: jest.fn(),
@@ -1029,10 +1024,20 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 				metadata: { __product_type: 'physical_product' },
 				evidence: { shipping_documentation: 'file_shipping' },
 			};
-			mockApiFetch
-				.mockResolvedValueOnce( draft )
-				.mockResolvedValueOnce( { filename: 'proof.pdf', size: 500 } )
-				.mockRejectedValueOnce( pageLimitError );
+			mockApiFetch.mockImplementation( ( { path, method } ) => {
+				if ( path?.startsWith( '/wc/v3/payments/file/' ) ) {
+					return Promise.resolve( {
+						filename: 'proof.pdf',
+						size: 500,
+					} );
+				}
+				if ( method !== 'post' ) {
+					return Promise.resolve( draft );
+				}
+				return disputeWrites().length === 1
+					? Promise.reject( pageLimitError )
+					: Promise.resolve( regularDispute );
+			} );
 			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
 
 			fireEvent.click(
@@ -1056,7 +1061,7 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 				} )
 			).toHaveAttribute(
 				'href',
-				'https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#be-relevant-concise'
+				'https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#format-size-limits'
 			);
 			expect( recordEvent ).toHaveBeenCalledWith(
 				'wcpay_dispute_save_evidence_failed',
@@ -1089,6 +1094,32 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 				},
 				{ submit: false, evidence: { shipping_documentation: '' } },
 			] );
+		} );
+
+		it( 'keeps focus on the notice when going back hits the limit', async () => {
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Next' } )
+			);
+			await waitFor( () =>
+				expect(
+					screen.getByRole( 'heading', {
+						name: 'Review your cover letter',
+					} )
+				).toHaveFocus()
+			);
+			mockApiFetch.mockRejectedValueOnce( pageLimitError );
+
+			clickStep( 'Purchase info' );
+			const notice = await screen.findByText(
+				"Your evidence is over the card network's page limit. Your changes haven't been saved."
+			);
+			await act(
+				() => new Promise( ( resolve ) => setTimeout( resolve, 150 ) )
+			);
+
+			expect( notice ).toHaveFocus();
+			expect( screen.getByLabelText( 'COVER LETTER' ) ).toBeVisible();
 		} );
 
 		it( 'lets the merchant return to a rejected cover letter and save a shorter one', async () => {
