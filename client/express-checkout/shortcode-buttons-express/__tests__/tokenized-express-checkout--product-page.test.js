@@ -572,6 +572,38 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			expect( slot ).toBeVisible();
 			expect( amazonPayFrame ).not.toBeVisible();
 		} );
+
+		it( 'keeps the buttons hidden when the other Element reports ready after adding to the cart fails', async () => {
+			apiFetch.mockImplementation( async ( { path, method } ) => {
+				if (
+					path.includes( '/wc/store/v1/cart/add-item' ) &&
+					method === 'POST'
+				) {
+					throw new Error( 'Store API is unavailable' );
+				}
+
+				return cartResponse( { items: [] } );
+			} );
+			await initialize();
+			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+			await waitFor( () => expect( walletElements ).toHaveLength( 2 ) );
+			const [ walletsElement, amazonPayElement ] = walletElements;
+			walletsElement.reportReady( { googlePay: true } );
+
+			walletsElement.trigger( 'click', {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'google_pay',
+			} );
+			await waitFor( () => expect( slot ).not.toBeVisible() );
+			expect( separator ).not.toBeVisible();
+
+			// Amazon Pay can finish loading after the shopper clicked.
+			amazonPayElement.reportReady( { amazonPay: true } );
+
+			expect( slot ).not.toBeVisible();
+			expect( separator ).not.toBeVisible();
+		} );
 	} );
 
 	it( 'should unmount and show an error message if a network issue happens after clicking the button', async () => {

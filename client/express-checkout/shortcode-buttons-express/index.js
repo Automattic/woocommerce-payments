@@ -589,6 +589,13 @@ jQuery( ( $ ) => {
 				};
 
 				eceButton.on( 'ready', ( onReadyParams ) => {
+					// After adding to the cart failed, the other group can still
+					// report `ready`. Its buttons stay hidden, so showing the
+					// container would leave an empty row on the page.
+					if ( isReplaced() ) {
+						return;
+					}
+
 					onReadyHandler( onReadyParams );
 
 					if (
