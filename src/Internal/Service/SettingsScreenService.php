@@ -236,7 +236,7 @@ class SettingsScreenService {
 				'label'    => __( 'Description', 'woocommerce-payments' ),
 				'readOnly' => true,
 			],
-			[ ...array_values( self::CARD_DESCRIPTIONS ), 'account_details_summary', 'payout_bank_account', 'payout_schedule_notice', 'test_account_notice', 'fraud_protection_error', 'fraud_rules_link' ]
+			[ ...array_values( self::CARD_DESCRIPTIONS ), 'account_details_summary', 'account_status_notice', 'payout_bank_account', 'payout_schedule_notice', 'test_account_notice', 'fraud_protection_error', 'fraud_rules_link' ]
 		);
 
 		return array_merge(
@@ -365,6 +365,7 @@ class SettingsScreenService {
 		// Notices about the whole account sit above the cards; the connection card starts collapsed with its status badge.
 		$fields = [
 			$unlabelled( 'test_account_notice' ),
+			$unlabelled( 'account_status_notice' ),
 			[
 				'id'       => 'connection',
 				'label'    => __( 'WooPayments connection', 'woocommerce-payments' ),
@@ -391,7 +392,8 @@ class SettingsScreenService {
 				'label'    => $label,
 				'layout'   => [
 					'type'          => 'card',
-					'isCollapsible' => false,
+					'isCollapsible' => true,
+					'isOpened'      => true,
 				],
 				'children' => $children,
 			];
@@ -508,7 +510,7 @@ class SettingsScreenService {
 	 */
 	private function register_script_module( string $part, string $path ): ?array {
 		$asset_path = WCPAY_ABSPATH . $path . '.asset.php';
-		if ( ! file_exists( $asset_path ) ) {
+		if ( ! function_exists( 'wp_register_script_module' ) || ! file_exists( $asset_path ) ) {
 			return null;
 		}
 		$asset = require $asset_path; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.

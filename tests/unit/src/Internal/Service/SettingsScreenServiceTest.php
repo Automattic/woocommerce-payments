@@ -232,6 +232,23 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( $field_ids, $in_cards );
 	}
 
+	public function test_view_config_makes_every_card_collapsible(): void {
+		$config = $this->sut->get_view_config( $this->create_config() );
+		$cards  = array_values(
+			array_filter(
+				$config->merged['form']['fields'],
+				static fn( $entry ): bool => is_array( $entry ) && 'card' === ( $entry['layout']['type'] ?? null )
+			)
+		);
+
+		$this->assertNotEmpty( $cards );
+		foreach ( $cards as $card ) {
+			$this->assertTrue( $card['layout']['isCollapsible'], "Card {$card['id']} should be collapsible." );
+			$expected_open = 'connection' !== $card['id'];
+			$this->assertSame( $expected_open, $card['layout']['isOpened'], "Card {$card['id']} initial open state mismatch." );
+		}
+	}
+
 	/**
 	 * Creates a View Config container that records what's merged into it.
 	 *

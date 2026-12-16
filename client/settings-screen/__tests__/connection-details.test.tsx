@@ -38,7 +38,7 @@ describe( 'ConnectionDetails', () => {
 			originalConfig;
 	} );
 
-	it( 'shows Live status and switches to test mode when clicked', () => {
+	it( 'shows Live status and confirms before switching to test mode', () => {
 		const onChange = jest.fn();
 		render(
 			<ConnectionDetails
@@ -61,8 +61,42 @@ describe( 'ConnectionDetails', () => {
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Switch to test mode' } )
 		);
+		expect( onChange ).not.toHaveBeenCalled();
+		expect(
+			screen.getByText( 'Are you sure you want to enable test mode?' )
+		).toBeInTheDocument();
+
+		fireEvent.click( screen.getByRole( 'button', { name: 'Cancel' } ) );
+		expect( onChange ).not.toHaveBeenCalled();
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Switch to test mode' } )
+		);
+		fireEvent.click( screen.getByRole( 'button', { name: 'Enable' } ) );
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_test_mode_enabled: true,
+		} );
+	} );
+
+	it( 'switches from test mode to live mode directly', () => {
+		const onChange = jest.fn();
+		render(
+			<ConnectionDetails
+				data={ {
+					is_test_mode_enabled: true,
+					is_test_mode_onboarding: false,
+					is_dev_mode_enabled: false,
+					deposit_status: 'enabled',
+				} }
+				onChange={ onChange }
+			/>
+		);
+
+		fireEvent.click(
+			screen.getByRole( 'button', { name: 'Switch to live mode' } )
+		);
+		expect( onChange ).toHaveBeenCalledWith( {
+			is_test_mode_enabled: false,
 		} );
 	} );
 
@@ -105,7 +139,7 @@ describe( 'ConnectionDetails', () => {
 
 		expect( screen.getAllByText( 'Restricted' ) ).toHaveLength( 2 );
 		expect(
-			screen.getAllByRole( 'link', { name: 'View overview' } )
+			screen.getAllByRole( 'link', { name: 'View payments overview' } )
 		).toHaveLength( 2 );
 	} );
 } );
