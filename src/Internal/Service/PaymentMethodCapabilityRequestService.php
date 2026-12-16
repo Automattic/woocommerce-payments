@@ -190,6 +190,11 @@ class PaymentMethodCapabilityRequestService {
 			return;
 		}
 
+		// A job that starts late would still look lost while it runs, so the account refresh in its step could make
+		// `schedule_request()` restart the chain and queue a duplicate job. Mark the chain as running first.
+		$state['next_run_at'] = time();
+		$this->save_state( $payment_method_id, $state );
+
 		try {
 			$this->run_step( $payment_method_id, $state );
 		} catch ( \Throwable $e ) {

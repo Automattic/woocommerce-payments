@@ -694,6 +694,53 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		as_unschedule_all_actions( $hook );
 	}
 
+	public function test_late_job_is_not_restarted_by_a_request_made_during_its_account_refresh() {
+		$scheduler = new WC_Payments_Action_Scheduler_Service(
+			$this->createMock( WC_Payments_API_Client::class ),
+			$this->createMock( WC_Payments_Order_Service::class ),
+			$this->createMock( Compatibility_Service::class )
+		);
+		$hook      = PaymentMethodCapabilityRequestService::JOB_HOOK;
+		as_unschedule_all_actions( $hook );
+
+		$gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
+		$gateway->method( 'get_payment_method_capability_key_map' )->willReturn( [ self::PAYMENT_METHOD => self::CAPABILITY_KEY ] );
+		$sut = new PaymentMethodCapabilityRequestService( $gateway, $this->mock_account, $scheduler, $this->createMock( Logger::class ) );
+
+		$this->save_state(
+			[
+				'requested'   => true,
+				'checks'      => 3,
+				'next_run_at' => time() - 2 * HOUR_IN_SECONDS,
+			]
+		);
+		$this->capability_status = 'pending';
+		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
+		// A listener of the account refresh asks for the capability again, as a promotion does.
+		$request_again = function () use ( $sut ) {
+			$sut->schedule_request( self::PAYMENT_METHOD, 'again' );
+		};
+		add_action( 'woocommerce_payments_account_refreshed', $request_again );
+
+		$sut->run_job( self::PAYMENT_METHOD );
+
+		remove_action( 'woocommerce_payments_account_refreshed', $request_again );
+		$pending = as_get_scheduled_actions(
+			[
+				'hook'   => $hook,
+				'status' => 'pending',
+				'args'   => [ self::PAYMENT_METHOD ],
+			]
+		);
+		$this->assertCount( 1, $pending );
+		$this->assertEqualsWithDelta( time() + 12 * HOUR_IN_SECONDS, reset( $pending )->get_schedule()->get_date()->getTimestamp(), self::CHECK_TOLERANCE_S );
+		$state = $this->get_saved_state();
+		$this->assertSame( 'test_source', $state['source'] );
+		$this->assertSame( 4, $state['checks'] );
+
+		as_unschedule_all_actions( $hook );
+	}
+
 	public function test_job_for_payment_method_without_capability_completes_without_request() {
 		$this->save_state( [], self::NO_CAPABILITY_PM );
 		$this->mock_wcpay_request( Request_Account_Capability::class, 0 );
