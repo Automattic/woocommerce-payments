@@ -363,7 +363,8 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	},
 	test_account_notice: {
 		render: TestAccountNotice,
-		isVisible: isTestAccount,
+		isVisible: ( item ) =>
+			isTestAccount( item ) && item.is_dev_mode_enabled !== true,
 	},
 	account_status_notice: {
 		render: AccountStatusNotice,
@@ -487,6 +488,9 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			const parsed = Number( raw );
 			return Number.isNaN( parsed ) ? raw : parsed;
 		},
+		setValue: ( { value } ) => ( {
+			deposit_schedule_monthly_anchor: Number( value ),
+		} ),
 		isVisible: ( item ) => item.deposit_schedule_interval === 'monthly',
 		isDisabled: isPayoutScheduleLocked,
 	},
