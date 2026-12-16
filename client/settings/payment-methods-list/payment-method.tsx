@@ -176,8 +176,8 @@ const PaymentMethod = ( {
 		if ( newStatus ) {
 			return onCheckClick( id );
 		}
-		// Turning Klarna off dismisses the notices telling merchants it was turned on automatically, for good, even
-		// before the form is saved, so turning it back on doesn't bring them back.
+		// Unticking Klarna shows the merchant has seen that it was turned on automatically, so it dismisses the
+		// notices for good, even if the form is never saved; whatever they choose next is their own decision.
 		if ( id === PAYMENT_METHOD_IDS.KLARNA ) {
 			dismissKlarnaAutoEnablementNotices();
 		}
