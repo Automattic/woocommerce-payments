@@ -3,13 +3,14 @@
  */
 import React, { Component, lazy, Suspense } from 'react';
 
-// The Amazon Pay placeholder is loaded on demand, in the same chunk as the
-// other express checkout previews, so pages that don't show it don't pay for
-// its logo. Used by the site editor and the express checkout settings preview.
+// The Amazon Pay placeholder is loaded on demand, so pages that don't show it
+// don't pay for its logo. Used by the site editor and the express checkout
+// settings preview. It has its own chunk because the settings page needs only
+// this one, not the Apple Pay / Google Pay previews.
 const AmazonPayPreview = lazy(
 	() =>
 		import(
-			/* webpackChunkName: "express-checkout-previews" */ './amazon-pay-preview'
+			/* webpackChunkName: "amazon-pay-preview" */ './amazon-pay-preview'
 		)
 );
 
