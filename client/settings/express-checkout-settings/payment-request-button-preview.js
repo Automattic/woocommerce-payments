@@ -22,6 +22,7 @@ import {
 	useWooPayEnabledSettings,
 } from 'wcpay/data/settings';
 import { ExpressCheckoutPreviewComponent } from 'wcpay/express-checkout/block-buttons/components/express-checkout-preview';
+import './payment-request-button-preview.scss';
 
 const buttonSizeToPxMap = {
 	small: 40,

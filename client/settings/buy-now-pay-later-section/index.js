@@ -34,42 +34,28 @@ export const BuyNowPayLaterMethodsDescription = () => (
 	</>
 );
 
-export const BuyNowPayLaterControl = ( { children } ) => {
-	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
-
-	const availableBuyNowPayLaterMethodIds = availablePaymentMethodIds.filter(
-		( id ) =>
-			methodsConfiguration[ id ] &&
-			methodsConfiguration[ id ].allows_pay_later
+/** The IDs of the available buy now, pay later payment methods. */
+export const useBuyNowPayLaterMethodIds = () =>
+	useGetAvailablePaymentMethodIds().filter(
+		( id ) => methodsConfiguration[ id ]?.allows_pay_later
 	);
 
-	if ( availableBuyNowPayLaterMethodIds.length === 0 ) {
-		return null;
-	}
-
+/** The list of buy now, pay later methods. Callers render it only when there are methods. */
+export const BuyNowPayLaterControl = ( { methodIds } ) => {
 	return (
-		<>
-			{ children }
-			<LoadableSettingsSection numLines={ 30 }>
-				<ErrorBoundary>
-					<div className="payment-methods">
-						<PaymentMethodsList
-							methodIds={ availableBuyNowPayLaterMethodIds }
-						/>
-					</div>
-				</ErrorBoundary>
-			</LoadableSettingsSection>
-		</>
+		<LoadableSettingsSection numLines={ 30 }>
+			<ErrorBoundary>
+				<div className="payment-methods">
+					<PaymentMethodsList methodIds={ methodIds } />
+				</div>
+			</ErrorBoundary>
+		</LoadableSettingsSection>
 	);
 };
 
 const BuyNowPayLaterSection = () => {
-	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
-	if (
-		! availablePaymentMethodIds.some(
-			( id ) => methodsConfiguration[ id ]?.allows_pay_later
-		)
-	) {
+	const methodIds = useBuyNowPayLaterMethodIds();
+	if ( methodIds.length === 0 ) {
 		return null;
 	}
 	return (
@@ -79,7 +65,7 @@ const BuyNowPayLaterSection = () => {
 		>
 			<Card className="payment-methods">
 				<CardBody size={ null }>
-					<BuyNowPayLaterControl />
+					<BuyNowPayLaterControl methodIds={ methodIds } />
 				</CardBody>
 			</Card>
 		</SettingsSection>
