@@ -17,6 +17,7 @@ use WCPay\Constants\Payment_Method;
 use WCPay\Core\Mode;
 use WCPay\Internal\Logger;
 use WCPay\Internal\Proxy\LegacyProxy;
+use WCPay\MultiCurrency\MultiCurrency;
 
 /**
  * Turns Klarna on for the live accounts the server flags in account data, and tells merchants about it.
@@ -279,6 +280,11 @@ class KlarnaAutoEnablementService {
 			return;
 		}
 
+		if ( ! $this->store_sells_in_account_currency() ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'currency_required' );
+			return;
+		}
+
 		// Sent even when the capability is already active: the server records the promotion from the request.
 		// A no-op while a capability request chain runs.
 		$scheduled = $this->capability_request_service->schedule_request( Payment_Method::KLARNA, self::ACCOUNT_FLAG );
@@ -376,9 +382,13 @@ class KlarnaAutoEnablementService {
 
 		$gateways = $this->get_gateways_with_current_settings( $klarna_gateway );
 
-		// The merchant may have enabled Klarna meanwhile.
+		// The merchant may have enabled Klarna or changed the store's currencies meanwhile.
 		if ( $this->is_klarna_enabled() ) {
 			$this->end( $state, self::STATUS_SKIPPED, 'already_enabled' );
+			return;
+		}
+		if ( ! $this->store_sells_in_account_currency() ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'currency_required' );
 			return;
 		}
 
@@ -441,6 +451,27 @@ class KlarnaAutoEnablementService {
 	 */
 	private function is_klarna_enabled(): bool {
 		return in_array( Payment_Method::KLARNA, (array) $this->gateway->get_upe_enabled_payment_method_ids(), true );
+	}
+
+	/**
+	 * Whether the store already sells in the account's currency, the only one Klarna accepts.
+	 *
+	 * Otherwise Klarna would never show at checkout, and enabling it makes Multi-Currency add that currency to the
+	 * store, changing what shoppers see without the merchant choosing it.
+	 *
+	 * @return bool
+	 */
+	private function store_sells_in_account_currency(): bool {
+		$account_currency = strtoupper( (string) $this->gateway->get_account_domestic_currency() );
+		// The stored option, as `get_woocommerce_currency()` returns the shopper's currency with Multi-Currency.
+		if ( strtoupper( (string) get_option( 'woocommerce_currency' ) ) === $account_currency ) {
+			return true;
+		}
+
+		$multi_currency = function_exists( 'WC_Payments_Multi_Currency' ) ? $this->legacy_proxy->call_function( 'WC_Payments_Multi_Currency' ) : null;
+		return $multi_currency instanceof MultiCurrency
+			&& $multi_currency->is_initialized()
+			&& isset( $multi_currency->get_enabled_currencies()[ $account_currency ] );
 	}
 
 	/**

@@ -18,6 +18,7 @@ use WCPay\Internal\Logger;
 use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Service\KlarnaAutoEnablementService;
 use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
+use WCPay\MultiCurrency\MultiCurrency;
 use WC_Helper_Persistent_Object_Cache;
 use WCPAY_UnitTestCase;
 
@@ -26,6 +27,8 @@ use WCPAY_UnitTestCase;
  */
 class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	const OTHER_REQUEST_OPTION                = 'wcpay_klarna_auto_enablement_test_other_option';
+	const ACCOUNT_CURRENCY                    = 'USD';
+	const OTHER_CURRENCY                      = 'EUR';
 	const ACCOUNT_FLAG                        = 'klarna_auto_enablement_promo';
 	const OPTION_NAME                         = 'wcpay_klarna_auto_enablement_promo';
 	const DISMISSED_NAME                      = 'wcpay_klarna_auto_enablement_promo_dismissed';
@@ -112,6 +115,13 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private $payment_method_gateway_enable_throws;
 
 	/**
+	 * Multi-Currency instance the service finds, null when Multi-Currency is off.
+	 *
+	 * @var MultiCurrency|MockObject|null
+	 */
+	private $multi_currency;
+
+	/**
 	 * @var Logger|MockObject
 	 */
 	private $mock_logger;
@@ -128,6 +138,8 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->payment_method_gateway_available     = true;
 		$this->payment_method_gateway_enable_throws = false;
 		$this->account_data                         = self::LIVE_ACCOUNT;
+		$this->multi_currency                       = null;
+		update_option( 'woocommerce_currency', self::ACCOUNT_CURRENCY );
 
 		$this->mock_capability_request_service = $this->createMock( PaymentMethodCapabilityRequestService::class );
 		$this->live_mode                       = true;
@@ -167,6 +179,13 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 					'card'               => $card_gateway,
 					self::PAYMENT_METHOD => $payment_method_gateway,
 				];
+			}
+		);
+
+		$mock_legacy_proxy->method( 'call_function' )->willReturnCallback(
+			function ( $name ) {
+				$this->assertSame( 'WC_Payments_Multi_Currency', $name );
+				return $this->multi_currency;
 			}
 		);
 
@@ -313,6 +332,10 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			case 'not_available':
 				$this->available_payment_methods = [ 'card' ];
 				break;
+			case 'currency_required':
+				update_option( 'woocommerce_currency', self::OTHER_CURRENCY );
+				$this->multi_currency = $this->create_multi_currency_mock( [ self::OTHER_CURRENCY ] );
+				break;
 		}
 		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
 
@@ -325,10 +348,45 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_skip_reasons(): array {
 		return [
-			'already enabled'           => [ 'already_enabled', false ],
-			'not available'             => [ 'not_available', false ],
-			'already enabled, on retry' => [ 'already_enabled', self::DUE_RETRY_STATE ],
-			'not available, on retry'   => [ 'not_available', self::DUE_RETRY_STATE ],
+			'already enabled'             => [ 'already_enabled', false ],
+			'not available'               => [ 'not_available', false ],
+			'already enabled, on retry'   => [ 'already_enabled', self::DUE_RETRY_STATE ],
+			'not available, on retry'     => [ 'not_available', self::DUE_RETRY_STATE ],
+			'currency required'           => [ 'currency_required', false ],
+			'currency required, on retry' => [ 'currency_required', self::DUE_RETRY_STATE ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_stores_selling_in_account_currency
+	 *
+	 * @param string     $store_currency           Store currency.
+	 * @param array|null $multi_currency_enabled   Currencies Multi-Currency has enabled, null when it is off.
+	 * @param bool       $multi_currency_initialized Whether Multi-Currency is initialized.
+	 * @param bool       $expected_request         Whether the capability is requested.
+	 */
+	public function test_refresh_requests_only_when_store_sells_in_account_currency( string $store_currency, ?array $multi_currency_enabled, bool $multi_currency_initialized, bool $expected_request ) {
+		update_option( 'woocommerce_currency', $store_currency );
+		if ( null !== $multi_currency_enabled ) {
+			$this->multi_currency = $this->create_multi_currency_mock( $multi_currency_enabled, $multi_currency_initialized );
+		}
+		$this->mock_capability_request_service
+			->expects( $expected_request ? $this->once() : $this->never() )
+			->method( 'schedule_request' )
+			->willReturn( true );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT );
+
+		$this->assertSame( $expected_request ? 'requested' : 'skipped', get_option( self::OPTION_NAME )['status'] );
+	}
+
+	public function provider_stores_selling_in_account_currency(): array {
+		return [
+			'store currency is the account currency'     => [ 'USD', null, true, true ],
+			'account currency enabled in Multi-Currency' => [ 'EUR', [ 'EUR', 'USD' ], true, true ],
+			'other currency, no Multi-Currency'          => [ 'EUR', null, true, false ],
+			'Multi-Currency without account currency'    => [ 'EUR', [ 'EUR', 'GBP' ], true, false ],
+			'Multi-Currency not initialized'             => [ 'EUR', [ 'EUR', 'USD' ], false, false ],
 		];
 	}
 
@@ -827,6 +885,21 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		}
 	}
 
+	public function test_activation_skips_when_store_stopped_selling_in_account_currency() {
+		$this->set_requested_state();
+		// The merchant changed the store currency while the request was pending.
+		update_option( 'woocommerce_currency', self::OTHER_CURRENCY );
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertSame( [ 'card' ], $this->enabled_payment_method_ids );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'skipped', $state['status'] );
+		$this->assertSame( 'currency_required', $state['reason'] );
+		$this->assertSame( [], $this->get_inbox_note_ids() );
+	}
+
 	public function test_active_capability_fails_when_enabling_throws() {
 		$this->set_requested_state();
 		$this->payment_method_gateway_enable_throws = true;
@@ -1011,10 +1084,11 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @return WC_Payment_Gateway_WCPay|MockObject
 	 */
 	private function create_gateway_with_stored_settings() {
-		$gateway     = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
+		$gateway = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
 			->disableOriginalConstructor()
-			->onlyMethods( [ 'get_upe_available_payment_methods' ] )
+			->onlyMethods( [ 'get_upe_available_payment_methods', 'get_account_domestic_currency' ] )
 			->getMock();
+		$gateway->method( 'get_account_domestic_currency' )->willReturn( self::ACCOUNT_CURRENCY );
 		$gateway->id = 'wcpay_klarna_auto_enablement_test';
 		// As the card gateway, which loads its settings without looking up its payment method.
 		$stripe_id = new \ReflectionProperty( WC_Payment_Gateway_WCPay::class, 'stripe_id' );
@@ -1083,6 +1157,21 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Creates a Multi-Currency mock with the given currencies enabled.
+	 *
+	 * @param string[] $currency_codes Enabled currency codes.
+	 * @param bool     $initialized    Whether Multi-Currency is initialized.
+	 *
+	 * @return MultiCurrency|MockObject
+	 */
+	private function create_multi_currency_mock( array $currency_codes, bool $initialized = true ) {
+		$multi_currency = $this->createMock( MultiCurrency::class );
+		$multi_currency->method( 'is_initialized' )->willReturn( $initialized );
+		$multi_currency->method( 'get_enabled_currencies' )->willReturn( array_fill_keys( $currency_codes, true ) );
+		return $multi_currency;
+	}
+
+	/**
 	 * Creates a gateway mock sharing the enabled payment method IDs.
 	 *
 	 * @return WC_Payment_Gateway_WCPay|MockObject
@@ -1090,6 +1179,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private function create_gateway_mock() {
 		$gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$gateway->method( 'get_option_key' )->willReturn( self::SETTINGS_KEY );
+		$gateway->method( 'get_account_domestic_currency' )->willReturn( strtolower( self::ACCOUNT_CURRENCY ) );
 		$gateway->method( 'get_payment_method_capability_key_map' )->willReturn( [ self::PAYMENT_METHOD => self::CAPABILITY_KEY ] );
 		$gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturnCallback(
 			function () {
