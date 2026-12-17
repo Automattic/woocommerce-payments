@@ -146,6 +146,9 @@ class WC_Payments_Order_Success_Page_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_enqueue_scripts_loads_the_receipt_script_without_the_translation_scripts() {
+		// Without this hook nothing calls enqueue_scripts() on the front end.
+		$this->assertSame( 10, has_action( 'wp_enqueue_scripts', [ $this->payments_order_success_page, 'enqueue_scripts' ] ) );
+
 		add_filter( 'woocommerce_is_order_received_page', '__return_true' );
 
 		try {
