@@ -11,11 +11,12 @@ import { addAction, removeAction } from '@wordpress/hooks';
  * Internal dependencies
  */
 import CheckoutPageSaveUser from '../checkout-page-save-user';
+import BlocksCheckoutPageSaveUser from '../blocks-checkout-page-save-user';
 import useWooPayUser from '../../hooks/use-woopay-user';
 import useSelectedPaymentMethod from '../../hooks/use-selected-payment-method';
 import request from '../../../../checkout/utils/request';
 import { getConfig } from 'utils/checkout';
-import { useDispatch } from '@wordpress/data';
+import { useDispatch, useSelect } from '@wordpress/data';
 
 const jQueryActions = new Set();
 const jQueryMock = ( selector ) => {
@@ -47,15 +48,6 @@ jest.mock( '../../hooks/use-selected-payment-method', () => jest.fn() );
 jest.mock( 'utils/checkout', () => ( {
 	getConfig: jest.fn(),
 } ) );
-jest.mock(
-	'@woocommerce/blocks-checkout',
-	() => ( {
-		ValidationInputError: () => {
-			return <div>Dummy error element</div>;
-		},
-	} ),
-	{ virtual: true }
-);
 jest.mock( '../../../../checkout/utils/request', () => jest.fn() );
 
 jest.mock( '@wordpress/data' );
@@ -83,13 +75,16 @@ jest.mock( 'tracks', () => ( {
 	},
 } ) );
 
-jest.mock(
-	'@woocommerce/block-data',
-	() => ( {
-		VALIDATION_STORE_KEY: 'wc/store/validation',
-	} ),
-	{ virtual: true }
-);
+// The block checkout stores the section reads, by key.
+const blocksCheckoutStores = {
+	'wc/store/checkout': {
+		isProcessing: () => false,
+		getUseShippingAsBilling: () => true,
+	},
+	'wc/store/payment': {
+		getActivePaymentMethod: () => 'woocommerce_payments',
+	},
+};
 
 const BlocksCheckoutEnvironmentMock = ( {
 	children,
@@ -118,12 +113,12 @@ const BlocksCheckoutEnvironmentMock = ( {
 
 const blocksCheckout = ( phoneFields ) => (
 	<BlocksCheckoutEnvironmentMock phoneFields={ phoneFields }>
-		<CheckoutPageSaveUser isBlocksCheckout={ true } />
+		<BlocksCheckoutPageSaveUser />
 	</BlocksCheckoutEnvironmentMock>
 );
 
 describe( 'CheckoutPageSaveUser', () => {
-	const globalKeys = [ '$', 'jQuery', 'wcSettings', 'wcpaySettings' ];
+	const globalKeys = [ '$', 'jQuery', 'wc', 'wcSettings', 'wcpaySettings' ];
 	let originalGlobals;
 
 	beforeEach( () => {
@@ -141,6 +136,14 @@ describe( 'CheckoutPageSaveUser', () => {
 				setShippingAddress: jest.fn(),
 			};
 		} );
+		useSelect.mockImplementation( ( mapSelect ) =>
+			mapSelect( ( storeKey ) => blocksCheckoutStores[ storeKey ] )
+		);
+		window.wc = {
+			blocksCheckout: {
+				ValidationInputError: () => <div>Dummy error element</div>,
+			},
+		};
 
 		useWooPayUser.mockImplementation( () => false );
 		request.mockImplementation( () => ( { then() {} } ) );
@@ -260,7 +263,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'should render the save user form when checkbox is checked for blocks checkout', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 
@@ -279,6 +282,7 @@ describe( 'CheckoutPageSaveUser', () => {
 		expect( label ).toBeChecked();
 		expect( screen.queryByTestId( 'save-user-form' ) ).toBeInTheDocument();
 		expect( screen.getAllByTestId( 'save-user-form' ) ).toHaveLength( 1 );
+		expect( screen.getByText( 'Dummy error element' ) ).toBeInTheDocument();
 	} );
 
 	it( 'should not call `request` on classic checkout when checkbox is clicked', async () => {
@@ -297,7 +301,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'call `request` on blocks checkout when checkbox is clicked', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 
@@ -372,7 +376,7 @@ describe( 'CheckoutPageSaveUser', () => {
 	} );
 
 	it( 'call `request` on blocks checkout when checkbox is clicked with a phone without country code', async () => {
-		render( <CheckoutPageSaveUser isBlocksCheckout={ true } />, {
+		render( <BlocksCheckoutPageSaveUser />, {
 			wrapper: BlocksCheckoutEnvironmentMock,
 		} );
 

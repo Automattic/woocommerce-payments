@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the WooPay button from briefly disappearing, and the page below it from jumping, when the classic checkout updates.

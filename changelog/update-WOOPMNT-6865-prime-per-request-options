@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Reduce database queries on stores without a persistent object cache by loading groups of WooPayments settings together (WordPress 6.4 or newer).

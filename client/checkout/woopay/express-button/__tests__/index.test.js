@@ -3,9 +3,11 @@
  */
 import { screen, act, within } from '@testing-library/react';
 import React from 'react';
+import ReactDOM from 'react-dom';
 import * as ReactDOMClient from 'react-dom/client';
 
 const mockReact = React;
+const mockReactDOM = ReactDOM;
 const mockReactDOMClient = ReactDOMClient;
 
 jest.unmock( 'tracks' );
@@ -27,8 +29,19 @@ describe( 'renderWooPayExpressButton', () => {
 	let placeholder;
 	let savedCard;
 	let originalConfig;
+	let originalJQuery;
+	let cartChangeHandler;
 
 	beforeEach( () => {
+		originalJQuery = global.jQuery;
+		// The module subscribes to cart and checkout updates on jQuery's ready.
+		global.jQuery = ( callback ) =>
+			callback( () => ( {
+				on: ( events, handler ) => {
+					cartChangeHandler = handler;
+				},
+				off: () => {},
+			} ) );
 		savedCard = localStorage.getItem( CACHE_KEY );
 		localStorage.removeItem( CACHE_KEY );
 		originalConfig = Object.getOwnPropertyDescriptor(
@@ -44,6 +57,7 @@ describe( 'renderWooPayExpressButton', () => {
 		jest.isolateModules( () => {
 			// Keep the same React runtime as the renderer across isolated page loads.
 			jest.doMock( 'react', () => mockReact );
+			jest.doMock( 'react-dom', () => mockReactDOM );
 			jest.doMock( 'react-dom/client', () => mockReactDOMClient );
 			require( '..' );
 		} );
@@ -62,9 +76,11 @@ describe( 'renderWooPayExpressButton', () => {
 				}
 			} );
 		} finally {
+			global.jQuery = originalJQuery;
 			addListener.mockRestore();
 			createRoot.mockRestore();
 			jest.dontMock( 'react' );
+			jest.dontMock( 'react-dom' );
 			jest.dontMock( 'react-dom/client' );
 			if ( originalConfig ) {
 				Object.defineProperty( window, 'wcpayConfig', originalConfig );
@@ -92,6 +108,28 @@ describe( 'renderWooPayExpressButton', () => {
 			await within( placeholder ).findByRole( 'button', {
 				name: 'WooPay',
 			} )
+		).toBeInTheDocument();
+	} );
+
+	test( 'keeps the button in place while a checkout update redraws it', async () => {
+		placeholder = document.createElement( 'div' );
+		placeholder.id = 'wcpay-woopay-button';
+		document.body.appendChild( placeholder );
+		await firePageLoad();
+		await within( placeholder ).findByRole( 'button', { name: 'WooPay' } );
+
+		// Outside act(), as in the browser: the button must be back before the handler returns.
+		const actEnvironment = global.IS_REACT_ACT_ENVIRONMENT;
+		global.IS_REACT_ACT_ENVIRONMENT = false;
+		try {
+			cartChangeHandler();
+		} finally {
+			global.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+		}
+
+		expect( createRoot ).toHaveBeenCalledTimes( 2 );
+		expect(
+			within( placeholder ).getByRole( 'button', { name: 'WooPay' } )
 		).toBeInTheDocument();
 	} );
 

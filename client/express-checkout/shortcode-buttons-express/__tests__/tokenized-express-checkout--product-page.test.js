@@ -9,6 +9,7 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 import { cartWithItemsMock } from '../../__fixtures__/cart';
 import {
 	classicElementBlockUi,
@@ -22,10 +23,7 @@ import { replaceProperties } from '../../__fixtures__/properties';
 jest.mock( 'tracks', () => ( {
 	recordUserEvent: jest.fn(),
 } ) );
-jest.mock( 'lodash', () => ( {
-	...jest.requireActual( 'lodash' ),
-	debounce: jest.fn( ( callback ) => callback ),
-} ) );
+jest.mock( 'lodash/debounce', () => jest.fn( ( callback ) => callback ) );
 
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,
@@ -249,6 +247,11 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 	] )(
 		'reports initial readiness for %s',
 		async ( _, available, expectedTracking ) => {
+			const BUTTON_HEIGHT = '44';
+			global.wcpayExpressCheckoutParams.button = {
+				height: BUTTON_HEIGHT,
+			};
+
 			await initialize();
 			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
 			const frame = await within( slot ).findByTitle( 'Express payment' );
@@ -272,13 +275,75 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			} );
 
 			expect( recordUserEvent.mock.calls ).toEqual( expectedTracking );
+			// Only a row with a wallet takes the merchant's button height.
 			if ( available ) {
 				expect( frame ).toBeVisible();
+				expect( slot ).toHaveStyle( { minHeight: '44px' } );
 			} else {
 				expect( frame ).not.toBeVisible();
+				expect( slot ).not.toHaveStyle( { minHeight: '44px' } );
 			}
 		}
 	);
+
+	it( 'should keep the row closed after a product change when Stripe found no wallet', async () => {
+		apiFetch.mockResolvedValue( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: false } );
+
+		// A quantity or variation change the cart accepts.
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		const group = stripeInstance.elements.mock.results[ 0 ].value;
+		await waitFor( () => expect( group.update ).toHaveBeenCalled() );
+		await act( async () => {
+			await Promise.resolve();
+		} );
+		expect( slot ).not.toBeVisible();
+
+		// A selection that cannot be added to the cart.
+		screen
+			.getByRole( 'button', { name: 'Add to cart' } )
+			.classList.add( 'disabled' );
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		expect( slot ).not.toBeVisible();
+	} );
+
+	it( 'should show the row with a wallet again when a selection that cannot be added follows a failed refresh', async () => {
+		apiFetch.mockRejectedValue( new Error( 'Store API is unavailable' ) );
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		await waitFor( () => expect( slot ).not.toBeVisible() );
+
+		// WooCommerce's own events, so the row is blocked as it is for a shopper.
+		screen
+			.getByRole( 'button', { name: 'Add to cart' } )
+			.classList.add( 'disabled' );
+		await act( async () => {
+			$( document.body ).trigger( 'woocommerce_variation_has_changed' );
+			$( document.body ).trigger( 'hide_variation' );
+		} );
+
+		await waitFor( () => expect( slot ).toBeVisible() );
+		expect( slot ).not.toHaveAttribute( 'aria-busy' );
+	} );
 
 	it( 'should unmount and show an error message if a network issue happens after clicking the button', async () => {
 		apiFetch.mockImplementation( async ( { path, method } ) => {
@@ -314,7 +379,10 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			);
 		} );
 
-		await initialize();
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
 		await waitFor( () =>
 			expect( stripeElementMock.mount ).toHaveBeenCalled()
 		);
@@ -356,6 +424,15 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			'There was an error processing the product with this payment method. Please add the product to the cart, instead.';
 		expect( await screen.findByText( recoveryMessage ) ).toBeVisible();
 		expect( stripeElementMock.unmount ).toHaveBeenCalledTimes( 1 );
+		expect(
+			screen.getByTestId( 'wcpay-express-checkout-element' )
+		).not.toBeVisible();
+
+		// A later product change must not open the row for the unmounted button.
+		screen
+			.getByRole( 'button', { name: 'Add to cart' } )
+			.classList.add( 'disabled' );
+		doAction( 'wcpay.express-checkout.update-button-data' );
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
 		).not.toBeVisible();
@@ -666,6 +743,13 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		expect(
 			screen.getByTestId( 'wcpay-express-checkout-element' )
 		).toBeVisible();
+		// A wallet sheet changed the amount: no refresh may reuse the button,
+		// but it is still the one in the row.
+		await stripeElementMock.getRegisteredEvent( 'shippingratechange' )( {
+			shippingRate: { id: 'flat_rate:1' },
+			resolve: jest.fn(),
+			reject: jest.fn(),
+		} );
 		$.fn.unblock.mockClear();
 
 		doAction( 'wcpay.express-checkout.update-button-data' );
@@ -679,6 +763,18 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		// `blockButton()` skips the overlay for the rest of the page life.
 		expect( $.fn.block ).toHaveBeenCalled();
 		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
+
+		// A later refresh that succeeds shows that button again.
+		apiFetch.mockResolvedValue( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		await waitFor( () =>
+			expect(
+				screen.getByTestId( 'wcpay-express-checkout-element' )
+			).toBeVisible()
+		);
 	} );
 	it( 'should reject the click while the cart refresh behind `update-button-data` is in flight', async () => {
 		const refresh = heldResponses.hold( {
@@ -691,7 +787,10 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		await initialize( async () => {
 			( { doAction } = await import( '@wordpress/hooks' ) );
 		} );
-		await waitFor( () => expect( global.Stripe ).toHaveBeenCalled() );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
 
 		// Variation or quantity change: `cachedCartData` still describes the
 		// previous selection until the re-fetch lands.
@@ -872,6 +971,88 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 		expect( afterFailureRejectMock ).toHaveBeenCalledTimes( 1 );
 		expect( afterFailureResolveMock ).not.toHaveBeenCalled();
 	} );
+	it( 'should show the button and take clicks again on a variation or quantity change, after a cart refresh hid it', async () => {
+		let isStoreApiDown = false;
+		apiFetch.mockImplementation( async () => {
+			if ( isStoreApiDown ) {
+				throw new Error( 'Store API is unavailable' );
+			}
+			return { json: async () => cartWithItemsMock, headers: new Map() };
+		} );
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		const changeQuantity = async () => {
+			$.fn.unblock.mockClear();
+			doAction( 'wcpay.express-checkout.update-button-data' );
+			await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
+		};
+
+		// The first change replaces the localized product data with the cart,
+		// so the failed refresh has no total left and hides the button.
+		await changeQuantity();
+		isStoreApiDown = true;
+		$( document.body ).trigger( 'updated_cart_totals' );
+		await waitFor( () => expect( slot ).not.toBeVisible() );
+		isStoreApiDown = false;
+		await changeQuantity();
+
+		expect( slot ).toBeVisible();
+		const click = {
+			resolve: jest.fn(),
+			reject: jest.fn(),
+			expressPaymentType: 'google_pay',
+		};
+		await act( async () => {
+			stripeElementMock.getRegisteredEvent( 'click' )( click );
+		} );
+		expect( click.reject ).not.toHaveBeenCalled();
+		expect( click.resolve ).toHaveBeenCalled();
+	} );
+	it( 'should keep the button hidden when the first refetch fails before Stripe reports ready', async () => {
+		apiFetch.mockRejectedValueOnce(
+			new Error( 'Store API is unavailable' )
+		);
+
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+
+		// A selection made while Stripe.js loaded is replayed right after
+		// mount, before Stripe has reported the wallets.
+		$.fn.unblock.mockClear();
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
+		reportReady( { googlePay: true } );
+
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		expect( slot ).not.toBeVisible();
+		const rejectMock = jest.fn();
+		stripeElementMock.getRegisteredEvent( 'click' )( {
+			resolve: jest.fn(),
+			reject: rejectMock,
+			expressPaymentType: 'google_pay',
+		} );
+		expect( rejectMock ).toHaveBeenCalledTimes( 1 );
+
+		// The next selection change brings the button back.
+		apiFetch.mockResolvedValueOnce( {
+			json: () => Promise.resolve( cartWithItemsMock ),
+			headers: new Map(),
+		} );
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		await waitFor( () => expect( slot ).toBeVisible() );
+	} );
 	it( 'should replay a variation change made while the express checkout was still loading', async () => {
 		global.wcpayExpressCheckoutParams.product.product_type = 'variable';
 		page.rerender(
@@ -982,6 +1163,106 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 				await currency.promise;
 			} );
 			removeCurrencyFilter?.();
+		}
+	} );
+	it( 'should replay a selection made in the Add to Cart with Options block while Stripe.js was still loading', async () => {
+		const selectedVariationCart = {
+			...cartWithItemsMock,
+			totals: { ...cartWithItemsMock.totals, total_price: '5000' },
+		};
+		global.wcpayExpressCheckoutParams.product.product_type = 'variable';
+		page.rerender(
+			productPage(
+				<form
+					className="wp-block-add-to-cart-with-options is-invalid"
+					aria-label="Beanie options"
+				>
+					<div
+						className="wp-block-woocommerce-add-to-cart-with-options-variation-selector-attribute"
+						data-wp-context='{"name":"attribute_pa_color"}'
+					>
+						<button
+							type="button"
+							role="radio"
+							value="blue"
+							aria-checked="false"
+						>
+							Blue
+						</button>
+					</div>
+					<div className="single_variation_wrap">
+						<input type="hidden" name="product_id" value="140" />
+					</div>
+					<button type="submit">Add to cart</button>
+				</form>
+			)
+		);
+		apiFetch.mockImplementation( async () =>
+			Promise.resolve( {
+				json: () => Promise.resolve( selectedVariationCart ),
+				headers: new Map(),
+			} )
+		);
+		// `getStripe()` polls `window.Stripe` every 100 ms until Stripe.js has
+		// loaded, and only then does init register the handler.
+		const clock = installScopedBrowserClock();
+		const restoreStripe = replaceProperties( window, {
+			Stripe: undefined,
+		} );
+		delete global.Stripe;
+
+		try {
+			await initialize();
+
+			// The block reports a selection by re-rendering its selectors, and
+			// the change is dispatched once they have been still for 250 ms.
+			await act( async () => {
+				screen
+					.getByRole( 'radio', { name: 'Blue' } )
+					.setAttribute( 'aria-checked', 'true' );
+				screen
+					.getByRole( 'form', { name: 'Beanie options' } )
+					.classList.remove( 'is-invalid' );
+			} );
+			await act( async () => clock.advanceByAsync( 250 ) );
+			expect( apiFetch ).not.toHaveBeenCalled();
+
+			restoreStripe();
+			await act( async () => clock.advanceByAsync( 100 ) );
+
+			// The button is built for the page's price, then moved to the
+			// selected variation's.
+			expect( stripeInstance.elements ).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 1100 } )
+			);
+			expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+			expect( apiFetch ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					method: 'POST',
+					path: expect.stringContaining(
+						'/wc/store/v1/cart/add-item'
+					),
+					data: {
+						id: 140,
+						quantity: 1,
+						variation: [
+							{ attribute: 'attribute_pa_color', value: 'blue' },
+						],
+					},
+				} )
+			);
+			expect(
+				stripeInstance.elements.mock.results[ 0 ].value.update
+			).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 5000 } )
+			);
+		} finally {
+			try {
+				restoreStripe();
+				await act( async () => clock.runAllTimersAsync() );
+			} finally {
+				clock.restore();
+			}
 		}
 	} );
 } );

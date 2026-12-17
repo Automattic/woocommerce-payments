@@ -32,9 +32,13 @@ import {
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
+import {
+	getPaymentDetailsLoadingMessage,
+	isStripeJsWaitError,
+} from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
 import {
+	announceWhenFieldsLoad,
 	clearStripeJsSlowNotice,
 	getBlockedMethodMessage,
 	restoreStripeJsSlowNotices as restoreNotices,
@@ -44,7 +48,7 @@ import {
 
 // It looks like on file import there are some side effects. Should probably be fixed.
 const gatewayUPEComponents = {};
-let fingerprint = null;
+let fingerprintRun = null;
 
 for ( const paymentMethodType in getUPEConfig( 'paymentMethodsConfig' ) ) {
 	gatewayUPEComponents[ paymentMethodType ] = {
@@ -320,6 +324,8 @@ async function createStripePaymentElement(
 		},
 	} );
 
+	createdStripePaymentElement.on( 'ready', collectFingerprintAfterPageLoad );
+
 	gatewayUPEComponents[ paymentMethodType ].elements = elements;
 	gatewayUPEComponents[ paymentMethodType ].upeElement =
 		createdStripePaymentElement;
@@ -347,6 +353,36 @@ function appendSetupIntentToForm( $form, confirmedIntent ) {
 const getComponents = ( domElement ) =>
 	gatewayUPEComponents[ domElement.dataset.paymentMethodType ];
 
+/**
+ * Collects the fraud prevention fingerprint, once per page. A failed run is forgotten, so the next call tries
+ * again.
+ *
+ * @return {Promise<string>} Resolves to the fingerprint.
+ */
+function collectFingerprint() {
+	if ( ! fingerprintRun ) {
+		fingerprintRun = getFingerprint().then(
+			( { visitorId } ) => visitorId
+		);
+		fingerprintRun.catch( () => {
+			fingerprintRun = null;
+		} );
+	}
+	return fingerprintRun;
+}
+
+/**
+ * Starts the fingerprint ahead of the submit that needs it, once the payment fields are ready and the page has
+ * loaded, so it competes with neither. A failure is left to the submit, which tries again and reports it.
+ */
+function collectFingerprintAfterPageLoad() {
+	if ( document.readyState === 'complete' ) {
+		collectFingerprint();
+		return;
+	}
+	window.addEventListener( 'load', collectFingerprint, { once: true } );
+}
+
 /** See `startStripeJsSlowNotice()` in `stripe-js-notice.js`. */
 export const startStripeJsSlowNotice = ( domElements ) =>
 	startNotice( domElements, getComponents );
@@ -367,15 +403,10 @@ export async function mountStripePaymentElement(
 	domElement,
 	elementsLocation
 ) {
-	try {
-		if ( ! fingerprint ) {
-			const { visitorId } = await getFingerprint();
-			fingerprint = visitorId;
-		}
-	} catch ( error ) {
-		showErrorCheckout( error.message );
-		return;
-	}
+	// `updated_checkout` listeners registered after ours run before the card form init event and the appearance
+	// extraction: a store script may subscribe to `wcpay_elements_appearance` there, for example. Yielding once
+	// lets them. The page-load mounts start from a timer for the same reason: see event-handlers.js.
+	await Promise.resolve();
 
 	/*
 	 * Trigger this event to ensure the tokenization-form.js init
@@ -425,15 +456,11 @@ export async function mountStripePaymentElement(
  * @param {Object}        api              The API object.
  * @param {HTMLElement[]} domElements      The UPE elements to mount.
  * @param {string}        elementsLocation The location of the UPE elements.
- * @param {Function}      onMounted        Called with each element after its mount
- *                                         attempt, including boxes that were
- *                                         skipped.
  */
 export async function mountStripePaymentElements(
 	api,
 	domElements,
-	elementsLocation,
-	onMounted = () => {}
+	elementsLocation
 ) {
 	const cancelSlowNotice = startStripeJsSlowNotice( domElements );
 	try {
@@ -443,7 +470,6 @@ export async function mountStripePaymentElements(
 				domElement,
 				elementsLocation
 			);
-			onMounted( domElement );
 		}
 	} catch ( error ) {
 		// Only a failed wait for a Stripe.js that isn't ready is what the
@@ -478,8 +504,8 @@ export async function mountStripePaymentElements(
  * @return {Promise} A promise that resolves when the setup intent is confirmed and appended to the form.
  */
 export const createAndConfirmSetupIntent = ( { id }, $form, api ) => {
-	return api
-		.setupIntent( id, fingerprint ?? '' )
+	return collectFingerprint()
+		.then( ( fingerprint ) => api.setupIntent( id, fingerprint ) )
 		.then( function ( confirmedSetupIntent ) {
 			appendSetupIntentToForm( $form, confirmedSetupIntent );
 		} );
@@ -570,6 +596,14 @@ export const processPayment = (
 				throw new Error( blockedMessage );
 			}
 			const { elements } = components;
+			// The fields don't exist yet: Stripe.js or the order review is still loading.
+			if ( ! elements ) {
+				announceWhenFieldsLoad();
+				throw new Error( getPaymentDetailsLoadingMessage() );
+			}
+
+			// Usually collected long before the shopper submits. Nothing is sent without it.
+			const fingerprint = await collectFingerprint();
 
 			await validateElements( elements );
 			const paymentMethodObject = await createStripePaymentMethod(

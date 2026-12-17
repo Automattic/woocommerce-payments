@@ -107,6 +107,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	];
 
 	const UPDATE_SAVED_PAYMENT_METHOD = 'wcpay_update_saved_payment_method';
+	const UPDATE_CUSTOMER_FROM_ORDER  = 'wcpay_update_customer_from_order';
 
 	/**
 	 * The main gateway's form fields in English, without calling the translation functions.
@@ -415,6 +416,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @var string
 	 */
 	protected $stripe_id;
+
+	/**
+	 * The charge of the intent this gateway handled last, so that attach_exchange_info_to_order() can read the
+	 * exchange rate from its balance transaction instead of fetching the same charge again.
+	 *
+	 * @var WC_Payments_API_Charge|null
+	 */
+	private $intent_charge = null;
 
 	/**
 	 * WC_Payment_Gateway_WCPay constructor.
@@ -793,6 +802,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			add_action( 'set_logged_in_cookie', [ $this, 'set_cookie_on_current_request' ] );
 
 			add_action( self::UPDATE_SAVED_PAYMENT_METHOD, [ $this, 'update_saved_payment_method' ], 10, 3 );
+			add_action( self::UPDATE_CUSTOMER_FROM_ORDER, [ $this, 'update_customer_from_order' ], 10, 4 );
 
 			add_action( 'woocommerce_update_order', [ $this, 'schedule_order_tracking' ], 10, 2 );
 			add_action( 'woocommerce_rest_checkout_process_payment_with_context', [ $this, 'setup_payment_error_handler' ], 10, 2 );
@@ -1171,6 +1181,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 */
 	protected function check_base_availability() {
 		if ( ! WC_Payments::get_gateway()->is_enabled() ) {
+			return false;
+		}
+
+		// WC_Payment_Gateway::is_available(), called last, is false unless the gateway is enabled.
+		// Most split gateways are disabled, so answer before the overridable per-method checks, which are then not called.
+		if ( 'yes' !== $this->enabled ) {
 			return false;
 		}
 
@@ -1880,6 +1896,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Update the customer details with the incoming order data, in a CRON job.
 	 *
+	 * Checkout calls this for WooPay orders only. For every other order, the update runs in the
+	 * `wcpay_update_customer_from_order` job (see update_customer_from_order()), which does not call this method.
+	 *
 	 * @param \WC_Order $order        WC order id.
 	 * @param string    $customer_id  The customer id to update details for.
 	 * @param bool      $is_test_mode Whether to run the CRON job in test mode.
@@ -1965,26 +1984,37 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// signal that those details changed, so refreshing from them here risks overwriting fresher
 			// data with stale data — we leave the existing customer untouched in that case.
 
-			/**
-			 * Update customer data asynchronously via shutdown hook to avoid blocking the payment response.
-			 *
-			 * The customer ID is read from user meta at execution time so that if the missing-customer
-			 * recovery flow recreates the customer, this hook uses the updated ID.
-			 */
+			$is_woopay = (bool) ( $options['is_woopay'] ?? false );
+
 			add_action(
 				'shutdown',
-				function () use ( $user, $order, $options ) {
+				function () use ( $user, $order, $is_woopay ) {
 					try {
+						// Read after checkout, so a customer that the missing-customer recovery recreated gets the update.
 						$customer_id = $this->customer_service->get_customer_id_by_user_id( $user->ID );
 						if ( null === $customer_id ) {
 							return;
 						}
 
-						$this->update_customer_with_order_data(
-							$order,
-							$customer_id,
-							WC_Payments::mode()->is_test(),
-							$options['is_woopay'] ?? false
+						$is_test_mode = WC_Payments::mode()->is_test();
+
+						// A WooPay update depends on this request's WooPay session (mode, shopper), so it runs here.
+						if ( $is_woopay ) {
+							$this->update_customer_with_order_data( $order, $customer_id, $is_test_mode, true );
+							return;
+						}
+
+						// The response ends only after the `shutdown` callbacks return, so this callback only queues
+						// the update. The job gets the exact customer and mode that checkout used.
+						$this->action_scheduler_service->schedule_job(
+							time(),
+							self::UPDATE_CUSTOMER_FROM_ORDER,
+							[
+								'order_id'     => $order->get_id(),
+								'customer_id'  => $customer_id,
+								'user_id'      => $user->ID,
+								'is_test_mode' => $is_test_mode,
+							]
 						);
 					} catch ( \Exception $e ) {
 						Logger::error( 'Failed to update customer during shutdown: ' . $e->getMessage() );
@@ -1994,6 +2024,47 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 
 		return [ $user, $customer_id ];
+	}
+
+	/**
+	 * Update the customer with an order's details, in the job that checkout queues for a returning customer.
+	 *
+	 * @param int   $order_id     WC order id.
+	 * @param mixed $customer_id  The customer ID checkout used for the order; any hook caller can pass anything.
+	 * @param int   $user_id      The user checkout resolved for the order (0 for a guest).
+	 * @param bool  $is_test_mode Whether the order was paid in test mode.
+	 */
+	public function update_customer_from_order( $order_id, $customer_id, $user_id = 0, $is_test_mode = false ) {
+		$order   = wc_get_order( $order_id );
+		$user_id = (int) $user_id;
+		if ( ! $order instanceof WC_Order || ! is_string( $customer_id ) || '' === $customer_id ) {
+			return;
+		}
+
+		// The customer belongs to the account of the mode checkout used, and requests go out in the store's mode.
+		if ( WC_Payments::mode()->is_test() !== (bool) $is_test_mode ) {
+			Logger::info( "Skipped the customer update for order {$order_id}: the store changed modes after checkout." );
+			return;
+		}
+
+		// The user was deleted, or their customer was replaced after checkout (for example, recreated because it
+		// went missing on the server).
+		if ( 0 < $user_id && $this->customer_service->get_customer_id_by_user_id( $user_id ) !== $customer_id ) {
+			Logger::info( "Skipped the customer update for order {$order_id}: the user or their customer changed after checkout." );
+			return;
+		}
+
+		// Describe the shopper checkout resolved (nobody for a guest), not whoever the job runner is logged in as.
+		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user_id ) );
+
+		try {
+			// Never recreate a missing customer here (the only use of the user argument): checkout recovers one when it
+			// sends an intent, and a late recovery would replace a newer customer mapping (or, for a guest, create a
+			// customer nobody uses). After an order with no intent, the next paid checkout recovers it.
+			$this->customer_service->update_customer_for_user( $customer_id, null, $customer_data, false );
+		} catch ( \Exception $e ) {
+			Logger::error( 'Failed to update customer with order data: ' . $e->getMessage() );
+		}
 	}
 
 	/**
@@ -2563,6 +2634,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 		$allow_update_on_success = $this->is_changing_payment_method_for_subscription() || $this->is_subscription_item_in_cart();
 		$this->order_service->attach_intent_info_to_order( $order, $intent, $allow_update_on_success );
+		$this->intent_charge = $charge;
 		$this->attach_exchange_info_to_order( $order, $charge_id );
 		if ( Intent_Status::SUCCEEDED === $status || ( Intent_Status::REQUIRES_ACTION === $status && $is_offline_payment_method ) ) {
 			$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
@@ -2865,6 +2937,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				}
 
 				$this->order_service->attach_intent_info_to_order( $order, $intent );
+				$this->intent_charge = $charge;
 				$this->attach_exchange_info_to_order( $order, $charge_id );
 				if ( Intent_Status::SUCCEEDED === $status ) {
 					$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
@@ -3392,12 +3465,18 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		if ( $currency_order !== $currency_account ) {
 			try {
 				// We check that the currency used in the order is different than the one set in the WC Payments account
-				// to avoid requesting the charge if not needed.
-				$request = Get_Charge::create( $charge_id );
-				$request->set_hook_args( $charge_id );
-				$charge = $request->send();
+				// to avoid requesting the charge if not needed. The intent response usually carries the charge's
+				// balance transaction already, so the charge is fetched only when it has no exchange rate to give.
+				// A callback on wcpay_get_charge_request can replace that request, so with one attached the charge
+				// is always fetched and the callback keeps running.
+				$exchange_rate = has_filter( 'wcpay_get_charge_request' ) ? null : $this->get_exchange_rate_from_intent_charge( $charge_id );
+				if ( null === $exchange_rate ) {
+					$request = Get_Charge::create( $charge_id );
+					$request->set_hook_args( $charge_id );
+					$charge = $request->send();
 
-				$exchange_rate = $charge['balance_transaction']['exchange_rate'] ?? null;
+					$exchange_rate = $charge['balance_transaction']['exchange_rate'] ?? null;
+				}
 				if ( isset( $exchange_rate ) ) {
 					$exchange_rate = WC_Payments_Utils::interpret_string_exchange_rate( $exchange_rate, $currency_order, $currency_account );
 					$order->update_meta_data( '_wcpay_multi_currency_stripe_exchange_rate', $exchange_rate );
@@ -3408,6 +3487,25 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				Logger::log( 'Error attaching the Stripe exchange rate to the order ' . $order->get_id() . ': ' . $e->getMessage() );
 			}
 		}
+	}
+
+	/**
+	 * Reads the exchange rate from the balance transaction of the remembered intent charge.
+	 *
+	 * @param string $charge_id ID of the charge the exchange rate is needed for.
+	 *
+	 * @return mixed The exchange rate, or null when the remembered charge is another one or carries no usable rate.
+	 */
+	private function get_exchange_rate_from_intent_charge( $charge_id ) {
+		if ( null === $this->intent_charge || $this->intent_charge->get_id() !== $charge_id ) {
+			return null;
+		}
+
+		// An unexpanded balance transaction is only its ID, which has no exchange_rate offset.
+		$exchange_rate = $this->intent_charge->get_balance_transaction()['exchange_rate'] ?? null;
+
+		// A missing, blank or zero rate falls back to fetching the charge.
+		return is_numeric( $exchange_rate ) && $exchange_rate > 0 ? $exchange_rate : null;
 	}
 
 	/**
@@ -3628,6 +3726,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return string
 	 */
 	private function get_payment_method_type_for_order( $order ): string {
+		// An online card payment needs no remote lookup: its details are stored with the ID of the charge they came
+		// from, so details left by an earlier attempt are not taken for the current payment. In-person charges are
+		// typed card_present or interac_present, never card; the channel check is a second guard that sends every order
+		// taken in person through the lookup.
+		$stored_details = $this->order_service->get_payment_method_details_for_current_charge( $order );
+		if ( Payment_Method::CARD === ( $stored_details['type'] ?? null )
+			&& '' === $order->get_meta( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY ) ) {
+			return Payment_Method::CARD;
+		}
+
 		$payment_method_details = [];
 		if ( $this->order_service->get_payment_method_id_for_order( $order ) ) {
 			$payment_method_id      = $this->order_service->get_payment_method_id_for_order( $order );
@@ -4651,6 +4759,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$charge    = ! empty( $intent ) ? $intent->get_charge() : null;
 		$charge_id = ! empty( $charge ) ? $charge->get_id() : $this->order_service->get_charge_id_for_order( $order );
 
+		$this->intent_charge = $charge;
 		$this->attach_exchange_info_to_order( $order, $charge_id );
 
 		if ( Intent_Status::SUCCEEDED === $status ) {
@@ -4910,6 +5019,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					$payment_method_details = $charge->get_payment_method_details();
 				}
 
+				$this->intent_charge = $charge;
 				$this->attach_exchange_info_to_order( $order, $charge_id );
 
 				// A new payment for the order stops the order naming an attempt left waiting, then cancels it.
@@ -6265,6 +6375,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$enabled_payment_methods = [];
 		$active_payment_methods  = $this->get_upe_enabled_payment_method_statuses();
 
+		// The same for every method, so read once per call, on first use. A change to the account during the loop is not seen.
+		$account_country           = null;
+		$account_domestic_currency = null;
+
 		foreach ( $upe_enabled_payment_methods as $payment_method_id ) {
 			$payment_method_capability_key = $this->payment_method_capability_key_map[ $payment_method_id ] ?? 'undefined_capability_key';
 			if ( isset( $this->payment_methods[ $payment_method_id ] ) ) {
@@ -6281,11 +6395,21 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 				$skip_currency_check       = ! $force_currency_check && is_admin();
 				$processing_payment_method = $this->payment_methods[ $payment_method_id ];
-				if ( $processing_payment_method->is_enabled_at_checkout( $this->get_account_country(), $skip_currency_check || $skip_amount_limits ) && ( $skip_currency_check || $processing_payment_method->is_currency_valid( $this->get_account_domestic_currency(), $order_id ) ) ) {
-					$status = $active_payment_methods[ $payment_method_capability_key ]['status'] ?? null;
-					if ( 'active' === $status ) {
-						$enabled_payment_methods[] = $payment_method_id;
+				$account_country           = $account_country ?? $this->get_account_country();
+				if ( ! $processing_payment_method->is_enabled_at_checkout( $account_country, $skip_currency_check || $skip_amount_limits ) ) {
+					continue;
+				}
+
+				if ( ! $skip_currency_check ) {
+					$account_domestic_currency = $account_domestic_currency ?? $this->get_account_domestic_currency();
+					if ( ! $processing_payment_method->is_currency_valid( $account_domestic_currency, $order_id ) ) {
+						continue;
 					}
+				}
+
+				$status = $active_payment_methods[ $payment_method_capability_key ]['status'] ?? null;
+				if ( 'active' === $status ) {
+					$enabled_payment_methods[] = $payment_method_id;
 				}
 			}
 		}

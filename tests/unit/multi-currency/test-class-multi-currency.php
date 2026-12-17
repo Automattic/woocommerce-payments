@@ -291,6 +291,36 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		}
 	}
 
+	/** Initialization reads every enabled currency's charm, rounding and rate type with one query. */
+	public function test_init_reads_the_enabled_currency_settings_with_one_query() {
+		if ( ! function_exists( 'wp_prime_option_caches' ) ) {
+			$this->markTestSkipped( 'Before WordPress 6.4 each setting keeps its own query: wp_prime_option_caches() does not exist.' );
+		}
+
+		$this->init_multi_currency( null, true, null, null, null, false );
+		wp_cache_flush();
+		$single_reads = 0;
+		$batch_reads  = 0;
+		$record       = static function ( $query ) use ( &$single_reads, &$batch_reads ) {
+			if ( preg_match( "/option_name = 'wcpay_multi_currency_(price_charm|price_rounding|exchange_rate)_/", $query ) ) {
+				++$single_reads;
+			} elseif ( preg_match( "/option_name IN \(.*'wcpay_multi_currency_(price_charm|price_rounding|exchange_rate)_/s", $query ) ) {
+				++$batch_reads;
+			}
+			return $query;
+		};
+
+		add_filter( 'query', $record );
+		try {
+			$this->multi_currency->init();
+		} finally {
+			remove_filter( 'query', $record );
+		}
+
+		$this->assertSame( 0, $single_reads );
+		$this->assertSame( 1, $batch_reads );
+	}
+
 
 	public function tear_down() {
 		WC()->session->__unset( MultiCurrency::CURRENCY_SESSION_KEY );
@@ -5265,6 +5295,36 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( 'woocommerce-payments', wp_scripts()->registered['wcpay-test-multi-currency']->textdomain );
 
 		wp_deregister_script( 'wcpay-test-multi-currency' );
+	}
+
+	/**
+	 * @dataProvider wordpress_versions_and_their_polyfill
+	 *
+	 * @param string $wp_version   WordPress version.
+	 * @param bool   $has_polyfill Whether `wp-polyfill` is expected among the dependencies.
+	 */
+	public function test_register_script_with_dependencies_adds_wp_polyfill_only_before_wordpress_6_4( $wp_version, $has_polyfill ) {
+		$handle              = 'wcpay-test-multi-currency-polyfill';
+		$original_wp_version = $GLOBALS['wp_version'];
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restored below.
+		$GLOBALS['wp_version'] = $wp_version;
+
+		try {
+			$this->multi_currency->register_script_with_dependencies( $handle, 'tests/unit/fixtures/script-assets/no-manifest-script' );
+
+			$this->assertSame( $has_polyfill, in_array( 'wp-polyfill', wp_scripts()->registered[ $handle ]->deps, true ) );
+		} finally {
+			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restores the real version.
+			$GLOBALS['wp_version'] = $original_wp_version;
+			wp_deregister_script( $handle );
+		}
+	}
+
+	public function wordpress_versions_and_their_polyfill() {
+		return [
+			'WordPress 6.3' => [ '6.3', true ],
+			'WordPress 6.4' => [ '6.4', false ],
+		];
 	}
 
 	private function mock_theme( $theme ) {

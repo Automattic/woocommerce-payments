@@ -145,6 +145,9 @@ class WC_Payments_Payment_Method_Messaging_Element {
 
 		if ( $product ) {
 			$script_data['shouldShowPMME'] = WC_Payments_Utils::is_any_bnpl_method_available( array_values( $bnpl_payment_methods ), $country, $currency_code, $product_price );
+			// The product page answers availability for a new quantity or variation from these, instead of
+			// asking `wcpay_check_bnpl_availability` on each change.
+			$script_data['bnplAmountRanges'] = WC_Payments_Utils::get_bnpl_amount_ranges( array_values( $bnpl_payment_methods ), $country, $currency_code );
 		}
 
 		// Create a script tag with config.
@@ -155,6 +158,12 @@ class WC_Payments_Payment_Method_Messaging_Element {
 		);
 
 		if ( ! $is_cart_block ) {
+			if ( $script_data['isCart'] ) {
+				// WooCommerce re-renders this container with the cart totals. The total travels with it, so the
+				// message updates without asking for the total again.
+				return sprintf( '<div id="payment-method-message" data-cart-total="%d"></div>', $script_data['cartTotal'] );
+			}
+
 			return '<div id="payment-method-message"></div>';
 		}
 	}

@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Reduce repeated WooCommerce Subscriptions class lookups on shop, cart and checkout pages.

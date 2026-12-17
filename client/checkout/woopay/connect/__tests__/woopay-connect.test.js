@@ -19,11 +19,7 @@ jest.mock( 'wcpay/checkout/woopay/connect/connect-utils', () => ( {
 } ) );
 
 jest.mock( 'wcpay/checkout/woopay/connect/woopay-connect-iframe', () => ( {
-	WooPayConnectIframe: () => null,
-} ) );
-
-jest.mock( 'react-dom/client', () => ( {
-	createRoot: jest.fn( () => ( { render: jest.fn() } ) ),
+	appendWooPayConnectIframe: jest.fn(),
 } ) );
 
 describe( 'WoopayConnect origin validation', () => {

@@ -257,6 +257,8 @@ class WC_Payments_Express_Checkout_Button_Handler {
 					'has_subscription'            => $this->express_checkout_helper->has_subscription_product(),
 					// Product page (no cart yet) and pay-for-order (order API has no cart extension).
 					'setup_future_usage'          => $this->express_checkout_helper->get_setup_future_usage( $button_context ),
+					// Lets the classic cart and checkout buttons mount before the Store API cart arrives.
+					'cart_total'                  => $this->express_checkout_helper->get_cart_total_in_stripe_minor_units( $button_context ),
 					'is_manual_capture'           => 'yes' === $this->gateway->get_option( 'manual_capture' ),
 					'button'                      => $this->get_button_settings(),
 					'login_confirmation'          => $this->get_login_confirmation_settings(),
@@ -302,7 +304,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 			]
 		);
 
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_EXPRESS_CHECKOUT_ECE',
 			plugins_url( 'dist/express-checkout.css', WCPAY_PLUGIN_FILE ),
 			[],
@@ -314,7 +316,14 @@ class WC_Payments_Express_Checkout_Button_Handler {
 
 		wp_set_script_translations( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'woocommerce-payments' );
 
-		wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		// The order-received page is a checkout endpoint with no checkout form, so no button renders there, and the
+		// script would only load Stripe.js. The assets stay registered, as before, for code that depends on them. A
+		// product shortcode on the checkout page still gets its button. A product offer rendered later, from a thank-you
+		// hook, gets none: unlike the WooPay button, it never had a working product button on the receipt.
+		if ( ! WC_Payments_Utils::is_order_receipt_page() || $this->express_checkout_helper->is_product() ) {
+			wp_enqueue_style( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+			wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		}
 
 		Fraud_Prevention_Service::maybe_append_fraud_prevention_token();
 

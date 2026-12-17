@@ -31,9 +31,10 @@ const STRIPE_JS_NOTICE_CLASS = 'wcpay-stripe-js-unavailable';
 // updated_checkout, which would undo an inline display: none.
 const SAVE_NEW_HIDDEN_CLASS = 'wcpay-save-new-hidden';
 
-// Whether screen readers heard the notice and haven't yet heard that the
-// payment form loaded. Every blocked method recovers when Stripe.js arrives,
-// one mount after another, so the recovery is said once for all of them.
+// Whether screen readers heard the notice, or a submit refused because the
+// fields hadn't loaded, and haven't yet heard that the payment form loaded.
+// Every blocked method recovers when Stripe.js arrives, one mount after
+// another, so the recovery is said once for all of them.
 let isBlockageAnnounced = false;
 
 const isRendered = ( element ) => !! element?.getClientRects().length;
@@ -164,6 +165,14 @@ export function getBlockedMethodMessage( components ) {
 		: null;
 }
 
+/**
+ * Has the next mount tell screen readers that the payment form loaded: a
+ * submit was refused, and the shopper told to wait, because it hadn't.
+ */
+export function announceWhenFieldsLoad() {
+	isBlockageAnnounced = true;
+}
+
 const getStripeJsNoticeId = ( domElement ) =>
 	`${ STRIPE_JS_NOTICE_CLASS }-${ domElement.dataset.paymentMethodType }`;
 
@@ -236,7 +245,8 @@ function renderStripeJsSlowNotice( domElement ) {
 }
 
 /**
- * After a few seconds without Stripe.js, explains in each payment method's
+ * After a few seconds without Stripe.js, or at the page's load if an async
+ * Stripe.js is still downloading then, explains in each payment method's
  * box that hasn't mounted yet why its fields are missing, and stops that
  * method from being submitted until it mounts.
  *
@@ -245,7 +255,7 @@ function renderStripeJsSlowNotice( domElement ) {
  * @return {Function} Cancels the notice if everything mounts in time.
  */
 export function startStripeJsSlowNotice( domElements, getComponents ) {
-	const timeoutId = setTimeout( () => {
+	const showNotice = () => {
 		// Stripe.js is here, so the fields are only slow to mount. The ad
 		// blocker notice would mislead, and blocking the method could stop a
 		// payment that is about to work.
@@ -276,9 +286,24 @@ export function startStripeJsSlowNotice( domElements, getComponents ) {
 			isBlockageAnnounced = true;
 			speak( getStripeJsUnavailableMessage(), 'assertive' );
 		}
+	};
+	const timeoutId = setTimeout( () => {
+		// An async Stripe.js that is still downloading holds back the window's
+		// load event, so until then it is late, not blocked.
+		if (
+			document.getElementById( 'stripe-js' )?.async &&
+			document.readyState !== 'complete'
+		) {
+			window.addEventListener( 'load', showNotice, { once: true } );
+			return;
+		}
+		showNotice();
 	}, stripeJsSlowLoadMs );
 
-	return () => clearTimeout( timeoutId );
+	return () => {
+		clearTimeout( timeoutId );
+		window.removeEventListener( 'load', showNotice );
+	};
 }
 
 /**
@@ -313,6 +338,15 @@ export function restoreStripeJsSlowNotices( getComponents ) {
  * @param {Object}      components The method's components entry.
  */
 export function clearStripeJsSlowNotice( domElement, components ) {
+	// Only follow up what screen readers heard: the notice or a refused submit.
+	if ( isBlockageAnnounced ) {
+		isBlockageAnnounced = false;
+		speak(
+			__( 'The payment form has loaded.', 'woocommerce-payments' ),
+			'polite'
+		);
+	}
+
 	const wasBlocked = !! components.loadErrorMessage;
 	const notice = domElement.querySelector( `.${ STRIPE_JS_NOTICE_CLASS }` );
 	if ( ! wasBlocked && ! notice ) {
@@ -320,15 +354,6 @@ export function clearStripeJsSlowNotice( domElement, components ) {
 	}
 
 	delete components.loadErrorMessage;
-
-	// Only follow up a notice screen readers heard.
-	if ( wasBlocked && isBlockageAnnounced ) {
-		isBlockageAnnounced = false;
-		speak(
-			__( 'The payment form has loaded.', 'woocommerce-payments' ),
-			'polite'
-		);
-	}
 
 	// The box is reset whenever it was blocked or still shows the notice.
 	// WooCommerce's coupon and update_order_review handlers remove every

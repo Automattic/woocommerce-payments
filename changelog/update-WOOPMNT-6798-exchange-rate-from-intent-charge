@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Make checkout faster for orders paid in another currency: the exchange rate is read from the payment already in hand instead of a second request.
