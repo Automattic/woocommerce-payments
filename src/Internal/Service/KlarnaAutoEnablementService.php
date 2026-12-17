@@ -180,7 +180,7 @@ class KlarnaAutoEnablementService {
 			return;
 		}
 
-		$state = $this->get_state();
+		$state = $this->get_stored_state();
 		if ( self::STATUS_REQUESTED !== ( $state['status'] ?? null ) ) {
 			return;
 		}
@@ -252,7 +252,7 @@ class KlarnaAutoEnablementService {
 	 * @return void
 	 */
 	private function start( array $account ): void {
-		$state  = $this->get_state();
+		$state  = $this->get_stored_state();
 		$status = $state['status'] ?? null;
 
 		if ( null !== $status && self::STATUS_REQUESTED !== $status ) {
@@ -357,27 +357,20 @@ class KlarnaAutoEnablementService {
 	/**
 	 * Turns Klarna on, ends the promotion as activated and tells the merchant with an Inbox note.
 	 *
-	 * An activation can follow remote calls (the capability request and account fetches), during which another
-	 * request may have changed the promotion, e.g. the merchant turned Klarna on and off, or saved gateway settings.
-	 * Both are read again from the database right before writing, so those changes are kept instead of overwritten
-	 * with what this request read earlier.
+	 * An activation follows remote calls (the capability request and account fetches), during which the merchant may
+	 * have saved gateway settings in another request. The settings are read again from the database right before
+	 * writing, so those changes are kept instead of overwritten with what this request read earlier. The callers read
+	 * the state the same way.
 	 *
-	 * @param array $state Stored state, as read when the activation started.
+	 * @param array $state Stored state, read from the database by the caller.
 	 *
 	 * @return void
 	 */
 	private function activate( array $state ): void {
-		$this->forget_cached_option( self::STATE_OPTION );
-		$current_state = $this->get_state();
-		if ( ( $current_state['status'] ?? null ) !== ( $state['status'] ?? null ) ) {
-			$this->logger->info( 'Klarna auto-enablement: the promotion changed meanwhile; leaving it.' );
-			return;
-		}
-
 		$klarna_gateway = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_by_id', Payment_Method::KLARNA );
 		if ( ! $klarna_gateway instanceof WC_Payment_Gateway_WCPay ) {
 			$this->logger->warning( 'Klarna auto-enablement: no Klarna gateway.' );
-			$this->end( $current_state, self::STATUS_FAILED, 'enable_failed' );
+			$this->end( $state, self::STATUS_FAILED, 'enable_failed' );
 			return;
 		}
 
@@ -385,15 +378,15 @@ class KlarnaAutoEnablementService {
 
 		// The merchant may have enabled Klarna meanwhile.
 		if ( $this->is_klarna_enabled() ) {
-			$this->end( $current_state, self::STATUS_SKIPPED, 'already_enabled' );
+			$this->end( $state, self::STATUS_SKIPPED, 'already_enabled' );
 			return;
 		}
 
 		$this->enable_klarna( $klarna_gateway, $gateways );
 
 		// Shown in the notices, which tell merchants which update turned Klarna on.
-		$current_state['plugin_version'] = WCPAY_VERSION_NUMBER;
-		$this->end( $current_state, self::STATUS_ACTIVATED );
+		$state['plugin_version'] = WCPAY_VERSION_NUMBER;
+		$this->end( $state, self::STATUS_ACTIVATED );
 
 		try {
 			$this->add_inbox_note();
@@ -560,6 +553,19 @@ class KlarnaAutoEnablementService {
 				wp_cache_set( $cache_key, $options, 'options' );
 			}
 		}
+	}
+
+	/**
+	 * Returns the state from the database, bypassing this request's option caches.
+	 *
+	 * Used where the service decides what to do next: background jobs and account refreshes run after remote calls,
+	 * during which another request may have changed the state, e.g. the merchant turned Klarna on and off.
+	 *
+	 * @return array
+	 */
+	private function get_stored_state(): array {
+		$this->forget_cached_option( self::STATE_OPTION );
+		return $this->get_state();
 	}
 
 	/**

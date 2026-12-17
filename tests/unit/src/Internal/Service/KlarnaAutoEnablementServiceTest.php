@@ -460,6 +460,31 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->sut->maybe_start( self::LIVE_ACCOUNT );
 	}
 
+	public function test_refresh_keeps_merchant_choice_saved_by_another_request() {
+		update_option( self::OPTION_NAME, [ 'status' => 'requested' ], false );
+		// Read earlier in this request, then a settings save in another request ended the promotion.
+		get_option( self::OPTION_NAME );
+		$this->save_option_in_another_request(
+			self::OPTION_NAME,
+			[
+				'status' => 'skipped',
+				'reason' => 'disabled_by_merchant',
+			]
+		);
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT_WITH_ACTIVE_CAPABILITY );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertSame(
+			[
+				'status' => 'skipped',
+				'reason' => 'disabled_by_merchant',
+			],
+			$this->get_option_from_database( self::OPTION_NAME )
+		);
+	}
+
 	public function test_active_capability_enables_payment_method() {
 		$this->set_requested_state();
 		$this->sut->init_hooks();
@@ -692,11 +717,13 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'enable_failed', $state['reason'] );
 	}
 
-	public function test_active_capability_keeps_merchant_choice_saved_by_another_request() {
-		$this->set_requested_state();
-		// The completion reads the state first, then a settings save in another request ends the promotion before
-		// Klarna is turned on. Writing straight to the database leaves this request's cached copy stale, as it is
-		// in a background job.
+	/**
+	 * @dataProvider provider_completed_capability_statuses
+	 */
+	public function test_completion_keeps_merchant_choice_saved_by_another_request( string $capability_status ) {
+		update_option( self::OPTION_NAME, [ 'status' => 'requested' ], false );
+		// The job read the state before its remote calls, then a settings save in another request ended the promotion.
+		// Writing straight to the database leaves this request's cached copy stale, as it is in a background job.
 		get_option( self::OPTION_NAME );
 		$this->save_option_in_another_request(
 			self::OPTION_NAME,
@@ -706,7 +733,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			]
 		);
 
-		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, $capability_status, self::ACCOUNT_FLAG );
 
 		$this->assertFalse( $this->payment_method_gateway_enabled );
 		$this->assertSame( [ 'card' ], $this->enabled_payment_method_ids );
@@ -718,6 +745,13 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			$this->get_option_from_database( self::OPTION_NAME )
 		);
 		$this->assertSame( [], $this->get_inbox_note_ids() );
+	}
+
+	public function provider_completed_capability_statuses(): array {
+		return [
+			'active'  => [ 'active' ],
+			'pending' => [ 'pending' ],
+		];
 	}
 
 	public function test_activation_keeps_gateway_settings_saved_by_another_request() {
