@@ -1417,11 +1417,12 @@ class WC_Payments_Order_Service {
 				'count_total' => false,
 			]
 		);
+		$user_ids = array_map( 'intval', $user_ids );
 		update_meta_cache( 'user', $user_ids );
 
 		$locales = [];
 		foreach ( $user_ids as $user_id ) {
-			$locale = get_user_meta( (int) $user_id, 'locale', true );
+			$locale = get_user_meta( $user_id, 'locale', true );
 			if ( is_string( $locale ) && '' !== $locale ) {
 				$locales[] = $locale;
 			}
