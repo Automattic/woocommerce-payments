@@ -514,7 +514,18 @@ class KlarnaAutoEnablementService {
 	 * @return void
 	 */
 	private function enable_klarna( WC_Payment_Gateway_WCPay $klarna_gateway, array $gateways ): void {
-		$klarna_gateway->enable();
+		// The server emails the merchant about the promotion, so WooCommerce's "Payment gateway enabled" email
+		// (WooCommerce 10.7+) would duplicate it. Stores deferring transactional emails still get it: it is
+		// queued here and sent later, after the filter is gone. Older WooCommerce versions send it unconditionally.
+		$suppress_email = static function ( $enabled, $gateway ) use ( $klarna_gateway ) {
+			return $gateway === $klarna_gateway ? false : $enabled;
+		};
+		add_filter( 'woocommerce_email_enabled_admin_payment_gateway_enabled', $suppress_email, 10, 2 );
+		try {
+			$klarna_gateway->enable();
+		} finally {
+			remove_filter( 'woocommerce_email_enabled_admin_payment_gateway_enabled', $suppress_email, 10 );
+		}
 
 		foreach ( $gateways as $gateway ) {
 			$enabled_ids = (array) $gateway->get_upe_enabled_payment_method_ids();

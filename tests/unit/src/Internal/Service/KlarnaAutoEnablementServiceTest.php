@@ -129,6 +129,13 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private $other_klarna_gateways;
 
 	/**
+	 * Runs inside the payment method gateway's `enable()`, given that gateway, as WooCommerce's option hooks do.
+	 *
+	 * @var callable|null
+	 */
+	private $on_payment_method_gateway_enable;
+
+	/**
 	 * Multi-Currency instance the service finds, null when Multi-Currency is off.
 	 *
 	 * @var MultiCurrency|MockObject|null
@@ -155,6 +162,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->multi_currency                       = null;
 		$this->wcpay_enabled                        = true;
 		$this->other_klarna_gateways                = [];
+		$this->on_payment_method_gateway_enable     = null;
 		update_option( 'woocommerce_currency', self::ACCOUNT_CURRENCY );
 
 		$this->mock_capability_request_service = $this->createMock( PaymentMethodCapabilityRequestService::class );
@@ -175,11 +183,14 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 
 		$payment_method_gateway = $this->create_gateway_mock();
 		$payment_method_gateway->method( 'enable' )->willReturnCallback(
-			function () {
+			function () use ( &$payment_method_gateway ) {
 				if ( $this->payment_method_gateway_enable_throws ) {
 					throw new \Exception( 'Enabling failed.' );
 				}
 				$this->payment_method_gateway_enabled = true;
+				if ( $this->on_payment_method_gateway_enable ) {
+					( $this->on_payment_method_gateway_enable )( $payment_method_gateway );
+				}
 			}
 		);
 
@@ -573,6 +584,33 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( WCPAY_VERSION_NUMBER, $state['plugin_version'] );
 		$this->assertArrayNotHasKey( 'reason', $state );
 		$this->assertSame( [ 'Klarna auto-enablement: activated.' ], $logged );
+	}
+
+	public function test_activation_suppresses_woocommerce_gateway_enabled_email() {
+		if ( ! class_exists( \WC_Email_Admin_Payment_Gateway_Enabled::class ) ) {
+			$this->markTestSkipped( 'WooCommerce sends this email as a WooCommerce email from 10.7.' );
+		}
+		$this->set_requested_state();
+		$this->sut->init_hooks();
+		$enabled_gateway                        = null;
+		$this->on_payment_method_gateway_enable = function ( $gateway ) use ( &$enabled_gateway ) {
+			$enabled_gateway = $gateway;
+			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the action as WooCommerce does when a gateway is enabled.
+			do_action( 'woocommerce_payment_gateway_enabled', $gateway );
+		};
+		reset_phpmailer_instance();
+
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the capability service does.
+		do_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertTrue( $this->payment_method_gateway_enabled );
+		$this->assertFalse( tests_retrieve_phpmailer_instance()->get_sent() );
+
+		// Enabled again by the merchant afterwards, the gateway gets WooCommerce's email as usual.
+		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the action as WooCommerce does when a gateway is enabled.
+		do_action( 'woocommerce_payment_gateway_enabled', $enabled_gateway );
+		$this->assertNotFalse( tests_retrieve_phpmailer_instance()->get_sent() );
+		reset_phpmailer_instance();
 	}
 
 	public function test_activation_adds_inbox_note_once() {
