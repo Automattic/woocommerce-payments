@@ -121,6 +121,8 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 	 *
 	 * @param int $subscription_id The ID of the subscription to migrate.
 	 * @param int $attempt         The number of times migration has been attempted.
+	 *
+	 * @throws \Exception When the last retry of a failed migration fails too.
 	 */
 	public function migrate_wcpay_subscription( $subscription_id, $attempt = 0 ) {
 		try {
@@ -131,6 +133,11 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 
 			$subscription       = $this->validate_subscription_to_migrate( $subscription_id );
 			$wcpay_subscription = $this->fetch_wcpay_subscription( $subscription );
+
+			if ( $subscription->has_status( 'active' ) && $this->is_renewal_awaiting_collection( $subscription, $wcpay_subscription ) ) {
+				// Cancelling now would stop Stripe collecting the renewal, and the next payment date would move past it.
+				throw new \Exception( sprintf( '---- Deferring migration of subscription #%1$d. Its renewal is due and Stripe has not collected invoice %2$s yet.', $subscription_id, $wcpay_subscription['latest_invoice'] ) );
+			}
 
 			$this->maybe_cancel_wcpay_subscription( $wcpay_subscription );
 
@@ -297,6 +304,40 @@ class WC_Payments_Subscriptions_Migrator extends WCS_Background_Repairer {
 		if ( $updated ) {
 			$subscription->save();
 		}
+	}
+
+	/**
+	 * Whether the subscription's renewal is due and Stripe has not collected the invoice for the period it started.
+	 *
+	 * Stripe creates a period's invoice as a draft and collects it about an hour later. Until it does, the store's next
+	 * payment date is in the past while Stripe's current period has already begun, which is the same picture as a
+	 * collected period whose payment the store did not record. The invoice tells them apart.
+	 *
+	 * @param WC_Subscription $subscription       The WC Subscription being migrated.
+	 * @param array           $wcpay_subscription The subscription data from Stripe.
+	 *
+	 * @return bool
+	 *
+	 * @throws \Exception If the invoice cannot be fetched, so the migration is tried again later.
+	 */
+	private function is_renewal_awaiting_collection( $subscription, $wcpay_subscription ): bool {
+		$next_payment = $subscription->get_time( 'next_payment' );
+		$invoice_id   = $wcpay_subscription['latest_invoice'] ?? '';
+
+		if ( $next_payment <= 0 || $next_payment > time() || ! is_string( $invoice_id ) || '' === $invoice_id ) {
+			return false;
+		}
+
+		try {
+			$invoice = $this->api_client->get_invoice( $invoice_id );
+		} catch ( API_Exception $e ) {
+			throw new \Exception( sprintf( '---- ERROR: Failed to fetch invoice %1$s of subscription #%2$d from Stripe. %3$s', $invoice_id, $subscription->get_id(), $e->getMessage() ) );
+		}
+
+		// The invoice of the current period, the same match WC_Payments_Subscription_Service makes on a payment method change.
+		$is_period_invoice = 'subscription_cycle' === ( $invoice['billing_reason'] ?? '' ) && ( $invoice['period_end'] ?? null ) === ( $wcpay_subscription['current_period_start'] ?? null );
+
+		return $is_period_invoice && in_array( $invoice['status'] ?? '', [ 'draft', 'open' ], true );
 	}
 
 	/**
