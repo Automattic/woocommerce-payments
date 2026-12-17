@@ -261,10 +261,10 @@ importers:
         version: 3.4.2(@stripe/connect-js@3.4.3)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@stripe/react-stripe-js':
         specifier: 6.3.0
-        version: 6.3.0(@stripe/stripe-js@9.4.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
+        version: 6.3.0(@stripe/stripe-js@9.17.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)
       '@stripe/stripe-js':
-        specifier: 9.4.0
-        version: 9.4.0
+        specifier: 9.17.0
+        version: 9.17.0
       '@woocommerce/explat':
         specifier: 3.0.0
         version: 3.0.0
@@ -2747,8 +2747,8 @@ packages:
       react: 19.2.9
       react-dom: 19.2.9
 
-  '@stripe/stripe-js@9.4.0':
-    resolution: {integrity: sha512-zXG86DnoLU5nH2U18tX5ApTE3IAm+txoiPm4YFyEtRS0K5y7ZDH9M8e1Le/cZyI6wvW3BkJn2daZe2FqZOrSSg==}
+  '@stripe/stripe-js@9.17.0':
+    resolution: {integrity: sha512-uidL4OJum5kivsOAQnVfQmYLJ2zdgirtmT0zWgskASZ4TPXxpXQ0MNrzW4NsXB90uEqmPHpSEtciLFbF1QQvNA==}
     engines: {node: '>=12.16'}
 
   '@stylelint/postcss-css-in-js@0.37.3':
@@ -12827,14 +12827,14 @@ snapshots:
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
 
-  '@stripe/react-stripe-js@6.3.0(@stripe/stripe-js@9.4.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
+  '@stripe/react-stripe-js@6.3.0(@stripe/stripe-js@9.17.0)(react-dom@19.2.9(react@19.2.9))(react@19.2.9)':
     dependencies:
-      '@stripe/stripe-js': 9.4.0
+      '@stripe/stripe-js': 9.17.0
       prop-types: 15.8.1
       react: 19.2.9
       react-dom: 19.2.9(react@19.2.9)
 
-  '@stripe/stripe-js@9.4.0': {}
+  '@stripe/stripe-js@9.17.0': {}
 
   '@stylelint/postcss-css-in-js@0.37.3(postcss-syntax@0.36.2)(postcss@8.5.33)(supports-color@8.1.1)':
     dependencies:
