@@ -370,12 +370,6 @@ class Duplicate_Payment_Prevention_Service {
 			return;
 		}
 
-		// Renewal and resubscribe orders can copy the parent order's hash from their subscription.
-		if ( ( function_exists( 'wcs_order_contains_renewal' ) && wcs_order_contains_renewal( $current_order ) )
-			|| ( function_exists( 'wcs_order_contains_resubscribe' ) && wcs_order_contains_resubscribe( $current_order ) ) ) {
-			return;
-		}
-
 		if ( ! $session_order->has_status( wc_get_is_paid_statuses() ) ) {
 			return;
 		}
@@ -391,6 +385,11 @@ class Duplicate_Payment_Prevention_Service {
 		if ( $session_order->get_customer_id() !== $current_order->get_customer_id() ) {
 			return;
 		}
+
+		if ( $this->is_subscription_order_for_another_purchase( $current_order, $session_order ) ) {
+			return;
+		}
+
 		$session_order->add_order_note(
 			sprintf(
 				/* translators: order ID integer number */
@@ -409,6 +408,51 @@ class Duplicate_Payment_Prevention_Service {
 			'result'   => 'success',
 			'redirect' => $return_url,
 		];
+	}
+
+	/**
+	 * Whether a renewal or resubscribe order pays for something other than the paid session order, despite the
+	 * matching cart hash.
+	 *
+	 * A renewal order created from its subscription carries the hash copied from the subscription, such as the parent
+	 * order's, so a matching hash says nothing about the cart. Resubscribe and early renewal orders are created at
+	 * checkout, so a second submission of the same cart creates a second such order for the same subscription, which
+	 * this treats as a duplicate.
+	 *
+	 * The hash can't tell a resubmission from a second, deliberate early renewal of the same subscription: on classic
+	 * checkout, Subscriptions copies the subscription's hash onto every early renewal order, replacing the cart's. That
+	 * second renewal is deleted only while the session still names the first one, paid without its order-received page
+	 * loading. Nothing is charged, and the deletion clears the session, so the shopper's next attempt goes through.
+	 *
+	 * @param WC_Order $current_order Current order in process_payment.
+	 * @param WC_Order $session_order The paid order named in the session.
+	 *
+	 * @return bool True when the current order is a renewal created from its subscription, or renews or resubscribes
+	 *              to a subscription the session order doesn't. False for any other order, which the caller treats
+	 *              as a duplicate.
+	 */
+	private function is_subscription_order_for_another_purchase( WC_Order $current_order, WC_Order $session_order ): bool {
+		if ( ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			return false;
+		}
+
+		foreach ( [ 'renewal', 'resubscribe' ] as $relation ) {
+			$subscriptions = wcs_get_subscriptions_for_order( $current_order, [ 'order_type' => $relation ] );
+			if ( empty( $subscriptions ) ) {
+				continue;
+			}
+
+			if ( 'renewal' === $relation && ! wcs_order_contains_early_renewal( $current_order ) ) {
+				return true;
+			}
+
+			$session_subscriptions = wcs_get_subscriptions_for_order( $session_order, [ 'order_type' => $relation ] );
+
+			// Keyed by subscription ID.
+			return [] === array_intersect_key( $subscriptions, $session_subscriptions );
+		}
+
+		return false;
 	}
 
 	/**
