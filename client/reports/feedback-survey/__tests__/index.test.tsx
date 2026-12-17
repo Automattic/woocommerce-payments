@@ -3,7 +3,6 @@
  */
 import React from 'react';
 import {
-	act,
 	cleanup,
 	render,
 	screen,
@@ -256,11 +255,7 @@ describe( 'ReportFeedbackSurvey', () => {
 			screen.getByLabelText( "What's missing? (optional)" ),
 			'  missing export details  '
 		);
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Send' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Send' } ) );
 
 		await waitFor( () => {
 			expect( mockApiFetch ).toHaveBeenCalledWith( {
@@ -304,11 +299,7 @@ describe( 'ReportFeedbackSurvey', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'This report was helpful' } )
 		);
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Send' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Send' } ) );
 
 		await waitFor( () => {
 			expect( mockApiFetch ).toHaveBeenCalledWith( {
@@ -346,11 +337,7 @@ describe( 'ReportFeedbackSurvey', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'This report was helpful' } )
 		);
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Send' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Send' } ) );
 
 		await waitFor( () => {
 			expect( mockApiFetch ).toHaveBeenCalledWith( {
@@ -377,11 +364,7 @@ describe( 'ReportFeedbackSurvey', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'This report was helpful' } )
 		);
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Send' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Send' } ) );
 
 		expect(
 			await within( container ).findByText(
@@ -417,11 +400,7 @@ describe( 'ReportFeedbackSurvey', () => {
 			{ report_type: 'balance', sentiment: 'up', has_text: false }
 		);
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Send' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Send' } ) );
 
 		await waitFor( () => {
 			expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
@@ -477,11 +456,7 @@ describe( 'ReportFeedbackSurvey', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'This report was helpful' } )
 		);
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Send' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'button', { name: 'Send' } ) );
 
 		await waitFor( () => {
 			expect( screen.getByText( 'Balance summary' ) ).toHaveFocus();

@@ -87,7 +87,7 @@ describe( 'Fraud protection rule toggle tests', () => {
 		[ true, blockName, reviewName ],
 	] )(
 		'shows the threshold and selects the configured action when block is %s',
-		( block, selectedAction, otherAction ) => {
+		async ( block, selectedAction, otherAction ) => {
 			const rule = renderToggle( {
 				enabled: true,
 				block,
@@ -111,7 +111,7 @@ describe( 'Fraud protection rule toggle tests', () => {
 			expect( selected ).toBeChecked();
 			expect( alternative ).not.toBeChecked();
 
-			userEvent.click( alternative );
+			await userEvent.click( alternative );
 
 			expect( alternative ).toBeChecked();
 			expect( selected ).not.toBeChecked();
@@ -121,7 +121,7 @@ describe( 'Fraud protection rule toggle tests', () => {
 		}
 	);
 
-	test( 'clicking the label enables only that rule and makes the form dirty', () => {
+	test( 'clicking the label enables only that rule and makes the form dirty', async () => {
 		renderToggle( { enabled: false, block: false, reviewFeature: false } );
 		const toggle = screen.getByRole( 'checkbox', { name: toggleName } );
 		const otherRule = screen.getByRole( 'checkbox', {
@@ -132,7 +132,7 @@ describe( 'Fraud protection rule toggle tests', () => {
 		expect( otherRule ).toBeChecked();
 		expect( save ).toBeDisabled();
 
-		userEvent.click( screen.getByText( toggleName ) );
+		await userEvent.click( screen.getByText( toggleName ) );
 
 		expect( toggle ).toBeChecked();
 		expect( otherRule ).toBeChecked();
