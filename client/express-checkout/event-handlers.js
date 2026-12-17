@@ -30,7 +30,7 @@ import {
 	transformCartDataForShippingRates,
 	transformPrice,
 } from './transformers/wc-to-stripe';
-import { getSetupFutureUsageForCart } from './utils/subscriptions';
+import { resolveSetupFutureUsage } from './utils/subscriptions';
 
 let lastSelectedAddress = null;
 let lastCartData = null;
@@ -81,7 +81,7 @@ const getElementsUpdateOptionsForCart = ( cartData ) => ( {
 		cartData
 	),
 	...( shouldUseConfirmationTokens()
-		? { setupFutureUsage: getSetupFutureUsageForCart( cartData ) }
+		? { setupFutureUsage: resolveSetupFutureUsage( cartData ) }
 		: {} ),
 } );
 
@@ -241,7 +241,16 @@ export const onConfirmHandler = async (
 			redirectUrl = redirectDetail?.value || '';
 		}
 
-		const confirmationRequest = api.confirmIntent( redirectUrl );
+		const usedIsolatedCart = Boolean(
+			cartApi.cartRequestHeaders?.[
+				'X-WooPayments-Tokenized-Cart-Session'
+			]
+		);
+		const confirmationRequest = api.confirmIntent(
+			redirectUrl,
+			false,
+			usedIsolatedCart
+		);
 
 		// `true` means there is no intent to confirm.
 		if ( confirmationRequest === true ) {

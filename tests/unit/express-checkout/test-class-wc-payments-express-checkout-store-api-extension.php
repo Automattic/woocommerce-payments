@@ -50,7 +50,13 @@ class WC_Payments_Express_Checkout_Store_API_Extension_Test extends WCPAY_UnitTe
 
 		$result = $this->extension->extend_cart_data();
 
-		$this->assertSame( [ 'express_checkout_methods' => [ 'payment_request' ] ], $result );
+		$this->assertSame(
+			[
+				'express_checkout_methods' => [ 'payment_request' ],
+				'setup_future_usage'       => null,
+			],
+			$result
+		);
 	}
 
 	public function test_extend_cart_data_includes_amazon_pay_when_can_use() {
@@ -59,7 +65,13 @@ class WC_Payments_Express_Checkout_Store_API_Extension_Test extends WCPAY_UnitTe
 
 		$result = $this->extension->extend_cart_data();
 
-		$this->assertSame( [ 'express_checkout_methods' => [ 'amazon_pay' ] ], $result );
+		$this->assertSame(
+			[
+				'express_checkout_methods' => [ 'amazon_pay' ],
+				'setup_future_usage'       => null,
+			],
+			$result
+		);
 	}
 
 	public function test_extend_cart_data_includes_both_when_both_pass() {
@@ -69,7 +81,10 @@ class WC_Payments_Express_Checkout_Store_API_Extension_Test extends WCPAY_UnitTe
 		$result = $this->extension->extend_cart_data();
 
 		$this->assertSame(
-			[ 'express_checkout_methods' => [ 'payment_request', 'amazon_pay' ] ],
+			[
+				'express_checkout_methods' => [ 'payment_request', 'amazon_pay' ],
+				'setup_future_usage'       => null,
+			],
 			$result
 		);
 	}
@@ -80,7 +95,43 @@ class WC_Payments_Express_Checkout_Store_API_Extension_Test extends WCPAY_UnitTe
 
 		$result = $this->extension->extend_cart_data();
 
-		$this->assertSame( [ 'express_checkout_methods' => [] ], $result );
+		$this->assertSame(
+			[
+				'express_checkout_methods' => [],
+				'setup_future_usage'       => null,
+			],
+			$result
+		);
+	}
+
+	public function test_extend_cart_data_carries_the_setup_future_usage_for_the_cart() {
+		$this->mock_gateway->method( 'is_payment_request_enabled' )->willReturn( false );
+		$extension = new WC_Payments_Express_Checkout_Store_API_Extension(
+			WC_Payments::get_express_checkout_helper(),
+			$this->mock_gateway
+		);
+
+		// Store API cart requests have no cart or checkout page context.
+		$previous_subscription_state = WC_Subscriptions_Cart::cart_contains_subscription();
+		$contexts                    = [];
+		$record_context              = static function ( $usage, $context ) use ( &$contexts ) {
+			$contexts[] = $context;
+			return $usage;
+		};
+		add_filter( 'wcpay_express_checkout_setup_future_usage', $record_context, 10, 2 );
+		try {
+			WC_Subscriptions_Cart::set_cart_contains_subscription( true );
+			$subscription_data = $extension->extend_cart_data();
+			WC_Subscriptions_Cart::set_cart_contains_subscription( false );
+			$plain_cart_data = $extension->extend_cart_data();
+		} finally {
+			remove_filter( 'wcpay_express_checkout_setup_future_usage', $record_context );
+			WC_Subscriptions_Cart::set_cart_contains_subscription( $previous_subscription_state );
+		}
+
+		$this->assertSame( 'off_session', $subscription_data['setup_future_usage'] );
+		$this->assertNull( $plain_cart_data['setup_future_usage'] );
+		$this->assertSame( [ 'cart', 'cart' ], $contexts );
 	}
 
 	public function test_extend_cart_schema_describes_the_methods_field() {
@@ -90,5 +141,14 @@ class WC_Payments_Express_Checkout_Store_API_Extension_Test extends WCPAY_UnitTe
 		$this->assertSame( 'array', $schema['express_checkout_methods']['type'] );
 		$this->assertSame( 'string', $schema['express_checkout_methods']['items']['type'] );
 		$this->assertTrue( $schema['express_checkout_methods']['readonly'] );
+	}
+
+	public function test_extend_cart_schema_describes_the_setup_future_usage_field() {
+		$schema = $this->extension->extend_cart_schema();
+
+		$this->assertArrayHasKey( 'setup_future_usage', $schema );
+		$this->assertSame( [ 'string', 'null' ], $schema['setup_future_usage']['type'] );
+		$this->assertSame( [ 'off_session', null ], $schema['setup_future_usage']['enum'] );
+		$this->assertTrue( $schema['setup_future_usage']['readonly'] );
 	}
 }

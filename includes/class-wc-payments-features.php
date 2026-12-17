@@ -34,6 +34,7 @@ class WC_Payments_Features {
 	const AMAZON_PAY_FLAG_NAME                                = '_wcpay_feature_amazon_pay';
 	const MC_CACHE_OPTIMIZED_FLAG_NAME                        = '_wcpay_feature_mc_cache_optimized';
 	const REPORTS_AREA_FLAG_NAME                              = '_wcpay_feature_reports_area';
+	const STRIPE_JS_DAHLIA_FLAG_NAME                          = '_wcpay_feature_stripe_js_dahlia';
 
 	/**
 	 * Indicates whether card payments are enabled for this (Stripe) account.
@@ -153,7 +154,7 @@ class WC_Payments_Features {
 			]
 		);
 
-		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $stripe_billing_meta_query_handler, 10, 2 );
+		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $stripe_billing_meta_query_handler, 10 );
 
 		if ( ( is_countable( $subscription_products ) ? count( $subscription_products ) : 0 ) > 0 ) {
 			return true;
@@ -207,6 +208,29 @@ class WC_Payments_Features {
 			&& ( $account['platform_checkout_eligible'] ?? false )
 			&& ! $is_account_rejected
 			&& ! $is_account_under_review;
+	}
+
+	/**
+	 * Checks whether WooPay signs this store's requests instead of attesting them.
+	 *
+	 * The platform decides, per account, which of the two credentials WooPay presents: the
+	 * blog token signature every release used to require, or the attestation envelope that
+	 * replaced it. It answers yes for a store below the release that can verify an envelope,
+	 * and for a newer store put back on the signed path by hand while the replacement is
+	 * proved out.
+	 *
+	 * Read from the cached account payload rather than from the request, so what the store
+	 * accepts cannot be chosen by whoever is calling it.
+	 *
+	 * @return bool
+	 */
+	public static function is_woopay_force_signed_requests_enabled() {
+		// Read directly from cache, ignore cache expiration check: an expired answer is the
+		// one this store has been working from, and guessing instead would change which
+		// credential it accepts at the moment the platform is hardest to reach.
+		$account = WC_Payments::get_database_cache()->get( WCPay\Database_Cache::ACCOUNT_KEY, true );
+
+		return is_array( $account ) && ( $account['platform_woopay_force_signed_requests'] ?? false );
 	}
 
 	/**
@@ -265,9 +289,11 @@ class WC_Payments_Features {
 	/**
 	 * Checks whether the Fraud and Risk Tools welcome tour was dismissed.
 	 *
+	 * @deprecated 11.3.0 The fraud protection welcome tour has been removed.
 	 * @return bool
 	 */
 	public static function is_fraud_protection_welcome_tour_dismissed(): bool {
+		wc_deprecated_function( __METHOD__, '11.3.0' );
 		return '1' === get_option( 'wcpay_fraud_protection_welcome_tour_dismissed', '0' );
 	}
 
@@ -439,6 +465,15 @@ class WC_Payments_Features {
 		$account = WC_Payments::get_database_cache()->get( WCPay\Database_Cache::ACCOUNT_KEY, true );
 
 		return is_array( $account ) && ! ( $account['ece_confirmation_tokens_disabled'] ?? false );
+	}
+
+	/**
+	 * Checks whether Stripe.js should load from the Dahlia release instead of v3. Disabled by default.
+	 *
+	 * @return bool
+	 */
+	public static function is_stripe_js_dahlia_enabled(): bool {
+		return '1' === get_option( self::STRIPE_JS_DAHLIA_FLAG_NAME, '0' );
 	}
 
 	/**

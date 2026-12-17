@@ -8,8 +8,7 @@
 	"extends": [
 		"plugin:jsx-a11y/recommended",
 		"prettier",
-		"plugin:@woocommerce/eslint-plugin/recommended",
-		"prettier/react"
+		"plugin:@woocommerce/eslint-plugin/recommended"
 	],
 	"plugins": [ "jsx-a11y", "jest", "jsdoc-alignment", "wpcalypso" ],
 	"env": {
@@ -53,6 +52,23 @@
 			}
 		],
 		"no-console": "warn",
+		"no-restricted-imports": [
+			"error",
+			{
+				"paths": [
+					{
+						"name": "react",
+						"importNames": [ "use", "useActionState", "useOptimistic" ],
+						"message": "WordPress still uses React 18; React 19-only APIs are not supported."
+					},
+					{
+						"name": "react-dom",
+						"importNames": [ "useFormStatus", "requestFormReset", "preload", "preinit" ],
+						"message": "WordPress still uses React 18; React 19-only APIs are not supported."
+					}
+				]
+			}
+		],
 		"react/no-danger": "off",
 		"react/react-in-jsx-scope": "off",
 		"wpcalypso/import-no-redux-combine-reducers": "off",
@@ -97,10 +113,10 @@
 		"react-hooks/static-components": "error",
 		"react-hooks/purity": "error",
 		"react-hooks/use-memo": "error",
-		/* BEGIN WOOPMNT-6292 — react-hooks v7 new rules, temporarily set to warn until violations are fixed */
+		"react-hooks/immutability": "error",
+		"react-hooks/set-state-in-effect": "error",
+		/* BEGIN WOOPMNT-6292 — react-hooks v7 remaining rule, temporarily set to warn until violations are fixed */
 		"react-hooks/refs": "warn",
-		"react-hooks/set-state-in-effect": "warn",
-		"react-hooks/immutability": "warn",
 		/* END WOOPMNT-6292 */
 		"jest/no-conditional-expect": "off",
 		"jest/valid-title": "off",
@@ -121,6 +137,30 @@
 		]
 	},
 	"overrides": [
+		// Jest reads its per-file configuration from the leading docblock, so
+		// test files carry `@jest-environment*` pragmas that are not JSDoc tags.
+		{
+			"files": [
+				"**/__tests__/**",
+				"**/test/**",
+				"*.test.js",
+				"*.test.ts",
+				"*.test.tsx"
+			],
+			"rules": {
+				"jsdoc/check-tag-names": [
+					"error",
+					{
+						"definedTags": [
+							"format",
+							"jest-environment",
+							"jest-environment-options"
+						]
+					}
+				],
+				"jsdoc/valid-types": "off"
+			}
+		},
 		{
 			"files": [ "*.js", "*.jsx" ],
 			"rules": {
@@ -134,9 +174,7 @@
 			"extends": [
 				"plugin:jsx-a11y/recommended",
 				"plugin:@typescript-eslint/recommended",
-				"prettier",
-				"prettier/react",
-				"prettier/@typescript-eslint"
+				"prettier"
 			],
 			"rules": {
 				"camelcase": "off",
@@ -162,6 +200,18 @@
 				"jsdoc/require-param-type": 0,
 				"jsdoc/require-returns-type": 0,
 				"valid-jsdoc": "off"
+			}
+		},
+		// PR E2E jobs install only tests/e2e/package.json, so an import of a
+		// package listed only in the root package.json fails there with
+		// "Cannot find module". Catch it at lint time instead.
+		{
+			"files": [ "tests/e2e/**" ],
+			"rules": {
+				"import/no-extraneous-dependencies": [
+					"error",
+					{ "packageDir": [ "./tests/e2e" ], "devDependencies": true }
+				]
 			}
 		}
 	]

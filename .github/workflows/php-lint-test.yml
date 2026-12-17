@@ -1,5 +1,8 @@
 name: PHP linting and tests
 
+permissions:
+  contents: read
+
 on:
   pull_request:
   merge_group:
@@ -19,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       # clone the repository
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # enable dependencies caching
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -37,7 +40,7 @@ jobs:
     outputs:
       matrix: ${{ steps.generate_matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: "Load version constants"
         id: vc
         uses: ./.github/actions/load-version-constants
@@ -46,11 +49,20 @@ jobs:
         env:
           GUTENBERG_FOR_PHP_MIN: ${{ steps.vc.outputs.gutenberg_for_php_min }}
         run: |
-          # PHP 7.4+ can use latest Gutenberg
-          echo "matrix={\"php\":[\"7.4\"],\"gutenberg\":[\"latest\"],\"include\":[{\"php\":\"$PHP_MIN_SUPPORTED_VERSION\",\"gutenberg\":\"$GUTENBERG_FOR_PHP_MIN\"}]}" >> $GITHUB_OUTPUT
+          matrix=$(jq -cn \
+            --arg php_min "$PHP_MIN_SUPPORTED_VERSION" \
+            --arg wc_min "$WC_MIN_SUPPORTED_VERSION" \
+            --arg gutenberg_min "$GUTENBERG_FOR_PHP_MIN" \
+            '{include: [
+              {php: $php_min, woocommerce: $wc_min, gutenberg: "latest"},
+              {php: $php_min, woocommerce: $wc_min, gutenberg: $gutenberg_min},
+              {php: "8.3", woocommerce: "latest", gutenberg: "latest"},
+              {php: "8.4", woocommerce: "latest", gutenberg: "latest"}
+            ]}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
   test:
-    name: PHP testing
+    name: PHP testing (${{ matrix.php }}, ${{ matrix.gutenberg }})
     needs: generate-test-matrix
     runs-on: ubuntu-latest
     strategy:
@@ -59,19 +71,19 @@ jobs:
       matrix: ${{ fromJSON(needs.generate-test-matrix.outputs.matrix) }}
     steps:
       # clone the repository
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # enable dependencies caching
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/composer/
           key:  ${{ runner.os }}-composer-${{ hashFiles('composer.json') }}-${{ hashFiles('composer.lock') }}
-      - uses: shivammathur/setup-php@f3e473d116dcccaddc5834248c87452386958240 # 2.37.2
+      - uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
         with:
           php-version: ${{ matrix.php }}
           tools:       composer
-          coverage:    xdebug2
+          coverage:    none
       # run CI checks
       - run: bash bin/run-ci-tests.bash
         env:
-          WC_VERSION: ${{ env.WC_MIN_SUPPORTED_VERSION }}
+          WC_VERSION: ${{ matrix.woocommerce }}
           GUTENBERG_VERSION: ${{ matrix.gutenberg }}

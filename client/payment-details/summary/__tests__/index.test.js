@@ -3,19 +3,28 @@
 /**
  * External dependencies
  */
-import { fireEvent, render, screen, within, act } from '@testing-library/react';
+import {
+	fireEvent,
+	render,
+	screen,
+	within,
+	act,
+	cleanup,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import React from 'react';
-import moment from 'moment';
 
 /**
  * Internal dependencies
  */
 import PaymentDetailsSummary from '../';
+import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import { useAuthorization } from 'wcpay/data/authorizations';
-import { paymentIntentMock } from 'wcpay/data/payment-intents/__tests__/hooks.test';
+import { paymentIntentMock } from 'wcpay/data/payment-intents/__fixtures__';
 import { recordEvent } from 'wcpay/tracks';
 import { _resetOutcomeViewTrackingForTests } from '../../dispute-outcome/tracks';
+import { overrideProperty } from 'jest-utils/browser-state';
+import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 
 // Mock dateI18n
 jest.mock( '@wordpress/date', () => ( {
@@ -170,10 +179,14 @@ const expandAccordion = ( title ) => {
 };
 
 describe( 'PaymentDetailsSummary', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
+	let restoreSettings;
+	let restoreNow;
+	let restoreAnnouncements;
 
-		global.wcpaySettings = {
+	beforeEach( () => {
+		restoreAnnouncements = preserveWordPressAnnouncements();
+
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
 			accountStatus: {
 				country: 'US',
 			},
@@ -207,26 +220,24 @@ describe( 'PaymentDetailsSummary', () => {
 				isDisputeIssuerEvidenceEnabled: false,
 				isDisputeOutcomeViewEnabled: false,
 			},
-		};
+		} );
 
-		// mock Date.now that moment library uses to get current date for testing purposes
-		Date.now = jest.fn( () =>
-			new Date( '2023-09-08T12:33:37.000Z' ).getTime()
-		);
+		const now = Date.parse( '2023-09-08T12:33:37.000Z' );
+		restoreNow = overrideProperty( Date, 'now', () => now );
 	} );
 
 	afterEach( () => {
-		Date.now = () => new Date().getTime();
+		try {
+			cleanup();
+		} finally {
+			restoreNow();
+			restoreSettings();
+			restoreAnnouncements();
+		}
 	} );
 
 	test( 'correctly renders a charge', () => {
 		expect( renderCharge( getBaseCharge() ) ).toMatchSnapshot();
-		// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-		// @ts-ignore
-		expect( console ).toHaveWarnedWith(
-			// eslint-disable-next-line max-len
-			'List with items prop is deprecated is deprecated and will be removed in version 9.0.0. Note: See ExperimentalList / ExperimentalListItem for the new API that will replace this component in future versions.'
-		);
 	} );
 
 	test( 'correctly renders when payment intent is missing', () => {
@@ -265,6 +276,58 @@ describe( 'PaymentDetailsSummary', () => {
 		expect( container ).toMatchSnapshot();
 	} );
 
+	test( 'renders refund failure without deducting the failed refund', () => {
+		const charge = getBaseCharge();
+		charge.refunded = false;
+		charge.amount_refunded = 2000;
+		charge.refunds?.data.push( {
+			status: 'failed',
+			balance_transaction: {
+				amount: -charge.amount_refunded,
+				currency: 'usd',
+			},
+		} );
+
+		renderCharge( charge );
+
+		screen.getByText( 'Refund failure' );
+		expect( screen.queryByText( /Refunded:/i ) ).not.toBeInTheDocument();
+	} );
+
+	test( 'renders a partially captured charge as paid at the captured amount', async () => {
+		const charge = getBaseCharge();
+		charge.amount_captured = 1000;
+		charge.amount_refunded = 1000;
+		charge.refunded = false;
+		charge.refunds?.data.push( {
+			status: 'succeeded',
+			balance_transaction: {
+				amount: -1000,
+				currency: 'usd',
+				reporting_category: 'partial_capture_reversal',
+			},
+		} );
+
+		renderCharge( charge );
+
+		screen.getByText( 'Paid' );
+		screen.getByText( '$10.00' );
+		screen.getByText( /^Authorized: \$20\.00/ );
+		expect( screen.queryByText( /Refunded:/i ) ).not.toBeInTheDocument();
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: /Transaction actions/i } )
+		);
+		await userEvent.click(
+			await screen.findByRole( 'menuitem', { name: 'Refund in full' } )
+		);
+		expect(
+			await screen.findByText( /This will issue a full refund of/ )
+		).toHaveTextContent(
+			'This will issue a full refund of $10.00 to the customer.'
+		);
+	} );
+
 	test( 'renders the Tap to Pay channel from metadata with ios COTS_DEVICE', () => {
 		const charge = getBaseCharge();
 		const metadata = createTapToPayMetadata( 'COTS_DEVICE', 'ios' );
@@ -299,22 +362,44 @@ describe( 'PaymentDetailsSummary', () => {
 	} );
 
 	test( 'renders loading state', () => {
-		expect( renderCharge( {}, true ) ).toMatchSnapshot();
+		expect( renderCharge( {}, {}, true ) ).toMatchSnapshot();
 	} );
 
-	describe( 'capture notification and fraud buttons', () => {
-		beforeAll( () => {
-			// Mock current date and time to fixed value in moment
-			const fixedCurrentDate = new Date( '2023-01-01T01:00:00.000Z' );
-			jest.spyOn( Date, 'now' ).mockImplementation( () =>
-				fixedCurrentDate.getTime()
+	describe( 'refund-modal opener registered for sibling surfaces', () => {
+		test( 'ignores invocations while the charge is still loading', () => {
+			let openRefundModal;
+			renderCharge( {}, {}, true, {
+				onRegisterRefundOpener: ( open ) => ( openRefundModal = open ),
+			} );
+
+			act( () => openRefundModal() );
+
+			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
+			expect( recordEvent ).not.toHaveBeenCalledWith(
+				'payments_transactions_details_refund_modal_open',
+				expect.anything()
 			);
 		} );
 
-		afterAll( () => {
-			jest.spyOn( Date, 'now' ).mockRestore();
-		} );
+		test( 'opens the refund modal once the charge has loaded', () => {
+			let openRefundModal;
+			renderCharge( getBaseCharge(), {}, false, {
+				onRegisterRefundOpener: ( open ) => ( openRefundModal = open ),
+			} );
 
+			act( () => openRefundModal() );
+
+			expect(
+				screen.getByRole( 'dialog', { name: 'Refund transaction' } )
+			).toBeInTheDocument();
+			expect( recordEvent ).toHaveBeenCalledWith(
+				'payments_transactions_details_refund_modal_open',
+				{ payment_intent_id: 'pi_abc' }
+			);
+		} );
+	} );
+
+	describe( 'capture notification and fraud buttons', () => {
 		test( 'renders capture section correctly', () => {
 			mockUseAuthorization.mockReturnValueOnce( {
 				authorization: {
@@ -322,7 +407,7 @@ describe( 'PaymentDetailsSummary', () => {
 					charge_id: 'ch_mock',
 					amount: 1000,
 					currency: 'usd',
-					created: moment.utc().format(),
+					created: '2023-09-08T12:33:37Z',
 					order_id: 123,
 					risk_level: 1,
 					customer_country: 'US',
@@ -343,9 +428,33 @@ describe( 'PaymentDetailsSummary', () => {
 			expect(
 				screen.getByRole( 'button', { name: /Capture/i } )
 			).toBeInTheDocument();
+			expect(
+				screen.getByTitle( 'Sep 15, 2023 / 12:33pm' )
+			).toHaveTextContent( '7 days' );
 
 			expect( container ).toMatchSnapshot();
 		} );
+
+		test.each( [
+			[ '2023-09-08T12:33:37Z', 'Oct 6, 2023 / 12:00am', '27 days' ],
+			[ '2023-08-12T23:59:59Z', 'Sep 9, 2023 / 12:00am', '11 hours' ],
+		] )(
+			'counts down to midnight UTC for Klarna charges from %s',
+			( created, deadline, remaining ) => {
+				mockUseAuthorization.mockReturnValueOnce( {
+					authorization: { captured: false, created },
+				} );
+				const charge = getBaseCharge();
+				charge.captured = false;
+				charge.payment_method_details.type = PAYMENT_METHOD_IDS.KLARNA;
+
+				renderCharge( charge );
+
+				expect( screen.getByTitle( deadline ) ).toHaveTextContent(
+					remaining
+				);
+			}
+		);
 
 		test( 'renders the fraud outcome buttons', () => {
 			mockUseAuthorization.mockReturnValueOnce( {
@@ -354,7 +463,7 @@ describe( 'PaymentDetailsSummary', () => {
 					charge_id: 'ch_mock',
 					amount: 1000,
 					currency: 'usd',
-					created: new Date( Date.now() ).toISOString(),
+					created: '2023-09-08T12:33:37Z',
 					order_id: 123,
 					risk_level: 1,
 					customer_country: 'US',
@@ -385,6 +494,9 @@ describe( 'PaymentDetailsSummary', () => {
 			expect(
 				screen.queryByRole( 'button', { name: /Capture/i } )
 			).not.toBeInTheDocument();
+			expect(
+				screen.getByTitle( 'Sep 15, 2023 / 12:33pm' )
+			).toHaveTextContent( '7 days' );
 
 			expect(
 				screen.getAllByText( ( content, element ) => {
@@ -407,6 +519,7 @@ describe( 'PaymentDetailsSummary', () => {
 		charge.disputed = true;
 		charge.dispute = getBaseDispute();
 		charge.dispute.status = 'needs_response';
+		charge.payment_method_details.card.issuer = 'Chase Bank';
 
 		renderCharge( charge );
 
@@ -415,6 +528,12 @@ describe( 'PaymentDetailsSummary', () => {
 			/The cardholder claims this is an unauthorized transaction/,
 			{ ignore: '.a11y-speak-region' }
 		);
+		expect(
+			screen.getByText(
+				/to challenge the dispute with your customer's bank, Chase Bank\./i,
+				{ ignore: '.a11y-speak-region' }
+			)
+		).toBeInTheDocument();
 
 		// Don't render the staged evidence message
 		expect(
@@ -804,7 +923,7 @@ describe( 'PaymentDetailsSummary', () => {
 
 		const container = renderCharge( charge );
 		expect(
-			screen.queryByText( /Deducted: \$-15.00/i )
+			screen.queryByText( /Deducted: -\$15\.00/i )
 		).not.toBeInTheDocument();
 		expect(
 			screen.queryByRole( 'button', {
@@ -812,6 +931,100 @@ describe( 'PaymentDetailsSummary', () => {
 			} )
 		).not.toBeInTheDocument();
 		expect( container ).toMatchSnapshot();
+	} );
+
+	test( 'labels a zero-fee dispute as deducted, not refunded', () => {
+		// The label keys on the dispute, not the dispute fee: the disputed
+		// amount left the account as a deduction whether or not a fee rode
+		// along with it.
+		const charge = getBaseCharge();
+		charge.disputed = true;
+		charge.dispute = getBaseDispute();
+		charge.dispute.balance_transactions = [
+			{
+				amount: -2000,
+				currency: 'usd',
+				fee: 0,
+				reporting_category: 'dispute',
+			},
+		];
+
+		renderCharge( charge );
+
+		expect( screen.getByText( /Deducted:/i ) ).toBeInTheDocument();
+		expect( screen.queryByText( /Refunded:/i ) ).not.toBeInTheDocument();
+	} );
+
+	test( 'labels a refund on a charge with an inquiry as refunded', () => {
+		// An inquiry withdraws nothing, so the only money that moved is the
+		// customer refund. The label must not follow the mere presence of a
+		// dispute record.
+		const charge = getBaseCharge();
+		charge.amount_refunded = 1000;
+		charge.refunds = {
+			data: [
+				{
+					amount: 1000,
+					currency: 'usd',
+					balance_transaction: {
+						amount: -1000,
+						currency: 'usd',
+						fee: 0,
+					},
+				},
+			],
+		};
+		charge.disputed = true;
+		charge.dispute = getBaseDispute();
+		charge.dispute.status = 'warning_needs_response';
+		charge.dispute.balance_transactions = [];
+
+		renderCharge( charge );
+
+		expect( screen.getByText( /Refunded:/i ) ).toBeInTheDocument();
+		expect( screen.queryByText( /Deducted:/i ) ).not.toBeInTheDocument();
+	} );
+
+	test( 'labels a refund on a charge with a won dispute as refunded', () => {
+		// The dispute rows net to zero, so nothing was deducted; the refund is
+		// the only withdrawal.
+		const charge = getBaseCharge();
+		charge.amount_refunded = 1000;
+		charge.refunds = {
+			data: [
+				{
+					amount: 1000,
+					currency: 'usd',
+					balance_transaction: {
+						amount: -1000,
+						currency: 'usd',
+						fee: 0,
+					},
+				},
+			],
+		};
+		charge.disputed = true;
+		charge.dispute = getBaseDispute();
+		charge.dispute.status = 'won';
+		charge.dispute.balance_transactions = [
+			{
+				amount: -2000,
+				currency: 'usd',
+				fee: 1500,
+				reporting_category: 'dispute',
+			},
+			{
+				amount: 2000,
+				currency: 'usd',
+				fee: -1500,
+				reporting_category: 'dispute_reversal',
+			},
+		];
+
+		renderCharge( charge );
+
+		expect( screen.getByText( /Refunded:/i ) ).toBeInTheDocument();
+		expect( screen.queryByText( /Deducted:/i ) ).not.toBeInTheDocument();
 	} );
 
 	test( 'renders the fee breakdown tooltip of a disputed charge', async () => {
@@ -1243,16 +1456,29 @@ describe( 'PaymentDetailsSummary', () => {
 			const container = renderCharge( charge );
 
 			expect(
-				screen.getByRole( 'button', { name: /Refund/i } )
-			).toBeInTheDocument();
-
-			expect(
 				screen.getByText(
 					/This transaction is not connected to order. Investigate this purchase and refund the transaction as needed./
 				)
 			).toBeInTheDocument();
 
 			expect( container ).toMatchSnapshot();
+
+			userEvent.click( screen.getByRole( 'button', { name: 'Refund' } ) );
+			const dialog = screen.getByRole( 'dialog', {
+				name: 'Refund transaction',
+			} );
+			expect( dialog ).toHaveTextContent(
+				'This will issue a full refund of $20.00 to the customer.'
+			);
+			expect(
+				within( dialog ).queryByRole( 'link', {
+					name: /Go to the order/i,
+				} )
+			).not.toBeInTheDocument();
+			userEvent.click(
+				within( dialog ).getByRole( 'button', { name: 'Cancel' } )
+			);
+			expect( dialog ).not.toBeInTheDocument();
 		} );
 
 		test( 'does not render notice if order present', () => {

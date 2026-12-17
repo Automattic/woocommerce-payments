@@ -4,22 +4,35 @@
 import scrollToFirstFieldError from '../scroll-to-first-field-error';
 
 describe( 'scrollToFirstFieldError()', () => {
+	let fixture;
+
 	beforeEach( () => {
-		window.matchMedia = jest.fn().mockReturnValue( { matches: false } );
+		jest.spyOn( window, 'matchMedia' ).mockReturnValue( {
+			matches: false,
+		} );
+		fixture = document.createElement( 'div' );
+		document.body.appendChild( fixture );
 	} );
 
 	afterEach( () => {
-		document.body.innerHTML = '';
+		jest.restoreAllMocks();
+		fixture.remove();
 	} );
 
 	it( 'scrolls to and focuses the input for the first field in details', () => {
-		document.body.innerHTML =
-			'<input id="account-business-support-phone-input" />';
+		fixture.innerHTML =
+			'<input id="account-business-support-phone-input" /><input id="account-business-name-input" />';
 		const element = document.getElementById(
 			'account-business-support-phone-input'
 		);
 		element.scrollIntoView = jest.fn();
-		element.focus = jest.fn();
+		const focus = jest.spyOn( element, 'focus' );
+
+		const secondElement = document.getElementById(
+			'account-business-name-input'
+		);
+		secondElement.scrollIntoView = jest.fn();
+		const secondFocus = jest.spyOn( secondElement, 'focus' );
 
 		scrollToFirstFieldError( {
 			account_business_support_phone: {
@@ -27,18 +40,24 @@ describe( 'scrollToFirstFieldError()', () => {
 				message: 'Invalid phone number.',
 				data: null,
 			},
+			account_business_name: { message: 'Invalid name.' },
 		} );
 
 		expect( element.scrollIntoView ).toHaveBeenCalledWith( {
 			behavior: 'smooth',
 			block: 'center',
 		} );
-		expect( element.focus ).toHaveBeenCalledWith( { preventScroll: true } );
+		expect( focus ).toHaveBeenCalledWith( { preventScroll: true } );
+		expect( element ).toHaveFocus();
+		expect( secondElement.scrollIntoView ).not.toHaveBeenCalled();
+		expect( secondFocus ).not.toHaveBeenCalled();
 	} );
 
 	it( 'uses reduced motion when prefers-reduced-motion is set', () => {
-		window.matchMedia = jest.fn().mockReturnValue( { matches: true } );
-		document.body.innerHTML =
+		window.matchMedia.mockImplementation( ( query ) => ( {
+			matches: query === '(prefers-reduced-motion: reduce)',
+		} ) );
+		fixture.innerHTML =
 			'<input id="account-business-support-phone-input" />';
 		const element = document.getElementById(
 			'account-business-support-phone-input'
@@ -57,7 +76,7 @@ describe( 'scrollToFirstFieldError()', () => {
 	} );
 
 	it( 'falls back to the hyphenated convention for any field key', () => {
-		document.body.innerHTML = '<input id="account-business-name-input" />';
+		fixture.innerHTML = '<input id="account-business-name-input" />';
 		const element = document.getElementById(
 			'account-business-name-input'
 		);

@@ -5,10 +5,10 @@
  */
 import { __ } from '@wordpress/i18n';
 import { Timeline } from '@woocommerce/components';
-import { Card, CardBody, CardHeader } from '@wordpress/components';
 /**
  * Internal dependencies
  */
+import { Card, CardBody, CardHeader } from 'wcpay/components/card';
 import { useTimeline } from 'wcpay/data/timeline';
 import mapTimelineEvents from './map-events';
 import Loadable, { LoadableBlock } from 'components/loadable';
@@ -19,11 +19,21 @@ const PaymentDetailsTimeline = ( {
 	paymentIntentId,
 	bankName,
 	disputeOrder,
+	onRefund,
+	klarnaLossReasons,
+	releasedTransactionIds,
 } ) => {
 	const { timeline, timelineError, isLoading } =
 		useTimeline( paymentIntentId );
 
-	const items = mapTimelineEvents( timeline, bankName, disputeOrder );
+	const items = mapTimelineEvents(
+		timeline,
+		bankName,
+		disputeOrder,
+		onRefund,
+		klarnaLossReasons,
+		releasedTransactionIds
+	);
 
 	return (
 		<Card size="large">

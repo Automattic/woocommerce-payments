@@ -59,10 +59,10 @@ class Refund_Charge_Test extends WCPAY_UnitTestCase {
 		$request->set_charge( '1' );
 	}
 
-	public function test_py_prefix_will_not_throw_exception() {
+	public function test_request_uses_alternate_charge_id() {
 		$request = new Refund_Charge( $this->mock_api_client, $this->mock_wc_payments_http_client );
 		$request->set_charge( 'py_xyz' );
-		$this->addToAssertionCount( 1 ); // We're not asserting anything, just not expecting an exception.
+		$this->assertSame( 'py_xyz', $request->get_params()['charge'] );
 	}
 
 	public function test_refund_charge_request_class_is_created() {
@@ -107,6 +107,30 @@ class Refund_Charge_Test extends WCPAY_UnitTestCase {
 		$params = $request->get_params();
 		$this->assertNull( $params['reason'] );
 		$this->assertSame( 'Customer changed their mind', $params['metadata']['merchant_refund_reason'] );
+	}
+
+	public function test_full_reason_preserves_metadata_at_character_limit() {
+		$request = new Refund_Charge( $this->mock_api_client, $this->mock_wc_payments_http_client );
+		$request->set_charge( 'ch_mock' );
+		$request->set_full_reason( str_repeat( 'a', 500 ) );
+
+		$this->assertSame( str_repeat( 'a', 500 ), $request->get_params()['metadata']['merchant_refund_reason'] );
+	}
+
+	public function test_full_reason_truncates_metadata_above_character_limit() {
+		$request = new Refund_Charge( $this->mock_api_client, $this->mock_wc_payments_http_client );
+		$request->set_charge( 'ch_mock' );
+		$request->set_full_reason( str_repeat( 'a', 501 ) );
+
+		$this->assertSame( str_repeat( 'a', 500 ), $request->get_params()['metadata']['merchant_refund_reason'] );
+	}
+
+	public function test_full_reason_truncates_multibyte_metadata_by_character() {
+		$request = new Refund_Charge( $this->mock_api_client, $this->mock_wc_payments_http_client );
+		$request->set_charge( 'ch_mock' );
+		$request->set_full_reason( str_repeat( 'é', 500 ) . 'x' );
+
+		$this->assertSame( str_repeat( 'é', 500 ), $request->get_params()['metadata']['merchant_refund_reason'] );
 	}
 
 	public function test_full_reason_with_empty_reason_sets_nothing() {

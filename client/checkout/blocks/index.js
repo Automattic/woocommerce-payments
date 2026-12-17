@@ -27,6 +27,7 @@ import {
 } from 'wcpay/express-checkout/block-buttons';
 
 import { getDeferredIntentCreationUPEFields } from './payment-elements';
+import { startPlaceOrderGuardOnCheckoutBlock } from './guard-place-order';
 import { handleWooPayEmailInput } from '../woopay/email-input-iframe';
 import { recordUserEvent } from 'tracks';
 import wooPayExpressCheckoutPaymentMethod from '../woopay/express-button/woopay-express-checkout-payment-method';
@@ -79,7 +80,12 @@ Object.entries( enabledPaymentMethodsConfig )
 				api,
 				upeConfig.testingInstructions
 			),
-			savedTokenComponent: <SavedTokenHandler api={ api } />,
+			savedTokenComponent: (
+				<SavedTokenHandler
+					api={ api }
+					gatewayId={ upeConfig.gatewayId }
+				/>
+			),
 			canMakePayment: ( cartData ) => {
 				const billingCountry = cartData.billingAddress.country;
 				const needsPayment = cartData.cart.cartNeedsPayment;
@@ -100,6 +106,8 @@ Object.entries( enabledPaymentMethodsConfig )
 			},
 		} );
 	} );
+
+startPlaceOrderGuardOnCheckoutBlock( enabledPaymentMethodsConfig );
 
 const addCheckoutTracking = () => {
 	const placeOrderButton = document.getElementsByClassName(

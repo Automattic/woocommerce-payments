@@ -1,5 +1,8 @@
 name: "Release - Create release PRs"
 
+permissions:
+  contents: read
+
 # This action will run inside the release code freeze workflow or when it is triggered manually
 on:
   workflow_call:
@@ -24,7 +27,7 @@ on:
         value: ${{ jobs.prepare-release.outputs.release-pr-id }}
       develop-pr-url:
         description: "URL of the develop sync PR created"
-        value: ${{ jobs.prepare-release.outputs.develop-pr-url }}
+        value: ${{ jobs.sync-develop.outputs.develop-pr-url }}
 
 
   workflow_dispatch:
@@ -60,19 +63,22 @@ defaults:
 
 jobs:
   prepare-release:
+    permissions:
+      contents: write
+      pull-requests: write
     name: "Prepare a stable release"
     runs-on: ubuntu-latest
     outputs:
       branch: ${{ steps.create_branch.outputs.branch-name }}
+      version: ${{ steps.create_branch.outputs.trimmed-version }}
       release-pr-id: ${{ steps.create-pr-to-trunk.outputs.RELEASE_PR_ID }}
-      develop-pr-url: ${{ steps.open-develop-pr.outputs.DEVELOP_PR_URL }}
     env:
       RELEASE_VERSION: ${{ inputs.releaseVersion }}
       RELEASE_DATE_STRING: ${{ inputs.releaseDateString }}
 
     steps:
       - name: "Checkout repository"
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: "Set up repository"
         uses: ./.github/actions/setup-repo
@@ -126,42 +132,41 @@ jobs:
           CHANGELOG: ${{ steps.generate_changelog.outputs.changelog }}
           RELEASE_VERSION: ${{ steps.create_branch.outputs.trimmed-version }}
         run: |
-          PR_BODY=$(echo -e ":warning: Please do not merge the PR from the GitHub interface. :warning:\n\n Instead, you can use the following command:\n\`\`\`\n git checkout $BRANCH_NAME && git pull \n git checkout trunk && git pull \n git merge --no-ff $BRANCH_NAME -m 'Merge $BRANCH_NAME into trunk' \n git push origin trunk \n\`\`\` \n Changelog: \n\`\`\`\n${CHANGELOG}\n\`\`\`")
-          PR_URL=$(gh pr create --title "Release branch for $RELEASE_VERSION" --body="$PR_BODY" --base="trunk")
+          # The changelog output is escaped for sed (see the process-changelog action): undo it here.
+          # Backslashes are doubled and line breaks are stored as \n, which %b reverses; ampersands are stored as \&.
+          CHANGELOG=$(printf '%b' "$CHANGELOG")
+          CHANGELOG=${CHANGELOG//\\&/"&"}
+          # The body goes through a file, so the Markdown below reads as it renders.
+          # The heredoc expands variables; backticks are escaped to keep them literal.
+          PR_BODY_FILE="$(mktemp)"
+          cat > "$PR_BODY_FILE" <<PR_BODY_END
+          > [!WARNING]
+          > **Don't merge this PR with the GitHub merge button, and don't enable auto-merge on it.**
+          > This repository only allows squash merges. Squashing would turn the whole release into one new commit on \`trunk\`, so \`trunk\` would not contain the release branch's commits. The \`$RELEASE_VERSION\` tag would then sit on a commit with no history, and the next release PR would conflict with \`trunk\` even more. A local \`--no-ff\` merge keeps every release commit in \`trunk\`'s history.
+
+          Merge it locally, after the deploy simulation has passed:
+
+          \`\`\`
+          git fetch origin
+          git checkout trunk && git pull --ff-only origin trunk
+          git merge --no-ff origin/$BRANCH_NAME -m 'Merge $BRANCH_NAME into trunk'
+          git push origin trunk
+          \`\`\`
+
+          Before you push:
+          - This PR needs an approving review from a member of \`@Automattic/pci-guardians\`, and the required checks must be green on its head. Without them, \`trunk\`'s branch protection rejects the push (GH006), and admins can't bypass it.
+          - The live deploy (\`Deploy - WordPress.org\` with \`branch\` = \`trunk\` and \`simulate\` unticked) runs after this merge.
+
+          Changelog:
+          \`\`\`
+          ${CHANGELOG}
+          \`\`\`
+          PR_BODY_END
+          PR_URL=$(gh pr create --title "Release branch for $RELEASE_VERSION" --body-file "$PR_BODY_FILE" --base="trunk")
           PR_ID=${PR_URL##*/}
           if [[ $PR_ID =~ ^[0-9]+$ ]]; then
             echo "RELEASE_PR_ID=$PR_ID" >> $GITHUB_OUTPUT
           fi
-
-      - name: "Cherry-pick changelog commit onto develop branch"
-        if: ${{ ! inputs.dry-run }}
-        env:
-          RELEASE_BRANCH: ${{ steps.create_branch.outputs.branch-name }}
-        run: |
-          git fetch origin develop "$RELEASE_BRANCH"
-          CHANGELOG_COMMIT=$(git rev-parse origin/"$RELEASE_BRANCH")
-          DEVELOP_BRANCH="changelog-for-develop/${RELEASE_BRANCH#release/}"
-          git checkout -b "$DEVELOP_BRANCH" origin/develop
-          git cherry-pick "$CHANGELOG_COMMIT"
-          git push origin "$DEVELOP_BRANCH"
-          echo "DEVELOP_BRANCH=$DEVELOP_BRANCH" >> "$GITHUB_ENV"
-
-      - name: "Open PR against develop"
-        id: open-develop-pr
-        if: ${{ ! inputs.dry-run }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.BOTWOO_TOKEN }}
-          RELEASE_VERSION: ${{ steps.create_branch.outputs.trimmed-version }}
-          RELEASE_PR_ID: ${{ steps.create-pr-to-trunk.outputs.RELEASE_PR_ID }}
-        run: |
-          PR_BODY=$(echo -e "> [!NOTE]\n> As the release lead, please approve and merge this PR after the code freeze process is done successfully.\n\nApplies the changelog entries from \`release/$RELEASE_VERSION\` to \`develop\` so that \`develop\` stays in sync without a \`trunk → develop\` merge.\n\nRelated release PR: #${RELEASE_PR_ID}")
-          DEVELOP_PR_URL=$(gh pr create \
-            --title "Changelog for develop from version $RELEASE_VERSION" \
-            --body "$PR_BODY" \
-            --base develop \
-            --head "$DEVELOP_BRANCH")
-          echo "DEVELOP_PR_URL=$DEVELOP_PR_URL" >> "$GITHUB_ENV"
-          echo "DEVELOP_PR_URL=$DEVELOP_PR_URL" >> "$GITHUB_OUTPUT"
 
       - name: "Add comment to PR to trunk"
         if: ${{ ! inputs.dry-run }}
@@ -171,9 +176,7 @@ jobs:
         run: |
           gh pr comment https://github.com/Automattic/woocommerce-payments/pull/$RELEASE_PR_ID --body="### Release zip build & Smoke tests
 
-          Check status of zip file build & smoke tests at https://github.com/Automattic/woocommerce-payments/actions/runs/${GITHUB_RUN_ID}
-
-          Related develop sync PR: $DEVELOP_PR_URL"
+          Check status of zip file build & smoke tests at https://github.com/Automattic/woocommerce-payments/actions/runs/${GITHUB_RUN_ID}"
 
       - name: "Dry-run summary"
         # Run even if an earlier step failed, so the diff is always reported
@@ -201,6 +204,15 @@ jobs:
             git status --short
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  sync-develop:
+    name: "Sync develop"
+    needs: prepare-release
+    if: ${{ ! inputs.dry-run }}
+    uses: ./.github/workflows/release-sync-develop.yml
+    with:
+      releaseVersion: ${{ needs.prepare-release.outputs.version }}
+    secrets: inherit
 
   build-zip-and-run-smoke-tests:
     name: "Build zip & Run smoke tests"

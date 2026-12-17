@@ -125,7 +125,7 @@ const CheckoutPageSaveUser = ( { isBlocksCheckout } ) => {
 						woopay_user_phone_field: {
 							full: phoneNumber,
 						},
-				  };
+					};
 
 			request(
 				buildAjaxURL(
@@ -133,7 +133,7 @@ const CheckoutPageSaveUser = ( { isBlocksCheckout } ) => {
 					'set_woopay_phone_number'
 				),
 				{
-					_ajax_nonce: getConfig( 'woopaySessionNonce' ),
+					_ajax_nonce: getConfig( 'woopaySaveUserNonce' ),
 					...data,
 				}
 			).then( () => {
@@ -153,6 +153,8 @@ const CheckoutPageSaveUser = ( { isBlocksCheckout } ) => {
 			setPhoneNumber( getPhoneFieldValue() );
 		} else {
 			setPhoneNumber( '' );
+			onPhoneValidationChange( null );
+			clearValidationError( errorId );
 			if ( isBlocksCheckout ) {
 				sendExtensionData( true );
 			}
@@ -181,10 +183,6 @@ const CheckoutPageSaveUser = ( { isBlocksCheckout } ) => {
 
 	useEffect( () => {
 		if ( ! isSaveDetailsChecked ) {
-			clearValidationError( errorId );
-			if ( isPhoneValid !== null ) {
-				onPhoneValidationChange( null );
-			}
 			return;
 		}
 

@@ -1,4 +1,7 @@
 name: I18N Weekly Release
+
+permissions:
+  contents: read
 on:
   schedule:
     - cron: '0 20 * * 0'
@@ -7,17 +10,19 @@ jobs:
   i18n-release:
     name: Release
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       # clone the repository
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Install pnpm via corepack (bundled with Node); pnpm/action-setup is
       # blocked by the Automattic enterprise Actions allowlist.
       - run: corepack enable
 
       # Use project specific node version
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: '.nvmrc'
           cache: 'pnpm'
@@ -122,13 +127,14 @@ jobs:
           echo "Translations update triggered."
 
   notify-failure:
+    permissions: {}
     name: "Notify Slack on failure"
     needs: i18n-release
     if: failure()
     runs-on: ubuntu-latest
     steps:
       - name: "Slack ping"
-        uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.CODE_FREEZE_SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook

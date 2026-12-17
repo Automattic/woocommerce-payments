@@ -14,10 +14,13 @@ import clsx from 'clsx';
  * Internal dependencies
  */
 import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
+import { usePlaceOrderCheck } from './use-place-order-check';
 import { useCustomerData, getStripeElementOptions } from './utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
+import { getPaymentDetailsLoadingMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
+import { getLinkEmail } from 'wcpay/checkout/utils/upe';
 import { CardSkeleton } from './components/card-skeleton';
 import { ApmSkeleton } from './components/apm-skeleton';
 import SkeletonContext from './components/skeleton-context';
@@ -46,6 +49,15 @@ const getFraudPreventionToken = () => {
 
 const noop = () => null;
 
+const LINK_EMAIL_DEBOUNCE_MS = 750;
+
+const STRIPE_READY_TIMEOUT_MS = 10000;
+const createDeferred = () => {
+	let resolve;
+	const promise = new Promise( ( r ) => ( resolve = r ) );
+	return { promise, resolve };
+};
+
 const PaymentProcessor = ( {
 	api,
 	activePaymentMethod,
@@ -63,6 +75,14 @@ const PaymentProcessor = ( {
 } ) => {
 	const elements = useElements();
 	const hasLoadErrorRef = useRef( false );
+	// Settles once the Payment Element is ready or has failed to load.
+	// `elements.submit()` never settles if it's called before that, which
+	// leaves the checkout spinning forever when a shopper clicks
+	// "Place Order" while a payment method without fields is still loading.
+	const elementSettledRef = useRef( null );
+	if ( elementSettledRef.current == null ) {
+		elementSettledRef.current = createDeferred();
+	}
 
 	const [ isStripeReady, setIsStripeReady ] = useState( false );
 	const [ showSkeleton, setShowSkeleton ] = useState( true );
@@ -114,105 +134,139 @@ const PaymentProcessor = ( {
 
 	const handleStripeReady = useCallback( () => {
 		setIsStripeReady( true );
+		elementSettledRef.current.resolve();
 	}, [] );
 
 	const paymentMethodsConfig = getUPEConfig( 'paymentMethodsConfig' );
 	const isTestMode = getUPEConfig( 'testMode' );
 	const gatewayId = upeMethods[ paymentMethodId ].gatewayId;
 	const gatewayConfig = getPaymentMethods()[ gatewayId ];
+	const markCheckObserverRegistered = usePlaceOrderCheck( gatewayId );
 	const billingData = useCustomerData();
 
-	useEffect(
-		() =>
-			onPaymentSetup( () => {
-				async function handlePaymentProcessing() {
-					if ( gatewayId !== activePaymentMethod ) {
-						return;
-					}
+	const checkoutLinkEmail = isCardMethod
+		? getLinkEmail( billingData.email )
+		: undefined;
+	const [ linkEmail, setLinkEmail ] = useState( checkoutLinkEmail );
 
-					if ( hasLoadErrorRef.current ) {
-						return {
-							type: 'error',
-							message: __(
-								'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
-								'woocommerce-payments'
-							),
-						};
-					}
+	// The store updates on every keystroke, and each Payment Element update
+	// re-renders the Link section, so wait until the shopper stops typing.
+	useEffect( () => {
+		if ( ! checkoutLinkEmail ) {
+			return;
+		}
+		const timeout = setTimeout(
+			() => setLinkEmail( checkoutLinkEmail ),
+			LINK_EMAIL_DEBOUNCE_MS
+		);
+		return () => clearTimeout( timeout );
+	}, [ checkoutLinkEmail ] );
 
-					if ( errorMessage ) {
-						return {
-							type: 'error',
-							message: errorMessage,
-						};
-					}
+	useEffect( () => {
+		const removeCheck = onPaymentSetup( () => {
+			async function handlePaymentProcessing() {
+				if ( gatewayId !== activePaymentMethod ) {
+					return;
+				}
 
-					if (
-						gatewayConfig.supports.showSaveOption &&
-						shouldSavePayment &&
-						! paymentMethodsConfig[ paymentMethodId ].isReusable
-					) {
-						return {
-							type: 'error',
-							message: __(
-								'This payment method cannot be saved for future use.',
-								'woocommerce-payments'
-							),
-						};
-					}
+				let timeoutId;
+				const isElementSettled = await Promise.race( [
+					elementSettledRef.current.promise.then( () => true ),
+					new Promise( ( resolve ) => {
+						timeoutId = setTimeout(
+							() => resolve( false ),
+							STRIPE_READY_TIMEOUT_MS
+						);
+					} ),
+				] );
+				clearTimeout( timeoutId );
 
-					try {
-						await validateElements( elements );
-					} catch ( e ) {
-						return {
-							type: 'error',
-							message: e.message,
-						};
-					}
+				if ( ! isElementSettled ) {
+					return {
+						type: 'error',
+						message: getPaymentDetailsLoadingMessage(),
+					};
+				}
 
-					const stripeForUPE = await api.getStripeForUPE(
-						paymentMethodId
-					);
+				if ( hasLoadErrorRef.current ) {
+					return {
+						type: 'error',
+						message: __(
+							'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
+							'woocommerce-payments'
+						),
+					};
+				}
 
-					const result = await stripeForUPE.createPaymentMethod( {
-						elements,
-						params: {
-							billing_details: getBillingDetails( billingData ),
-						},
-					} );
+				if ( errorMessage ) {
+					return {
+						type: 'error',
+						message: errorMessage,
+					};
+				}
 
-					if ( result.error ) {
-						return {
-							// We return a `success` type even when there's an error since we want the checkout request to go
-							// through, so we can have this attempt recorded in an Order.
-							type: 'success',
-							meta: {
-								paymentMethodData: {
-									payment_method: gatewayId,
-									'wcpay-payment-method':
-										PAYMENT_METHOD_ERROR,
-									'wcpay-payment-method-error-code':
-										result.error.code,
-									'wcpay-payment-method-error-decline-code':
-										result.error.decline_code,
-									'wcpay-payment-method-error-message':
-										result.error.message,
-									'wcpay-payment-method-error-type':
-										result.error.type,
-									'wcpay-fraud-prevention-token':
-										getFraudPreventionToken(),
-									'wcpay-fingerprint': fingerprint,
-								},
-							},
-						};
+				if (
+					gatewayConfig.supports.showSaveOption &&
+					shouldSavePayment &&
+					! paymentMethodsConfig[ paymentMethodId ].isReusable
+				) {
+					return {
+						type: 'error',
+						message: __(
+							'This payment method cannot be saved for future use.',
+							'woocommerce-payments'
+						),
+					};
+				}
+
+				try {
+					await validateElements( elements );
+				} catch ( e ) {
+					// Stripe already shows validation errors under each field. An error
+					// without a message stops checkout without adding a second notice,
+					// and without a notice WooCommerce won't scroll, so show the fields
+					// ('nearest' leaves the page alone when they're already in view).
+					if ( e.type === 'validation_error' ) {
+						wrapperRef.current?.scrollIntoView?.( {
+							behavior: 'smooth',
+							block: 'nearest',
+						} );
+						return { type: 'error' };
 					}
 
 					return {
+						type: 'error',
+						message: e.message,
+					};
+				}
+
+				const stripeForUPE =
+					await api.getStripeForUPE( paymentMethodId );
+
+				const result = await stripeForUPE.createPaymentMethod( {
+					elements,
+					params: {
+						billing_details: getBillingDetails( billingData ),
+					},
+				} );
+
+				if ( result.error ) {
+					return {
+						// We return a `success` type even when there's an error since we want the checkout request to go
+						// through, so we can have this attempt recorded in an Order.
 						type: 'success',
 						meta: {
 							paymentMethodData: {
 								payment_method: gatewayId,
-								'wcpay-payment-method': result.paymentMethod.id,
+								'wcpay-payment-method': PAYMENT_METHOD_ERROR,
+								'wcpay-payment-method-error-code':
+									result.error.code,
+								'wcpay-payment-method-error-decline-code':
+									result.error.decline_code,
+								'wcpay-payment-method-error-message':
+									result.error.message,
+								'wcpay-payment-method-error-type':
+									result.error.type,
 								'wcpay-fraud-prevention-token':
 									getFraudPreventionToken(),
 								'wcpay-fingerprint': fingerprint,
@@ -220,23 +274,40 @@ const PaymentProcessor = ( {
 						},
 					};
 				}
-				return handlePaymentProcessing();
-			} ),
-		[
-			activePaymentMethod,
-			api,
-			elements,
-			fingerprint,
-			gatewayConfig,
-			paymentMethodId,
-			paymentMethodsConfig,
-			shouldSavePayment,
-			gatewayId,
-			errorMessage,
-			onPaymentSetup,
-			billingData,
-		]
-	);
+
+				return {
+					type: 'success',
+					meta: {
+						paymentMethodData: {
+							payment_method: gatewayId,
+							'wcpay-payment-method': result.paymentMethod.id,
+							'wcpay-fraud-prevention-token':
+								getFraudPreventionToken(),
+							'wcpay-fingerprint': fingerprint,
+						},
+					},
+				};
+			}
+			return handlePaymentProcessing();
+		} );
+		// Only once the check above is in place can the Place Order guard let go.
+		markCheckObserverRegistered();
+		return removeCheck;
+	}, [
+		activePaymentMethod,
+		api,
+		elements,
+		fingerprint,
+		gatewayConfig,
+		paymentMethodId,
+		paymentMethodsConfig,
+		shouldSavePayment,
+		gatewayId,
+		errorMessage,
+		onPaymentSetup,
+		billingData,
+		markCheckObserverRegistered,
+	] );
 
 	usePaymentCompleteHandler(
 		api,
@@ -249,6 +320,7 @@ const PaymentProcessor = ( {
 
 	const setHasLoadError = ( event ) => {
 		hasLoadErrorRef.current = true;
+		elementSettledRef.current.resolve();
 		onLoadError( event );
 	};
 
@@ -290,7 +362,8 @@ const PaymentProcessor = ( {
 				<PaymentElement
 					options={ getStripeElementOptions(
 						shouldSavePayment,
-						paymentMethodsConfig
+						paymentMethodsConfig,
+						linkEmail
 					) }
 					onReady={ handleStripeReady }
 					onLoadError={ setHasLoadError }

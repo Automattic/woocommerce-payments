@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 import { useSelect } from '@wordpress/data';
 import React from 'react';
 
@@ -11,50 +11,23 @@ import React from 'react';
  * Internal dependencies
  */
 import PaymentOrderDetails from '..';
-import { chargeMock } from 'wcpay/data/payment-intents/__tests__/hooks.test';
+import { chargeMock } from 'wcpay/data/payment-intents/__fixtures__';
 import { useAuthorization } from 'wcpay/data/authorizations';
 import { useChargeFromOrder } from 'wcpay/data/charges';
 import { useTimeline } from 'wcpay/data/timeline';
 import { ApiError } from 'wcpay/types/errors';
+import { redirectTo } from 'wcpay/utils';
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+} from 'jest-utils/browser-state';
 
-// Suppress React 18 deprecation warnings from external @woocommerce/components
-// eslint-disable-next-line no-console
-const originalError = console.error;
-beforeAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = ( ...args ) => {
-		// Suppress React 18 defaultProps deprecation warnings from external components
-		if (
-			args[ 0 ] &&
-			typeof args[ 0 ] === 'string' &&
-			args[ 0 ].includes( 'Support for defaultProps will be removed' )
-		) {
-			return;
-		}
-		originalError.call( console, ...args );
-	};
-} );
-
-afterAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = originalError;
-} );
-
-declare const global: {
-	wcSettings: { countries: Record< string, string > };
-	wcpaySettings: {
-		accountStatus: {
-			country: string;
-		};
-		zeroDecimalCurrencies: string[];
-		featureFlags: Record< string, boolean >;
-		connect: {
-			country: string;
-		};
-		dateFormat: string;
-		timeFormat: string;
-	};
-};
+// jsdom marks `window.location` unforgeable, so navigation is asserted through
+// the `redirectTo` helper the component calls instead of the location itself.
+jest.mock( 'wcpay/utils', () => ( {
+	...jest.requireActual( 'wcpay/utils' ),
+	redirectTo: jest.fn(),
+} ) );
 
 const mockTimeline = [
 	{
@@ -161,8 +134,6 @@ const mockUseTimeline = useTimeline as jest.MockedFunction<
 >;
 
 describe( 'Order details page', () => {
-	const { location } = window;
-
 	const orderId = '42';
 
 	const redirectUrl =
@@ -170,25 +141,26 @@ describe( 'Order details page', () => {
 
 	let selectors: Record< string, () => any >;
 
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-		// Freeze time so moment().fromNow() produces stable relative dates.
-		jest.useFakeTimers( {
-			now: new Date( '2022-09-28T12:00:00Z' ),
-		} );
-	} );
+	let restoreCountries: () => void;
+	let restorePaymentSettings: () => void;
+	let restoreClock: () => void;
 
 	beforeEach( () => {
 		selectors = {};
 
-		global.wcSettings = {
+		// Freeze only the date read by relative-date formatting.
+		restoreClock = installScopedBrowserClock( {
+			now: Date.parse( '2022-09-28T12:00:00Z' ),
+			dateOnly: true,
+		} ).restore;
+
+		restoreCountries = overrideProperty( window, 'wcSettings', {
 			countries: {
 				US: 'United States of America',
 			},
-		};
+		} );
 
-		global.wcpaySettings = {
+		restorePaymentSettings = overrideProperty( window, 'wcpaySettings', {
 			accountStatus: {
 				country: 'US',
 			},
@@ -197,7 +169,7 @@ describe( 'Order details page', () => {
 			connect: { country: 'US' },
 			timeFormat: 'g:ia',
 			dateFormat: 'M j, Y',
-		};
+		} );
 
 		// The charge-fallback hook reads from the charges and payment-intents
 		// stores (passed as descriptors); return the test's selectors regardless
@@ -207,10 +179,6 @@ describe( 'Order details page', () => {
 		( useSelect as jest.Mock ).mockImplementation(
 			( cb: ( callback: any ) => jest.Mock ) => cb( selectMock )
 		);
-
-		Object.defineProperty( window, 'location', {
-			value: { href: 'http://example.com' },
-		} );
 
 		mockUseAuthorization.mockReturnValue( {
 			authorization: {
@@ -223,12 +191,18 @@ describe( 'Order details page', () => {
 		} );
 	} );
 
-	afterAll( () => {
-		jest.useRealTimers();
-		Object.defineProperty( window, 'location', {
-			configurable: true,
-			value: location,
-		} );
+	afterEach( () => {
+		try {
+			cleanup();
+		} finally {
+			restoreClock();
+			restorePaymentSettings();
+			restoreCountries();
+		}
+	} );
+
+	beforeEach( () => {
+		( redirectTo as jest.Mock ).mockClear();
 	} );
 
 	it( 'should match the snapshot - Charge without payment intent', () => {
@@ -246,15 +220,9 @@ describe( 'Order details page', () => {
 
 		const { container } = render( <PaymentOrderDetails id={ orderId } /> );
 
-		expect( window.location.href ).toEqual( 'http://example.com' );
+		expect( redirectTo ).not.toHaveBeenCalled();
 
 		expect( container ).toMatchSnapshot();
-
-		// eslint-disable-next-line @typescript-eslint/ban-ts-comment
-		// @ts-ignore
-		expect( console ).toHaveWarnedWith(
-			'List with items prop is deprecated is deprecated and will be removed in version 9.0.0. Note: See ExperimentalList / ExperimentalListItem for the new API that will replace this component in future versions.'
-		);
 	} );
 
 	it( 'should match the snapshot - Charge with payment intent', () => {
@@ -272,6 +240,6 @@ describe( 'Order details page', () => {
 
 		render( <PaymentOrderDetails id={ orderId } /> );
 
-		expect( window.location.href ).toEqual( redirectUrl );
+		expect( redirectTo ).toHaveBeenCalledWith( redirectUrl );
 	} );
 } );

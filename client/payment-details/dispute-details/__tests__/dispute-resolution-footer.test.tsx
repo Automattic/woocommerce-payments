@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -10,13 +10,7 @@ import { render, screen } from '@testing-library/react';
 import DisputeResolutionFooter from '../dispute-resolution-footer';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge } from 'wcpay/types/charges';
-
-// Mock date formatting utility
-jest.mock( 'wcpay/utils/date-time', () => ( {
-	formatDateTimeFromTimestamp: jest.fn(
-		() => '11:59 PM on September 9, 2023'
-	),
-} ) );
+import { overrideProperty } from 'jest-utils/browser-state';
 
 // Mock Tracks
 jest.mock( 'tracks', () => ( {
@@ -28,22 +22,6 @@ jest.mock( 'wcpay/utils', () => ( {
 	getAdminUrl: jest.fn( ( params ) => {
 		const query = new URLSearchParams( params ).toString();
 		return `admin.php?${ query }`;
-	} ),
-} ) );
-
-// Mock dispute utils
-jest.mock( 'wcpay/disputes/utils', () => ( {
-	getDisputeFeeFormatted: jest.fn( () => '$15.00' ),
-	isVisaComplianceDispute: jest.fn( ( dispute ) => {
-		if ( ! dispute ) {
-			return false;
-		}
-		return (
-			dispute.reason === 'noncompliant' ||
-			( dispute?.enhanced_eligibility_types || [] ).includes(
-				'visa_compliance'
-			)
-		);
 	} ),
 } ) );
 
@@ -72,13 +50,33 @@ const getBaseDispute = ( overrides = {} ): Dispute => ( {
 	issuer_evidence: null,
 	metadata: {
 		__evidence_submitted_at: '1693453017',
-		__dispute_closed_at: '1693453017',
+		__dispute_closed_at: '1694303999',
 	},
 	payment_intent: 'pi_1',
 	reason: 'fraudulent',
 	status: 'needs_response',
 	enhanced_eligibility_types: [],
 	...overrides,
+} );
+
+let restorePaymentSettings: () => void;
+
+beforeEach( () => {
+	restorePaymentSettings = overrideProperty( window, 'wcpaySettings', {
+		...window.wcpaySettings,
+		dateFormat: 'M j, Y',
+		zeroDecimalCurrencies: [],
+		shouldUseExplicitPrice: true,
+		connect: { country: 'US' },
+	} );
+} );
+
+afterEach( () => {
+	try {
+		cleanup();
+	} finally {
+		restorePaymentSettings();
+	}
 } );
 
 describe( 'DisputeResolutionFooter - Under Review Status', () => {
@@ -98,7 +96,7 @@ describe( 'DisputeResolutionFooter - Under Review Status', () => {
 			)
 		).toBeInTheDocument();
 		expect(
-			screen.getByText( /11:59 PM on September 9, 2023/i )
+			screen.getByText( /submitted on Aug 30, 2023/i )
 		).toBeInTheDocument();
 	} );
 
@@ -214,7 +212,7 @@ describe( 'DisputeResolutionFooter - Won Status', () => {
 
 		expect(
 			screen.getByText(
-				/Good news — you've won this dispute! Visa reached this decision/i
+				/Good news — you've won this dispute! Visa reached this decision on Sep 9, 2023/i
 			)
 		).toBeInTheDocument();
 		expect( screen.queryByText( /Chase Bank/i ) ).not.toBeInTheDocument();
@@ -236,7 +234,7 @@ describe( 'DisputeResolutionFooter - Won Status', () => {
 
 		expect(
 			screen.getByText(
-				/Good news — you've won this dispute! Visa reached this decision/i
+				/Good news — you've won this dispute! Visa reached this decision on Sep 9, 2023/i
 			)
 		).toBeInTheDocument();
 		expect( screen.queryByText( /Wells Fargo/i ) ).not.toBeInTheDocument();
@@ -262,22 +260,23 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
-		render(
+		const { container } = render(
 			<DisputeResolutionFooter
 				dispute={ dispute }
 				bankName="Chase Bank"
 			/>
 		);
 
-		expect(
-			screen.getByText(
-				/Unfortunately, you've lost this dispute\. The customer's bank, Chase Bank, reached this decision/i
-			)
-		).toBeInTheDocument();
+		// Only the issuer name is bolded inside this sentence, so it spans
+		// several elements.
+		expect( container.textContent ).toContain(
+			"Unfortunately, you've lost this dispute. The customer's bank, " +
+				'Chase Bank, reached this decision'
+		);
 	} );
 
 	it( 'renders lost footer without bank name for submitted regular disputes', () => {
@@ -285,7 +284,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -294,9 +293,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		);
 
 		expect(
-			screen.getByText(
-				/Unfortunately, you've lost this dispute\. The customer's bank reached this decision/i
-			)
+			screen.getByText( /The customer's bank reached this decision/i )
 		).toBeInTheDocument();
 	} );
 
@@ -306,7 +303,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			reason: 'noncompliant',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -318,9 +315,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		);
 
 		expect(
-			screen.getByText(
-				/Unfortunately, you've lost this dispute\. Visa reached this decision/i
-			)
+			screen.getByText( /Visa reached this decision on Sep 9, 2023/i )
 		).toBeInTheDocument();
 		expect( screen.queryByText( /Chase Bank/i ) ).not.toBeInTheDocument();
 	} );
@@ -332,7 +327,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			enhanced_eligibility_types: [ 'visa_compliance' ],
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -344,20 +339,142 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		);
 
 		expect(
-			screen.getByText(
-				/Unfortunately, you've lost this dispute\. Visa reached this decision/i
-			)
+			screen.getByText( /Visa reached this decision on Sep 9, 2023/i )
 		).toBeInTheDocument();
 		expect(
 			screen.queryByText( /Bank of America/i )
 		).not.toBeInTheDocument();
 	} );
 
+	it( "renders Klarna's stated loss reason for submitted disputes", () => {
+		const dispute = getBaseDispute( {
+			status: 'lost',
+			metadata: {
+				__evidence_submitted_at: '1693453017',
+				__dispute_closed_at: '1694303999',
+			},
+			payment_method_details: {
+				type: 'klarna',
+				klarna: {
+					chargeback_loss_reason_code: 'shipping_policy_violated',
+				},
+			},
+		} );
+
+		const { container } = render(
+			<DisputeResolutionFooter dispute={ dispute } bankName="Klarna" />
+		);
+
+		// The provider name is bolded, so the sentence spans several elements.
+		// Klarna is not a bank, so the design gives it "payment provider".
+		expect( container.textContent ).toContain(
+			'Unfortunately, you lost the dispute. The customer’s payment ' +
+				'provider, Klarna, decided against you on ' +
+				'Sep 9, 2023, citing ' +
+				'“Shipping policy violated”.'
+		);
+		// Card disputes keep saying "bank" until WOOPMNT-6349.
+		expect( container.textContent ).not.toContain( "customer's bank" );
+	} );
+
+	it( 'says Klarna gave no reason when the reason is unspecified', () => {
+		const dispute = getBaseDispute( {
+			status: 'lost',
+			metadata: {
+				__evidence_submitted_at: '1693453017',
+				__dispute_closed_at: '1694303999',
+			},
+			payment_method_details: {
+				type: 'klarna',
+				klarna: {
+					chargeback_loss_reason_code: 'reason_unspecified',
+				},
+			},
+		} );
+
+		render(
+			<DisputeResolutionFooter dispute={ dispute } bankName="Klarna" />
+		);
+
+		expect(
+			screen.getByText(
+				/Klarna did not share a reason for this decision/i
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'omits the loss reason when Klarna supplied none', () => {
+		const dispute = getBaseDispute( {
+			status: 'lost',
+			metadata: {
+				__evidence_submitted_at: '1693453017',
+				__dispute_closed_at: '1694303999',
+			},
+			payment_method_details: {
+				type: 'klarna',
+				klarna: {},
+			},
+		} );
+
+		render(
+			<DisputeResolutionFooter dispute={ dispute } bankName="Klarna" />
+		);
+
+		expect( screen.queryByText( /citing “/i ) ).toBeNull();
+		expect( screen.queryByText( /did not share a reason/i ) ).toBeNull();
+	} );
+
+	it( 'renders the plain lost footer when payment_method_details is absent', () => {
+		// The shape older servers and the cached disputes list send: the field
+		// isn't empty, it isn't there at all.
+		const dispute = getBaseDispute( {
+			status: 'lost',
+			metadata: {
+				__evidence_submitted_at: '1693453017',
+				__dispute_closed_at: '1694303999',
+			},
+		} );
+		expect( dispute.payment_method_details ).toBeUndefined();
+
+		const { container } = render(
+			<DisputeResolutionFooter dispute={ dispute } bankName="Klarna" />
+		);
+
+		expect( container.textContent ).toContain(
+			"Unfortunately, you've lost this dispute. The customer's bank, " +
+				'Klarna, reached this decision'
+		);
+		expect( screen.queryByText( /citing “/i ) ).toBeNull();
+		expect( screen.queryByText( /did not share a reason/i ) ).toBeNull();
+	} );
+
+	it( 'omits the loss reason when no evidence was submitted', () => {
+		const dispute = getBaseDispute( {
+			status: 'lost',
+			metadata: {
+				__dispute_closed_at: '1694303999',
+			},
+			payment_method_details: {
+				type: 'klarna',
+				klarna: {
+					chargeback_loss_reason_code:
+						'merchant_didnt_counter_dispute',
+				},
+			},
+		} );
+
+		render(
+			<DisputeResolutionFooter dispute={ dispute } bankName="Klarna" />
+		);
+
+		expect( screen.queryByText( /citing “/i ) ).toBeNull();
+	} );
+
 	it( 'renders accepted dispute message', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
 			metadata: {
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 				__closed_by_merchant: '1',
 			},
 		} );
@@ -375,7 +492,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
 			metadata: {
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -391,9 +508,10 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 	it( 'includes dispute fee information', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
+			effective_fee: { amount: 1875, currency: 'usd' },
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -401,7 +519,39 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			<DisputeResolutionFooter dispute={ dispute } bankName={ null } />
 		);
 
-		expect( screen.getByText( /\$15\.00 fee/i ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( /The \$18\.75 USD fee has been deducted/i )
+		).toBeInTheDocument();
+	} );
+
+	it( 'omits the fee sentence when the dispute fee has been reversed', () => {
+		const dispute = getBaseDispute( {
+			status: 'lost',
+			effective_fee: null,
+			metadata: {
+				__evidence_submitted_at: '1693453017',
+				__dispute_closed_at: '1694303999',
+			},
+		} );
+
+		render(
+			<DisputeResolutionFooter dispute={ dispute } bankName={ null } />
+		);
+
+		expect( screen.queryByText( /fee has been deducted/i ) ).toBeNull();
+		expect(
+			screen.getByText(
+				/The disputed amount has been returned to your customer/i
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'link', {
+				name: /Learn more about disputed amounts/i,
+			} )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/#amounts'
+		);
 	} );
 
 	it( 'renders link to view dispute details for submitted disputes', () => {
@@ -409,7 +559,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -427,7 +577,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
 			metadata: {
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -487,7 +637,7 @@ describe( 'DisputeResolutionFooter - Inquiry Statuses', () => {
 			status: 'warning_closed',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -533,7 +683,7 @@ describe( 'DisputeResolutionFooter - Edge Cases', () => {
 
 		// Should still show Visa text when visa_compliance is present
 		expect(
-			screen.getByText( /Visa reached this decision/i )
+			screen.getByText( /Visa reached this decision on Sep 9, 2023/i )
 		).toBeInTheDocument();
 	} );
 

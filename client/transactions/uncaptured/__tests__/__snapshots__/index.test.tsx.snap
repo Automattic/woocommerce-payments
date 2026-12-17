@@ -1,4 +1,4 @@
-// Jest Snapshot v1, https://goo.gl/fbAQLP
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
 
 exports[`Authorizations list renders correctly 1`] = `
 .emotion-0 {
@@ -278,44 +278,19 @@ exports[`Authorizations list renders correctly 1`] = `
                     </span>
                   </th>
                   <th
-                    aria-sort="none"
-                    class="woocommerce-table__header date-time is-left-aligned is-sortable"
+                    class="woocommerce-table__header date-time is-left-aligned"
                     role="columnheader"
                     scope="col"
                   >
-                    <button
-                      aria-describedby="header-0-1"
-                      class="components-button"
-                      type="button"
+                    <span
+                      aria-hidden="true"
                     >
-                      <svg
-                        aria-hidden="true"
-                        focusable="false"
-                        height="24"
-                        viewBox="0 0 24 24"
-                        width="24"
-                        xmlns="http://www.w3.org/2000/svg"
-                      >
-                        <path
-                          d="M17.5 11.6L12 16l-5.5-4.4.9-1.2L12 14l4.5-3.6 1 1.2z"
-                        />
-                      </svg>
-                      <span
-                        aria-hidden="true"
-                      >
-                        Capture by
-                      </span>
-                      <span
-                        class="screen-reader-text"
-                      >
-                        Capture by
-                      </span>
-                    </button>
+                      Capture by
+                    </span>
                     <span
                       class="screen-reader-text"
-                      id="header-0-1"
                     >
-                      Sort by Capture by in descending order
+                      Capture by
                     </span>
                   </th>
                   <th
@@ -431,7 +406,7 @@ exports[`Authorizations list renders correctly 1`] = `
                       href="admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions%2Fdetails&id=pi_4242"
                       tabindex="-1"
                     >
-                      Jan 9, 2020 / 12:46PM
+                      Jan 29, 2020 / 7:00PM
                     </a>
                   </td>
                   <td

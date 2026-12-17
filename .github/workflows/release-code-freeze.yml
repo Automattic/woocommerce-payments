@@ -1,5 +1,8 @@
 name: "Release - Code freeze"
 
+permissions:
+  contents: read
+
 # This action will run according to the cron schedule or when triggered manually
 on:
   # schedule:
@@ -27,7 +30,7 @@ jobs:
       currentVersion: ${{ steps.current-version.outputs.VERSION }}
     steps:
       - name: "Checkout repository"
-        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: 'develop'
 
@@ -73,6 +76,9 @@ jobs:
     name: "Raise a PR to trunk"
     needs: check-code-freeze
     if: needs.check-code-freeze.outputs.freeze == 1
+    permissions:
+      contents: write
+      pull-requests: write
     uses: ./.github/workflows/release-pr.yml
     with:
       releaseVersion: ${{ needs.check-code-freeze.outputs.nextReleaseVersion }}
@@ -81,7 +87,8 @@ jobs:
   slack-notification:
     name: "Send notification to Slack"
     needs: [check-code-freeze, create-release-pr]
-    if: ${{ ! ( inputs.skipSlackPing && needs.create-release-pr.outputs.release-pr-id ) }}
+    # Ping even when only the develop sync failed: the release branch and PR still exist.
+    if: ${{ !cancelled() && needs.create-release-pr.outputs.release-pr-id && ! inputs.skipSlackPing }}
     runs-on: ubuntu-latest
     env:
       RELEASE_VERSION: ${{ needs.check-code-freeze.outputs.nextReleaseVersion }}
@@ -93,7 +100,7 @@ jobs:
       PRODUCT_AMBASSADORS_SLACK_IDS: "<@U03BURMGS95> <@UA4763TED>"  # Aashik and Francois. Update directly if needed.
     steps:
       - name: "Slack ping"
-        uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
         with:
           webhook: ${{ secrets.CODE_FREEZE_SLACK_WEBHOOK_URL }}
           webhook-type: incoming-webhook

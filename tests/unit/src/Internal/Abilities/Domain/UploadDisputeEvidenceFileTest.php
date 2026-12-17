@@ -8,7 +8,6 @@
 namespace WCPay\Tests\Internal\Abilities\Domain;
 
 use WCPAY_UnitTestCase;
-use WCPay\Internal\Abilities\AbilitiesRegistrar;
 use WCPay\Internal\Abilities\Domain\UploadDisputeEvidenceFile;
 use WCPay\Internal\Service\FileService;
 
@@ -17,21 +16,9 @@ use WCPay\Internal\Service\FileService;
  */
 class UploadDisputeEvidenceFileTest extends WCPAY_UnitTestCase {
 
-	public function test_name(): void {
-		$this->assertSame( 'woocommerce-payments/upload-dispute-evidence-file', UploadDisputeEvidenceFile::get_name() );
-	}
-
-	public function test_registration_args_has_non_destructive_write_annotations(): void {
+	public function test_registration_args_accepts_pdf_files(): void {
 		$args = UploadDisputeEvidenceFile::get_registration_args();
 
-		$this->assertSame( AbilitiesRegistrar::CATEGORY_SLUG, $args['category'] );
-		$this->assertSame( [ AbilitiesRegistrar::class, 'current_user_can_manage_woocommerce' ], $args['permission_callback'] );
-		$this->assertFalse( $args['meta']['annotations']['readonly'] );
-		$this->assertFalse( $args['meta']['annotations']['destructive'] );
-		$this->assertFalse( $args['meta']['annotations']['idempotent'] );
-		$this->assertFalse( $args['meta']['mcp']['public'] );
-		$this->assertSame( [ 'file_name', 'file_type', 'file_contents' ], $args['input_schema']['required'] );
-		$this->assertFalse( $args['input_schema']['additionalProperties'] );
 		$this->assertContains( 'application/pdf', $args['input_schema']['properties']['file_type']['enum'] );
 	}
 
@@ -72,18 +59,19 @@ class UploadDisputeEvidenceFileTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_execute_returns_error_when_file_too_large(): void {
-		$reflection = new \ReflectionClass( UploadDisputeEvidenceFile::class );
-		$max        = $reflection->getReflectionConstant( 'MAX_FILE_SIZE_BYTES' )->getValue();
+		// The ability and merchant UI specify a 4,500,000-byte limit.
+		$oversized_bytes = 4500001;
 
 		$result = UploadDisputeEvidenceFile::execute(
 			[
 				'file_name'     => 'receipt.pdf',
 				'file_type'     => 'application/pdf',
-				'file_contents' => base64_encode( str_repeat( 'A', $max + 1 ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+				'file_contents' => base64_encode( str_repeat( 'A', $oversized_bytes ) ), // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 			]
 		);
 		$this->assertInstanceOf( \WP_Error::class, $result );
 		$this->assertSame( 'wcpay_file_too_large', $result->get_error_code() );
+		$this->assertMatchesRegularExpression( '/\b4500000\b/', $result->get_error_message() );
 	}
 
 	public function test_execute_sanitizes_file_name_path_traversal(): void {

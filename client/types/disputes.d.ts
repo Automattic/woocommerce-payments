@@ -5,9 +5,7 @@ import { TableCardColumn } from '@woocommerce/components';
 
 interface Evidence {
 	[ key: string ]:
-		| string
-		| Record< string, boolean >
-		| Record< string, string >;
+		string | Record< string, boolean > | Record< string, string >;
 }
 
 interface EvidenceDetails {
@@ -45,6 +43,26 @@ interface IssuerEvidence {
 	 * Free-form, text-based issuer evidence.
 	 */
 	text_evidence: string | null;
+}
+
+/**
+ * Payment-method-specific dispute details, passed through from Stripe.
+ *
+ * See https://docs.stripe.com/api/disputes/object#dispute_object-payment_method_details
+ */
+interface DisputePaymentMethodDetails {
+	type?: string;
+	klarna?: {
+		/**
+		 * Why Klarna decided against the merchant, mapped by Stripe from Klarna's
+		 * own loss reason. Only populated once Klarna has closed a chargeback, and
+		 * Klarna doesn't always supply one — the documented codes include
+		 * `reason_unspecified`.
+		 *
+		 * See https://docs.stripe.com/payments/klarna/disputes#klarna-chargeback-loss-reason-code
+		 */
+		chargeback_loss_reason_code?: string | null;
+	};
 }
 
 export type DisputeReason =
@@ -103,6 +121,10 @@ export interface Dispute {
 		__evidence_submitted_at?: string;
 		/** Product type the merchant selected via the response wizard. */
 		__product_type?: string;
+		/** Refund status the merchant selected via the response wizard, for credit not processed disputes. */
+		__refund_status?: string;
+		/** Duplicate status the merchant selected via the response wizard, for duplicate disputes. */
+		__duplicate_status?: string;
 		/* eslint-enable @typescript-eslint/naming-convention */
 	};
 	order: null | OrderDetails;
@@ -133,6 +155,11 @@ export interface Dispute {
 	effective_fee?: { amount: number; currency: string } | null;
 	payment_intent: string;
 	enhanced_eligibility_types?: string[];
+	/**
+	 * Absent on payloads that don't come straight from Stripe, e.g. the cached
+	 * disputes list. Callers must treat every field as optional.
+	 */
+	payment_method_details?: DisputePaymentMethodDetails;
 }
 
 export interface CachedDispute {
@@ -154,11 +181,15 @@ export interface CachedDispute {
 	due_by: string;
 }
 
+export interface DisputesSummaryData {
+	count?: number;
+	currencies?: string[];
+	amount_by_currency?: Record< string, number > | [];
+	earliest_due_by?: string | null;
+}
+
 export interface DisputesSummary {
-	disputesSummary: {
-		count?: number;
-		currencies?: string[];
-	};
+	disputesSummary: DisputesSummaryData;
 	isLoading: boolean;
 }
 

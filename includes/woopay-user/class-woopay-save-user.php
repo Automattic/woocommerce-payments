@@ -35,7 +35,7 @@ class WooPay_Save_User {
 	public function init_hooks() {
 		add_action( 'wp_enqueue_scripts', [ $this, 'register_checkout_page_scripts' ] );
 		add_filter( 'wcpay_metadata_from_order', [ $this, 'maybe_add_userdata_to_metadata' ], 10, 2 );
-		add_action( 'woocommerce_payment_complete', [ $this, 'maybe_clear_session_key' ], 10, 2 );
+		add_action( 'woocommerce_payment_complete', [ $this, 'maybe_clear_session_key' ], 10, 0 );
 	}
 
 	/**
@@ -47,7 +47,7 @@ class WooPay_Save_User {
 		}
 
 		// Don't enqueue checkout page scripts when WCPay isn't available.
-		$gateways = WC()->payment_gateways->get_available_payment_gateways();
+		$gateways = WC()->payment_gateways()->get_available_payment_gateways();
 		if ( ! isset( $gateways['woocommerce_payments'] ) ) {
 			return;
 		}
@@ -58,7 +58,7 @@ class WooPay_Save_User {
 
 		$style_url = plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE );
 
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',
 			$style_url,
 			[],
@@ -77,7 +77,13 @@ class WooPay_Save_User {
 			]
 		);
 
-		wp_enqueue_script( 'WCPAY_WOOPAY' );
+		// The order-received page is a checkout endpoint, but it shows a receipt: there is no checkout form for the
+		// "save my info" section, and the WooPay sign-up already went with the payment. The assets stay registered
+		// there, as before, for code that depends on them; they are just not loaded for the receipt itself.
+		if ( ! WC_Payments_Utils::is_order_receipt_page() ) {
+			wp_enqueue_style( 'WCPAY_WOOPAY' );
+			wp_enqueue_script( 'WCPAY_WOOPAY' );
+		}
 	}
 
 	/**

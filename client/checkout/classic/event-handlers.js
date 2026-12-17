@@ -6,19 +6,20 @@
 import './style.scss';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { isLinkEnabled } from '../utils/upe';
-import { getIconTheme } from 'wcpay/checkout/utils/icon-theme';
 import {
 	generateCheckoutEventNames,
 	getSelectedUPEGatewayPaymentMethod,
 	hasPaymentMethodCountryRestrictions,
-	isUsingSavedPaymentMethod,
 	togglePaymentMethodForCountry,
 	isBillingInformationMissing,
 } from './upe-utils';
 import {
 	processPayment,
-	mountStripePaymentElement,
+	processPaymentIfNotUsingSavedMethod,
+	mountStripePaymentElements,
+	restoreStripeJsSlowNotices,
 	renderTerms,
+	updateLinkEmail,
 	createAndConfirmSetupIntent,
 	blockUI,
 	unblockUI,
@@ -34,6 +35,7 @@ import { recordUserEvent } from 'tracks';
 import '../utils/copy-test-number';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import { getCardBrands } from 'wcpay/utils/card-brands';
+import { swapDarkIcons } from './swap-dark-icons';
 
 jQuery( function ( $ ) {
 	enqueueFraudScripts( getUPEConfig( 'fraudServices' ) );
@@ -71,9 +73,15 @@ jQuery( function ( $ ) {
 		unblockUI( $forms );
 	} );
 
+	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
+
 	$( document.body ).on( 'updated_checkout', () => {
 		swapDarkIcons();
 		maybeMountStripePaymentElement( 'shortcode_checkout' );
+		// Only after the mount check above, which runs synchronously: it
+		// mounts only into empty boxes, so a notice put back first would
+		// stop a replaced payment fragment from ever getting its fields.
+		restoreStripeJsSlowNotices();
 		injectPaymentMethodLogos();
 	} );
 
@@ -86,12 +94,17 @@ jQuery( function ( $ ) {
 		}
 	);
 
+	// Each update re-renders the Link section, so wait until the shopper leaves the field.
+	$( document.body ).on( 'change', '#billing_email', function () {
+		updateLinkEmail( this.value );
+	} );
+
 	$checkoutForm.on( generateCheckoutEventNames(), function () {
 		if ( isBillingInformationMissing() ) {
 			return;
 		}
 
-		return processPaymentIfNotUsingSavedMethod( $( this ) );
+		return processPaymentIfNotUsingSavedMethod( api, $( this ) );
 	} );
 
 	$checkoutForm.on( 'click', '#place_order', function () {
@@ -159,7 +172,7 @@ jQuery( function ( $ ) {
 			return;
 		}
 
-		return processPaymentIfNotUsingSavedMethod( $payForOrderForm );
+		return processPaymentIfNotUsingSavedMethod( api, $payForOrderForm );
 	} );
 
 	if (
@@ -385,46 +398,17 @@ jQuery( function ( $ ) {
 		window.addEventListener( 'resize', updateLogos );
 	}
 
-	function swapDarkIcons() {
-		const useDark = getIconTheme( 'classic' ) === 'night';
-
-		document.querySelectorAll( '.wcpay-upe-element' ).forEach( ( el ) => {
-			const type = el.dataset.paymentMethodType;
-			if ( type === 'card' ) {
-				return;
-			}
-			const config = getUPEConfig( 'paymentMethodsConfig' )?.[ type ];
-			const targetIcon = useDark ? config?.darkIcon : config?.icon;
-			if ( targetIcon ) {
-				el.closest( '.wc_payment_method' )
-					?.querySelectorAll( 'label img' )
-					.forEach( ( img ) => {
-						img.src = targetIcon;
-					} );
-			}
-		} );
-	}
-
-	function processPaymentIfNotUsingSavedMethod( $form ) {
-		const paymentMethodType = getSelectedUPEGatewayPaymentMethod();
-		if ( ! isUsingSavedPaymentMethod( paymentMethodType ) ) {
-			return processPayment( api, $form, paymentMethodType );
-		}
-	}
-
 	async function maybeMountStripePaymentElement( elementsLocation ) {
 		const $upeForms = $( '.wcpay-upe-form' );
 		const $upeElements = $upeForms.find( '.wcpay-upe-element' );
 
 		if ( $upeElements.length && ! $upeElements.children().length ) {
-			for ( const upeElement of $upeElements.toArray() ) {
-				await mountStripePaymentElement(
-					api,
-					upeElement,
-					elementsLocation
-				);
-				restrictPaymentMethodToLocation( upeElement );
-			}
+			await mountStripePaymentElements(
+				api,
+				$upeElements.toArray(),
+				elementsLocation,
+				restrictPaymentMethodToLocation
+			);
 		}
 	}
 

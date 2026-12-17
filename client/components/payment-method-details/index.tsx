@@ -4,6 +4,7 @@
  * External dependencies
  */
 import React, { Fragment, ReactNode } from 'react';
+import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
@@ -23,6 +24,25 @@ const shouldDisplayNetworkOverBrand = ( network?: string ) =>
 	[ 'cartes_bancaires', 'cb', 'eftpos', 'eftpos_au' ].includes(
 		network ?? ''
 	);
+
+/**
+ * Same codes as LinkDefinition::get_funding_source() in PHP.
+ *
+ * @param payment Payment charge object
+ * @return The funding source label, or an empty string when unknown.
+ */
+const getLinkFundingSourceLabel = ( payment: Payment ): string => {
+	const method = payment[ payment.type ];
+	const link = payment.type === 'link' ? method : method?.wallet?.link;
+	switch ( link?.funding_source_group ) {
+		case 'lfsg_000':
+			return __( 'Card', 'woocommerce-payments' );
+		case 'lfsg_003':
+			return __( 'Bank', 'woocommerce-payments' );
+		default:
+			return '';
+	}
+};
 
 /**
  *
@@ -46,6 +66,12 @@ const formatDetails = ( payment: Payment ): ReactNode => {
 		case 'sepa_debit':
 		case 'card_present':
 		case 'interac_present':
+			if (
+				paymentMethod.wallet?.type === 'link' &&
+				! paymentMethod.last4
+			) {
+				return null;
+			}
 			return (
 				<Fragment>
 					&nbsp;&bull;&bull;&bull;&bull;&nbsp;{ paymentMethod.last4 }
@@ -131,15 +157,16 @@ const PaymentMethodDetails = ( { payment }: PaymentMethodDetailsProps ) => {
 	}
 
 	const details = formatDetails( payment );
+	const linkFunding = getLinkFundingSourceLabel( payment );
 
 	const accountCountry = wcpaySettings?.accountStatus?.country || 'US';
 	const fundingCardBrand = paymentMethod?.funding?.card?.brand?.toLowerCase();
 	const brand = shouldDisplayNetworkOverBrand( paymentMethod?.network )
 		? paymentMethod.network
 		: paymentMethod?.brand ||
-		  paymentMethod?.network ||
-		  fundingCardBrand ||
-		  payment?.type;
+			paymentMethod?.network ||
+			fundingCardBrand ||
+			payment?.type;
 
 	// When the wallet icon already identifies the payment method (Amazon Pay
 	// paid with a non-card instrument), the brand sprite would just duplicate it.
@@ -164,6 +191,7 @@ const PaymentMethodDetails = ( { payment }: PaymentMethodDetailsProps ) => {
 					/>
 				</HoverTooltip>
 			) }
+			{ linkFunding && <Fragment>&nbsp;{ linkFunding }</Fragment> }
 			{ details }
 		</span>
 	);

@@ -9,6 +9,7 @@ namespace WCPay\Core\Server\Request;
 
 use WC_Payments_API_Client;
 use WC_Payments_DB;
+use WC_Payments_Order_Service;
 use WC_Payments_Utils;
 use WCPay\Core\Server\Response;
 use WCPay\Core\Server\Request\Request_Utils;
@@ -66,18 +67,13 @@ class List_Transactions extends Paginated {
 		$date_between_filter = $request->get_param( 'date_between' );
 		$user_timezone       = $request->get_param( 'user_timezone' );
 
-		if ( ! is_null( $date_between_filter ) ) {
-			$date_between_filter = array_map(
-				function ( $transaction_date ) use ( $user_timezone ) {
-					return Request_Utils::format_transaction_date_by_timezone( $transaction_date, $user_timezone );
-				},
-				$date_between_filter
-			);
-		}
+		$date_between_filter = is_array( $date_between_filter )
+			? Request_Utils::format_date_range_by_timezone( $date_between_filter, $user_timezone )
+			: null;
 
 		$filters = [
 			'match'                    => $request->get_param( 'match' ),
-			'date_before'              => Request_Utils::format_transaction_date_by_timezone( $request->get_param( 'date_before' ), $user_timezone ),
+			'date_before'              => Request_Utils::format_transaction_date_by_timezone( $request->get_param( 'date_before' ), $user_timezone, true ),
 			'date_after'               => Request_Utils::format_transaction_date_by_timezone( $request->get_param( 'date_after' ), $user_timezone ),
 			'date_between'             => $date_between_filter,
 			'type_is'                  => $request->get_param( 'type_is' ),
@@ -304,6 +300,15 @@ class List_Transactions extends Paginated {
 						$order                            = $order_with_charge_id['order'];
 						$transaction['order']             = $this->build_order_info( $order );
 						$transaction['payment_intent_id'] = $order->get_meta( '_intent_id' );
+
+						// The key is omitted entirely when the order never received a warning.
+						$early_fraud_warning = $order->get_meta( WC_Payments_Order_Service::WCPAY_EARLY_FRAUD_WARNING_META_KEY, true );
+						if ( is_array( $early_fraud_warning ) && [] !== $early_fraud_warning ) {
+							$transaction['early_fraud_warning'] = [
+								'actionable' => (bool) ( $early_fraud_warning['efw_actionable'] ?? false ),
+								'fraud_type' => (string) ( $early_fraud_warning['efw_type'] ?? '' ),
+							];
+						}
 					}
 				}
 			}

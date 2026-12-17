@@ -100,6 +100,12 @@ class WC_Payments_Checkout {
 
 		add_action( 'wp_enqueue_scripts', [ $this, 'register_scripts' ] );
 		add_action( 'wp_enqueue_scripts', [ $this, 'register_scripts_for_zero_order_total' ], 11 );
+		// Hooked to wp_footer (like the Stripe gateway) rather than wp_enqueue_scripts on purpose:
+		// on a normal pay-for-order page payment_fields() enqueues during the body render, so by
+		// wp_footer the script is already enqueued and this loader no-ops — letting payment_fields()
+		// own the full setup (CSS, wcpayCustomerData, action hooks). It only acts when the form was
+		// not rendered (the guest verification interstitial). Priority stays below wp_print_footer_scripts (20).
+		add_action( 'wp_footer', [ $this, 'maybe_load_pay_for_order_scripts' ] );
 		add_action( 'woocommerce_after_checkout_form', [ $this, 'maybe_load_checkout_scripts' ] );
 		add_filter( 'woocommerce_update_order_review_fragments', [ $this, 'add_payment_methods_config_to_update_order_review_fragments' ] );
 	}
@@ -111,19 +117,7 @@ class WC_Payments_Checkout {
 		if ( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) ) {
 			return;
 		}
-		// Register Stripe's JavaScript using the same ID as the Stripe Gateway plugin. This prevents this JS being
-		// loaded twice in the event a site has both plugins enabled. We still run the risk of different plugins
-		// loading different versions however. If Stripe release a v4 of their JavaScript, we could consider
-		// changing the ID to stripe_v4. This would allow older plugins to keep using v3 while we used any new
-		// feature in v4. Stripe have allowed loading of 2 different versions of stripe.js in the past (
-		// https://stripe.com/docs/stripe-js/elements/migrating).
-		wp_register_script(
-			'stripe',
-			'https://js.stripe.com/v3/',
-			[],
-			'3.0',
-			true
-		);
+		WC_Payments_Utils::register_stripe_js();
 
 		$script_dependencies = [ 'stripe', 'wc-checkout', 'wp-i18n' ];
 
@@ -166,6 +160,59 @@ class WC_Payments_Checkout {
 	}
 
 	/**
+	 * Ensures the checkout scripts load on the Pay for Order endpoint even when the
+	 * pay-for-order form is not rendered.
+	 *
+	 * For guest orders past WooCommerce's email-verification grace period, core renders
+	 * the "Verify email" form instead of the pay-for-order form. In that case neither
+	 * `payment_fields()` nor the `woocommerce_after_checkout_form` fallback runs, so
+	 * `wcpay-upe-checkout` is not enqueued. When a 3DS payment then returns to the
+	 * order-pay URL with a `#wcpay-confirm-...` fragment, there is no script to process
+	 * the authentication continuation and the shopper is stuck on the verification form.
+	 *
+	 * Loading the scripts here — keyed on the checkout pay page rather than on the
+	 * form being rendered — lets
+	 * the existing on-load continuation logic complete the payment. It runs on wp_footer so that, on a
+	 * normal pay-for-order page, payment_fields() has already enqueued the script during the
+	 * render and the not-already-enqueued guard below makes this a no-op — payment_fields()
+	 * keeps ownership of the full asset setup (CSS, wcpayCustomerData, action hooks). See
+	 * WOOPMNT-6405.
+	 */
+	public function maybe_load_pay_for_order_scripts() {
+		if ( 'yes' !== $this->gateway->enabled ) {
+			return;
+		}
+
+		if ( wp_script_is( 'wcpay-upe-checkout', 'enqueued' ) ) {
+			return;
+		}
+
+		if ( ! $this->is_valid_pay_for_order_endpoint() ) {
+			return;
+		}
+
+		$this->load_checkout_scripts();
+	}
+
+	/**
+	 * Checks whether the current request is a Pay for Order checkout page the current user is
+	 * allowed to pay, independent of whether the pay-for-order form is rendered.
+	 *
+	 * See WOOPMNT-6405.
+	 *
+	 * @return bool
+	 */
+	private function is_valid_pay_for_order_endpoint(): bool {
+		if ( ! is_checkout_pay_page() ) {
+			return false;
+		}
+
+		$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
+
+		return $order instanceof \WC_Order && $order->needs_payment();
+	}
+
+	/**
 	 * Generates the configuration values, needed for payment fields.
 	 *
 	 * Isolated as a separate method in order to be available both
@@ -190,6 +237,7 @@ class WC_Payments_Checkout {
 			'initWooPayNonce'                   => wp_create_nonce( 'wcpay_init_woopay_nonce' ),
 			'genericErrorMessage'               => __( 'There was a problem processing the payment. Please check your email inbox and refresh the page to try again.', 'woocommerce-payments' ),
 			'fraudServices'                     => $this->fraud_service->get_fraud_services_config(),
+			'stripeJsUrl'                       => WC_Payments_Utils::get_stripe_js_url(),
 			'features'                          => $this->gateway->supports,
 			'forceNetworkSavedCards'            => WC_Payments::is_network_saved_cards_enabled() || $gateway->should_use_stripe_platform_on_checkout_page(),
 			'locale'                            => WC_Payments_Utils::convert_to_stripe_locale( get_locale() ),
@@ -215,6 +263,7 @@ class WC_Payments_Checkout {
 			'wcpayVersionNumber'                => WCPAY_VERSION_NUMBER,
 			'woopaySignatureNonce'              => wp_create_nonce( 'woopay_signature_nonce' ),
 			'woopaySessionNonce'                => wp_create_nonce( 'woopay_session_nonce' ),
+			'woopaySaveUserNonce'               => wp_create_nonce( WooPay_Session::SAVE_USER_NONCE_ACTION ),
 			'woopayMerchantId'                  => Jetpack_Options::get_option( 'id' ),
 			'icon'                              => $this->gateway->get_icon_url(),
 			'woopayMinimumSessionData'          => WooPay_Session::get_woopay_minimum_session_data(),
@@ -254,12 +303,13 @@ class WC_Payments_Checkout {
 				return $payment_fields; // nosemgrep: audit.php.wp.security.xss.query-arg -- server generated url is passed in.
 			}
 
-			$order_id = absint( get_query_var( 'order-pay' ) );
-			$order    = wc_get_order( $order_id );
+			$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
 
-			if ( is_a( $order, 'WC_Order' ) && current_user_can( 'pay_for_order', $order->get_id() ) ) {
+			// The pay form needs the order's total. WooCommerce checks the visitor before rendering it,
+			// so a check that can't run here still sends the total.
+			if ( $order instanceof \WC_Order && WC_Payments_Utils::may_see_order_billing_details( $order, WC_Payments_Utils::get_email_from_verify_form(), true ) ) {
 				$payment_fields['isOrderPay'] = true;
-				$payment_fields['orderId']    = $order_id;
+				$payment_fields['orderId']    = $order->get_id();
 				$order_currency               = $order->get_currency();
 				$payment_fields['currency']   = $order_currency;
 				$payment_fields['cartTotal']  = WC_Payments_Utils::prepare_amount( $order->get_total(), $order_currency );
@@ -289,8 +339,11 @@ class WC_Payments_Checkout {
 	 * @return array
 	 */
 	public function get_enabled_payment_method_config() {
-		$settings                = [];
-		$enabled_payment_methods = $this->gateway->get_payment_method_ids_enabled_at_checkout();
+		$settings = [];
+		// Amount limits are left out so a method that the billing country or a coupon later brings within its limits is
+		// already registered on block checkout and has its Stripe element on shortcode checkout. The available gateways
+		// list still decides whether each method is shown.
+		$enabled_payment_methods = $this->gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits();
 
 		// When "express checkout in payment methods" setting is enabled, add express checkout
 		// methods to the list. They're not in upe_enabled_payment_method_ids by default since
@@ -317,11 +370,8 @@ class WC_Payments_Checkout {
 		}
 
 		foreach ( $enabled_payment_methods as $payment_method_id ) {
-			// Link by Stripe should be validated with available fees.
-			if ( Payment_Method::LINK === $payment_method_id ) {
-				if ( ! in_array( Payment_Method::LINK, array_keys( $this->account->get_fees() ), true ) ) {
-					continue;
-				}
+			if ( Payment_Method::LINK === $payment_method_id && ! $this->is_link_shown_at_checkout( $enabled_payment_methods ) ) {
+				continue;
 			}
 
 			// Skip express checkout methods if they somehow got into the list, but the setting
@@ -333,7 +383,7 @@ class WC_Payments_Checkout {
 				}
 			}
 
-			$settings[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country() );
+			$settings[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country(), $enabled_payment_methods );
 		}
 
 		return $settings;
@@ -385,7 +435,9 @@ class WC_Payments_Checkout {
 		$registered_payment_methods = array_keys( $this->gateway->get_payment_methods() );
 
 		foreach ( $registered_payment_methods as $payment_method_id ) {
-			$payment_method_configs[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country() );
+			// This feeds static payment method data to admin screens, not checkout, so it passes no checkout
+			// list and the Link save prompt rule (and its filter) does not run here.
+			$payment_method_configs[ $payment_method_id ] = $this->get_config_for_payment_method( $payment_method_id, $this->account->get_account_country(), [] );
 		}
 
 		return $payment_method_configs;
@@ -506,12 +558,16 @@ class WC_Payments_Checkout {
 					/**
 					 * Filters whether to display the "save payment method" checkbox.
 					 *
+					 * Returning false forces saving: the checkbox is rendered hidden and checked. Returning true
+					 * does not show the checkbox for cards when Link is shown, as Link offers its own save prompt;
+					 * use the `wcpay_link_replaces_card_save_prompt` filter to keep it.
+					 *
 					 * @since 1.3.0
 					 *
 					 * @param bool $display_tokenization Whether tokenization is being displayed.
 					 */
 					$force_save_payment = ( $display_tokenization && ! apply_filters( 'wc_payments_display_save_payment_method_checkbox', $display_tokenization ) ) || is_add_payment_method_page();
-					if ( is_user_logged_in() || $force_save_payment ) {
+					if ( $force_save_payment || ( is_user_logged_in() && ! $this->is_card_saving_handled_by_link( $this->gateway->get_stripe_id() ) ) ) {
 						$this->gateway->save_payment_method_checkbox( $force_save_payment );
 					}
 				}
@@ -558,11 +614,12 @@ class WC_Payments_Checkout {
 	/**
 	 * Gets the config for a payment method.
 	 *
-	 * @param string $payment_method_id The payment method ID.
-	 * @param string $account_country The account country.
+	 * @param string   $payment_method_id           The payment method ID.
+	 * @param string   $account_country             The account country.
+	 * @param string[] $checkout_payment_method_ids Payment method IDs enabled at checkout; empty outside checkout, which skips the Link save rule.
 	 * @return array
 	 */
-	private function get_config_for_payment_method( $payment_method_id, $account_country ) {
+	private function get_config_for_payment_method( $payment_method_id, $account_country, array $checkout_payment_method_ids ) {
 		$payment_method = $this->gateway->wc_payments_get_payment_method_by_id( $payment_method_id );
 
 		if ( ! $payment_method ) {
@@ -576,7 +633,7 @@ class WC_Payments_Checkout {
 			'title'             => $payment_method->get_title( $account_country ),
 			'icon'              => $payment_method->get_icon( $account_country ),
 			'darkIcon'          => $payment_method->get_dark_icon( $account_country ),
-			'showSaveOption'    => $this->should_upe_payment_method_show_save_option( $payment_method ),
+			'showSaveOption'    => $this->should_upe_payment_method_show_save_option( $payment_method, $checkout_payment_method_ids ),
 			'countries'         => $payment_method->get_countries(),
 		];
 
@@ -604,19 +661,77 @@ class WC_Payments_Checkout {
 	/**
 	 * Checks if the save option for a payment method should be displayed or not.
 	 *
-	 * @param UPE_Payment_Method $payment_method UPE Payment Method instance.
-	 * @return bool - True if the payment method is reusable and the saved cards feature is enabled for the gateway and there is no subscription item in the cart, false otherwise.
+	 * @param UPE_Payment_Method $payment_method              UPE Payment Method instance.
+	 * @param string[]           $checkout_payment_method_ids Payment method IDs enabled at checkout; empty outside checkout.
+	 * @return bool - True if the payment method is reusable, the saved cards feature is enabled for the gateway and there is no subscription item in the cart. False for cards when WooPay is enabled for a logged-in shopper, and when Link is shown unless the `wcpay_link_replaces_card_save_prompt` filter keeps the store prompt.
 	 */
-	private function should_upe_payment_method_show_save_option( $payment_method ) {
+	private function should_upe_payment_method_show_save_option( $payment_method, array $checkout_payment_method_ids ) {
 		if ( $payment_method->get_id() === Payment_Method::CARD && is_user_logged_in() && WC_Payments_Features::is_woopay_enabled() ) {
 			return false;
 		}
 
-		if ( $payment_method->is_reusable() ) {
-			return $this->gateway->is_saved_cards_enabled() && ! $this->gateway->is_subscription_item_in_cart();
+		if ( ! $payment_method->is_reusable() || ! $this->gateway->is_saved_cards_enabled() || $this->gateway->is_subscription_item_in_cart() ) {
+			return false;
 		}
 
-		return false;
+		return ! $this->is_card_saving_handled_by_link( $payment_method->get_id(), $checkout_payment_method_ids );
+	}
+
+	/**
+	 * Whether Link offers its own save prompt for this payment method, so the store's prompt is not shown.
+	 *
+	 * Link renders a "save my info" prompt inside the card Payment Element, so offering the store's
+	 * prompt too shows the shopper two save options. Saving that the store forces (e.g. for
+	 * subscriptions) is not affected. The `wcpay_link_replaces_card_save_prompt` filter can keep
+	 * the store's prompt.
+	 *
+	 * @param string        $payment_method_id           The payment method ID.
+	 * @param string[]|null $checkout_payment_method_ids Payment method IDs enabled at checkout, fetched when not given.
+	 * @return bool
+	 */
+	private function is_card_saving_handled_by_link( $payment_method_id, ?array $checkout_payment_method_ids = null ): bool {
+		if ( Payment_Method::CARD !== $payment_method_id ) {
+			return false;
+		}
+
+		if ( null === $checkout_payment_method_ids ) {
+			$checkout_payment_method_ids = $this->gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits();
+		}
+
+		if ( ! $this->is_link_shown_at_checkout( $checkout_payment_method_ids ) ) {
+			return false;
+		}
+
+		/**
+		 * Filters whether Link's own save prompt replaces the store's save prompt for cards.
+		 *
+		 * Runs whenever the payment methods config is built for cards while Link is shown, which
+		 * includes the block editor, cart and product pages (for express checkout) and tracking,
+		 * not only checkout. Callbacks must not assume a cart or checkout context.
+		 *
+		 * Return false to keep offering the store's "Save payment information to my account" option
+		 * for cards, on classic and blocks checkout; shoppers then see both prompts. Only a boolean
+		 * false keeps the store prompt; any other value leaves it hidden.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool $link_replaces_prompt Whether the store's save prompt is hidden for cards. Default true.
+		 */
+		return false !== apply_filters( 'wcpay_link_replaces_card_save_prompt', true );
+	}
+
+	/**
+	 * Whether Link reaches the checkout's payment methods config, which the client uses to render Link.
+	 *
+	 * Link ticked in the settings is not enough: it must survive the checkout filter (capability,
+	 * currency, country) and have an account fees entry.
+	 *
+	 * @param string[] $checkout_payment_method_ids Payment method IDs enabled at checkout.
+	 * @return bool
+	 */
+	private function is_link_shown_at_checkout( array $checkout_payment_method_ids ): bool {
+		return in_array( Payment_Method::LINK, $checkout_payment_method_ids, true )
+			&& array_key_exists( Payment_Method::LINK, $this->account->get_fees() );
 	}
 
 	/**

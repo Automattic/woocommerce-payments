@@ -31,8 +31,9 @@ interface Level3Data {
 	line_items: Level3LineItem[];
 }
 
-interface ChargeRefund {
+export interface ChargeRefund {
 	balance_transaction: BalanceTransaction;
+	status?: string | null;
 }
 
 interface ChargeRefunds {
@@ -46,11 +47,7 @@ export type PaymentMethodDetails = {
 }[ PAYMENT_METHOD_IDS ];
 
 export type OutcomeRiskLevel =
-	| 'normal'
-	| 'elevated'
-	| 'highest'
-	| 'not_assessed'
-	| 'unknown';
+	'normal' | 'elevated' | 'highest' | 'not_assessed' | 'unknown';
 
 export interface ChargeDispute extends Omit< Dispute, 'charge' > {
 	charge: string;

@@ -15,8 +15,6 @@ import {
 	DropdownMenu,
 	MenuGroup,
 	MenuItem,
-	Card,
-	CardBody,
 	Flex,
 	ExternalLink,
 } from '@wordpress/components';
@@ -24,15 +22,21 @@ import {
 /**
  * Internal dependencies.
  */
+import { Card, CardBody } from 'wcpay/components/card';
 import {
 	canUseFeeBreakdownData,
+	getCaptureDeadline,
 	getChargeAmounts,
+	isChargeDisputed,
 	getChargeDisputes,
 	getDisputeOrdinals,
 	getChargeStatus,
 	getChargeChannel,
 	isOnHoldByFraudTools,
 	getBankName,
+	getRefundableAmount,
+	getUncapturedAmount,
+	isChargeRefunded,
 } from 'utils/charge';
 import CardNotice from 'wcpay/components/card-notice';
 import isValueTruthy from 'utils/is-value-truthy';
@@ -85,6 +89,12 @@ interface PaymentDetailsSummaryProps {
 	metadata?: Record< string, any >;
 	fraudOutcome?: FraudOutcome;
 	paymentIntent?: PaymentIntent;
+	/**
+	 * Called with a function that opens the refund modal, letting sibling
+	 * surfaces (e.g. the timeline's early-fraud-warning CTA) trigger the
+	 * modal, which lives here along with the charge-derived props it needs.
+	 */
+	onRegisterRefundOpener?: ( open: () => void ) => void;
 }
 
 const placeholderValues = {
@@ -165,7 +175,7 @@ const composePaymentSummaryItems = ( {
 				? formatDateTimeFromTimestamp( charge.created, {
 						separator: ', ',
 						includeTime: true,
-				  } )
+					} )
 				: '–',
 		},
 		{
@@ -177,7 +187,7 @@ const composePaymentSummaryItems = ( {
 						: getChargeChannel(
 								charge.payment_method_details?.type,
 								metadata
-						  ) }
+							) }
 				</span>
 			),
 		},
@@ -232,7 +242,7 @@ const composePaymentSummaryItemsForDispute = ( {
 			content: charge.created
 				? formatDateTimeFromTimestamp( charge.created, {
 						customFormat: 'F j, Y g:i A',
-				  } )
+					} )
 				: '–',
 		},
 		{
@@ -280,6 +290,7 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	metadata = {},
 	isLoading,
 	paymentIntent,
+	onRegisterRefundOpener,
 } ) => {
 	const balance = charge.amount
 		? getChargeAmounts( charge )
@@ -301,6 +312,13 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	);
 
 	const isFraudOutcomeReview = isOnHoldByFraudTools( charge, paymentIntent );
+	const captureDeadline =
+		authorization && ! authorization.captured
+			? getCaptureDeadline(
+					authorization.created,
+					charge.payment_method_details?.type
+				)
+			: null;
 
 	const disputes = getChargeDisputes( charge );
 
@@ -337,9 +355,27 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 			( fee ): fee is { amount: number; currency: string } => !! fee
 		);
 	const disputeFeeTotal = _.sumBy( disputeFeeAmounts, 'amount' );
+	// Every dispute fee on a charge is already denominated in the settlement
+	// currency, so reading it off `balance.currency` rather than off whichever
+	// dispute happens to sit at index 0 changes nothing rendered — it just
+	// states the denomination the rest of the breakdown uses instead of
+	// relying on the two agreeing by construction.
 	const disputeFee = disputeFeeAmounts.length
-		? formatCurrency( disputeFeeTotal, disputeFeeAmounts[ 0 ].currency )
+		? formatCurrency( disputeFeeTotal, balance.currency )
 		: undefined;
+
+	// The withdrawn-balance line folds refunds and dispute deductions together
+	// (see getChargeAmounts). Call it "Deducted" only when a dispute actually
+	// moved money: an inquiry withdraws nothing, and a won dispute's rows net
+	// back to zero, so in both cases a refund is the only withdrawal.
+	const disputeWithdrawnAmount = isChargeDisputed( charge )
+		? _.sumBy(
+				disputes.flatMap(
+					( dispute ) => dispute.balance_transactions ?? []
+				),
+				'amount'
+			)
+		: 0;
 
 	// Refunding is blocked while any single dispute blocks it, so the menu is
 	// only refundable when every dispute is.
@@ -351,7 +387,7 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	// present, partial refund is not possible.
 	const isPartiallyRefundable = charge.order && charge.order.number;
 
-	const isPartiallyRefunded = charge.amount_refunded > 0;
+	const isPartiallyRefunded = isChargeRefunded( charge );
 
 	// Control menu only shows refund actions for now. In the future, it may show other actions.
 	const showControlMenu =
@@ -418,8 +454,16 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 		},
 	} );
 
+	// A partially captured charge reads at the captured amount, with the
+	// authorized amount shown alongside it.
+	const uncapturedAmount = getUncapturedAmount( charge );
 	const formattedAmount = formatCurrency(
-		charge.amount,
+		charge.amount - uncapturedAmount,
+		charge.currency,
+		balance.currency
+	);
+	const formattedRefundableAmount = formatCurrency(
+		getRefundableAmount( charge ),
 		charge.currency,
 		balance.currency
 	);
@@ -432,6 +476,29 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	const [ refundTarget, setRefundTarget ] = useState< {
 		dispute?: ChargeDispute;
 	} | null >( null );
+
+	// Expose the refund-modal opener to sibling surfaces (the timeline's
+	// early-fraud-warning CTA); the modal state is invoked only from the
+	// resulting click handler, never during render or the effect itself.
+	useEffect( () => {
+		onRegisterRefundOpener?.( () => {
+			// The timeline fetches independently and can render its refund CTA
+			// while the charge is still loading; the modal would render broken
+			// amounts from the incomplete charge, so ignore clicks until then.
+			if ( isLoading || ! charge.id ) {
+				return;
+			}
+			setRefundTarget( {} );
+			recordEvent( 'payments_transactions_details_refund_modal_open', {
+				payment_intent_id: charge.payment_intent,
+			} );
+		} );
+	}, [
+		onRegisterRefundOpener,
+		charge.id,
+		charge.payment_intent,
+		isLoading,
+	] );
 
 	const bankName = getBankName( charge );
 
@@ -470,6 +537,18 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 								) }
 							</div>
 							<div className="payment-details-summary__breakdown">
+								{ uncapturedAmount > 0 ? (
+									<p>
+										{ `${ __(
+											'Authorized',
+											'woocommerce-payments'
+										) }: ` }
+										{ formatExplicitCurrency(
+											charge.amount,
+											charge.currency
+										) }
+									</p>
+								) : null }
 								{ renderStorePrice ? (
 									<p className="payment-details-summary__breakdown__settlement-currency">
 										{ formatExplicitCurrency(
@@ -481,15 +560,15 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 								{ balance.refunded ? (
 									<p>
 										{ `${
-											disputeFee
+											disputeWithdrawnAmount !== 0
 												? __(
 														'Deducted',
 														'woocommerce-payments'
-												  )
+													)
 												: __(
 														'Refunded',
 														'woocommerce-payments'
-												  )
+													)
 										}: ` }
 										{ formatExplicitCurrency(
 											-balance.refunded,
@@ -807,11 +886,11 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 							disputes.length
 								? composePaymentSummaryItemsForDispute( {
 										charge,
-								  } )
+									} )
 								: composePaymentSummaryItems( {
 										charge,
 										metadata,
-								  } )
+									} )
 						}
 					/>
 				</LoadableBlock>
@@ -832,7 +911,7 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 				<RefundModal
 					charge={ charge }
 					dispute={ refundTarget.dispute }
-					formattedAmount={ formattedAmount }
+					formattedAmount={ formattedRefundableAmount }
 					orderUrl={ charge.order?.url }
 					onModalClose={ () => {
 						setRefundTarget( null );
@@ -852,7 +931,7 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 					onButtonClick={ () => setRefundTarget( {} ) }
 				/>
 			) }
-			{ authorization && ! authorization.captured && (
+			{ captureDeadline && (
 				<Loadable isLoading={ isLoading } placeholder="">
 					<CardNotice
 						actions={
@@ -887,25 +966,23 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 							{
 								a: (
 									// @ts-expect-error: children is provided when interpolating the component
-									<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/#capturing-authorized-orders" />
+									<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/#capturing-authorized-payments" />
 								),
 							}
 						) }{ ' ' }
 						<abbr
 							title={ formatDateTimeFromString(
-								// TODO: is this string?
-								moment
-									.utc( authorization.created )
-									.add( 7, 'days' )
-									.toISOString(),
+								captureDeadline.toISOString(),
 								{ includeTime: true }
 							) }
 						>
 							<b>
 								{ moment
-									.utc( authorization.created )
-									.add( 7, 'days' )
-									.fromNow( true ) }
+									.duration(
+										captureDeadline.diff( moment() )
+									)
+									// moment calls 26+ days "a month" by default.
+									.humanize( false, { d: 29 } ) }
 							</b>
 						</abbr>
 						{ isFraudOutcomeReview &&

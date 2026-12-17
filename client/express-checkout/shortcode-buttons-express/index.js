@@ -3,7 +3,14 @@
  * External dependencies
  */
 import { __ } from '@wordpress/i18n';
-import { addAction, removeAction, applyFilters } from '@wordpress/hooks';
+import { speak } from '@wordpress/a11y';
+import { debounce } from 'lodash';
+import {
+	addAction,
+	removeAction,
+	applyFilters,
+	doAction,
+} from '@wordpress/hooks';
 
 /**
  * Internal dependencies
@@ -27,7 +34,10 @@ import {
 import { resolveExpressCheckoutCurrency } from '../utils/resolve-currency';
 import { getResolvedCurrency } from '../utils/resolved-currency-cache';
 import { rememberElementCurrency } from '../utils/element-currency-cache';
-import { getSetupFutureUsageForCart } from '../utils/subscriptions';
+import {
+	resolveSetupFutureUsage,
+	getLocalizedSetupFutureUsage,
+} from '../utils/subscriptions';
 import {
 	onAbortPaymentHandler,
 	onCancelHandler,
@@ -55,6 +65,25 @@ import {
 } from 'wcpay/utils/wc-product-page-selectors';
 
 let cachedCartData = null;
+// Forced refreshes are numbered so that a slower, superseded one never publishes
+// its cart data, remounts Elements, or lifts the overlay over a newer one.
+let latestForcedRefreshId = 0;
+
+// The overlay says nothing to screen-reader users, so a rejected tap is announced.
+// Leading-edge debounce: one announcement per burst of taps.
+const announceRefreshInProgress = debounce(
+	() =>
+		speak(
+			__(
+				'Updating payment details. Please try again in a moment.',
+				'woocommerce-payments'
+			),
+			'assertive'
+		),
+	1000,
+	{ leading: true, trailing: false }
+);
+
 const fetchNewCartData = async () => {
 	if ( getExpressCheckoutData( 'button_context' ) !== 'product' ) {
 		return await getCartApiHandler().getCart();
@@ -128,6 +157,7 @@ const getOnClickOptions = () => {
 };
 
 let elements;
+let destroyMountedElement = null;
 
 jQuery( ( $ ) => {
 	// Don't load if blocks checkout is being loaded.
@@ -222,19 +252,22 @@ jQuery( ( $ ) => {
 		 * @param {Object} creationOptions ECE initialization options.
 		 */
 		startExpressCheckoutElement: async ( creationOptions ) => {
+			const { isSuperseded = () => false } = creationOptions;
 			let addToCartErrorMessage = '';
 			let addToCartPromise = Promise.resolve();
+			let isWalletOpen = false;
 			const stripe = await api.getStripe();
+
+			if ( isSuperseded() ) {
+				return;
+			}
+
 			const useConfirmationToken =
 				getExpressCheckoutData( 'flags' )
 					?.isEceUsingConfirmationTokens ?? true;
 			const isManualCaptureEnabled =
 				getExpressCheckoutData( 'is_manual_capture' ) ?? false;
-			const hasSubscription =
-				getExpressCheckoutData( 'has_subscription' ) ?? false;
-			const {
-				setupFutureUsage = hasSubscription ? 'off_session' : null,
-			} = creationOptions;
+			const { setupFutureUsage } = creationOptions;
 
 			// Build the payment method types array based on enabled methods.
 			// This array is sent to the server to ensure PaymentIntent uses matching types.
@@ -249,8 +282,10 @@ jQuery( ( $ ) => {
 				enabledMethods.includes( 'amazon_pay' ) && 'amazon_pay',
 			].filter( Boolean );
 
+			destroyMountedElement?.();
+
 			// https://docs.stripe.com/js/elements_object/create_without_intent
-			elements = stripe.elements( {
+			const buttonElements = stripe.elements( {
 				mode: 'payment',
 				amount: creationOptions.total,
 				currency: rememberElementCurrency( creationOptions.currency ),
@@ -266,6 +301,17 @@ jQuery( ( $ ) => {
 				appearance: getExpressCheckoutButtonAppearance(),
 				locale: getExpressCheckoutData( 'stripe' )?.locale ?? 'en',
 			} );
+			elements = buttonElements;
+			// Apple Pay keeps its sheet open after the button is replaced.
+			// Stripe checks that sheet against the old Elements, so its events can't use the new one.
+			const isReplaced = () => elements !== buttonElements;
+			const abortReplacedPayment = () =>
+				wcpayECE.abortPayment(
+					__(
+						'Please reopen the payment window and try again.',
+						'woocommerce-payments'
+					)
+				);
 
 			const eceButton = elements.create(
 				'expressCheckout',
@@ -288,6 +334,21 @@ jQuery( ( $ ) => {
 					return;
 				}
 
+				// The Element mounted before a refresh stays clickable throughout it.
+				// The overlay alone is not enough: an element-level blockUI block
+				// intercepts pointers, not keyboard or assistive-tech activation.
+				if ( expressCheckoutButtonUi.isBlocked() ) {
+					event.reject();
+					announceRefreshInProgress();
+					return;
+				}
+
+				const options = getOnClickOptions();
+				if ( ! options ) {
+					event.reject();
+					return;
+				}
+
 				if (
 					getExpressCheckoutData( 'button_context' ) === 'product'
 				) {
@@ -303,7 +364,7 @@ jQuery( ( $ ) => {
 								: __(
 										'Please select your product options before proceeding.',
 										'woocommerce-payments'
-								  )
+									)
 						);
 						return;
 					}
@@ -345,7 +406,6 @@ jQuery( ( $ ) => {
 						} );
 				}
 
-				const options = getOnClickOptions();
 				const shippingOptionsWithFallback =
 					// server-side data on the product page initialization doesn't provide any shipping rates.
 					! options.shippingRates ||
@@ -361,10 +421,11 @@ jQuery( ( $ ) => {
 									),
 									amount: 0,
 								},
-						  ]
+							]
 						: options.shippingRates;
 
 				onClickHandler( event );
+				isWalletOpen = true;
 				event.resolve( {
 					// `options.displayItems`, `options.shippingAddressRequired`, `options.requestPhone`, `options.shippingRates`,
 					// are all coming from prior of the initialization.
@@ -395,6 +456,11 @@ jQuery( ( $ ) => {
 					return event.resolve();
 				}
 
+				if ( isReplaced() ) {
+					abortReplacedPayment();
+					return event.reject();
+				}
+
 				return shippingAddressChangeHandler(
 					event,
 					elements,
@@ -402,19 +468,32 @@ jQuery( ( $ ) => {
 				);
 			} );
 
-			eceButton.on( 'shippingratechange', async ( event ) =>
-				shippingRateChangeHandler(
+			eceButton.on( 'shippingratechange', async ( event ) => {
+				if ( isReplaced() ) {
+					abortReplacedPayment();
+					return event.reject();
+				}
+
+				return shippingRateChangeHandler(
 					event,
 					elements,
 					cachedCartData,
 					wcpayECE.abortPayment
-				)
-			);
+				);
+			} );
 
 			eceButton.on( 'confirm', async ( event ) => {
+				isWalletOpen = false;
+
 				if ( addToCartErrorMessage ) {
 					// the message should have already been displayed earlier, but this will also remove any additional overlays.
 					wcpayECE.abortPayment( addToCartErrorMessage );
+					return;
+				}
+
+				if ( isReplaced() ) {
+					abortReplacedPayment();
+					event.paymentFailed();
 					return;
 				}
 
@@ -429,7 +508,9 @@ jQuery( ( $ ) => {
 				);
 			} );
 
-			eceButton.on( 'cancel', () => {
+			const handleWalletCancel = () => {
+				isWalletOpen = false;
+
 				if (
 					getExpressCheckoutData( 'button_context' ) === 'product'
 				) {
@@ -443,7 +524,26 @@ jQuery( ( $ ) => {
 				}
 
 				onCancelHandler();
-			} );
+			};
+
+			eceButton.on( 'cancel', handleWalletCancel );
+
+			// Mounting another Element over this one would close its open wallet
+			// sheet but leave Stripe's page overlay behind. Destroying it removes
+			// the overlay, but Stripe sends no `cancel`, so cancel ourselves.
+			destroyMountedElement = () => {
+				destroyMountedElement = null;
+
+				try {
+					eceButton.destroy();
+				} catch ( e ) {
+					// Stripe destroys the Element itself after `loaderror`.
+				}
+
+				if ( isWalletOpen ) {
+					handleWalletCancel();
+				}
+			};
 
 			eceButton.on( 'ready', ( onReadyParams ) => {
 				onReadyHandler( onReadyParams );
@@ -463,7 +563,11 @@ jQuery( ( $ ) => {
 		/**
 		 * Initialize event handlers and UI state
 		 */
-		init: async () => {
+		init: async ( { refreshId = null } = {} ) => {
+			const isForcedRefresh = refreshId !== null;
+			const isSuperseded = () =>
+				isForcedRefresh && refreshId !== latestForcedRefreshId;
+
 			removeAction(
 				'wcpay.express-checkout.update-button-data',
 				'automattic/wcpay/express-checkout'
@@ -502,13 +606,28 @@ jQuery( ( $ ) => {
 				getResolvedCurrency( initialCurrency ) !== initialCurrency;
 
 			if (
-				! cachedCartData &&
+				( isForcedRefresh || ! cachedCartData ) &&
 				( ! getExpressCheckoutData( 'product' ) ||
 					needsMethodsReevaluation )
 			) {
 				try {
-					cachedCartData = await fetchNewCartData();
-				} catch ( e ) {}
+					const freshCartData = await fetchNewCartData();
+
+					if ( isSuperseded() ) {
+						return;
+					}
+
+					cachedCartData = freshCartData;
+				} catch ( e ) {
+					if ( isSuperseded() ) {
+						return;
+					}
+
+					// Nothing trustworthy is left, so hide the button and reject
+					// clicks until a later refresh succeeds, rather than keep
+					// the pre-refresh snapshot.
+					cachedCartData = null;
+				}
 			}
 
 			// once (and if) cart data has been fetched, we can safely clear product data from the backend.
@@ -572,8 +691,8 @@ jQuery( ( $ ) => {
 					total,
 					currency: cachedCartData.totals.currency_code.toLowerCase(),
 					enabledMethods: enabledMethodsOverride,
-					setupFutureUsage:
-						getSetupFutureUsageForCart( cachedCartData ),
+					setupFutureUsage: resolveSetupFutureUsage( cachedCartData ),
+					isSuperseded,
 				} );
 			} else if (
 				isProductContext &&
@@ -583,11 +702,8 @@ jQuery( ( $ ) => {
 					total,
 					currency: getResolvedCurrency( initialCurrency ),
 					enabledMethods: enabledMethodsOverride,
-					setupFutureUsage: getExpressCheckoutData(
-						'has_subscription'
-					)
-						? 'off_session'
-						: null,
+					setupFutureUsage: getLocalizedSetupFutureUsage(),
+					isSuperseded,
 				} );
 			} else {
 				expressCheckoutButtonUi.hideContainer();
@@ -598,6 +714,13 @@ jQuery( ( $ ) => {
 				'wcpay.express-checkout.update-button-data',
 				'automattic/wcpay/express-checkout',
 				async () => {
+					// Numbered off the same counter as the forced refreshes, so
+					// two variation or quantity changes in a row can't let the
+					// slower one publish over the newer one.
+					const refetchId = ++latestForcedRefreshId;
+					const isSupersededRefetch = () =>
+						refetchId !== latestForcedRefreshId;
+
 					// A blocked product (no variation selected, out of stock…) would
 					// fail the cart fetch, so skip the refresh.
 					if (
@@ -617,7 +740,13 @@ jQuery( ( $ ) => {
 
 						const prevTotal = getTotalAmount();
 
-						cachedCartData = await fetchNewCartData();
+						const freshCartData = await fetchNewCartData();
+
+						if ( isSupersededRefetch() ) {
+							return;
+						}
+
+						cachedCartData = freshCartData;
 
 						// We need to re init the payment request button to ensure the shipping options & taxes are re-fetched.
 						// The cachedCartData from the Store API will be used from now on,
@@ -636,10 +765,10 @@ jQuery( ( $ ) => {
 							...( useConfirmationToken
 								? {
 										setupFutureUsage:
-											getSetupFutureUsageForCart(
+											resolveSetupFutureUsage(
 												cachedCartData
 											),
-								  }
+									}
 								: {} ),
 							...( newTotal !== prevTotal && newTotal > 0
 								? { amount: newTotal }
@@ -668,11 +797,46 @@ jQuery( ( $ ) => {
 							expressCheckoutButtonUi.getButtonSeparator().show();
 						}
 					} catch ( e ) {
+						if ( isSupersededRefetch() ) {
+							return;
+						}
+
+						// Nothing trustworthy is left, so hide the button and
+						// reject clicks until a later refetch succeeds, rather
+						// than keep the pre-refetch snapshot.
+						cachedCartData = null;
 						expressCheckoutButtonUi.hideContainer();
+						// A lingering block would make `blockButton()` a no-op
+						// for the rest of the page life.
+						expressCheckoutButtonUi.unblock();
 					}
 				}
 			);
+
+			// A variation or quantity change during init blocked the button and
+			// dispatched to no handler, so replay it now that one is registered.
+			if (
+				isProductContext &&
+				! isForcedRefresh &&
+				expressCheckoutButtonUi.isBlocked()
+			) {
+				doAction( 'wcpay.express-checkout.update-button-data' );
+			}
 		},
+	};
+
+	const refreshExpressCheckoutElement = async () => {
+		const refreshId = ++latestForcedRefreshId;
+
+		expressCheckoutButtonUi.blockButton();
+
+		try {
+			await wcpayECE.init( { refreshId } );
+		} finally {
+			if ( refreshId === latestForcedRefreshId ) {
+				expressCheckoutButtonUi.unblock();
+			}
+		}
 	};
 
 	// We don't need to initialize ECE on the checkout page now because it will be initialized by updated_checkout event.
@@ -686,14 +850,12 @@ jQuery( ( $ ) => {
 	// We need to refresh ECE data when total is updated.
 	$( document.body ).on( 'updated_cart_totals', () => {
 		// we can't rely on the previous cart data, need to get fresh one.
-		cachedCartData = null;
-		wcpayECE.init();
+		refreshExpressCheckoutElement();
 	} );
 
 	// We need to refresh ECE data when total is updated.
 	$( document.body ).on( 'updated_checkout', () => {
 		// we can't rely on the previous cart data, need to get fresh one.
-		cachedCartData = null;
-		wcpayECE.init();
+		refreshExpressCheckoutElement();
 	} );
 } );

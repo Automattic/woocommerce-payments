@@ -1,5 +1,8 @@
 name: Compressed Size
 
+permissions:
+  contents: read
+
 on:
     pull_request:
     workflow_dispatch:
@@ -12,15 +15,18 @@ jobs:
     build:
         name: Bundle size check
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            pull-requests: write
 
         steps:
-            - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             # corepack (bundled with Node) provisions pnpm; pnpm/action-setup
             # is blocked by the Automattic enterprise Actions allowlist.
             - name: Install pnpm
               run: corepack enable
             - name: Use desired version of NodeJS
-              uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+              uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
               with:
                   node-version-file: '.nvmrc'
                   cache: pnpm
@@ -37,7 +43,7 @@ jobs:
                   # reinstall re-checks builds approved by this branch's
                   # allowBuilds against the base's older or absent allowlist
                   # and hard-fails (seen on release→trunk PRs).
-                  install-script: pnpm install --no-frozen-lockfile --ignore-scripts --config.engine-strict=false --config.strict-dep-builds=false
+                  #
+                  # deleting `node_modules to ensure the directory isn't shared between the two installs.
+                  install-script: bash -c "rm -rf node_modules && pnpm install --no-frozen-lockfile --ignore-scripts --config.engine-strict=false --config.strict-dep-builds=false"
                   pattern: '{release/**/*.js,release/**/*.css}'
-                  exclude: '{release/vendor/**}'
-                  package-manager: pnpm

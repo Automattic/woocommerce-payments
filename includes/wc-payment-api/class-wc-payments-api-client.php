@@ -12,14 +12,15 @@ use WCPay\Exceptions\API_Exception;
 use WCPay\Exceptions\API_Merchant_Exception;
 use WCPay\Exceptions\Amount_Too_Small_Exception;
 use WCPay\Exceptions\Amount_Too_Large_Exception;
+use WCPay\Exceptions\Blocked_By_Fraud_Rules_Exception;
 use WCPay\Exceptions\Connection_Exception;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
-use WCPay\Fraud_Prevention\Buyer_Fingerprinting_Service;
 use WCPay\Logger;
 use Automattic\WooCommerce\Admin\API\Reports\Customers\DataStore;
 use WCPay\Constants\Currency_Code;
 use WCPay\Core\Server\Request;
 use WCPay\Core\Server\Request\List_Fraud_Outcome_Transactions;
+use WCPay\Core\Server\Request\Request_Account_Capability;
 use WCPay\Exceptions\Cannot_Combine_Currencies_Exception;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyApiClientInterface;
 
@@ -113,6 +114,14 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		'merchant_refund_reason',
 		// Address autocomplete JWT is a credential; keep it out of logs.
 		'token',
+		// WooPay order status webhook signing secret and Terminal connection token.
+		'webhook_secret',
+		'secret',
+		// The customer description repeats the billing name and username, so redact it like `name`.
+		'description',
+		'order_key',
+		// Return URLs include the order key.
+		'return_url',
 	];
 
 	const EVENT_AUTHORIZED            = 'authorized';
@@ -846,14 +855,30 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	public function upload_file( $request ) {
 		$file_params = $request->get_file_params();
 
-		// Sometimes $file_params is empty array for large files (8+ MB).
-		$file_error = empty( $file_params ) || $file_params['file']['error'];
+		// PHP sends no file at all when the request is over post_max_size.
+		$file_error = empty( $file_params ) ? UPLOAD_ERR_INI_SIZE : $file_params['file']['error'];
 
-		if ( $file_error ) {
-			// TODO - Add better error message by specifiying which limit is reached (host or Stripe).
+		if ( UPLOAD_ERR_INI_SIZE === $file_error ) {
+			// Name the PHP limit that rejected the file. wp_max_upload_size() is also capped by
+			// multisite media quotas, which don't apply to evidence because it goes to Stripe.
+			$limit = wp_convert_hr_to_bytes( (string) ini_get( empty( $file_params ) ? 'post_max_size' : 'upload_max_filesize' ) );
 			throw new API_Exception(
-				__( 'Max file size exceeded.', 'woocommerce-payments' ),
+				sprintf(
+					/* translators: %s: the site's maximum upload size, such as "2 MB". */
+					__( 'This file exceeds the maximum upload size of %s for this site.', 'woocommerce-payments' ),
+					size_format( $limit )
+				),
 				'wcpay_evidence_file_max_size',
+				400
+			);
+		}
+
+		if ( UPLOAD_ERR_OK !== $file_error ) {
+			// Some of these, such as a missing temp folder, are host problems that retrying won't fix.
+			Logger::warning( 'File upload failed with PHP upload error ' . $file_error );
+			throw new API_Exception(
+				__( "The file couldn't be uploaded. Please try again.", 'woocommerce-payments' ),
+				'wcpay_evidence_file_php_upload_error',
 				400
 			);
 		}
@@ -1113,12 +1138,16 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	/**
 	 * Request capability activation from the server
 	 *
+	 * @deprecated 11.4.0 Use `WCPay\Core\Server\Request\Request_Account_Capability` instead.
+	 *
 	 * @param   string $capability_id  Capability ID.
 	 * @param   bool   $requested      State.
 	 *
 	 * @return  array                   Request result.
 	 */
 	public function request_capability( string $capability_id, bool $requested ) {
+		wc_deprecated_function( __METHOD__, '11.4.0', Request_Account_Capability::class );
+
 		return $this->request(
 			[
 				'capability_id' => $capability_id,
@@ -2036,10 +2065,10 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 	/**
 	 * Updates an existing terminal location.
 	 *
-	 * @param string $location_id The id of the terminal location.
-	 * @param string $display_name The display name of the terminal location.
-	 * @param array  $address {
-	 *     Address partials.
+	 * @param string      $location_id  The id of the terminal location.
+	 * @param string|null $display_name The display name of the terminal location. Null leaves it unchanged.
+	 * @param array|null  $address {
+	 *     Address partials. Null leaves the address unchanged.
 	 *
 	 *     @type string $country     Two-letter country code.
 	 *     @type string $line1       Address line 1.
@@ -2362,7 +2391,7 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 			'customer_name'          => trim( $order->get_formatted_billing_full_name() ),
 			'customer_email'         => $order->get_billing_email(),
 			'fraud_meta_box_type'    => $order->get_meta( '_wcpay_fraud_meta_box_type' ),
-			'ip_address'             => $order->get_customer_ip_address(),
+			'ip_address'             => (string) rest_is_ip_address( $order->get_customer_ip_address() ),
 			'suggested_product_type' => $this->determine_suggested_product_type( $order ),
 		];
 
@@ -2672,7 +2701,9 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		} else {
 			$url .= '/' . self::ENDPOINT_REST_BASE;
 		}
-		$url .= '/' . $api;
+		// The HTTP client runs site-specific URLs through sprintf() to insert the blog ID,
+		// so a literal % in the path (e.g. from an ID) must be escaped.
+		$url .= '/' . ( $is_site_specific ? str_replace( '%', '%%', $api ) : $api );
 
 		$headers                 = [];
 		$headers['Content-Type'] = 'application/json; charset=utf-8';
@@ -2916,6 +2947,14 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 				throw new API_Merchant_Exception( $message, $error_code, $response_code, $merchant_message, $error_type, $decline_code, 0, null, $payment_intent_id );
 			}
 
+			if ( 'wcpay_blocked_by_fraud_rule' === $error_code ) {
+				// The server ships the fired risk filters with the error, so the order can record
+				// which rules blocked the payment without a follow-up API request.
+				$ruleset_results = $response_body['data']['ruleset_results'] ?? null;
+
+				throw new Blocked_By_Fraud_Rules_Exception( $message, is_array( $ruleset_results ) ? $ruleset_results : [], $response_code );
+			}
+
 			throw new API_Exception( $message, $error_code, $response_code, $error_type, $decline_code, 0, null, $error_param, $payment_intent_id );
 		}
 	}
@@ -3107,22 +3146,6 @@ class WC_Payments_API_Client implements MultiCurrencyApiClientInterface {
 		$arr[2] = ( $arr[2] & 0x0fff ) | 0x4000;
 		$arr[3] = ( $arr[3] & 0x3fff ) | 0x8000;
 		return vsprintf( '%08x-%04x-%04x-%04x-%04x%08x', $arr );
-	}
-
-	/**
-	 * Returns a list of fingerprinting metadata to attach to order.
-	 *
-	 * @param string $fingerprint User fingerprint.
-	 *
-	 * @return array List of fingerprinting metadata.
-	 *
-	 * @throws API_Exception If an error occurs.
-	 */
-	private function get_fingerprint_metadata( $fingerprint = '' ): array {
-		$customer_fingerprint_metadata                                    = Buyer_Fingerprinting_Service::get_instance()->get_hashed_data_for_customer( $fingerprint );
-		$customer_fingerprint_metadata['fraud_prevention_data_available'] = true;
-
-		return $customer_fingerprint_metadata;
 	}
 
 	/**

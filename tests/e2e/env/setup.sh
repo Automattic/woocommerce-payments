@@ -305,11 +305,11 @@ else
 	PREFLIGHT_OK=false
 fi
 
-# node_modules
-if [[ -d "node_modules" ]]; then
-	success "node_modules exists"
+# E2E dependencies (tests/e2e is a workspace package; CI may install only it)
+if [[ -x "tests/e2e/node_modules/.bin/playwright" ]]; then
+	success "E2E dependencies are installed"
 else
-	fail "node_modules is missing"
+	fail "E2E dependencies are missing (tests/e2e/node_modules)"
 	info "Run: pnpm install"
 	PREFLIGHT_OK=false
 fi
@@ -557,6 +557,11 @@ fi
 
 section "WordPress client"
 
+# CI never debugs with Xdebug, so skip compiling it into the image there.
+if [[ -n $CI ]]; then
+	export E2E_INSTALL_XDEBUG="${E2E_INSTALL_XDEBUG:-0}"
+fi
+
 info "Starting containers..."
 retry redirect_output docker compose -f "$E2E_ROOT"/env/docker-compose.yml up --build --force-recreate -d wordpress
 if [[ -z $CI ]]; then
@@ -564,18 +569,14 @@ if [[ -z $CI ]]; then
 fi
 success "Containers started"
 
-if [[ -n $CI ]]; then
-	info "Disabling Xdebug on client container..."
-	docker exec "$CLIENT_CONTAINER" \
-	sh -c 'echo "#zend_extension=xdebug" > /usr/local/etc/php/conf.d/docker-php-ext-xdebug.ini && echo "Xdebug disabled."'
-fi
-
 # Wait for database
 info "Waiting for database..."
 set +e
 cli wp db check --skip_ssl --path=/var/www/html --quiet > /dev/null
 while [[ $? -ne 0 ]]; do
-	sleep 5
+	# The database is usually up about 5 s after the first check; checking every
+	# second lets setup go on as soon as it is.
+	sleep 1
 	cli wp db check --skip_ssl --path=/var/www/html --quiet > /dev/null
 done
 set -e
@@ -589,9 +590,6 @@ fi
 # ─── WordPress setup ─────────────────────────────────────────────────────────
 
 section "WordPress setup"
-
-info "Pulling WordPress CLI image..."
-retry docker pull wordpress:cli > /dev/null
 
 info "Installing WordPress core..."
 cli wp core install \
@@ -641,25 +639,36 @@ else
 fi
 
 info "Installing REST API auth plugin..."
-retry cli wp plugin install https://github.com/WP-API/Basic-Auth/archive/master.zip --activate --force
+# Prefer the zip cached by CI (see env-setup action); fall back to GitHub.
+if [[ -f "${E2E_ROOT}/.cache/basic-auth.zip" ]]; then
+	retry cli wp plugin install /var/www/html/wp-content/plugins/woocommerce-payments/tests/e2e/.cache/basic-auth.zip --activate --force
+else
+	retry cli wp plugin install https://github.com/WP-API/Basic-Auth/archive/master.zip --activate --force
+fi
 
 info "Installing themes..."
 retry cli wp theme install storefront --activate
 retry cli wp theme install twentytwentyfour
 
 info "Configuring WooCommerce settings..."
-cli wp option set woocommerce_store_address "60 29th Street"
-cli wp option set woocommerce_store_address_2 "#343"
-cli wp option set woocommerce_store_city "San Francisco"
-cli wp option set woocommerce_default_country "US:CA"
-cli wp option set woocommerce_store_postcode "94110"
-cli wp option set woocommerce_currency "USD"
-cli wp option set woocommerce_product_type "both"
-cli wp option set woocommerce_allow_tracking "no"
-cli wp option set woocommerce_enable_signup_and_login_from_checkout "yes"
-cli wp option set woocommerce_onboarding_profile --format=json '{"skipped":true}'
-cli wp option set woocommerce_coming_soon "no"
-cli wp option set woocommerce_checkout_company_field "optional"
+# One WP-CLI process for all the settings: each `wp option set` would boot WordPress again.
+cli wp eval '
+foreach ( array(
+	"woocommerce_store_address"                         => "60 29th Street",
+	"woocommerce_store_address_2"                       => "#343",
+	"woocommerce_store_city"                            => "San Francisco",
+	"woocommerce_default_country"                       => "US:CA",
+	"woocommerce_store_postcode"                        => "94110",
+	"woocommerce_currency"                              => "USD",
+	"woocommerce_product_type"                          => "both",
+	"woocommerce_allow_tracking"                        => "no",
+	"woocommerce_enable_signup_and_login_from_checkout" => "yes",
+	"woocommerce_onboarding_profile"                    => array( "skipped" => true ),
+	"woocommerce_coming_soon"                           => "no",
+	"woocommerce_checkout_company_field"                => "optional",
+) as $option => $value ) {
+	update_option( $option, $value );
+}'
 
 info "Importing shop pages..."
 cli wp wc --user=admin tool run install_pages
@@ -667,9 +676,7 @@ cli wp wc --user=admin tool run install_pages
 INSTALLED_WC_VERSION=$(cli_debug wp plugin get woocommerce --field=version)
 
 # Workaround for WC > 8.3: use shortcode-based cart & checkout pages.
-IS_WORKAROUND_REQUIRED=$(cli_debug wp eval "echo version_compare(\"$INSTALLED_WC_VERSION\", \"8.3\", \">=\");")
-
-if [[ "$IS_WORKAROUND_REQUIRED" = "1" ]]; then
+if version_gte "$INSTALLED_WC_VERSION" 8.3; then
 	info "Setting up shortcode checkout pages (WC > 8.3)..."
 	CART_PAGE_ID=$(cli_debug wp option get woocommerce_cart_page_id)
 	CHECKOUT_PAGE_ID=$(cli_debug wp option get woocommerce_checkout_page_id)
@@ -712,6 +719,7 @@ section "WooPayments"
 
 if [[ "$WCPAY_USE_BUILD_ARTIFACT" = true ]]; then
 	info "Installing from build artifact..."
+	unzip -q "$WCPAY_ARTIFACT_DIRECTORY"/woocommerce-payments.zip -d "$WCPAY_ARTIFACT_DIRECTORY" && rm "$WCPAY_ARTIFACT_DIRECTORY"/woocommerce-payments.zip
 	mv "$WCPAY_ARTIFACT_DIRECTORY"/woocommerce-payments "$WCPAY_ARTIFACT_DIRECTORY"/woocommerce-payments-build
     cd "$WCPAY_ARTIFACT_DIRECTORY" && zip -r "$cwd"/woocommerce-payments-build.zip . && cd "$cwd"
 	cli wp plugin install wp-content/plugins/woocommerce-payments/woocommerce-payments-build.zip --activate
@@ -791,14 +799,13 @@ cli wp option set woocommerce_orders_report_date_tour_shown yes
 mkdir -p $WCP_ROOT/screenshots
 handle_permissions $WCP_ROOT/screenshots
 cli wp option set wcpay_session_rate_limiter_disabled_wcpay_card_declined_registry yes
-cli wp option set wcpay_fraud_protection_welcome_tour_dismissed 1
 
 info "Setting up test coupon..."
 cli wp db query "DELETE p, m FROM wp_posts p LEFT JOIN wp_postmeta m ON p.ID = m.post_id WHERE p.post_type = 'shop_coupon'"
 cli wp wc --user=admin shop_coupon create --code=free --amount=100 --discount_type=percent --individual_use=true --free_shipping=true
 
-IS_HPOS_AVAILABLE=$(cli_debug wp eval "echo version_compare(\"$INSTALLED_WC_VERSION\", \"8.2\", \">=\");")
-if [[ ${IS_HPOS_AVAILABLE} ]]; then
+# HPOS replaced the custom order tables (COT) sync in WooCommerce 8.2.
+if version_gte "$INSTALLED_WC_VERSION" 8.2; then
 	info "Syncing HPOS data..."
 	cli wp wc hpos sync
 else
@@ -813,7 +820,7 @@ success "Configuration complete"
 section "Setup complete"
 
 echo -e "  ${DIM}WordPress${NC}      $(cli_debug wp core version)"
-echo -e "  ${DIM}WooCommerce${NC}    $(cli_debug wp plugin get woocommerce --field=version)"
+echo -e "  ${DIM}WooCommerce${NC}    ${INSTALLED_WC_VERSION}"
 if [[ ! ${SKIP_WC_SUBSCRIPTIONS_TESTS} ]]; then
 	echo -e "  ${DIM}Subscriptions${NC}  $(cli_debug wp plugin get woocommerce-subscriptions --field=version)"
 fi

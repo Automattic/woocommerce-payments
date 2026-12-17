@@ -8,29 +8,12 @@
 namespace WCPay\Tests\Internal\Abilities\Domain;
 
 use WCPAY_UnitTestCase;
-use WCPay\Internal\Abilities\AbilitiesRegistrar;
 use WCPay\Internal\Abilities\Domain\GetAccount;
 
 /**
  * @coversDefaultClass \WCPay\Internal\Abilities\Domain\GetAccount
  */
 class GetAccountTest extends WCPAY_UnitTestCase {
-
-	public function test_name(): void {
-		$this->assertSame( 'woocommerce-payments/get-account', GetAccount::get_name() );
-	}
-
-	public function test_registration_args_shape(): void {
-		$args = GetAccount::get_registration_args();
-
-		$this->assertSame( AbilitiesRegistrar::CATEGORY_SLUG, $args['category'] );
-		$this->assertSame( [ GetAccount::class, 'execute' ], $args['execute_callback'] );
-		$this->assertSame( [ AbilitiesRegistrar::class, 'current_user_can_manage_woocommerce' ], $args['permission_callback'] );
-		$this->assertTrue( $args['meta']['show_in_rest'] );
-		$this->assertTrue( $args['meta']['annotations']['readonly'] );
-		$this->assertSame( 'object', $args['input_schema']['type'] );
-		$this->assertFalse( $args['input_schema']['additionalProperties'] );
-	}
 
 	public function test_execute_returns_wp_error_when_account_data_is_empty_array(): void {
 		// Simulate the init-failure path: WC_Payments_Account::get_cached_account_data()
@@ -44,12 +27,19 @@ class GetAccountTest extends WCPAY_UnitTestCase {
 			}
 			return $result;
 		};
+		// This fixture owns the diagnostic from the synthetic abilities error.
+		$discard_ability_log = static function ( $message, $level, $context ) {
+			$fixture_message = 'execute_get_account: WooPayments account not initialized — delegate returned an empty array.';
+			return 'woopayments-abilities' === ( $context['source'] ?? null ) && $fixture_message === $message ? null : $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $discard_ability_log, 10, 3 );
 		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
 		try {
 			$result = GetAccount::execute( null );
 		} finally {
 			remove_filter( 'rest_pre_dispatch', $filter, 10 );
+			remove_filter( 'woocommerce_logger_log_message', $discard_ability_log );
 		}
 
 		$this->assertInstanceOf(

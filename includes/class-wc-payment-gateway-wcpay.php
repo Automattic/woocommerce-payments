@@ -24,12 +24,12 @@ use WCPay\Constants\Refund_Status;
 use WCPay\Exceptions\{Add_Payment_Method_Exception,
 	Amount_Too_Small_Exception,
 	API_Merchant_Exception,
+	Blocked_By_Fraud_Rules_Exception,
 	Process_Payment_Exception,
 	Intent_Authentication_Exception,
 	API_Exception,
 	Invalid_Address_Exception,
 	Fraud_Prevention_Enabled_Exception,
-	Invalid_Phone_Number_Exception,
 	Rate_Limiter_Enabled_Exception,
 	Order_ID_Mismatch_Exception,
 	Order_Not_Found_Exception};
@@ -47,9 +47,11 @@ use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Duplicates_Detection_Service;
 use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 use WCPay\Fraud_Prevention\Fraud_Risk_Tools;
+use WCPay\Fraud_Prevention\Models\Rule as Fraud_Rule;
 use WCPay\Logger;
 use WCPay\Payment_Information;
 use WCPay\WooPay\WooPay_Order_Status_Sync;
+use WCPay\WooPay\WooPay_Session;
 use WCPay\WooPay\WooPay_Utilities;
 use WCPay\Session_Rate_Limiter;
 use WCPay\Tracker;
@@ -105,6 +107,170 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	];
 
 	const UPDATE_SAVED_PAYMENT_METHOD = 'wcpay_update_saved_payment_method';
+	const UPDATE_CUSTOMER_FROM_ORDER  = 'wcpay_update_customer_from_order';
+
+	/**
+	 * The main gateway's form fields in English, without calling the translation functions.
+	 *
+	 * Used by get_main_gateway_form_fields() before `init`, when translations are not available
+	 * yet. Keep this an exact English copy of get_main_gateway_translated_form_fields(); the two
+	 * are compared by WC_Payment_Gateway_WCPay_Test::test_untranslated_form_fields_match_translated_definitions.
+	 *
+	 * @var array
+	 */
+	private const MAIN_GATEWAY_UNTRANSLATED_FORM_FIELDS = [
+		'account_statement_descriptor'      => [
+			'type'        => 'account_statement_descriptor',
+			'title'       => 'Customer bank statement',
+			'description' => 'Edit the way your store name appears on your customers’ bank statements (read more about requirements <a href="https://woocommerce.com/document/woopayments/customization-and-translation/bank-statement-descriptor/" target="_blank" rel="noopener noreferrer">here</a>).',
+		],
+		'manual_capture'                    => [
+			'title'       => 'Manual capture',
+			'label'       => 'Issue an authorization on checkout, and capture later.',
+			'type'        => 'checkbox',
+			'description' => 'Capture card payments within 7 days of authorization. Klarna authorizations expire at 00:00 UTC on the 28th day after the payment request.',
+			'default'     => 'no',
+		],
+		'saved_cards'                       => [
+			'title'       => 'Saved cards',
+			'label'       => 'Enable payment via saved cards',
+			'type'        => 'checkbox',
+			'description' => 'If enabled, users will be able to pay with a saved card during checkout. Card details are saved on our platform, not on your store.',
+			'default'     => 'yes',
+			'desc_tip'    => true,
+		],
+		'test_mode'                         => [
+			'title'       => 'Test mode',
+			'label'       => 'Enable test mode',
+			'type'        => 'checkbox',
+			'description' => 'Simulate transactions using test card numbers.',
+			'default'     => 'no',
+			'desc_tip'    => true,
+		],
+		'enable_logging'                    => [
+			'title'       => 'Debug log',
+			'label'       => 'When enabled debug notes will be added to the log.',
+			'type'        => 'checkbox',
+			'description' => '',
+			'default'     => 'no',
+		],
+		'payment_request_details'           => [
+			'title'       => 'Payment request buttons',
+			'type'        => 'title',
+			'description' => '',
+		],
+		'payment_request_button_type'       => [
+			'title'       => 'Button type',
+			'type'        => 'select',
+			'description' => 'Select the button type you would like to show.',
+			'default'     => 'default',
+			'desc_tip'    => true,
+			'options'     => [
+				'default' => 'Only icon',
+				'buy'     => 'Buy',
+				'donate'  => 'Donate',
+				'book'    => 'Book',
+			],
+		],
+		'payment_request_button_theme'      => [
+			'title'       => 'Button theme',
+			'type'        => 'select',
+			'description' => 'Select the button theme you would like to show.',
+			'default'     => 'dark',
+			'desc_tip'    => true,
+			'options'     => [
+				'dark'          => 'Dark',
+				'light'         => 'Light',
+				'light-outline' => 'Light-Outline',
+			],
+		],
+		'payment_request_button_height'     => [
+			'title'       => 'Button height',
+			'type'        => 'text',
+			'description' => 'Enter the height you would like the button to be in pixels. Width will always be 100%.',
+			'default'     => '44',
+			'desc_tip'    => true,
+		],
+		'payment_request_button_label'      => [
+			'title'       => 'Custom button label',
+			'type'        => 'text',
+			'description' => 'Enter the custom text you would like the button to have.',
+			'default'     => 'Buy now',
+			'desc_tip'    => true,
+		],
+		'payment_request_button_locations'  => [
+			'title'             => 'Button locations',
+			'type'              => 'multiselect',
+			'description'       => 'Select where you would like to display the button.',
+			'default'           => [
+				'product',
+				'cart',
+				'checkout',
+			],
+			'class'             => 'wc-enhanced-select',
+			'desc_tip'          => true,
+			'options'           => [
+				'product'  => 'Product',
+				'cart'     => 'Cart',
+				'checkout' => 'Checkout',
+			],
+			'custom_attributes' => [
+				'data-placeholder' => 'Select pages',
+			],
+		],
+		'upe_enabled_payment_method_ids'    => [
+			'title'   => 'Payments accepted on checkout',
+			'type'    => 'multiselect',
+			'default' => [ 'card' ],
+			'options' => [],
+		],
+		'payment_request_button_size'       => [
+			'title'       => 'Size of the button displayed for Express Checkouts',
+			'type'        => 'select',
+			'description' => 'Select the size of the button.',
+			'default'     => 'medium',
+			'desc_tip'    => true,
+			'options'     => [
+				'small'  => 'Small',
+				'medium' => 'Medium',
+				'large'  => 'Large',
+			],
+		],
+		'platform_checkout_custom_message'  => [ 'default' => 'By placing this order, you agree to our [terms] and understand our [privacy_policy].' ],
+		'express_checkout_product_methods'  => [
+			'title'   => 'Express checkout methods on product page',
+			'type'    => 'multiselect',
+			'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
+			'options' => [
+				'payment_request' => 'Apple Pay / Google Pay',
+				'woopay'          => 'WooPay',
+				'amazon_pay'      => 'Amazon Pay',
+				'link'            => 'Link',
+			],
+		],
+		'express_checkout_cart_methods'     => [
+			'title'   => 'Express checkout methods on cart page',
+			'type'    => 'multiselect',
+			'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
+			'options' => [
+				'payment_request' => 'Apple Pay / Google Pay',
+				'woopay'          => 'WooPay',
+				'amazon_pay'      => 'Amazon Pay',
+				'link'            => 'Link',
+			],
+		],
+		'express_checkout_checkout_methods' => [
+			'title'   => 'Express checkout methods on checkout page',
+			'type'    => 'multiselect',
+			'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
+			'options' => [
+				'payment_request' => 'Apple Pay / Google Pay',
+				'woopay'          => 'WooPay',
+				'amazon_pay'      => 'Amazon Pay',
+				'link'            => 'Link',
+			],
+		],
+	];
 
 	/**
 	 * Set a large limit argument for retrieving user tokens.
@@ -114,6 +280,30 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	const USER_FORMATTED_TOKENS_LIMIT = 100;
 
 	const PROCESS_REDIRECT_ORDER_MISMATCH_ERROR_CODE = 'upe_process_redirect_order_id_mismatched';
+
+	const PROCESS_REDIRECT_RETRYABLE_DECLINE_ERROR_CODE = 'upe_process_redirect_retryable_decline';
+
+	const PROCESS_REDIRECT_CANCELLED_INTENT_ERROR_CODE = 'upe_process_redirect_cancelled_intent';
+
+	/**
+	 * Payment provider error code and decline code combinations after which the customer
+	 * can retry the payment with a different payment method, so the order is left in
+	 * pending status.
+	 *
+	 * @type array<string, string[]>
+	 */
+	const RETRYABLE_DECLINE_CODES = [
+		'payment_intent_authentication_failure' => [
+			'klarna_payment_declined',
+		],
+		'payment_intent_payment_attempt_failed' => [
+			'klarna_payment_declined',
+		],
+		'payment_method_provider_decline'       => [
+			'partner_high_risk_customer',
+			'partner_generic_decline',
+		],
+	];
 
 	/**
 	 * Client for making requests to the WooCommerce Payments API
@@ -160,7 +350,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Session_Rate_Limiter instance for limiting failed transactions.
 	 *
-	 * @var Session_Rate_Limiter
+	 * @var Session_Rate_Limiter|null
 	 */
 	protected $failed_transaction_rate_limiter;
 
@@ -226,6 +416,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @var string
 	 */
 	protected $stripe_id;
+
+	/**
+	 * The charge of the intent being handled, set right before attach_exchange_info_to_order() so that it can read
+	 * the exchange rate from its balance transaction instead of fetching the same charge again. That call clears it.
+	 *
+	 * @var WC_Payments_API_Charge|null
+	 */
+	private $intent_charge = null;
 
 	/**
 	 * WC_Payment_Gateway_WCPay constructor.
@@ -383,167 +581,200 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		];
 
 		if ( self::GATEWAY_ID === $this->id ) {
-			$main_gateway_only_fields = [
-				'account_statement_descriptor'      => [
-					'type'        => 'account_statement_descriptor',
-					'title'       => __( 'Customer bank statement', 'woocommerce-payments' ),
-					'description' => WC_Payments_Utils::esc_interpolated_html(
-						__( 'Edit the way your store name appears on your customers’ bank statements (read more about requirements <a>here</a>).', 'woocommerce-payments' ),
-						[ 'a' => '<a href="https://woocommerce.com/document/woopayments/customization-and-translation/bank-statement-descriptor/" target="_blank" rel="noopener noreferrer">' ]
-					),
-				],
-				'manual_capture'                    => [
-					'title'       => __( 'Manual capture', 'woocommerce-payments' ),
-					'label'       => __( 'Issue an authorization on checkout, and capture later.', 'woocommerce-payments' ),
-					'type'        => 'checkbox',
-					'description' => __( 'Charge must be captured within 7 days of authorization, otherwise the authorization and order will be canceled.', 'woocommerce-payments' ),
-					'default'     => 'no',
-				],
-				'saved_cards'                       => [
-					'title'       => __( 'Saved cards', 'woocommerce-payments' ),
-					'label'       => __( 'Enable payment via saved cards', 'woocommerce-payments' ),
-					'type'        => 'checkbox',
-					'description' => __( 'If enabled, users will be able to pay with a saved card during checkout. Card details are saved on our platform, not on your store.', 'woocommerce-payments' ),
-					'default'     => 'yes',
-					'desc_tip'    => true,
-				],
-				'test_mode'                         => [
-					'title'       => __( 'Test mode', 'woocommerce-payments' ),
-					'label'       => __( 'Enable test mode', 'woocommerce-payments' ),
-					'type'        => 'checkbox',
-					'description' => __( 'Simulate transactions using test card numbers.', 'woocommerce-payments' ),
-					'default'     => 'no',
-					'desc_tip'    => true,
-				],
-				'enable_logging'                    => [
-					'title'       => __( 'Debug log', 'woocommerce-payments' ),
-					'label'       => __( 'When enabled debug notes will be added to the log.', 'woocommerce-payments' ),
-					'type'        => 'checkbox',
-					'description' => '',
-					'default'     => 'no',
-				],
-				'payment_request_details'           => [
-					'title'       => __( 'Payment request buttons', 'woocommerce-payments' ),
-					'type'        => 'title',
-					'description' => '',
-				],
-				'payment_request_button_type'       => [
-					'title'       => __( 'Button type', 'woocommerce-payments' ),
-					'type'        => 'select',
-					'description' => __( 'Select the button type you would like to show.', 'woocommerce-payments' ),
-					'default'     => 'default',
-					'desc_tip'    => true,
-					'options'     => [
-						'default' => __( 'Only icon', 'woocommerce-payments' ),
-						'buy'     => __( 'Buy', 'woocommerce-payments' ),
-						'donate'  => __( 'Donate', 'woocommerce-payments' ),
-						'book'    => __( 'Book', 'woocommerce-payments' ),
-					],
-				],
-				'payment_request_button_theme'      => [
-					'title'       => __( 'Button theme', 'woocommerce-payments' ),
-					'type'        => 'select',
-					'description' => __( 'Select the button theme you would like to show.', 'woocommerce-payments' ),
-					'default'     => 'dark',
-					'desc_tip'    => true,
-					'options'     => [
-						'dark'          => __( 'Dark', 'woocommerce-payments' ),
-						'light'         => __( 'Light', 'woocommerce-payments' ),
-						'light-outline' => __( 'Light-Outline', 'woocommerce-payments' ),
-					],
-				],
-				'payment_request_button_height'     => [
-					'title'       => __( 'Button height', 'woocommerce-payments' ),
-					'type'        => 'text',
-					'description' => __( 'Enter the height you would like the button to be in pixels. Width will always be 100%.', 'woocommerce-payments' ),
-					'default'     => '44',
-					'desc_tip'    => true,
-				],
-				'payment_request_button_label'      => [
-					'title'       => __( 'Custom button label', 'woocommerce-payments' ),
-					'type'        => 'text',
-					'description' => __( 'Enter the custom text you would like the button to have.', 'woocommerce-payments' ),
-					'default'     => __( 'Buy now', 'woocommerce-payments' ),
-					'desc_tip'    => true,
-				],
-				'payment_request_button_locations'  => [
-					'title'             => __( 'Button locations', 'woocommerce-payments' ),
-					'type'              => 'multiselect',
-					'description'       => __( 'Select where you would like to display the button.', 'woocommerce-payments' ),
-					'default'           => [
-						'product',
-						'cart',
-						'checkout',
-					],
-					'class'             => 'wc-enhanced-select',
-					'desc_tip'          => true,
-					'options'           => [
-						'product'  => __( 'Product', 'woocommerce-payments' ),
-						'cart'     => __( 'Cart', 'woocommerce-payments' ),
-						'checkout' => __( 'Checkout', 'woocommerce-payments' ),
-					],
-					'custom_attributes' => [
-						'data-placeholder' => __( 'Select pages', 'woocommerce-payments' ),
-					],
-				],
-				'upe_enabled_payment_method_ids'    => [
-					'title'   => __( 'Payments accepted on checkout', 'woocommerce-payments' ),
-					'type'    => 'multiselect',
-					'default' => [ 'card' ],
-					'options' => [],
-				],
-				'payment_request_button_size'       => [
-					'title'       => __( 'Size of the button displayed for Express Checkouts', 'woocommerce-payments' ),
-					'type'        => 'select',
-					'description' => __( 'Select the size of the button.', 'woocommerce-payments' ),
-					'default'     => 'medium',
-					'desc_tip'    => true,
-					'options'     => [
-						'small'  => __( 'Small', 'woocommerce-payments' ),
-						'medium' => __( 'Medium', 'woocommerce-payments' ),
-						'large'  => __( 'Large', 'woocommerce-payments' ),
-					],
-				],
-				'platform_checkout_custom_message'  => [ 'default' => __( 'By placing this order, you agree to our [terms] and understand our [privacy_policy].', 'woocommerce-payments' ) ],
-				'express_checkout_product_methods'  => [
-					'title'   => __( 'Express checkout methods on product page', 'woocommerce-payments' ),
-					'type'    => 'multiselect',
-					'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
-					'options' => [
-						'payment_request' => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
-						'woopay'          => __( 'WooPay', 'woocommerce-payments' ),
-						'amazon_pay'      => __( 'Amazon Pay', 'woocommerce-payments' ),
-						'link'            => __( 'Link', 'woocommerce-payments' ),
-					],
-				],
-				'express_checkout_cart_methods'     => [
-					'title'   => __( 'Express checkout methods on cart page', 'woocommerce-payments' ),
-					'type'    => 'multiselect',
-					'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
-					'options' => [
-						'payment_request' => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
-						'woopay'          => __( 'WooPay', 'woocommerce-payments' ),
-						'amazon_pay'      => __( 'Amazon Pay', 'woocommerce-payments' ),
-						'link'            => __( 'Link', 'woocommerce-payments' ),
-					],
-				],
-				'express_checkout_checkout_methods' => [
-					'title'   => __( 'Express checkout methods on checkout page', 'woocommerce-payments' ),
-					'type'    => 'multiselect',
-					'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
-					'options' => [
-						'payment_request' => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
-						'woopay'          => __( 'WooPay', 'woocommerce-payments' ),
-						'amazon_pay'      => __( 'Amazon Pay', 'woocommerce-payments' ),
-						'link'            => __( 'Link', 'woocommerce-payments' ),
-					],
-				],
-			];
-
-			$this->form_fields = array_merge( $this->form_fields, $main_gateway_only_fields );
+			$this->form_fields = array_merge( $this->form_fields, $this->get_main_gateway_form_fields() );
 		}
 
 		return parent::get_form_fields();
+	}
+
+	/**
+	 * Returns the form fields which only the main gateway registers.
+	 *
+	 * Called during the gateway's constructor on `plugins_loaded`, which is before translations
+	 * are available: WC_Settings_API::init_settings() reads the field defaults when the settings
+	 * row does not exist yet (a fresh install), and get_option() does the same for any single
+	 * setting missing from an existing row. Building the labels that early triggers the
+	 * `_load_textdomain_just_in_time` notice, so until `init` has run the fields are returned
+	 * in English. Nothing reads their text before then: the settings screen is rendered by the
+	 * React app, and the REST controllers which expose these fields run on `rest_api_init`.
+	 *
+	 * @return array
+	 */
+	private function get_main_gateway_form_fields() {
+		if ( ! did_action( 'init' ) ) {
+			return self::MAIN_GATEWAY_UNTRANSLATED_FORM_FIELDS;
+		}
+
+		return $this->get_main_gateway_translated_form_fields();
+	}
+
+	/**
+	 * Returns the main gateway's form fields with their translated text.
+	 *
+	 * Only called once `init` has run, so the translations are available. Any change here must
+	 * be copied, in English, to MAIN_GATEWAY_UNTRANSLATED_FORM_FIELDS.
+	 *
+	 * @return array
+	 */
+	private function get_main_gateway_translated_form_fields() {
+		$fields = [
+			'account_statement_descriptor'      => [
+				'type'        => 'account_statement_descriptor',
+				'title'       => __( 'Customer bank statement', 'woocommerce-payments' ),
+				'description' => WC_Payments_Utils::esc_interpolated_html(
+					__( 'Edit the way your store name appears on your customers’ bank statements (read more about requirements <a>here</a>).', 'woocommerce-payments' ),
+					[ 'a' => '<a href="https://woocommerce.com/document/woopayments/customization-and-translation/bank-statement-descriptor/" target="_blank" rel="noopener noreferrer">' ]
+				),
+			],
+			'manual_capture'                    => [
+				'title'       => __( 'Manual capture', 'woocommerce-payments' ),
+				'label'       => __( 'Issue an authorization on checkout, and capture later.', 'woocommerce-payments' ),
+				'type'        => 'checkbox',
+				'description' => __( 'Capture card payments within 7 days of authorization. Klarna authorizations expire at 00:00 UTC on the 28th day after the payment request.', 'woocommerce-payments' ),
+				'default'     => 'no',
+			],
+			'saved_cards'                       => [
+				'title'       => __( 'Saved cards', 'woocommerce-payments' ),
+				'label'       => __( 'Enable payment via saved cards', 'woocommerce-payments' ),
+				'type'        => 'checkbox',
+				'description' => __( 'If enabled, users will be able to pay with a saved card during checkout. Card details are saved on our platform, not on your store.', 'woocommerce-payments' ),
+				'default'     => 'yes',
+				'desc_tip'    => true,
+			],
+			'test_mode'                         => [
+				'title'       => __( 'Test mode', 'woocommerce-payments' ),
+				'label'       => __( 'Enable test mode', 'woocommerce-payments' ),
+				'type'        => 'checkbox',
+				'description' => __( 'Simulate transactions using test card numbers.', 'woocommerce-payments' ),
+				'default'     => 'no',
+				'desc_tip'    => true,
+			],
+			'enable_logging'                    => [
+				'title'       => __( 'Debug log', 'woocommerce-payments' ),
+				'label'       => __( 'When enabled debug notes will be added to the log.', 'woocommerce-payments' ),
+				'type'        => 'checkbox',
+				'description' => '',
+				'default'     => 'no',
+			],
+			'payment_request_details'           => [
+				'title'       => __( 'Payment request buttons', 'woocommerce-payments' ),
+				'type'        => 'title',
+				'description' => '',
+			],
+			'payment_request_button_type'       => [
+				'title'       => __( 'Button type', 'woocommerce-payments' ),
+				'type'        => 'select',
+				'description' => __( 'Select the button type you would like to show.', 'woocommerce-payments' ),
+				'default'     => 'default',
+				'desc_tip'    => true,
+				'options'     => [
+					'default' => __( 'Only icon', 'woocommerce-payments' ),
+					'buy'     => __( 'Buy', 'woocommerce-payments' ),
+					'donate'  => __( 'Donate', 'woocommerce-payments' ),
+					'book'    => __( 'Book', 'woocommerce-payments' ),
+				],
+			],
+			'payment_request_button_theme'      => [
+				'title'       => __( 'Button theme', 'woocommerce-payments' ),
+				'type'        => 'select',
+				'description' => __( 'Select the button theme you would like to show.', 'woocommerce-payments' ),
+				'default'     => 'dark',
+				'desc_tip'    => true,
+				'options'     => [
+					'dark'          => __( 'Dark', 'woocommerce-payments' ),
+					'light'         => __( 'Light', 'woocommerce-payments' ),
+					'light-outline' => __( 'Light-Outline', 'woocommerce-payments' ),
+				],
+			],
+			'payment_request_button_height'     => [
+				'title'       => __( 'Button height', 'woocommerce-payments' ),
+				'type'        => 'text',
+				'description' => __( 'Enter the height you would like the button to be in pixels. Width will always be 100%.', 'woocommerce-payments' ),
+				'default'     => '44',
+				'desc_tip'    => true,
+			],
+			'payment_request_button_label'      => [
+				'title'       => __( 'Custom button label', 'woocommerce-payments' ),
+				'type'        => 'text',
+				'description' => __( 'Enter the custom text you would like the button to have.', 'woocommerce-payments' ),
+				'default'     => __( 'Buy now', 'woocommerce-payments' ),
+				'desc_tip'    => true,
+			],
+			'payment_request_button_locations'  => [
+				'title'             => __( 'Button locations', 'woocommerce-payments' ),
+				'type'              => 'multiselect',
+				'description'       => __( 'Select where you would like to display the button.', 'woocommerce-payments' ),
+				'default'           => [
+					'product',
+					'cart',
+					'checkout',
+				],
+				'class'             => 'wc-enhanced-select',
+				'desc_tip'          => true,
+				'options'           => [
+					'product'  => __( 'Product', 'woocommerce-payments' ),
+					'cart'     => __( 'Cart', 'woocommerce-payments' ),
+					'checkout' => __( 'Checkout', 'woocommerce-payments' ),
+				],
+				'custom_attributes' => [
+					'data-placeholder' => __( 'Select pages', 'woocommerce-payments' ),
+				],
+			],
+			'upe_enabled_payment_method_ids'    => [
+				'title'   => __( 'Payments accepted on checkout', 'woocommerce-payments' ),
+				'type'    => 'multiselect',
+				'default' => [ 'card' ],
+				'options' => [],
+			],
+			'payment_request_button_size'       => [
+				'title'       => __( 'Size of the button displayed for Express Checkouts', 'woocommerce-payments' ),
+				'type'        => 'select',
+				'description' => __( 'Select the size of the button.', 'woocommerce-payments' ),
+				'default'     => 'medium',
+				'desc_tip'    => true,
+				'options'     => [
+					'small'  => __( 'Small', 'woocommerce-payments' ),
+					'medium' => __( 'Medium', 'woocommerce-payments' ),
+					'large'  => __( 'Large', 'woocommerce-payments' ),
+				],
+			],
+			'platform_checkout_custom_message'  => [ 'default' => __( 'By placing this order, you agree to our [terms] and understand our [privacy_policy].', 'woocommerce-payments' ) ],
+			'express_checkout_product_methods'  => [
+				'title'   => __( 'Express checkout methods on product page', 'woocommerce-payments' ),
+				'type'    => 'multiselect',
+				'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
+				'options' => [
+					'payment_request' => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
+					'woopay'          => __( 'WooPay', 'woocommerce-payments' ),
+					'amazon_pay'      => __( 'Amazon Pay', 'woocommerce-payments' ),
+					'link'            => __( 'Link', 'woocommerce-payments' ),
+				],
+			],
+			'express_checkout_cart_methods'     => [
+				'title'   => __( 'Express checkout methods on cart page', 'woocommerce-payments' ),
+				'type'    => 'multiselect',
+				'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
+				'options' => [
+					'payment_request' => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
+					'woopay'          => __( 'WooPay', 'woocommerce-payments' ),
+					'amazon_pay'      => __( 'Amazon Pay', 'woocommerce-payments' ),
+					'link'            => __( 'Link', 'woocommerce-payments' ),
+				],
+			],
+			'express_checkout_checkout_methods' => [
+				'title'   => __( 'Express checkout methods on checkout page', 'woocommerce-payments' ),
+				'type'    => 'multiselect',
+				'default' => [ 'payment_request', 'woopay', 'amazon_pay' ],
+				'options' => [
+					'payment_request' => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
+					'woopay'          => __( 'WooPay', 'woocommerce-payments' ),
+					'amazon_pay'      => __( 'Amazon Pay', 'woocommerce-payments' ),
+					'link'            => __( 'Link', 'woocommerce-payments' ),
+				],
+			],
+		];
+
+		return $fields;
 	}
 
 	/**
@@ -556,11 +787,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 		// Only add certain actions/filter if this is the main gateway (i.e. not split UPE).
 		if ( self::GATEWAY_ID === $this->id ) {
-			add_action( 'woocommerce_order_actions', [ $this, 'add_order_actions' ] );
+			add_filter( 'woocommerce_order_actions', [ $this, 'add_order_actions' ] );
 			add_action( 'woocommerce_order_action_capture_charge', [ $this, 'capture_charge' ] );
 			add_action( 'woocommerce_order_action_cancel_authorization', [ $this, 'cancel_authorization' ] );
 			add_action( 'woocommerce_order_status_cancelled', [ $this->order_service, 'cancel_authorizations_on_order_status_change' ] );
-			add_action( 'woocommerce_order_status_completed', [ $this->order_service, 'capture_authorization_on_order_status_change' ], 10, 3 );
+			add_action( 'woocommerce_order_status_completed', [ $this->order_service, 'capture_authorization_on_order_status_change' ], 10, 1 );
 
 			add_action( 'wp_ajax_update_order_status', [ $this, 'update_order_status' ] );
 			add_action( 'wp_ajax_nopriv_update_order_status', [ $this, 'update_order_status' ] );
@@ -571,6 +802,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			add_action( 'set_logged_in_cookie', [ $this, 'set_cookie_on_current_request' ] );
 
 			add_action( self::UPDATE_SAVED_PAYMENT_METHOD, [ $this, 'update_saved_payment_method' ], 10, 3 );
+			add_action( self::UPDATE_CUSTOMER_FROM_ORDER, [ $this, 'update_customer_from_order' ], 10, 4 );
 
 			add_action( 'woocommerce_update_order', [ $this, 'schedule_order_tracking' ], 10, 2 );
 			add_action( 'woocommerce_rest_checkout_process_payment_with_context', [ $this, 'setup_payment_error_handler' ], 10, 2 );
@@ -578,6 +810,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			add_filter( 'rest_request_before_callbacks', [ $this, 'remove_all_actions_on_preflight_check' ], 10, 3 );
 
 			add_action( 'woocommerce_settings_save_general', [ $this, 'update_fraud_rules_based_on_general_options' ], 20 );
+
+			// On a fresh install the defaults were first read on `plugins_loaded`, before translations
+			// were available. Read them again as `init` starts, ahead of install_actions(), so we can
+			// persist and localize the entire settings array properly.
+			add_action( 'init', [ $this, 'init_settings' ], 0 );
 		}
 
 		$this->maybe_init_subscriptions_hooks();
@@ -657,6 +894,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			wc_add_notice( WC_Payments_Utils::get_filtered_error_message( $e ), 'error', [ 'icon' => 'error' ] );
 			Logger::log( 'Error when adding payment method: ' . $e->getMessage() );
 		}
+
+		return null;
 	}
 
 	/**
@@ -700,8 +939,31 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return mixed
 	 */
 	public function remove_all_actions_on_preflight_check( $response, $handler, $request ) {
+		if ( is_wp_error( $response ) ) {
+			return $response;
+		}
+
 		$payment_data = $this->get_request_payment_data( $request );
 		if ( ! empty( $payment_data['is-woopay-preflight-check'] ) ) {
+			// Only WooPay can request a dry run that skips checkout side effects.
+			if ( ! $this->is_request_composed_by_woopay() ) {
+				// A malformed or stale vouch logs its own reason; a missing one and an ignored
+				// signature do not, and those are what a legitimate WooPay preflight would hit.
+				Logger::log(
+					sprintf(
+						'WooPay preflight rejected: %s, and %s.',
+						isset( $_SERVER[ WooPay_Session::VOUCH_HEADER ] ) ? 'the vouch did not verify' : 'no vouch was sent',
+						WC_Payments_Features::is_woopay_force_signed_requests_enabled() ? 'the request is not signed with the blog token' : 'this store does not accept a blog token signature'
+					)
+				);
+
+				return new WP_Error(
+					'wcpay_invalid_woopay_preflight',
+					__( "We're not able to verify this WooPay preflight request. Please try again.", 'woocommerce-payments' ),
+					[ 'status' => 403 ]
+				);
+			}
+
 			remove_all_actions( 'woocommerce_store_api_checkout_update_order_meta' );
 			remove_all_actions( 'woocommerce_store_api_checkout_order_processed' );
 			// Avoid increasing coupon usage count during preflight check.
@@ -710,12 +972,40 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// Avoid creating new accounts during preflight check.
 			remove_all_filters( 'woocommerce_checkout_registration_required' );
 
-			add_filter( 'woocommerce_coupon_get_usage_limit', '__return_null' );
-
-			add_filter( 'woocommerce_coupon_get_usage_limit_per_user', '__return_zero' );
+			// Keep coupon usage limits on, but don't hold a use: the dry run never releases it, so
+			// the real checkout would count it. Last, so no other filter can put the hold back.
+			add_filter( 'woocommerce_coupon_hold_minutes', '__return_zero', PHP_INT_MAX );
 		}
 
 		return $response;
+	}
+
+	/**
+	 * Whether WooPay authenticated the current request with an attestation or signature.
+	 *
+	 * @return bool True if the request carries valid WooPay proof.
+	 */
+	private function is_request_composed_by_woopay(): bool {
+		return WooPay_Session::is_request_vouched_by_woopay() || WooPay_Session::is_authenticated_by_blog_token_signature();
+	}
+
+	/**
+	 * Records that the order was completed through WooPay, only when WooPay proved it composed this
+	 * attempt. Any other payment attempt clears the meta, so it reflects the attempt that actually
+	 * paid the order rather than an earlier or unrelated one.
+	 *
+	 * @param WC_Order $order                         The order being paid.
+	 * @param bool     $is_request_composed_by_woopay Whether the request carries WooPay's proof.
+	 */
+	private function update_woopay_order_flag( WC_Order $order, bool $is_request_composed_by_woopay ): void {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		if ( ! empty( $_POST['is_woopay'] ) && $is_request_composed_by_woopay ) {
+			$order->add_meta_data( 'is_woopay', '1', true );
+			$order->save_meta_data();
+		} elseif ( $order->meta_exists( 'is_woopay' ) ) {
+			$order->delete_meta_data( 'is_woopay' );
+			$order->save_meta_data();
+		}
 	}
 
 	/**
@@ -738,10 +1028,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return array
 	 */
 	private function get_request_payment_data( \WP_REST_Request $request ) {
-		static $payment_data = [];
-		if ( ! empty( $payment_data ) ) {
-			return $payment_data;
-		}
+		$payment_data = [];
 		if ( ! empty( $request['payment_data'] ) ) {
 			foreach ( $request['payment_data'] as $data ) {
 				$payment_data[ sanitize_key( $data['key'] ) ] = wc_clean( $data['value'] );
@@ -815,7 +1102,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 
 		// Note: Payments Task is not a very accurate from value, but it is the best we can do, for now.
-		return html_entity_decode( WC_Payments_Account::get_connect_url( WC_Payments_Onboarding_Service::FROM_WCADMIN_PAYMENTS_TASK ) );
+		return WC_Payments_Utils::decode_html_entities( WC_Payments_Account::get_connect_url( WC_Payments_Onboarding_Service::FROM_WCADMIN_PAYMENTS_TASK ) );
 	}
 
 	/**
@@ -897,6 +1184,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return false;
 		}
 
+		// WC_Payment_Gateway::is_available(), called last, is false unless the gateway is enabled.
+		// Most split gateways are disabled, so answer before the overridable per-method checks, which are then not called.
+		if ( 'yes' !== $this->enabled ) {
+			return false;
+		}
+
 		$payment_method_id         = $this->payment_method->get_id();
 		$processing_payment_method = $this->payment_methods[ $payment_method_id ];
 		if ( ! $processing_payment_method->is_enabled_at_checkout( $this->get_account_country() ) ) {
@@ -921,8 +1214,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 
 		if ( in_array( $this->payment_method->get_id(), [ Payment_Method::AFTERPAY, Payment_Method::AFFIRM ], true ) && is_wc_endpoint_url( 'order-pay' ) ) {
-			$order = wc_get_order( absint( get_query_var( 'order-pay' ) ) );
-			$order = is_a( $order, 'WC_Order' ) ? $order : null;
+			$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
 
 			if ( $order ) {
 				$address = $this->retrieve_usable_shipping_data_from_order( $order );
@@ -1199,22 +1491,93 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	public function process_payment( $order_id ) {
 		$order = wc_get_order( $order_id );
 
+		// A subscription only reaches the gateway to change its payment method; refuse any other pay-for-order
+		// request for one. Returned as a failure, not thrown, so the catch can't set the subscription to failed.
+		if ( function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) && ! $this->is_changing_payment_method_for_subscription() ) {
+			Logger::error( sprintf( 'Refused to process a payment for subscription #%d outside of the change payment method flow.', $order->get_id() ) );
+			wc_add_notice( __( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ), 'error' );
+
+			return [
+				'result'   => 'fail',
+				'redirect' => '',
+			];
+		}
+
+		$is_request_composed_by_woopay = $this->is_request_composed_by_woopay();
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$is_woopay_preflight_check = ! empty( $_POST['is-woopay-preflight-check'] ) && $is_request_composed_by_woopay;
+
+		// Not thrown, so the order keeps its status: a failed renewal order puts its subscription on hold. The Store API
+		// turns the notice into its error message, which the block checkout, express checkout and WooPay show.
+		$subscription_in_another_currency = $this->get_subscription_in_another_currency( $order, $is_woopay_preflight_check );
+
+		/**
+		 * Filters whether WooPayments refuses to pay a renewal or resubscribe order in another currency than its
+		 * subscription. Applied only when the currencies differ.
+		 *
+		 * Return false when a currency switcher converts renewal and resubscribe carts into the shopper's currency.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool            $refuse       Whether to refuse the payment. Default true.
+		 * @param WC_Order        $order        The order being paid.
+		 * @param WC_Subscription $subscription The subscription in another currency than the order.
+		 */
+		if ( $subscription_in_another_currency && false !== apply_filters( 'wcpay_refuse_subscription_payment_in_another_currency', true, $order, $subscription_in_another_currency ) ) {
+			Logger::error(
+				sprintf(
+					'Refused to process a payment for order #%1$d in %2$s: subscription #%3$d is in %4$s.',
+					$order->get_id(),
+					$order->get_currency(),
+					$subscription_in_another_currency->get_id(),
+					$subscription_in_another_currency->get_currency()
+				)
+			);
+			$order->add_order_note(
+				sprintf(
+					/* translators: 1: the order's currency code, 2: the subscription's currency code */
+					__( 'WooPayments did not process this payment: the order is in %1$s, but its subscription is in %2$s.', 'woocommerce-payments' ),
+					$order->get_currency(),
+					$subscription_in_another_currency->get_currency()
+				)
+			);
+			wc_add_notice( __( 'This order uses a different currency from your subscription. Please contact the store for help completing your payment.', 'woocommerce-payments' ), 'error' );
+
+			return [
+				'result'   => 'failure',
+				'redirect' => '',
+			];
+		}
+
+		// A card change passes the subscription itself. It lasts for years, so its declines count in the session only.
+		$rate_limited_order = function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ? null : $order;
+
+		// A subscription keeps the intent of its last successful card change, and nothing clears it. Remember
+		// which intent is attached before this attempt so the catch block can tell that earlier succeeded
+		// intent from one this attempt actually created.
+		$previous_intent_id = '';
+
 		try {
-			if ( 20 < strlen( $order->get_billing_phone() ) ) {
-				throw new Invalid_Phone_Number_Exception(
-					__( 'Invalid phone number.', 'woocommerce-payments' ),
-					'invalid_phone_number'
+			$previous_intent_id = $this->order_service->get_intent_id_for_order( $order );
+
+			// Reject an unverified dry run instead of turning it into a payment attempt.
+			// phpcs:ignore WordPress.Security.NonceVerification.Missing
+			if ( ! empty( $_POST['is-woopay-preflight-check'] ) && ! $is_request_composed_by_woopay ) {
+				throw new Process_Payment_Exception(
+					__( "We're not able to verify this WooPay preflight request. Please try again.", 'woocommerce-payments' ),
+					'wcpay_invalid_woopay_preflight'
 				);
 			}
-			// Check if session exists and we're currently not processing a WooPay request before instantiating `Fraud_Prevention_Service`.
-			/**
-			 * Filters whether the current request is a WooPay Store API request.
-			 *
-			 * @since 7.2.0
-			 *
-			 * @param bool $is_woopay_store_api_request Whether this is a WooPay Store API request.
-			 */
-			if ( WC()->session && ! apply_filters( 'wcpay_is_woopay_store_api_request', false ) ) {
+
+			// Check if session exists and we're currently not processing a WooPay request before
+			// instantiating `Fraud_Prevention_Service`.
+			//
+			// This asks for proof that WooPay composed the request. A Cart-Token or the
+			// User-Agent is not that: any visitor can send both for their own cart, and turning
+			// card-testing protection off is not something a shopper should be able to ask for
+			// by sending a header. WooPay seals that proof in the vouch envelope or, for a store
+			// the platform keeps on the signed path, signs the request instead of sending one.
+			if ( WC()->session && ! $is_request_composed_by_woopay ) {
 				$fraud_prevention_service = Fraud_Prevention_Service::get_instance();
 				$fraud_token              = isset( $_POST['wcpay-fraud-prevention-token'] ) ? wc_clean( wp_unslash( $_POST['wcpay-fraud-prevention-token'] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification.Missing
 				if ( $fraud_prevention_service->is_enabled() && ! $fraud_prevention_service->verify_token( $fraud_token ) ) {
@@ -1225,7 +1588,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				}
 			}
 
-			if ( $this->failed_transaction_rate_limiter->is_limited() ) {
+			// Reserves an attempt: bump() keeps it for a decline, and the `finally` below releases it otherwise. If the
+			// request exits first, as a card change that needs 3DS does, the limiter releases it at shutdown.
+			if ( $this->failed_transaction_rate_limiter->is_limited_or_reserve( $rate_limited_order ) ) {
 				throw new Rate_Limiter_Enabled_Exception(
 					__( 'Your payment was not processed.', 'woocommerce-payments' ),
 					'rate_limiter_enabled'
@@ -1246,6 +1611,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				];
 			}
 
+			// WooCommerce keeps copying the cart into a checkout-draft order, so its total could change
+			// after the intent is created. Core's checkout moves drafts to pending first; pay-for-order doesn't.
+			if ( $order->has_status( 'checkout-draft' ) ) {
+				$order->update_status( Order_Status::PENDING );
+			}
+
 			$check_session_order = $this->duplicate_payment_prevention_service->check_against_session_processing_order( $order );
 			if ( is_array( $check_session_order ) ) {
 				return $check_session_order;
@@ -1257,7 +1628,36 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				return $check_existing_intention;
 			}
 
+			// Runs after the intent check so that a reachable intent still produces the richer
+			// response, including the amount mismatch message. This catches the same-order
+			// resubmission when that check returns empty-handed.
+			$check_order_paid = $this->duplicate_payment_prevention_service->check_order_already_paid( $order );
+			if ( is_array( $check_order_paid ) ) {
+				return $check_order_paid;
+			}
+
+			$this->update_woopay_order_flag( $order, $is_request_composed_by_woopay );
+			$this->maybe_log_ignored_payment_method();
 			$payment_information = $this->prepare_payment_information( $order );
+
+			// The saved token is looked up by the posted payment method, which the Store API takes from the
+			// shopper's payment_data (see get_posted_payment_method()), so it may belong to another gateway.
+			$token = $payment_information->get_payment_token();
+			if ( null !== $token && $token->get_gateway_id() !== $this->id ) {
+				Logger::warning(
+					sprintf(
+						'Refusing a saved token of the %s gateway on the %s gateway (order #%d).',
+						$token->get_gateway_id(),
+						$this->id,
+						$order->get_id()
+					)
+				);
+				throw new Process_Payment_Exception(
+					__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
+					'payment_token_gateway_mismatch'
+				);
+			}
+
 			return $this->process_payment_for_order( WC()->cart, $payment_information );
 		} catch ( Exception $e ) {
 			// Log the exception.
@@ -1270,7 +1670,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// Failed or surface a failure to the customer who has already been
 			// charged. Preserve the post-payment order status, record a
 			// diagnostic note, and complete the checkout normally.
-			if ( Intent_Status::SUCCEEDED === $this->order_service->get_intention_status_for_order( $order ) ) {
+			//
+			// A subscription's card change runs against the subscription, which keeps the succeeded intent of
+			// an earlier change. That stored status describes this attempt only when this attempt attached a
+			// new intent; a declined change throws before attaching one, leaving the intent id unchanged.
+			$is_earlier_card_change_intent = $this->is_changing_payment_method_for_subscription( $order )
+				&& $previous_intent_id === $this->order_service->get_intent_id_for_order( $order );
+
+			if ( ! $is_earlier_card_change_intent && Intent_Status::SUCCEEDED === $this->order_service->get_intention_status_for_order( $order ) ) {
 				$order->add_order_note(
 					sprintf(
 						/* translators: %s: error message from the downstream exception */
@@ -1311,24 +1718,59 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			 * It seems that the status only needs to change in certain instances, and within those instances the intent
 			 * information is not added to the order, as shown by tests.
 			 */
+			$is_changing_subscription_payment_method = $this->is_changing_payment_method_for_subscription( $order ) || ( ! empty( $payment_information ) && $payment_information->is_changing_payment_method_for_subscription() );
 			if ( $e instanceof Process_Payment_Exception && 'duplicate_payment_amount_mismatch' === $e->get_error_code() ) {
 				$order->update_status( Order_Status::FAILED, $e->getMessage() );
-			} elseif ( ! $blocked_by_fraud_rules && ( empty( $payment_information ) || ! $payment_information->is_changing_payment_method_for_subscription() ) ) {
+			} elseif ( ! $blocked_by_fraud_rules && ! $is_changing_subscription_payment_method ) {
+				// A subscription has no failed status: WooCommerce would store it as pending, which stops its renewals.
 				$order->update_status( Order_Status::FAILED );
 			}
 
 			// Store the intent ID on failed orders too, so a declined transaction stays traceable
 			// and matchable by webhooks — mirroring successful payments.
 			if ( $e instanceof API_Exception && ! empty( $e->get_intent_id() ) ) {
+				// A declined change leaves the subscription on its current payment method, which the details describe.
+				if ( ! $is_changing_subscription_payment_method ) {
+					// A token's payment method is saved only once the intent returns, so the stored one is older.
+					if ( ! empty( $payment_information ) && $payment_information->is_using_confirmation_token() ) {
+						$order->delete_meta_data( WC_Payments_Order_Service::PAYMENT_METHOD_ID_META_KEY );
+					}
+					$this->order_service->remove_payment_method_details_for_new_intent( $order, $e->get_intent_id() );
+				}
 				$this->order_service->set_intent_id_for_order( $order, $e->get_intent_id() );
 			}
 
 			if ( $e instanceof API_Exception && $this->should_bump_rate_limiter( $e->get_error_code() ) ) {
-				$this->failed_transaction_rate_limiter->bump();
+				$this->failed_transaction_rate_limiter->bump( $rate_limited_order );
+			}
+
+			// The server rejects an express checkout confirmation token minted without setup_future_usage
+			// when this payment saves the card.
+			if ( $e instanceof API_Exception && 'confirmation_token_setup_future_usage_mismatch' === $e->get_error_code() ) {
+				Logger::error(
+					sprintf(
+						'Order %s: the express checkout token and the payment disagree about saving the card. '
+						. 'If a plugin other than WooCommerce Subscriptions saves cards, return \'off_session\' '
+						. 'from the wcpay_express_checkout_setup_future_usage filter.',
+						$order_id
+					)
+				);
 			}
 
 			if ( $blocked_by_fraud_rules ) {
-				$this->order_service->mark_order_blocked_for_fraud( $order, '', Intent_Status::CANCELED );
+				$ruleset_results = [];
+				if ( $e instanceof Blocked_By_Fraud_Rules_Exception ) {
+					$ruleset_results = $e->get_ruleset_results();
+				} elseif ( $e instanceof API_Exception && $this->is_blocked_by_avs_verification_fraud_rule( $e->get_error_code(), $e->get_error_type() ) ) {
+					// AVS blocks surface as a Stripe card error rather than a rule engine outcome,
+					// so no ruleset results accompany them; the fired rule is still known here.
+					$ruleset_results = [ Fraud_Risk_Tools::RULE_AVS_VERIFICATION => Fraud_Rule::FRAUD_OUTCOME_BLOCK ];
+				}
+				// AVS/Stripe-declined blocks carry a real (failed) intent id; passing it makes each
+				// blocked attempt's order note link to its own transaction instead of the order's
+				// latest one. Rule engine blocks fire before an intent exists, so this stays empty.
+				$blocked_intent_id = ( $e instanceof API_Exception && ! empty( $e->get_intent_id() ) ) ? $e->get_intent_id() : '';
+				$this->order_service->mark_order_blocked_for_fraud( $order, $blocked_intent_id, Intent_Status::CANCELED, $ruleset_results );
 			} elseif ( ! empty( $payment_information ) ) {
 				/**
 				 * TODO: Move the contents of this else into the Order_Service.
@@ -1415,6 +1857,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				'result'   => 'fail',
 				'redirect' => '',
 			];
+		} finally {
+			if ( $this->failed_transaction_rate_limiter ) {
+				$this->failed_transaction_rate_limiter->release();
+			}
 		}
 	}
 
@@ -1449,6 +1895,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 	/**
 	 * Update the customer details with the incoming order data, in a CRON job.
+	 *
+	 * Checkout calls this for WooPay orders only. For every other order, the update runs in the
+	 * `wcpay_update_customer_from_order` job (see update_customer_from_order()), which does not call this method.
 	 *
 	 * @param \WC_Order $order        WC order id.
 	 * @param string    $customer_id  The customer id to update details for.
@@ -1535,26 +1984,37 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// signal that those details changed, so refreshing from them here risks overwriting fresher
 			// data with stale data — we leave the existing customer untouched in that case.
 
-			/**
-			 * Update customer data asynchronously via shutdown hook to avoid blocking the payment response.
-			 *
-			 * The customer ID is read from user meta at execution time so that if the missing-customer
-			 * recovery flow recreates the customer, this hook uses the updated ID.
-			 */
+			$is_woopay = (bool) ( $options['is_woopay'] ?? false );
+
 			add_action(
 				'shutdown',
-				function () use ( $user, $order, $options ) {
+				function () use ( $user, $order, $is_woopay ) {
 					try {
+						// Read after checkout, so a customer that the missing-customer recovery recreated gets the update.
 						$customer_id = $this->customer_service->get_customer_id_by_user_id( $user->ID );
 						if ( null === $customer_id ) {
 							return;
 						}
 
-						$this->update_customer_with_order_data(
-							$order,
-							$customer_id,
-							WC_Payments::mode()->is_test(),
-							$options['is_woopay'] ?? false
+						$is_test_mode = WC_Payments::mode()->is_test();
+
+						// A WooPay update depends on this request's WooPay session (mode, shopper), so it runs here.
+						if ( $is_woopay ) {
+							$this->update_customer_with_order_data( $order, $customer_id, $is_test_mode, true );
+							return;
+						}
+
+						// The response ends only after the `shutdown` callbacks return, so this callback only queues
+						// the update. The job gets the exact customer and mode that checkout used.
+						$this->action_scheduler_service->schedule_job(
+							time(),
+							self::UPDATE_CUSTOMER_FROM_ORDER,
+							[
+								'order_id'     => $order->get_id(),
+								'customer_id'  => $customer_id,
+								'user_id'      => $user->ID,
+								'is_test_mode' => $is_test_mode,
+							]
 						);
 					} catch ( \Exception $e ) {
 						Logger::error( 'Failed to update customer during shutdown: ' . $e->getMessage() );
@@ -1564,6 +2024,47 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 
 		return [ $user, $customer_id ];
+	}
+
+	/**
+	 * Update the customer with an order's details, in the job that checkout queues for a returning customer.
+	 *
+	 * @param int   $order_id     WC order id.
+	 * @param mixed $customer_id  The customer ID checkout used for the order; any hook caller can pass anything.
+	 * @param int   $user_id      The user checkout resolved for the order (0 for a guest).
+	 * @param bool  $is_test_mode Whether the order was paid in test mode.
+	 */
+	public function update_customer_from_order( $order_id, $customer_id, $user_id = 0, $is_test_mode = false ) {
+		$order   = wc_get_order( $order_id );
+		$user_id = (int) $user_id;
+		if ( ! $order instanceof WC_Order || ! is_string( $customer_id ) || '' === $customer_id ) {
+			return;
+		}
+
+		// The customer belongs to the account of the mode checkout used, and requests go out in the store's mode.
+		if ( WC_Payments::mode()->is_test() !== (bool) $is_test_mode ) {
+			Logger::info( "Skipped the customer update for order {$order_id}: the store changed modes after checkout." );
+			return;
+		}
+
+		// The user was deleted, or their customer was replaced after checkout (for example, recreated because it
+		// went missing on the server).
+		if ( 0 < $user_id && $this->customer_service->get_customer_id_by_user_id( $user_id ) !== $customer_id ) {
+			Logger::info( "Skipped the customer update for order {$order_id}: the user or their customer changed after checkout." );
+			return;
+		}
+
+		// Describe the shopper checkout resolved (nobody for a guest), not whoever the job runner is logged in as.
+		$customer_data = WC_Payments_Customer_Service::map_customer_data( $order, new WC_Customer( $user_id ) );
+
+		try {
+			// Never recreate a missing customer here (the only use of the user argument): checkout recovers one when it
+			// sends an intent, and a late recovery would replace a newer customer mapping (or, for a guest, create a
+			// customer nobody uses). After an order with no intent, the next paid checkout recovers it.
+			$this->customer_service->update_customer_for_user( $customer_id, null, $customer_data, false );
+		} catch ( \Exception $e ) {
+			Logger::error( 'Failed to update customer with order data: ' . $e->getMessage() );
+		}
 	}
 
 	/**
@@ -1590,6 +2091,18 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// If updating the payment method fails, log the error message.
 			Logger::log( 'Error when updating saved payment method: ' . $e->getMessage() );
 		}
+	}
+
+	/**
+	 * The WooPay intent the checkout request posts, if any.
+	 *
+	 * @return string The intent ID, or an empty string when the request posts none, or posts something other than a string.
+	 */
+	private function get_posted_woopay_intent_id(): string {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$posted_intent = wp_unslash( $_POST['platform-checkout-intent'] ?? '' );
+
+		return is_string( $posted_intent ) ? WooPay_Utilities::sanitize_intent_id( $posted_intent ) : '';
 	}
 
 	/**
@@ -1644,6 +2157,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			throw new \Exception( $error->get_error_message() );
 		}
 
+		// Before the setters below, so their save persists it: the takeover cleanup reads the mode as the sign
+		// of a new WooPayments attempt.
+		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION );
+		$this->order_service->set_payment_mode_for_order( $order );
+
 		// Make sure that we attach the payment method and the customer ID to the order meta data.
 		// Note: For confirmation tokens (ctoken_*), we don't store them here as they are not valid
 		// payment method IDs. The real payment method ID will be stored after intent creation.
@@ -1652,7 +2170,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$this->order_service->set_payment_method_id_for_order( $order, $payment_method );
 		}
 		$this->order_service->set_customer_id_for_order( $order, $customer_id );
-		$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION );
 
 		/**
 		 * Filters whether the order payment can be confirmed without a payment intent.
@@ -1671,13 +2188,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$zero_amount_token      = $payment_information->is_using_saved_payment_method() ? $payment_information->get_payment_token() : null;
 			$zero_amount_pm_details = $zero_amount_token instanceof \WC_Payment_Token_WCPay_Link
 				? false
-				: $this->get_payment_method_details_for_zero_amount_order( $payment_information->get_payment_method() );
+				: $this->get_confirmed_payment_method_details( $payment_information->get_payment_method() );
 			if ( $zero_amount_pm_details ) {
 				$this->set_payment_method_title_for_order( $order, $zero_amount_pm_details['type'], $zero_amount_pm_details );
 				$this->store_card_details_meta_for_order( $order, $zero_amount_pm_details['type'], $zero_amount_pm_details );
 			}
 
-			$order->payment_complete();
+			// A card change on a subscription saves the card without completing anything.
+			if ( ! ( function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ) ) {
+				$order->payment_complete();
+			}
 
 			if ( $payment_information->is_using_saved_payment_method() ) {
 				// We need to make sure the saved payment method is saved to the order so we can
@@ -1701,12 +2221,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				if ( $payment_token instanceof \WC_Payment_Token_WCPay_Link ) {
 					$note = sprintf(
 						WC_Payments_Utils::esc_interpolated_html(
-							/* translators: %1$s: redacted email address for Link payment method */
-							__( 'Payment method is changed to: <strong>Link ending in %1$s</strong>.', 'woocommerce-payments' ),
+							/* translators: %1$s: Link brand name (Link or Onelink), %2$s: redacted email address for the Link payment method */
+							__( 'Payment method is changed to: <strong>%1$s ending in %2$s</strong>.', 'woocommerce-payments' ),
 							[
 								'strong' => '<strong>',
 							]
 						),
+						LinkDefinition::get_title( $this->get_account_country() ),
 						$payment_token->get_redacted_email()
 					);
 				} else {
@@ -1738,7 +2259,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			if ( $payment_information->is_using_saved_payment_method() ) {
 				$token_for_title = $payment_information->get_payment_token();
 				if ( $token_for_title instanceof \WC_Payment_Token_WCPay_Link ) {
-					$order->set_payment_method_title( __( 'Link', 'woocommerce-payments' ) );
+					$order->set_payment_method_title( LinkDefinition::get_title( $this->get_account_country() ) );
 				} elseif ( ! $zero_amount_pm_details ) {
 					// Keep the branded title set above when we sourced the card from the payment method;
 					// otherwise fall back to a generic title. WOOPMNT-2882.
@@ -1766,8 +2287,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				throw new Exception( WC_Payments_Utils::get_filtered_error_message( $e ) );
 			}
 
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$woopay_intent_id = WooPay_Utilities::sanitize_intent_id( wp_unslash( $_POST['platform-checkout-intent'] ?? '' ) );
+			$woopay_intent_id = $this->get_posted_woopay_intent_id();
 
 			// Initializing the intent variable here to ensure we don't try to use an undeclared
 			// variable later.
@@ -1834,7 +2354,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 								add_query_arg(
 									[
 										'wc_payment_method' => self::GATEWAY_ID,
-										'_wpnonce' => wp_create_nonce( 'wcpay_process_redirect_order_nonce' ),
+										'_wpnonce' => wp_create_nonce( $this->get_process_redirect_nonce_action( $order->get_id() ) ),
 									],
 									$this->get_return_url( $order )
 								)
@@ -1844,7 +2364,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				}
 
 				// Make sure that setting fingerprint is performed after setting metadata because metadata will override any values you set before for metadata param.
-				$request->set_fingerprint( $payment_information->get_fingerprint() );
+				$request->set_fingerprint( $payment_information->get_fingerprint(), $order );
 				if ( $save_payment_method_to_store ) {
 					// Only set setup_future_usage for reusable payment methods.
 					// Non-reusable payment methods (e.g., iDEAL) will be used for manual renewals and don't support setup_future_usage.
@@ -1859,13 +2379,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					}
 				}
 
-				// For Stripe Link & SEPA, we must create mandate to acknowledge that terms have been shown to customer.
-				if ( $this->is_mandate_data_required() ) {
-					$request->set_mandate_data( $this->get_mandate_data() );
+				// For Link & SEPA, we must create mandate to acknowledge that terms have been shown to customer.
+				if ( $this->should_send_mandate_data( $payment_information ) ) {
+					$request->set_mandate_data( $this->get_mandate_data( $order ) );
 				}
 
 				/** @var WC_Payments_API_Payment_Intention $intent */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
-				$intent = $this->send_intent_request_with_customer_recovery( $request, $order, $user, $customer_id );
+				$intent = $this->send_intent_request_with_customer_recovery( $request, $order, $user, $customer_id, $payment_information );
 			}
 
 			$intent_id     = $intent->get_id();
@@ -1900,13 +2420,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$this->order_service->mark_payment_failed( $order, $intent_id, $status, $charge_id );
 			}
 		} else {
-			// phpcs:ignore WordPress.Security.NonceVerification.Missing,WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
-			$woopay_intent_id = WooPay_Utilities::sanitize_intent_id( wp_unslash( $_POST['platform-checkout-intent'] ?? '' ) );
+			$woopay_intent_id = $this->get_posted_woopay_intent_id();
 
 			if ( ! empty( $woopay_intent_id ) ) {
 				// If the setup intent is included in the request use that intent.
 				$setup_intent_request = Get_Setup_Intention::create( $woopay_intent_id );
-				/** @var WC_Payments_API_Setup_Intention $setup_intent */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
+				/** @var WC_Payments_API_Setup_Intention $intent */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$intent = $setup_intent_request->send();
 
 				$intent_metadata          = $intent->get_metadata();
@@ -1966,7 +2485,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					$request->set_customer( $customer_id );
 					$request->set_payment_method( $payment_credential );
 					$request->set_metadata( $metadata );
-					$request->set_fingerprint( $payment_information->get_fingerprint() );
+					$request->set_fingerprint( $payment_information->get_fingerprint(), $order );
 					$request->assign_hook( 'wcpay_create_and_confirm_setup_intention_request' );
 					$request->set_hook_args( $payment_information, false, $save_user_in_woopay );
 
@@ -1975,12 +2494,15 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 						in_array( Payment_Method::LINK, $this->get_upe_enabled_payment_method_ids(), true )
 					) {
 						$request->set_payment_method_types( $this->get_payment_method_types( $payment_information ) );
-						$request->set_mandate_data( $this->get_mandate_data() );
+
+						if ( $this->should_send_mandate_data( $payment_information ) ) {
+							$request->set_mandate_data( $this->get_mandate_data( $order ) );
+						}
 					}
 				}
 
 				/** @var WC_Payments_API_Setup_Intention $intent */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
-				$intent = $this->send_intent_request_with_customer_recovery( $request, $order, $user, $customer_id );
+				$intent = $this->send_intent_request_with_customer_recovery( $request, $order, $user, $customer_id, $payment_information );
 			}
 
 			$intent_id     = $intent->get_id();
@@ -1988,7 +2510,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$charge_id     = '';
 			$charge        = null;
 			$client_secret = $intent->get_client_secret();
-			$currency      = $order->get_currency();
 			$next_action   = $intent->get_next_action();
 			$processing    = [];
 		}
@@ -2086,7 +2607,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 						$payment_needed ? 'pi' : 'si',
 						$order_id,
 						$client_secret,
-						wp_create_nonce( 'wcpay_update_order_status_nonce' ),
+						wp_create_nonce( $this->get_update_order_status_nonce_action( $order_id ) ),
 					];
 
 					// For ECE SetupIntents, include the confirmation token so the frontend can
@@ -2111,6 +2632,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					WC_Subscriptions_Change_Payment_Gateway::update_payment_method( $order, $this->id );
 				}
 
+				if ( ! $payment_needed && Intent_Status::SUCCEEDED === $status
+					&& function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order ) ) {
+					$this->notify_subscription_payment_method_change( $order, $intent->get_payment_method_id() );
+				}
+
 				// Because this new payment does not require action/confirmation, remove this filter so that WC_Subscriptions_Change_Payment_Gateway proceeds to update all subscriptions if flagged.
 				remove_filter( 'woocommerce_subscriptions_update_payment_via_pay_shortcode', [ $this, 'update_payment_method_for_subscriptions' ], 10 );
 			}
@@ -2118,6 +2644,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 		$allow_update_on_success = $this->is_changing_payment_method_for_subscription() || $this->is_subscription_item_in_cart();
 		$this->order_service->attach_intent_info_to_order( $order, $intent, $allow_update_on_success );
+		$this->intent_charge = $charge;
 		$this->attach_exchange_info_to_order( $order, $charge_id );
 		if ( Intent_Status::SUCCEEDED === $status || ( Intent_Status::REQUIRES_ACTION === $status && $is_offline_payment_method ) ) {
 			$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
@@ -2127,8 +2654,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// from a leaked order key.
 			if ( WC()->session && '' !== (string) $intent_id ) {
 				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_KEY, (string) $intent_id );
+				WC()->session->set( WC_Payments_Order_Service::PAID_INTENT_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
 			}
 		}
+
+		// Set when the wallet comes from the payment method alone, before a charge proves it paid.
+		$wallet_unconfirmed = false;
+
 		// Set the branded payment method title + card meta from the charge details BEFORE the status update.
 		// update_order_status_from_intent() -> payment_complete() fires the customer order/renewal email
 		// synchronously, and that email renders get_payment_method_title(); the title must already reflect the
@@ -2142,6 +2674,29 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$payment_method_type = $payment_method_details['type'] ?? null;
 			if ( ! $payment_method_type && $intent ) {
 				$payment_method_type = $intent->get_payment_method_type();
+				// Without a charge, as while 3DS is pending, the intent cannot say which wallet paid: its type is the
+				// first option Stripe lists, alphabetically, so a Google Pay payment reads as Amazon Pay when both
+				// are allowed, or as a plain card. Read the method the shopper confirmed, so a waiting, failed or
+				// webhook-completed wallet order already carries the wallet's title. WOOPMNT-6783.
+				// An authorized intent has paid even without a charge in the response, so its wallet is confirmed.
+				$authorized = $intent->is_authorized();
+				if ( ! $authorized && Payment_Method::AMAZON_PAY === $this->payment_method->get_id() ) {
+					// Amazon Pay picked from the payment methods list redirects before its charge; its own gateway
+					// already names the method, so it needs no lookup.
+					$payment_method_details = [ 'type' => Payment_Method::AMAZON_PAY ];
+					$payment_method_type    = Payment_Method::AMAZON_PAY;
+					$wallet_unconfirmed     = true;
+				} elseif ( $this->is_express_checkout_payment() ) {
+					$confirmed_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
+					if ( $confirmed_details ) {
+						$payment_method_details = $confirmed_details;
+						$payment_method_type    = $confirmed_details['type'];
+						$wallet_unconfirmed     = ! $authorized;
+					} elseif ( $this->is_express_button_payment_by_card() ) {
+						// Lookup failed: Google Pay, Apple Pay and Link pay by card, never by the intent's first option.
+						$payment_method_type = Payment_Method::CARD;
+					}
+				}
 			}
 
 			// Detect Link via the card wallet type (new payments) or saved token type (saved PM payments).
@@ -2150,14 +2705,17 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$payment_method_type = Payment_Method::LINK;
 			}
 
-			$this->store_card_details_meta_for_order( $order, $payment_method_type, $payment_method_details );
+			// An unconfirmed wallet's card stays off the order: a failed attempt must not describe a later payment.
+			if ( ! $wallet_unconfirmed ) {
+				$this->store_card_details_meta_for_order( $order, $payment_method_type, $payment_method_details );
+			}
 		} else {
 			// $0 SetupIntent confirmations (free trials, $0 PM changes) have no charge. Source the card
 			// details from the confirmed payment method so the order title + card meta reflect the real
 			// card instead of a generic "Card" — this is the common free-trial path. The Link token check
 			// is preserved for saved-Link payments. WOOPMNT-2882.
 			$token                  = $payment_information->is_using_saved_payment_method() ? $payment_information->get_payment_token() : null;
-			$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $intent ? $intent->get_payment_method_id() : null );
+			$payment_method_details = $this->get_confirmed_payment_method_details( $intent ? $intent->get_payment_method_id() : null );
 			$payment_method_type    = $token
 				? $this->get_payment_method_type_for_setup_intent( $intent, $token )
 				: ( $payment_method_details ? $payment_method_details['type'] : null );
@@ -2167,15 +2725,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 		}
 
-		$this->set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details );
-
-		if ( $is_changing_payment_method_for_subscription ) {
-			$this->with_stock_reduction_disabled(
-				function () use ( $order, $intent ) {
-					$this->order_service->update_order_status_from_intent( $order, $intent );
-				}
-			);
+		if ( $wallet_unconfirmed ) {
+			// Title only. The stored express type outranks a later charge's wallet, so it is saved once a charge
+			// confirms the wallet; otherwise a failed attempt would label the order's next payment, by card or not.
+			$this->set_payment_method_title( $order, $payment_method_type, $payment_method_details, false );
 		} else {
+			$this->set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details );
+		}
+
+		// A card change only saves the card, so skip payment completion on the subscription.
+		if ( ! $is_changing_payment_method_for_subscription ) {
 			$this->order_service->update_order_status_from_intent( $order, $intent );
 		}
 		$this->order_service->attach_transaction_fee_to_order( $order, $charge );
@@ -2241,8 +2800,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return;
 		}
 
+		$order_id = absint( get_query_var( 'order-received' ) );
+
 		// Verify softly so a stale/refreshed return URL no-ops instead of fatalling.
-		$is_nonce_valid = wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ?? '' ) ), 'wcpay_process_redirect_order_nonce' );
+		$is_nonce_valid = wp_verify_nonce( sanitize_text_field( wp_unslash( $_GET['_wpnonce'] ?? '' ) ), $this->get_process_redirect_nonce_action( $order_id ) );
 		if ( ! $is_nonce_valid ) {
 			return;
 		}
@@ -2255,7 +2816,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return;
 		}
 
-		$order_id               = absint( get_query_var( 'order-received' ) );
 		$order_key_from_request = isset( $_GET['key'] ) ? wc_clean( wp_unslash( $_GET['key'] ) ) : '';
 		$save_payment_method    = isset( $_GET['save_payment_method'] ) ? 'yes' === wc_clean( wp_unslash( $_GET['save_payment_method'] ) ) : false;
 
@@ -2275,9 +2835,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return;
 		}
 
-		// Perform additional checks for non-zero-amount. For zero-amount orders, we can't compare intents because they are not attached to the order at this stage.
-		// Once https://github.com/Automattic/woocommerce-payments/issues/6575 is closed, this check can be applied for zero-amount orders as well.
-		if ( $order->get_total() > 0 && ! $this->is_proper_intent_used_with_order( $order, $intent_id_from_request ) ) {
+		// The intent named in the request must be the one attached to the order by process_payment_for_order().
+		// Zero-amount orders are no exception: their setup intent is attached the same way, and without this
+		// check any succeeded setup intent on the account (e.g. a card saved under My Account) would complete them.
+		if ( ! $this->is_proper_intent_used_with_order( $order, $intent_id_from_request ) ) {
 			return;
 		}
 
@@ -2328,15 +2889,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$payment_method_type    = $this->get_payment_method_type_from_payment_details( $payment_method_details );
 				$error                  = $intent->get_last_payment_error();
 
-				// This check applies to payment intents only due to two reasons:
-				// (1) metadata is missed for setup intents. See https://github.com/Automattic/woocommerce-payments/issues/6575.
-				// (2) most issues so far affect only payment intents.
 				$intent_metadata = is_array( $intent->get_metadata() ) ? $intent->get_metadata() : [];
 				$this->validate_order_id_received_vs_intent_meta_order_id( $order, $intent_metadata );
 			} else {
 				$request = Get_Setup_Intention::create( $intent_id );
 				/** @var WC_Payments_API_Setup_Intention $intent */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
-				$intent            = $request->send();
+				$intent = $request->send();
+
+				// Setup intents created by process_payment_for_order() carry the order id in their metadata too.
+				$this->validate_order_id_received_vs_intent_meta_order_id( $order, $intent->get_metadata() );
+
 				$client_secret     = $intent->get_client_secret();
 				$status            = $intent->get_status();
 				$charge_id         = '';
@@ -2344,16 +2906,29 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$payment_method_id = $intent->get_payment_method_id();
 				// SetupIntents carry no charge, so source the card details from the confirmed payment method
 				// to brand the order title (and card meta) instead of falling back to a generic "Card". WOOPMNT-2882.
-				$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $payment_method_id );
+				$payment_method_details = $this->get_confirmed_payment_method_details( $payment_method_id );
 				$payment_method_type    = $payment_method_details ? $payment_method_details['type'] : $intent->get_payment_method_type();
 				$error                  = $intent->get_last_setup_error();
 			}
 
+			// Cancelling an order cancels a payment still open, but the shopper can approve it at the provider
+			// and come back. The order already notes the cancel, and the shopper must not see it as received.
+			// A payment cancelled some other way still cancels its order below.
+			if ( Intent_Status::CANCELED === $status && $order->has_status( Order_Status::CANCELLED ) ) {
+				throw new Process_Payment_Exception(
+					__( 'This order was cancelled before its payment was completed, so you have not been charged.', 'woocommerce-payments' ),
+					self::PROCESS_REDIRECT_CANCELLED_INTENT_ERROR_CODE
+				);
+			}
+
 			if ( ! empty( $error ) ) {
-				Logger::log( 'Error when processing payment: ' . $error['message'] );
+				Logger::log( 'Error when processing payment: ' . ( $error['message'] ?? $error['code'] ?? '' ) );
+				$error_code = $this->is_retryable_decline( $error )
+					? self::PROCESS_REDIRECT_RETRYABLE_DECLINE_ERROR_CODE
+					: 'upe_payment_intent_error';
 				throw new Process_Payment_Exception(
 					__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
-					'upe_payment_intent_error'
+					$error_code
 				);
 			} else {
 				$payment_method = $this->get_selected_payment_method( $payment_method_type );
@@ -2372,6 +2947,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				}
 
 				$this->order_service->attach_intent_info_to_order( $order, $intent );
+				$this->intent_charge = $charge;
 				$this->attach_exchange_info_to_order( $order, $charge_id );
 				if ( Intent_Status::SUCCEEDED === $status ) {
 					$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
@@ -2393,7 +2969,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 							$payment_needed ? 'pi' : 'si',
 							$order_id,
 							$client_secret,
-							wp_create_nonce( 'wcpay_update_order_status_nonce' )
+							wp_create_nonce( $this->get_update_order_status_nonce_action( $order_id ) )
 						);
 						wp_safe_redirect( $redirect_url );
 						exit;
@@ -2407,27 +2983,85 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$e instanceof Process_Payment_Exception
 				&& self::PROCESS_REDIRECT_ORDER_MISMATCH_ERROR_CODE === $e->get_error_code();
 
+			$is_retryable_decline =
+				$e instanceof Process_Payment_Exception
+				&& self::PROCESS_REDIRECT_RETRYABLE_DECLINE_ERROR_CODE === $e->get_error_code();
+
+			$is_cancelled_intent =
+				$e instanceof Process_Payment_Exception
+				&& self::PROCESS_REDIRECT_CANCELLED_INTENT_ERROR_CODE === $e->get_error_code();
+
+			if ( $is_retryable_decline && ! empty( $error ) ) {
+				// The payment provider declined the payment, but the customer can retry with a
+				// different payment method, so the order is left pending and the provider's error
+				// details are recorded for the merchant.
+				$message = $this->order_service->get_provider_decline_message( $error );
+				$note    = $this->order_service->get_payment_failure_note( $order, $intent_id, $charge_id ?? '', $message );
+				// The webhook may have already recorded the same failure, so don't duplicate the note.
+				if ( ! $this->order_service->order_note_exists( $order, $note ) ) {
+					$order->add_order_note( $note );
+				}
+			}
+
 			// If the order ID mismatched exception is thrown, do not mark the order as failed.
 			// Because the outcome of the payment intent is for another order, not for the order processed here.
-			if ( ! $is_order_id_mismatched_exception ) {
+			// Retryable declines also leave the order pending so the customer can try a different payment method.
+			// The cancelled order of a cancelled payment stays as it is.
+			if ( ! $is_order_id_mismatched_exception && ! $is_retryable_decline && ! $is_cancelled_intent ) {
 				// Confirm our needed variables are set before using them due to there could be a server issue during the get_intent process.
 				$status    = $status ?? null;
 				$charge_id = $charge_id ?? null;
 
-				/* translators: localized exception message */
-				$message = sprintf( __( 'UPE payment failed: %s', 'woocommerce-payments' ), $e->getMessage() );
-				$this->order_service->mark_payment_failed( $order, $intent_id, $status, $charge_id, $message );
+				if ( ! empty( $error ) ) {
+					// Record the provider's decline details, matching the note the webhook adds for BNPL methods,
+					// so a failure reported by both flows results in a single note.
+					$this->order_service->mark_payment_declined( $order, $intent_id, $status, $charge_id, $error );
+				} else {
+					/* translators: localized exception message */
+					$message = sprintf( __( 'UPE payment failed: %s', 'woocommerce-payments' ), $e->getMessage() );
+					$this->order_service->mark_payment_failed( $order, $intent_id, $status, $charge_id, $message );
+				}
 			}
 
 			wc_add_notice( WC_Payments_Utils::get_filtered_error_message( $e ), 'error' );
 
-			$redirect_url = wc_get_checkout_url();
-			if ( $is_order_id_mismatched_exception ) {
-				$redirect_url = add_query_arg( self::PROCESS_REDIRECT_ORDER_MISMATCH_ERROR_CODE, 'yes', $redirect_url );
+			if ( $is_retryable_decline ) {
+				// Send the customer to the pay-for-order page so they can retry with a different payment method.
+				$redirect_url = $order->get_checkout_payment_url();
+			} else {
+				$redirect_url = wc_get_checkout_url();
+				if ( $is_order_id_mismatched_exception ) {
+					$redirect_url = add_query_arg( self::PROCESS_REDIRECT_ORDER_MISMATCH_ERROR_CODE, 'yes', $redirect_url );
+				}
 			}
-			wp_safe_redirect( $redirect_url );
-			exit;
+			$this->redirect_and_exit( $redirect_url );
 		}
+	}
+
+	/**
+	 * Redirects to the given URL and exits.
+	 *
+	 * @param string $url The URL to redirect to.
+	 */
+	protected function redirect_and_exit( string $url ): void {
+		wp_safe_redirect( $url );
+		exit;
+	}
+
+	/**
+	 * Whether a redirect payment error is a retryable decline, i.e. the payment provider
+	 * declined the payment but the customer can pay with a different payment method.
+	 *
+	 * @param array $error The last payment/setup error of the intent.
+	 *
+	 * @return bool
+	 */
+	protected function is_retryable_decline( array $error ): bool {
+		$code         = $error['code'] ?? '';
+		$decline_code = $error['decline_code'] ?? '';
+
+		return isset( self::RETRYABLE_DECLINE_CODES[ $code ] )
+			&& in_array( $decline_code, self::RETRYABLE_DECLINE_CODES[ $code ], true );
 	}
 
 	/**
@@ -2445,19 +3079,75 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Get the payment method chosen by the customer for the payment processing.
-	 * This payment method is needed in case of the deferred intent creation flow only, because this is the only time when the current gateway might process payments other than of the card type.
+	 * Get the payment method of the gateway processing the request, which is what the intent is created for.
+	 * When the request posts no payment method (subscription renewals, the card setup intent request), this is card.
 	 * Payment method is only one in case of the deferred intent creation flow, hence the first element of the array is returned.
 	 *
 	 * @return string|null Payment method to use for the intent.
 	 */
 	public function get_payment_method_to_use_for_intent() {
-		$requested_payment_method = sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		return $this->get_payment_methods_from_gateway_id( $requested_payment_method )[0];
+		return $this->get_payment_methods_from_gateway_id( $this->has_posted_payment_method() ? $this->id : '' )[0];
+	}
+
+	/**
+	 * Get the payment method posted with the request.
+	 *
+	 * The gateway processing the payment is the one WooCommerce validated, so the readers only check whether a
+	 * payment method is posted and then use this gateway's own payment method. With nothing posted
+	 * (subscription renewals, the card setup intent request) they keep their earlier fallbacks.
+	 *
+	 * @return string The posted payment method, or an empty string when none is posted.
+	 */
+	private function get_posted_payment_method(): string {
+		return sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
+	}
+
+	/**
+	 * Whether the request posts a payment method.
+	 *
+	 * @return bool
+	 */
+	private function has_posted_payment_method(): bool {
+		return '' !== $this->get_posted_payment_method();
+	}
+
+	/**
+	 * Logs a posted payment method that does not belong to this gateway, which process_payment() then ignores.
+	 *
+	 * Called from process_payment() only: the subscription "new payment method" order note runs on the card gateway
+	 * while another gateway is legitimately posted, and must not log.
+	 */
+	private function maybe_log_ignored_payment_method(): void {
+		$posted_payment_method = $this->get_posted_payment_method();
+		if ( '' === $posted_payment_method || $posted_payment_method === $this->id ) {
+			return;
+		}
+
+		// Express checkout posts `card` to the card gateway, and the wallet gateways are card payments too.
+		$card_aliases = [
+			Payment_Method::CARD,
+			self::GATEWAY_ID . '_' . Payment_Method::APPLE_PAY,
+			self::GATEWAY_ID . '_' . Payment_Method::GOOGLE_PAY,
+		];
+		if ( self::GATEWAY_ID === $this->id && in_array( $posted_payment_method, $card_aliases, true ) ) {
+			return;
+		}
+
+		Logger::warning(
+			sprintf(
+				'Ignoring the posted payment method %s, which does not belong to the %s gateway processing the request.',
+				wp_json_encode( substr( $posted_payment_method, 0, 64 ) ),
+				$this->id
+			)
+		);
 	}
 
 	/**
 	 * Get payment method types to attach to intention request.
+	 *
+	 * Apart from validated express checkout types, the types follow the gateway this is called on, not the posted
+	 * payment method, so callers must use the gateway processing the payment. To resolve a specific gateway ID on
+	 * purpose, use get_payment_methods_from_gateway_id().
 	 *
 	 * @param Payment_Information $payment_information Payment information object for transaction.
 	 * @return array List of payment methods.
@@ -2502,13 +3192,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			}
 		}
 
-		$requested_payment_method = sanitize_text_field( wp_unslash( $_POST['payment_method'] ?? '' ) ); // phpcs:ignore WordPress.Security.NonceVerification
-		$token                    = $payment_information->get_payment_token();
-		$payment_methods          = [];
+		$token           = $payment_information->get_payment_token();
+		$payment_methods = [];
 
-		if ( ! empty( $requested_payment_method ) ) {
+		if ( $this->has_posted_payment_method() ) {
 			// All checkout requests should contain $_POST context, so we check this first.
-			$payment_methods = $this->get_payment_methods_from_gateway_id( $requested_payment_method );
+			$payment_methods = $this->get_payment_methods_from_gateway_id( $this->id );
 		} elseif ( ! is_null( $token ) ) {
 			// If $_POST is empty, this may be a subscription renewal, where saved payment token will be present instead.
 			$order           = $payment_information->get_order();
@@ -2552,7 +3241,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$eligible_payment_methods = WC_Payments::get_gateway()->get_payment_method_ids_enabled_at_checkout( $order_id, true );
 
 		// If $gateway_id is `woocommerce_payments`, this must be the CC gateway.
-		// We only need to return single `card` payment method, adding `link` since Stripe Link is also supported.
+		// We only need to return single `card` payment method, adding `link` since Link is also supported.
 		$payment_methods = [ Payment_Method::CARD ];
 		if ( in_array( Payment_Method::LINK, $eligible_payment_methods, true ) ) {
 			$payment_methods[] = Payment_Method::LINK;
@@ -2564,18 +3253,92 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Get values for Stripe mandate_data parameter
 	 *
+	 * @param WC_Order|null $order Order the mandate is being created for, when available.
+	 *
 	 * @return array mandate_data values to use in request.
 	 */
-	private function get_mandate_data() {
+	private function get_mandate_data( ?WC_Order $order = null ) {
 		return [
 			'customer_acceptance' => [
 				'type'   => 'online',
 				'online' => [
-					'ip_address' => WC_Geolocation::get_ip_address(),
+					'ip_address' => $this->get_mandate_ip_address( $order ),
 					'user_agent' => 'WooCommerce Payments/' . WCPAY_VERSION_NUMBER . '; ' . get_bloginfo( 'url' ),
 				],
 			],
 		];
+	}
+
+	/**
+	 * Resolves the customer IP address to record on the mandate.
+	 *
+	 * Prefers the order, which holds the IP captured while the customer was present, the
+	 * moment they accepted the mandate terms. Falls back to live request state, which is
+	 * empty when no HTTP request exists (CLI cron, WP-CLI) and Stripe then rejects the
+	 * intent with "Invalid IP address".
+	 *
+	 * Only customer-present payments reach here: should_send_mandate_data() sends nothing
+	 * for merchant-initiated ones.
+	 *
+	 * @param WC_Order|null $order Order the mandate is being created for, when available.
+	 *
+	 * @return string Customer IP address, or an empty string when neither source has one.
+	 */
+	private function get_mandate_ip_address( ?WC_Order $order = null ): string {
+		$order_ip_address = $order ? $order->get_customer_ip_address() : '';
+
+		if ( ! empty( $order_ip_address ) ) {
+			return $order_ip_address;
+		}
+
+		return WC_Geolocation::get_ip_address();
+	}
+
+	/**
+	 * Determines whether mandate data should be sent to Stripe for this payment.
+	 *
+	 * Three conditions, none of them method-specific:
+	 *
+	 * - The payment method needs a mandate at all (is_mandate_data_required()).
+	 * - The payment is not merchant-initiated. Stripe authorises those through the MIT /
+	 *   network transaction ID framework established at the original checkout, so SCA
+	 *   exemptions and dispute liability derive from that authentication rather than from
+	 *   repeating acceptance per renewal (confirmed with Stripe, WOOPMNT-6299).
+	 * - A valid customer IP is available. Stripe rejects a malformed ip_address outright but
+	 *   accepts a confirmation carrying no mandate data, so omitting beats sending a payload
+	 *   certain to fail. rest_is_ip_address() is a format check that allows private and
+	 *   loopback addresses on purpose, since Stripe accepts them and loopback cron needs it.
+	 *
+	 * SEPA needs no carve-out: it is not reusable, so every SEPA subscription renews manually
+	 * with the customer present and always reaches the last condition.
+	 *
+	 * @param Payment_Information $payment_information Payment information for the transaction.
+	 *
+	 * @return bool True when mandate data should be sent.
+	 */
+	private function should_send_mandate_data( Payment_Information $payment_information ): bool {
+		if ( ! $this->is_mandate_data_required() ) {
+			return false;
+		}
+
+		if ( $payment_information->is_merchant_initiated() ) {
+			return false;
+		}
+
+		$order = $payment_information->get_order();
+
+		if ( rest_is_ip_address( $this->get_mandate_ip_address( $order ) ) ) {
+			return true;
+		}
+
+		Logger::warning(
+			sprintf(
+				'Skipping mandate data for order %s: no valid customer IP address is available.',
+				$order ? $order->get_id() : 'unknown'
+			)
+		);
+
+		return false;
 	}
 
 	/**
@@ -2587,6 +3350,20 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @param array|bool $payment_method_details Array of payment method details from charge or false.
 	 */
 	public function set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details ) {
+		$this->set_payment_method_title( $order, $payment_method_type, $payment_method_details, true );
+	}
+
+	/**
+	 * Sets the order's gateway and payment method title; see set_payment_method_title_for_order().
+	 *
+	 * @param \WC_Order  $order                  WC Order being processed.
+	 * @param string     $payment_method_type    Stripe payment method key.
+	 * @param array|bool $payment_method_details Payment method details, or false.
+	 * @param bool       $store_express_type     Whether to store the wallet as the order's express checkout
+	 *                                           type. False while no charge confirms the wallet, since the stored
+	 *                                           type outranks the wallet of every later payment of the order.
+	 */
+	private function set_payment_method_title( $order, $payment_method_type, $payment_method_details, bool $store_express_type ) {
 		// Stripe returns type='card' for Link payments because Link wraps a stored card.
 		if ( self::is_link_card_wallet( $payment_method_type, $payment_method_details ) ) {
 			$payment_method_type = Payment_Method::LINK;
@@ -2608,7 +3385,9 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 		if ( ! $express_checkout_type && $wallet_type ) {
 			$express_checkout_type = sanitize_text_field( $wallet_type );
-			$order->update_meta_data( '_wcpay_express_checkout_payment_method', $express_checkout_type );
+			if ( $store_express_type ) {
+				$order->update_meta_data( '_wcpay_express_checkout_payment_method', $express_checkout_type );
+			}
 		}
 
 		// express checkout can be Amazon Pay/Google Pay/Apple Pay/Link,
@@ -2623,7 +3402,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		// this will ensure that the refunds are handled by the correct split gateway class.
 		$order->set_payment_method( $payment_gateway );
 
-		if ( $express_checkout_type ) {
+		// Link is never an Express Checkout Element button; a `card.wallet.type = link` charge comes from the card
+		// form, so it keeps the regular, account-country-aware title (e.g. "Onelink" for GB). The express meta
+		// above is still stored, as the order-received page uses it to render the logo. WOOPMNT-6538.
+		if ( $express_checkout_type && Payment_Method::LINK !== $express_checkout_type ) {
 			$express_method = WC_Payments::get_payment_method_by_id( $express_checkout_type );
 			$title          = $express_method ? $express_method->get_title() : 'Payment Request';
 			/**
@@ -2675,6 +3457,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @param string   $charge_id ID of the charge to attach data from.
 	 */
 	public function attach_exchange_info_to_order( $order, $charge_id ) {
+		// Taken and cleared up front, so that whichever way this returns, a long-running process (CLI, cron) does
+		// not keep the charge on the gateway, and a later call cannot read it.
+		$intent_charge       = $this->intent_charge;
+		$this->intent_charge = null;
+
 		if ( empty( $charge_id ) ) {
 			return;
 		}
@@ -2693,12 +3480,18 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		if ( $currency_order !== $currency_account ) {
 			try {
 				// We check that the currency used in the order is different than the one set in the WC Payments account
-				// to avoid requesting the charge if not needed.
-				$request = Get_Charge::create( $charge_id );
-				$request->set_hook_args( $charge_id );
-				$charge = $request->send();
+				// to avoid requesting the charge if not needed. The intent response usually carries the charge's
+				// balance transaction already, so the charge is fetched only when it has no exchange rate to give.
+				// A callback on wcpay_get_charge_request can replace that request, so with one attached the charge
+				// is always fetched and the callback keeps running.
+				$exchange_rate = has_filter( 'wcpay_get_charge_request' ) ? null : $this->get_exchange_rate_from_intent_charge( $intent_charge, $charge_id );
+				if ( null === $exchange_rate ) {
+					$request = Get_Charge::create( $charge_id );
+					$request->set_hook_args( $charge_id );
+					$charge = $request->send();
 
-				$exchange_rate = $charge['balance_transaction']['exchange_rate'] ?? null;
+					$exchange_rate = $charge['balance_transaction']['exchange_rate'] ?? null;
+				}
 				if ( isset( $exchange_rate ) ) {
 					$exchange_rate = WC_Payments_Utils::interpret_string_exchange_rate( $exchange_rate, $currency_order, $currency_account );
 					$order->update_meta_data( '_wcpay_multi_currency_stripe_exchange_rate', $exchange_rate );
@@ -2709,6 +3502,31 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				Logger::log( 'Error attaching the Stripe exchange rate to the order ' . $order->get_id() . ': ' . $e->getMessage() );
 			}
 		}
+	}
+
+	/**
+	 * Reads the exchange rate from the balance transaction of the intent charge.
+	 *
+	 * @param WC_Payments_API_Charge|null $intent_charge The charge of the intent being handled, if any.
+	 * @param string                      $charge_id     ID of the charge the exchange rate is needed for.
+	 *
+	 * @return mixed The exchange rate, or null when the intent charge is another one or carries no usable rate.
+	 */
+	private function get_exchange_rate_from_intent_charge( $intent_charge, $charge_id ) {
+		if ( null === $intent_charge || $intent_charge->get_id() !== $charge_id ) {
+			return null;
+		}
+
+		// An unexpanded balance transaction is only its ID, so the charge is fetched for the rate.
+		$balance_transaction = $intent_charge->get_balance_transaction();
+		if ( ! is_array( $balance_transaction ) ) {
+			return null;
+		}
+
+		$exchange_rate = $balance_transaction['exchange_rate'] ?? null;
+
+		// A missing, blank or zero rate falls back to fetching the charge.
+		return is_numeric( $exchange_rate ) && $exchange_rate > 0 ? $exchange_rate : null;
 	}
 
 	/**
@@ -2819,8 +3637,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		if ( Intent_Status::REQUIRES_CAPTURE === $this->order_service->get_intention_status_for_order( $order ) ) {
 			return new WP_Error(
 				'uncaptured-payment',
-				/* translators: an error message which will appear if a user tries to refund an order which is has been authorized but not yet charged. */
-				__( "This payment is not captured yet. To cancel this order, please go to 'Order Actions' > 'Cancel authorization'. To proceed with a refund, please go to 'Order Actions' > 'Capture charge' to charge the payment card, and then trigger a refund via the 'Refund' button.", 'woocommerce-payments' )
+				__( "This payment hasn't been captured, so there's nothing to refund. To release the hold, choose 'Cancel authorization' under 'Order actions'. If that option is missing, check the payment details under Payments > Transactions.", 'woocommerce-payments' )
 			);
 		}
 
@@ -2930,6 +3747,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return string
 	 */
 	private function get_payment_method_type_for_order( $order ): string {
+		// An online card payment needs no remote lookup: its details are stored with the ID of the charge they came
+		// from, so details left by an earlier attempt are not taken for the current payment. In-person charges are
+		// typed card_present or interac_present, never card; the channel check is a second guard that sends every order
+		// taken in person through the lookup.
+		$stored_details = $this->order_service->get_payment_method_details_for_current_charge( $order );
+		if ( Payment_Method::CARD === ( $stored_details['type'] ?? null )
+			&& '' === $order->get_meta( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY ) ) {
+			return Payment_Method::CARD;
+		}
+
 		$payment_method_details = [];
 		if ( $this->order_service->get_payment_method_id_for_order( $order ) ) {
 			$payment_method_id      = $this->order_service->get_payment_method_id_for_order( $order );
@@ -3062,6 +3889,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 
 			if ( ! $is_woopay_enabled ) {
 				WooPay_Order_Status_Sync::remove_webhook();
+
+				// Turning WooPay off supersedes any platform default stored during onboarding, so drop it:
+				// otherwise a later visit to the connection success page re-enables WooPay. Only a real
+				// change counts, because settings saves post this value even when it is unchanged.
+				delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 			}
 		}
 	}
@@ -3128,7 +3960,19 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return Payment_Capture_Type MANUAL or AUTOMATIC depending on the settings.
 	 */
 	protected function get_capture_type() {
-		return 'yes' === $this->get_option( 'manual_capture' ) ? Payment_Capture_Type::MANUAL() : Payment_Capture_Type::AUTOMATIC();
+		return $this->is_manual_capture_enabled() ? Payment_Capture_Type::MANUAL() : Payment_Capture_Type::AUTOMATIC();
+	}
+
+	/**
+	 * Checks whether payments are authorized at checkout and captured later.
+	 *
+	 * The setting applies to the whole store, but only the card gateway saves it. Every other
+	 * payment method's gateway has its own settings row, so they all read it from the card gateway.
+	 *
+	 * @return bool
+	 */
+	private function is_manual_capture_enabled(): bool {
+		return 'yes' === WC_Payments::get_gateway()->get_option( 'manual_capture' );
 	}
 
 	/**
@@ -3645,7 +4489,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		}
 
 		$error_code = $e->get_error_code() ?? null;
-		$error_type = $e->get_error_type() ?? null;
+		$error_type = $e->get_error_type();
 
 		$blocked_by_fraud_rule = 'wcpay_blocked_by_fraud_rule' === $error_code;
 
@@ -3856,6 +4700,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Capture previously authorized charge.
 	 *
+	 * Captures the intent in the order's transaction ID. A caller that checked another intent must compare it first.
+	 *
 	 * @param WC_Order $order - Order to capture charge on.
 	 * @param bool     $include_level3 - Whether to include level 3 data in payment intent.
 	 * @param array    $intent_metadata - Intent metadata retrieved earlier in the calling method.
@@ -3869,7 +4715,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$intent                   = null;
 		$status                   = null;
 		$error_message            = null;
-		$http_code                = null;
 		$error_code               = null;
 
 		try {
@@ -3882,7 +4727,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$capture_intention_request->set_amount_to_capture( WC_Payments_Utils::prepare_amount( $amount, $order->get_currency() ) );
 			$capture_intention_request->set_metadata( $merged_metadata );
 			$capture_intention_request->set_hook_args( $order );
-			if ( $include_level3 && 'woocommerce_payments_amazon_pay' !== $order->get_payment_method() ) {
+			if ( $include_level3 && $this->order_service->should_send_level3_data_for_capture( $order ) ) {
 				$capture_intention_request->set_level3( $this->get_level3_data_from_order( $order ) );
 			}
 			$intent = $capture_intention_request->send();
@@ -3923,7 +4768,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			} catch ( API_Exception $ge ) {
 				// Ignore any errors during the intent retrieval, and add the failed capture note below with the
 				// original error message.
-				$status        = null;
 				$error_message = $e->getMessage();
 				$http_code     = $e->get_http_code();
 				$error_code    = $e->get_error_code();
@@ -3936,6 +4780,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$charge    = ! empty( $intent ) ? $intent->get_charge() : null;
 		$charge_id = ! empty( $charge ) ? $charge->get_id() : $this->order_service->get_charge_id_for_order( $order );
 
+		$this->intent_charge = $charge;
 		$this->attach_exchange_info_to_order( $order, $charge_id );
 
 		if ( Intent_Status::SUCCEEDED === $status ) {
@@ -3965,6 +4810,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Cancel previously authorized charge.
 	 *
+	 * Voids the intent in the order's transaction ID. A caller that checked another intent must compare it first.
+	 *
 	 * @param WC_Order $order - Order to cancel authorization on.
 	 */
 	public function cancel_authorization( $order ) {
@@ -3993,7 +4840,6 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			} catch ( API_Exception $ge ) {
 				// Ignore any errors during the intent retrieval, and add the failed cancellation note below with the
 				// original error message.
-				$status        = null;
 				$error_message = $e->getMessage();
 				$http_code     = $e->get_http_code();
 			}
@@ -4051,6 +4897,61 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
+	 * Builds the order-scoped nonce action for the update_order_status AJAX handler.
+	 *
+	 * Folding the order id into the action stops a nonce a shopper gets for their
+	 * own order from being replayed against someone else's. See WOOPMNT-6380.
+	 *
+	 * @param int $order_id The order the nonce authorizes.
+	 * @return string The nonce action.
+	 */
+	private function get_update_order_status_nonce_action( int $order_id ): string {
+		return 'wcpay_update_order_status_nonce_' . $order_id;
+	}
+
+	/**
+	 * Builds the nonce action for the UPE redirect return.
+	 *
+	 * @param int $order_id The order ID.
+	 * @return string The nonce action.
+	 */
+	private function get_process_redirect_nonce_action( int $order_id ): string {
+		return 'wcpay_process_redirect_order_nonce_' . $order_id;
+	}
+
+	/**
+	 * Rejects an intent created for a different order.
+	 *
+	 * An order can end up storing another order's intent (e.g. copied by Subscriptions),
+	 * so the intent's own metadata decides which order it pays. See WOOPMNT-5356.
+	 *
+	 * @param WC_Payments_API_Abstract_Intention $intent The intent fetched for the order.
+	 * @param WC_Order                           $order  The order being updated.
+	 *
+	 * @throws Intent_Authentication_Exception When the intent was created for another order.
+	 */
+	private function ensure_intent_belongs_to_order( $intent, WC_Order $order ): void {
+		$metadata = $intent->get_metadata();
+
+		$intent_order_id = is_numeric( $metadata['order_id'] ?? '' ) ? (int) $metadata['order_id'] : 0;
+		if ( $order->get_id() === $intent_order_id ) {
+			return;
+		}
+
+		// WooPay intents identify the store order by its number.
+		$paid_on_woopay      = filter_var( $metadata['paid_on_woopay'] ?? false, FILTER_VALIDATE_BOOLEAN );
+		$intent_order_number = is_numeric( $metadata['order_number'] ?? '' ) ? (int) $metadata['order_number'] : 0;
+		if ( $paid_on_woopay && $order->get_id() === $intent_order_number ) {
+			return;
+		}
+
+		throw new Intent_Authentication_Exception(
+			__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
+			'intent_id_mismatch'
+		);
+	}
+
+	/**
 	 * Handle AJAX request after authenticating payment at checkout.
 	 *
 	 * This function is used to update the order status after the user has
@@ -4066,7 +4967,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$intent_id_received = null;
 		$order              = null;
 		try {
-			$is_nonce_valid = check_ajax_referer( 'wcpay_update_order_status_nonce', false, false );
+			$order_id = isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : 0;
+
+			// The nonce is bound to the order id, so it is verified against the
+			// requested order rather than accepted for any order. This prevents an
+			// unauthenticated caller from acting on an order it does not own. See
+			// WOOPMNT-6380.
+			$is_nonce_valid = check_ajax_referer( $this->get_update_order_status_nonce_action( $order_id ), false, false );
 			if ( ! $is_nonce_valid ) {
 				throw new Process_Payment_Exception(
 					__( "We're not able to process this payment. Please refresh the page and try again.", 'woocommerce-payments' ),
@@ -4074,8 +4981,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				);
 			}
 
-			$order_id = isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : false;
-			$order    = wc_get_order( $order_id );
+			$order = wc_get_order( $order_id );
 			if ( ! $order ) {
 				throw new Process_Payment_Exception(
 					__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
@@ -4113,13 +5019,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$is_changing_payment                   = isset( $_POST['is_changing_payment'] )
 				? filter_var( wp_unslash( $_POST['is_changing_payment'] ), FILTER_VALIDATE_BOOLEAN )
 				: null;
-			$is_subscription_payment_method_change = $this->is_changing_payment_method_for_subscription_from_request( $is_changing_payment );
+			$is_subscription_payment_method_change = $this->is_changing_payment_method_for_subscription_from_request( $is_changing_payment, $order );
 
 			if ( $amount > 0 && ! $is_subscription_payment_method_change ) {
 				// An exception is thrown if an intent can't be found for the given intent ID.
 				$request = Get_Intention::create( $intent_id );
 				$request->set_hook_args( $order );
 				$intent = $request->send();
+				$this->ensure_intent_belongs_to_order( $intent, $order );
 
 				$status    = $intent->get_status();
 				$charge    = $intent->get_charge();
@@ -4133,21 +5040,43 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					$payment_method_details = $charge->get_payment_method_details();
 				}
 
+				$this->intent_charge = $charge;
 				$this->attach_exchange_info_to_order( $order, $charge_id );
+
+				// A new payment for the order stops the order naming an attempt left waiting, then cancels it.
+				// This request may have read the order just before that. What was fetched is about to be
+				// written to the order, and a cancelled intent would cancel the order, so the order must still
+				// name the intent now. That is read from the table, since no cache of this request knows what
+				// another one wrote, right before the first of those writes: the exchange rate above can take a
+				// request of its own.
+				if ( $intent_id !== $this->order_service->get_stored_intent_id( $order ) ) {
+					throw new Intent_Authentication_Exception(
+						__( "We're not able to process this payment. Please try again later.", 'woocommerce-payments' ),
+						'intent_id_mismatch'
+					);
+				}
+
 				$this->order_service->attach_intent_info_to_order( $order, $intent );
 				$this->order_service->attach_transaction_fee_to_order( $order, $charge );
 			} else {
 				// For $0 orders, fetch the Setup Intent instead.
 				$setup_intent_request = Get_Setup_Intention::create( $intent_id );
-				/** @var WC_Payments_API_Setup_Intention $setup_intent */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
+				/** @var WC_Payments_API_Setup_Intention $intent */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
 				$intent = $setup_intent_request->send();
+				$this->ensure_intent_belongs_to_order( $intent, $order );
 				$status = $intent->get_status();
 
 				// For $0 orders (free trials), directly complete the order when SetupIntent succeeds.
 				// This is similar to how WC Stripe Gateway handles it - calling payment_complete()
 				// directly ensures the order transitions to the correct status and activates subscriptions.
 				// Otherwise, the order would be in a "Pending payment" state and the subscription would be "Pending".
-				if ( Intent_Status::SUCCEEDED === $status && ! $order->is_paid() && ! $is_subscription_payment_method_change ) {
+				if (
+					Intent_Status::SUCCEEDED === $status
+					&& ! $order->is_paid()
+					&& ! $is_subscription_payment_method_change
+					// Once completed, an order put back on hold, cancelled or failed stays that way when the callback runs again.
+					&& ! $this->order_service->is_order_completed_by_intent( $order, $intent_id )
+				) {
 					// $0 orders (free trials) confirm a SetupIntent with no charge to read the card from.
 					// Source the card details from the confirmed payment method so the order, its synced
 					// subscription, and the completion email show the real card instead of a generic "Card".
@@ -4156,23 +5085,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 					// re-applies the SAME branded title rather than overwriting it back to a generic "Card" with
 					// the still-false default — mirroring how the $amount > 0 branch feeds the charge details
 					// into $payment_method_details. WOOPMNT-2882.
-					$payment_method_details = $this->get_payment_method_details_for_zero_amount_order( $intent->get_payment_method_id() );
+					$payment_method_details = $this->get_confirmed_payment_method_details( $intent->get_payment_method_id() );
 					if ( $payment_method_details ) {
 						$this->set_payment_method_title_for_order( $order, $payment_method_details['type'], $payment_method_details );
 						$this->store_card_details_meta_for_order( $order, $payment_method_details['type'], $payment_method_details );
 					}
 
+					$this->order_service->set_completed_intent_id_for_order( $order, $intent_id );
 					$order->payment_complete( $intent_id );
 
-					// Add a success note similar to mark_payment_completed().
-					$note = sprintf(
-					/* translators: %1: the successfully charged amount, %2: WooPayments, %3: transaction ID of the payment */
-						__( 'A payment of %1$s was successfully charged using %2$s (%3$s).', 'woocommerce-payments' ),
-						wc_price( $order->get_total(), [ 'currency' => $order->get_currency() ] ),
-						'WooPayments',
-						$intent_id
-					);
-					$order->add_order_note( $note );
+					$order->add_order_note( $this->order_service->generate_zero_amount_payment_success_note( $order, $intent_id ) );
 					$this->order_service->set_intention_status_for_order( $order, $status );
 					$order->save();
 				}
@@ -4191,11 +5113,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				$this->duplicate_payment_prevention_service->remove_session_processing_order( $order->get_id() );
 			}
 
+			// A subscription card change has no save checkbox. Notify once when its SetupIntent first succeeds.
+			$confirmed_subscription_change = $is_subscription_payment_method_change && Intent_Status::SUCCEEDED === $status
+				&& function_exists( 'wcs_is_subscription' ) && wcs_is_subscription( $order )
+				&& Intent_Status::SUCCEEDED !== $this->order_service->get_intention_status_for_order( $order );
+
 			// Determine whether the payment method should be saved for this order. Subscriptions and
 			// subscription renewals must always save it so the subscription can be charged off-session
 			// for future renewals. is_payment_recurring() treats both as recurring — it accounts for
 			// renewals, which wcs_order_contains_subscription()'s default order types exclude. See WOOPMNT-2882.
-			$is_recurring_payment       = $this->is_payment_recurring( $order->get_id() );
+			$is_recurring_payment       = $confirmed_subscription_change || $this->is_payment_recurring( $order->get_id() );
 			$should_save_payment_method = $is_recurring_payment || ( isset( $_POST['should_save_payment_method'] ) && 'true' === $_POST['should_save_payment_method'] ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
 
 			// Save and attach the payment token BEFORE updating the order status. Updating the status
@@ -4227,28 +5154,32 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			// Set the branded payment method title + card meta from the charge details BEFORE the status
 			// update. update_order_status_from_intent() -> payment_complete() fires the customer order/renewal
 			// email synchronously, and that email renders get_payment_method_title(); the title must already
-			// reflect the real card or the email falls back to a generic "Card". $token is non-null only when
-			// the intent is authorized and the payment method was saved (see the token-attach guard above).
-			// See WOOPMNT-2882.
-			if ( ! empty( $token ) ) {
-				$payment_method_type = $this->get_payment_method_type_for_setup_intent( $intent, $token );
+			// reflect the real card or the email falls back to a generic "Card". Unauthorized intents are
+			// skipped: after a decline, the charge details belong to the card that failed. See WOOPMNT-2882.
+			if ( $intent->is_authorized() && ( ! empty( $token ) || $payment_method_details ) ) {
+				$payment_method_type = ! empty( $token )
+					? $this->get_payment_method_type_for_setup_intent( $intent, $token )
+					: $this->get_payment_method_type_from_payment_details( $payment_method_details );
 				$this->set_payment_method_title_for_order( $order, $payment_method_type, $payment_method_details );
 				$this->store_card_details_meta_for_order( $order, $payment_method_type, $payment_method_details );
 			}
 
+			// A card change only saves the card: completing the subscription would pay its last unpaid renewal.
 			if ( $is_subscription_payment_method_change ) {
-				$this->with_stock_reduction_disabled(
-					function () use ( $order, $intent ) {
-						$this->order_service->update_order_status_from_intent( $order, $intent );
-					}
-				);
+				if ( $confirmed_subscription_change ) {
+					$this->notify_subscription_payment_method_change( $order, $payment_method_id );
+				}
+				// The cancel/capture handlers read a non-terminal status as an open authorization.
+				$this->order_service->set_intention_status_for_order( $order, $status );
 			} else {
 				$this->order_service->update_order_status_from_intent( $order, $intent );
 			}
 
 			if ( $intent->is_authorized() ) {
 				// Stock reduction is left to WooCommerce core (see note in process_payment_for_order()).
-				if ( ! $is_subscription_payment_method_change ) {
+				// Confirmation runs on the shopper's cookie session, even when the order used a separate product cart.
+				$used_isolated_cart = isset( $_POST['wcpay_isolated_cart'] ) && '1' === $_POST['wcpay_isolated_cart'];
+				if ( ! $is_subscription_payment_method_change && ! $used_isolated_cart ) {
 					WC()->cart->empty_cart();
 				}
 
@@ -4261,6 +5192,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				if ( $is_subscription_payment_method_change ) {
 					$this->maybe_update_subscription_payment_method( $order );
 					$return_url = method_exists( $order, 'get_view_order_url' ) ? $order->get_view_order_url() : $this->get_return_url( $order );
+				} elseif ( $used_isolated_cart ) {
+					$return_url = ( new WC_Payments_Payment_Request_Session() )->store_api_order_received_return_url( $return_url );
 				}
 
 				// Send back redirect URL in the successful case.
@@ -4353,6 +5286,14 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				throw new Add_Payment_Method_Exception(
 					__( 'Failed to add the provided payment method. Please try again later', 'woocommerce-payments' ),
 					'invalid_response_status'
+				);
+			}
+
+			// The form posts the setup intent ID, so only accept an intent created for this user's customer.
+			if ( $customer_id !== $setup_intent->get_customer_id() ) {
+				throw new Add_Payment_Method_Exception(
+					__( "We're not able to add this payment method. Please try again later", 'woocommerce-payments' ),
+					'invalid_setup_intent_customer'
 				);
 			}
 
@@ -4481,15 +5422,30 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				);
 			}
 
-			if ( WC()->session ) {
-				$fraud_prevention_service = Fraud_Prevention_Service::get_instance();
-				$fraud_token              = isset( $_POST['wcpay-fraud-prevention-token'] ) ? wc_clean( wp_unslash( $_POST['wcpay-fraud-prevention-token'] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification.Missing
-				if ( $fraud_prevention_service->is_enabled() && ! $fraud_prevention_service->verify_token( $fraud_token ) ) {
-					throw new Fraud_Prevention_Enabled_Exception(
-						__( "We're not able to add this payment method. Please refresh the page and try again.", 'woocommerce-payments' ),
-						'fraud_prevention_enabled'
-					);
-				}
+			if ( ! $this->is_enabled() ) {
+				throw new Add_Payment_Method_Exception(
+					__( "We're not able to add this payment method. Please try again later.", 'woocommerce-payments' ),
+					'gateway_disabled'
+				);
+			}
+
+			if ( ! $this->is_saved_cards_enabled() ) {
+				throw new Add_Payment_Method_Exception(
+					__( "We're not able to add this payment method. Please try again later.", 'woocommerce-payments' ),
+					'saved_cards_disabled'
+				);
+			}
+
+			// The fraud prevention token lives in the session, which isn't loaded for every admin-ajax request.
+			WC()->initialize_session();
+
+			$fraud_prevention_service = Fraud_Prevention_Service::get_instance();
+			$fraud_token              = isset( $_POST['wcpay-fraud-prevention-token'] ) ? wc_clean( wp_unslash( $_POST['wcpay-fraud-prevention-token'] ) ) : null; // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			if ( $fraud_prevention_service->is_enabled() && ! $fraud_prevention_service->verify_token( $fraud_token ) ) {
+				throw new Fraud_Prevention_Enabled_Exception(
+					__( "We're not able to add this payment method. Please refresh the page and try again.", 'woocommerce-payments' ),
+					'fraud_prevention_enabled'
+				);
 			}
 
 			if ( WC_Rate_Limiter::retried_too_soon( 'add_payment_method_' . get_current_user_id() ) ) {
@@ -4665,12 +5621,22 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return string[]
 	 */
 	public function get_upe_enabled_payment_method_ids_based_on_manual_capture() {
-		$automatic_capture = empty( $this->get_option( 'manual_capture' ) ) || $this->get_option( 'manual_capture' ) === 'no';
-		if ( $automatic_capture ) {
+		if ( ! $this->is_manual_capture_enabled() ) {
 			return $this->get_upe_enabled_payment_method_ids();
 		}
 
-		return array_intersect( $this->get_upe_enabled_payment_method_ids(), [ Payment_Method::CARD, Payment_Method::LINK ] );
+		return array_filter(
+			$this->get_upe_enabled_payment_method_ids(),
+			function ( $payment_method_id ) {
+				// Link follows the card's capture behavior.
+				if ( Payment_Method::LINK === $payment_method_id ) {
+					return true;
+				}
+
+				$payment_method = $this->payment_methods[ $payment_method_id ] ?? null;
+				return null !== $payment_method && $payment_method->allows_manual_capture();
+			}
+		);
 	}
 
 	/**
@@ -4682,53 +5648,16 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @return string[]
 	 */
 	public function get_payment_method_ids_enabled_at_checkout( $order_id = null, $force_currency_check = false ) {
-		$upe_enabled_payment_methods = $this->get_upe_enabled_payment_method_ids_based_on_manual_capture();
-		if ( is_wc_endpoint_url( 'order-pay' ) ) {
-			$force_currency_check = true;
-		}
+		return $this->filter_payment_method_ids_enabled_at_checkout( $order_id, $force_currency_check, false );
+	}
 
-		$enabled_payment_methods = [];
-		$active_payment_methods  = $this->get_upe_enabled_payment_method_statuses();
-
-		foreach ( $upe_enabled_payment_methods as $payment_method_id ) {
-			$payment_method_capability_key = $this->payment_method_capability_key_map[ $payment_method_id ] ?? 'undefined_capability_key';
-			if ( isset( $this->payment_methods[ $payment_method_id ] ) ) {
-				// When creating a payment intent, we need to ensure the currency is matching
-				// with the payment methods which are sent with the payment intent request, otherwise
-				// Stripe returns an error.
-
-				// In order to allow payment methods to be displayed in admin pages (e.g. blocks editor),
-				// we need to skip the currency check (unless force_currency_check is true).
-				// force_currency_check = 0 is_admin = 0 -> skip_currency_check = 0.
-				// force_currency_check = 0 is_admin = 1 -> skip_currency_check = 1.
-				// force_currency_check = 1 is_admin = 0 -> skip_currency_check = 0.
-				// force_currency_check = 1 is_admin = 1 -> skip_currency_check = 0.
-
-				$skip_currency_check       = ! $force_currency_check && is_admin();
-				$processing_payment_method = $this->payment_methods[ $payment_method_id ];
-				if ( $processing_payment_method->is_enabled_at_checkout( $this->get_account_country(), $skip_currency_check ) && ( $skip_currency_check || $processing_payment_method->is_currency_valid( $this->get_account_domestic_currency(), $order_id ) ) ) {
-					$status = $active_payment_methods[ $payment_method_capability_key ]['status'] ?? null;
-					if ( 'active' === $status ) {
-						$enabled_payment_methods[] = $payment_method_id;
-					}
-				}
-			}
-		}
-
-		// if credit card payment method is not enabled, we don't use stripe link.
-		if (
-			! in_array( CardDefinition::get_id(), $enabled_payment_methods, true ) &&
-			in_array( LinkDefinition::get_id(), $enabled_payment_methods, true ) ) {
-			$link_stripe_id          = LinkDefinition::get_id();
-			$enabled_payment_methods = array_filter(
-				$enabled_payment_methods,
-				static function ( $method ) use ( $link_stripe_id ) {
-					return $link_stripe_id !== $method;
-				}
-			);
-		}
-
-		return $enabled_payment_methods;
+	/**
+	 * Returns the payment method types that would function with the current checkout if the order total were within their amount limits.
+	 *
+	 * @return string[]
+	 */
+	public function get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits() {
+		return $this->filter_payment_method_ids_enabled_at_checkout( null, false, true );
 	}
 
 	/**
@@ -4968,28 +5897,52 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Fetches the card-identifying details for a $0 order confirmation from the confirmed payment method.
-	 * These orders carry no charge to read the card from — whether they confirm a SetupIntent (new card)
-	 * or take the no-intent branch (already-saved card) — so without this the order/subscription/email
-	 * would fall back to a generic "Card". Returns false on any failure so callers keep the generic title.
-	 * See WOOPMNT-2882.
+	 * Whether the payment came from a wallet: an Express Checkout Element button, which posts its type, or
+	 * Apple Pay, Google Pay or Amazon Pay listed among the payment methods, processed by its own gateway.
+	 * Only these need the confirmed payment method to title an order before it has a charge.
+	 *
+	 * @return bool
+	 */
+	private function is_express_checkout_payment(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only decides whether to read the payment method from Stripe.
+		return ! empty( $_POST['express_payment_type'] ) || $this->payment_method->is_express_checkout();
+	}
+
+	/**
+	 * Whether an Express Checkout Element button other than Amazon Pay posted the payment. Every such
+	 * wallet (Apple Pay, Google Pay, Link) pays by card; only Amazon Pay is its own payment method.
+	 *
+	 * @return bool
+	 */
+	private function is_express_button_payment_by_card(): bool {
+		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Only picks the fallback title when the payment method lookup fails.
+		$express_payment_type = isset( $_POST['express_payment_type'] ) ? sanitize_key( wp_unslash( $_POST['express_payment_type'] ) ) : '';
+		return '' !== $express_payment_type && Payment_Method::AMAZON_PAY !== $express_payment_type;
+	}
+
+	/**
+	 * Fetches the card-identifying details of the confirmed payment method, for an order with no charge to
+	 * read them from: a $0 order confirming a SetupIntent (new card) or taking the no-intent branch
+	 * (already-saved card), see WOOPMNT-2882, or a payment still awaiting authentication, see WOOPMNT-6783.
+	 * Without this the order/subscription/email would fall back to a generic "Card", or to the wrong method.
+	 * Returns false on any failure so callers keep their fallback title.
 	 *
 	 * @param string|null $payment_method_id The confirmed payment method ID.
 	 * @return array|false The payment method details (e.g. [ 'type' => 'card', 'card' => [...] ]), or false.
 	 */
-	private function get_payment_method_details_for_zero_amount_order( $payment_method_id ) {
+	private function get_confirmed_payment_method_details( $payment_method_id ) {
 		if ( empty( $payment_method_id ) ) {
 			return false;
 		}
 
 		// Catch \Exception (not just API_Exception): branding is a display enhancement, so a lookup failure
-		// of any kind must degrade to the generic title rather than break the $0 checkout that calls this
+		// of any kind must degrade to the fallback title rather than break the checkout that calls this
 		// before payment_complete(). See WOOPMNT-2882.
 		try {
 			$payment_method_details = $this->payments_api_client->get_payment_method( $payment_method_id );
 			return ( is_array( $payment_method_details ) && isset( $payment_method_details['type'] ) ) ? $payment_method_details : false;
 		} catch ( \Exception $e ) {
-			Logger::error( 'Could not fetch payment method to brand the $0 order title: ' . $e->getMessage() );
+			Logger::exception( 'Could not fetch payment method to brand the order title.', $e, [ 'payment_method_id' => $payment_method_id ] );
 			return false;
 		}
 	}
@@ -5309,23 +6262,42 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	/**
 	 * Sends an intent request with automatic recovery for missing Stripe customers.
 	 *
-	 * If the request fails with a `resource_missing` error referencing a customer,
-	 * the customer is recreated and the request is retried.
+	 * If Stripe can't find the customer, retries with the user's customer for saved
+	 * payment methods, or with a new customer otherwise.
 	 *
-	 * @param mixed    $request     The intent request object (payment or setup).
-	 * @param WC_Order $order       The order being processed.
-	 * @param WP_User  $user        The user associated with the order.
-	 * @param string   $customer_id The current Stripe customer ID (updated by reference on recovery).
+	 * @param mixed               $request             The intent request object (payment or setup).
+	 * @param WC_Order            $order               The order being processed.
+	 * @param WP_User             $user                The user associated with the order.
+	 * @param string              $customer_id         The current Stripe customer ID (updated by reference on recovery).
+	 * @param Payment_Information $payment_information The payment details used by the request.
 	 *
 	 * @return mixed The intent response.
 	 * @throws API_Exception If the error is not a missing customer error.
 	 */
-	private function send_intent_request_with_customer_recovery( $request, WC_Order $order, WP_User $user, string &$customer_id ) {
+	private function send_intent_request_with_customer_recovery( $request, WC_Order $order, WP_User $user, string &$customer_id, Payment_Information $payment_information ) {
 		try {
 			return $request->send();
 		} catch ( API_Exception $e ) {
-			if ( 'resource_missing' !== $e->get_error_code() || false === strpos( $e->getMessage(), 'customer' ) ) {
+			if ( ! $this->is_missing_customer_error( $e ) ) {
 				throw $e;
+			}
+
+			if ( $payment_information->is_using_saved_payment_method() ) {
+				// A new customer has no saved cards, so it can't pay with this one.
+				// Stripe rejects the retry if the card isn't the user's.
+				$stale_customer_id = $customer_id;
+				$user_customer_id  = $this->customer_service->get_customer_id_by_user_id( $user->ID );
+				if ( ! $user_customer_id || $user_customer_id === $stale_customer_id ) {
+					throw $e;
+				}
+
+				Logger::info( 'Customer not found during intent creation. Retrying with the customer linked to the user.' );
+				$request->set_customer( $user_customer_id );
+				$intent      = $request->send();
+				$customer_id = $user_customer_id;
+				$this->order_service->set_customer_id_for_order( $order, $customer_id );
+				$this->replace_stale_subscription_customer_id( $order, $payment_information->get_payment_method(), $stale_customer_id, $customer_id );
+				return $intent;
 			}
 
 			Logger::info( 'Customer not found during intent creation. Recreating customer and retrying.' );
@@ -5338,6 +6310,23 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			$request->set_customer( $customer_id );
 			return $request->send();
 		}
+	}
+
+	/**
+	 * Checks whether an API error reports the Stripe customer itself as missing.
+	 *
+	 * `resource_missing` also covers other objects, so only the object named after "No such" counts.
+	 *
+	 * @param API_Exception $e The exception thrown by the intent request.
+	 *
+	 * @return bool True when the missing resource is the customer.
+	 */
+	private function is_missing_customer_error( API_Exception $e ): bool {
+		if ( 'resource_missing' !== $e->get_error_code() ) {
+			return false;
+		}
+
+		return 1 === preg_match( '/No such (\w+)/', $e->getMessage(), $missing ) && 'customer' === strtolower( $missing[1] );
 	}
 
 	/**
@@ -5365,42 +6354,97 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * POST flag that reflects the intent of the client request. When that flag is present
 	 * we trust it; otherwise we fall back to the trait's live `$_GET`-based detection.
 	 *
-	 * @param bool|null $is_changing_payment Explicit flag from the current request, or null to rely on the trait.
+	 * @param bool|null     $is_changing_payment Explicit flag from the current request, or null to rely on the trait.
+	 * @param WC_Order|null $order               Optional. The order being processed; a subscription is always a card change.
 	 * @return bool
 	 */
-	private function is_changing_payment_method_for_subscription_from_request( ?bool $is_changing_payment = null ): bool {
+	private function is_changing_payment_method_for_subscription_from_request( ?bool $is_changing_payment = null, $order = null ): bool {
+		// A subscription is always a payment method change, whatever the request flag says.
+		if ( null !== $order && $this->is_changing_payment_method_for_subscription( $order ) ) {
+			return true;
+		}
 		return $is_changing_payment ?? $this->is_changing_payment_method_for_subscription();
 	}
 
 	/**
-	 * Runs a callback with the `woocommerce_payment_complete_reduce_order_stock` filter forced to false.
+	 * Notify listeners after attaching a newly confirmed subscription payment method.
 	 *
-	 * Payment-method-change flows must never decrement stock: the order was already paid once
-	 * and the customer is only updating the stored payment credential. The status transition
-	 * inside WooCommerce core would otherwise trigger `wc_maybe_reduce_stock_levels()` via
-	 * `woocommerce_payment_complete` and `woocommerce_order_status_*` hooks.
-	 *
-	 * The filter is added at `PHP_INT_MAX - 1` so it wins over any upstream filter that
-	 * might re-enable reduction, and we guard against double-adding to stay reentrant.
-	 *
-	 * @param callable $callback Callback to execute with stock reduction suppressed.
-	 * @return mixed The callback's return value.
+	 * @param WC_Order    $subscription      Subscription whose payment method changed.
+	 * @param string|null $payment_method_id Payment method confirmed by the SetupIntent.
+	 * @throws Exception When the confirmed payment method was not saved on the subscription.
 	 */
-	private function with_stock_reduction_disabled( callable $callback ) {
-		$filter           = 'woocommerce_payment_complete_reduce_order_stock';
-		$priority         = PHP_INT_MAX - 1;
-		$already_filtered = false !== has_filter( $filter, '__return_false' );
-
-		if ( ! $already_filtered ) {
-			add_filter( $filter, '__return_false', $priority );
+	private function notify_subscription_payment_method_change( $subscription, ?string $payment_method_id ): void {
+		$token = $this->get_payment_token( $subscription );
+		if ( ! $token || ! $payment_method_id || $token->get_token() !== $payment_method_id ) {
+			throw new Exception( __( 'Unable to save payment method for subscription. Please try again or use a different payment method.', 'woocommerce-payments' ) );
 		}
 
-		try {
-			return $callback();
-		} finally {
-			if ( ! $already_filtered ) {
-				remove_filter( $filter, '__return_false', $priority );
+		/** This action is documented in includes/class-wc-payment-gateway-wcpay.php. */
+		do_action( 'woocommerce_payments_changed_subscription_payment_method', $subscription, $token );
+	}
+
+	/**
+	 * Returns the list of enabled payment method types that will function with the current checkout.
+	 *
+	 * @param string|null $order_id             Order ID.
+	 * @param bool        $force_currency_check Whether the currency check is required even if is_admin().
+	 * @param bool        $skip_amount_limits   Whether to ignore the payment methods' amount limits.
+	 *
+	 * @return string[]
+	 */
+	private function filter_payment_method_ids_enabled_at_checkout( $order_id, $force_currency_check, $skip_amount_limits ) {
+		$upe_enabled_payment_methods = $this->get_upe_enabled_payment_method_ids_based_on_manual_capture();
+		if ( is_wc_endpoint_url( 'order-pay' ) ) {
+			$force_currency_check = true;
+		}
+
+		$enabled_payment_methods = [];
+		$active_payment_methods  = $this->get_upe_enabled_payment_method_statuses();
+
+		// The same for every method, so read once per call, on first use. A change to the account during the loop is not seen.
+		$account_country           = null;
+		$account_domestic_currency = null;
+
+		// When creating a payment intent, we need to ensure the currency is matching
+		// with the payment methods which are sent with the payment intent request, otherwise
+		// Stripe returns an error.
+
+		// In order to allow payment methods to be displayed in admin pages (e.g. blocks editor),
+		// we need to skip the currency check (unless force_currency_check is true).
+		// force_currency_check = 0 is_admin = 0 -> skip_currency_check = 0.
+		// force_currency_check = 0 is_admin = 1 -> skip_currency_check = 1.
+		// force_currency_check = 1 is_admin = 0 -> skip_currency_check = 0.
+		// force_currency_check = 1 is_admin = 1 -> skip_currency_check = 0.
+		$skip_currency_check = ! $force_currency_check && is_admin();
+
+		foreach ( $upe_enabled_payment_methods as $payment_method_id ) {
+			$payment_method_capability_key = $this->payment_method_capability_key_map[ $payment_method_id ] ?? 'undefined_capability_key';
+			if ( isset( $this->payment_methods[ $payment_method_id ] ) ) {
+				$processing_payment_method = $this->payment_methods[ $payment_method_id ];
+				$account_country           = $account_country ?? $this->get_account_country();
+				if ( ! $processing_payment_method->is_enabled_at_checkout( $account_country, $skip_currency_check || $skip_amount_limits ) ) {
+					continue;
+				}
+
+				if ( ! $skip_currency_check ) {
+					$account_domestic_currency = $account_domestic_currency ?? $this->get_account_domestic_currency();
+					if ( ! $processing_payment_method->is_currency_valid( $account_domestic_currency, $order_id ) ) {
+						continue;
+					}
+				}
+
+				$status = $active_payment_methods[ $payment_method_capability_key ]['status'] ?? null;
+				if ( 'active' === $status ) {
+					$enabled_payment_methods[] = $payment_method_id;
+				}
 			}
 		}
+
+		// if credit card payment method is not enabled, we don't use stripe link.
+		if ( ! in_array( CardDefinition::get_id(), $enabled_payment_methods, true ) ) {
+			$enabled_payment_methods = array_diff( $enabled_payment_methods, [ LinkDefinition::get_id() ] );
+		}
+
+		return $enabled_payment_methods;
 	}
 }

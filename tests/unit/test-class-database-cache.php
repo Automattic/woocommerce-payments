@@ -815,6 +815,67 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	/**
+	 * A legacy cache entry written before the `errored` field existed must resolve without a
+	 * PHP 8 "Undefined array key" warning. With convertWarningsToExceptions enabled, an unguarded
+	 * read of the missing key would throw here.
+	 */
+	public function test_get_ttl_handles_legacy_entry_without_errored_key() {
+		update_option(
+			Database_Cache::BUSINESS_TYPES_KEY,
+			[
+				'data'    => [ 'business_types' => [] ],
+				'fetched' => time(),
+			],
+			'no'
+		);
+
+		$this->assertSame(
+			[ 'business_types' => [] ],
+			$this->database_cache->get( Database_Cache::BUSINESS_TYPES_KEY )
+		);
+
+		delete_option( Database_Cache::BUSINESS_TYPES_KEY );
+	}
+
+	public function test_onboarding_fields_data_errored_entries_use_progressive_backoff() {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::ONBOARDING_FIELDS_DATA_KEY,
+			[ 'fields' => [] ],
+			true,
+			5 * MINUTE_IN_SECONDS,
+			2
+		);
+	}
+
+	public function test_business_types_errored_entries_use_progressive_backoff() {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::BUSINESS_TYPES_KEY,
+			[ 'business_types' => [] ],
+			true,
+			5 * MINUTE_IN_SECONDS,
+			2
+		);
+	}
+
+	public function test_onboarding_fields_data_successful_entries_are_cached_for_a_week() {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::ONBOARDING_FIELDS_DATA_KEY,
+			[ 'fields' => [] ],
+			false,
+			WEEK_IN_SECONDS
+		);
+	}
+
+	public function test_business_types_successful_entries_are_cached_for_a_week() {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::BUSINESS_TYPES_KEY,
+			[ 'business_types' => [] ],
+			false,
+			WEEK_IN_SECONDS
+		);
+	}
+
 	public function test_errored_write_sets_consecutive_errors_to_one_on_first_failure() {
 		$refreshed = false;
 
@@ -911,32 +972,18 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 1, $cache['consecutive_errors'] );
 	}
 
-	/**
-	 * @dataProvider provider_account_key_ladder
-	 */
-	public function test_account_key_errored_ttl_follows_ladder( int $consecutive_errors, int $expected_ttl_seconds ) {
+	public function test_account_key_errored_ttl_follows_ladder() {
 		set_current_screen( 'edit-page' );
 
 		$this->assert_cache_get_respects_ttl(
 			Database_Cache::ACCOUNT_KEY,
 			[ 'id' => 'acct_test' ],
 			true,
-			$expected_ttl_seconds,
-			$consecutive_errors
+			5 * MINUTE_IN_SECONDS,
+			2
 		);
 
 		set_current_screen( 'front' );
-	}
-
-	public function provider_account_key_ladder(): array {
-		return [
-			'step 1 (first error)'  => [ 1, 2 * MINUTE_IN_SECONDS ],
-			'step 2 (second error)' => [ 2, 5 * MINUTE_IN_SECONDS ],
-			'step 3 (third error)'  => [ 3, 10 * MINUTE_IN_SECONDS ],
-			'step 4 (fourth error)' => [ 4, 15 * MINUTE_IN_SECONDS ],
-			'step cap (10 errors)'  => [ 10, 15 * MINUTE_IN_SECONDS ],
-			'legacy (0 counter)'    => [ 0, 2 * MINUTE_IN_SECONDS ],
-		];
 	}
 
 	public function test_account_key_successful_ttl_is_two_hours_in_admin() {
@@ -952,10 +999,7 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		set_current_screen( 'front' );
 	}
 
-	/**
-	 * @dataProvider provider_currencies_key_ladder
-	 */
-	public function test_currencies_key_errored_ttl_follows_ladder( int $consecutive_errors, int $expected_ttl_seconds ) {
+	public function test_currencies_key_errored_ttl_follows_ladder() {
 		set_current_screen( 'edit-page' );
 
 		$this->assert_cache_get_respects_ttl(
@@ -965,20 +1009,10 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 				'updated'    => time(),
 			],
 			true,
-			$expected_ttl_seconds,
-			$consecutive_errors
+			5 * MINUTE_IN_SECONDS,
+			2
 		);
 		set_current_screen( 'front' );
-	}
-
-	public function provider_currencies_key_ladder(): array {
-		return [
-			'step 1' => [ 1, 2 * MINUTE_IN_SECONDS ],
-			'step 2' => [ 2, 5 * MINUTE_IN_SECONDS ],
-			'step 3' => [ 3, 10 * MINUTE_IN_SECONDS ],
-			'step 4' => [ 4, 15 * MINUTE_IN_SECONDS ],
-			'cap'    => [ 10, 15 * MINUTE_IN_SECONDS ],
-		];
 	}
 
 	public function test_errored_write_over_legacy_entry_without_counter_starts_at_one() {

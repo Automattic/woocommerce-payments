@@ -7,6 +7,7 @@
 
 namespace WCPay\PaymentMethods\Configs\Definitions;
 
+use WCPay\Constants\Country_Code;
 use WCPay\PaymentMethods\Configs\Interfaces\PaymentMethodDefinitionInterface;
 use WCPay\PaymentMethods\Configs\Constants\PaymentMethodCapability;
 use WCPay\Constants\Currency_Code;
@@ -16,6 +17,9 @@ use WCPay\PaymentMethods\Configs\Utils\PaymentMethodUtils;
  * Class implementing the Link payment method definition.
  */
 class LinkDefinition implements PaymentMethodDefinitionInterface {
+
+	const FUNDING_SOURCE_BANK = 'bank';
+	const FUNDING_SOURCE_CARD = 'card';
 
 	/**
 	 * Get the internal ID for the payment method
@@ -56,11 +60,15 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	/**
 	 * Get the customer-facing title of the payment method
 	 *
-	 * @param string|null $_unused_account_country Optional. The merchant's account country.
+	 * @param string|null $account_country Optional. The merchant's account country.
 	 *
 	 * @return string
 	 */
-	public static function get_title( ?string $_unused_account_country = null ): string {
+	public static function get_title( ?string $account_country = null ): string {
+		if ( Country_Code::UNITED_KINGDOM === $account_country ) {
+			return __( 'Onelink', 'woocommerce-payments' );
+		}
+
 		return __( 'Link', 'woocommerce-payments' );
 	}
 
@@ -77,6 +85,69 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	}
 
 	/**
+	 * Returns what funded a Link payment, from the charge's `funding_source_group`.
+	 * Stripe documents fixed codes per Link group; any other group (Klarna, stablecoins, new ones) returns null.
+	 * `lfsg_003` covers both Instant Bank Payments and Link balance, hence "bank" rather than "bank account".
+	 *
+	 * @param array|null $payment_method_details The payment method details from the Stripe charge.
+	 *
+	 * @return string|null `bank`, `card`, or null when unknown.
+	 */
+	public static function get_funding_source( ?array $payment_method_details ): ?string {
+		$funding_source_group = $payment_method_details['link']['funding_source_group']
+			?? $payment_method_details['card']['wallet']['link']['funding_source_group']
+			?? null;
+
+		if ( 'lfsg_000' === $funding_source_group ) {
+			return self::FUNDING_SOURCE_CARD;
+		}
+		if ( 'lfsg_003' === $funding_source_group ) {
+			return self::FUNDING_SOURCE_BANK;
+		}
+		return null;
+	}
+
+	/**
+	 * Get the label for what funded a Link payment, shown next to the Link logo.
+	 *
+	 * @param array|null $payment_method_details The payment method details from the Stripe charge.
+	 *
+	 * @return string|null The label, or null when the funding source is unknown.
+	 */
+	public static function get_funding_source_label( ?array $payment_method_details ): ?string {
+		switch ( self::get_funding_source( $payment_method_details ) ) {
+			case self::FUNDING_SOURCE_BANK:
+				return __( 'Bank', 'woocommerce-payments' );
+			case self::FUNDING_SOURCE_CARD:
+				return __( 'Card', 'woocommerce-payments' );
+			default:
+				return null;
+		}
+	}
+
+	/**
+	 * Get the Link title with what funded the payment, e.g. "Link (bank)".
+	 * Falls back to the plain title when the funding source is unknown.
+	 *
+	 * @param string     $title                  The Link title to display.
+	 * @param array|null $payment_method_details The payment method details from the Stripe charge.
+	 *
+	 * @return string
+	 */
+	public static function format_title_with_funding_source( string $title, ?array $payment_method_details ): string {
+		switch ( self::get_funding_source( $payment_method_details ) ) {
+			case self::FUNDING_SOURCE_BANK:
+				/* translators: %s: Link brand name (Link or Onelink) */
+				return sprintf( __( '%s (bank)', 'woocommerce-payments' ), $title );
+			case self::FUNDING_SOURCE_CARD:
+				/* translators: %s: Link brand name (Link or Onelink) */
+				return sprintf( __( '%s (card)', 'woocommerce-payments' ), $title );
+			default:
+				return $title;
+		}
+	}
+
+	/**
 	 * Get the title of the payment method for the settings page.
 	 *
 	 * @param string|null $account_country Optional. The merchant's account country.
@@ -90,11 +161,15 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	/**
 	 * Get the customer-facing description of the payment method
 	 *
-	 * @param string|null $_unused_account_country Optional. The merchant's account country.
+	 * @param string|null $account_country Optional. The merchant's account country.
 	 *
 	 * @return string
 	 */
-	public static function get_description( ?string $_unused_account_country = null ): string {
+	public static function get_description( ?string $account_country = null ): string {
+		if ( Country_Code::UNITED_KINGDOM === $account_country ) {
+			return __( 'Onelink autofills your customers\' payment and shipping details to deliver an easy and seamless checkout experience.', 'woocommerce-payments' );
+		}
+
 		return __( 'Link autofills your customers\' payment and shipping details to deliver an easy and seamless checkout experience.', 'woocommerce-payments' );
 	}
 
@@ -104,7 +179,10 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	 * @return string[] Array of currency codes
 	 */
 	public static function get_supported_currencies(): array {
-		return [ Currency_Code::UNITED_STATES_DOLLAR ];
+		return [
+			Currency_Code::UNITED_STATES_DOLLAR,
+			Currency_Code::POUND_STERLING,
+		];
 	}
 
 	/**
@@ -133,11 +211,15 @@ class LinkDefinition implements PaymentMethodDefinitionInterface {
 	/**
 	 * Get the URL for the payment method's icon
 	 *
-	 * @param string|null $_unused_account_country Optional. The merchant's account country.
+	 * @param string|null $account_country Optional. The merchant's account country.
 	 *
 	 * @return string
 	 */
-	public static function get_icon_url( ?string $_unused_account_country = null ): string {
+	public static function get_icon_url( ?string $account_country = null ): string {
+		if ( Country_Code::UNITED_KINGDOM === $account_country ) {
+			return plugins_url( 'assets/images/payment-methods/onelink.svg', WCPAY_PLUGIN_FILE );
+		}
+
 		return plugins_url( 'assets/images/payment-methods/link.svg', WCPAY_PLUGIN_FILE );
 	}
 

@@ -23,7 +23,7 @@ This repo pins its pnpm version via the `packageManager` field in `package.json`
 
 If you run into errors with `pnpm install` it may be due to node version, try `nvm install` followed by `nvm use` then try again.
 
-If you installed pnpm standalone (e.g. via Homebrew) and see an error like `The packageManager dependency "pnpm@..." in pnpm-lock.yaml must use a registry package path and an integrity-only resolution`, you're on a newer pnpm than the repo pins. Run `corepack enable pnpm` to use the pinned version instead.
+The git hooks run `corepack enable pnpm` when the pnpm on your `PATH` doesn't match the pinned version, so pnpm switches after you pull or change branches. If it doesn't, for example because a standalone pnpm (Homebrew, `~/Library/pnpm`) comes first on your `PATH`, run `corepack enable pnpm` and remove the standalone install.
 
 When running the `composer install/update`, composer may prompt you for a GitHub OAuth token before it can fetch the `subscriptions-core` package from github.
 
@@ -59,7 +59,7 @@ Your site will be available at `http://localhost:<PORT>/wp-admin/` (check `.env`
 Install the following plugins:
 
 -   WooCommerce
--   WCPay Dev Tools (clone or download [the GitHub repo](https://github.com/Automattic/woocommerce-payments-dev-tools))
+-   WCPay Dev Tools (clone or download [the GitHub repo](https://github.a8c.com/Automattic/woocommerce-payments-dev-tools))
     - This dependency is automatically updated to the latest version each time you perform a `git pull` or `git merge` in this repository, as long as the WCPay Dev Tools repository is cloned locally and remains on the `trunk` branch. For more details, please refer to the [post-merge](.husky/post-merge) hook.
 
 ### Optional local.env file
@@ -72,7 +72,7 @@ We currently support the following variables:
 
 ## Test account setup
 
-For setting up a test account follow [these instructions](https://woocommerce.com/document/woopayments/testing-and-troubleshooting/sandbox-mode/).
+For setting up a test account follow [these instructions](https://woocommerce.com/document/woopayments/testing-and-troubleshooting/test-accounts/).
 
 You will need an externally accessible URL to set up the plugin. You can use ngrok for this.
 

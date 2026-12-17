@@ -42,10 +42,13 @@ declare global {
 		};
 		accountFees: Record< string, any >;
 		fraudServices: unknown[];
+		stripeJsUrl?: string;
 		testMode: boolean;
 		testModeOnboarding: boolean;
 		devMode: boolean;
+		devModeReason?: string;
 		isJetpackConnected: boolean;
+		autoStartTestDriveOnboarding: boolean;
 		isJetpackIdcActive: boolean;
 		isAccountConnected: boolean;
 		isAccountValid: boolean;
@@ -109,9 +112,6 @@ declare global {
 		restUrl: string;
 		siteLogoUrl: string;
 		shouldUseExplicitPrice: boolean;
-		fraudProtection: {
-			isWelcomeTourDismissed?: boolean;
-		};
 		dismissedDuplicateNotices: PaymentMethodToPluginsMap;
 		accountDefaultCurrency: string;
 		onboardingFieldsData?: {
@@ -123,13 +123,6 @@ declare global {
 		isMultiCurrencyEnabled: string;
 		errorMessage: string;
 		onBoardingDisabled: boolean;
-		connectIncentive?: {
-			id: string;
-			description: string;
-			tc_url: string;
-			task_header_content?: string;
-			task_badge?: string;
-		};
 		isWooPayStoreCountryAvailable: boolean;
 		isSubscriptionsPluginActive: boolean;
 		isStripeBillingEligible: boolean;
@@ -243,24 +236,6 @@ declare global {
 		exitSurveyLastShown: string | null;
 	};
 
-	const wcpayReviewPromptSettings: {
-		version: string;
-		experiment: string;
-		variant: string;
-	};
-
-	const wcpayTestToLiveNoticeSettings: {
-		ctaUrl: string;
-		dismissUrl: string;
-		snoozeUrl: string;
-	};
-
-	const wcpayPostKycActivationNoticeSettings: {
-		stage: 7 | 14 | 30;
-		ctaUrl: string;
-		dismissUrl: string;
-	};
-
 	const wcpayOneAndDoneNoticeSettings: {
 		ctaUrl: string;
 		dismissUrl: string;
@@ -275,7 +250,7 @@ declare global {
 	const wcSettingsModule: {
 		getSetting: <
 			K extends keyof WcSettings,
-			T extends WcSettings[ K ] | undefined
+			T extends WcSettings[ K ] | undefined,
 		>(
 			setting: K,
 			fallback?: T
@@ -293,6 +268,7 @@ declare global {
 		initWooPayNonce: string;
 		genericErrorMessage: string;
 		fraudServices: unknown[];
+		stripeJsUrl: string;
 		features: string[];
 		forceNetworkSavedCards: boolean;
 		locale: string;
@@ -310,6 +286,7 @@ declare global {
 		wcpayVersionNumber: string;
 		woopaySignatureNonce: string;
 		woopaySessionNonce: string;
+		woopaySaveUserNonce: string;
 		woopayMerchantId: string;
 		icon: string;
 		woopayMinimumSessionData: Record< string, unknown >;
@@ -334,15 +311,13 @@ declare global {
 	};
 
 	interface Window {
+		wcpayStripeJsOriginCheckDisabled?: boolean;
 		wcpaySettings: typeof wcpaySettings;
 		wc: typeof wc;
 		wcTracks: typeof wcTracks;
 		wcSettings: typeof wcSettings;
 		wcpayPluginSettings?: typeof wcpayPluginSettings;
 		wooPaymentsPaymentMethodsConfig?: typeof wooPaymentsPaymentMethodsConfig;
-		wcpayReviewPromptSettings?: typeof wcpayReviewPromptSettings;
-		wcpayTestToLiveNoticeSettings?: typeof wcpayTestToLiveNoticeSettings;
-		wcpayPostKycActivationNoticeSettings?: typeof wcpayPostKycActivationNoticeSettings;
 		wcpayOneAndDoneNoticeSettings?: typeof wcpayOneAndDoneNoticeSettings;
 		// eslint-disable-next-line @typescript-eslint/naming-convention
 		wcpay_upe_config?: typeof wcpay_upe_config;
