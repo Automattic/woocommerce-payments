@@ -1,0 +1,161 @@
+/**
+ * External dependencies
+ */
+import React from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { dispatch, select } from '@wordpress/data';
+
+/**
+ * Internal dependencies
+ */
+import { getInAppSettingsPath } from '../unsaved-changes-navigation';
+import { FraudRulesLink } from '../fraud-rules-link';
+
+jest.mock( '@wordpress/data', () => ( {
+	select: jest.fn(),
+	dispatch: jest.fn(),
+} ) );
+
+const baseUrl =
+	'http://example.test/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments';
+
+describe( 'getInAppSettingsPath', () => {
+	it( 'extracts paths for the main page and its sub-pages', () => {
+		expect(
+			getInAppSettingsPath(
+				'http://example.test/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments',
+				'woopayments',
+				baseUrl
+			)
+		).toBe( '/settings/payments/woopayments' );
+
+		expect(
+			getInAppSettingsPath(
+				'http://example.test/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection',
+				'woopayments',
+				baseUrl
+			)
+		).toBe( '/settings/payments/woopayments/fraud-protection' );
+	} );
+
+	it( 'returns null for external links and classic WooCommerce settings URLs', () => {
+		expect(
+			getInAppSettingsPath(
+				'https://woocommerce.com/document/woopayments/',
+				'woopayments',
+				baseUrl
+			)
+		).toBeNull();
+
+		expect(
+			getInAppSettingsPath(
+				'http://example.test/wp-admin/admin.php?page=wc-settings&tab=checkout',
+				'woopayments',
+				baseUrl
+			)
+		).toBeNull();
+	} );
+} );
+
+describe( 'FraudRulesLink', () => {
+	const mockNavigate = jest.fn();
+	const mockSaveEditedEntityRecord = jest.fn();
+	let hasEdits = false;
+	const originalConfig = ( global as Record< string, unknown > )
+		.wcpaySettingsScreenConfig;
+	const originalScreen = window.wcpaySettingsScreen;
+
+	beforeEach( () => {
+		hasEdits = false;
+		mockNavigate.mockReset();
+		mockSaveEditedEntityRecord.mockReset().mockResolvedValue( {} );
+		( select as jest.Mock ).mockReturnValue( {
+			hasEditsForEntityRecord: () => hasEdits,
+		} );
+		( dispatch as jest.Mock ).mockReturnValue( {
+			saveEditedEntityRecord: mockSaveEditedEntityRecord,
+		} );
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+			fraudRulesUrl: `${ window.location.origin }/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection`,
+		};
+		window.wcpaySettingsScreen = {
+			fieldParts: {},
+			useNavigate: () => mockNavigate,
+		};
+	} );
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+			originalConfig;
+		window.wcpaySettingsScreen = originalScreen;
+	} );
+
+	it( 'navigates directly when there are no unsaved edits', async () => {
+		render( <FraudRulesLink /> );
+
+		await userEvent.click(
+			screen.getByRole( 'link', { name: 'Configure' } )
+		);
+
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/settings/payments/woopayments/fraud-protection',
+		} );
+		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
+	} );
+
+	it( 'prompts to save before navigating when there are unsaved edits', async () => {
+		hasEdits = true;
+		render( <FraudRulesLink /> );
+
+		await userEvent.click(
+			screen.getByRole( 'link', { name: 'Configure' } )
+		);
+
+		expect( screen.getByRole( 'alertdialog' ) ).toBeInTheDocument();
+		expect( mockNavigate ).not.toHaveBeenCalled();
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Save and continue' } )
+		);
+
+		await waitFor( () => {
+			expect( mockSaveEditedEntityRecord ).toHaveBeenCalledWith(
+				'woo_settings_payments',
+				'woopayments',
+				'woopayments',
+				{ throwOnError: true }
+			);
+			expect( mockNavigate ).toHaveBeenCalledWith( {
+				to: '/settings/payments/woopayments/fraud-protection',
+			} );
+			expect(
+				screen.queryByRole( 'alertdialog' )
+			).not.toBeInTheDocument();
+		} );
+	} );
+
+	it( 'keeps the dialog open and shows an error if saving fails', async () => {
+		hasEdits = true;
+		mockSaveEditedEntityRecord.mockRejectedValueOnce(
+			new Error( 'Statement descriptor is invalid.' )
+		);
+		render( <FraudRulesLink /> );
+
+		await userEvent.click(
+			screen.getByRole( 'link', { name: 'Configure' } )
+		);
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Save and continue' } )
+		);
+
+		expect(
+			await within( screen.getByRole( 'alertdialog' ) ).findByText(
+				'Statement descriptor is invalid.'
+			)
+		).toBeInTheDocument();
+		expect( mockNavigate ).not.toHaveBeenCalled();
+	} );
+} );

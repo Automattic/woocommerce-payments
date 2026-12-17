@@ -9,7 +9,7 @@ import { useEntityRecord } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
-import { useParams } from '@wordpress/route';
+import { useNavigate, useParams } from '@wordpress/route';
 import { Button, Notice, Stack } from '@wordpress/ui';
 import { useViewConfig } from '@wordpress/views';
 import { DataForm, useFormValidity } from 'dataviews-settings-screen';
@@ -18,6 +18,11 @@ import type { Field, Form } from 'dataviews-settings-screen';
 /**
  * Internal dependencies
  */
+import {
+	getInAppSettingsPath,
+	isModifiedClick,
+	UnsavedChangesDialog,
+} from '../unsaved-changes-navigation';
 import { getEntityFields, getEntityFieldsStatus } from './entity-fields';
 import { getCrumbs, getSubPage, SubPage } from './pages';
 
@@ -70,6 +75,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 
 	const { record, editedRecord, hasEdits, edit, save } =
 		useEntityRecord< Settings >( kind, name, recordId );
+	const navigate = useNavigate();
+	const [ pendingPath, setPendingPath ] = useState< string | null >( null );
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const { form } = useViewConfig( { kind, name } );
 	const [ notice, setNotice ] = useState< {
@@ -102,37 +109,35 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		data ? fields : emptyFields,
 		form ?? emptyForm
 	);
+	const persistSubPage = async () => {
+		await save();
+		// Keep the cached AVS flag in sync after a fraud rules save until the account cache refreshes.
+		const savedRules = data?.advanced_fraud_protection_settings;
+		const fraudProtection = (
+			window as {
+				wcpaySettings?: {
+					accountStatus?: {
+						fraudProtection?: {
+							declineOnAVSFailure?: boolean;
+						};
+					};
+				};
+			}
+		 ).wcpaySettings?.accountStatus?.fraudProtection;
+		if ( Array.isArray( savedRules ) && fraudProtection ) {
+			fraudProtection.declineOnAVSFailure = savedRules.some(
+				( rule: { key?: string } ) => rule?.key === 'avs_verification'
+			);
+		}
+		invalidateResolution( 'getEntityRecord', [ kind, recordId, recordId ] );
+	};
 	const saveSettings = async () => {
 		if ( isSaving || ! hasEdits || ! isValid ) {
 			return;
 		}
 		setNotice( undefined );
 		try {
-			await save();
-			// Keep the cached AVS flag in sync after a fraud rules save until the account cache refreshes.
-			const savedRules = data?.advanced_fraud_protection_settings;
-			const fraudProtection = (
-				window as {
-					wcpaySettings?: {
-						accountStatus?: {
-							fraudProtection?: {
-								declineOnAVSFailure?: boolean;
-							};
-						};
-					};
-				}
-			 ).wcpaySettings?.accountStatus?.fraudProtection;
-			if ( Array.isArray( savedRules ) && fraudProtection ) {
-				fraudProtection.declineOnAVSFailure = savedRules.some(
-					( rule: { key?: string } ) =>
-						rule?.key === 'avs_verification'
-				);
-			}
-			invalidateResolution( 'getEntityRecord', [
-				kind,
-				recordId,
-				recordId,
-			] );
+			await persistSubPage();
 			setNotice( {
 				status: 'success',
 				message: __( 'Settings saved.', 'woocommerce-payments' ),
@@ -145,6 +150,49 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					__( 'Unable to save settings.', 'woocommerce-payments' )
 				),
 			} );
+		}
+	};
+	const handleBreadcrumbClickCapture = ( event: React.MouseEvent ) => {
+		if ( ! hasEdits || isModifiedClick( event ) ) {
+			return;
+		}
+		const anchor = ( event.target as HTMLElement | null )?.closest(
+			'a[href]'
+		) as HTMLAnchorElement | null;
+		if ( ! anchor ) {
+			return;
+		}
+		const path = getInAppSettingsPath( anchor.href, recordId );
+		if ( ! path ) {
+			return;
+		}
+		event.preventDefault();
+		event.stopPropagation();
+		setPendingPath( path );
+	};
+	const handleConfirmLeave = async () => {
+		if ( ! isValid ) {
+			return {
+				close: false,
+				error: __(
+					'Fix the validation errors before saving.',
+					'woocommerce-payments'
+				),
+			};
+		}
+		try {
+			await persistSubPage();
+			if ( pendingPath ) {
+				navigate( { to: pendingPath } );
+			}
+		} catch ( error ) {
+			return {
+				close: false,
+				error: getErrorMessage(
+					error,
+					__( 'Unable to save settings.', 'woocommerce-payments' )
+				),
+			};
 		}
 	};
 	const hasLoadError = !! loadError;
@@ -184,84 +232,97 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		</Stack>
 	);
 	return (
-		<Page
-			ariaLabel={ label }
-			breadcrumbs={
-				<Breadcrumbs
-					items={ getCrumbs( page, window.location.href ) }
-				/>
-			}
-			showSidebarToggle={ false }
-			hasPadding
-			// The Page header doesn't wrap its actions, so they move below the form on small screens.
-			actions={ isReady && ! isNarrow ? formActions : undefined }
-		>
-			<Stack
-				direction="column"
-				// The list stays mounted to announce notices, so the gap only applies while one shows.
-				gap={ showLoadError || showNotice ? 'lg' : undefined }
-				className="wcpay-settings-screen__subpage"
+		<>
+			<Page
+				ariaLabel={ label }
+				breadcrumbs={
+					<div onClickCapture={ handleBreadcrumbClickCapture }>
+						<Breadcrumbs
+							items={ getCrumbs( page, window.location.href ) }
+						/>
+					</div>
+				}
+				showSidebarToggle={ false }
+				hasPadding
+				// The Page header doesn't wrap its actions, so they move below the form on small screens.
+				actions={ isReady && ! isNarrow ? formActions : undefined }
 			>
-				<Notice.List ref={ noticeListRef }>
-					{ showLoadError && (
-						<Notice.Root intent="error" politeness="assertive">
-							<Notice.Description>
-								{ getErrorMessage(
-									loadError,
-									__(
-										'Unable to load settings.',
-										'woocommerce-payments'
-									)
-								) }
-							</Notice.Description>
-						</Notice.Root>
-					) }
-					{ showNotice && (
-						<Notice.Root
-							intent={ notice.status }
-							politeness={
-								notice.status === 'error'
-									? 'assertive'
-									: 'polite'
-							}
-						>
-							<Notice.Description>
-								{ notice.message }
-							</Notice.Description>
-							<Notice.CloseIconButton
-								onClick={ () => {
-									setNotice( undefined );
-								} }
-							/>
-						</Notice.Root>
-					) }
-				</Notice.List>
-				{ ! hasLoadError && (
-					<Stack direction="column" gap="lg">
-						{ ! isReady && (
-							<Stack direction="row" justify="center">
-								<Spinner />
-							</Stack>
+				<Stack
+					direction="column"
+					// The list stays mounted to announce notices, so the gap only applies while one shows.
+					gap={ showLoadError || showNotice ? 'lg' : undefined }
+					className="wcpay-settings-screen__subpage"
+				>
+					<Notice.List ref={ noticeListRef }>
+						{ showLoadError && (
+							<Notice.Root intent="error" politeness="assertive">
+								<Notice.Description>
+									{ getErrorMessage(
+										loadError,
+										__(
+											'Unable to load settings.',
+											'woocommerce-payments'
+										)
+									) }
+								</Notice.Description>
+							</Notice.Root>
 						) }
-						{ isReady && (
-							<DataForm
-								data={ data }
-								fields={ fields }
-								form={ form }
-								validity={ validity }
-								onChange={ ( edits ) => {
-									if ( ! isSaving ) {
+						{ showNotice && (
+							<Notice.Root
+								intent={ notice.status }
+								politeness={
+									notice.status === 'error'
+										? 'assertive'
+										: 'polite'
+								}
+							>
+								<Notice.Description>
+									{ notice.message }
+								</Notice.Description>
+								<Notice.CloseIconButton
+									onClick={ () => {
 										setNotice( undefined );
-										edit( edits );
-									}
-								} }
-							/>
+									} }
+								/>
+							</Notice.Root>
 						) }
-						{ isReady && isNarrow && formActions }
-					</Stack>
-				) }
-			</Stack>
-		</Page>
+					</Notice.List>
+					{ ! hasLoadError && (
+						<Stack direction="column" gap="lg">
+							{ ! isReady && (
+								<Stack direction="row" justify="center">
+									<Spinner />
+								</Stack>
+							) }
+							{ isReady && (
+								<DataForm
+									data={ data }
+									fields={ fields }
+									form={ form }
+									validity={ validity }
+									onChange={ ( edits ) => {
+										if ( ! isSaving ) {
+											setNotice( undefined );
+											edit( edits );
+										}
+									} }
+								/>
+							) }
+							{ isReady && isNarrow && formActions }
+						</Stack>
+					) }
+				</Stack>
+			</Page>
+			<UnsavedChangesDialog
+				open={ pendingPath !== null }
+				onOpenChange={ ( open ) => {
+					if ( ! open ) {
+						setPendingPath( null );
+					}
+				} }
+				onConfirm={ handleConfirmLeave }
+			/>
+		</>
 	);
 }
 

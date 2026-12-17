@@ -46,6 +46,7 @@ jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ), {
 	virtual: true,
 } );
 jest.mock( '@wordpress/route', () => ( {
+	useNavigate: () => jest.fn(),
 	useParams: () => ( { subpage: 'woopay' } ),
 } ) );
 jest.mock( '@wordpress/views', () => ( {

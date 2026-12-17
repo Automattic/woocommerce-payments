@@ -33,6 +33,7 @@ import TestAccountNotice from './test-account-notice';
 import { getCurrentEntityName } from './settings-registry';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError } from './fraud-rules';
+import { FraudRulesLink } from './fraud-rules-link';
 
 export type { Settings };
 
@@ -596,15 +597,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			item.advanced_fraud_protection_settings === 'error',
 	},
 	fraud_rules_link: {
-		render: () => (
-			<Button
-				variant="secondary"
-				className="wcpay-settings-screen__fraud-rules-link"
-				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
-			>
-				{ __( 'Configure', 'woocommerce-payments' ) }
-			</Button>
-		),
+		render: () => <FraudRulesLink />,
 		isVisible: ( item ) => item.current_protection_level === 'advanced',
 	},
 	advanced_fraud_protection_settings: {
