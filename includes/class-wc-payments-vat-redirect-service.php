@@ -18,8 +18,8 @@ defined( 'ABSPATH' ) || exit; // block direct access.
  * unsigned one only redirects users who can manage WooCommerce. It is signed as type `vat-details`
  * over every query arg except this marker and the signature.
  *
- * @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
- *       Remove this class when the permanent solution is implemented.
+ * @todo When merchants can enter a tax ID in Payments settings (WOOPMNT-5395),
+ *       redirect existing VAT email links to that section.
  */
 class WC_Payments_VAT_Redirect_Service {
 	/**

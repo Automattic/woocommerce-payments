@@ -97,9 +97,14 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_init_hooks_registers_the_redirect_early_on_template_redirect() {
-		$service = wcpay_get_container()->get( AdminRedirectService::class );
+		$callback = [ $this->sut, 'maybe_redirect' ];
+		$this->sut->init_hooks();
 
-		$this->assertSame( 1, has_action( 'template_redirect', [ $service, 'maybe_redirect' ] ) );
+		try {
+			$this->assertSame( 1, has_action( 'template_redirect', $callback ) );
+		} finally {
+			remove_action( 'template_redirect', $callback, 1 );
+		}
 	}
 
 	public function test_signed_link_uses_the_configured_jetpack_blog_token() {
