@@ -83,9 +83,11 @@ trait WCPay_Admin_Redirect {
 	/**
 	 * Runs the redirect, which the `wp_redirect` filter stops with an exception.
 	 */
-	private function run_redirect(): void {
+	private function run_redirect( ?callable $redirect = null ): void {
+		$redirect = $redirect ?? [ $this->sut, 'maybe_redirect' ];
+
 		try {
-			$this->sut->maybe_redirect();
+			$redirect();
 			$this->fail( 'Expected a redirect.' );
 		} catch ( Exception $e ) {
 			$this->assertSame( 'redirected', $e->getMessage() );

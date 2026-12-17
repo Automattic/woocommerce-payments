@@ -231,6 +231,21 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_signed_vat_link_opens_only_the_vat_modal_after_login() {
+		$query = [
+			'method'       => self::REGISTERED_METHOD,
+			'rates-update' => '1',
+		];
+		$query[ AdminRedirectService::SIGNATURE_QUERY_ARG ] = $this->sign( 'vat-details', $query );
+
+		$this->run_redirect( fn() => $this->sut->redirect( $query, true ) );
+
+		$this->assertSame(
+			wp_login_url( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ) ),
+			$this->redirect_location
+		);
+	}
+
 	public function test_signed_link_sends_a_visitor_to_a_hidden_login_page() {
 		$hide_login = static function ( $login_url, $redirect ) {
 			return add_query_arg( 'redirect_to', rawurlencode( $redirect ), home_url( '/hidden-login/' ) );
@@ -671,6 +686,19 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			'http://shop.example.com/shop/wp-login.php?redirect_to=http%3A%2F%2Fshop.example.com%2Fshop%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Ftransactions%252Fdetails%26id%3Dpi_123%26transaction_id%3Dtxn_456%26type%3Ddispute',
 			$this->redirect_location
 		);
+	}
+
+	public function test_redirect_to_admin_rejects_a_missing_admin_host() {
+		add_filter( 'admin_url', 'wp_make_link_relative' );
+
+		try {
+			$sent = $this->sut->redirect_to_admin( admin_url( 'admin.php' ) );
+		} finally {
+			remove_filter( 'admin_url', 'wp_make_link_relative' );
+		}
+
+		$this->assertFalse( $sent );
+		$this->assertNull( $this->redirect_location );
 	}
 
 	public function test_redirect_to_admin_rejects_a_url_on_another_host() {
