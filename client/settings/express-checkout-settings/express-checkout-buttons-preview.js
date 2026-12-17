@@ -151,7 +151,8 @@ const ExpressCheckoutButtonsPreview = () => (
 	>
 		<div className="payment-method-settings__option-help-text">
 			{ __(
-				'See the preview of enabled express payment buttons.',
+				'See the preview of enabled express payment buttons. ' +
+					'The button layout on your store may differ.',
 				'woocommerce-payments'
 			) }
 		</div>

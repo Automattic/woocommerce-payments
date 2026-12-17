@@ -20,9 +20,13 @@ jest.mock( '@wordpress/a11y', () => ( {
 } ) );
 
 // Stripe loading is covered in stripe-buttons-preview.test.js.
-jest.mock( '../stripe-buttons-preview', () => () => (
+const mockStripeButtonsPreview = jest.fn( () => (
 	<button type="submit">Stripe button mock</button>
 ) );
+jest.mock(
+	'../stripe-buttons-preview',
+	() => ( props ) => mockStripeButtonsPreview( props )
+);
 
 // Render the real placeholder without the lazy chunk, so a missing button is
 // really missing and not still loading. The lazy loading itself is covered in
@@ -87,6 +91,9 @@ describe( 'ExpressCheckoutButtonsPreview', () => {
 
 		expect( screen.getByText( 'Preview' ) ).toBeInTheDocument();
 		expect(
+			screen.getByText( /The button layout on your store may differ/ )
+		).toBeInTheDocument();
+		expect(
 			await screen.findByText( 'Stripe button mock' )
 		).toBeInTheDocument();
 		expect(
@@ -117,7 +124,9 @@ describe( 'ExpressCheckoutButtonsPreview', () => {
 			height: '55px',
 			borderRadius: '12px',
 		} );
-		expect( screen.getByText( 'Stripe button mock' ) ).toBeInTheDocument();
+		expect( mockStripeButtonsPreview ).toHaveBeenLastCalledWith(
+			expect.objectContaining( { height: 55, radius: 12 } )
+		);
 	} );
 
 	it( 'renders only the Amazon Pay placeholder when it is the only enabled express checkout', async () => {
