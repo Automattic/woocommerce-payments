@@ -95,9 +95,7 @@ describe( 'FraudRules', () => {
 		);
 
 		expect(
-			screen.getByText( /error retrieving your fraud protection/, {
-				selector: '.wcpay-inline-notice__content',
-			} )
+			screen.getByText( /error retrieving your fraud protection/ )
 		).toBeInTheDocument();
 		expect(
 			screen.queryByLabelText( 'Enable AVS Mismatch filter' )

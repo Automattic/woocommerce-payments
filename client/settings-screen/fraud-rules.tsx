@@ -2,12 +2,12 @@
  * External dependencies
  */
 import React, { useState } from 'react';
+import { Notice } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
-import InlineNotice from 'wcpay/components/inline-notice';
 import RuleCardInfoNoticesContext from '../settings/fraud-protection/advanced-settings/rule-card-notice-context';
 import FraudPreventionSettingsContext from '../settings/fraud-protection/advanced-settings/context';
 import AVSMismatchRuleCard from '../settings/fraud-protection/advanced-settings/cards/avs-mismatch';
@@ -131,13 +131,15 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 
 	if ( ruleset === 'error' ) {
 		return (
-			<InlineNotice status="error" isDismissible={ false }>
-				{ __(
-					'There was an error retrieving your fraud protection settings.' +
-						' Please refresh the page to try again.',
-					'woocommerce-payments'
-				) }
-			</InlineNotice>
+			<Notice.Root intent="error">
+				<Notice.Description>
+					{ __(
+						'There was an error retrieving your fraud protection settings.' +
+							' Please refresh the page to try again.',
+						'woocommerce-payments'
+					) }
+				</Notice.Description>
+			</Notice.Root>
 		);
 	}
 
