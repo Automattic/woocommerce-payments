@@ -9,17 +9,20 @@ namespace WCPay\Tests\Internal\Service;
 
 use Automattic\Jetpack\Connection\Tokens;
 use Automattic\Jetpack\Constants;
-use Exception;
 use WC_Payments;
 use WCPay\Internal\Proxy\HooksProxy;
 use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Service\AdminRedirectService;
 use WCPAY_UnitTestCase;
 
+require_once __DIR__ . '/../../../helpers/trait-wcpay-admin-redirect.php';
+
 /**
  * AdminRedirectService unit tests.
  */
 class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
+	use \WCPay_Admin_Redirect;
+
 	const BLOG_ID             = 1234;
 	const BLOG_TOKEN          = 'blog-token.secret';
 	const REGISTERED_METHOD   = 'card';
@@ -31,13 +34,6 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 * @var AdminRedirectService
 	 */
 	private $sut;
-
-	/**
-	 * `$_GET` before the test.
-	 *
-	 * @var array
-	 */
-	private $original_get;
 
 	/**
 	 * `home` option before the test.
@@ -54,38 +50,19 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	private $original_siteurl;
 
 	/**
-	 * Location passed to `wp_redirect`, if any.
-	 *
-	 * @var string|null
-	 */
-	private $redirect_location;
-
-	/**
 	 * Legacy proxy mock.
 	 *
 	 * @var LegacyProxy|\PHPUnit\Framework\MockObject\MockObject
 	 */
 	private $mock_legacy_proxy;
 
-	/**
-	 * Jetpack options for the test connection.
-	 *
-	 * @var array
-	 */
-	private $jetpack_options;
-
 	public function set_up() {
 		parent::set_up();
 
-		$this->original_get     = $_GET;
+		$this->set_up_redirects();
 		$this->original_home    = get_option( 'home' );
 		$this->original_siteurl = get_option( 'siteurl' );
-		$this->jetpack_options  = [
-			'id'         => self::BLOG_ID,
-			'blog_token' => self::BLOG_TOKEN,
-		];
 
-		add_filter( 'jetpack_options', [ $this, 'filter_jetpack_option' ], 10, 2 );
 		$this->mock_legacy_proxy = $this->createMock( LegacyProxy::class );
 		$this->mock_legacy_proxy->method( 'call_static' )->willReturnCallback(
 			function ( string $class_name, string $method_name, ...$parameters ) {
@@ -97,38 +74,15 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$this->sut               = new AdminRedirectService( $this->mock_legacy_proxy, new HooksProxy() );
-		$this->redirect_location = null;
-
-		wp_set_current_user( 0 );
-		add_filter( 'wp_redirect', [ $this, 'capture_redirect' ] );
+		$this->sut = new AdminRedirectService( $this->mock_legacy_proxy, new HooksProxy() );
 	}
 
 	public function tear_down() {
-		remove_filter( 'jetpack_options', [ $this, 'filter_jetpack_option' ] );
-		remove_filter( 'wp_redirect', [ $this, 'capture_redirect' ] );
-		$_GET = $this->original_get;
-		wp_set_current_user( 0 );
+		$this->tear_down_redirects();
 		update_option( 'home', $this->original_home );
 		update_option( 'siteurl', $this->original_siteurl );
 
 		parent::tear_down();
-	}
-
-	/**
-	 * Records the redirect and stops before `exit`.
-	 *
-	 * @param string $location Redirect location.
-	 *
-	 * @throws Exception Always, to stop the redirect.
-	 */
-	public function capture_redirect( $location ) {
-		$this->redirect_location = $location;
-		throw new Exception( 'redirected' );
-	}
-
-	public function filter_jetpack_option( $value, $name ) {
-		return $this->jetpack_options[ $name ] ?? $value;
 	}
 
 	public function test_init_hooks_registers_the_redirect_early_on_template_redirect() {
@@ -409,7 +363,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 	public function test_unsigned_link_does_not_redirect_a_customer() {
 		$_GET = [ AdminRedirectService::REDIRECT_QUERY_ARG => 'overview' ];
-		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+		$this->log_in_customer();
 
 		$this->sut->maybe_redirect();
 
@@ -418,6 +372,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 	/**
 	 * @dataProvider provider_targets
+	 * @dataProvider provider_dropped_params
 	 */
 	public function test_signed_link_redirects_to_the_type_target( string $type, array $params, string $expected_path ) {
 		$_GET = $this->signed_query( $type, $params );
@@ -472,25 +427,17 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 				],
 				'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-card&woopayments-flag-rates-update=1&woopayments-flag-campaign=spring_2026',
 			],
-			'settings with express row'   => [ 'settings', [ 'method' => 'apple_pay' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23express-checkouts-apple-google-pay' ],
+			'settings with Apple Pay'     => [ 'settings', [ 'method' => 'apple_pay' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23express-checkouts-apple-google-pay' ],
+			'settings with Google Pay'    => [ 'settings', [ 'method' => 'google_pay' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23express-checkouts-apple-google-pay' ],
+			'settings with WooPay'        => [ 'settings', [ 'method' => 'woopay' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23express-checkouts-woopay' ],
+			'settings with Link'          => [ 'settings', [ 'method' => 'link' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23express-checkouts-link' ],
+			'settings with Amazon Pay'    => [ 'settings', [ 'method' => 'amazon_pay' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23express-checkouts-amazon-pay' ],
 			'stripe dashboard'            => [ 'stripe-dashboard', [ 'type' => 'other' ], 'admin.php?wcpay-link-handler&type=login_link' ],
 			'capital offer'               => [ 'capital-offer', [], 'admin.php?wcpay-loan-offer' ],
 			'connect'                     => [ 'connect', [], 'admin.php?page=wc-admin&path=%2Fpayments%2Fconnect' ],
 			'connect reminder'            => [ 'connect', [ 'reminder' => 'initial' ], 'admin.php?page=wc-admin&path=%2Fpayments%2Fconnect&wcpay-connect-redirect=initial' ],
 			'connect weekly reminder'     => [ 'connect', [ 'reminder' => '3' ], 'admin.php?page=wc-admin&path=%2Fpayments%2Fconnect&wcpay-connect-redirect=3' ],
 		];
-	}
-
-	/**
-	 * @dataProvider provider_dropped_params
-	 */
-	public function test_signed_link_drops_unknown_and_invalid_optional_params( string $type, array $params, string $expected_path ) {
-		$_GET = $this->signed_query( $type, $params );
-		$this->log_in_customer();
-
-		$this->run_redirect();
-
-		$this->assertSame( admin_url( $expected_path ), $this->redirect_location );
 	}
 
 	public function provider_dropped_params(): array {
@@ -596,6 +543,31 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&anchor=%23payment-method-card' ), $this->redirect_location );
 	}
 
+	public function test_store_manager_link_drops_array_params_and_preserves_a_zero_flag() {
+		$_GET = [
+			AdminRedirectService::REDIRECT_QUERY_ARG => 'settings',
+			'method'                                 => [ 'card' ],
+			'campaign'                               => [ 'spring' ],
+			'rates-update'                           => '0',
+		];
+		$this->log_in_store_manager();
+
+		$this->run_redirect();
+
+		$this->assertSame( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-flag-rates-update=0' ), $this->redirect_location );
+	}
+
+	public function test_legacy_settings_marker_does_not_accept_a_signature() {
+		$_GET = [
+			'woopayments-settings-redirect'           => '',
+			AdminRedirectService::SIGNATURE_QUERY_ARG => $this->sign( 'settings', [ 'woopayments-settings-redirect' => '' ] ),
+		];
+
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
+	}
+
 	public function test_store_manager_with_an_array_type_goes_to_the_overview() {
 		$_GET = [ AdminRedirectService::REDIRECT_QUERY_ARG => [ 'payouts' ] ];
 		$this->log_in_store_manager();
@@ -645,21 +617,10 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_redirect_continues_the_request_when_the_redirect_is_not_sent() {
-		remove_filter( 'wp_redirect', [ $this, 'capture_redirect' ] );
-		$record_and_cancel = function ( $location ) {
-			$this->redirect_location = $location;
-
-			return false;
-		};
-		add_filter( 'wp_redirect', $record_and_cancel );
 		$_GET = $this->signed_query( 'overview' );
 		$this->log_in_customer();
 
-		try {
-			$this->sut->maybe_redirect();
-		} finally {
-			remove_filter( 'wp_redirect', $record_and_cancel );
-		}
+		$this->cancel_redirect();
 
 		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Foverview' ), $this->redirect_location );
 	}
@@ -695,23 +656,11 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 * @return array
 	 */
 	private function signed_query( string $type, array $params = [] ): array {
-		$canonical = $params;
-		ksort( $canonical );
-		$message = "woopayments-admin-redirect-v1\n" . self::BLOG_ID . "\n" . $type . "\n" . http_build_query( $canonical, '', '&', PHP_QUERY_RFC3986 );
-		$key     = hash_hkdf( 'sha256', self::BLOG_TOKEN, 32, 'woopayments-admin-redirect-v1' );
-
 		return array_merge(
 			[ AdminRedirectService::REDIRECT_QUERY_ARG => $type ],
 			$params,
-			[ AdminRedirectService::SIGNATURE_QUERY_ARG => hash_hmac( 'sha256', $message, $key ) ]
+			[ AdminRedirectService::SIGNATURE_QUERY_ARG => $this->sign( $type, $params ) ]
 		);
-	}
-
-	/**
-	 * Logs in a user who can manage WooCommerce.
-	 */
-	private function log_in_store_manager(): void {
-		wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
 	}
 
 	/**
@@ -719,17 +668,5 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 */
 	private function log_in_customer(): void {
 		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
-	}
-
-	/**
-	 * Runs the redirect, which the `wp_redirect` filter stops with an exception.
-	 */
-	private function run_redirect(): void {
-		try {
-			$this->sut->maybe_redirect();
-			$this->fail( 'Expected a redirect.' );
-		} catch ( Exception $e ) {
-			$this->assertSame( 'redirected', $e->getMessage() );
-		}
 	}
 }
