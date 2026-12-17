@@ -63,23 +63,17 @@ class WC_Payments_VAT_Redirect_Service {
 			return;
 		}
 
-		// The answer depends on who asks, so a page cache must not hand a visitor's storefront to a store manager.
-		nocache_headers();
-
 		$admin_redirect_service = wcpay_get_container()->get( AdminRedirectService::class );
 
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect, authorized by signature or capability.
 		$query = wp_unslash( $_GET );
 		unset( $query[ self::REDIRECT_QUERY_ARG ] );
 
-		if ( $admin_redirect_service->can_follow_unsigned() || $admin_redirect_service->is_signed( self::SIGNATURE_TYPE, $query ) ) {
-			if ( $admin_redirect_service->redirect_to_admin( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ) ) ) {
-				// Ending the request would end the test run; the redirect itself is tested through the `wp_redirect` filter.
-				exit; // @codeCoverageIgnore
-			}
+		if ( $admin_redirect_service->redirect( $query, true ) ) {
 			return;
 		}
 
+		// A login link here would reveal the store's hidden login URL to anyone.
 		wp_die(
 			esc_html__( 'Sign in with an account that can manage WooCommerce, then open the VAT details link again.', 'woocommerce-payments' ),
 			esc_html__( 'WooPayments VAT details', 'woocommerce-payments' ),

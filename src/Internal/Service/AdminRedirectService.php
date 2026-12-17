@@ -15,6 +15,7 @@ use WC_Payments_Admin_Settings;
 use WCPay\Internal\Proxy\HooksProxy;
 use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Logger;
+use WCPay\WC_Payments_VAT_Redirect_Service;
 use WP_Error;
 
 /**
@@ -144,23 +145,41 @@ class AdminRedirectService {
 			return;
 		}
 
-		// The answer depends on who asks, so a page cache must not hand a visitor's storefront to a store manager.
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect, authorized below.
+		$this->redirect( wp_unslash( $_GET ) );
+	}
+
+	/**
+	 * Redirects an email link to a fixed admin destination.
+	 *
+	 * @param array $query       Unslashed query args without the VAT marker.
+	 * @param bool  $vat_details Whether the VAT handler received this link.
+	 * @return bool False for a rejected link. A filter may cancel an authorized redirect.
+	 */
+	public function redirect( array $query, bool $vat_details = false ): bool {
+		// A page cache must not serve a visitor's response to a store manager.
 		$this->legacy_proxy->call_function( 'nocache_headers' );
 
-		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect; params are validated below.
-		$query = wp_unslash( $_GET );
-		$type  = $query[ self::REDIRECT_QUERY_ARG ] ?? 'settings';
-		$type  = is_string( $type ) ? $type : '';
+		$type = $vat_details ? WC_Payments_VAT_Redirect_Service::SIGNATURE_TYPE : ( $query[ self::REDIRECT_QUERY_ARG ] ?? 'settings' );
+		$type = is_string( $type ) ? $type : '';
 
 		$can_follow_unsigned = $this->can_follow_unsigned();
-		if ( ! $can_follow_unsigned && ( ! isset( $query[ self::REDIRECT_QUERY_ARG ] ) || ! $this->is_signed( $type, $query ) ) ) {
-			return;
+		if ( ! $can_follow_unsigned ) {
+			// Legacy settings links are for store managers only, even with a signature.
+			if ( ! $vat_details && ! isset( $query[ self::REDIRECT_QUERY_ARG ] ) ) {
+				return false;
+			}
+			if ( ! $this->is_signed( $type, $query ) ) {
+				return false;
+			}
 		}
 
-		$url = $this->get_target_url( $type, $query );
+		$url = $vat_details
+			? $this->legacy_proxy->call_static( WC_Payments_Admin_Settings::class, 'get_settings_url', [ 'woopayments-vat-details-modal' => 'true' ] )
+			: $this->get_target_url( $type, $query );
 		if ( null === $url ) {
 			if ( ! $can_follow_unsigned ) {
-				return;
+				return false;
 			}
 			$url = $this->get_wc_admin_url( '/payments/overview' );
 		}
@@ -169,6 +188,8 @@ class AdminRedirectService {
 			// Ending the request would end the test run; the redirect itself is tested through the `wp_redirect` filter.
 			exit; // @codeCoverageIgnore
 		}
+
+		return true;
 	}
 
 	/**
@@ -179,24 +200,29 @@ class AdminRedirectService {
 	 * and the login page would send a merchant who is already logged in there to the dashboard.
 	 *
 	 * `wp_safe_redirect()` only allows the home host, so the admin host is allowed for this one redirect.
-	 * Only pass URLs built with `admin_url()`, never from request input, or this becomes an open redirect.
+	 * Check the destination before `wp_login_url()` wraps it in `redirect_to`.
 	 *
 	 * @param string $url Admin URL.
 	 *
 	 * @return bool Whether the redirect was sent.
 	 */
 	public function redirect_to_admin( string $url ): bool {
-		$admin_host  = wp_parse_url( admin_url(), PHP_URL_HOST );
+		$admin_host = wp_parse_url( admin_url(), PHP_URL_HOST );
+		if ( ! is_string( $admin_host ) || '' === $admin_host ) {
+			return false;
+		}
+		if ( wp_parse_url( $url, PHP_URL_HOST ) !== $admin_host ) {
+			return false;
+		}
+
 		$allow_admin = static function ( $hosts ) use ( $admin_host ) {
-			$hosts = is_array( $hosts ) ? $hosts : [];
-			if ( is_string( $admin_host ) && '' !== $admin_host ) {
-				$hosts[] = $admin_host;
-			}
+			$hosts   = is_array( $hosts ) ? $hosts : [];
+			$hosts[] = $admin_host;
 			return $hosts;
 		};
 
 		$home_host = wp_parse_url( home_url(), PHP_URL_HOST );
-		if ( ! is_user_logged_in() && is_string( $admin_host ) && is_string( $home_host ) && strtolower( $admin_host ) === strtolower( $home_host ) ) {
+		if ( ! is_user_logged_in() && is_string( $home_host ) && strtolower( $admin_host ) === strtolower( $home_host ) ) {
 			$url = wp_login_url( $url );
 		}
 
@@ -212,8 +238,7 @@ class AdminRedirectService {
 	 * Whether the query carries a valid signature for this site.
 	 *
 	 * @param string $type  Destination type the signature covers.
-	 * @param array  $query Query args. The redirect and signature args are left out of the signed params; the
-	 *                      caller removes any other marker arg.
+	 * @param array  $query Query args without the VAT marker.
 	 *
 	 * @return bool
 	 */
@@ -227,7 +252,11 @@ class AdminRedirectService {
 			return false;
 		}
 
-		unset( $query[ self::REDIRECT_QUERY_ARG ], $query[ self::SIGNATURE_QUERY_ARG ] );
+		unset( $query[ self::SIGNATURE_QUERY_ARG ] );
+		// The VAT handler already removed its marker, so any other argument is signed.
+		if ( WC_Payments_VAT_Redirect_Service::SIGNATURE_TYPE !== $type ) {
+			unset( $query[ self::REDIRECT_QUERY_ARG ] );
+		}
 		foreach ( $query as $value ) {
 			if ( ! is_string( $value ) ) {
 				$this->log_rejection( 'invalid query parameter' );
@@ -318,22 +347,22 @@ class AdminRedirectService {
 				if ( null === $id ) {
 					return null;
 				}
-				$args             = [ 'id' => $id ];
-				$transaction_type = $this->get_allowed_param( $query, 'transaction_type', self::TRANSACTION_TYPES );
-				if ( null !== $transaction_type ) {
-					$args['transaction_type'] = $transaction_type;
-				}
-				return $this->get_wc_admin_url( '/payments/transactions/details', $args );
+				return $this->get_wc_admin_url(
+					'/payments/transactions/details',
+					[
+						'id'               => $id,
+						'transaction_type' => $this->get_allowed_param( $query, 'transaction_type', self::TRANSACTION_TYPES ),
+					]
+				);
 
 			case 'documents':
-				$args = array_filter(
+				return $this->get_wc_admin_url(
+					'/payments/documents',
 					[
 						'document_id'   => $this->get_param( $query, 'document_id', self::DOCUMENT_ID_PATTERN ),
 						'document_type' => $this->get_param( $query, 'document_type', self::DOCUMENT_TYPE_PATTERN ),
-					],
-					'is_string'
+					]
 				);
-				return $this->get_wc_admin_url( '/payments/documents', $args );
 
 			case 'settings':
 				return $this->get_settings_url( $query );
@@ -345,9 +374,10 @@ class AdminRedirectService {
 				return admin_url( 'admin.php?wcpay-loan-offer' );
 
 			case 'connect':
-				$reminder = $this->get_allowed_param( $query, 'reminder', self::CONNECT_REMINDERS );
-				$args     = null === $reminder ? [] : [ 'wcpay-connect-redirect' => $reminder ];
-				return $this->get_wc_admin_url( '/payments/connect', $args );
+				return $this->get_wc_admin_url(
+					'/payments/connect',
+					[ 'wcpay-connect-redirect' => $this->get_allowed_param( $query, 'reminder', self::CONNECT_REMINDERS ) ]
+				);
 
 			default:
 				return null;
@@ -455,8 +485,8 @@ class AdminRedirectService {
 	/**
 	 * Returns a WooCommerce admin URL for a WooPayments page.
 	 *
-	 * @param string                $path Page path.
-	 * @param array<string, string> $args Extra query args, already validated.
+	 * @param string                     $path Page path.
+	 * @param array<string, string|null> $args Validated query args. Null omits an optional parameter.
 	 *
 	 * @return string
 	 */
@@ -466,7 +496,7 @@ class AdminRedirectService {
 				'page' => 'wc-admin',
 				'path' => $path,
 			],
-			$args
+			array_filter( $args, 'is_string' )
 		);
 
 		return add_query_arg( array_map( 'rawurlencode', $args ), admin_url( 'admin.php' ) );

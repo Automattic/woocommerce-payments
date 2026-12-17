@@ -107,6 +107,12 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 			'unsigned'           => [ [] ],
 			'wrong type'         => [ [ 'woopayments-sig' => $this->sign( 'overview' ) ] ],
 			'tampered signature' => [ [ 'woopayments-sig' => str_repeat( '0', 64 ) ] ],
+			'added redirect'     => [
+				[
+					'woopayments-sig'      => $this->sign( 'vat-details' ),
+					'woopayments-redirect' => 'overview',
+				],
+			],
 			'added parameter'    => [
 				[
 					'woopayments-sig' => $this->sign( 'vat-details' ),

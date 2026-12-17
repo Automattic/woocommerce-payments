@@ -534,6 +534,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 				],
 				'admin.php?page=wc-admin&path=%2Fpayments%2Fdocuments&document_type=vat_invoice',
 			],
+			'zero document ID'           => [ 'documents', [ 'document_id' => '0' ], 'admin.php?page=wc-admin&path=%2Fpayments%2Fdocuments&document_id=0' ],
 			'uppercase document type'    => [ 'documents', [ 'document_type' => 'VAT' ], 'admin.php?page=wc-admin&path=%2Fpayments%2Fdocuments' ],
 			'unregistered method'        => [ 'settings', [ 'method' => self::UNREGISTERED_METHOD ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments' ],
 			'method outside the charset' => [ 'settings', [ 'method' => 'Card' ], 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments' ],
@@ -670,6 +671,13 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			'http://shop.example.com/shop/wp-login.php?redirect_to=http%3A%2F%2Fshop.example.com%2Fshop%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Ftransactions%252Fdetails%26id%3Dpi_123%26transaction_id%3Dtxn_456%26type%3Ddispute',
 			$this->redirect_location
 		);
+	}
+
+	public function test_redirect_to_admin_rejects_a_url_on_another_host() {
+		$sent = $this->sut->redirect_to_admin( 'https://other.example/admin.php' );
+
+		$this->assertFalse( $sent );
+		$this->assertNull( $this->redirect_location );
 	}
 
 	public function test_redirect_allows_the_admin_host_only_for_its_own_redirect() {
