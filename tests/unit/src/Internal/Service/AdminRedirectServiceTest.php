@@ -313,6 +313,8 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_link_without_an_expiry_does_not_redirect_a_visitor() {
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: missing expiry.', 'warning' );
+
 		$_GET = [
 			'woopayments-redirect' => 'overview',
 			'woopayments-sig'      => '9ef1b87b799285e899a52e07c96d0cb34e725e150a3243f4639b4e473502e12a',
@@ -324,6 +326,8 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_expired_link_only_redirects_a_store_manager() {
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: expired link.', 'warning' );
+
 		$_GET = $this->signed_query(
 			'payout',
 			[
@@ -332,14 +336,10 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			]
 		);
 
-		$this->sut->maybe_redirect();
-
-		$this->assertNull( $this->redirect_location );
+		$this->assert_expired_link_message();
 
 		$this->log_in_customer();
-		$this->sut->maybe_redirect();
-
-		$this->assertNull( $this->redirect_location );
+		$this->assert_expired_link_message();
 
 		$this->log_in_store_manager();
 		$this->run_redirect();
@@ -347,7 +347,17 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=po_123' ), $this->redirect_location );
 	}
 
+	public function test_expired_link_with_wp_admin_on_another_host_points_to_the_dashboard() {
+		update_option( 'home', 'http://shop.example.com' );
+		update_option( 'siteurl', 'http://admin.example.net' );
+		$_GET = $this->signed_query( 'overview', [ 'woopayments-expires' => (string) ( time() - 1 ) ] );
+
+		$this->assert_expired_link_message();
+	}
+
 	public function test_signed_link_rejects_a_malformed_expiry() {
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: invalid expiry.', 'warning' );
+
 		$_GET = $this->signed_query( 'overview', [ 'woopayments-expires' => ( time() + DAY_IN_SECONDS ) . 'abc' ] );
 
 		$this->sut->maybe_redirect();
@@ -376,6 +386,12 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_invalid_signatures(): array {
 		return [
+			'backdated expiry'  => [
+				function ( array $query ) {
+					$query['woopayments-expires'] = (string) ( time() - 1 );
+					return $query;
+				},
+			],
 			'extended expiry'   => [
 				function ( array $query ) {
 					$query['woopayments-expires'] = (string) ( time() + 2 * DAY_IN_SECONDS );

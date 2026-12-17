@@ -103,6 +103,17 @@ trait WCPay_Admin_Redirect {
 		$this->fail( 'Expected a redirect.' );
 	}
 
+	private function assert_expired_link_message(): void {
+		try {
+			$this->sut->maybe_redirect();
+			$this->fail( 'Expected an expiry message.' );
+		} catch ( WPDieException $e ) {
+			$this->assertSame( 200, $e->getCode() );
+			$this->assertSame( 'This link has expired. Sign in to your WordPress dashboard and open Payments.', $e->getMessage() );
+			$this->assertNull( $this->redirect_location );
+		}
+	}
+
 	private function run_template_redirect(): void {
 		$this->run_redirect( static fn() => do_action( 'template_redirect' ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the existing WordPress hook.
 	}

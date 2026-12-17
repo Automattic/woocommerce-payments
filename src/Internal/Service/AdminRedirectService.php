@@ -28,7 +28,7 @@ use WP_Error;
  * then does what it does when opened from wp-admin (the Capital offer page, for example, asks the
  * server for a link).
  *
- * WordPress.com signs links for 30 days. On the same host, signed-out merchants go to the login
+ * WordPress.com sets the expiry. On the same host, signed-out merchants go to the login
  * page first. Only users who can manage WooCommerce can follow a link without a valid, unexpired signature.
  */
 class AdminRedirectService {
@@ -41,6 +41,11 @@ class AdminRedirectService {
 	 * Query arg holding the signature.
 	 */
 	public const SIGNATURE_QUERY_ARG = 'woopayments-sig';
+
+	/**
+	 * Query arg holding the signed expiry as a Unix timestamp.
+	 */
+	public const EXPIRES_QUERY_ARG = 'woopayments-expires';
 
 	/**
 	 * Version label of the signature scheme. Used as the HKDF label and the first line of the signed message.
@@ -87,6 +92,7 @@ class AdminRedirectService {
 	/**
 	 * Param formats.
 	 */
+	private const EXPIRES_PATTERN                = '/\A[0-9]{10}\z/';
 	private const PAYOUT_ID_PATTERN              = '/\Apo_[A-Za-z0-9_]{1,250}\z/';
 	private const PAYMENT_ID_PATTERN             = '/\A(?:pi|ch|py)_[A-Za-z0-9_]{1,250}\z/';
 	private const BALANCE_TRANSACTION_ID_PATTERN = '/\Atxn_[A-Za-z0-9_]{1,250}\z/';
@@ -171,6 +177,14 @@ class AdminRedirectService {
 			if ( ! $this->is_signed( $type, $query ) ) {
 				return false;
 			}
+			if ( (int) $query[ self::EXPIRES_QUERY_ARG ] <= time() ) {
+				$this->log_rejection( 'expired link' );
+				wp_die(
+					esc_html__( 'This link has expired. Sign in to your WordPress dashboard and open Payments.', 'woocommerce-payments' ),
+					esc_html__( 'WooPayments', 'woocommerce-payments' ),
+					[ 'response' => 200 ]
+				);
+			}
 		}
 
 		$url = $vat_details
@@ -234,7 +248,7 @@ class AdminRedirectService {
 	}
 
 	/**
-	 * Whether the query carries a valid, unexpired signature for this site.
+	 * Whether the signature matches a link with a well-formed expiry, even if it has expired.
 	 *
 	 * @param string $type  Destination type the signature covers.
 	 * @param array  $query Query args without the VAT marker.
@@ -251,11 +265,8 @@ class AdminRedirectService {
 			return false;
 		}
 
-		$expires = $this->get_param( $query, 'woopayments-expires', '/\A[0-9]{10}\z/' );
-		if ( null === $expires ) {
-			return false;
-		}
-		if ( (int) $expires <= time() ) {
+		if ( null === $this->get_param( $query, self::EXPIRES_QUERY_ARG, self::EXPIRES_PATTERN ) ) {
+			$this->log_rejection( isset( $query[ self::EXPIRES_QUERY_ARG ] ) ? 'invalid expiry' : 'missing expiry' );
 			return false;
 		}
 

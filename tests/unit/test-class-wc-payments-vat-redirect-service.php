@@ -80,6 +80,12 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_expired_vat_link_points_to_the_dashboard() {
+		$_GET = [ 'woopayments-vat-details-redirect' => '' ] + $this->signed_params( 'vat-details', [ 'woopayments-expires' => (string) ( time() - 1 ) ] );
+
+		$this->assert_expired_link_message();
+	}
+
 	/**
 	 * @dataProvider provider_rejected_vat_links
 	 */
@@ -101,7 +107,6 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 
 		return [
 			'unsigned'           => [ [] ],
-			'expired'            => [ $this->signed_params( 'vat-details', [ 'woopayments-expires' => (string) ( time() - 1 ) ] ) ],
 			'wrong type'         => [ $this->signed_params( 'overview' ) ],
 			'tampered signature' => [ [ 'woopayments-sig' => str_repeat( '0', 64 ) ] + $signed ],
 			'added redirect'     => [ $signed + [ 'woopayments-redirect' => 'overview' ] ],
