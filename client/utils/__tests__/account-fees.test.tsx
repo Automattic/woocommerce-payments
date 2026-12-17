@@ -12,6 +12,7 @@ import {
 	formatMethodFeesDescription,
 	formatMethodFeesTooltip,
 	getCurrentBaseFee,
+	getMethodFeeDetails,
 } from '../account-fees';
 import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
 import { overrideProperty } from 'jest-utils/browser-state';
@@ -390,6 +391,162 @@ describe( 'Account fees utility functions', () => {
 			);
 
 			expect( container ).toMatchSnapshot();
+		} );
+	} );
+
+	describe( 'getMethodFeeDetails()', () => {
+		const baseFee = {
+			percentage_rate: 0.029,
+			fixed_rate: 30,
+			currency: 'USD',
+		};
+		const internationalFee = {
+			percentage_rate: 0.015,
+			fixed_rate: 0,
+			currency: 'USD',
+		};
+		const fxFee = {
+			percentage_rate: 0.01,
+			fixed_rate: 0,
+			currency: 'USD',
+		};
+		const noFee = { percentage_rate: 0, fixed_rate: 0, currency: 'USD' };
+
+		const mockMethodFees = (
+			{ additional = noFee, fx = noFee } = {},
+			discounts: Array< any > = []
+		): FeeStructure => ( {
+			...mockAccountFees( baseFee, discounts ),
+			additional,
+			fx,
+		} );
+
+		it( 'lists the base fee, each additional fee and the total', () => {
+			const details = getMethodFeeDetails(
+				mockMethodFees( { additional: internationalFee, fx: fxFee } )
+			);
+
+			expect( details.baseFee ).toBe( '2.9% + $0.30' );
+			expect( details.additionalFees ).toEqual( [
+				{
+					id: 'international',
+					label: 'International payment method fee',
+					fee: '1.5%',
+				},
+				{
+					id: 'currency-conversion',
+					label: 'Currency conversion fee',
+					fee: '1%',
+				},
+			] );
+			expect( details.total ).toBe( '5.4% + $0.30' );
+		} );
+
+		it( 'applies a discount to the base and international fees but not to the currency conversion fee', () => {
+			const details = getMethodFeeDetails(
+				mockMethodFees( { additional: internationalFee, fx: fxFee }, [
+					{ discount: 0.5 },
+				] )
+			);
+
+			expect( details.baseFee ).toBe( '1.45% + $0.15' );
+			expect( details.additionalFees.map( ( { fee } ) => fee ) ).toEqual(
+				[ '0.75%', '1%' ]
+			);
+			expect( details.total ).toBe( '3.2% + $0.15' );
+		} );
+
+		it( 'leaves out a currency conversion fee of zero', () => {
+			const details = getMethodFeeDetails(
+				mockMethodFees( { additional: internationalFee } )
+			);
+
+			expect( details.additionalFees.map( ( { id } ) => id ) ).toEqual( [
+				'international',
+			] );
+			expect( details.total ).toBe( '4.4% + $0.30' );
+		} );
+
+		it( 'leaves out an international payment method fee of zero', () => {
+			const details = getMethodFeeDetails(
+				mockMethodFees( { fx: fxFee } )
+			);
+
+			expect( details.additionalFees.map( ( { id } ) => id ) ).toEqual( [
+				'currency-conversion',
+			] );
+		} );
+
+		it( 'uses custom pricing as the base fee, as the fee text does', () => {
+			const fees = mockMethodFees( { additional: internationalFee }, [
+				{ percentage_rate: 0.02, fixed_rate: 20 },
+			] );
+
+			expect( getMethodFeeDetails( fees ).baseFee ).toBe( '2% + $0.20' );
+			expect(
+				render( <>{ formatMethodFeesDescription( fees ) }</> ).container
+					.textContent
+			).toBe( 'From 2% + $0.20' );
+			expect(
+				getMethodFeeDetails( fees, { matchClassicTooltip: true } )
+					.baseFee
+			).toBe( '2.9% + $0.30' );
+		} );
+
+		it( 'applies a discount whose entry repeats the base fee', () => {
+			const fees = mockMethodFees( { additional: internationalFee }, [
+				{ ...baseFee, discount: 0.5 },
+			] );
+
+			const details = getMethodFeeDetails( fees );
+			expect( details.baseFee ).toBe( '1.45% + $0.15' );
+			expect( details.additionalFees.map( ( { fee } ) => fee ) ).toEqual(
+				[ '0.75%' ]
+			);
+		} );
+
+		it( 'leaves out an international fee that a full discount waives', () => {
+			const fees = mockMethodFees(
+				{ additional: internationalFee, fx: fxFee },
+				[ { discount: 1 } ]
+			);
+
+			expect(
+				getMethodFeeDetails( fees ).additionalFees.map(
+					( { id } ) => id
+				)
+			).toEqual( [ 'currency-conversion' ] );
+			expect(
+				getMethodFeeDetails( fees, {
+					matchClassicTooltip: true,
+				} ).additionalFees.map( ( { fee } ) => fee )
+			).toEqual( [ '0%', '1%' ] );
+		} );
+
+		it( 'shows a total of zero as 0% when a discount waives every fee', () => {
+			const fees = mockMethodFees( { additional: internationalFee }, [
+				{ discount: 1 },
+			] );
+
+			expect( getMethodFeeDetails( fees ).total ).toBe( '0%' );
+			expect(
+				getMethodFeeDetails( fees, { matchClassicTooltip: true } ).total
+			).toBe( '' );
+		} );
+
+		it( 'shows a base fee of zero as 0%', () => {
+			const fees = mockMethodFees( {}, [
+				{ percentage_rate: 0, fixed_rate: 0 },
+			] );
+
+			expect( getMethodFeeDetails( fees ).baseFee ).toBe( '0%' );
+		} );
+
+		it( 'has no additional fees when only the base fee applies', () => {
+			const details = getMethodFeeDetails( mockMethodFees() );
+
+			expect( details.additionalFees ).toEqual( [] );
+			expect( details.total ).toBe( '2.9% + $0.30' );
 		} );
 	} );
 
