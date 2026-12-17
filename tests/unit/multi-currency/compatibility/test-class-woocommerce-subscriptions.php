@@ -690,6 +690,66 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 	}
 
 	/**
+	 * A store that loads no subscriptions code converts a regular product's price without walking the stack, and the
+	 * check that tells it so must not autoload WC_Subscription. The test suite defines a WC_Subscription double, so
+	 * this runs in a fresh process that loads only the compatibility class.
+	 */
+	public function test_should_convert_product_price_checks_no_backtrace_without_subscription_class() {
+		$result = PHPUnit_Utils::run_in_fresh_process(
+			<<<'PHP'
+			$autoloaded = [];
+			spl_autoload_register(
+				static function ( $class ) use ( &$autoloaded ) {
+					$autoloaded[] = $class;
+				},
+				true,
+				true
+			);
+
+			// No cart, so no renewal or resubscribe item holds the product.
+			function WC() {
+				return new stdClass();
+			}
+
+			require $argv[1];
+			require $argv[2];
+
+			$utils = new class() {
+				public $stack_checks = 0;
+
+				public function is_call_in_backtrace( array $calls ): bool {
+					++$this->stack_checks;
+					return false;
+				}
+			};
+
+			$compatibility = ( new ReflectionClass( \WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions::class ) )->newInstanceWithoutConstructor();
+			$utils_property = new ReflectionProperty( \WCPay\MultiCurrency\Compatibility\BaseCompatibility::class, 'utils' );
+			$utils_property->setAccessible( true );
+			$utils_property->setValue( $compatibility, $utils );
+
+			$should_convert = $compatibility->should_convert_product_price( true, new stdClass() );
+
+			echo json_encode(
+				[
+					'should_convert' => $should_convert,
+					'stack_checks'   => $utils->stack_checks,
+					'autoloaded'     => $autoloaded,
+				],
+				JSON_THROW_ON_ERROR
+			);
+			PHP,
+			( new ReflectionClass( \WCPay\MultiCurrency\Compatibility\BaseCompatibility::class ) )->getFileName(),
+			( new ReflectionClass( WooCommerceSubscriptions::class ) )->getFileName()
+		);
+
+		$result = json_decode( $result, true, 512, JSON_THROW_ON_ERROR );
+		$this->assertTrue( $result['should_convert'] );
+		$this->assertSame( 0, $result['stack_checks'] );
+		$this->assertNotContains( 'WC_Subscription', $result['autoloaded'] );
+	}
+
+	/**
 	 * Only the renewal or resubscribe cart item's own product holds a price WCS already set in the subscription
 	 * currency, so other products in the cart are converted.
 	 *
