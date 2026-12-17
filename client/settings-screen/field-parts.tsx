@@ -86,6 +86,20 @@ const getExpressCheckoutLocations = (): Record< string, FieldParts > =>
 const isDevMode = ( { item }: { item: Settings } ) =>
 	item.is_dev_mode_enabled === true;
 
+const getStatementDescriptorError = ( item: Settings ): string | null => {
+	const value = String( item.account_statement_descriptor ?? '' ).trim();
+	if (
+		! /^.{5,22}$/.test( value ) ||
+		! /[a-zA-Z]/.test( value ) ||
+		! /^[^*"'<>]*$/.test( value )
+	) {
+		return __(
+			'Customer bank statement is invalid. Statement should be between 5 and 22 characters long, contain at least single Latin character and does not contain special characters: \' " * < >',
+			'woocommerce-payments'
+		);
+	}
+	return null;
+};
 const isJapaneseAccount = ( item: Settings ) => item.account_country === 'JP';
 
 const isPayoutScheduleLocked = ( { item }: { item: Settings } ) =>
@@ -608,6 +622,9 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			'https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/'
 		),
 		isDisabled: ( { item } ) => item.is_stripe_billing_enabled === true,
+	},
+	account_statement_descriptor: {
+		isValid: { custom: getStatementDescriptorError },
 	},
 	account_statement_descriptor_kanji: {
 		isVisible: isJapaneseAccount,

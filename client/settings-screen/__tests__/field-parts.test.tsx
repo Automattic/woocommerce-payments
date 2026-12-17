@@ -235,3 +235,22 @@ describe( 'account status notice', () => {
 		).toBeInTheDocument();
 	} );
 } );
+describe( 'account_statement_descriptor validation', () => {
+	const validate = ( value: string ) =>
+		getFieldParts().account_statement_descriptor.isValid?.custom?.( {
+			account_statement_descriptor: value,
+		} );
+
+	it.each( [ 'AB', 'A'.repeat( 23 ), '123456', 'STORE *TEST' ] )(
+		'rejects invalid descriptor %p',
+		( value ) => {
+			expect( validate( value ) ).toContain(
+				'Customer bank statement is invalid.'
+			);
+		}
+	);
+
+	it( 'accepts a valid statement descriptor', () => {
+		expect( validate( 'WCPAY TEST STORE' ) ).toBeNull();
+	} );
+} );

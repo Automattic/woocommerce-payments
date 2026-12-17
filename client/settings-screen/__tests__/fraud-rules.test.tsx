@@ -86,6 +86,35 @@ describe( 'FraudRules', () => {
 		} );
 	} );
 
+	it( 'reverts the AVS Mismatch toggle when discarded without mutating accountStatus', async () => {
+		const initialData = {
+			advanced_fraud_protection_settings: [],
+			current_protection_level: 'basic',
+		};
+		let latestData: Record< string, unknown > = initialData;
+		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
+			latestData = { ...latestData, ...edits };
+		} );
+		const { rerender } = render(
+			<FraudRules data={ latestData } onChange={ onChange } />
+		);
+
+		const avsToggle = screen.getByLabelText( 'Enable AVS Mismatch filter' );
+		expect( avsToggle ).not.toBeChecked();
+
+		await userEvent.click( avsToggle );
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		expect( avsToggle ).toBeChecked();
+		expect(
+			wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
+		).toBe( false );
+
+		// Simulate Discard changes restoring the saved empty ruleset.
+		rerender( <FraudRules data={ initialData } onChange={ onChange } /> );
+
+		expect( avsToggle ).not.toBeChecked();
+	} );
+
 	it( 'shows the load error instead of the rules', () => {
 		render(
 			<FraudRules

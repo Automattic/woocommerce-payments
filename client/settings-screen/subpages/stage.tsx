@@ -109,6 +109,25 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		setNotice( undefined );
 		try {
 			await save();
+			// Keep the cached AVS flag in sync after a fraud rules save until the account cache refreshes.
+			const savedRules = data?.advanced_fraud_protection_settings;
+			const fraudProtection = (
+				window as {
+					wcpaySettings?: {
+						accountStatus?: {
+							fraudProtection?: {
+								declineOnAVSFailure?: boolean;
+							};
+						};
+					};
+				}
+			 ).wcpaySettings?.accountStatus?.fraudProtection;
+			if ( Array.isArray( savedRules ) && fraudProtection ) {
+				fraudProtection.declineOnAVSFailure = savedRules.some(
+					( rule: { key?: string } ) =>
+						rule?.key === 'avs_verification'
+				);
+			}
 			invalidateResolution( 'getEntityRecord', [
 				kind,
 				recordId,

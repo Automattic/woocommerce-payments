@@ -70,14 +70,6 @@ export const readEditedRuleset = ( ruleset: Ruleset ): ProtectionSettingsUI => {
 export const getRulesEdits = ( settings: ProtectionSettingsUI ): Settings => {
 	const ruleset = writeRuleset( settings );
 
-	// The AVS rule's default is read from the account until the account cache is updated, as on the existing page.
-	if ( wcpaySettings?.accountStatus?.fraudProtection ) {
-		wcpaySettings.accountStatus.fraudProtection.declineOnAVSFailure =
-			ruleset.some(
-				( rule ) => rule.key === Rules.RULE_AVS_VERIFICATION
-			);
-	}
-
 	return {
 		advanced_fraud_protection_settings: ruleset,
 		current_protection_level:
