@@ -18,10 +18,10 @@ import {
 	BorderRadiusControl,
 	EditProps,
 	isWooPayGlobalThemeSupportEligible,
-	StoreLogoControl,
 	WooPayCheckoutPreview,
 	WooPayGlobalThemeSupportControl,
 } from './express-checkout-controls';
+import { StoreLogoControl } from './store-logo-control';
 import TestAccountNotice from './test-account-notice';
 import { getCurrentEntityName } from './settings-registry';
 import InlineNotice from 'wcpay/components/inline-notice';
