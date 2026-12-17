@@ -3318,8 +3318,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return null;
 		}
 
-		// An unexpanded balance transaction is only its ID, which has no exchange_rate offset.
-		$exchange_rate = $this->intent_charge->get_balance_transaction()['exchange_rate'] ?? null;
+		// An unexpanded balance transaction is only its ID, so the charge is fetched for the rate.
+		$balance_transaction = $this->intent_charge->get_balance_transaction();
+		if ( ! is_array( $balance_transaction ) ) {
+			return null;
+		}
+
+		$exchange_rate = $balance_transaction['exchange_rate'] ?? null;
 
 		// A missing, blank or zero rate falls back to fetching the charge.
 		return is_numeric( $exchange_rate ) && $exchange_rate > 0 ? $exchange_rate : null;
