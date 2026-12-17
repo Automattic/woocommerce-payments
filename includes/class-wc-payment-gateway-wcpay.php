@@ -1184,6 +1184,12 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			return false;
 		}
 
+		// WC_Payment_Gateway::is_available(), called last, is false unless the gateway is enabled.
+		// Most split gateways are disabled, so answer before the overridable per-method checks, which are then not called.
+		if ( 'yes' !== $this->enabled ) {
+			return false;
+		}
+
 		$payment_method_id         = $this->payment_method->get_id();
 		$processing_payment_method = $this->payment_methods[ $payment_method_id ];
 		if ( ! $processing_payment_method->is_enabled_at_checkout( $this->get_account_country() ) ) {
@@ -6380,27 +6386,41 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$enabled_payment_methods = [];
 		$active_payment_methods  = $this->get_upe_enabled_payment_method_statuses();
 
+		// The same for every method, so read once per call, on first use. A change to the account during the loop is not seen.
+		$account_country           = null;
+		$account_domestic_currency = null;
+
+		// When creating a payment intent, we need to ensure the currency is matching
+		// with the payment methods which are sent with the payment intent request, otherwise
+		// Stripe returns an error.
+
+		// In order to allow payment methods to be displayed in admin pages (e.g. blocks editor),
+		// we need to skip the currency check (unless force_currency_check is true).
+		// force_currency_check = 0 is_admin = 0 -> skip_currency_check = 0.
+		// force_currency_check = 0 is_admin = 1 -> skip_currency_check = 1.
+		// force_currency_check = 1 is_admin = 0 -> skip_currency_check = 0.
+		// force_currency_check = 1 is_admin = 1 -> skip_currency_check = 0.
+		$skip_currency_check = ! $force_currency_check && is_admin();
+
 		foreach ( $upe_enabled_payment_methods as $payment_method_id ) {
 			$payment_method_capability_key = $this->payment_method_capability_key_map[ $payment_method_id ] ?? 'undefined_capability_key';
 			if ( isset( $this->payment_methods[ $payment_method_id ] ) ) {
-				// When creating a payment intent, we need to ensure the currency is matching
-				// with the payment methods which are sent with the payment intent request, otherwise
-				// Stripe returns an error.
-
-				// In order to allow payment methods to be displayed in admin pages (e.g. blocks editor),
-				// we need to skip the currency check (unless force_currency_check is true).
-				// force_currency_check = 0 is_admin = 0 -> skip_currency_check = 0.
-				// force_currency_check = 0 is_admin = 1 -> skip_currency_check = 1.
-				// force_currency_check = 1 is_admin = 0 -> skip_currency_check = 0.
-				// force_currency_check = 1 is_admin = 1 -> skip_currency_check = 0.
-
-				$skip_currency_check       = ! $force_currency_check && is_admin();
 				$processing_payment_method = $this->payment_methods[ $payment_method_id ];
-				if ( $processing_payment_method->is_enabled_at_checkout( $this->get_account_country(), $skip_currency_check || $skip_amount_limits ) && ( $skip_currency_check || $processing_payment_method->is_currency_valid( $this->get_account_domestic_currency(), $order_id ) ) ) {
-					$status = $active_payment_methods[ $payment_method_capability_key ]['status'] ?? null;
-					if ( 'active' === $status ) {
-						$enabled_payment_methods[] = $payment_method_id;
+				$account_country           = $account_country ?? $this->get_account_country();
+				if ( ! $processing_payment_method->is_enabled_at_checkout( $account_country, $skip_currency_check || $skip_amount_limits ) ) {
+					continue;
+				}
+
+				if ( ! $skip_currency_check ) {
+					$account_domestic_currency = $account_domestic_currency ?? $this->get_account_domestic_currency();
+					if ( ! $processing_payment_method->is_currency_valid( $account_domestic_currency, $order_id ) ) {
+						continue;
 					}
+				}
+
+				$status = $active_payment_methods[ $payment_method_capability_key ]['status'] ?? null;
+				if ( 'active' === $status ) {
+					$enabled_payment_methods[] = $payment_method_id;
 				}
 			}
 		}
