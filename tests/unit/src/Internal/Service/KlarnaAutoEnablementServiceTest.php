@@ -115,6 +115,20 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private $payment_method_gateway_enable_throws;
 
 	/**
+	 * Whether WooPayments is enabled, or the answers to successive checks.
+	 *
+	 * @var bool|bool[]
+	 */
+	private $wcpay_enabled;
+
+	/**
+	 * Enabled Klarna gateways of other plugins.
+	 *
+	 * @var string[]
+	 */
+	private $other_klarna_gateways;
+
+	/**
 	 * Multi-Currency instance the service finds, null when Multi-Currency is off.
 	 *
 	 * @var MultiCurrency|MockObject|null
@@ -139,6 +153,8 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->payment_method_gateway_enable_throws = false;
 		$this->account_data                         = self::LIVE_ACCOUNT;
 		$this->multi_currency                       = null;
+		$this->wcpay_enabled                        = true;
+		$this->other_klarna_gateways                = [];
 		update_option( 'woocommerce_currency', self::ACCOUNT_CURRENCY );
 
 		$this->mock_capability_request_service = $this->createMock( PaymentMethodCapabilityRequestService::class );
@@ -332,6 +348,9 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			case 'not_available':
 				$this->available_payment_methods = [ 'card' ];
 				break;
+			case 'duplicate_gateway':
+				$this->other_klarna_gateways = [ 'kco' ];
+				break;
 			case 'currency_required':
 				update_option( 'woocommerce_currency', self::OTHER_CURRENCY );
 				$this->multi_currency = $this->create_multi_currency_mock( [ self::OTHER_CURRENCY ] );
@@ -354,6 +373,8 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			'not available, on retry'     => [ 'not_available', self::DUE_RETRY_STATE ],
 			'currency required'           => [ 'currency_required', false ],
 			'currency required, on retry' => [ 'currency_required', self::DUE_RETRY_STATE ],
+			'duplicate gateway'           => [ 'duplicate_gateway', false ],
+			'duplicate gateway, on retry' => [ 'duplicate_gateway', self::DUE_RETRY_STATE ],
 		];
 	}
 
@@ -885,6 +906,67 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		}
 	}
 
+	/**
+	 * @dataProvider provider_stored_states_before_request
+	 *
+	 * @param array|bool $stored_state Stored state.
+	 */
+	public function test_refresh_waits_while_woopayments_is_disabled( $stored_state ) {
+		update_option( self::OPTION_NAME, $stored_state );
+		$this->wcpay_enabled = false;
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT_WITH_ACTIVE_CAPABILITY );
+
+		$this->assertSame( $stored_state, get_option( self::OPTION_NAME ) );
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+	}
+
+	public function provider_stored_states_before_request(): array {
+		return [
+			'first request' => [ false ],
+			'due retry'     => [ self::DUE_RETRY_STATE ],
+		];
+	}
+
+	public function test_activation_tries_again_later_when_woopayments_was_disabled_meanwhile() {
+		$this->set_requested_state();
+		$this->wcpay_enabled = false;
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'requested', $state['status'] );
+		$this->assertSame( 1, $state['attempts'] );
+		$this->assertEqualsWithDelta( time() + DAY_IN_SECONDS, $state['retry_at'], 5 );
+	}
+
+	public function test_immediate_activation_tries_again_later_when_reloaded_settings_show_woopayments_disabled() {
+		// Enabled in the settings read at the start of the request, disabled once activation reads them again.
+		$this->wcpay_enabled = [ true, false ];
+		$this->mock_capability_request_service->method( 'schedule_request' )->willReturn( true );
+
+		$this->sut->maybe_start( self::LIVE_ACCOUNT_WITH_ACTIVE_CAPABILITY );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'requested', $state['status'] );
+		$this->assertSame( 1, $state['attempts'] );
+	}
+
+	public function test_activation_skips_when_another_klarna_gateway_was_enabled_meanwhile() {
+		$this->set_requested_state();
+		$this->other_klarna_gateways = [ 'kco' ];
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'skipped', $state['status'] );
+		$this->assertSame( 'duplicate_gateway', $state['reason'] );
+	}
+
 	public function test_activation_skips_when_store_stopped_selling_in_account_currency() {
 		$this->set_requested_state();
 		// The merchant changed the store currency while the request was pending.
@@ -1086,9 +1168,12 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private function create_gateway_with_stored_settings() {
 		$gateway = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
 			->disableOriginalConstructor()
-			->onlyMethods( [ 'get_upe_available_payment_methods', 'get_account_domestic_currency' ] )
+			->onlyMethods( [ 'get_upe_available_payment_methods', 'get_account_domestic_currency', 'is_enabled', 'find_other_plugin_gateways' ] )
 			->getMock();
 		$gateway->method( 'get_account_domestic_currency' )->willReturn( self::ACCOUNT_CURRENCY );
+		// WooPayments is on; the stored `enabled` setting stands for Klarna's gateway, which shares this instance.
+		$gateway->method( 'is_enabled' )->willReturn( true );
+		$gateway->method( 'find_other_plugin_gateways' )->willReturn( [] );
 		$gateway->id = 'wcpay_klarna_auto_enablement_test';
 		// As the card gateway, which loads its settings without looking up its payment method.
 		$stripe_id = new \ReflectionProperty( WC_Payment_Gateway_WCPay::class, 'stripe_id' );
@@ -1180,6 +1265,17 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$gateway->method( 'get_option_key' )->willReturn( self::SETTINGS_KEY );
 		$gateway->method( 'get_account_domestic_currency' )->willReturn( strtolower( self::ACCOUNT_CURRENCY ) );
+		$gateway->method( 'is_enabled' )->willReturnCallback(
+			function () {
+				return is_array( $this->wcpay_enabled ) ? array_shift( $this->wcpay_enabled ) : $this->wcpay_enabled;
+			}
+		);
+		$gateway->method( 'find_other_plugin_gateways' )->willReturnCallback(
+			function ( $payment_method_id ) {
+				$this->assertSame( 'klarna', $payment_method_id );
+				return $this->other_klarna_gateways;
+			}
+		);
 		$gateway->method( 'get_payment_method_capability_key_map' )->willReturn( [ self::PAYMENT_METHOD => self::CAPABILITY_KEY ] );
 		$gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturnCallback(
 			function () {

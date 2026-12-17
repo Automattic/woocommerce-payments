@@ -260,8 +260,9 @@ class KlarnaAutoEnablementService {
 			return;
 		}
 
-		// The account or store may still go live, so a non-live environment leaves the state untouched.
-		if ( ! $this->is_live_environment( $account ) ) {
+		// The account or store may still go live, and the merchant may turn WooPayments back on, so both leave the
+		// state untouched. Klarna enabled while WooPayments is off would appear at checkout unannounced when it is on.
+		if ( ! $this->is_live_environment( $account ) || ! $this->gateway->is_enabled() ) {
 			return;
 		}
 
@@ -282,6 +283,11 @@ class KlarnaAutoEnablementService {
 
 		if ( ! $this->store_sells_in_account_currency() ) {
 			$this->end( $state, self::STATUS_SKIPPED, 'currency_required' );
+			return;
+		}
+
+		if ( $this->has_other_klarna_gateway() ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'duplicate_gateway' );
 			return;
 		}
 
@@ -349,6 +355,7 @@ class KlarnaAutoEnablementService {
 	 * @return void
 	 */
 	private function retry_later( array $state, string $reason ): void {
+		$state['status']   = self::STATUS_REQUESTED;
 		$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
 		if ( $state['attempts'] >= self::MAX_ATTEMPTS ) {
 			$this->end( $state, self::STATUS_FAILED, $reason );
@@ -382,13 +389,21 @@ class KlarnaAutoEnablementService {
 
 		$gateways = $this->get_gateways_with_current_settings( $klarna_gateway );
 
-		// The merchant may have enabled Klarna or changed the store's currencies meanwhile.
+		// The merchant may have changed the store meanwhile. Checked after the settings are read again.
+		if ( ! $this->gateway->is_enabled() ) {
+			$this->retry_later( $state, 'wcpay_disabled' );
+			return;
+		}
 		if ( $this->is_klarna_enabled() ) {
 			$this->end( $state, self::STATUS_SKIPPED, 'already_enabled' );
 			return;
 		}
 		if ( ! $this->store_sells_in_account_currency() ) {
 			$this->end( $state, self::STATUS_SKIPPED, 'currency_required' );
+			return;
+		}
+		if ( $this->has_other_klarna_gateway() ) {
+			$this->end( $state, self::STATUS_SKIPPED, 'duplicate_gateway' );
 			return;
 		}
 
@@ -472,6 +487,15 @@ class KlarnaAutoEnablementService {
 		return $multi_currency instanceof MultiCurrency
 			&& $multi_currency->is_initialized()
 			&& isset( $multi_currency->get_enabled_currencies()[ $account_currency ] );
+	}
+
+	/**
+	 * Whether another plugin's Klarna gateway is enabled, so shoppers would see Klarna twice.
+	 *
+	 * @return bool
+	 */
+	private function has_other_klarna_gateway(): bool {
+		return [] !== $this->gateway->find_other_plugin_gateways( Payment_Method::KLARNA );
 	}
 
 	/**
