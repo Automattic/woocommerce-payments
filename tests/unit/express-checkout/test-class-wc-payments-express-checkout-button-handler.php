@@ -95,7 +95,7 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 
 	public function test_scripts_load_express_checkout_on_the_order_pay_page_with_an_empty_order_received_argument() {
 		$this->use_empty_cart();
-		// With both endpoints in the request the assets still load: the shortcode checkout renders the payment form there.
+		// With both endpoints in the request the assets still load: the shortcode checkout gives order-pay priority and can show the payment form.
 		$this->view_checkout_endpoint(
 			[
 				'order-pay'      => '7727',

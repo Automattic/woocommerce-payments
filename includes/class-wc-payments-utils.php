@@ -1663,7 +1663,7 @@ class WC_Payments_Utils {
 	/**
 	 * Whether WooPayments may hold back the checkout scripts and styles that only serve a payment form: true on the
 	 * order-received endpoint, unless order-pay is also in the request. Then the assets still load, as before: the
-	 * shortcode checkout renders the payment form there, while a block theme shows the order confirmation.
+	 * shortcode checkout gives order-pay priority and can show the payment form, while a block theme shows the order confirmation.
 	 *
 	 * Internal to WooPayments: not a page-type check for other code, and it may change with the assets it gates.
 	 * (Not tagged `@internal`: for a class in the global namespace, PHPStan then rejects every caller outside it.)
