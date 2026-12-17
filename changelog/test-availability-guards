@@ -1,4 +1,3 @@
 Significance: patch
 Type: dev
-
-PHPUnit tests: Verify payment method availability against capability status, forced currency checks and gateways switched off by their method list.
+Comment: PHPUnit tests - Verify payment method availability against capability status, forced currency checks and gateways switched off by their method list.
