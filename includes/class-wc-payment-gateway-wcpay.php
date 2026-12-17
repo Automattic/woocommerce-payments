@@ -6147,21 +6147,21 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 		$account_country           = null;
 		$account_domestic_currency = null;
 
+		// When creating a payment intent, we need to ensure the currency is matching
+		// with the payment methods which are sent with the payment intent request, otherwise
+		// Stripe returns an error.
+
+		// In order to allow payment methods to be displayed in admin pages (e.g. blocks editor),
+		// we need to skip the currency check (unless force_currency_check is true).
+		// force_currency_check = 0 is_admin = 0 -> skip_currency_check = 0.
+		// force_currency_check = 0 is_admin = 1 -> skip_currency_check = 1.
+		// force_currency_check = 1 is_admin = 0 -> skip_currency_check = 0.
+		// force_currency_check = 1 is_admin = 1 -> skip_currency_check = 0.
+		$skip_currency_check = ! $force_currency_check && is_admin();
+
 		foreach ( $upe_enabled_payment_methods as $payment_method_id ) {
 			$payment_method_capability_key = $this->payment_method_capability_key_map[ $payment_method_id ] ?? 'undefined_capability_key';
 			if ( isset( $this->payment_methods[ $payment_method_id ] ) ) {
-				// When creating a payment intent, we need to ensure the currency is matching
-				// with the payment methods which are sent with the payment intent request, otherwise
-				// Stripe returns an error.
-
-				// In order to allow payment methods to be displayed in admin pages (e.g. blocks editor),
-				// we need to skip the currency check (unless force_currency_check is true).
-				// force_currency_check = 0 is_admin = 0 -> skip_currency_check = 0.
-				// force_currency_check = 0 is_admin = 1 -> skip_currency_check = 1.
-				// force_currency_check = 1 is_admin = 0 -> skip_currency_check = 0.
-				// force_currency_check = 1 is_admin = 1 -> skip_currency_check = 0.
-
-				$skip_currency_check       = ! $force_currency_check && is_admin();
 				$processing_payment_method = $this->payment_methods[ $payment_method_id ];
 				$account_country           = $account_country ?? $this->get_account_country();
 				if ( ! $processing_payment_method->is_enabled_at_checkout( $account_country, $skip_currency_check || $skip_amount_limits ) ) {
