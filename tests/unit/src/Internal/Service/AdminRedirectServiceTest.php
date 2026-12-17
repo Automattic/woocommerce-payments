@@ -10,6 +10,7 @@ namespace WCPay\Tests\Internal\Service;
 use Automattic\Jetpack\Connection\Tokens;
 use Automattic\Jetpack\Constants;
 use WC_Payments;
+use WCPay\Internal\Logger;
 use WCPay\Internal\Proxy\HooksProxy;
 use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Service\AdminRedirectService;
@@ -56,6 +57,11 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 */
 	private $mock_legacy_proxy;
 
+	/**
+	 * @var Logger|\PHPUnit\Framework\MockObject\MockObject
+	 */
+	private $logger;
+
 	public function set_up() {
 		parent::set_up();
 
@@ -74,10 +80,15 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			}
 		);
 
+		$this->logger = $this->createMock( Logger::class );
+		$this->logger->method( 'can_log' )->willReturn( true );
+		wcpay_get_test_container()->replace( Logger::class, $this->logger );
+
 		$this->sut = new AdminRedirectService( $this->mock_legacy_proxy, new HooksProxy() );
 	}
 
 	public function tear_down() {
+		wcpay_get_test_container()->reset_replacement( Logger::class );
 		$this->tear_down_redirects();
 		update_option( 'home', $this->original_home );
 		update_option( 'siteurl', $this->original_siteurl );
@@ -124,6 +135,8 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_checking_a_signed_link_leaves_locked_connection_tokens_in_place() {
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: locked blog token.', 'warning' );
+
 		( new Tokens() )->set_lock();
 		update_option( 'siteurl', 'https://other.example' );
 		$_GET   = $this->signed_query( 'overview' );
@@ -319,6 +332,59 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 				},
 			],
 		];
+	}
+
+	public function test_rejected_links_log_once_per_reason_without_request_values() {
+		$this->logger->expects( $this->exactly( 3 ) )->method( 'log' )->withConsecutive(
+			[ 'Rejected WooPayments email link: signature mismatch.', 'warning' ],
+			[ 'Rejected WooPayments email link: missing blog ID.', 'warning' ],
+			[ 'Rejected WooPayments email link: missing blog token.', 'warning' ]
+		);
+
+		$_GET       = $this->signed_query( 'payout', [ 'id' => 'po_123' ] );
+		$_GET['id'] = 'po_456';
+		$this->sut->maybe_redirect();
+		$this->sut->maybe_redirect();
+
+		$this->jetpack_options['id'] = false;
+		$this->sut->maybe_redirect();
+
+		$this->jetpack_options['id']         = self::BLOG_ID;
+		$this->jetpack_options['blog_token'] = false;
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
+	}
+
+	public function test_disabled_logging_does_not_suppress_the_next_rejection() {
+		$disabled = $this->createMock( Logger::class );
+		$disabled->method( 'can_log' )->willReturn( false );
+		$disabled->expects( $this->never() )->method( 'log' );
+		wcpay_get_test_container()->replace( Logger::class, $disabled );
+
+		$_GET               = $this->signed_query( 'overview' );
+		$_GET['utm_source'] = 'email';
+		$this->sut->maybe_redirect();
+
+		wcpay_get_test_container()->replace( Logger::class, $this->logger );
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: signature mismatch.', 'warning' );
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
+	}
+
+	public function test_unsigned_and_authorized_links_do_not_log_rejections() {
+		$this->logger->expects( $this->never() )->method( 'log' );
+
+		$_GET = [ AdminRedirectService::REDIRECT_QUERY_ARG => 'overview' ];
+		$this->sut->maybe_redirect();
+
+		$_GET = $this->signed_query( 'overview' );
+		$this->run_redirect();
+
+		$this->log_in_store_manager();
+		$_GET[ AdminRedirectService::SIGNATURE_QUERY_ARG ] = 'invalid';
+		$this->run_redirect();
 	}
 
 	public function test_signature_from_another_site_does_not_redirect_a_visitor() {

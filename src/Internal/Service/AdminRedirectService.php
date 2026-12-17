@@ -14,6 +14,8 @@ use WC_Payments;
 use WC_Payments_Admin_Settings;
 use WCPay\Internal\Proxy\HooksProxy;
 use WCPay\Internal\Proxy\LegacyProxy;
+use WCPay\Logger;
+use WP_Error;
 
 /**
  * Sends links from WooPayments emails to a WooPayments admin page:
@@ -42,6 +44,7 @@ class AdminRedirectService {
 
 	/**
 	 * Version label of the signature scheme. Used as the HKDF label and the first line of the signed message.
+	 * Adding tracking parameters after WordPress.com signs the query breaks the signature.
 	 */
 	public const SIGNATURE_PURPOSE = 'woopayments-admin-redirect-v1';
 
@@ -216,20 +219,33 @@ class AdminRedirectService {
 	 */
 	public function is_signed( string $type, array $query ): bool {
 		$signature = $query[ self::SIGNATURE_QUERY_ARG ] ?? null;
+		if ( null === $signature ) {
+			return false;
+		}
 		if ( ! is_string( $signature ) || '' === $signature ) {
+			$this->log_rejection( 'invalid signature format' );
 			return false;
 		}
 
 		unset( $query[ self::REDIRECT_QUERY_ARG ], $query[ self::SIGNATURE_QUERY_ARG ] );
 		foreach ( $query as $value ) {
 			if ( ! is_string( $value ) ) {
+				$this->log_rejection( 'invalid query parameter' );
 				return false;
 			}
 		}
 
-		$expected = $this->get_signature( $type, $query );
+		$expected = $this->calculate_signature( $type, $query );
+		if ( is_wp_error( $expected ) ) {
+			$this->log_rejection( $expected->get_error_message() );
+			return false;
+		}
+		if ( ! hash_equals( $expected, $signature ) ) {
+			$this->log_rejection( 'signature mismatch' );
+			return false;
+		}
 
-		return null !== $expected && hash_equals( $expected, $signature );
+		return true;
 	}
 
 	/**
@@ -241,37 +257,9 @@ class AdminRedirectService {
 	 * @return string|null Lowercase hex HMAC-SHA256.
 	 */
 	public function get_signature( string $type, array $params ): ?string {
-		$blog_id = $this->legacy_proxy->call_static( 'Jetpack_Options', 'get_option', 'id' );
-		if ( ! ( is_int( $blog_id ) || is_string( $blog_id ) ) || '' === (string) $blog_id ) {
-			return null;
-		}
+		$signature = $this->calculate_signature( $type, $params );
 
-		$tokens = new Tokens();
-		// Looking up a locked token would disconnect the site.
-		if ( $tokens->is_locked() ) {
-			return null;
-		}
-
-		// Without a key, Jetpack returns a special `;`-prefixed token from JETPACK_BLOG_TOKEN before the
-		// blog token, which isn't the one WordPress.com signs with.
-		$token      = $tokens->get_access_token( false, Tokens::MAGIC_NORMAL_TOKEN_KEY );
-		$blog_token = $token->secret ?? null;
-		if ( ! is_string( $blog_token ) || '' === $blog_token ) {
-			return null;
-		}
-
-		ksort( $params );
-		$message = implode(
-			"\n",
-			[
-				self::SIGNATURE_PURPOSE,
-				(string) $blog_id,
-				$type,
-				http_build_query( $params, '', '&', PHP_QUERY_RFC3986 ),
-			]
-		);
-
-		return hash_hmac( 'sha256', $message, hash_hkdf( 'sha256', $blog_token, 32, self::SIGNATURE_PURPOSE ) );
+		return is_string( $signature ) ? $signature : null;
 	}
 
 	/**
@@ -364,6 +352,66 @@ class AdminRedirectService {
 			default:
 				return null;
 		}
+	}
+
+	/**
+	 * Signs a link or explains why the connection cannot sign it.
+	 *
+	 * @param string                $type   Destination type.
+	 * @param array<string, string> $params Signed query parameters.
+	 * @return string|WP_Error
+	 */
+	private function calculate_signature( string $type, array $params ) {
+		$blog_id = $this->legacy_proxy->call_static( 'Jetpack_Options', 'get_option', 'id' );
+		if ( ! ( is_int( $blog_id ) || is_string( $blog_id ) ) || '' === (string) $blog_id ) {
+			return new WP_Error( 'missing_blog_id', 'missing blog ID' );
+		}
+
+		$tokens = new Tokens();
+		// Looking up a locked token would disconnect the site.
+		if ( $tokens->is_locked() ) {
+			return new WP_Error( 'locked_blog_token', 'locked blog token' );
+		}
+
+		// Without a key, Jetpack returns a special `;`-prefixed token from JETPACK_BLOG_TOKEN before the
+		// blog token, which isn't the one WordPress.com signs with.
+		$token      = $tokens->get_access_token( false, Tokens::MAGIC_NORMAL_TOKEN_KEY );
+		$blog_token = $token->secret ?? null;
+		if ( ! is_string( $blog_token ) || '' === $blog_token ) {
+			return new WP_Error( 'missing_blog_token', 'missing blog token' );
+		}
+
+		ksort( $params );
+		$message = implode(
+			"\n",
+			[
+				self::SIGNATURE_PURPOSE,
+				(string) $blog_id,
+				$type,
+				http_build_query( $params, '', '&', PHP_QUERY_RFC3986 ),
+			]
+		);
+
+		return hash_hmac( 'sha256', $message, hash_hkdf( 'sha256', $blog_token, 32, self::SIGNATURE_PURPOSE ) );
+	}
+
+	/**
+	 * Logs the first rejection per reason in a five-minute window.
+	 *
+	 * @param string $reason Fixed reason without any link or token data.
+	 */
+	private function log_rejection( string $reason ): void {
+		if ( ! $this->legacy_proxy->call_static( Logger::class, 'can_log' ) ) {
+			return;
+		}
+
+		$key = 'wcpay_redirect_' . sanitize_key( str_replace( ' ', '_', $reason ) );
+		if ( false !== get_transient( $key ) ) {
+			return;
+		}
+
+		set_transient( $key, 1, 5 * MINUTE_IN_SECONDS );
+		$this->legacy_proxy->call_static( Logger::class, 'warning', 'Rejected WooPayments email link: ' . $reason . '.' );
 	}
 
 	/**
