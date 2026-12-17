@@ -6,6 +6,7 @@
  */
 
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Payment_Method;
 
 /**
  * Class WC_Helper_Intention.
@@ -149,6 +150,55 @@ class WC_Helper_Intention {
 		);
 
 		return $intention;
+	}
+
+	/**
+	 * Create a successful processor reply with its captured charge.
+	 *
+	 * @param array      $fields                 Overrides for the intent fields.
+	 * @param array|null $payment_method_details Card details supplied by the charge.
+	 * @return array
+	 */
+	public static function payment_intent_response( array $fields = [], ?array $payment_method_details = null ): array {
+		$intent            = wp_parse_args(
+			$fields,
+			[
+				'id'             => 'pi_mock',
+				'amount'         => 5000,
+				'currency'       => 'usd',
+				'customer'       => 'cus_mock',
+				'payment_method' => 'pm_mock',
+				'created'        => 1653073538,
+				'status'         => Intent_Status::SUCCEEDED,
+				'client_secret'  => 'pi_mock_secret_mock',
+				'metadata'       => [ 'subscription_payment' => 'no' ],
+			]
+		);
+		$intent['charges'] = [
+			'total_count' => 1,
+			'data'        => [
+				[
+					'id'                     => 'ch_mock',
+					'created'                => $intent['created'],
+					'amount'                 => $intent['amount'],
+					'amount_captured'        => $intent['amount'],
+					'currency'               => $intent['currency'],
+					'payment_intent'         => $intent['id'],
+					'payment_method'         => $intent['payment_method'],
+					'payment_method_details' => $payment_method_details ?? [
+						'type' => Payment_Method::CARD,
+						'card' => [
+							'network' => 'visa',
+							'funding' => 'credit',
+						],
+					],
+					'paid'                   => true,
+					'captured'               => true,
+					'status'                 => Intent_Status::SUCCEEDED,
+				],
+			],
+		];
+		return $intent;
 	}
 
 	/**

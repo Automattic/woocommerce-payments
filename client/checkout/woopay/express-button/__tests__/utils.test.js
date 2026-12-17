@@ -16,22 +16,39 @@ const STORE_MESSAGE = 'WooPay couldn’t load this order.';
 
 describe( 'showErrorMessage', () => {
 	const createNotice = jest.fn();
+	let originalWp;
+	let originalWcSettings;
+	let noticesWrapper;
 
 	beforeEach( () => {
+		originalWp = Object.getOwnPropertyDescriptor( window, 'wp' );
+		originalWcSettings = Object.getOwnPropertyDescriptor(
+			window,
+			'wcSettings'
+		);
 		global.wcSettings = { wcBlocksConfig: {} };
 		global.wp = {
 			data: { dispatch: jest.fn( () => ( { createNotice } ) ) },
 		};
-		global.fetch = jest.fn( () =>
-			Promise.resolve( { json: () => ( { success: false } ) } )
-		);
+		jest.spyOn( global, 'fetch' ).mockResolvedValue( {
+			json: () => ( { success: false } ),
+		} );
 	} );
 
 	afterEach( () => {
-		document.body.innerHTML = '';
-		delete global.wcSettings;
-		delete global.wp;
-		jest.clearAllMocks();
+		noticesWrapper?.remove();
+		noticesWrapper = undefined;
+		for ( const [ key, descriptor ] of [
+			[ 'wp', originalWp ],
+			[ 'wcSettings', originalWcSettings ],
+		] ) {
+			if ( descriptor ) {
+				Object.defineProperty( window, key, descriptor );
+			} else {
+				delete window[ key ];
+			}
+		}
+		jest.restoreAllMocks();
 	} );
 
 	test( 'adds the notice to the Blocks notice store on a Blocks checkout', () => {
@@ -46,11 +63,9 @@ describe( 'showErrorMessage', () => {
 	} );
 
 	test( 'shows the notice on the pay-for-order page, which WooCommerce renders with its shortcode', async () => {
-		document.body.innerHTML =
-			'<div class="woocommerce-notices-wrapper"></div>';
-		const noticesWrapper = document.querySelector(
-			'.woocommerce-notices-wrapper'
-		);
+		noticesWrapper = document.createElement( 'div' );
+		noticesWrapper.className = 'woocommerce-notices-wrapper';
+		document.body.appendChild( noticesWrapper );
 		noticesWrapper.scrollIntoView = jest.fn();
 		global.fetch.mockImplementation( () =>
 			Promise.resolve( {

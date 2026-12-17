@@ -64,6 +64,44 @@ export const validateEmail = ( value ) => {
 	return /^[a-z][a-z\d-]*[a-z\d]$/i.test( topLevelDomain );
 };
 
+/**
+ * Returns a WooPay redirect URL only when it is a WooPay checkout URL.
+ *
+ * Redirect URLs reach the checkout page through iframe messages, so they are
+ * checked before the page navigates to them: they must be the `/woopay/` page
+ * on the WooPay host, with a session key and no query args other than the
+ * ones WooPay adds, as WooPay builds them.
+ *
+ * @param {*} url The redirect URL to check.
+ *
+ * @return {string|null} The normalized URL, or null when it isn't a WooPay checkout URL.
+ */
+export const getWooPayRedirectUrl = ( url ) => {
+	try {
+		const parsedUrl = new URL( url );
+		const woopayOrigin = new URL( getConfig( 'woopayHost' ) ).origin;
+		const allowedArgs = [ 'platform_checkout_key', 'user_session' ];
+
+		if (
+			! [ 'https:', 'http:' ].includes( parsedUrl.protocol ) ||
+			parsedUrl.origin !== woopayOrigin ||
+			// A WooPay host configured with a trailing slash gives `//woopay/`.
+			parsedUrl.pathname.replace( /\/{2,}/g, '/' ) !== '/woopay/' ||
+			! parsedUrl.searchParams.get( 'platform_checkout_key' ) ||
+			// WooPay only adds these args.
+			[ ...parsedUrl.searchParams.keys() ].some(
+				( arg ) => ! allowedArgs.includes( arg )
+			)
+		) {
+			return null;
+		}
+
+		return parsedUrl.href;
+	} catch ( error ) {
+		return null;
+	}
+};
+
 export const appendRedirectionParams = ( woopayUrl ) => {
 	const isPayForOrder = window.wcpayConfig.pay_for_order;
 	const orderId = window.wcpayConfig.order_id;

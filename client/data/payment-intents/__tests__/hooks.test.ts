@@ -3,115 +3,144 @@
 /**
  * External dependencies
  */
-import { useSelect } from '@wordpress/data';
+import apiFetch from '@wordpress/api-fetch';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
+import { renderHook, waitFor } from '@testing-library/react';
+import { createElement, PropsWithChildren } from 'react';
 
 /**
  * Internal dependencies
  */
-import { usePaymentIntentWithChargeFallback } from '../';
+import { usePaymentIntentWithChargeFallback } from '..';
+import { store as paymentIntentsStore } from '../store';
+import { store as chargesStore } from '../../charges/store';
+import { store as timelineStore } from '../../timeline/store';
+import { store as warningsStore } from '../../early-fraud-warnings/store';
 import { chargeId, paymentIntentId, paymentIntentMock } from '../__fixtures__';
 
-jest.mock( '@wordpress/data' );
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-describe( 'Payment Intent hooks', () => {
-	let selectors: Record< string, () => any >;
+const mockApiFetch = jest.mocked( apiFetch );
+
+describe( 'usePaymentIntentWithChargeFallback', () => {
+	let registry: ReturnType< typeof createRegistry > & {
+		register: ( descriptor: typeof paymentIntentsStore ) => void;
+	};
 
 	beforeEach( () => {
-		selectors = {};
-
-		// The hook reads from the charges and payment-intents stores (passed as
-		// descriptors); each test sets up only the selectors its branch needs,
-		// so return them regardless of which store is selected.
-		const selectMock = jest.fn( () => selectors );
-
-		( useSelect as jest.Mock ).mockImplementation(
-			( cb: ( callback: any ) => jest.Mock ) => cb( selectMock )
-		);
-
-		jest.spyOn(
-			// eslint-disable-next-line @typescript-eslint/no-var-requires
-			require( '@wordpress/data' ),
-			'useDispatch'
-		).mockReturnValue( () => {
-			return {
-				refundCharge: jest.fn(), // Mock the refundCharge function
-			};
+		registry = createRegistry() as typeof registry;
+		[
+			chargesStore,
+			paymentIntentsStore,
+			timelineStore,
+			warningsStore,
+		].forEach( ( store ) => registry.register( store ) );
+		// WP admin supplies this store. The hook test observes the request;
+		// the action tests verify the resulting notice.
+		registry.registerStore( 'core/notices', {
+			reducer: ( state = {} ) => state,
+			actions: {
+				createSuccessNotice: () => ( {
+					type: 'CREATE_SUCCESS_NOTICE',
+				} ),
+				createErrorNotice: () => ( { type: 'CREATE_ERROR_NOTICE' } ),
+			},
 		} );
 	} );
 
-	describe( 'usePaymentIntentWithChargeFallback', () => {
-		it( 'should return the correct data if a charge id is provided', async () => {
-			selectors = {
-				getPaymentIntent: jest
-					.fn()
-					.mockReturnValue( paymentIntentMock ),
-				getCharge: jest
-					.fn()
-					.mockReturnValue( paymentIntentMock.charge ),
-				getChargeError: jest.fn().mockReturnValue( {} ),
-				isResolving: jest.fn().mockReturnValue( false ),
-				hasFinishedResolution: jest.fn().mockReturnValue( true ),
-			};
+	afterEach( () => {
+		mockApiFetch.mockReset();
+	} );
 
-			const result = usePaymentIntentWithChargeFallback( chargeId );
+	const renderPayment = ( id: string ) =>
+		renderHook( () => usePaymentIntentWithChargeFallback( id ), {
+			wrapper: ( { children }: PropsWithChildren ) =>
+				createElement( RegistryProvider, {
+					value: registry,
+					children,
+				} ),
+		} );
 
-			expect( selectors.getPaymentIntent ).not.toHaveBeenCalled();
-			expect( selectors.getCharge ).toHaveBeenCalledWith( chargeId );
+	it( 'uses the charge store when given a charge ID', async () => {
+		mockApiFetch.mockResolvedValueOnce( paymentIntentMock.charge );
 
-			expect( result ).toEqual( {
+		const { result } = renderPayment( chargeId );
+
+		await waitFor( () =>
+			expect( result.current ).toStrictEqual( {
 				data: paymentIntentMock.charge,
 				doRefund: expect.any( Function ),
 				error: {},
 				isLoading: false,
-			} );
-		} );
+			} )
+		);
+		expect( mockApiFetch.mock.calls ).toStrictEqual( [
+			[ { path: '/wc/v3/payments/charges/ch_mock' } ],
+		] );
+	} );
 
-		it( 'should return the correct data if a payment intent id is provided', async () => {
-			selectors = {
-				isResolving: jest.fn().mockReturnValue( false ),
-				getPaymentIntent: jest
-					.fn()
-					.mockReturnValue( paymentIntentMock ),
-				getPaymentIntentError: jest.fn().mockReturnValue( {} ),
-				hasFinishedResolution: jest.fn().mockReturnValue( true ),
-			};
+	it( 'uses the intent store for an intent ID and forwards the refund', async () => {
+		mockApiFetch
+			.mockResolvedValueOnce( paymentIntentMock )
+			.mockResolvedValueOnce( { id: 501, amount: '89.03' } );
+		const { result, unmount } = renderPayment( paymentIntentId );
 
-			const result =
-				usePaymentIntentWithChargeFallback( paymentIntentId );
-
-			expect( selectors.getPaymentIntent ).toHaveBeenCalledWith(
-				paymentIntentId
-			);
-
-			expect( result ).toEqual( {
+		await waitFor( () =>
+			expect( result.current ).toStrictEqual( {
 				data: paymentIntentMock,
 				doRefund: expect.any( Function ),
 				error: {},
 				isLoading: false,
-			} );
-		} );
+			} )
+		);
 
-		it( 'should return an empty object if there is no payment intent data yet', async () => {
-			selectors = {
-				isResolving: jest.fn().mockReturnValue( true ),
-				getPaymentIntent: jest.fn().mockReturnValue( {} ),
-				getPaymentIntentError: jest.fn().mockReturnValue( {} ),
-				hasFinishedResolution: jest.fn().mockReturnValue( false ),
-			};
+		const { doRefund } = result.current;
+		unmount();
+		await expect(
+			doRefund(
+				{ ...paymentIntentMock.charge, amount_refunded: 0 },
+				'Item returned'
+			)
+		).resolves.toBeUndefined();
+		expect( mockApiFetch.mock.calls ).toStrictEqual( [
+			[ { path: '/wc/v3/payments/payment_intents/pi_mock' } ],
+			[
+				{
+					path: '/wc/v3/payments/refund/',
+					method: 'post',
+					data: {
+						charge_id: 'ch_mock',
+						order_id: 123,
+						amount: 8903,
+						reason: 'Item returned',
+					},
+				},
+			],
+		] );
+	} );
 
-			const result =
-				usePaymentIntentWithChargeFallback( paymentIntentId );
+	it( 'returns empty data and stays loading before resolution starts', async () => {
+		let resolvePayment!: ( value: typeof paymentIntentMock ) => void;
+		const response = new Promise< typeof paymentIntentMock >(
+			( resolve ) => {
+				resolvePayment = resolve;
+			}
+		);
+		mockApiFetch.mockReturnValueOnce( response );
+		const { result } = renderPayment( paymentIntentId );
 
-			expect( selectors.getPaymentIntent ).toHaveBeenCalledWith(
-				paymentIntentId
-			);
-
-			expect( result ).toEqual( {
+		try {
+			expect( result.current ).toStrictEqual( {
 				data: {},
 				doRefund: expect.any( Function ),
 				error: {},
 				isLoading: true,
 			} );
-		} );
+		} finally {
+			resolvePayment( paymentIntentMock );
+			await waitFor( () =>
+				expect( result.current.isLoading ).toBe( false )
+			);
+		}
 	} );
 } );

@@ -25,12 +25,6 @@ parameters:
 			path: includes/admin/class-wc-payments-admin.php
 
 		-
-			rawMessage: 'Parameter #1 $text of function esc_html expects string, int<1, max> given.'
-			identifier: argument.type
-			count: 2
-			path: includes/admin/class-wc-payments-admin.php
-
-		-
 			rawMessage: 'Call to function property_exists() with WP_REST_Response and ''data'' will always evaluate to true.'
 			identifier: function.alreadyNarrowedType
 			count: 1
@@ -63,12 +57,6 @@ parameters:
 		-
 			rawMessage: Instanceof between WC_Order_Refund|false|null and WC_Order will always evaluate to false.
 			identifier: instanceof.alwaysFalse
-			count: 1
-			path: includes/admin/class-wc-rest-payments-refunds-controller.php
-
-		-
-			rawMessage: 'Method WC_REST_Payments_Refunds_Controller::process_order_refund() never returns false so it can be removed from the return type.'
-			identifier: return.unusedType
 			count: 1
 			path: includes/admin/class-wc-rest-payments-refunds-controller.php
 
@@ -262,12 +250,6 @@ parameters:
 			rawMessage: 'Parameter #1 $subscription of static method WC_Subscriptions_Change_Payment_Gateway::update_payment_method() expects WC_Subscription, WC_Order|null given.'
 			identifier: argument.type
 			count: 1
-			path: includes/class-wc-payment-gateway-wcpay.php
-
-		-
-			rawMessage: 'Parameter #1 $text of function esc_attr expects string, int given.'
-			identifier: argument.type
-			count: 2
 			path: includes/class-wc-payment-gateway-wcpay.php
 
 		-
@@ -637,12 +619,6 @@ parameters:
 			path: includes/class-wc-payments-session-service.php
 
 		-
-			rawMessage: 'Parameter #1 $text of function esc_html expects string, int given.'
-			identifier: argument.type
-			count: 1
-			path: includes/class-wc-payments-status.php
-
-		-
 			rawMessage: Ternary operator condition is always true.
 			identifier: ternary.alwaysTrue
 			count: 1
@@ -759,12 +735,6 @@ parameters:
 		-
 			rawMessage: 'Call to function method_exists() with WC_Product_Booking and ''get_requires…'' will always evaluate to true.'
 			identifier: function.alreadyNarrowedType
-			count: 1
-			path: includes/class-wc-payments-woopay-button-handler.php
-
-		-
-			rawMessage: 'Parameter #1 $text of function esc_attr expects string, bool given.'
-			identifier: argument.type
 			count: 1
 			path: includes/class-wc-payments-woopay-button-handler.php
 
@@ -1213,12 +1183,6 @@ parameters:
 			path: includes/multi-currency/Analytics.php
 
 		-
-			rawMessage: 'Parameter #1 $text of function esc_attr expects string, float given.'
-			identifier: argument.type
-			count: 1
-			path: includes/multi-currency/AsyncPriceRenderer.php
-
-		-
 			rawMessage: 'Call to function is_array() with array<WC_Order|WC_Order_Refund> will always evaluate to true.'
 			identifier: function.alreadyNarrowedType
 			count: 1
@@ -1303,12 +1267,6 @@ parameters:
 			path: includes/multi-currency/Compatibility/WooCommerceSubscriptions.php
 
 		-
-			rawMessage: 'Parameter #2 $args of function register_block_type expects array{api_version?: string, title?: string, category?: string|null, parent?: array<string>|null, ancestor?: array<string>|null, allowed_blocks?: array<string>|null, icon?: string|null, description?: string, ...}, array{api_version: ''3'', editor_script: ''woocommerce…'', render_callback: array{$this(WCPay\MultiCurrency\CurrencySwitcherBlock), ''render_block_widget''}, attributes: array{symbol: array{type: ''boolean'', default: true}, flag: array{type: ''boolean'', default: false}, fontSize: array{type: ''integer'', default: 14}, fontLineHeight: array{type: ''number'', default: 1.5}, fontColor: array{type: ''string'', default: ''#000000''}, border: array{type: ''boolean'', default: true}, borderRadius: array{type: ''integer'', default: 3}, borderColor: array{type: ''string'', default: ''#000000''}, ...}} given.'
-			identifier: argument.type
-			count: 1
-			path: includes/multi-currency/CurrencySwitcherBlock.php
-
-		-
 			rawMessage: Action callback returns mixed but should not return anything.
 			identifier: return.void
 			count: 1
@@ -1377,12 +1335,6 @@ parameters:
 		-
 			rawMessage: If condition is always true.
 			identifier: if.alwaysTrue
-			count: 1
-			path: includes/multi-currency/MultiCurrency.php
-
-		-
-			rawMessage: 'Parameter #1 $text of function esc_html expects string, int given.'
-			identifier: argument.type
 			count: 1
 			path: includes/multi-currency/MultiCurrency.php
 
@@ -1611,7 +1563,7 @@ parameters:
 		-
 			rawMessage: 'Call to function is_array() with array will always evaluate to true.'
 			identifier: function.alreadyNarrowedType
-			count: 2
+			count: 1
 			path: includes/woopay/class-woopay-session.php
 
 		-
@@ -1623,6 +1575,12 @@ parameters:
 		-
 			rawMessage: 'Call to internal static method Automattic\WooCommerce\StoreApi\StoreApi::container() from outside its root namespace Automattic.'
 			identifier: staticMethod.internal
+			count: 1
+			path: includes/woopay/class-woopay-session.php
+
+		-
+			rawMessage: Instanceof between WC_Cart and WC_Cart will always evaluate to true.
+			identifier: instanceof.alwaysTrue
 			count: 1
 			path: includes/woopay/class-woopay-session.php
 

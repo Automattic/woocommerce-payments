@@ -20,6 +20,7 @@ import { getMatrixFields } from '../evidence-matrix';
 import { DOCUMENT_FIELD_KEYS } from '../document-field-keys';
 import type { Charge } from 'wcpay/types/charges';
 import type { DisputeReason } from 'wcpay/types/disputes';
+import { overrideProperty } from 'jest-utils/browser-state';
 
 // Mock wcpaySettings with feature flag enabled
 declare const global: {
@@ -1920,14 +1921,16 @@ const implementedCombinations: CombinationSpec[] = [
 ];
 
 describe( 'Evidence Matrix Specification Validation', () => {
+	let restoreSettings: () => void;
 	beforeEach( () => {
 		// Enable feature flag for all tests
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( global, 'wcpaySettings', {
 			featureFlags: {
 				isDisputeAdditionalEvidenceTypesEnabled: true,
 			},
-		};
+		} );
 	} );
+	afterEach( () => restoreSettings() );
 
 	describe( 'UI Document Fields (getRecommendedDocumentFields)', () => {
 		describe.each( implementedCombinations )(

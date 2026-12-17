@@ -21,6 +21,11 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	];
 
 	public function set_up() {
+		$option_keys = [ 'woocommerce_woocommerce_payments_version' ];
+		foreach ( WC_Payments::get_payment_gateway_map() as $gateway ) {
+			$option_keys[] = $gateway->get_option_key();
+		}
+		$this->capture_option_cache( ...$option_keys );
 		parent::set_up();
 
 		// Mock the main class's cache service.
@@ -47,16 +52,60 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 10, $install_actions_priority );
 	}
 
+	public function test_it_inits_subscriptions_core_before_woocommerce_loaded_is_fired() {
+		$init_priority               = has_action( 'plugins_loaded', 'wcpay_init_subscriptions_core' );
+		$woocommerce_loaded_priority = has_action( 'plugins_loaded', [ WC(), 'on_plugins_loaded' ] );
+
+		$this->assertIsInt( $init_priority );
+		$this->assertLessThan( $woocommerce_loaded_priority, $init_priority );
+	}
+
+	public function test_it_inits_subscriptions_core_again_after_woocommerce_loaded_is_fired() {
+		// A `wcpay_is_wcpay_subscriptions_enabled` callback added on `woocommerce_loaded` can only be read by a later call.
+		$early_priority = has_action( 'plugins_loaded', 'wcpay_init_subscriptions_core' );
+		remove_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', $early_priority );
+		try {
+			$late_priority = has_action( 'plugins_loaded', 'wcpay_init_subscriptions_core' );
+		} finally {
+			add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', $early_priority );
+		}
+		$woocommerce_loaded_priority = has_action( 'plugins_loaded', [ WC(), 'on_plugins_loaded' ] );
+
+		$this->assertIsInt( $late_priority );
+		$this->assertGreaterThan( $woocommerce_loaded_priority, $late_priority );
+	}
+
 	public function test_it_does_not_clean_up_deprecated_notes_on_admin_init() {
 		$this->assertFalse( has_action( 'admin_init', [ WC_Payments::class, 'remove_deprecated_notes' ] ) );
 	}
 
 	public function test_it_calls_upgrade_hook_during_upgrade() {
+		$gateways = WC_Payments::get_payment_gateway_map();
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->preserve_gateway_settings( ...array_values( $gateways ) );
+
+		$selected_gateway   = $gateways[ Payment_Method::BANCONTACT ];
+		$unselected_gateway = $gateways[ Payment_Method::EPS ];
+		foreach ( [ $selected_gateway, $unselected_gateway ] as $gateway ) {
+			$gateway->disable();
+			$gateway->update_option( 'upe_enabled_payment_method_ids', [] );
+		}
+
+		$card_gateway = $gateways[ Payment_Method::CARD ];
+		$card_gateway->update_option( 'manual_capture', 'no' );
+		$card_gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::BANCONTACT ] );
 		update_option( 'woocommerce_woocommerce_payments_version', '1.0.0' );
 
 		$upgrade_run_count = did_action( 'woocommerce_woocommerce_payments_updated' );
 		WC_Payments::install_actions();
-		$this->assertEquals( $upgrade_run_count + 1, did_action( 'woocommerce_woocommerce_payments_updated' ) );
+
+		$selected_settings   = get_option( $selected_gateway->get_option_key(), [] );
+		$unselected_settings = get_option( $unselected_gateway->get_option_key(), [] );
+		$this->assertSame( 1, did_action( 'woocommerce_woocommerce_payments_updated' ) - $upgrade_run_count );
+		$this->assertSame( 'yes', $selected_settings['enabled'] ?? null );
+		$this->assertSame( 'no', $unselected_settings['enabled'] ?? null );
+		$this->assertSame( [ 'card', 'bancontact' ], $selected_settings['upe_enabled_payment_method_ids'] ?? null );
+		$this->assertSame( [ 'card', 'bancontact' ], $unselected_settings['upe_enabled_payment_method_ids'] ?? null );
 	}
 
 	/**

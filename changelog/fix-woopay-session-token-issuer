@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Only use the WooPay session for requests that carry a Store API cart token.

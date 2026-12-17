@@ -52,6 +52,15 @@ class WC_Payments_Order_Service {
 	const INTENT_ID_META_KEY = '_intent_id';
 
 	/**
+	 * Meta key holding the intent that marked the order paid, so that intent cannot mark it paid again.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @const string
+	 */
+	const COMPLETED_INTENT_ID_META_KEY = '_wcpay_completed_intent_id';
+
+	/**
 	 * WC session key holding the payment intent the current session just paid. Written by the gateway
 	 * when a payment completes, read on the order confirmation page to recognise the genuine payer
 	 * (any WooPayments payment, not only wallets) without trusting query-string params.
@@ -220,6 +229,15 @@ class WC_Payments_Order_Service {
 	const WCPAY_TRANSACTION_FEE_META_KEY = '_wcpay_transaction_fee';
 
 	/**
+	 * Meta key used to store the currency of the WCPay transaction fee, as an uppercase code.
+	 *
+	 * The fee can be in the account's settlement currency rather than the order's.
+	 *
+	 * @const string
+	 */
+	const WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY = '_wcpay_transaction_fee_currency';
+
+	/**
 	 * Meta key used to store the mode, either 'test', or 'prod' of order.
 	 *
 	 * @see Order_Mode
@@ -299,6 +317,14 @@ class WC_Payments_Order_Service {
 	 * @const string
 	 */
 	const PAYMENT_METHOD_DETAILS_META_KEY = '_wcpay_payment_method_details';
+
+	/**
+	 * Meta key for the ID of the charge whose payment method details are cached. Other writers of the details
+	 * don't set it, and a webhook can switch the order's charge without replacing them. Removed with the details.
+	 *
+	 * @const string
+	 */
+	const PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY = '_wcpay_payment_method_details_charge_id';
 
 	/**
 	 * Meta key used to store the IPP channel from Stripe intent metadata.
@@ -917,7 +943,6 @@ class WC_Payments_Order_Service {
 		if ( 'lost' === $status ) {
 			// Use dispute summary data if available to determine refund amount.
 			$refund_amount = $order->get_remaining_refund_amount();
-			$line_items    = $order->get_items();
 			if ( ! empty( $dispute_summary ) ) {
 				$disputed_amount = isset( $dispute_summary['disputed_amount'] ) ? $dispute_summary['disputed_amount'] : 0;
 				if ( $disputed_amount > 0 ) {
@@ -929,10 +954,6 @@ class WC_Payments_Order_Service {
 
 					// Use the appropriate amount, but don't exceed order total.
 					$refund_amount = min( $refund_amount, $disputed_amount );
-					if ( $disputed_amount < (float) $order->get_total() ) {
-						// For partial disputes pass empty line_items to avoid inconsistency in the order view.
-						$line_items = [];
-					}
 				}
 			}
 
@@ -941,7 +962,7 @@ class WC_Payments_Order_Service {
 					'amount'     => $refund_amount,
 					'reason'     => __( 'Dispute lost.', 'woocommerce-payments' ),
 					'order_id'   => $order->get_id(),
-					'line_items' => $line_items,
+					'line_items' => $this->get_remaining_refund_line_items( $order, (float) $refund_amount ),
 				]
 			);
 		} elseif ( ! empty( $open_dispute_ids ) ) {
@@ -1121,6 +1142,11 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	public function enqueue_add_fee_breakdown_to_order_notes_from_webhook( WC_Order $order, string $intent_id ): void {
+		// The webhook only forwards PaymentIntents, but this method is public: other callers get the same check.
+		if ( $this->should_skip_fee_breakdown( $order->get_id(), $intent_id ) ) {
+			return;
+		}
+
 		// Card-funded too: the checkout may not have known the funding, and a payment still gets one note.
 		if ( ! $this->should_write_fee_breakdown_note_from_webhook( $order ) ) {
 			return;
@@ -1141,6 +1167,11 @@ class WC_Payments_Order_Service {
 	 * @param bool   $is_test_mode Whether to run the CRON job in test mode.
 	 */
 	public function add_fee_breakdown_to_order_notes( $order_id, $intent_id, $is_test_mode = false ) {
+		// Also covers jobs scheduled for a SetupIntent before enqueuing skipped them.
+		if ( $this->should_skip_fee_breakdown( $order_id, $intent_id ) ) {
+			return;
+		}
+
 		// Since this CRON job may have been created in test_mode, when the CRON job runs, it
 		// may lose the test_mode context. So, instead, we pass that context when creating
 		// the CRON job and apply the context here.
@@ -1272,6 +1303,167 @@ class WC_Payments_Order_Service {
 		 * @since 5.4.0
 		 */
 		do_action( 'wcpay_order_intent_id_updated' );
+	}
+
+	/**
+	 * Checks whether an intent has already marked the order paid.
+	 *
+	 * The order keeps only the latest completing intent. An earlier one, or one from before 11.4.0, is found by the
+	 * note its payment wrote, matched in any amount format and in the locales a note is written in, since a repeated
+	 * request can render the note differently from the first payment.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WC_Order $order     The order.
+	 * @param string   $intent_id The intent ID.
+	 *
+	 * @return bool
+	 */
+	public function is_order_completed_by_intent( WC_Order $order, string $intent_id ): bool {
+		if ( '' === $intent_id ) {
+			return false;
+		}
+
+		if ( $intent_id === (string) $order->get_meta( self::COMPLETED_INTENT_ID_META_KEY, true ) ) {
+			return true;
+		}
+
+		// An order that was never paid cannot have been completed by this intent.
+		if ( null === $order->get_date_paid() ) {
+			return false;
+		}
+
+		return $this->payment_completion_note_exists( $order, $intent_id );
+	}
+
+	/**
+	 * Records the intent that marks the order paid. The caller saves the order.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WC_Order $order     The order.
+	 * @param string   $intent_id The intent ID.
+	 *
+	 * @return void
+	 */
+	public function set_completed_intent_id_for_order( WC_Order $order, string $intent_id ): void {
+		$order->update_meta_data( self::COMPLETED_INTENT_ID_META_KEY, $intent_id );
+	}
+
+	/**
+	 * Looks for the success or capture note of an intent, ignoring the amount. Matches notes written in the current
+	 * locale, English, the site locale, a store manager's locale or the customer's locale.
+	 *
+	 * @param WC_Order $order     The order.
+	 * @param string   $intent_id The intent ID.
+	 *
+	 * @return bool
+	 */
+	private function payment_completion_note_exists( WC_Order $order, string $intent_id ): bool {
+		$notes = [];
+		foreach ( wc_get_order_notes( [ 'order_id' => $order->get_id() ] ) as $note ) {
+			if ( false !== strpos( $note->content, $intent_id ) ) {
+				$notes[] = $this->remove_link_targets( $note->content );
+			}
+		}
+		if ( empty( $notes ) ) {
+			return false;
+		}
+
+		$amount_placeholder = '{wcpay_amount}';
+		$current_locale     = determine_locale();
+		// Only the locales a payment note is written in. Each switch keeps that locale's translations in memory, so
+		// looping over every installed language can exhaust it on sites with many (WordPress.com has over 100).
+		$locales = array_merge( [ $current_locale, 'en_US', get_locale() ], $this->get_store_manager_locales() );
+		if ( $order->get_customer_id() ) {
+			$locales[] = get_user_locale( $order->get_customer_id() );
+		}
+		$templates = [];
+		foreach ( array_unique( $locales ) as $locale ) {
+			$switched = switch_to_locale( $locale );
+			if ( ! $switched && $locale !== $current_locale ) {
+				continue;
+			}
+
+			// With an intent ID, the note and its link never use the charge ID.
+			$templates[] = $this->generate_payment_success_note( $intent_id, '', $amount_placeholder );
+			$templates[] = $this->generate_test_mode_payment_success_note( $intent_id, '', $amount_placeholder );
+			$templates[] = $this->generate_capture_success_note( $order, $intent_id, '', $amount_placeholder );
+			$templates[] = $this->generate_zero_amount_payment_success_note( $order, $intent_id, $amount_placeholder );
+
+			if ( $switched ) {
+				restore_previous_locale();
+			}
+		}
+		// Before 6.2.0 the English notes named the plugin "WooCommerce Payments". Their translations no longer ship.
+		$templates = array_merge( $templates, str_replace( 'using WooPayments', 'using WooCommerce Payments', $templates ) );
+
+		foreach ( array_unique( $templates ) as $template ) {
+			$template = $this->remove_link_targets( $template );
+			$parts    = explode( $amount_placeholder, $template, 2 );
+			foreach ( $notes as $note ) {
+				if ( 1 === count( $parts ) ? $note === $template : $this->note_matches_around_amount( $note, $parts[0], $parts[1] ) ) {
+					return true;
+				}
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Returns the profile locales of users who can capture payments, since a capture note is written in the locale
+	 * of the user who captured it.
+	 *
+	 * @return string[]
+	 */
+	private function get_store_manager_locales(): array {
+		$user_ids = get_users(
+			[
+				'capability'  => 'manage_woocommerce',
+				'fields'      => 'ID',
+				'count_total' => false,
+			]
+		);
+		$user_ids = array_map( 'intval', $user_ids );
+		update_meta_cache( 'user', $user_ids );
+
+		$locales = [];
+		foreach ( $user_ids as $user_id ) {
+			$locale = get_user_meta( $user_id, 'locale', true );
+			if ( is_string( $locale ) && '' !== $locale ) {
+				$locales[] = $locale;
+			}
+		}
+
+		return $locales;
+	}
+
+	/**
+	 * Removes link targets from note HTML. The link text still names the intent, while the admin URL in the target
+	 * changes with the site's scheme and domain.
+	 *
+	 * @param string $html The note content.
+	 *
+	 * @return string
+	 */
+	private function remove_link_targets( string $html ): string {
+		return (string) preg_replace( '/ href="[^"]*"/', '', $html );
+	}
+
+	/**
+	 * Checks whether a note is the text before the amount, any amount, then the text after it.
+	 *
+	 * @param string $note   The note content.
+	 * @param string $before The text before the amount.
+	 * @param string $after  The text after the amount.
+	 *
+	 * @return bool
+	 */
+	private function note_matches_around_amount( string $note, string $before, string $after ): bool {
+		return strlen( $note ) > strlen( $before ) + strlen( $after )
+			&& 0 === strpos( $note, $before )
+			&& ( '' === $after || substr( $note, -strlen( $after ) ) === $after );
 	}
 
 	/**
@@ -1442,6 +1634,34 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
+	 * Records the order's `_wcpay_mode` with WooCommerce's `WC_Order::set_payment_mode()`, which the WC Tracker
+	 * reads to report test orders. The caller saves the order.
+	 *
+	 * WooCommerce clears that mode when a loaded order is saved with another payment method ID, unless it was
+	 * recorded on the same object first. Call this again after moving an order to another WooPayments gateway ID.
+	 *
+	 * @param WC_Order $order The order.
+	 *
+	 * @return void
+	 */
+	public function set_payment_mode_for_order( WC_Order $order ): void {
+		// Added in WooCommerce 11.5.
+		if ( ! method_exists( $order, 'set_payment_mode' ) ) {
+			return;
+		}
+
+		// Automattic\WooCommerce\Enums\PaymentMode values. The enum doesn't exist before WooCommerce 11.5.
+		$payment_modes = [
+			Order_Mode::TEST       => 'test',
+			Order_Mode::PRODUCTION => 'live',
+		];
+		$mode          = $order->get_meta( self::WCPAY_MODE_META_KEY );
+		if ( is_string( $mode ) && isset( $payment_modes[ $mode ] ) ) {
+			$order->set_payment_mode( $payment_modes[ $mode ] );
+		}
+	}
+
+	/**
 	 * Removes the payment details of an earlier WooPayments attempt from an order paid with another gateway.
 	 *
 	 * WooCommerce can reuse a pending or failed order at checkout, which keeps what an earlier WooPayments
@@ -1494,6 +1714,8 @@ class WC_Payments_Order_Service {
 
 		$order->delete_meta_data( self::CUSTOMER_ID_META_KEY );
 		$order->delete_meta_data( self::PAYMENT_METHOD_ID_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
 		$order->delete_meta_data( self::INTENT_ID_META_KEY );
 		$order->delete_meta_data( self::INTENTION_STATUS_META_KEY );
 		$order->delete_meta_data( self::WCPAY_MODE_META_KEY );
@@ -1655,6 +1877,8 @@ class WC_Payments_Order_Service {
 			$stored_order->set_payment_method( $card_gateway->id );
 			$stored_order->set_payment_method_title( $card_gateway->get_title() );
 		}
+		// WooCommerce cleared the mode when it saved the posted gateway.
+		$this->set_payment_mode_for_order( $stored_order );
 		$stored_order->save();
 
 		$this->add_note_naming_intent(
@@ -2392,6 +2616,8 @@ class WC_Payments_Order_Service {
 		$outcome                = $charge ? $charge->get_outcome() : null;
 		$risk_level             = $outcome ? $outcome['risk_level'] : null;
 
+		$this->remove_payment_method_details_for_new_intent( $order, $intent_id );
+
 		// next, save it in order meta.
 		$this->attach_intent_info_to_order__legacy( $order, $intent_id, $intent_status, $payment_method, $customer_id, $charge_id, $currency, $payment_transaction_id, $risk_level );
 
@@ -2399,7 +2625,7 @@ class WC_Payments_Order_Service {
 		if ( null !== $charge ) {
 			$payment_method_details = $charge->get_payment_method_details();
 			if ( $payment_method_details ) {
-				$this->store_payment_method_details( $order, $payment_method_details );
+				$this->store_payment_method_details_for_charge( $order, $payment_method_details, $charge_id );
 			}
 		}
 
@@ -2574,6 +2800,7 @@ class WC_Payments_Order_Service {
 
 		// Remove transaction fee since the authorization was canceled and no payment was processed.
 		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+		$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 		$order->delete_meta_data( '_wcpay_net' );
 
 		$this->update_order_status( $order, Order_Status::CANCELLED );
@@ -2589,6 +2816,12 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	private function mark_payment_completed( $order, $intent_data ) {
+		// Once the order leaves a paid status, only this stops the intent completing it again. The note checks below
+		// depend on the request's currency format and language.
+		if ( $this->is_order_completed_by_intent( $order, $intent_data['intent_id'] ) ) {
+			return;
+		}
+
 		$note = $this->is_order_in_test_mode( $order )
 			? $this->generate_test_mode_payment_success_note( $intent_data['intent_id'], $intent_data['charge_id'], $this->get_order_amount( $order ) )
 			: $this->generate_payment_success_note( $intent_data['intent_id'], $intent_data['charge_id'], $this->get_order_amount( $order ) );
@@ -2608,6 +2841,7 @@ class WC_Payments_Order_Service {
 		$this->enqueue_add_fee_breakdown_to_order_notes( $order, $intent_data['intent_id'], $intent_data['amazon_pay_funding_type'] ?? null );
 
 		$this->update_fraud_data_for_successful_payment( $order, $intent_data );
+		$this->set_completed_intent_id_for_order( $order, $intent_data['intent_id'] );
 		$this->update_order_status( $order, 'payment_complete', $intent_data['intent_id'] );
 		$order->add_order_note( $note );
 		$this->set_intention_status_for_order( $order, $intent_data['intent_status'] );
@@ -2820,7 +3054,13 @@ class WC_Payments_Order_Service {
 	 */
 	private function mark_payment_capture_completed( $order, $intent ) {
 		$intent_id = $intent->get_id();
-		$note      = $this->generate_capture_success_note( $order, $intent_id, $intent->get_charge()->get_id() );
+		$charge_id = $intent->get_charge()->get_id();
+
+		if ( $this->is_order_completed_by_intent( $order, $intent_id ) ) {
+			return;
+		}
+
+		$note = $this->generate_capture_success_note( $order, $intent_id, $charge_id );
 
 		if ( $this->order_note_exists( $order, $note ) ) {
 			return;
@@ -2841,6 +3081,7 @@ class WC_Payments_Order_Service {
 			$this->set_fraud_meta_box_type_for_order( $order, $fraud_meta_box_type );
 		}
 		$this->attach_transaction_fee_to_order( $order, $intent->get_charge() );
+		$this->set_completed_intent_id_for_order( $order, $intent_id );
 		$this->update_order_status( $order, 'payment_complete', $intent_id );
 		$order->add_order_note( $note );
 		$this->set_intention_status_for_order( $order, $intent->get_status() );
@@ -2922,6 +3163,7 @@ class WC_Payments_Order_Service {
 						$fee_breakdown_v1['totals']['fee']['currency']
 					)
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $fee_breakdown_v1['totals']['fee']['currency'] ) );
 				if ( isset( $fee_breakdown_v1['totals']['net']['amount'], $fee_breakdown_v1['totals']['net']['currency'] ) ) {
 					$order->update_meta_data(
 						'_wcpay_net',
@@ -2940,6 +3182,7 @@ class WC_Payments_Order_Service {
 					self::WCPAY_TRANSACTION_FEE_META_KEY,
 					WC_Payments_Utils::interpret_stripe_amount( $charge->get_application_fee_amount(), $charge->get_currency() )
 				);
+				$order->update_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY, strtoupper( $charge->get_currency() ) );
 				$order->save_meta_data();
 			}
 		} catch ( Exception $e ) {
@@ -2981,6 +3224,7 @@ class WC_Payments_Order_Service {
 
 							// Remove transaction fee since the authorization was canceled and no payment was processed.
 							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_META_KEY );
+							$order->delete_meta_data( self::WCPAY_TRANSACTION_FEE_CURRENCY_META_KEY );
 							$order->delete_meta_data( '_wcpay_net' );
 					}
 
@@ -3051,6 +3295,22 @@ class WC_Payments_Order_Service {
 	}
 
 	/**
+	 * The merchant can change the order's gateway after authorization.
+	 *
+	 * @param WC_Order   $order          Authorized order.
+	 * @param array|null $charge_details Payment method details from the live charge, if available.
+	 * @return bool
+	 */
+	public function should_send_level3_data_for_capture( WC_Order $order, ?array $charge_details = null ): bool {
+		$type = $charge_details['type'] ?? $this->get_payment_method_details( $order )['type'] ?? null;
+		if ( empty( $type ) ) {
+			$type = str_replace( WC_Payment_Gateway_WCPay::GATEWAY_ID . '_', '', $order->get_payment_method() );
+		}
+
+		return ! in_array( $type, [ Payment_Method::AMAZON_PAY, Payment_Method::KLARNA ], true );
+	}
+
+	/**
 	 * Handles the change of an order status.
 	 *
 	 * This function is triggered when the status of an order is changed.
@@ -3097,10 +3357,17 @@ class WC_Payments_Order_Service {
 					// Canceling can't be undone and the switch may be a mistake, so the merchant decides.
 					if ( $is_open_authorization && ! $is_woopayments_order ) {
 						$transaction_url = WC_Payments_Utils::compose_transaction_url( $intent_id, $charge->get_id() );
-						$note            = sprintf(
+						// Uncaptured captures only the order's transaction ID, which the other payment method may have replaced.
+						if ( $order->get_transaction_id() === $intent_id ) {
+							/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
+							$note_text = __( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. Capture it under Payments > Transactions > Uncaptured, or let it expire.', 'woocommerce-payments' );
+						} else {
+							/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
+							$note_text = __( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. It can no longer be captured from this order and will expire.', 'woocommerce-payments' );
+						}
+						$note = sprintf(
 							WC_Payments_Utils::esc_interpolated_html(
-								/* translators: %1: the ID of a WooPayments payment, %2: payment details URL. */
-								__( 'A WooPayments authorization (<a>%1$s</a>) is still open, but this order now uses another payment method, so it was not captured. Capture it under Payments > Transactions > Uncaptured, or let it expire.', 'woocommerce-payments' ),
+								$note_text,
 								[ 'a' => ! empty( $transaction_url ) ? '<a href="%2$s" target="_blank" rel="noopener noreferrer">' : '<code>' ]
 							),
 							esc_html( WC_Payments_Utils::get_transaction_url_id( $intent_id, $charge->get_id() ) ),
@@ -3114,7 +3381,7 @@ class WC_Payments_Order_Service {
 						$request->set_amount_to_capture( WC_Payments_Utils::prepare_amount( $order->get_total(), $order->get_currency() ) );
 						// Without fresh Level 3 data, Stripe checks the capture against the data saved at
 						// authorization and refuses an edited total. Same Level 3 rule as capture_charge().
-						if ( 'woocommerce_payments_amazon_pay' !== $order->get_payment_method() ) {
+						if ( $this->should_send_level3_data_for_capture( $order, $charge->get_payment_method_details() ) ) {
 							$request->set_level3( wcpay_get_container()->get( Level3Service::class )->get_data_from_order( $order->get_id() ) );
 						}
 						$request->set_hook_args( $order );
@@ -3136,6 +3403,112 @@ class WC_Payments_Order_Service {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Builds `wc_create_refund()` line items for everything left on each line, with tax.
+	 *
+	 * When the lines don't add up to `$amount` but it refunds the rest of the order, such as
+	 * after an earlier lump-sum refund, only the quantities are refunded. Otherwise returns an
+	 * empty array, so the caller records a lump-sum refund.
+	 *
+	 * @param WC_Order $order  The order being refunded.
+	 * @param float    $amount The refund amount, in the order currency.
+	 *
+	 * @return array Line items keyed by order item ID, or an empty array.
+	 */
+	public function get_remaining_refund_line_items( WC_Order $order, float $amount ): array {
+		$items = $order->get_items( [ 'line_item', 'shipping', 'fee' ] );
+		if ( [] === $items ) {
+			return [];
+		}
+
+		$line_items      = [];
+		$remaining_total = 0.0;
+		$decimals        = WC_Payments_Utils::get_stripe_minor_unit_for_currency( $order->get_currency() );
+		// WooCommerce stores line taxes unrounded, but builds the order total from tax rounded per line unless this is on.
+		$round_per_line = 'yes' !== get_option( 'woocommerce_tax_round_at_subtotal' );
+
+		foreach ( $items as $item_id => $item ) {
+			/** @var WC_Order_Item_Product|WC_Order_Item_Shipping|WC_Order_Item_Fee $item */ // phpcs:ignore Generic.Commenting.DocComment.MissingShort
+			$item_type    = $item->get_type();
+			$refund_total = (float) $item->get_total() - (float) $order->get_total_refunded_for_item( $item_id, $item_type );
+			if ( $round_per_line ) {
+				$refund_total = round( $refund_total, $decimals );
+			}
+
+			$refund_tax = [];
+			$taxes      = $item->get_taxes();
+			foreach ( $taxes['total'] ?? [] as $rate_id => $tax_total ) {
+				$remaining_tax = (float) $tax_total - (float) $order->get_tax_refunded_for_item( $item_id, $rate_id, $item_type );
+				if ( $round_per_line ) {
+					$remaining_tax = (float) wc_round_tax_total( $remaining_tax, $decimals );
+				}
+				if ( 0.0 !== $remaining_tax ) {
+					$refund_tax[ $rate_id ] = $remaining_tax;
+				}
+			}
+
+			// The refunded quantity is stored as a negative number. Stores can allow fractional
+			// quantities through the `woocommerce_stock_amount` filter.
+			$qty = 'line_item' === $item_type
+				? wc_stock_amount( $item->get_quantity() ) - abs( wc_stock_amount( $order->get_qty_refunded_for_item( $item_id, $item_type ) ) )
+				: 0;
+
+			if ( 0.0 === $refund_total && [] === $refund_tax && $qty <= 0 ) {
+				continue;
+			}
+
+			$line_items[ $item_id ] = [
+				'qty'          => max( 0, $qty ),
+				'refund_total' => $refund_total,
+				'refund_tax'   => $refund_tax,
+			];
+			$remaining_total       += $refund_total + array_sum( $refund_tax );
+		}
+
+		if ( [] === $line_items ) {
+			return [];
+		}
+
+		if ( $this->amounts_match( $remaining_total, $amount, $order->get_currency() ) ) {
+			return $line_items;
+		}
+
+		if ( ! $this->amounts_match( (float) $order->get_remaining_refund_amount(), $amount, $order->get_currency() ) ) {
+			return [];
+		}
+
+		$quantities = [];
+		foreach ( $line_items as $item_id => $line_item ) {
+			if ( $line_item['qty'] > 0 ) {
+				$quantities[ $item_id ] = [
+					'qty'          => $line_item['qty'],
+					'refund_total' => 0,
+					'refund_tax'   => [],
+				];
+			}
+		}
+
+		return $quantities;
+	}
+
+	/**
+	 * Whether two amounts are within half of the currency's smallest unit, such as half a cent.
+	 *
+	 * @param float  $first    An amount.
+	 * @param float  $second   Another amount.
+	 * @param string $currency The currency of both amounts.
+	 *
+	 * @return bool
+	 */
+	private function amounts_match( float $first, float $second, string $currency ): bool {
+		// Three-decimal currencies are treated as two, which is close enough for this check.
+		$difference_in_units = abs( $first - $second ) * ( 10 ** WC_Payments_Utils::get_stripe_minor_unit_for_currency( $currency ) );
+
+		// A sum that ends in exactly half a unit can round either way, depending on the tax rounding
+		// mode, so half a unit still matches. Rounding first drops float noise.
+		return round( $difference_in_units, 6 ) <= 0.5;
 	}
 
 	/**
@@ -3311,6 +3684,27 @@ class WC_Payments_Order_Service {
 			'WooPayments',
 			WC_Payments_Utils::get_transaction_url_id( $intent_id, $charge_id ),
 			$transaction_url
+		);
+	}
+
+	/**
+	 * Get content for the success order note of a zero-total order, completed by a SetupIntent.
+	 *
+	 * @since 11.4.0
+	 *
+	 * @param WC_Order    $order            Order object.
+	 * @param string      $intent_id        The SetupIntent ID.
+	 * @param string|null $formatted_amount The formatted order total. Defaults to the order total in the order currency.
+	 *
+	 * @return string Note content.
+	 */
+	public function generate_zero_amount_payment_success_note( WC_Order $order, string $intent_id, ?string $formatted_amount = null ): string {
+		return sprintf(
+			/* translators: %1: the successfully charged amount, %2: WooPayments, %3: transaction ID of the payment */
+			__( 'A payment of %1$s was successfully charged using %2$s (%3$s).', 'woocommerce-payments' ),
+			$formatted_amount ?? wc_price( $order->get_total(), [ 'currency' => $order->get_currency() ] ),
+			'WooPayments',
+			$intent_id
 		);
 	}
 
@@ -3532,13 +3926,14 @@ class WC_Payments_Order_Service {
 	/**
 	 * Generates the successful capture order note.
 	 *
-	 * @param WC_Order $order     Order object.
-	 * @param string   $intent_id The ID of the intent associated with this order.
-	 * @param string   $charge_id The charge ID related to the intent/order.
+	 * @param WC_Order    $order            Order object.
+	 * @param string      $intent_id        The ID of the intent associated with this order.
+	 * @param string      $charge_id        The charge ID related to the intent/order.
+	 * @param string|null $formatted_amount The captured amount, formatted. Defaults to the order total.
 	 *
 	 * @return string
 	 */
-	private function generate_capture_success_note( $order, $intent_id, $charge_id ) {
+	private function generate_capture_success_note( $order, $intent_id, $charge_id, $formatted_amount = null ) {
 		$transaction_url = WC_Payments_Utils::compose_transaction_url( $intent_id, $charge_id );
 		$note            = sprintf(
 			WC_Payments_Utils::esc_interpolated_html(
@@ -3549,7 +3944,7 @@ class WC_Payments_Order_Service {
 					'a'      => ! empty( $transaction_url ) ? '<a href="%4$s" target="_blank" rel="noopener noreferrer">' : '<code>',
 				]
 			),
-			$this->get_order_amount( $order ),
+			$formatted_amount ?? $this->get_order_amount( $order ),
 			'WooPayments',
 			WC_Payments_Utils::get_transaction_url_id( $intent_id, $charge_id ),
 			$transaction_url
@@ -4324,6 +4719,10 @@ class WC_Payments_Order_Service {
 	 * @return void
 	 */
 	private function enqueue_add_fee_breakdown_to_order_notes( WC_Order $order, string $intent_id, ?string $amazon_pay_funding_type = null ) {
+		if ( $this->should_skip_fee_breakdown( $order->get_id(), $intent_id ) ) {
+			return;
+		}
+
 		if ( $this->should_write_fee_breakdown_note_from_webhook( $order, $amazon_pay_funding_type ) ) {
 			WC_Payments::get_action_scheduler_service()->schedule_job(
 				time() + HOUR_IN_SECONDS,
@@ -4371,6 +4770,33 @@ class WC_Payments_Order_Service {
 		}
 		$type = $charge->get_payment_method_details()['amazon_pay']['funding']['type'] ?? null;
 		return is_string( $type ) ? $type : null;
+	}
+
+	/**
+	 * Whether to skip the Fee details note because the intent is not a PaymentIntent, the only intent with a charge
+	 * and fees. Logs the skip.
+	 *
+	 * A $0 order, such as a WooCommerce Subscriptions resubscribe, completes from a SetupIntent (`seti_`), and the
+	 * timeline endpoint rejects any intent ID but a PaymentIntent's with a 400.
+	 *
+	 * @param int|string $order_id  The order ID, for the log.
+	 * @param mixed      $intent_id The intent ID. Mixed because the job callback's argument is untyped.
+	 *
+	 * @return bool
+	 */
+	private function should_skip_fee_breakdown( $order_id, $intent_id ): bool {
+		if ( is_string( $intent_id ) && 0 === strpos( $intent_id, 'pi_' ) ) {
+			return false;
+		}
+
+		Logger::log(
+			sprintf(
+				'Skipping the fee breakdown note for order %1$s: %2$s is not a payment intent.',
+				$order_id,
+				is_string( $intent_id ) ? $intent_id : wp_json_encode( $intent_id )
+			)
+		);
+		return true;
 	}
 
 	/**
@@ -4498,12 +4924,52 @@ class WC_Payments_Order_Service {
 	/**
 	 * Store payment method details in the order meta.
 	 *
+	 * Also removes the ID of the charge the previous details were recorded from, so new details are never paired
+	 * with an older charge. A caller that has the charge uses store_payment_method_details_for_charge() instead.
+	 *
 	 * @param  WC_Order $order                  The order.
 	 * @param  array    $payment_method_details The payment method details.
 	 * @return void
 	 */
 	public function store_payment_method_details( WC_Order $order, array $payment_method_details ): void {
 		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY, wp_json_encode( $payment_method_details ) );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
+		$order->save_meta_data();
+	}
+
+	/**
+	 * Store payment method details in the order meta, paired with the charge they were recorded from.
+	 *
+	 * The refund path reads the payment method type from these details only while that charge is the order's charge.
+	 *
+	 * @param  WC_Order $order                  The order.
+	 * @param  array    $payment_method_details The payment method details.
+	 * @param  string   $charge_id              The ID of the charge the details come from.
+	 * @return void
+	 */
+	public function store_payment_method_details_for_charge( WC_Order $order, array $payment_method_details, string $charge_id ): void {
+		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY, wp_json_encode( $payment_method_details ) );
+		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY, $charge_id );
+		$order->save_meta_data();
+	}
+
+	/**
+	 * Removes the payment method details when the order moves to another intent, since they describe an earlier attempt.
+	 *
+	 * A charge of the new intent stores its own details afterwards, but a decline or an intent with no charge yet doesn't.
+	 * Call it before storing the new intent ID: it compares against the stored one.
+	 *
+	 * @param  WC_Order $order     The order.
+	 * @param  string   $intent_id The intent the order moves to.
+	 * @return void
+	 */
+	public function remove_payment_method_details_for_new_intent( WC_Order $order, string $intent_id ): void {
+		if ( $intent_id === $this->get_intent_id_for_order( $order ) ) {
+			return;
+		}
+
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
 		$order->save_meta_data();
 	}
 
@@ -4511,14 +4977,36 @@ class WC_Payments_Order_Service {
 	 * Get cached payment method details from the order meta.
 	 *
 	 * @param  WC_Order $order The order.
-	 * @return array           The payment method details.
+	 * @return array|null      The payment method details, or null when missing or not a JSON object.
 	 */
 	public function get_payment_method_details( WC_Order $order ): ?array {
 		$json = $order->get_meta( self::PAYMENT_METHOD_DETAILS_META_KEY );
+		if ( ! is_string( $json ) ) {
+			return null;
+		}
+
 		if ( '' === $json ) {
 			return null;
 		}
-		return json_decode( $json, true );
+
+		$details = json_decode( $json, true );
+		return is_array( $details ) ? $details : null;
+	}
+
+	/**
+	 * Get the cached payment method details only when they were recorded from the order's current charge.
+	 *
+	 * @param  WC_Order $order The order.
+	 * @return array|null      The payment method details, or null when missing or not recorded from the current charge.
+	 */
+	public function get_payment_method_details_for_current_charge( WC_Order $order ): ?array {
+		$charge_id         = $order->get_meta( self::CHARGE_ID_META_KEY );
+		$details_charge_id = $order->get_meta( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
+		if ( '' === $charge_id || $charge_id !== $details_charge_id ) {
+			return null;
+		}
+
+		return $this->get_payment_method_details( $order );
 	}
 
 	/**

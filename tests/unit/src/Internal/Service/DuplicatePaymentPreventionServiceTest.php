@@ -12,10 +12,12 @@ use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Service\DuplicatePaymentPreventionService;
 use WCPay\Internal\Service\SessionService;
 use WCPAY_UnitTestCase;
+use WC_Session_Handler;
+use WP_Hook;
 use PHPUnit\Framework\MockObject\MockObject;
 
 /**
- * Level3 data service unit tests.
+ * Duplicate payment prevention service tests.
  */
 class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 	/**
@@ -30,22 +32,6 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 	 */
 	private $mock_session_service;
 
-	/**
-	 * @var HooksProxy|MockObject
-	 */
-	private $mock_hooks_proxy;
-
-	/**
-	 * @var LegacyProxy|MockObject
-	 */
-	private $mock_legacy_proxy;
-
-	/**
-	 * Dependencies for the service under test.
-	 *
-	 * @var MockObject[]
-	 */
-	private $deps;
 
 	/**
 	 * Set up the test.
@@ -53,55 +39,24 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 	protected function setUp(): void {
 		parent::setUp();
 
-		$this->mock_hooks_proxy     = $this->createMock( HooksProxy::class );
 		$this->mock_session_service = $this->createMock( SessionService::class );
-		$this->mock_legacy_proxy    = $this->createMock( LegacyProxy::class );
-
-		$this->deps = [
+		$this->sut                  = new DuplicatePaymentPreventionService(
 			$this->mock_session_service,
-			$this->mock_hooks_proxy,
-			$this->mock_legacy_proxy,
-		];
-
-		$this->sut = new DuplicatePaymentPreventionService( ...$this->deps );
+			new HooksProxy(),
+			new LegacyProxy()
+		);
 	}
 
 	public function test_init_hooks() {
-		$this->mock_hooks_proxy->expects( $this->once() )
-			->method( 'add_action' )
-			->with( 'template_redirect', [ $this->sut, 'clear_session_processing_order_after_landing_order_received_page' ], 21 );
-
+		$callback = [ $this->sut, 'clear_session_processing_order_after_landing_order_received_page' ];
 		$this->sut->init_hooks();
-	}
 
-	public function provider_remove_session_processing_order() {
-		return [
-			'no session ID'                             => [ null, 123, 0 ],
-			'session ID and to-be-removed ID different' => [ 123, 456, 0 ],
-			'session ID and to-be-removed ID are same'  => [ 123, 123, 1 ],
-		];
-	}
-
-	/**
-	 * @dataProvider provider_remove_session_processing_order
-	 */
-	public function test_remove_session_processing_order( ?int $session_order_id, int $to_be_removed_id, int $session_invoked_times ) {
-		/** @var $mock_sut DuplicatePaymentPreventionService|MockObject  */
-		$mock_sut = $this->getMockBuilder( DuplicatePaymentPreventionService::class )
-			->setConstructorArgs( $this->deps )
-			->onlyMethods( [ 'get_session_processing_order' ] )
-			->getMock();
-
-		$mock_sut->expects( $this->once() )
-			->method( 'get_session_processing_order' )
-			->willReturn( $session_order_id );
-		$this->mock_session_service
-			->expects( $this->exactly( $session_invoked_times ) )
-			->method( 'set' )
-			->with( $this->sut::SESSION_KEY_PROCESSING_ORDER, null );
-
-		// Act.
-		$mock_sut->remove_session_processing_order( $to_be_removed_id );
+		try {
+			// WooCommerce clears the cart at priority 20.
+			$this->assertSame( 21, has_action( 'template_redirect', $callback ) );
+		} finally {
+			remove_action( 'template_redirect', $callback, 21 );
+		}
 	}
 
 	public function provider_get_session_processing_order() {
@@ -109,7 +64,6 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 			'no session order ID'                  => [ null, 't_current', null ],
 			'has session order ID but not integer' => [ '111', 't_current', 111 ],
 			'has session order ID'                 => [ 555, 't_current', 555 ],
-			'stored in another session'            => [ 555, 't_another_session', null ],
 			'stored without a session ID'          => [ 555, null, null ],
 		];
 	}
@@ -136,48 +90,82 @@ class DuplicatePaymentPreventionServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( $expected, $result );
 	}
 
-	public function provider_clear_session_processing_order_after_landing_order_received_page() {
+	public function provider_receipt_cleanup() {
 		return [
-			'not order received page'                 => [ false, null, 0 ],
-			'is order received page without order ID' => [ true, null, 0 ],
-			'is order received page with order ID'    => [ true, 999, 1 ],
+			'off receipt with matching ID' => [ false, 999, 999, true, 999 ],
+			'receipt without order ID'     => [ true, null, 999, true, 999 ],
+			'receipt for another order'    => [ true, 456, 999, true, 999 ],
+			'marker from another session'  => [ true, 999, 999, false, 999 ],
+			'no processing marker'         => [ true, 999, null, true, null ],
+			'matching receipt and owner'   => [ true, 999, 999, true, null ],
 		];
 	}
 
 	/**
-	 * @dataProvider provider_clear_session_processing_order_after_landing_order_received_page
+	 * @dataProvider provider_receipt_cleanup
 	 */
-	public function test_clear_session_processing_order_after_landing_order_received_page(
-		bool $is_order_received_page,
-		$order_received_var,
-		int $call_remove_session_processing_order
+	public function test_receipt_redirect_preserves_or_clears_the_processing_marker(
+		bool $is_receipt,
+		?int $receipt_order_id,
+		?int $processing_order_id,
+		bool $owns_marker,
+		?int $expected_order_id
 	) {
-		/** @var $mock_sut DuplicatePaymentPreventionService|MockObject  */
-		$mock_sut = $this->getMockBuilder( DuplicatePaymentPreventionService::class )
-			->setConstructorArgs( $this->deps )
-			->onlyMethods( [ 'remove_session_processing_order' ] )
-			->getMock();
+		global $wp, $wp_filter;
 
-		$this->mock_legacy_proxy
-			->expects( $this->once() )
-			->method( 'get_global' )
-			->with( 'wp' )
-			->willReturn(
-				(object) [
-					'query_vars' => [ 'order-received' => $order_received_var ],
-				]
-			);
+		$previous_session = WC()->session;
+		$previous_query   = $wp->query_vars;
+		$previous_hook    = $wp_filter['template_redirect'] ?? null;
+		$previous_cookies = $_COOKIE;
+		$previous_user_id = get_current_user_id();
+		$is_receipt_page  = static function () use ( $is_receipt ): bool {
+			return $is_receipt;
+		};
 
-		$this->mock_legacy_proxy
-			->expects( $this->once() )
-			->method( 'call_function' )
-			->with( 'is_order_received_page' )
-			->willReturn( $is_order_received_page );
+		$legacy_proxy    = new LegacyProxy();
+		$session_service = new SessionService( $legacy_proxy );
+		$service         = new DuplicatePaymentPreventionService( $session_service, new HooksProxy(), $legacy_proxy );
 
-		$mock_sut->expects( $this->exactly( $call_remove_session_processing_order ) )
-			->method( 'remove_session_processing_order' )
-			->with( $order_received_var );
+		// Isolate the receipt handler from other callbacks that can redirect or exit.
+		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored below.
+		$wp_filter['template_redirect'] = new WP_Hook();
+		add_filter( 'woocommerce_is_order_received_page', $is_receipt_page );
 
-		$mock_sut->clear_session_processing_order_after_landing_order_received_page();
+		try {
+			// Start a guest session without reading or changing the incoming shopper's cookie.
+			$_COOKIE = [];
+			wp_set_current_user( 0 );
+			WC()->session = new WC_Session_Handler();
+			WC()->session->init_session_cookie();
+			if ( null === $receipt_order_id ) {
+				unset( $wp->query_vars['order-received'] );
+			} else {
+				$wp->query_vars['order-received'] = $receipt_order_id;
+			}
+
+			WC()->session->set( 'wcpay_processing_order', $processing_order_id );
+			WC()->session->set( 'wcpay_processing_order_session', $owns_marker ? $session_service->get_session_id() : 'another-shopper' );
+
+			if ( ! $owns_marker ) {
+				$this->assertNull( $service->get_session_processing_order() );
+			}
+
+			$service->init_hooks();
+			$wp_filter['template_redirect']->do_action( [] ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Dispatch the isolated WordPress hook.
+
+			$this->assertSame( $expected_order_id, WC()->session->get( 'wcpay_processing_order' ) );
+		} finally {
+			WC()->session   = $previous_session;
+			$wp->query_vars = $previous_query;
+			$_COOKIE        = $previous_cookies;
+			wp_set_current_user( $previous_user_id );
+			remove_filter( 'woocommerce_is_order_received_page', $is_receipt_page );
+			if ( null === $previous_hook ) {
+				unset( $wp_filter['template_redirect'] );
+			} else {
+				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the original hook.
+				$wp_filter['template_redirect'] = $previous_hook;
+			}
+		}
 	}
 }

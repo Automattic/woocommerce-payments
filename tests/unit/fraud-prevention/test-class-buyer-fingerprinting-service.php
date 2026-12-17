@@ -7,19 +7,11 @@
 
 use WCPay\Constants\Country_Code;
 use WCPay\Fraud_Prevention\Buyer_Fingerprinting_Service;
-use WCPay\Fraud_Prevention\Fraud_Prevention_Service;
 
 /**
  * Buyer_Fingerprinting_Service_Test unit tests.
  */
 class Buyer_Fingerprinting_Service_Test extends WCPAY_UnitTestCase {
-
-	/**
-	 * Fraud_Prevention_Service mock object.
-	 *
-	 * @var Fraud_Prevention_Service
-	 */
-	private $fraud_prevention_service_mock;
 
 	/**
 	 * The service under test.
@@ -31,39 +23,39 @@ class Buyer_Fingerprinting_Service_Test extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->fraud_prevention_service_mock = $this->createMock( Fraud_Prevention_Service::class );
-
-		Buyer_Fingerprinting_Service::set_instance( null );
-		$this->buyer_fingerprinting_service = Buyer_Fingerprinting_Service::get_instance( $this->fraud_prevention_service_mock );
+		$this->buyer_fingerprinting_service = new Buyer_Fingerprinting_Service();
 	}
 
 	public function test_it_hashes_using_sha512() {
-		$result                 = $this->buyer_fingerprinting_service->hash_data_for_fraud_prevention( 'test_string' );
-		$expected_hashed_string = hash( 'sha512', 'test_string' );
+		$result = $this->buyer_fingerprinting_service->hash_data_for_fraud_prevention( 'test_string' );
 
-		$this->assertSame( $result, $expected_hashed_string );
+		$this->assertSame( '9cbd73facddd854bd7f34709152c50b0f07a39fbe40c69a566332742fae4aef205587ae18b3ab2441aa63a81571789d181f1aed46e752fa6fc9b86cefd10a4ca', $result );
 	}
 
 	public function test_it_hashes_order_info() {
-		$fingerprint = 'abc123';
-		$ip_country  = Country_Code::UNITED_KINGDOM;
-		add_filter(
-			'woocommerce_geolocate_ip',
-			function () use ( $ip_country ) {
-				return $ip_country;
-			}
-		);
+		$original_server = $_SERVER;
+		$geolocate       = static function () {
+			return Country_Code::UNITED_KINGDOM;
+		};
+		add_filter( 'woocommerce_geolocate_ip', $geolocate );
 
-		$order_hashes          = $this->buyer_fingerprinting_service->get_hashed_data_for_customer( $fingerprint );
-		$expected_hashed_array = [
-			'fraud_prevention_data_shopper_ip_hash' => hash( 'sha512', '127.0.0.1', false ),
-			'fraud_prevention_data_shopper_ua_hash' => $fingerprint,
-			'fraud_prevention_data_ip_country'      => $ip_country,
-		];
+		try {
+			unset( $_SERVER['HTTP_X_REAL_IP'], $_SERVER['HTTP_X_FORWARDED_FOR'] );
+			$_SERVER['REMOTE_ADDR'] = '192.0.2.40';
 
-		$this->assertSame( $order_hashes, $expected_hashed_array );
-
-		remove_all_filters( 'woocommerce_geolocate_ip' );
+			$order_hashes = $this->buyer_fingerprinting_service->get_hashed_data_for_customer( 'abc123' );
+			$this->assertSame(
+				[
+					'fraud_prevention_data_shopper_ip_hash' => 'a7915d5937d619cff2f6b0f7b0f63cbd22c3452f0eb329935d9867d57583992850a4c8960c033eb5dec73ebd30b6afbd9f19c0fabaf45e9c47e80456441c862f',
+					'fraud_prevention_data_shopper_ua_hash' => 'abc123',
+					'fraud_prevention_data_ip_country' => 'GB',
+				],
+				$order_hashes
+			);
+		} finally {
+			$_SERVER = $original_server;
+			remove_filter( 'woocommerce_geolocate_ip', $geolocate );
+		}
 	}
 
 	/**

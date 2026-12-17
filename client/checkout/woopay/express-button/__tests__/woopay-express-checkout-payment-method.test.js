@@ -1,75 +1,129 @@
 /**
  * External dependencies
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import React from 'react';
+import * as ReactDOMClient from 'react-dom/client';
 
 /**
  * Internal dependencies
  */
-import wooPayExpressCheckoutPaymentMethod from '../woopay-express-checkout-payment-method';
-import usePreferredCard from '../use-preferred-card';
+import { INJECTED_STATE } from '../../connect/connect-utils';
 
-jest.mock( 'utils/checkout', () => ( {
-	getConfig: jest.fn(),
-} ) );
+jest.unmock( 'tracks' );
 
-jest.mock( 'wcpay/checkout/api', () =>
-	jest.fn().mockImplementation( () => ( {} ) )
-);
+const loadPaymentMethod = () => {
+	let paymentMethod;
+	// Keep the renderer shared while the shopper gets a fresh page-scoped lookup.
+	jest.doMock( 'react', () => React );
+	jest.doMock( 'react-dom/client', () => ReactDOMClient );
+	try {
+		jest.isolateModules( () => {
+			paymentMethod =
+				require( '../woopay-express-checkout-payment-method' ).default;
+		} );
+		return paymentMethod();
+	} finally {
+		jest.dontMock( 'react' );
+		jest.dontMock( 'react-dom/client' );
+	}
+};
 
-jest.mock( 'wcpay/checkout/utils/request', () =>
-	jest.fn( () => Promise.resolve( {} ) )
-);
+const HOST = 'https://woopay.example';
+const CARD = { brand: 'visa', last4: '4242' };
+const CACHE_KEY = 'woopay_preferred_card';
 
-jest.mock( '../use-preferred-card', () => jest.fn().mockReturnValue( null ) );
+test( 'updates the Blocks WooPay button when the preferred card arrives', async () => {
+	jest.useFakeTimers();
+	const savedCard = localStorage.getItem( CACHE_KEY );
+	localStorage.removeItem( CACHE_KEY );
+	const originalGlobals = [ 'WooPayConnect', 'wcpayConfig' ].map( ( key ) => [
+		key,
+		Object.getOwnPropertyDescriptor( window, key ),
+	] );
+	window.WooPayConnect = { iframeInjectedState: INJECTED_STATE.INJECTED };
+	window.wcpayConfig = {
+		woopayButton: {
+			type: 'default',
+			theme: 'dark',
+			height: '48',
+			context: 'checkout',
+		},
+		woopayHost: HOST,
+		isWoopayFirstPartyAuthEnabled: false,
+		isShopperTrackingEnabled: false,
+	};
+	const width = jest
+		.spyOn( HTMLElement.prototype, 'getBoundingClientRect' )
+		.mockReturnValue( { width: 300 } );
+	const iframe = document.createElement( 'iframe' );
+	iframe.id = 'woopay-connect-iframe';
+	document.body.appendChild( iframe );
+	const postMessage = jest.spyOn( iframe.contentWindow, 'postMessage' );
+	const respondWithCard = ( card ) =>
+		window.dispatchEvent(
+			new MessageEvent( 'message', {
+				origin: HOST,
+				source: iframe.contentWindow,
+				data: {
+					action: 'get_preferred_payment_method_success',
+					value: card,
+				},
+			} )
+		);
+	let view;
 
-jest.mock( '../woopay-express-checkout-button', () => ( {
-	__esModule: true,
-	WoopayExpressCheckoutButton: ( props ) => (
-		<div
-			data-testid="woopay-button"
-			data-preferred-card={
-				props.preferredCard
-					? JSON.stringify( props.preferredCard )
-					: undefined
+	try {
+		view = render( loadPaymentMethod().content );
+
+		const button = await screen.findByRole( 'button', { name: 'WooPay' } );
+		expect(
+			within( button ).queryByText( '4242' )
+		).not.toBeInTheDocument();
+		expect( postMessage ).toHaveBeenCalledWith(
+			{ action: 'getPreferredPaymentMethod' },
+			'https://woopay.example'
+		);
+
+		await act( async () => {
+			respondWithCard( CARD );
+		} );
+
+		expect(
+			screen.getByRole( 'button', {
+				name: 'WooPay with Visa ending in 4242',
+			} )
+		).toBe( button );
+		expect(
+			within( button ).getByRole( 'img', { name: 'Visa' } )
+		).toBeVisible();
+		expect( within( button ).getByText( '4242' ) ).toBeVisible();
+	} finally {
+		try {
+			await act( async () => {
+				respondWithCard( null );
+			} );
+			view?.unmount();
+			await act( async () => {
+				await jest.runOnlyPendingTimersAsync();
+			} );
+		} finally {
+			postMessage.mockRestore();
+			iframe.remove();
+			for ( const [ key, descriptor ] of originalGlobals ) {
+				if ( descriptor ) {
+					Object.defineProperty( window, key, descriptor );
+				} else {
+					delete window[ key ];
+				}
 			}
-		/>
-	),
-} ) );
-
-describe( 'WooPayExpressCheckoutButtonContainer', () => {
-	let Container;
-
-	beforeAll( () => {
-		Container = wooPayExpressCheckoutPaymentMethod().content.type;
-	} );
-
-	beforeEach( () => {
-		jest.clearAllMocks();
-		usePreferredCard.mockReturnValue( null );
-	} );
-
-	test( 'renders button without card when hook returns null', async () => {
-		render( <Container /> );
-
-		await waitFor( () => {
-			const button = screen.getByTestId( 'woopay-button' );
-			expect( button ).not.toHaveAttribute( 'data-preferred-card' );
-		} );
-	} );
-
-	test( 'passes preferred card to button when hook returns card', async () => {
-		const card = { brand: 'visa', last4: '4242' };
-		usePreferredCard.mockReturnValue( card );
-
-		render( <Container /> );
-
-		await waitFor( () => {
-			const button = screen.getByTestId( 'woopay-button' );
-			expect( button ).toHaveAttribute(
-				'data-preferred-card',
-				JSON.stringify( card )
-			);
-		} );
-	} );
+			if ( savedCard === null ) {
+				localStorage.removeItem( CACHE_KEY );
+			} else {
+				localStorage.setItem( CACHE_KEY, savedCard );
+			}
+			width.mockRestore();
+			jest.useRealTimers();
+		}
+	}
 } );
