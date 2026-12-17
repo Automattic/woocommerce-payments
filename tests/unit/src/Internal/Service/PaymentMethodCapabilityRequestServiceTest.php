@@ -28,6 +28,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 	const CAPABILITY_KEY    = 'ideal_payments';
 	const SOURCE            = 'test_source';
 	const NO_CAPABILITY_PM  = 'woopay';
+	const EMPTY_KEY_PM      = 'empty_key_method';
 	const CHECK_TOLERANCE_S = 5;
 
 	/**
@@ -120,6 +121,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 			[
 				'card'               => 'card_payments',
 				self::PAYMENT_METHOD => self::CAPABILITY_KEY,
+				self::EMPTY_KEY_PM   => '',
 			]
 		);
 
@@ -171,6 +173,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		remove_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, [ $this, 'record_completed' ], 10 );
 		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::PAYMENT_METHOD );
 		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::NO_CAPABILITY_PM );
+		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . self::EMPTY_KEY_PM );
 		delete_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . 'card' );
 
 		parent::tear_down();
@@ -210,11 +213,23 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 0, $state['checks'] );
 	}
 
-	public function test_schedule_request_rejects_payment_method_without_capability() {
+	/**
+	 * @dataProvider provider_payment_methods_without_capability
+	 *
+	 * @param string $payment_method_id Payment method ID.
+	 */
+	public function test_schedule_request_rejects_payment_method_without_capability( string $payment_method_id ) {
 		$this->mock_action_scheduler->expects( $this->never() )->method( 'schedule_job' );
 
-		$this->assertFalse( $this->sut->schedule_request( self::NO_CAPABILITY_PM ) );
-		$this->assertNull( $this->get_saved_state() );
+		$this->assertFalse( $this->sut->schedule_request( $payment_method_id ) );
+		$this->assertFalse( get_option( PaymentMethodCapabilityRequestService::STATE_OPTION_PREFIX . $payment_method_id ) );
+	}
+
+	public function provider_payment_methods_without_capability(): array {
+		return [
+			'not in the capability map' => [ self::NO_CAPABILITY_PM ],
+			'empty capability key'      => [ self::EMPTY_KEY_PM ],
+		];
 	}
 
 	public function test_schedule_request_while_in_progress_does_not_schedule_again() {

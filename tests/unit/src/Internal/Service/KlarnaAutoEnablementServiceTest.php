@@ -340,7 +340,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @param array|bool $stored_state Stored state.
 	 */
 	public function test_refresh_skips_when_klarna_cannot_be_enabled( string $reason, $stored_state ) {
-		update_option( self::OPTION_NAME, $stored_state );
+		$this->store_state( $stored_state );
 		switch ( $reason ) {
 			case 'already_enabled':
 				$this->enabled_payment_method_ids[] = self::PAYMENT_METHOD;
@@ -418,7 +418,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_refresh_never_revisits_ended_state( string $status ) {
 		$stored_state = [ 'status' => $status ];
-		update_option( self::OPTION_NAME, $stored_state );
+		$this->store_state( $stored_state );
 		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
 
 		$this->sut->maybe_start( self::LIVE_ACCOUNT );
@@ -452,7 +452,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @param array|bool $stored_state Stored state.
 	 */
 	public function test_refresh_with_active_capability_only_requests_it( $stored_state ) {
-		update_option( self::OPTION_NAME, $stored_state );
+		$this->store_state( $stored_state );
 		$this->mock_capability_request_service
 			->expects( $this->once() )
 			->method( 'schedule_request' )
@@ -486,7 +486,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 
 	public function test_refresh_keeps_requested_state_alive() {
 		$stored_state = [ 'status' => 'requested' ];
-		update_option( self::OPTION_NAME, $stored_state );
+		$this->store_state( $stored_state );
 		$this->mock_capability_request_service
 			->expects( $this->once() )
 			->method( 'schedule_request' )
@@ -499,8 +499,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_refresh_waits_before_trying_requested_state_again() {
-		update_option(
-			self::OPTION_NAME,
+		$this->store_state(
 			[
 				'status'   => 'requested',
 				'attempts' => 1,
@@ -513,8 +512,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_refresh_tries_requested_state_again_once_retry_is_due() {
-		update_option(
-			self::OPTION_NAME,
+		$this->store_state(
 			[
 				'status'   => 'requested',
 				'attempts' => 1,
@@ -531,7 +529,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_refresh_keeps_merchant_choice_saved_by_another_request() {
-		update_option( self::OPTION_NAME, [ 'status' => 'requested' ], false );
+		$this->store_state( [ 'status' => 'requested' ] );
 		// Read earlier in this request, then a settings save in another request ended the promotion.
 		get_option( self::OPTION_NAME );
 		$this->save_option_in_another_request(
@@ -558,6 +556,12 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	public function test_active_capability_enables_payment_method() {
 		$this->set_requested_state();
 		$this->sut->init_hooks();
+		$logged = [];
+		$this->mock_logger->method( 'info' )->willReturnCallback(
+			function ( $message ) use ( &$logged ) {
+				$logged[] = $message;
+			}
+		);
 
 		// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the capability service does.
 		do_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
@@ -568,6 +572,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'activated', $state['status'] );
 		$this->assertSame( WCPAY_VERSION_NUMBER, $state['plugin_version'] );
 		$this->assertArrayNotHasKey( 'reason', $state );
+		$this->assertSame( [ 'Klarna auto-enablement: activated.' ], $logged );
 	}
 
 	public function test_activation_adds_inbox_note_once() {
@@ -610,8 +615,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @param bool       $live_mode    Whether the plugin is in live mode when the request completes.
 	 */
 	public function test_active_capability_tries_again_later_while_store_is_ineligible( $account_data, bool $live_mode ) {
-		update_option(
-			self::OPTION_NAME,
+		$this->store_state(
 			[
 				'status'   => 'requested',
 				'attempts' => 1,
@@ -641,8 +645,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_active_capability_fails_when_store_is_not_live_on_last_attempt() {
-		update_option(
-			self::OPTION_NAME,
+		$this->store_state(
 			[
 				'status'   => 'requested',
 				'attempts' => 2,
@@ -733,8 +736,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_capability_not_active_fails_after_last_attempt() {
-		update_option(
-			self::OPTION_NAME,
+		$this->store_state(
 			[
 				'status'   => 'requested',
 				'attempts' => 2,
@@ -791,7 +793,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_completed_capability_statuses
 	 */
 	public function test_completion_keeps_merchant_choice_saved_by_another_request( string $capability_status ) {
-		update_option( self::OPTION_NAME, [ 'status' => 'requested' ], false );
+		$this->store_state( [ 'status' => 'requested' ] );
 		// The job read the state before its remote calls, then a settings save in another request ended the promotion.
 		// Writing straight to the database leaves this request's cached copy stale, as it is in a background job.
 		get_option( self::OPTION_NAME );
@@ -903,7 +905,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @param array|bool $stored_state Stored state.
 	 */
 	public function test_refresh_waits_while_woopayments_is_disabled( $stored_state ) {
-		update_option( self::OPTION_NAME, $stored_state );
+		$this->store_state( $stored_state );
 		$this->wcpay_enabled = false;
 		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
 
@@ -1066,7 +1068,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_not_activated_states
 	 */
 	public function test_disabling_payment_method_leaves_state_that_did_not_enable_it( $state ) {
-		update_option( self::OPTION_NAME, $state );
+		$this->store_state( $state );
 
 		$this->sut->handle_gateway_settings_updated(
 			[ 'upe_enabled_payment_method_ids' => [ 'card', self::PAYMENT_METHOD ] ],
@@ -1089,7 +1091,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 */
 	public function test_no_notice_data_unless_activated( $state ) {
 		$this->enabled_payment_method_ids = [ 'card', self::PAYMENT_METHOD ];
-		update_option( self::OPTION_NAME, $state );
+		$this->store_state( $state );
 
 		$this->assertNull( $this->sut->get_notice_data() );
 	}
@@ -1203,8 +1205,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	 */
 	private function set_activated_state(): void {
 		$this->enabled_payment_method_ids = [ 'card', self::PAYMENT_METHOD ];
-		update_option(
-			self::OPTION_NAME,
+		$this->store_state(
 			[
 				'status'         => 'activated',
 				'plugin_version' => self::PLUGIN_VERSION,
@@ -1213,10 +1214,19 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Stores the promotion state as the service does: not autoloaded, so it is cached per key.
+	 *
+	 * @param array|bool $state State, or false for none.
+	 */
+	private function store_state( $state ): void {
+		update_option( self::OPTION_NAME, $state, false );
+	}
+
+	/**
 	 * Stores a requested state.
 	 */
 	private function set_requested_state(): void {
-		update_option( self::OPTION_NAME, [ 'status' => 'requested' ] );
+		$this->store_state( [ 'status' => 'requested' ] );
 	}
 
 	/**
