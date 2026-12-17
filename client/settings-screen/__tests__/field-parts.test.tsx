@@ -254,3 +254,33 @@ describe( 'account_statement_descriptor validation', () => {
 		expect( validate( 'WCPAY TEST STORE' ) ).toBeNull();
 	} );
 } );
+
+describe( 'payout_bank_account visibility', () => {
+	const originalSettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalSettings;
+	} );
+
+	it( 'hides the bank account block when accountLink is absent', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {},
+		};
+		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
+			false
+		);
+	} );
+
+	it( 'shows the bank account block when accountLink is present', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				accountLink: 'https://dashboard.stripe.com/express',
+			},
+		};
+		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
+			true
+		);
+	} );
+} );

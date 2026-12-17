@@ -304,6 +304,7 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 		),
 	},
 	payout_bank_account: {
+		isVisible: () => Boolean( wcpaySettings.accountStatus?.accountLink ),
 		render: () => {
 			const accountLink = wcpaySettings.accountStatus?.accountLink;
 			return (
