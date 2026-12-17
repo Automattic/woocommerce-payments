@@ -14,9 +14,8 @@ defined( 'ABSPATH' ) || exit; // block direct access.
 /**
  * Service class for handling VAT details redirect functionality.
  *
- * The link follows the same rule as `AdminRedirectService`: a signed link redirects anyone, and an
- * unsigned one only redirects users who can manage WooCommerce. It is signed as type `vat-details`
- * over every query arg except this marker and the signature.
+ * AdminRedirectService checks the expiry and signature for type `vat-details`.
+ * The signature covers every query arg except the VAT marker and the signature itself.
  *
  * @todo When merchants can enter a tax ID in Payments settings (WOOPMNT-5395),
  *       redirect existing VAT email links to that section.

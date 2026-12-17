@@ -20,7 +20,7 @@ use WP_Error;
 
 /**
  * Sends links from WooPayments emails to a WooPayments admin page:
- * `{home_url}/?woopayments-redirect=<type>[&<param>=<value>...]&woopayments-sig=<signature>`.
+ * `{home_url}/?woopayments-redirect=<type>[&<param>=<value>...]&woopayments-expires=<timestamp>&woopayments-sig=<signature>`.
  *
  * The link lives on the storefront, so it does not depend on where wp-admin is, and the target is
  * always built with `admin_url()`. Each type maps to one admin page; params are checked against a
@@ -28,9 +28,8 @@ use WP_Error;
  * then does what it does when opened from wp-admin (the Capital offer page, for example, asks the
  * server for a link).
  *
- * Anyone can follow a signed link. On the same host, signed-out merchants go to the login page first.
- * An unsigned link, or one whose signature no longer matches (for example after the site was
- * reconnected), only redirects users who can manage WooCommerce.
+ * WordPress.com signs links for 30 days. On the same host, signed-out merchants go to the login
+ * page first. Only users who can manage WooCommerce can follow a link without a valid, unexpired signature.
  */
 class AdminRedirectService {
 	/**
@@ -235,7 +234,7 @@ class AdminRedirectService {
 	}
 
 	/**
-	 * Whether the query carries a valid signature for this site.
+	 * Whether the query carries a valid, unexpired signature for this site.
 	 *
 	 * @param string $type  Destination type the signature covers.
 	 * @param array  $query Query args without the VAT marker.
@@ -249,6 +248,14 @@ class AdminRedirectService {
 		}
 		if ( ! is_string( $signature ) || '' === $signature ) {
 			$this->log_rejection( 'invalid signature format' );
+			return false;
+		}
+
+		$expires = $this->get_param( $query, 'woopayments-expires', '/\A[0-9]{10}\z/' );
+		if ( null === $expires ) {
+			return false;
+		}
+		if ( (int) $expires <= time() ) {
 			return false;
 		}
 
@@ -284,7 +291,7 @@ class AdminRedirectService {
 	 * Returns the signature of a link, or null when the site has no Jetpack connection to sign with.
 	 *
 	 * @param string                $type   Destination type.
-	 * @param array<string, string> $params Every query arg except the redirect and signature args.
+	 * @param array<string, string> $params Every query arg including the Unix timestamp `woopayments-expires`, except the redirect and signature args.
 	 *
 	 * @return string|null Lowercase hex HMAC-SHA256.
 	 */

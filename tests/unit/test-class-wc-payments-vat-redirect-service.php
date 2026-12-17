@@ -54,10 +54,7 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		$original_siteurl = get_option( 'siteurl' );
 		update_option( 'home', 'http://shop.example.com' );
 		update_option( 'siteurl', 'http://admin.example.net' );
-		$_GET = [
-			'woopayments-vat-details-redirect' => '',
-			'woopayments-sig'                  => $this->sign( 'vat-details' ),
-		];
+		$_GET = [ 'woopayments-vat-details-redirect' => '' ] + $this->signed_params( 'vat-details' );
 
 		try {
 			$this->run_redirect();
@@ -73,10 +70,7 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_signed_link_sends_a_visitor_to_log_in_first() {
-		$_GET = [
-			'woopayments-vat-details-redirect' => '',
-			'woopayments-sig'                  => $this->sign( 'vat-details' ),
-		];
+		$_GET = [ 'woopayments-vat-details-redirect' => '' ] + $this->signed_params( 'vat-details' );
 
 		$this->run_redirect();
 
@@ -103,22 +97,15 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function provider_rejected_vat_links(): array {
+		$signed = $this->signed_params( 'vat-details' );
+
 		return [
 			'unsigned'           => [ [] ],
-			'wrong type'         => [ [ 'woopayments-sig' => $this->sign( 'overview' ) ] ],
-			'tampered signature' => [ [ 'woopayments-sig' => str_repeat( '0', 64 ) ] ],
-			'added redirect'     => [
-				[
-					'woopayments-sig'      => $this->sign( 'vat-details' ),
-					'woopayments-redirect' => 'overview',
-				],
-			],
-			'added parameter'    => [
-				[
-					'woopayments-sig' => $this->sign( 'vat-details' ),
-					'utm_source'      => 'email',
-				],
-			],
+			'expired'            => [ $this->signed_params( 'vat-details', [ 'woopayments-expires' => (string) ( time() - 1 ) ] ) ],
+			'wrong type'         => [ $this->signed_params( 'overview' ) ],
+			'tampered signature' => [ [ 'woopayments-sig' => str_repeat( '0', 64 ) ] + $signed ],
+			'added redirect'     => [ $signed + [ 'woopayments-redirect' => 'overview' ] ],
+			'added parameter'    => [ $signed + [ 'utm_source' => 'email' ] ],
 		];
 	}
 
