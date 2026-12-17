@@ -38,8 +38,7 @@ trait WCPay_Checkout_Endpoint_Fixture {
 	private $checkout_endpoint_original_server;
 
 	/**
-	 * Cart, session and fraud prevention service before the fixture gave the shopper an empty cart. The service is
-	 * built on first use from the session of that moment, so one built during a test would keep the test's session.
+	 * Cart and session before the fixture gave the shopper an empty cart.
 	 *
 	 * @var array|null
 	 */
@@ -179,7 +178,7 @@ trait WCPay_Checkout_Endpoint_Fixture {
 	 * Gives the shopper what they have right after paying: a session with an empty cart.
 	 */
 	private function use_empty_cart() {
-		$this->checkout_endpoint_original_cart_and_session = $this->checkout_endpoint_original_cart_and_session ?? [ WC()->cart, WC()->session, self::fraud_prevention_service_instance()->getValue() ];
+		$this->checkout_endpoint_original_cart_and_session = $this->checkout_endpoint_original_cart_and_session ?? [ WC()->cart, WC()->session ];
 		WC()->session                                      = new WC_Session_Handler();
 		WC()->session->set( 'cart', [] );
 		WC()->cart = new WC_Cart();
@@ -267,21 +266,11 @@ trait WCPay_Checkout_Endpoint_Fixture {
 			$this->checkout_endpoint_original_database_cache = null;
 		}
 		if ( null !== $this->checkout_endpoint_original_cart_and_session ) {
-			[ WC()->cart, WC()->session, $fraud_prevention_service ] = $this->checkout_endpoint_original_cart_and_session;
-			Fraud_Prevention_Service::set_instance( $fraud_prevention_service );
+			[ WC()->cart, WC()->session ] = $this->checkout_endpoint_original_cart_and_session;
+			// The fraud prevention service is built on first use from the session of that moment, so one built during
+			// a test would keep the test's session. Dropping it makes the next use build a new one.
+			Fraud_Prevention_Service::set_instance( null );
 			$this->checkout_endpoint_original_cart_and_session = null;
 		}
-	}
-
-	/**
-	 * The fraud prevention service's instance, readable without building one.
-	 *
-	 * @return ReflectionProperty
-	 */
-	private static function fraud_prevention_service_instance(): ReflectionProperty {
-		$instance = new ReflectionProperty( Fraud_Prevention_Service::class, 'instance' );
-		$instance->setAccessible( true );
-
-		return $instance;
 	}
 }

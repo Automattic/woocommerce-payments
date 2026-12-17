@@ -50,7 +50,7 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_order_pay_page_loads_the_save_user_assets() {
-		// WooCommerce renders the payment form when both endpoints are in the request.
+		// With both endpoints in the request the assets still load: the shortcode checkout renders the payment form there.
 		$this->view_checkout_endpoint(
 			[
 				'order-pay'      => '7727',

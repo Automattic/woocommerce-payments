@@ -95,13 +95,24 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 
 	public function test_scripts_load_express_checkout_on_the_order_pay_page_with_an_empty_order_received_argument() {
 		$this->use_empty_cart();
-		// WooCommerce renders the payment form when both endpoints are in the request.
+		// With both endpoints in the request the assets still load: the shortcode checkout renders the payment form there.
 		$this->view_checkout_endpoint(
 			[
 				'order-pay'      => '7727',
 				'order-received' => '',
 			]
 		);
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_express_checkout_on_the_checkout_page() {
+		$this->use_empty_cart();
+		$this->view_checkout_endpoint( [] );
 		$handler = $this->make_express_checkout_button_handler();
 
 		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );

@@ -306,7 +306,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 
 	public function test_scripts_load_the_button_on_the_order_pay_page_with_an_empty_order_received_argument() {
 		$this->use_empty_cart();
-		// WooCommerce renders the payment form when both endpoints are in the request.
+		// With both endpoints in the request the assets still load: the shortcode checkout renders the payment form there.
 		$this->view_checkout_endpoint(
 			[
 				'order-pay'      => '7727',
@@ -315,22 +315,34 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		);
 		$handler = $this->make_woopay_button_handler();
 
-		[ $scripts ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
 
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_the_button_on_the_checkout_page() {
+		$this->use_empty_cart();
+		$this->view_checkout_endpoint( [] );
+		$handler = $this->make_woopay_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
 	/**
 	 * @dataProvider provider_product_offer_render_order
 	 */
-	public function test_a_product_offer_on_the_order_received_page_loads_its_button( bool $offer_renders_before_scripts ) {
+	public function test_a_product_offer_on_the_order_received_page_loads_its_button( bool $offer_renders_before_scripts, bool $style_enqueued ) {
 		$this->use_empty_cart();
 		$product_id = $this->create_offer_product();
 		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
 		$handler = $this->make_express_checkout_display();
 
-		$offer       = '';
-		[ $scripts ] = $this->run_in_fresh_registries(
+		$offer                = '';
+		[ $scripts, $styles ] = $this->run_in_fresh_registries(
 			function () use ( $handler, $product_id, $offer_renders_before_scripts, &$offer ) {
 				if ( $offer_renders_before_scripts ) {
 					$offer = do_shortcode( '[product_page id="' . $product_id . '"]' );
@@ -344,12 +356,19 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 
 		$this->assertStringContainsString( '<div id="wcpay-woopay-button"', $offer );
 		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'enqueued' ) );
+		$this->assertSame( $style_enqueued, $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
+	/**
+	 * Whether the offer renders before scripts() runs, and whether the WCPAY_WOOPAY style, which styles only the
+	 * "save my info" form, loads with the button.
+	 *
+	 * @return array
+	 */
 	public function provider_product_offer_render_order(): array {
 		return [
-			'offer in a thank-you hook or purchase note, after the head' => [ false ],
-			'offer in a block theme template, before the head'           => [ true ],
+			'offer in a thank-you hook or purchase note, after the head' => [ false, false ],
+			'offer in a block theme template, before the head'           => [ true, true ],
 		];
 	}
 
