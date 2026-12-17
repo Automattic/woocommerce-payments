@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix a fatal error on Store API requests that WooPay rejects while WooPayments logging is on.
