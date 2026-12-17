@@ -2624,9 +2624,9 @@ class WC_Payments_Order_Service {
 		if ( null !== $charge ) {
 			$payment_method_details = $charge->get_payment_method_details();
 			if ( $payment_method_details ) {
-				// Saved together with the details by store_payment_method_details().
-				$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY, $charge_id );
 				$this->store_payment_method_details( $order, $payment_method_details );
+				$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY, $charge_id );
+				$order->save_meta_data();
 			}
 		}
 
@@ -4902,12 +4902,16 @@ class WC_Payments_Order_Service {
 	/**
 	 * Store payment method details in the order meta.
 	 *
+	 * Also removes the ID of the charge the previous details were recorded from, so new details are never paired
+	 * with an older charge. A caller that has the charge records its ID after this call.
+	 *
 	 * @param  WC_Order $order                  The order.
 	 * @param  array    $payment_method_details The payment method details.
 	 * @return void
 	 */
 	public function store_payment_method_details( WC_Order $order, array $payment_method_details ): void {
 		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY, wp_json_encode( $payment_method_details ) );
+		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
 		$order->save_meta_data();
 	}
 

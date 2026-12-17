@@ -760,8 +760,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	public function test_order_paid_with_other_gateway_loses_the_earlier_attempt() {
 		$order = $this->create_order_with_payment_details( self::OTHER_GATEWAY_ID );
 		$this->order_service->set_intention_status_for_order( $order, self::EARLIER_ATTEMPT_INTENT_STATUS );
-		$order->update_meta_data( '_wcpay_payment_method_details_charge_id', self::EARLIER_ATTEMPT_CHARGE_ID );
 		$this->order_service->store_payment_method_details( $order, self::LINK_PAYMENT_METHOD_DETAILS );
+		$order->update_meta_data( '_wcpay_payment_method_details_charge_id', self::EARLIER_ATTEMPT_CHARGE_ID );
+		$order->save_meta_data();
 
 		$this->order_service->maybe_remove_payment_details_for_other_gateway( $order );
 
@@ -6177,6 +6178,33 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			],
 			$this->order_service->get_payment_method_details( wc_get_order( $this->order->get_id() ) )
 		);
+	}
+
+	public function test_attach_intent_with_charge_pairs_its_payment_method_details_with_the_charge() {
+		$this->attach_link_attempt();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( 'ch_mock', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
+		$this->assertSame(
+			[
+				'type' => 'link',
+				'link' => [ 'country' => 'US' ],
+			],
+			$this->order_service->get_payment_method_details_for_current_charge( $order )
+		);
+	}
+
+	/**
+	 * Details stored without their charge, such as by a payment method lookup, must not read as the current charge's.
+	 */
+	public function test_store_payment_method_details_unpairs_them_from_the_earlier_charge() {
+		$this->attach_link_attempt();
+
+		$this->order_service->store_payment_method_details( $this->order, [ 'type' => 'card' ] );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
+		$this->assertNull( $this->order_service->get_payment_method_details_for_current_charge( $order ) );
 	}
 
 	/**
