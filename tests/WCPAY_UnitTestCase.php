@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\CustomOrdersTableController;
+use Automattic\WooCommerce\Utilities\OrderUtil;
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Core\Server\Request;
 use WCPay\Core\Server\Response;
@@ -38,8 +40,160 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 */
 	private $payment_method_registry_backup;
 
+	/**
+	 * Settings on the real gateway instances that a fixture intends to change.
+	 *
+	 * @var array<int, array{WC_Payment_Gateway_WCPay, array, string}>
+	 */
+	private $gateway_settings_backup = [];
+
+	/**
+	 * Option cache slots owned by a fixture that writes shared options.
+	 *
+	 * @var array
+	 */
+	private $option_cache_backup = [];
+
+	/**
+	 * Whether the current case writes the captured options.
+	 *
+	 * @var bool
+	 */
+	private $restore_captured_option_cache = false;
+
+	/**
+	 * Prior values of the public subscription test stubs.
+	 *
+	 * @var array<string, array>
+	 */
+	private $subscription_helper_state = [];
+
+	/**
+	 * Preserve live gateway settings before changing them in a fixture. WordPress rolls back the option rows.
+	 *
+	 * @param WC_Payment_Gateway_WCPay ...$gateways Gateway instances the fixture touches.
+	 */
+	protected function preserve_gateway_settings( WC_Payment_Gateway_WCPay ...$gateways ): void {
+		foreach ( $gateways as $gateway ) {
+			$this->gateway_settings_backup[ spl_object_id( $gateway ) ] ??= [ $gateway, $gateway->settings, $gateway->enabled ];
+		}
+	}
+
+	/**
+	 * Capture selected option cache slots before the WordPress setup flush.
+	 *
+	 * @param string ...$names Option names the fixture writes.
+	 */
+	protected function capture_option_cache( string ...$names ): void {
+		$owned = array_diff_key( array_fill_keys( $names, true ), $this->option_cache_backup['owned'] ?? [] );
+		if ( ! $owned ) {
+			return;
+		}
+
+		$alloptions = wp_cache_get( 'alloptions', 'options' );
+		if ( ! is_array( $alloptions ) ) {
+			$alloptions = wp_load_alloptions();
+		}
+		$notoptions = wp_cache_get( 'notoptions', 'options' );
+
+		$this->option_cache_backup += [
+			'owned'      => [],
+			'alloptions' => [],
+			'notoptions' => [],
+			'individual' => [],
+		];
+
+		$this->option_cache_backup['owned']      += $owned;
+		$this->option_cache_backup['alloptions'] += array_intersect_key( $alloptions, $owned );
+		$this->option_cache_backup['notoptions'] += array_intersect_key( is_array( $notoptions ) ? $notoptions : [], $owned );
+
+		foreach ( array_keys( $owned ) as $name ) {
+			$found = false;
+			$value = wp_cache_get( $name, 'options', false, $found );
+			if ( $found ) {
+				$this->option_cache_backup['individual'][ $name ] = $value;
+			}
+		}
+	}
+
+	/**
+	 * Restore the captured slots when this case writes options.
+	 */
+	protected function restore_captured_option_cache_on_tear_down(): void {
+		$this->restore_captured_option_cache = true;
+	}
+
+	/**
+	 * Restore the fixture's cache slots after database rollback.
+	 */
+	private function restore_option_cache(): void {
+		$backup = $this->option_cache_backup;
+		$owned  = $backup['owned'];
+		foreach ( [ 'alloptions', 'notoptions' ] as $bucket ) {
+			$cached = wp_cache_get( $bucket, 'options' );
+			if ( 'alloptions' === $bucket && ! is_array( $cached ) ) {
+				$cached = wp_load_alloptions();
+			}
+
+			$cached  = is_array( $cached ) ? $cached : [];
+			$initial = $backup[ $bucket ];
+			if ( array_intersect_key( $cached, $owned ) !== $initial ) {
+				wp_cache_set( $bucket, array_replace( array_diff_key( $cached, $owned ), $initial ), 'options' );
+			}
+		}
+
+		foreach ( array_keys( $owned ) as $name ) {
+			if ( array_key_exists( $name, $backup['individual'] ) ) {
+				wp_cache_set( $name, $backup['individual'][ $name ], 'options' );
+			} else {
+				wp_cache_delete( $name, 'options' );
+			}
+		}
+	}
+
+	/**
+	 * Subscription classes can be provided by the extension or by our test helpers.
+	 * Only restore public static properties declared by a test helper.
+	 *
+	 * @return Generator<string, array>
+	 */
+	private function subscription_stub_defaults(): Generator {
+		static $defaults = [];
+
+		foreach ( [
+			WC_Subscriptions::class,
+			WC_Subscriptions_Cart::class,
+			WC_Subscriptions_Product::class,
+			WC_Subscriptions_Synchroniser::class,
+			WC_Subscriptions_Change_Payment_Gateway::class,
+		] as $helper ) {
+			if ( ! class_exists( $helper, false ) ) {
+				continue;
+			}
+			if ( ! isset( $defaults[ $helper ] ) ) {
+				$defaults[ $helper ] = [];
+				$class               = new ReflectionClass( $helper );
+				if ( dirname( (string) $class->getFileName() ) === __DIR__ . '/unit/helpers' ) {
+					$declared = $class->getDefaultProperties();
+					foreach ( $class->getProperties( ReflectionProperty::IS_STATIC ) as $property ) {
+						if ( $property->isPublic() && $property->getDeclaringClass()->getName() === $helper ) {
+							$defaults[ $helper ][ $property->name ] = $declared[ $property->name ];
+						}
+					}
+				}
+			}
+			yield $helper => $defaults[ $helper ];
+		}
+	}
+
 	public function set_up() {
 		parent::set_up();
+
+		foreach ( $this->subscription_stub_defaults() as $helper => $defaults ) {
+			foreach ( array_keys( $defaults ) as $name ) {
+				$this->subscription_helper_state[ $helper ][ $name ] = $helper::${$name};
+			}
+		}
 
 		$this->mode_backup                 = WC_Payments::mode() ? clone WC_Payments::mode() : null;
 		$this->wc_payments_services_backup = [
@@ -67,8 +221,22 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		remove_filter( 'woocommerce_get_geolocation', [ $this, 'filter_mock_wc_geolocation' ], 9, 2 );
 		remove_filter( 'woocommerce_email_log_add_order_note', '__return_false', 9 );
 
+		foreach ( $this->gateway_settings_backup as [ $gateway, $settings, $enabled ] ) {
+			$gateway->settings = $settings;
+			$gateway->enabled  = $enabled;
+		}
+		$this->gateway_settings_backup = [];
+
+		foreach ( $this->subscription_stub_defaults() as $helper => $defaults ) {
+			// A stub first loaded during the case had no incoming values.
+			$properties = $this->subscription_helper_state[ $helper ] ?? $defaults;
+			foreach ( $properties as $name => $value ) {
+				$helper::${$name} = $value;
+			}
+		}
+		$this->subscription_helper_state = [];
+
 		$this->restore_mode();
-		$this->reset_subscriptions_function_stubs();
 		$this->restore_wc_payments_services();
 
 		if ( class_exists( \WCPay\Payment_Methods\WC_Helper_Site_Currency::class ) ) {
@@ -78,7 +246,15 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		$this->get_payment_method_registry_instance_property()->setValue( null, $this->payment_method_registry_backup );
 		$this->payment_method_registry_backup = null;
 
-		parent::tear_down();
+		try {
+			parent::tear_down();
+		} finally {
+			if ( $this->option_cache_backup && $this->restore_captured_option_cache ) {
+				$this->restore_option_cache();
+			}
+			$this->option_cache_backup           = [];
+			$this->restore_captured_option_cache = false;
+		}
 	}
 
 	/**
@@ -124,22 +300,6 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 		$property->setAccessible( true );
 
 		return $property;
-	}
-
-	/**
-	 * Clears the `wcs_*` callbacks that tests set on the `WC_Subscriptions` test helper, so a stub
-	 * such as `wcs_order_contains_subscription` returning true doesn't apply to later tests.
-	 */
-	private function reset_subscriptions_function_stubs() {
-		if ( ! class_exists( 'WC_Subscriptions' ) ) {
-			return;
-		}
-
-		foreach ( ( new ReflectionClass( 'WC_Subscriptions' ) )->getProperties( ReflectionProperty::IS_STATIC ) as $property ) {
-			if ( 0 === strpos( $property->getName(), 'wcs_' ) ) {
-				$property->setValue( null, null );
-			}
-		}
 	}
 
 	/**
@@ -198,9 +358,9 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * but the DocBlock comment indicates a proper return type,
 	 * combining `MockObject` and the provided class name.
 	 *
-	 * @template ID
+	 * @template ID of object
 	 * @param class-string<ID> $original_class_name Name of the class to mock.
-	 * @return ID|MockObject
+	 * @return ID&MockObject
 	 */
 	public function createMock( string $original_class_name ): MockObject { // phpcs:ignore Generic.CodeAnalysis.UselessOverridingMethod.Found
 		return parent::createMock( $original_class_name );
@@ -225,7 +385,7 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * @param  int                    $total_api_calls              Number of same api calls that will be executed. Used when you want to send multiple request, using the same instance of class, i.e. retry mechanism.
 	 * @param  string|null            $request_class_constructor_id Used when constructor class gets ID (like intent id or charge id) and passes it as a constructor dependency in mocked request class.
 	 * @param  mixed                  $response                     The expected response.
-	 * @param  WC_Payments_API_Client $api_client_mock              Specific API client mock if necessary.
+	 * @param (WC_Payments_API_Client&MockObject)|null $api_client_mock              Specific API client mock if necessary.
 	 * @param  WC_Payments_Http       $http_mock                    Specific HTTP mock if necessary.
 	 *
 	 * @return Request|MockObject|null                              The mocked request, or null when no calls are expected.
@@ -291,7 +451,7 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 * The mock is built when production creates the request, so it gets the real ID.
 	 *
 	 * @param string                 $request_class   The request class that must not be sent.
-	 * @param WC_Payments_API_Client $api_client_mock Specific API client mock if necessary.
+	 * @param (WC_Payments_API_Client&MockObject)|null $api_client_mock Specific API client mock if necessary.
 	 * @param WC_Payments_Http       $http_mock       Specific HTTP mock if necessary.
 	 */
 	private function expect_no_wcpay_request( string $request_class, $api_client_mock = null, $http_mock = null ) {
@@ -375,5 +535,203 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	 */
 	protected function reset_payment_method_registry() {
 		$this->get_payment_method_registry_instance_property()->setValue( null, null );
+	}
+
+	/**
+	 * Select the order store for this test without forcing a sync of existing orders.
+	 *
+	 * @param bool $hpos Whether to use the HPOS tables.
+	 */
+	protected function set_order_storage( bool $hpos ): void {
+		$option_value = static function () use ( $hpos ) {
+			return $hpos ? 'yes' : 'no';
+		};
+		// WooCommerce 7.6 checks the feature flag as well as the storage setting.
+		add_filter( 'pre_option_woocommerce_feature_custom_order_tables_enabled', $option_value );
+		add_filter( 'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, $option_value );
+		$this->assertSame( $hpos, OrderUtil::custom_orders_table_usage_is_enabled() );
+	}
+
+	/**
+	 * Uses HPOS where the feature is already enabled, with data caching on where WooCommerce supports it.
+	 * With that caching, even a forced read of an order's meta answers from this process's cache.
+	 */
+	protected function store_orders_in_hpos_with_data_caching(): void {
+		// Keep WooCommerce 7.6 on its default store unless a test explicitly enables experimental HPOS.
+		add_filter( 'pre_option_' . CustomOrdersTableController::CUSTOM_ORDERS_TABLE_USAGE_ENABLED_OPTION, [ $this, 'return_yes' ] );
+		// HPOS data caching arrived after WooCommerce 7.6, the oldest version supported.
+		if ( defined( CustomOrdersTableController::class . '::HPOS_DATASTORE_CACHING_ENABLED_OPTION' ) ) {
+			add_filter( 'pre_option_' . CustomOrdersTableController::HPOS_DATASTORE_CACHING_ENABLED_OPTION, [ $this, 'return_yes' ] );
+		}
+	}
+
+	/**
+	 * The value of an enabled WooCommerce option.
+	 *
+	 * @return string
+	 */
+	public function return_yes(): string {
+		return 'yes';
+	}
+
+	/**
+	 * Changes the stored intent of an order as another request would: the row changes, and none of this
+	 * process's caches hear of it.
+	 *
+	 * @param int    $order_id  The order.
+	 * @param string $intent_id The intent the other request writes.
+	 */
+	protected function write_intent_id_in_another_request( int $order_id, string $intent_id ): void {
+		$this->write_meta_in_another_request( $order_id, '_intent_id', $intent_id );
+	}
+
+	/**
+	 * Changes a stored meta value of an order as another request would: the row changes, or is added when the
+	 * order has none, and none of this process's caches hear of it.
+	 *
+	 * @param int    $order_id   The order.
+	 * @param string $meta_key   The meta key.
+	 * @param string $meta_value The value the other request writes.
+	 */
+	protected function write_meta_in_another_request( int $order_id, string $meta_key, string $meta_value ): void {
+		global $wpdb;
+
+		// phpcs:disable WordPress.DB.SlowDBQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One row of a test order; the table and column are fixed.
+		[ $table, $column ] = $this->order_meta_table();
+		$row                = [
+			$column    => $order_id,
+			'meta_key' => $meta_key,
+		];
+
+		$stored = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE {$column} = %d AND meta_key = %s", $order_id, $meta_key ) );
+		if ( 0 < $stored ) {
+			$wpdb->update( $table, [ 'meta_value' => $meta_value ], $row );
+		} else {
+			$wpdb->insert( $table, $row + [ 'meta_value' => $meta_value ] );
+		}
+		// phpcs:enable WordPress.DB.SlowDBQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+	}
+
+	/**
+	 * Reads a meta value of an order from its table, past every cache, as the next request would see it.
+	 *
+	 * @param int    $order_id The order.
+	 * @param string $meta_key The meta key.
+	 *
+	 * @return string|null The first stored value, or null when the order has none.
+	 */
+	protected function get_stored_meta( int $order_id, string $meta_key ): ?string {
+		global $wpdb;
+
+		[ $table, $column, $row_id ] = $this->order_meta_table();
+
+		// The lowest row ID first, as `get_meta()` returns the first of several values.
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The table and columns are fixed.
+		return $wpdb->get_var( $wpdb->prepare( "SELECT meta_value FROM {$table} WHERE {$column} = %d AND meta_key = %s ORDER BY {$row_id} ASC LIMIT 1", $order_id, $meta_key ) );
+	}
+
+	/**
+	 * Opens the order's payment link on the My account "Add payment method" page.
+	 *
+	 * WooCommerce reads `?order-pay=` on any page, so the order lands in the query vars there too.
+	 *
+	 * @param WC_Order $order              The order the link is for.
+	 * @param bool     $is_my_account_page Whether the page is the one set as My account, or another page with its shortcode.
+	 */
+	protected function open_payment_link_on_add_payment_method_page( WC_Order $order, bool $is_my_account_page = true ): void {
+		$page_id = self::factory()->post->create(
+			[
+				'post_type'    => 'page',
+				'post_status'  => 'publish',
+				'post_content' => '[woocommerce_my_account]',
+			]
+		);
+		if ( $is_my_account_page ) {
+			update_option( 'woocommerce_myaccount_page_id', $page_id );
+		}
+
+		// It sets a cookie for any `?order-pay=` request, and headers are long sent in tests.
+		$session_cookie = [ WC()->session, 'maybe_set_customer_session_cookie' ];
+		$priority       = has_action( 'wp', $session_cookie );
+		if ( false !== $priority ) {
+			remove_action( 'wp', $session_cookie, $priority );
+		}
+
+		$this->go_to(
+			add_query_arg(
+				[
+					'page_id'            => $page_id,
+					'add-payment-method' => '',
+					'order-pay'          => $order->get_id(),
+					'pay_for_order'      => 'true',
+					'key'                => $order->get_order_key(),
+				],
+				home_url( '/' )
+			)
+		);
+	}
+
+	/**
+	 * Runs a routed page fixture with WooCommerce's checkout predicate enabled.
+	 *
+	 * @template TResult
+	 * @param callable(): TResult $callback The fixture that opens the page and reads its result.
+	 * @return TResult The result from the routed page.
+	 */
+	protected function with_checkout_request_context( callable $callback ) {
+		$server_fields    = array_fill_keys( [ 'REQUEST_URI', 'PATH_INFO' ], true );
+		$request_globals  = array_fill_keys( [ '_GET', '_POST', 'pagenow' ], true );
+		$previous_server  = array_intersect_key( $_SERVER, $server_fields );
+		$previous_globals = array_intersect_key( $GLOBALS, $request_globals );
+		$checkout_context = static function () {
+			return true;
+		};
+
+		add_filter( 'woocommerce_is_checkout', $checkout_context );
+		try {
+			return $callback();
+		} finally {
+			remove_filter( 'woocommerce_is_checkout', $checkout_context );
+
+			// go_to() replaces the request fields outside the WordPress query objects.
+			$_SERVER = array_replace( array_diff_key( $_SERVER, $server_fields ), $previous_server );
+			foreach ( array_keys( $request_globals ) as $name ) {
+				unset( $GLOBALS[ $name ] );
+			}
+			foreach ( $previous_globals as $name => $value ) {
+				$GLOBALS[ $name ] = $value;
+			}
+		}
+	}
+
+	/**
+	 * Skips a test that needs WooCommerce's pay-page email verification check, public from WooCommerce 8.6.
+	 */
+	protected function skip_without_woocommerce_email_verification(): void {
+		if ( ! is_callable( [ 'Automattic\WooCommerce\Internal\Utilities\Users', 'should_user_verify_order_email' ] ) ) {
+			$this->markTestSkipped( 'WooCommerce has no callable pay-page email verification check before 8.6.' );
+		}
+	}
+
+	/**
+	 * Skips a test that needs WC_Order::set_payment_mode(), added in WooCommerce 11.5.
+	 */
+	protected function skip_without_payment_mode(): void {
+		if ( ! method_exists( WC_Order::class, 'set_payment_mode' ) ) {
+			$this->markTestSkipped( 'WC_Order::set_payment_mode() needs WooCommerce 11.5 or later.' );
+		}
+	}
+
+	/**
+	 * The table order meta is stored in, its order ID column and its row ID column.
+	 *
+	 * @return string[]
+	 */
+	private function order_meta_table(): array {
+		global $wpdb;
+
+		return WC_Payments_Utils::is_hpos_tables_usage_enabled()
+			? [ $wpdb->prefix . 'wc_orders_meta', 'order_id', 'id' ]
+			: [ $wpdb->postmeta, 'post_id', 'meta_id' ];
 	}
 }

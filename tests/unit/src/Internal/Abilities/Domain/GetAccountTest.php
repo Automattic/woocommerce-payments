@@ -27,12 +27,19 @@ class GetAccountTest extends WCPAY_UnitTestCase {
 			}
 			return $result;
 		};
+		// This fixture owns the diagnostic from the synthetic abilities error.
+		$discard_ability_log = static function ( $message, $level, $context ) {
+			$fixture_message = 'execute_get_account: WooPayments account not initialized — delegate returned an empty array.';
+			return 'woopayments-abilities' === ( $context['source'] ?? null ) && $fixture_message === $message ? null : $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $discard_ability_log, 10, 3 );
 		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
 		try {
 			$result = GetAccount::execute( null );
 		} finally {
 			remove_filter( 'rest_pre_dispatch', $filter, 10 );
+			remove_filter( 'woocommerce_logger_log_message', $discard_ability_log );
 		}
 
 		$this->assertInstanceOf(

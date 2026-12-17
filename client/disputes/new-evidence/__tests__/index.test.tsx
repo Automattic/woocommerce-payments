@@ -3,12 +3,14 @@
  */
 import React from 'react';
 import {
+	act,
 	render,
 	screen,
 	fireEvent,
 	waitFor,
 	cleanup,
 } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
 import { useDispatch } from '@wordpress/data';
 
@@ -16,11 +18,15 @@ import { useDispatch } from '@wordpress/data';
  * Internal dependencies
  */
 import NewEvidence from '../index';
-import { isVisaComplianceDispute } from 'wcpay/disputes/utils';
+import {
+	overrideProperty,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 import type { DisputeReason } from 'wcpay/types/disputes';
-import { useGetSettings } from 'wcpay/data/settings';
+import { useGetSettings, useSettings } from 'wcpay/data/settings';
 import { useDisputeEvidence } from 'wcpay/data/disputes';
 import { PAYMENT_INTENTS_STORE_NAME } from 'wcpay/data/store-names';
+import { recordEvent } from 'tracks';
 
 // Mock the API fetch calls
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
@@ -28,6 +34,7 @@ jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 // Mock the data hooks
 jest.mock( 'wcpay/data/settings', () => ( {
 	useGetSettings: jest.fn(),
+	useSettings: jest.fn(),
 } ) );
 jest.mock( 'wcpay/data/disputes', () => ( {
 	useDisputeEvidence: jest.fn(),
@@ -57,6 +64,9 @@ const mockApiFetch = apiFetch as jest.MockedFunction< typeof apiFetch >;
 const mockUseGetSettings = useGetSettings as jest.MockedFunction<
 	typeof useGetSettings
 >;
+const mockUseSettings = useSettings as jest.MockedFunction<
+	typeof useSettings
+>;
 const mockUseDisputeEvidence = useDisputeEvidence as jest.MockedFunction<
 	typeof useDisputeEvidence
 >;
@@ -85,10 +95,9 @@ declare const global: {
 			isDisputeAdditionalEvidenceTypesEnabled: boolean;
 		};
 	};
-	confirm: jest.MockedFunction< typeof confirm >;
 };
 
-global.wcpaySettings = {
+const disputeSettings = {
 	zeroDecimalCurrencies: [],
 	connect: {
 		country: 'US',
@@ -108,17 +117,45 @@ global.wcpaySettings = {
 	},
 };
 
-// Mock window.location.href assignments
-delete ( window as any ).location;
-( window as any ).location = { href: '' };
+let mockConfirm: jest.MockedFunction< typeof window.confirm >;
+let restoreConfirm: () => void;
+let restoreScrollTo: () => void;
+let restoreSettings: () => void;
 
-// Mock window.scrollTo
-Object.defineProperty( window, 'scrollTo', {
-	value: jest.fn(),
+const disputeWrites = () =>
+	mockApiFetch.mock.calls
+		.map( ( [ request ] ) => request )
+		.filter( ( request ) => request.method === 'post' );
+
+function deferred< T >() {
+	let resolve!: ( value: T ) => void;
+	let reject!: ( error: unknown ) => void;
+	const promise = new Promise< T >( ( resolvePromise, rejectPromise ) => {
+		resolve = resolvePromise;
+		reject = rejectPromise;
+	} );
+	return { promise, resolve, reject };
+}
+
+beforeEach( () => {
+	mockApiFetch.mockReset();
+	mockConfirm = jest.fn( () => true );
+	restoreConfirm = overrideWindowMethod( 'confirm', mockConfirm );
+	restoreScrollTo = overrideWindowMethod( 'scrollTo', jest.fn() );
+	restoreSettings = overrideProperty( global, 'wcpaySettings', {
+		...disputeSettings,
+		featureFlags: { ...disputeSettings.featureFlags },
+	} );
+	mockUseSettings.mockReturnValue( {
+		isLoading: false,
+	} as ReturnType< typeof useSettings > );
 } );
 
-// Mock window.confirm
-global.confirm = jest.fn() as jest.MockedFunction< typeof confirm >;
+afterEach( () => {
+	restoreSettings();
+	restoreScrollTo();
+	restoreConfirm();
+} );
 
 describe( 'NewEvidence - Visa Compliance Flow', () => {
 	const baseDispute = {
@@ -168,7 +205,6 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 	};
 
 	beforeEach( () => {
-		jest.clearAllMocks();
 		mockApiFetch.mockResolvedValue( baseDispute );
 		mockUseGetSettings.mockReturnValue( mockSettings );
 		mockUseDisputeEvidence.mockReturnValue( { updateDispute: jest.fn() } );
@@ -177,34 +213,123 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 			createErrorNotice: jest.fn(),
 			createInfoNotice: jest.fn(),
 		} );
-		( window as any ).location.href = '';
-		( global.confirm as jest.Mock ).mockReturnValue( true );
 	} );
 
-	describe( 'Visa Compliance dispute detection', () => {
-		it( 'should detect Visa Compliance dispute by noncompliant reason', () => {
-			const dispute = {
-				reason: 'noncompliant' as DisputeReason,
-				enhanced_eligibility_types: [],
-			};
-			expect( isVisaComplianceDispute( dispute ) ).toBe( true );
-		} );
+	describe( 'purchase IP evidence', () => {
+		it.each( [ '203.0.113.5', '2001:db8::1' ] )(
+			'includes the order IP %s on save and submit',
+			async ( ipAddress ) => {
+				const updateDispute = jest.fn();
+				mockUseDisputeEvidence.mockReturnValue( { updateDispute } );
+				mockApiFetch.mockResolvedValue( {
+					...baseDispute,
+					order: { ...baseDispute.order, ip_address: ipAddress },
+				} );
+				render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
 
-		it( 'should detect Visa Compliance dispute by enhanced_eligibility_types', () => {
-			const dispute = {
-				reason: 'fraudulent' as DisputeReason,
-				enhanced_eligibility_types: [ 'visa_compliance' ],
-			};
-			expect( isVisaComplianceDispute( dispute ) ).toBe( true );
-		} );
+				fireEvent.click(
+					await screen.findByRole( 'button', {
+						name: 'Save for later',
+					} )
+				);
+				await waitFor( () =>
+					expect( updateDispute ).toHaveBeenCalledTimes( 1 )
+				);
+				fireEvent.click(
+					screen.getByRole( 'button', { name: 'Submit' } )
+				);
+				await waitFor( () =>
+					expect( updateDispute ).toHaveBeenCalledTimes( 2 )
+				);
 
-		it( 'should not detect Visa Compliance for regular disputes', () => {
-			const dispute = {
-				reason: 'fraudulent' as DisputeReason,
-				enhanced_eligibility_types: [],
-			};
-			expect( isVisaComplianceDispute( dispute ) ).toBe( false );
-		} );
+				expect( mockApiFetch ).toHaveBeenCalledWith(
+					expect.objectContaining( {
+						method: 'post',
+						data: expect.objectContaining( {
+							submit: false,
+							evidence: expect.objectContaining( {
+								customer_purchase_ip: ipAddress,
+							} ),
+						} ),
+					} )
+				);
+				expect( mockApiFetch ).toHaveBeenCalledWith(
+					expect.objectContaining( {
+						method: 'post',
+						data: expect.objectContaining( {
+							submit: true,
+							evidence: expect.objectContaining( {
+								customer_purchase_ip: ipAddress,
+							} ),
+						} ),
+					} )
+				);
+			}
+		);
+
+		it.each( [
+			[
+				'empty order IP',
+				{ ...baseDispute.order, ip_address: '' },
+				undefined,
+			],
+			[ 'missing order', undefined, undefined ],
+			[
+				'saved valid evidence',
+				{ ...baseDispute.order, ip_address: '' },
+				'203.0.113.9',
+			],
+			[
+				'saved malformed evidence',
+				{ ...baseDispute.order, ip_address: '' },
+				'not an IP address',
+			],
+		] )(
+			'omits the automatic IP for %s on save and submit',
+			async ( label, order, savedIP ) => {
+				const updateDispute = jest.fn();
+				mockUseDisputeEvidence.mockReturnValue( { updateDispute } );
+				mockApiFetch.mockResolvedValue( {
+					...baseDispute,
+					order,
+					evidence: {
+						receipt: 'file_receipt',
+						customer_purchase_ip: savedIP,
+					},
+				} );
+				render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
+
+				fireEvent.click(
+					await screen.findByRole( 'button', {
+						name: 'Save for later',
+					} )
+				);
+				await waitFor( () =>
+					expect( updateDispute ).toHaveBeenCalledTimes( 1 )
+				);
+				fireEvent.click(
+					screen.getByRole( 'button', { name: 'Submit' } )
+				);
+				await waitFor( () =>
+					expect( updateDispute ).toHaveBeenCalledTimes( 2 )
+				);
+
+				const posts = mockApiFetch.mock.calls.filter(
+					( [ request ] ) => request.method === 'post'
+				);
+				expect( posts ).toHaveLength( 2 );
+				expect( posts[ 0 ][ 0 ].data.submit ).toBe( false );
+				expect( posts[ 1 ][ 0 ].data.submit ).toBe( true );
+				for ( const [ request ] of posts ) {
+					expect( request.data.evidence ).not.toHaveProperty(
+						'customer_purchase_ip'
+					);
+					expect( request.data.evidence.receipt ).toBe(
+						'file_receipt'
+					);
+				}
+			}
+		);
 	} );
 
 	describe( 'Visa Compliance UI rendering', () => {
@@ -259,30 +384,24 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 			} );
 		} );
 
-		it( 'should not render the accordion for Visa Compliance disputes', async () => {
+		it( 'omits the regular challenge heading and stepper on the loaded Visa form', async () => {
 			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
 
-			await waitFor( () => {
-				expect(
-					screen.queryByText( 'Challenge dispute' )
-				).not.toBeInTheDocument();
+			await screen.findByRole( 'heading', {
+				name: 'Tell us about the dispute',
 			} );
-		} );
-
-		it( 'should not render the stepper for Visa Compliance disputes', async () => {
-			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
-
-			await waitFor( () => {
-				expect(
-					screen.queryByText( "Let's gather the basics" )
-				).not.toBeInTheDocument();
-				expect(
-					screen.queryByText( 'Add your shipping details' )
-				).not.toBeInTheDocument();
-				expect(
-					screen.queryByText( 'Review your cover letter' )
-				).not.toBeInTheDocument();
-			} );
+			expect(
+				screen.queryByText( 'Challenge dispute' )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByText( "Let's gather the basics" )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByText( 'Add your shipping details' )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByText( 'Review your cover letter' )
+			).not.toBeInTheDocument();
 		} );
 
 		it( 'should render Visa Compliance specific buttons', async () => {
@@ -325,38 +444,40 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 
 		it( 'should show confirmation dialog when submitting', async () => {
 			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Submit' } )
+			);
 
-			await waitFor( () => {
-				const submitButton = screen.getByRole( 'button', {
-					name: 'Submit',
-				} );
-				fireEvent.click( submitButton );
-				expect( global.confirm ).toHaveBeenCalledWith(
-					"Are you sure you're ready to submit this evidence? Evidence submissions are final."
-				);
+			expect( mockConfirm ).toHaveBeenCalledTimes( 1 );
+			expect( mockConfirm ).toHaveBeenCalledWith(
+				"Are you sure you're ready to submit this evidence? Evidence submissions are final."
+			);
+			await screen.findByRole( 'heading', {
+				name: 'Thanks for sharing your response!',
 			} );
 		} );
 
 		it( 'should not submit if confirmation is cancelled', async () => {
-			( global.confirm as jest.Mock ).mockReturnValue( false );
-			mockApiFetch.mockResolvedValue( {
-				...baseDispute,
-				status: 'needs_response',
-			} );
+			mockConfirm.mockReturnValueOnce( false );
+			const loading = deferred< typeof baseDispute >();
+			mockApiFetch.mockReturnValueOnce( loading.promise );
 
 			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
+			expect(
+				screen.getByText( 'Loading dispute…' )
+			).toBeInTheDocument();
+			await act( async () => loading.resolve( baseDispute ) );
 
-			await waitFor( () => {
-				const submitButton = screen.getByRole( 'button', {
-					name: 'Submit',
-				} );
-				fireEvent.click( submitButton );
-				expect( mockApiFetch ).not.toHaveBeenCalledWith(
-					expect.objectContaining( {
-						data: expect.objectContaining( { submit: true } ),
-					} )
-				);
+			const submit = await screen.findByRole( 'button', {
+				name: 'Submit',
 			} );
+			await act( async () => {
+				fireEvent.click( submit );
+			} );
+
+			expect( mockConfirm ).toHaveBeenCalledTimes( 1 );
+			expect( disputeWrites() ).toStrictEqual( [] );
+			expect( submit ).toBeInTheDocument();
 		} );
 	} );
 
@@ -387,62 +508,82 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 		it( 'should not show regular dispute documents for Visa Compliance', async () => {
 			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
 
-			await waitFor( () => {
-				expect(
-					screen.queryByText( 'Order receipt' )
-				).not.toBeInTheDocument();
-				expect(
-					screen.queryByText( 'Customer communication' )
-				).not.toBeInTheDocument();
-				expect(
-					screen.queryByText( 'Store refund policy' )
-				).not.toBeInTheDocument();
-			} );
+			await screen.findByText( 'Other documents' );
+			expect(
+				screen.queryByText( 'Order receipt' )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByText( 'Customer communication' )
+			).not.toBeInTheDocument();
+			expect(
+				screen.queryByText( 'Store refund policy' )
+			).not.toBeInTheDocument();
 		} );
 	} );
 
 	describe( 'Visa Compliance save functionality', () => {
-		it( 'should save evidence when Save for later is clicked', async () => {
+		it( 'explains how to shorten evidence on the single-step form', async () => {
 			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
-
-			await waitFor( () => {
-				const saveButton = screen.getByRole( 'button', {
-					name: 'Save for later',
-				} );
-				fireEvent.click( saveButton );
-
-				expect( mockApiFetch ).toHaveBeenCalledWith(
-					expect.objectContaining( {
-						path: '/wc/v3/payments/disputes/dp_test_123',
-						method: 'post',
-						data: expect.objectContaining( {
-							submit: false,
-						} ),
-					} )
-				);
+			const save = await screen.findByRole( 'button', {
+				name: 'Save for later',
 			} );
+			mockApiFetch.mockRejectedValueOnce( {
+				code: 'dispute_evidence_page_limit_exceeded',
+			} );
+
+			fireEvent.click( save );
+
+			expect(
+				await screen.findByText(
+					'Shorten your explanation or remove pages from your files, then try again.'
+				)
+			).toBeVisible();
+		} );
+
+		it( 'should save evidence when Save for later is clicked', async () => {
+			const createSuccessNotice = jest.fn();
+			( mockUseDispatch as jest.Mock ).mockReturnValue( {
+				createSuccessNotice,
+				createErrorNotice: jest.fn(),
+				createInfoNotice: jest.fn(),
+			} );
+			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Save for later' } )
+			);
+
+			await waitFor( () =>
+				expect( createSuccessNotice ).toHaveBeenCalledWith(
+					'Evidence saved!',
+					{ id: 'evidence-saved-dp_test_123' }
+				)
+			);
+			expect( disputeWrites() ).toMatchObject( [
+				{
+					path: '/wc/v3/payments/disputes/dp_test_123',
+					method: 'post',
+					data: { submit: false },
+				},
+			] );
 		} );
 
 		it( 'should submit evidence when Submit is clicked and confirmed', async () => {
 			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Submit' } )
+			);
 
-			await waitFor( () => {
-				const submitButton = screen.getByRole( 'button', {
-					name: 'Submit',
-				} );
-				fireEvent.click( submitButton );
-
-				expect( global.confirm ).toHaveBeenCalled();
-				expect( mockApiFetch ).toHaveBeenCalledWith(
-					expect.objectContaining( {
-						path: '/wc/v3/payments/disputes/dp_test_123',
-						method: 'post',
-						data: expect.objectContaining( {
-							submit: true,
-						} ),
-					} )
-				);
+			await screen.findByRole( 'heading', {
+				name: 'Thanks for sharing your response!',
 			} );
+			expect( mockConfirm ).toHaveBeenCalledTimes( 1 );
+			expect( disputeWrites() ).toMatchObject( [
+				{
+					path: '/wc/v3/payments/disputes/dp_test_123',
+					method: 'post',
+					data: { submit: true },
+				},
+			] );
 		} );
 	} );
 
@@ -547,36 +688,95 @@ describe( 'NewEvidence - Visa Compliance Flow', () => {
 			} );
 		} );
 
-		it( 'should show error notice when save fails', async () => {
-			const mockCreateErrorNotice = jest.fn();
-			( mockUseDispatch as jest.Mock ).mockReturnValue( {
-				createSuccessNotice: jest.fn(),
-				createErrorNotice: mockCreateErrorNotice,
-				createInfoNotice: jest.fn(),
-			} );
-
-			const error = {
-				code: 'lock_timeout',
-				message: 'Save error',
-				data: null,
-			};
-			mockApiFetch
-				.mockResolvedValueOnce( baseDispute )
-				.mockRejectedValueOnce( error );
-
-			render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
-
-			await waitFor( () => {
-				const saveButton = screen.getByRole( 'button', {
-					name: 'Save for later',
+		it.each( [
+			{
+				action: 'Save for later',
+				submit: false,
+				serverError: 'Save error',
+				notice: 'Failed to save evidence. (Save error)',
+			},
+			{
+				action: 'Submit',
+				submit: true,
+				serverError: 'The dispute no longer accepts evidence.',
+				notice: 'Failed to submit evidence. (The dispute no longer accepts evidence.)',
+			},
+		] )(
+			'reports a rejected $action and keeps the draft',
+			async ( { action, submit, serverError, notice } ) => {
+				const createErrorNotice = jest.fn();
+				const createSuccessNotice = jest.fn();
+				const updateDispute = jest.fn();
+				( mockUseDispatch as jest.Mock ).mockReturnValue( {
+					createSuccessNotice,
+					createErrorNotice,
+					createInfoNotice: jest.fn(),
 				} );
-				fireEvent.click( saveButton );
+				mockUseDisputeEvidence.mockReturnValue( { updateDispute } );
+				const write = deferred< never >();
+				mockApiFetch
+					.mockResolvedValueOnce( baseDispute )
+					.mockReturnValueOnce( write.promise );
 
-				expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
-					'Failed to save evidence. (Save error)'
+				render( <NewEvidence query={ { id: 'dp_test_123' } } /> );
+				const letterLabel = 'Why do you disagree with this dispute?';
+				const letter = await screen.findByLabelText( letterLabel );
+				const draft = 'The merchant delivered the goods on time.';
+				fireEvent.change( letter, { target: { value: draft } } );
+				fireEvent.click(
+					screen.getByRole( 'button', { name: action } )
 				);
-			} );
-		} );
+
+				expect( mockConfirm ).toHaveBeenCalledTimes( submit ? 1 : 0 );
+				expect( disputeWrites() ).toMatchObject( [
+					{
+						path: '/wc/v3/payments/disputes/dp_test_123',
+						method: 'post',
+						data: {
+							submit,
+							evidence: {
+								uncategorized_text:
+									'The merchant delivered the goods on time.',
+							},
+						},
+					},
+				] );
+				expect( createErrorNotice ).not.toHaveBeenCalled();
+				expect( createSuccessNotice ).not.toHaveBeenCalled();
+				expect(
+					screen.queryByRole( 'heading', {
+						name: 'Thanks for sharing your response!',
+					} )
+				).not.toBeInTheDocument();
+
+				await act( async () =>
+					write.reject( {
+						code: 'lock_timeout',
+						message: serverError,
+						data: null,
+					} )
+				);
+
+				expect( createErrorNotice ).toHaveBeenCalledTimes( 1 );
+				expect( createErrorNotice ).toHaveBeenCalledWith( notice );
+				expect( createSuccessNotice ).not.toHaveBeenCalled();
+				expect( updateDispute ).not.toHaveBeenCalled();
+				expect( disputeWrites() ).toHaveLength( 1 );
+				expect(
+					screen.queryByRole( 'heading', {
+						name: 'Thanks for sharing your response!',
+					} )
+				).not.toBeInTheDocument();
+				const recoveredLetter = screen.getByLabelText( letterLabel );
+				expect( recoveredLetter ).toHaveValue(
+					'The merchant delivered the goods on time.'
+				);
+				await userEvent.type( recoveredLetter, ' Signed on delivery.' );
+				expect( recoveredLetter ).toHaveValue(
+					'The merchant delivered the goods on time. Signed on delivery.'
+				);
+			}
+		);
 	} );
 } );
 
@@ -613,7 +813,6 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 	};
 
 	beforeEach( () => {
-		jest.clearAllMocks();
 		mockApiFetch.mockResolvedValue( regularDispute );
 		mockUseGetSettings.mockReturnValue( {
 			account_country: 'US',
@@ -627,7 +826,6 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 			createErrorNotice: jest.fn(),
 			createInfoNotice: jest.fn(),
 		} );
-		( window as any ).location.href = '';
 	} );
 
 	it( 'should render regular dispute UI with stepper', async () => {
@@ -645,6 +843,70 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 		} );
 	} );
 
+	describe( 'when a file upload fails', () => {
+		const uploadError = ( code: string, message: string ) => {
+			mockApiFetch.mockImplementation( ( options: any ) =>
+				options?.path === '/wc/v3/payments/file'
+					? Promise.reject( { code, message, data: null } )
+					: Promise.resolve( regularDispute )
+			);
+		};
+
+		const uploadFile = async () => {
+			const mockCreateErrorNotice = jest.fn();
+			( mockUseDispatch as jest.Mock ).mockReturnValue( {
+				createSuccessNotice: jest.fn(),
+				createErrorNotice: mockCreateErrorNotice,
+				createInfoNotice: jest.fn(),
+			} );
+
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+			await screen.findByText( 'Order receipt' );
+			const input = document.querySelector(
+				'input[type="file"]'
+			) as HTMLInputElement;
+			await act( async () => {
+				fireEvent.change( input, {
+					target: {
+						files: [
+							new File( [ 'x' ], 'receipt.pdf', {
+								type: 'application/pdf',
+							} ),
+						],
+					},
+				} );
+			} );
+
+			return mockCreateErrorNotice;
+		};
+
+		it( "shows the plugin's own error message as it is", async () => {
+			uploadError(
+				'wcpay_evidence_file_max_size',
+				'This file exceeds the maximum upload size of 1 MB for this site.'
+			);
+
+			const createErrorNotice = await uploadFile();
+
+			expect( createErrorNotice ).toHaveBeenCalledWith(
+				'This file exceeds the maximum upload size of 1 MB for this site.'
+			);
+		} );
+
+		it( "prefixes an error the plugin didn't write", async () => {
+			uploadError(
+				'invalid_json',
+				'The response is not a valid JSON response.'
+			);
+
+			const createErrorNotice = await uploadFile();
+
+			expect( createErrorNotice ).toHaveBeenCalledWith(
+				'Failed to upload file. (The response is not a valid JSON response.)'
+			);
+		} );
+	} );
+
 	it( 'should render regular dispute documents', async () => {
 		render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
 
@@ -659,14 +921,59 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 	it( 'should not render Visa Compliance specific elements', async () => {
 		render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
 
-		await waitFor( () => {
-			expect(
-				screen.queryByText( 'Tell us about the dispute' )
-			).not.toBeInTheDocument();
-			expect(
-				screen.queryByText( 'This is a compliance case' )
-			).not.toBeInTheDocument();
+		await screen.findByText( "Let's gather the basics" );
+		expect(
+			screen.queryByText( 'Tell us about the dispute' )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByText( /This is a compliance case/ )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'keeps the review letter editable for a retry after final submission fails', async () => {
+		const createErrorNotice = jest.fn();
+		( mockUseDispatch as jest.Mock ).mockReturnValue( {
+			createErrorNotice,
+			createSuccessNotice: jest.fn(),
+			createInfoNotice: jest.fn(),
 		} );
+		render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Next' } )
+		);
+		const letter = await screen.findByLabelText( 'COVER LETTER' );
+		fireEvent.change( letter, { target: { value: 'Order delivered.' } } );
+		mockApiFetch.mockRejectedValueOnce( new Error( 'Request failed' ) );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		await waitFor( () =>
+			expect( createErrorNotice ).toHaveBeenCalledWith(
+				'Failed to submit evidence. (Request failed)'
+			)
+		);
+		const recoveredLetter = screen.getByLabelText( 'COVER LETTER' );
+		expect( recoveredLetter ).toHaveValue( 'Order delivered.' );
+		await userEvent.type( recoveredLetter, ' Signed for.' );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+		await screen.findByRole( 'heading', {
+			name: 'Thanks for sharing your response!',
+		} );
+		expect( disputeWrites().map( ( write ) => write.data ) ).toMatchObject(
+			[
+				{ submit: false },
+				{
+					submit: true,
+					evidence: { uncategorized_text: 'Order delivered.' },
+				},
+				{
+					submit: true,
+					evidence: {
+						uncategorized_text: 'Order delivered. Signed for.',
+					},
+				},
+			]
+		);
 	} );
 
 	it( 'focuses the step heading when navigating forward and back', async () => {
@@ -699,6 +1006,203 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 				} )
 			).toHaveFocus();
 		} );
+	} );
+
+	const clickStep = ( name: string ) =>
+		fireEvent.click( screen.getByRole( 'button', { name } ) );
+
+	describe( 'when Stripe rejects evidence over the page limit', () => {
+		const pageLimitError = {
+			code: 'dispute_evidence_page_limit_exceeded',
+			message: 'Error: 22 pages. Limit: 17.',
+			data: null,
+		};
+
+		it( 'keeps the failed step open and lets the merchant remove a saved shipping file', async () => {
+			const draft = {
+				...regularDispute,
+				metadata: { __product_type: 'physical_product' },
+				evidence: { shipping_documentation: 'file_shipping' },
+			};
+			mockApiFetch.mockImplementation( ( { path, method } ) => {
+				if ( path?.startsWith( '/wc/v3/payments/file/' ) ) {
+					return Promise.resolve( {
+						filename: 'proof.pdf',
+						size: 500,
+					} );
+				}
+				if ( method !== 'post' ) {
+					return Promise.resolve( draft );
+				}
+				return disputeWrites().length === 1
+					? Promise.reject( pageLimitError )
+					: Promise.resolve( regularDispute );
+			} );
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Next' } )
+			);
+
+			expect(
+				await screen.findByText( 'Error: 22 pages. Limit: 17.' )
+			).toBeVisible();
+			expect(
+				screen.getByText( "Let's gather the basics" )
+			).toBeVisible();
+			expect(
+				screen.getByText(
+					"Your evidence is over the card network's page limit. Your changes haven't been saved."
+				)
+			).toHaveFocus();
+			expect(
+				screen.getByRole( 'link', {
+					name: /^Learn more about dispute evidence/,
+				} )
+			).toHaveAttribute(
+				'href',
+				'https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#format-size-limits'
+			);
+			expect( recordEvent ).toHaveBeenCalledWith(
+				'wcpay_dispute_save_evidence_failed',
+				{
+					dispute_id: 'dp_test_456',
+					dispute_status: 'needs_response',
+					dispute_reason: 'fraudulent',
+					error_code: 'dispute_evidence_page_limit_exceeded',
+				}
+			);
+
+			clickStep( 'Shipping details' );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Remove file' } )
+			);
+			fireEvent.click( screen.getByRole( 'button', { name: 'Next' } ) );
+
+			expect(
+				await screen.findByLabelText( 'COVER LETTER' )
+			).toBeInTheDocument();
+			expect(
+				screen.queryByText( 'Error: 22 pages. Limit: 17.' )
+			).not.toBeInTheDocument();
+			expect(
+				disputeWrites().map( ( write ) => write.data )
+			).toMatchObject( [
+				{
+					submit: false,
+					evidence: { shipping_documentation: 'file_shipping' },
+				},
+				{ submit: false, evidence: { shipping_documentation: '' } },
+			] );
+		} );
+
+		it( 'keeps focus on the notice when going back hits the limit', async () => {
+			jest.useFakeTimers();
+			try {
+				render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+				fireEvent.click(
+					await screen.findByRole( 'button', { name: 'Next' } )
+				);
+				await screen.findByLabelText( 'COVER LETTER' );
+				mockApiFetch.mockRejectedValueOnce( pageLimitError );
+
+				clickStep( 'Purchase info' );
+				const notice = await screen.findByText(
+					"Your evidence is over the card network's page limit. Your changes haven't been saved."
+				);
+				act( () => {
+					jest.runOnlyPendingTimers();
+				} );
+
+				expect( notice ).toHaveFocus();
+				expect( screen.getByLabelText( 'COVER LETTER' ) ).toBeVisible();
+			} finally {
+				jest.useRealTimers();
+			}
+		} );
+
+		it( 'lets the merchant return to a rejected cover letter and save a shorter one', async () => {
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+			fireEvent.click(
+				await screen.findByRole( 'button', { name: 'Next' } )
+			);
+			const letter = await screen.findByLabelText( 'COVER LETTER' );
+			fireEvent.change( letter, {
+				target: { value: 'My edited cover letter.' },
+			} );
+			mockApiFetch.mockRejectedValueOnce( pageLimitError );
+			fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
+
+			expect(
+				await screen.findByText( 'Error: 22 pages. Limit: 17.' )
+			).toBeVisible();
+			expect( recordEvent ).toHaveBeenCalledWith(
+				'wcpay_dispute_submit_evidence_failed',
+				expect.objectContaining( {
+					error_code: 'dispute_evidence_page_limit_exceeded',
+				} )
+			);
+
+			clickStep( 'Purchase info' );
+
+			expect(
+				screen.getByText( "Let's gather the basics" )
+			).toBeVisible();
+
+			clickStep( 'Review' );
+			const recovered = screen.getByLabelText( 'COVER LETTER' );
+
+			expect( recovered ).toHaveValue( 'My edited cover letter.' );
+			expect(
+				screen.getByText( 'Error: 22 pages. Limit: 17.' )
+			).toBeVisible();
+			expect( disputeWrites() ).toHaveLength( 2 );
+
+			fireEvent.change( recovered, { target: { value: 'Shorter.' } } );
+			fireEvent.click(
+				screen.getByRole( 'button', { name: 'Save for later' } )
+			);
+
+			await waitFor( () =>
+				expect(
+					screen.queryByText( 'Error: 22 pages. Limit: 17.' )
+				).not.toBeInTheDocument()
+			);
+			expect( disputeWrites()[ 2 ].data ).toMatchObject( {
+				submit: false,
+				evidence: { uncategorized_text: 'Shorter.' },
+			} );
+		} );
+	} );
+
+	it( 'stops on other save errors but still lets the merchant go back', async () => {
+		const createErrorNotice = jest.fn();
+		( mockUseDispatch as jest.Mock ).mockReturnValue( {
+			createErrorNotice,
+		} );
+		render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+		const next = await screen.findByRole( 'button', { name: 'Next' } );
+		mockApiFetch.mockRejectedValueOnce( new Error( 'Offline' ) );
+		fireEvent.click( next );
+
+		await waitFor( () =>
+			expect( createErrorNotice ).toHaveBeenCalledWith(
+				'Failed to save evidence. (Offline)'
+			)
+		);
+		expect( screen.getByText( "Let's gather the basics" ) ).toBeVisible();
+
+		fireEvent.click( next );
+		await screen.findByLabelText( 'COVER LETTER' );
+		mockApiFetch.mockRejectedValueOnce( new Error( 'Offline' ) );
+		clickStep( 'Purchase info' );
+
+		expect(
+			await screen.findByRole( 'heading', {
+				name: "Let's gather the basics",
+			} )
+		).toBeInTheDocument();
+		expect( createErrorNotice ).toHaveBeenCalledTimes( 2 );
 	} );
 
 	it( 'should include empty document fields when saving to clear them on the server', async () => {
@@ -754,6 +1258,139 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 		} );
 	} );
 
+	describe( 'refund and duplicate status', () => {
+		const creditNotProcessedDispute = {
+			...regularDispute,
+			reason: 'credit_not_processed',
+			metadata: { __product_type: 'physical_product' },
+		};
+		const duplicateDispute = {
+			...regularDispute,
+			reason: 'duplicate',
+			metadata: { __product_type: 'physical_product' },
+		};
+
+		const renderLoaded = async ( dispute: Record< string, unknown > ) => {
+			mockApiFetch.mockResolvedValue( dispute );
+			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+			await waitFor( () => {
+				expect(
+					screen.getByText( "Let's gather the basics" )
+				).toBeInTheDocument();
+			} );
+		};
+
+		const saveForLater = () =>
+			fireEvent.click(
+				screen.getByRole( 'button', { name: /Save for later/i } )
+			);
+
+		it( 'saves the refund status in the dispute metadata', async () => {
+			await renderLoaded( creditNotProcessedDispute );
+
+			fireEvent.click(
+				screen.getByRole( 'radio', { name: 'Refund was not owed' } )
+			);
+			saveForLater();
+
+			await waitFor( () => {
+				expect( mockApiFetch ).toHaveBeenCalledWith(
+					expect.objectContaining( {
+						method: 'post',
+						data: expect.objectContaining( {
+							metadata: {
+								__product_type: 'physical_product',
+								__refund_status: 'refund_was_not_owed',
+							},
+						} ),
+					} )
+				);
+			} );
+		} );
+
+		it( 'restores the saved refund status and its document slots', async () => {
+			await renderLoaded( {
+				...creditNotProcessedDispute,
+				metadata: {
+					__product_type: 'physical_product',
+					__refund_status: 'refund_was_not_owed',
+				},
+			} );
+
+			expect(
+				screen.getByRole( 'radio', { name: 'Refund was not owed' } )
+			).toBeChecked();
+			expect(
+				screen.getByText( 'Proof of acceptance' )
+			).toBeInTheDocument();
+			expect( screen.queryByText( 'Order receipt' ) ).toBeNull();
+		} );
+
+		it( 'shows the layout that holds every saved document when no refund status was saved', async () => {
+			await renderLoaded( {
+				...creditNotProcessedDispute,
+				evidence: {
+					uncategorized_file: 'file_proof',
+					service_documentation: 'file_other',
+				},
+			} );
+
+			expect(
+				screen.getByRole( 'radio', { name: 'Refund was not owed' } )
+			).toBeChecked();
+		} );
+
+		it( 'saves and restores the duplicate status', async () => {
+			await renderLoaded( {
+				...duplicateDispute,
+				metadata: {
+					__product_type: 'physical_product',
+					__duplicate_status: 'is_not_duplicate',
+				},
+			} );
+
+			expect(
+				screen.getByRole( 'radio', { name: /not a duplicate/i } )
+			).toBeChecked();
+
+			saveForLater();
+
+			await waitFor( () => {
+				expect( mockApiFetch ).toHaveBeenCalledWith(
+					expect.objectContaining( {
+						method: 'post',
+						data: expect.objectContaining( {
+							metadata: {
+								__product_type: 'physical_product',
+								__duplicate_status: 'is_not_duplicate',
+							},
+						} ),
+					} )
+				);
+			} );
+		} );
+
+		it( 'does not save a status for other dispute reasons', async () => {
+			await renderLoaded( {
+				...regularDispute,
+				metadata: { __product_type: 'physical_product' },
+			} );
+
+			saveForLater();
+
+			await waitFor( () => {
+				expect( mockApiFetch ).toHaveBeenCalledWith(
+					expect.objectContaining( {
+						method: 'post',
+						data: expect.objectContaining( {
+							metadata: { __product_type: 'physical_product' },
+						} ),
+					} )
+				);
+			} );
+		} );
+	} );
+
 	it( 'keeps typed evidence when settings finish loading after the dispute', async () => {
 		const loadedSettings = {
 			account_country: 'US',
@@ -790,47 +1427,49 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 	} );
 
 	it( 'should regenerate cover letter when product type changes even if previously edited', async () => {
-		// This test verifies that when a user changes the product type,
-		// the cover letter is regenerated even if it was previously modified.
-		// The cover letter needs to update to show the correct attachment
-		// labels for the new product type.
-		mockApiFetch.mockResolvedValue( regularDispute );
-
+		const disputeWithReceipt = {
+			...regularDispute,
+			reason: 'credit_not_processed',
+			metadata: {
+				__product_type: 'physical_product',
+				__refund_status: 'refund_has_been_issued',
+			},
+			evidence: { receipt: 'file_saved_receipt' },
+		};
+		mockApiFetch.mockResolvedValue( disputeWithReceipt );
 		render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
 
-		// Wait for initial load
-		await waitFor( () => {
-			expect(
-				screen.getByText( "Let's gather the basics" )
-			).toBeInTheDocument();
+		const productType = await screen.findByRole( 'combobox', {
+			name: 'PRODUCT OR SERVICE TYPE',
 		} );
+		expect( productType ).toHaveValue( 'physical_product' );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Next' } ) );
+		const originalLetter =
+			await screen.findByLabelText< HTMLTextAreaElement >(
+				'COVER LETTER'
+			);
+		expect( originalLetter.value ).toContain( 'Order receipt' );
+		fireEvent.change( originalLetter, {
+			target: { value: 'My edited letter' },
+		} );
+		expect( originalLetter ).toHaveValue( 'My edited letter' );
 
-		// Find the product type selector by looking for the select element
-		// within the product details section
-		const productDetailsSection = screen
-			.getByText( 'Product or service details' )
-			.closest( 'section' );
-		const productTypeSelect = productDetailsSection?.querySelector(
-			'select'
-		) as HTMLSelectElement;
-
-		expect( productTypeSelect ).not.toBeNull();
-
-		// Initially should be Physical products (default)
-		expect( productTypeSelect ).toHaveValue( 'physical_product' );
-
-		// Change to Booking/Reservation
-		fireEvent.change( productTypeSelect, {
+		fireEvent.click( screen.getByRole( 'button', { name: 'Back' } ) );
+		const editableProductType = screen.getByRole( 'combobox', {
+			name: 'PRODUCT OR SERVICE TYPE',
+		} );
+		fireEvent.change( editableProductType, {
 			target: { value: 'booking_reservation' },
 		} );
+		expect( editableProductType ).toHaveValue( 'booking_reservation' );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Next' } ) );
 
-		// Verify the selection changed
-		expect( productTypeSelect ).toHaveValue( 'booking_reservation' );
-
-		// The cover letter should regenerate when product type changes.
-		// We verify this indirectly by checking that the component doesn't
-		// prevent regeneration after product type change.
-		// The actual cover letter content test is in cover-letter-generator.test.ts
+		const regeneratedLetter =
+			await screen.findByLabelText< HTMLTextAreaElement >(
+				'COVER LETTER'
+			);
+		expect( regeneratedLetter.value ).toContain( 'Refund receipt' );
+		expect( regeneratedLetter.value ).not.toContain( 'My edited letter' );
 	} );
 
 	describe( 'cover letter', () => {
@@ -841,6 +1480,172 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 			);
 			return screen.findByLabelText( 'COVER LETTER' );
 		};
+
+		it( 'compares a saved letter with the store settings once they load', async () => {
+			const loadedSettings = {
+				account_country: 'US',
+				account_business_name: 'Test Store',
+				account_business_support_email: 'support@test.com',
+				account_business_support_phone: '1234567890',
+			};
+			mockUseGetSettings.mockReturnValue( loadedSettings );
+			const generatedLetter = (
+				( await openCoverLetter() ) as HTMLTextAreaElement
+			 ).value;
+			cleanup();
+			let settings = {};
+			let isLoadingSettings = true;
+			mockUseGetSettings.mockImplementation( () => settings );
+			mockUseSettings.mockImplementation(
+				() =>
+					( {
+						isLoading: isLoadingSettings,
+					} ) as ReturnType< typeof useSettings >
+			);
+			mockApiFetch.mockResolvedValue( {
+				...regularDispute,
+				evidence: { uncategorized_text: generatedLetter },
+			} );
+
+			const { rerender } = render(
+				<NewEvidence query={ { id: 'dp_test_456' } } />
+			);
+			// Let the dispute request settle, so the form would show if it didn't wait for settings.
+			await act( () => Promise.resolve() );
+
+			expect(
+				screen.getByTestId( 'new-evidence-loading' )
+			).toBeInTheDocument();
+
+			settings = loadedSettings;
+			isLoadingSettings = false;
+			rerender( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+			fireEvent.change(
+				await screen.findByLabelText(
+					'PRODUCT OR SERVICE DESCRIPTION'
+				),
+				{ target: { value: 'Handmade mug' } }
+			);
+			fireEvent.click( screen.getByRole( 'button', { name: 'Next' } ) );
+
+			const coverLetter = ( await screen.findByLabelText(
+				'COVER LETTER'
+			) ) as HTMLTextAreaElement;
+
+			expect( coverLetter.value ).toContain( 'ordered Handmade mug on' );
+			expect(
+				screen.queryByRole( 'button', {
+					name: 'Restore generated letter',
+				} )
+			).not.toBeInTheDocument();
+		} );
+
+		describe( 'saved on an earlier day', () => {
+			const TODAY = Date.UTC( 2026, 10, 10, 12 );
+			const YESTERDAY = Date.UTC( 2026, 10, 9, 12 );
+
+			const getLetterSavedYesterday = async () => {
+				jest.spyOn( Date, 'now' ).mockReturnValue( YESTERDAY );
+				const letter = (
+					( await openCoverLetter() ) as HTMLTextAreaElement
+				 ).value;
+				cleanup();
+				jest.spyOn( Date, 'now' ).mockReturnValue( TODAY );
+				return letter;
+			};
+
+			afterEach( () => {
+				jest.restoreAllMocks();
+			} );
+
+			it( 'regenerates an untouched letter', async () => {
+				mockApiFetch.mockResolvedValue( {
+					...regularDispute,
+					evidence: {
+						uncategorized_text: await getLetterSavedYesterday(),
+					},
+				} );
+
+				render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+				fireEvent.change(
+					await screen.findByLabelText(
+						'PRODUCT OR SERVICE DESCRIPTION'
+					),
+					{ target: { value: 'Handmade mug' } }
+				);
+				fireEvent.click(
+					screen.getByRole( 'button', { name: 'Next' } )
+				);
+				const coverLetter = ( await screen.findByLabelText(
+					'COVER LETTER'
+				) ) as HTMLTextAreaElement;
+
+				expect( coverLetter.value ).toContain(
+					'ordered Handmade mug on'
+				);
+				expect(
+					screen.queryByRole( 'button', {
+						name: 'Restore generated letter',
+					} )
+				).not.toBeInTheDocument();
+			} );
+
+			it( 'regenerates an untouched letter written for a non-default refund status', async () => {
+				const notOwedDispute = {
+					...regularDispute,
+					reason: 'credit_not_processed',
+					metadata: {
+						__product_type: 'physical_product',
+						__refund_status: 'refund_was_not_owed',
+					},
+				};
+				mockApiFetch.mockResolvedValue( notOwedDispute );
+				const letterSavedYesterday = await getLetterSavedYesterday();
+				mockApiFetch.mockResolvedValue( {
+					...notOwedDispute,
+					evidence: { uncategorized_text: letterSavedYesterday },
+				} );
+
+				const coverLetter = await openCoverLetter();
+
+				expect( coverLetter ).not.toHaveValue( letterSavedYesterday );
+				expect(
+					screen.queryByRole( 'button', {
+						name: 'Restore generated letter',
+					} )
+				).not.toBeInTheDocument();
+			} );
+
+			it( 'shows a submitted letter as it was sent', async () => {
+				const submittedLetter = await getLetterSavedYesterday();
+				mockApiFetch.mockResolvedValue( {
+					...regularDispute,
+					status: 'under_review',
+					evidence: { uncategorized_text: submittedLetter },
+				} );
+
+				const coverLetter = await openCoverLetter();
+
+				expect( coverLetter ).toHaveValue( submittedLetter );
+			} );
+
+			it( 'keeps flagging a letter the merchant edited', async () => {
+				const editedLetter = `${ await getLetterSavedYesterday() }\nP.S. Thank you.`;
+				mockApiFetch.mockResolvedValue( {
+					...regularDispute,
+					evidence: { uncategorized_text: editedLetter },
+				} );
+
+				const coverLetter = await openCoverLetter();
+
+				expect( coverLetter ).toHaveValue( editedLetter );
+				expect(
+					screen.getByRole( 'button', {
+						name: 'Restore generated letter',
+					} )
+				).toBeInTheDocument();
+			} );
+		} );
 
 		it( 'stays empty after the merchant clears it', async () => {
 			const coverLetter = await openCoverLetter();
@@ -857,7 +1662,6 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 			fireEvent.change( coverLetter, {
 				target: { value: 'My own letter' },
 			} );
-			( global.confirm as jest.Mock ).mockReturnValue( true );
 
 			fireEvent.click(
 				screen.getByRole( 'button', {
@@ -865,6 +1669,7 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 				} )
 			);
 
+			expect( mockConfirm ).toHaveBeenCalledTimes( 1 );
 			expect( coverLetter ).toHaveValue( generatedLetter );
 		} );
 
@@ -873,7 +1678,7 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 			fireEvent.change( coverLetter, {
 				target: { value: 'My own letter' },
 			} );
-			( global.confirm as jest.Mock ).mockReturnValue( false );
+			mockConfirm.mockReturnValue( false );
 
 			fireEvent.click(
 				screen.getByRole( 'button', {
@@ -881,6 +1686,7 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 				} )
 			);
 
+			expect( mockConfirm ).toHaveBeenCalledTimes( 1 );
 			expect( coverLetter ).toHaveValue( 'My own letter' );
 		} );
 
@@ -913,11 +1719,11 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 		it( 'warns when submitting without a cover letter', async () => {
 			const coverLetter = await openCoverLetter();
 			fireEvent.change( coverLetter, { target: { value: '' } } );
-			( global.confirm as jest.Mock ).mockReturnValue( false );
+			mockConfirm.mockReturnValue( false );
 
 			fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
 
-			expect( global.confirm ).toHaveBeenCalledWith(
+			expect( mockConfirm ).toHaveBeenCalledWith(
 				"Your cover letter is empty. Are you sure you're ready to submit this evidence? Evidence submissions are final."
 			);
 		} );
@@ -965,7 +1771,6 @@ describe( 'NewEvidence - Payment Intent Cache Invalidation', () => {
 	} );
 
 	beforeEach( () => {
-		jest.clearAllMocks();
 		mockUseGetSettings.mockReturnValue( {
 			account: {
 				business_details: {
@@ -992,8 +1797,6 @@ describe( 'NewEvidence - Payment Intent Cache Invalidation', () => {
 				return {};
 			}
 		);
-		( window as any ).location.href = '';
-		( global.confirm as jest.Mock ).mockReturnValue( true );
 	} );
 
 	it( 'invalidates payment intent cache when dispute is saved and has payment_intent', async () => {
@@ -1027,32 +1830,25 @@ describe( 'NewEvidence - Payment Intent Cache Invalidation', () => {
 		const disputeWithoutPaymentIntent =
 			createDisputeWithPaymentIntent( false );
 		mockApiFetch.mockResolvedValue( disputeWithoutPaymentIntent );
-
 		render( <NewEvidence query={ { id: 'dp_test_cache' } } /> );
 
-		// Wait for loading to complete
-		await waitFor( () => {
-			expect(
-				screen.queryByText( 'Loading dispute…' )
-			).not.toBeInTheDocument();
-		} );
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Save for later' } )
+		);
 
-		// Find and click the "Save for later" button
-		const saveButton = await screen.findByRole( 'button', {
-			name: 'Save for later',
-		} );
-		fireEvent.click( saveButton );
-
-		// Wait for the POST request to be made (save operation)
-		await waitFor( () => {
-			expect( mockApiFetch ).toHaveBeenCalledWith(
-				expect.objectContaining( {
-					method: 'post',
-				} )
-			);
-		} );
-
-		// Verify cache invalidation was NOT called
+		await waitFor( () =>
+			expect( mockCreateSuccessNotice ).toHaveBeenCalledWith(
+				'Evidence saved!',
+				{ id: 'evidence-saved-dp_test_cache' }
+			)
+		);
+		expect( disputeWrites() ).toMatchObject( [
+			{
+				method: 'post',
+				path: '/wc/v3/payments/disputes/dp_test_cache',
+				data: { submit: false },
+			},
+		] );
 		expect(
 			mockInvalidateResolutionForStoreSelector
 		).not.toHaveBeenCalled();
@@ -1060,42 +1856,83 @@ describe( 'NewEvidence - Payment Intent Cache Invalidation', () => {
 
 	it( 'invalidates payment intent cache when evidence is submitted', async () => {
 		const disputeWithPaymentIntent = createDisputeWithPaymentIntent( true );
-		mockApiFetch.mockResolvedValue( disputeWithPaymentIntent );
+		const finalResponse = deferred< typeof disputeWithPaymentIntent >();
+		mockApiFetch
+			.mockResolvedValueOnce( disputeWithPaymentIntent )
+			.mockResolvedValueOnce( disputeWithPaymentIntent )
+			.mockReturnValueOnce( finalResponse.promise );
 
-		render( <NewEvidence query={ { id: 'dp_test_cache' } } /> );
+		render( <NewEvidence query={ { id: 'dp_from_url' } } /> );
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Next' } )
+		);
+		const letter = await screen.findByLabelText( 'COVER LETTER' );
 
-		// Wait for loading to complete
-		await waitFor( () => {
-			expect(
-				screen.queryByText( 'Loading dispute…' )
-			).not.toBeInTheDocument();
-		} );
+		expect( disputeWrites() ).toMatchObject( [
+			{
+				path: '/wc/v3/payments/disputes/dp_test_cache',
+				method: 'post',
+				data: { submit: false },
+			},
+		] );
+		expect( mockInvalidateResolutionForStoreSelector ).toHaveBeenCalledWith(
+			'getPaymentIntent'
+		);
+		mockApiFetch.mockClear();
+		mockInvalidateResolutionForStoreSelector.mockClear();
 
-		// Navigate to the review step (for digital products - no shipping step)
-		const nextButton = await screen.findByRole( 'button', {
-			name: /Next/i,
-		} );
-		fireEvent.click( nextButton );
+		const editedLetter = 'The customer downloaded the course materials.';
+		fireEvent.change( letter, { target: { value: editedLetter } } );
+		fireEvent.click( screen.getByRole( 'button', { name: 'Submit' } ) );
 
-		// Wait for the review step to render
-		await waitFor( () => {
-			expect(
-				screen.getByText( 'Review your cover letter' )
-			).toBeInTheDocument();
-		} );
+		expect( mockConfirm ).toHaveBeenCalledTimes( 1 );
+		expect( disputeWrites() ).toMatchObject( [
+			{
+				path: '/wc/v3/payments/disputes/dp_test_cache',
+				method: 'post',
+				data: {
+					submit: true,
+					evidence: {
+						uncategorized_text:
+							'The customer downloaded the course materials.',
+					},
+				},
+			},
+		] );
+		expect(
+			mockInvalidateResolutionForStoreSelector
+		).not.toHaveBeenCalled();
+		expect( mockCreateSuccessNotice ).not.toHaveBeenCalled();
+		expect(
+			screen.queryByRole( 'heading', {
+				name: 'Thanks for sharing your response!',
+			} )
+		).not.toBeInTheDocument();
 
-		// Find and click submit button
-		const submitButton = await screen.findByRole( 'button', {
-			name: /Submit/i,
-		} );
-		fireEvent.click( submitButton );
+		await act( async () =>
+			finalResponse.resolve( {
+				...disputeWithPaymentIntent,
+				status: 'under_review',
+				evidence: { uncategorized_text: editedLetter },
+			} )
+		);
 
-		// Wait for submit to complete and verify cache invalidation was called
-		await waitFor( () => {
-			expect(
-				mockInvalidateResolutionForStoreSelector
-			).toHaveBeenCalledWith( 'getPaymentIntent' );
-		} );
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+		expect(
+			mockInvalidateResolutionForStoreSelector
+		).toHaveBeenCalledTimes( 1 );
+		expect( mockInvalidateResolutionForStoreSelector ).toHaveBeenCalledWith(
+			'getPaymentIntent'
+		);
+		expect( mockCreateSuccessNotice ).toHaveBeenCalledWith(
+			'Evidence submitted!',
+			{ id: 'evidence-submitted' }
+		);
+		expect(
+			screen.getByRole( 'heading', {
+				name: 'Thanks for sharing your response!',
+			} )
+		).toBeInTheDocument();
 	} );
 } );
 
@@ -1130,7 +1967,6 @@ describe( 'NewEvidence - multiple → other product type mapping', () => {
 	};
 
 	beforeEach( () => {
-		jest.clearAllMocks();
 		mockApiFetch.mockResolvedValue( disputeWithMultipleSuggestedType );
 		mockUseGetSettings.mockReturnValue( {
 			account_country: 'US',
@@ -1144,10 +1980,6 @@ describe( 'NewEvidence - multiple → other product type mapping', () => {
 			createErrorNotice: jest.fn(),
 			createInfoNotice: jest.fn(),
 		} );
-	} );
-
-	afterEach( () => {
-		global.wcpaySettings.featureFlags.isDisputeAdditionalEvidenceTypesEnabled = true;
 	} );
 
 	it( 'remaps multiple → other when the feature flag is enabled', async () => {
@@ -1186,5 +2018,153 @@ describe( 'NewEvidence - multiple → other product type mapping', () => {
 
 		expect( productTypeSelect ).not.toBeNull();
 		expect( productTypeSelect ).toHaveValue( 'multiple' );
+	} );
+} );
+
+describe( 'NewEvidence - Request paths', () => {
+	const dispute = {
+		id: 'dp_test_789',
+		amount: 1000,
+		currency: 'usd',
+		created: 1609459200,
+		reason: 'fraudulent',
+		status: 'needs_response',
+		evidence_details: {
+			due_by: 1610064000,
+		},
+		evidence: {},
+		metadata: {},
+		charge: {
+			id: 'ch_test_789',
+			payment_method_details: {
+				type: 'card',
+				card: {
+					issuer: 'Test Bank',
+				},
+			},
+		},
+		enhanced_eligibility_types: [],
+		balance_transactions: [],
+		payment_intent: 'pi_test_789',
+	};
+
+	const invalidDisputeId = '../x';
+	const invalidFileId = 'file_1/../../x';
+	const siblingRouteId = 'summary';
+	const mockCreateErrorNotice = jest.fn();
+
+	beforeEach( () => {
+		mockApiFetch.mockResolvedValue( dispute );
+		mockUseGetSettings.mockReturnValue( {} );
+		mockUseDisputeEvidence.mockReturnValue( { updateDispute: jest.fn() } );
+		( mockUseDispatch as jest.Mock ).mockReturnValue( {
+			createSuccessNotice: jest.fn(),
+			createErrorNotice: mockCreateErrorNotice,
+			createInfoNotice: jest.fn(),
+		} );
+	} );
+
+	it( 'encodes the dispute ID when loading', async () => {
+		render( <NewEvidence query={ { id: invalidDisputeId } } /> );
+
+		await waitFor( () => {
+			expect( mockApiFetch ).toHaveBeenCalledWith( {
+				path: '/wc/v3/payments/disputes/..%2Fx',
+			} );
+		} );
+	} );
+
+	it( 'saves to the loaded dispute rather than the ID from the URL', async () => {
+		render( <NewEvidence query={ { id: siblingRouteId } } /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Save for later' } )
+		);
+
+		await waitFor( () => {
+			expect( mockApiFetch ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					path: '/wc/v3/payments/disputes/dp_test_789',
+					method: 'post',
+				} )
+			);
+		} );
+		expect( mockApiFetch ).not.toHaveBeenCalledWith(
+			expect.objectContaining( {
+				method: 'post',
+				path: expect.stringContaining( 'summary' ),
+			} )
+		);
+	} );
+
+	it( 'does not save when the loaded data has no dispute ID', async () => {
+		const { id, ...disputeWithoutId } = dispute;
+		mockApiFetch.mockResolvedValue( disputeWithoutId );
+
+		render( <NewEvidence query={ { id: siblingRouteId } } /> );
+
+		fireEvent.click(
+			await screen.findByRole( 'button', { name: 'Save for later' } )
+		);
+
+		await waitFor( () => {
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				'Failed to save evidence. (Invalid identifier.)'
+			);
+		} );
+		expect( mockApiFetch ).not.toHaveBeenCalledWith(
+			expect.objectContaining( { method: 'post' } )
+		);
+	} );
+
+	it( 'does not load a dispute with an invalid ID', async () => {
+		render( <NewEvidence query={ { id: '..' } } /> );
+
+		await waitFor( () => {
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				'Invalid identifier.'
+			);
+		} );
+		expect( mockApiFetch ).not.toHaveBeenCalled();
+	} );
+
+	it( 'encodes evidence file IDs', async () => {
+		mockApiFetch.mockImplementation( ( { path } ) =>
+			Promise.resolve(
+				path?.startsWith( '/wc/v3/payments/file/' )
+					? { filename: 'receipt.pdf', size: 1 }
+					: {
+							...dispute,
+							evidence: { receipt: invalidFileId },
+						}
+			)
+		);
+
+		render( <NewEvidence query={ { id: 'dp_test_789' } } /> );
+
+		await waitFor( () => {
+			expect( mockApiFetch ).toHaveBeenCalledWith( {
+				path: '/wc/v3/payments/file/file_1%2F..%2F..%2Fx/details',
+			} );
+		} );
+	} );
+
+	it( 'shows an error notice when an evidence file cannot be loaded', async () => {
+		mockApiFetch.mockImplementation( ( { path } ) =>
+			path?.startsWith( '/wc/v3/payments/file/' )
+				? Promise.reject( new Error( 'File error' ) )
+				: Promise.resolve( {
+						...dispute,
+						evidence: { receipt: 'file_1' },
+					} )
+		);
+
+		render( <NewEvidence query={ { id: 'dp_test_789' } } /> );
+
+		await waitFor( () => {
+			expect( mockCreateErrorNotice ).toHaveBeenCalledWith(
+				'Error retrieving file.'
+			);
+		} );
 	} );
 } );

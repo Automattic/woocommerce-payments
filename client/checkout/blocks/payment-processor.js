@@ -14,9 +14,11 @@ import clsx from 'clsx';
  * Internal dependencies
  */
 import { usePaymentCompleteHandler, usePaymentFailHandler } from './hooks';
+import { usePlaceOrderCheck } from './use-place-order-check';
 import { useCustomerData, getStripeElementOptions } from './utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
+import { getPaymentDetailsLoadingMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { getLinkEmail } from 'wcpay/checkout/utils/upe';
 import { CardSkeleton } from './components/card-skeleton';
@@ -139,6 +141,7 @@ const PaymentProcessor = ( {
 	const isTestMode = getUPEConfig( 'testMode' );
 	const gatewayId = upeMethods[ paymentMethodId ].gatewayId;
 	const gatewayConfig = getPaymentMethods()[ gatewayId ];
+	const markCheckObserverRegistered = usePlaceOrderCheck( gatewayId );
 	const billingData = useCustomerData();
 
 	const checkoutLinkEmail = isCardMethod
@@ -159,118 +162,111 @@ const PaymentProcessor = ( {
 		return () => clearTimeout( timeout );
 	}, [ checkoutLinkEmail ] );
 
-	useEffect(
-		() =>
-			onPaymentSetup( () => {
-				async function handlePaymentProcessing() {
-					if ( gatewayId !== activePaymentMethod ) {
-						return;
-					}
+	useEffect( () => {
+		const removeCheck = onPaymentSetup( () => {
+			async function handlePaymentProcessing() {
+				if ( gatewayId !== activePaymentMethod ) {
+					return;
+				}
 
-					let timeoutId;
-					const isElementSettled = await Promise.race( [
-						elementSettledRef.current.promise.then( () => true ),
-						new Promise( ( resolve ) => {
-							timeoutId = setTimeout(
-								() => resolve( false ),
-								STRIPE_READY_TIMEOUT_MS
-							);
-						} ),
-					] );
-					clearTimeout( timeoutId );
+				let timeoutId;
+				const isElementSettled = await Promise.race( [
+					elementSettledRef.current.promise.then( () => true ),
+					new Promise( ( resolve ) => {
+						timeoutId = setTimeout(
+							() => resolve( false ),
+							STRIPE_READY_TIMEOUT_MS
+						);
+					} ),
+				] );
+				clearTimeout( timeoutId );
 
-					if ( ! isElementSettled ) {
-						return {
-							type: 'error',
-							message: __(
-								'The payment details are still loading. Please try again in a moment.',
-								'woocommerce-payments'
-							),
-						};
-					}
+				if ( ! isElementSettled ) {
+					return {
+						type: 'error',
+						message: getPaymentDetailsLoadingMessage(),
+					};
+				}
 
-					if ( hasLoadErrorRef.current ) {
-						return {
-							type: 'error',
-							message: __(
-								'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
-								'woocommerce-payments'
-							),
-						};
-					}
+				if ( hasLoadErrorRef.current ) {
+					return {
+						type: 'error',
+						message: __(
+							'Invalid or missing payment details. Please ensure the provided payment method is correctly entered.',
+							'woocommerce-payments'
+						),
+					};
+				}
 
-					if ( errorMessage ) {
-						return {
-							type: 'error',
-							message: errorMessage,
-						};
-					}
+				if ( errorMessage ) {
+					return {
+						type: 'error',
+						message: errorMessage,
+					};
+				}
 
-					if (
-						gatewayConfig.supports.showSaveOption &&
-						shouldSavePayment &&
-						! paymentMethodsConfig[ paymentMethodId ].isReusable
-					) {
-						return {
-							type: 'error',
-							message: __(
-								'This payment method cannot be saved for future use.',
-								'woocommerce-payments'
-							),
-						};
-					}
+				if (
+					gatewayConfig.supports.showSaveOption &&
+					shouldSavePayment &&
+					! paymentMethodsConfig[ paymentMethodId ].isReusable
+				) {
+					return {
+						type: 'error',
+						message: __(
+							'This payment method cannot be saved for future use.',
+							'woocommerce-payments'
+						),
+					};
+				}
 
-					try {
-						await validateElements( elements );
-					} catch ( e ) {
-						return {
-							type: 'error',
-							message: e.message,
-						};
-					}
-
-					const stripeForUPE =
-						await api.getStripeForUPE( paymentMethodId );
-
-					const result = await stripeForUPE.createPaymentMethod( {
-						elements,
-						params: {
-							billing_details: getBillingDetails( billingData ),
-						},
-					} );
-
-					if ( result.error ) {
-						return {
-							// We return a `success` type even when there's an error since we want the checkout request to go
-							// through, so we can have this attempt recorded in an Order.
-							type: 'success',
-							meta: {
-								paymentMethodData: {
-									payment_method: gatewayId,
-									'wcpay-payment-method':
-										PAYMENT_METHOD_ERROR,
-									'wcpay-payment-method-error-code':
-										result.error.code,
-									'wcpay-payment-method-error-decline-code':
-										result.error.decline_code,
-									'wcpay-payment-method-error-message':
-										result.error.message,
-									'wcpay-payment-method-error-type':
-										result.error.type,
-									'wcpay-fraud-prevention-token':
-										getFraudPreventionToken(),
-									'wcpay-fingerprint': fingerprint,
-								},
-							},
-						};
+				try {
+					await validateElements( elements );
+				} catch ( e ) {
+					// Stripe already shows validation errors under each field. An error
+					// without a message stops checkout without adding a second notice,
+					// and without a notice WooCommerce won't scroll, so show the fields
+					// ('nearest' leaves the page alone when they're already in view).
+					if ( e.type === 'validation_error' ) {
+						wrapperRef.current?.scrollIntoView?.( {
+							behavior: 'smooth',
+							block: 'nearest',
+						} );
+						return { type: 'error' };
 					}
 
 					return {
+						type: 'error',
+						message: e.message,
+					};
+				}
+
+				const stripeForUPE =
+					await api.getStripeForUPE( paymentMethodId );
+
+				const result = await stripeForUPE.createPaymentMethod( {
+					elements,
+					params: {
+						billing_details: getBillingDetails( billingData ),
+					},
+				} );
+
+				if ( result.error ) {
+					return {
+						// We return a `success` type even when there's an error since we want the checkout request to go
+						// through, so we can have this attempt recorded in an Order.
 						type: 'success',
 						meta: {
 							paymentMethodData: {
 								payment_method: gatewayId,
-								'wcpay-payment-method': result.paymentMethod.id,
+								'wcpay-payment-method': PAYMENT_METHOD_ERROR,
+								'wcpay-payment-method-error-code':
+									result.error.code,
+								'wcpay-payment-method-error-decline-code':
+									result.error.decline_code,
+								'wcpay-payment-method-error-message':
+									result.error.message,
+								'wcpay-payment-method-error-type':
+									result.error.type,
 								'wcpay-fraud-prevention-token':
 									getFraudPreventionToken(),
 								'wcpay-fingerprint': fingerprint,
@@ -278,23 +274,40 @@ const PaymentProcessor = ( {
 						},
 					};
 				}
-				return handlePaymentProcessing();
-			} ),
-		[
-			activePaymentMethod,
-			api,
-			elements,
-			fingerprint,
-			gatewayConfig,
-			paymentMethodId,
-			paymentMethodsConfig,
-			shouldSavePayment,
-			gatewayId,
-			errorMessage,
-			onPaymentSetup,
-			billingData,
-		]
-	);
+
+				return {
+					type: 'success',
+					meta: {
+						paymentMethodData: {
+							payment_method: gatewayId,
+							'wcpay-payment-method': result.paymentMethod.id,
+							'wcpay-fraud-prevention-token':
+								getFraudPreventionToken(),
+							'wcpay-fingerprint': fingerprint,
+						},
+					},
+				};
+			}
+			return handlePaymentProcessing();
+		} );
+		// Only once the check above is in place can the Place Order guard let go.
+		markCheckObserverRegistered();
+		return removeCheck;
+	}, [
+		activePaymentMethod,
+		api,
+		elements,
+		fingerprint,
+		gatewayConfig,
+		paymentMethodId,
+		paymentMethodsConfig,
+		shouldSavePayment,
+		gatewayId,
+		errorMessage,
+		onPaymentSetup,
+		billingData,
+		markCheckObserverRegistered,
+	] );
 
 	usePaymentCompleteHandler(
 		api,

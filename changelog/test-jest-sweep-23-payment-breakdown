@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Check reader exports, timeline dates and fee rows in Jest.

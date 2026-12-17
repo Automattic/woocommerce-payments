@@ -43,6 +43,11 @@ class WC_Payments_Customer_Service {
 	const CUSTOMER_ID_SESSION_KEY = 'wcpay_customer_id';
 
 	/**
+	 * Key used to store the ID of the WooCommerce Session which the customer id above was stored in.
+	 */
+	const CUSTOMER_ID_SESSION_OWNER_KEY = 'wcpay_customer_id_session';
+
+	/**
 	 * Client for making requests to the WooCommerce Payments API
 	 *
 	 * @var WC_Payments_API_Client
@@ -119,8 +124,7 @@ class WC_Payments_Customer_Service {
 		// User ID might be 0 if fetched from a WP_User instance for a user who isn't logged in.
 		if ( null === $user_id || 0 === $user_id ) {
 			// Try to retrieve the customer id from the session if stored previously.
-			$customer_id = WC()->session ? WC()->session->get( self::CUSTOMER_ID_SESSION_KEY ) : null;
-			return is_string( $customer_id ) ? $customer_id : null;
+			return $this->get_customer_id_from_session();
 		}
 
 		$customer_id = get_user_option( $this->get_customer_id_option(), $user_id );
@@ -154,11 +158,10 @@ class WC_Payments_Customer_Service {
 
 		if ( $user instanceof WP_User && $user->ID > 0 ) {
 			$this->update_user_customer_id( $user->ID, $customer_id );
-		}
-
-		if ( isset( WC()->session ) ) {
+		} elseif ( isset( WC()->session ) ) {
 			// Save the customer id in the session for non logged in users to reuse it in payments.
 			WC()->session->set( self::CUSTOMER_ID_SESSION_KEY, $customer_id );
+			WC()->session->set( self::CUSTOMER_ID_SESSION_OWNER_KEY, (string) WC()->session->get_customer_id() );
 		}
 
 		return $customer_id;
@@ -189,15 +192,16 @@ class WC_Payments_Customer_Service {
 	/**
 	 * Update the customer details held on the WCPay server associated with the given WordPress user.
 	 *
-	 * @param string       $customer_id WCPay customer ID.
-	 * @param WP_User|null $user        WordPress user.
-	 * @param array        $customer_data Customer data.
+	 * @param string       $customer_id         WCPay customer ID.
+	 * @param WP_User|null $user                WordPress user.
+	 * @param array        $customer_data       Customer data.
+	 * @param bool         $recreate_if_missing Whether to create and map a new customer when this one no longer exists.
 	 *
 	 * @return string The updated customer's ID. Can be different to the ID parameter if the customer was re-created.
 	 *
-	 * @throws API_Exception Error updating the customer.
+	 * @throws API_Exception Error updating the customer, including a missing customer when it isn't recreated.
 	 */
-	public function update_customer_for_user( string $customer_id, ?WP_User $user, array $customer_data ): string {
+	public function update_customer_for_user( string $customer_id, ?WP_User $user, array $customer_data, bool $recreate_if_missing = true ): string {
 		try {
 			// Update the customer on the WCPay server.
 			$this->payments_api_client->update_customer(
@@ -211,7 +215,7 @@ class WC_Payments_Customer_Service {
 			// If we failed to find the customer we wanted to update, then create a new customer and associate it to the
 			// current user instead. This might happen if the customer was deleted from the server, the linked WCPay
 			// account was changed, or if users were imported from another site.
-			if ( $e->get_error_code() === 'resource_missing' ) {
+			if ( $recreate_if_missing && $e->get_error_code() === 'resource_missing' ) {
 				// Create a new customer to associate with this user. We'll return the new customer ID.
 				return $this->recreate_customer( $user, $customer_data );
 			}
@@ -384,6 +388,23 @@ class WC_Payments_Customer_Service {
 	}
 
 	/**
+	 * Returns the customer ID stored in the current session for a shopper who isn't logged in.
+	 *
+	 * The customer ID is only used in the session that stored it.
+	 *
+	 * @return string|null The customer ID, or null if there's none or it was stored in another session.
+	 */
+	private function get_customer_id_from_session(): ?string {
+		$customer_id = WC()->session ? WC()->session->get( self::CUSTOMER_ID_SESSION_KEY ) : null;
+
+		if ( ! is_string( $customer_id ) || WC()->session->get( self::CUSTOMER_ID_SESSION_OWNER_KEY ) !== (string) WC()->session->get_customer_id() ) {
+			return null;
+		}
+
+		return $customer_id;
+	}
+
+	/**
 	 * Returns the name of the customer option meta, taking test mode into account.
 	 *
 	 * @return string The customer ID option name.
@@ -475,13 +496,46 @@ class WC_Payments_Customer_Service {
 		}
 
 		// Retrieve the WooCommerce Payments customer ID from the user session.
-		$customer_id = WC()->session ? WC()->session->get( self::CUSTOMER_ID_SESSION_KEY ) : null;
+		$customer_id = $this->get_customer_id_from_session();
 
-		if ( ! $customer_id ) {
+		if ( ! $customer_id || $this->is_customer_id_bound_to_another_user( $customer_id, (int) $user_id ) ) {
 			return;
 		}
 
 		$this->update_user_customer_id( $user_id, $customer_id );
+	}
+
+	/**
+	 * Checks whether a customer ID is already stored on a user other than the given one.
+	 *
+	 * A customer ID from the session is only added to a new account when no other account has it.
+	 *
+	 * @param string $customer_id The WooCommerce Payments customer ID.
+	 * @param int    $user_id     The WordPress user ID to leave out of the check.
+	 *
+	 * @return bool True if another user has the customer ID.
+	 */
+	private function is_customer_id_bound_to_another_user( string $customer_id, int $user_id ): bool {
+		global $wpdb;
+
+		// User options are stored with the blog prefix, or without it when they're network-wide.
+		$prefix     = $wpdb->get_blog_prefix();
+		$option     = $this->get_customer_id_option();
+		$deprecated = self::DEPRECATED_WCPAY_CUSTOMER_ID_OPTION;
+
+		$other_user_id = $wpdb->get_var(
+			$wpdb->prepare(
+				"SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key IN ( %s, %s, %s, %s ) AND meta_value = %s AND user_id <> %d LIMIT 1",
+				$prefix . $option,
+				$option,
+				$prefix . $deprecated,
+				$deprecated,
+				$customer_id,
+				$user_id
+			)
+		);
+
+		return null !== $other_user_id;
 	}
 
 	/**
@@ -505,7 +559,9 @@ class WC_Payments_Customer_Service {
 		if ( isset( $_GET['pay_for_order'] ) && 'true' === $_GET['pay_for_order'] ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			$order = WC_Payments_Utils::get_authorized_order_from_payment_link();
 
-			if ( $order instanceof WC_Order ) {
+			// payment_fields() asks for this only once WooCommerce has checked the visitor and rendered the pay form,
+			// so a check that can't run here keeps the details.
+			if ( $order instanceof WC_Order && WC_Payments_Utils::may_see_order_billing_details( $order, WC_Payments_Utils::get_email_from_verify_form(), true ) ) {
 				$firstname       = $order->get_billing_first_name();
 				$lastname        = $order->get_billing_last_name();
 				$user_email      = $order->get_billing_email();

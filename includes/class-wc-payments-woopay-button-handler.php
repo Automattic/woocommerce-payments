@@ -88,6 +88,23 @@ class WC_Payments_WooPay_Button_Handler {
 	private $is_woopay_express_button_enabled;
 
 	/**
+	 * Whether this request has printed the WooPay button placeholder.
+	 *
+	 * @var bool
+	 */
+	private $has_printed_button = false;
+
+	/**
+	 * Whether scripts() registered the button assets without loading them, because this request is an order receipt.
+	 * Only then does a button rendered later load them: elsewhere, an unqueued button was someone's decision. The
+	 * button can't ask the page itself: a [product_page] shortcode swaps the main query while it renders, so the
+	 * request no longer reads as the order receipt there.
+	 *
+	 * @var bool
+	 */
+	private $has_deferred_receipt_assets = false;
+
+	/**
 	 * Indicates whether WooPay and WooPay express checkout are enabled.
 	 *
 	 * @return bool
@@ -183,15 +200,25 @@ class WC_Payments_WooPay_Button_Handler {
 
 		wp_set_script_translations( 'WCPAY_WOOPAY_EXPRESS_BUTTON', 'woocommerce-payments' );
 
-		wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
-
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',
 			plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE ),
 			[],
 			WCPAY_VERSION_NUMBER,
 			'all'
 		);
+
+		// The order-received page is a checkout endpoint with no checkout form, so no button renders there, and the
+		// script would only open the WooPay connection to look up a saved card. The assets stay registered, as before,
+		// for code that depends on them. A product shortcode on the checkout page still gets its button, and so does a
+		// product offer a block theme has already rendered: it renders the template before the head.
+		if ( WC_Payments_Utils::is_order_receipt_page() && ! $this->express_checkout_helper->is_product() && ! $this->has_printed_button ) {
+			$this->has_deferred_receipt_assets = true;
+			return;
+		}
+
+		wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
+		wp_enqueue_style( 'WCPAY_WOOPAY' );
 	}
 
 	/**
@@ -244,7 +271,7 @@ class WC_Payments_WooPay_Button_Handler {
 	 */
 	public function should_show_woopay_button() {
 		// WCPay is not available.
-		$gateways = WC()->payment_gateways->get_available_payment_gateways();
+		$gateways = WC()->payment_gateways()->get_available_payment_gateways();
 		if ( ! isset( $gateways['woocommerce_payments'] ) ) {
 			return false;
 		}
@@ -291,9 +318,19 @@ class WC_Payments_WooPay_Button_Handler {
 			return false;
 		}
 
+		// The cart checks below need a cart, and there is nothing to pay for without one.
+		if ( ( $this->express_checkout_helper->is_checkout() || $this->express_checkout_helper->is_cart() ) && ! $this->express_checkout_helper->has_cart() ) {
+			return false;
+		}
+
 		// Cart has unsupported product type.
 		if ( ( $this->express_checkout_helper->is_checkout() || $this->express_checkout_helper->is_cart() ) && ! $this->has_allowed_items_in_cart() ) {
 			Logger::log( 'Items in the cart have unsupported product type ( WooPay Express button disabled )' );
+			return false;
+		}
+
+		// Pay for Order page, but the Store API would reject the order as WooPay sends it.
+		if ( $this->express_checkout_helper->is_pay_for_order_page() && ! $this->express_checkout_helper->is_pay_for_order_supported_by_woopay() ) {
 			return false;
 		}
 
@@ -336,6 +373,15 @@ class WC_Payments_WooPay_Button_Handler {
 			return;
 		}
 
+		// A product offer rendered on the order receipt after scripts() held the button back, such as a [product_page]
+		// shortcode run from a thank-you hook or a purchase note, loads its script now; WordPress prints it in the
+		// footer. The WCPAY_WOOPAY style stays out: it styles only the "save my info" form. A block theme renders the
+		// offer before scripts() runs, so scripts() checks the printed flag instead.
+		$this->has_printed_button = true;
+		if ( $this->has_deferred_receipt_assets ) {
+			wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
+		}
+
 		$settings = $this->get_button_settings();
 
 		// Use a <div> placeholder instead of <button>. The Add to Cart + Options block
@@ -346,7 +392,7 @@ class WC_Payments_WooPay_Button_Handler {
 		// and .woopay-express-button CSS fully styles the element, so <div> is visually
 		// identical.
 		?>
-		<div id="wcpay-woopay-button" data-product_page=<?php echo esc_attr( $this->express_checkout_helper->is_product() ); ?>>
+		<div id="wcpay-woopay-button" data-product_page="<?php echo esc_attr( (string) $this->express_checkout_helper->is_product() ); ?>">
 			<div
 				class="woopay-express-button is-placeholder"
 				aria-label="<?php esc_attr_e( 'WooPay', 'woocommerce-payments' ); ?>"
