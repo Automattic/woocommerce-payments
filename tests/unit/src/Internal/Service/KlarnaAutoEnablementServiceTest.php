@@ -18,12 +18,14 @@ use WCPay\Internal\Logger;
 use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Service\KlarnaAutoEnablementService;
 use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
+use WC_Helper_Persistent_Object_Cache;
 use WCPAY_UnitTestCase;
 
 /**
  * KlarnaAutoEnablementService unit tests.
  */
 class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
+	const OTHER_REQUEST_OPTION                = 'wcpay_klarna_auto_enablement_test_other_option';
 	const ACCOUNT_FLAG                        = 'klarna_auto_enablement_promo';
 	const OPTION_NAME                         = 'wcpay_klarna_auto_enablement_promo';
 	const DISMISSED_NAME                      = 'wcpay_klarna_auto_enablement_promo_dismissed';
@@ -719,26 +721,9 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_activation_keeps_gateway_settings_saved_by_another_request() {
-		$gateway      = $this->create_gateway_with_stored_settings();
-		$option_key   = $gateway->get_option_key();
-		$legacy_proxy = $this->createMock( LegacyProxy::class );
-		$legacy_proxy->method( 'call_static' )->willReturnCallback(
-			function ( $class_name, $method_name ) use ( $gateway ) {
-				return 'get_payment_gateway_by_id' === $method_name ? $gateway : [ self::PAYMENT_METHOD => $gateway ];
-			}
-		);
-		$mock_mode = $this->createMock( Mode::class );
-		$mock_mode->method( 'is_live' )->willReturn( true );
-		$mock_account = $this->createMock( WC_Payments_Account::class );
-		$mock_account->method( 'get_cached_account_data' )->willReturn( self::LIVE_ACCOUNT );
-		$sut = new KlarnaAutoEnablementService(
-			$this->mock_capability_request_service,
-			$gateway,
-			$mock_account,
-			$mock_mode,
-			$legacy_proxy,
-			$this->mock_logger
-		);
+		$gateway    = $this->create_gateway_with_stored_settings();
+		$option_key = $gateway->get_option_key();
+		$sut        = $this->create_service_for_gateway( $gateway );
 		$this->set_requested_state();
 
 		try {
@@ -773,6 +758,37 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 			);
 			$this->assertSame( 'activated', $this->get_option_from_database( self::OPTION_NAME )['status'] );
 		} finally {
+			delete_option( $option_key );
+		}
+	}
+
+	public function test_activation_keeps_options_saved_by_another_request_in_a_persistent_object_cache() {
+		global $wp_object_cache;
+		$gateway    = $this->create_gateway_with_stored_settings();
+		$option_key = $gateway->get_option_key();
+		$sut        = $this->create_service_for_gateway( $gateway );
+		$this->set_requested_state();
+		update_option(
+			$option_key,
+			[
+				'enabled'                        => 'no',
+				'upe_enabled_payment_method_ids' => [ 'card' ],
+			]
+		);
+		$original_cache  = $wp_object_cache;
+		$wp_object_cache = new WC_Helper_Persistent_Object_Cache(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restored below.
+
+		try {
+			// This request loads the autoloaded options; another request then saves one in the shared cache.
+			$alloptions = wp_load_alloptions();
+			$wp_object_cache->save_in_another_request( 'alloptions', array_merge( $alloptions, [ self::OTHER_REQUEST_OPTION => 'saved elsewhere' ] ) );
+
+			$sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+			$this->assertSame( 'saved elsewhere', $wp_object_cache->get_shared( 'alloptions' )[ self::OTHER_REQUEST_OPTION ] ?? null );
+			$this->assertSame( 'activated', get_option( self::OPTION_NAME )['status'] );
+		} finally {
+			$wp_object_cache = $original_cache; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
 			delete_option( $option_key );
 		}
 	}
@@ -971,6 +987,35 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$stripe_id->setAccessible( true );
 		$stripe_id->setValue( $gateway, 'card' );
 		return $gateway;
+	}
+
+	/**
+	 * Creates the service for a live store whose Klarna and main gateway is the given one.
+	 *
+	 * @param WC_Payment_Gateway_WCPay $gateway Gateway.
+	 *
+	 * @return KlarnaAutoEnablementService
+	 */
+	private function create_service_for_gateway( WC_Payment_Gateway_WCPay $gateway ): KlarnaAutoEnablementService {
+		$legacy_proxy = $this->createMock( LegacyProxy::class );
+		$legacy_proxy->method( 'call_static' )->willReturnCallback(
+			function ( $class_name, $method_name ) use ( $gateway ) {
+				return 'get_payment_gateway_by_id' === $method_name ? $gateway : [ self::PAYMENT_METHOD => $gateway ];
+			}
+		);
+		$mock_mode = $this->createMock( Mode::class );
+		$mock_mode->method( 'is_live' )->willReturn( true );
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'get_cached_account_data' )->willReturn( self::LIVE_ACCOUNT );
+
+		return new KlarnaAutoEnablementService(
+			$this->mock_capability_request_service,
+			$gateway,
+			$mock_account,
+			$mock_mode,
+			$legacy_proxy,
+			$this->mock_logger
+		);
 	}
 
 	/**

@@ -543,7 +543,8 @@ class KlarnaAutoEnablementService {
 	 * Drops an option from this request's option caches, so the next read comes from the database.
 	 *
 	 * Options read earlier in the request are served from these caches, which would hide a value another request saved
-	 * since.
+	 * since. The shared lists are force-read before being written back, as core does, so a persistent object cache
+	 * doesn't get this request's stale copy of other options.
 	 *
 	 * @param string $option Option name.
 	 *
@@ -553,7 +554,7 @@ class KlarnaAutoEnablementService {
 		wp_cache_delete( $option, 'options' );
 
 		foreach ( [ 'alloptions', 'notoptions' ] as $cache_key ) {
-			$options = wp_cache_get( $cache_key, 'options' );
+			$options = wp_cache_get( $cache_key, 'options', true );
 			if ( is_array( $options ) && array_key_exists( $option, $options ) ) {
 				unset( $options[ $option ] );
 				wp_cache_set( $cache_key, $options, 'options' );
