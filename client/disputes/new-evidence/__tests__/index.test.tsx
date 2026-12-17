@@ -1097,29 +1097,28 @@ describe( 'NewEvidence - Regular Dispute Flow', () => {
 		} );
 
 		it( 'keeps focus on the notice when going back hits the limit', async () => {
-			render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
-			fireEvent.click(
-				await screen.findByRole( 'button', { name: 'Next' } )
-			);
-			await waitFor( () =>
-				expect(
-					screen.getByRole( 'heading', {
-						name: 'Review your cover letter',
-					} )
-				).toHaveFocus()
-			);
-			mockApiFetch.mockRejectedValueOnce( pageLimitError );
+			jest.useFakeTimers();
+			try {
+				render( <NewEvidence query={ { id: 'dp_test_456' } } /> );
+				fireEvent.click(
+					await screen.findByRole( 'button', { name: 'Next' } )
+				);
+				await screen.findByLabelText( 'COVER LETTER' );
+				mockApiFetch.mockRejectedValueOnce( pageLimitError );
 
-			clickStep( 'Purchase info' );
-			const notice = await screen.findByText(
-				"Your evidence is over the card network's page limit. Your changes haven't been saved."
-			);
-			await act(
-				() => new Promise( ( resolve ) => setTimeout( resolve, 150 ) )
-			);
+				clickStep( 'Purchase info' );
+				const notice = await screen.findByText(
+					"Your evidence is over the card network's page limit. Your changes haven't been saved."
+				);
+				act( () => {
+					jest.runOnlyPendingTimers();
+				} );
 
-			expect( notice ).toHaveFocus();
-			expect( screen.getByLabelText( 'COVER LETTER' ) ).toBeVisible();
+				expect( notice ).toHaveFocus();
+				expect( screen.getByLabelText( 'COVER LETTER' ) ).toBeVisible();
+			} finally {
+				jest.useRealTimers();
+			}
 		} );
 
 		it( 'lets the merchant return to a rejected cover letter and save a shorter one', async () => {

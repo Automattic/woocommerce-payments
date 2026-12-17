@@ -846,13 +846,8 @@ export default ( { query }: { query: { id: string } } ) => {
 
 	// Focus on heading when step changes (must be before any early returns)
 	useEffect( () => {
-		// Use setTimeout to ensure the DOM has updated with the new step content
-		const timeoutId = setTimeout( () => {
-			stepHeadingRef.current?.focus();
-		}, 100 );
-
-		return () => clearTimeout( timeoutId );
-	}, [ currentStep ] );
+		stepHeadingRef.current?.focus();
+	}, [ currentStep, isInitialLoading ] );
 
 	useEffect( () => {
 		pageLimitNoticeRef.current?.focus();
