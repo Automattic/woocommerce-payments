@@ -528,6 +528,52 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
+	public function test_has_scheduled_action_finds_pending_and_running_actions_with_the_args() {
+		$this->skip_if_deferred_schedule_path_unavailable();
+
+		$hook  = 'wcpay_test_has_scheduled_' . uniqid();
+		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
+
+		try {
+			$this->with_initialized_action_scheduler(
+				function () use ( $hook, $group ) {
+					as_schedule_single_action( time() - HOUR_IN_SECONDS, $hook, [ 'pending' ], $group );
+					$running_id = as_schedule_single_action( time(), $hook, [ 'running' ], $group );
+					ActionScheduler::store()->log_execution( $running_id );
+					$completed_id = as_schedule_single_action( time(), $hook, [ 'completed' ], $group );
+					ActionScheduler::store()->mark_complete( $completed_id );
+					as_schedule_single_action( time(), $hook, [ 'other group' ], 'another_group' );
+
+					$this->assertTrue( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'pending' ] ) );
+					$this->assertTrue( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'running' ] ) );
+					$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'completed' ] ) );
+					$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'other group' ] ) );
+					$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'missing' ] ) );
+				}
+			);
+		} finally {
+			as_unschedule_all_actions( $hook );
+		}
+	}
+
+	public function test_has_scheduled_action_is_false_before_action_scheduler_initializes() {
+		$this->skip_if_deferred_schedule_path_unavailable();
+
+		$hook  = 'wcpay_test_has_scheduled_' . uniqid();
+		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
+		as_schedule_single_action( time(), $hook, [ 1 ], $group );
+
+		try {
+			$this->with_uninitialized_action_scheduler(
+				function () use ( $hook ) {
+					$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 1 ] ) );
+				}
+			);
+		} finally {
+			as_unschedule_all_actions( $hook );
+		}
+	}
+
 	/**
 	 * Get the IDs of actions for a hook and group with the given status.
 	 *

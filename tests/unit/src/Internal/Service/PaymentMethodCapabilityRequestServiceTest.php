@@ -234,6 +234,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 				'next_run_at' => time() - 2 * HOUR_IN_SECONDS,
 			]
 		);
+		$this->mock_action_scheduler->method( 'has_scheduled_action' )->willReturn( false );
 		$this->mock_action_scheduler->expects( $this->once() )->method( 'schedule_job' );
 
 		$this->assertTrue( $this->sut->schedule_request( self::PAYMENT_METHOD, self::SOURCE ) );
@@ -737,6 +738,49 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 		$state = $this->get_saved_state();
 		$this->assertSame( 'test_source', $state['source'] );
 		$this->assertSame( 4, $state['checks'] );
+
+		as_unschedule_all_actions( $hook );
+	}
+
+	public function test_overdue_chain_whose_action_is_still_queued_is_not_restarted() {
+		$scheduler = new WC_Payments_Action_Scheduler_Service(
+			$this->createMock( WC_Payments_API_Client::class ),
+			$this->createMock( WC_Payments_Order_Service::class ),
+			$this->createMock( Compatibility_Service::class )
+		);
+		$hook      = PaymentMethodCapabilityRequestService::JOB_HOOK;
+		as_unschedule_all_actions( $hook );
+
+		$gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
+		$gateway->method( 'get_payment_method_capability_key_map' )->willReturn( [ self::PAYMENT_METHOD => self::CAPABILITY_KEY ] );
+		$sut = new PaymentMethodCapabilityRequestService( $gateway, $this->mock_account, $scheduler, $this->createMock( Logger::class ) );
+
+		// On a quiet store Action Scheduler hasn't run the check yet when an account refresh asks again.
+		$overdue_at = time() - 2 * HOUR_IN_SECONDS;
+		as_schedule_single_action( $overdue_at, $hook, [ self::PAYMENT_METHOD ], WC_Payments_Action_Scheduler_Service::GROUP_ID );
+		$this->save_state(
+			[
+				'requested'   => true,
+				'checks'      => 5,
+				'next_run_at' => $overdue_at,
+			]
+		);
+
+		$this->assertTrue( $sut->schedule_request( self::PAYMENT_METHOD, 'again' ) );
+
+		$state = $this->get_saved_state();
+		$this->assertSame( 'test_source', $state['source'] );
+		$this->assertTrue( $state['requested'] );
+		$this->assertSame( 5, $state['checks'] );
+		$pending = as_get_scheduled_actions(
+			[
+				'hook'   => $hook,
+				'status' => 'pending',
+				'args'   => [ self::PAYMENT_METHOD ],
+			]
+		);
+		$this->assertCount( 1, $pending );
+		$this->assertSame( $overdue_at, reset( $pending )->get_schedule()->get_date()->getTimestamp() );
 
 		as_unschedule_all_actions( $hook );
 	}
