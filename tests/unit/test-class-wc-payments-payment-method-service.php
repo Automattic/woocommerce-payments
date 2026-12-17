@@ -368,13 +368,36 @@ class WC_Payments_Payment_Method_Service_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
+	public function test_subscription_refreshes_copied_charge_details_from_the_active_token() {
+		$order = $this->subscription_with_active_card( 'pm_old_card' );
+		$this->mock_order_service->method( 'get_payment_method_details' )->willReturn(
+			[
+				'type' => Payment_Method::CARD,
+				'card' => [
+					'brand' => 'mastercard',
+					'last4' => '4444',
+				],
+			]
+		);
+		$this->mock_api_client->expects( $this->once() )->method( 'get_payment_method' )->with( 'pm_active' )->willReturn(
+			[
+				'id'   => 'pm_active',
+				'type' => Payment_Method::CARD,
+				'card' => [
+					'brand' => 'visa',
+					'last4' => '4242',
+				],
+			]
+		);
+
+		$result = $this->payment_method_service->get_card_info( [], $order );
+
+		$this->assertSame( 'visa', $result['brand'] );
+		$this->assertSame( '4242', $result['last4'] );
+	}
+
 	public function test_declined_subscription_change_keeps_the_active_card() {
-		$token = WC_Helper_Token::create_token( 'pm_active' );
-		$order = $this->createMock( WC_Order::class );
-		$order->method( 'get_type' )->willReturn( 'shop_subscription' );
-		$order->method( 'get_payment_method' )->willReturn( WC_Payment_Gateway_WCPay::GATEWAY_ID );
-		$order->method( 'get_payment_tokens' )->willReturn( [ $token->get_id() ] );
-		$order->method( 'get_meta' )->with( '_payment_method_id' )->willReturn( 'pm_declined' );
+		$order = $this->subscription_with_active_card( 'pm_declined' );
 		$this->mock_order_service->method( 'get_payment_method_details' )->willReturn(
 			[
 				'id'   => 'pm_active',
@@ -439,5 +462,16 @@ class WC_Payments_Payment_Method_Service_Test extends WCPAY_UnitTestCase {
 			'missing order method ID'      => [ 'pm_current_card', '' ],
 			'invalid order method ID'      => [ 'pm_current_card', [ 'pm_invalid' ] ],
 		];
+	}
+
+	private function subscription_with_active_card( string $payment_method_id ): WC_Order {
+		$token = WC_Helper_Token::create_token( 'pm_active' );
+		$order = $this->createMock( WC_Order::class );
+		$order->method( 'get_type' )->willReturn( 'shop_subscription' );
+		$order->method( 'get_payment_method' )->willReturn( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->method( 'get_payment_tokens' )->willReturn( [ $token->get_id() ] );
+		$order->method( 'get_meta' )->with( '_payment_method_id' )->willReturn( $payment_method_id );
+
+		return $order;
 	}
 }
