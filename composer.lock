@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "255e276047920121ff5272b6fe8de553",
+    "content-hash": "386d248dd6c3f0af281ce696c09c7ccf",
     "packages": [
         {
             "name": "automattic/jetpack-a8c-mc-stats",
@@ -1956,16 +1956,16 @@
         },
         {
             "name": "php-stubs/wordpress-stubs",
-            "version": "v7.1.5",
+            "version": "v7.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/php-stubs/wordpress-stubs.git",
-                "reference": "f1d0ac2584f434add83f976bc73f4d17a5267335"
+                "reference": "7fce0b4809fc0e286064a9c6cb995dcd6817fdaa"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/php-stubs/wordpress-stubs/zipball/f1d0ac2584f434add83f976bc73f4d17a5267335",
-                "reference": "f1d0ac2584f434add83f976bc73f4d17a5267335",
+                "url": "https://api.github.com/repos/php-stubs/wordpress-stubs/zipball/7fce0b4809fc0e286064a9c6cb995dcd6817fdaa",
+                "reference": "7fce0b4809fc0e286064a9c6cb995dcd6817fdaa",
                 "shasum": ""
             },
             "conflict": {
@@ -2003,9 +2003,9 @@
             ],
             "support": {
                 "issues": "https://github.com/php-stubs/wordpress-stubs/issues",
-                "source": "https://github.com/php-stubs/wordpress-stubs/tree/v7.1.5"
+                "source": "https://github.com/php-stubs/wordpress-stubs/tree/v7.2.0"
             },
-            "time": "2026-11-28T15:20:11+00:00"
+            "time": "2026-12-08T18:51:28+00:00"
         },
         {
             "name": "phpcompatibility/php-compatibility",
