@@ -2624,9 +2624,7 @@ class WC_Payments_Order_Service {
 		if ( null !== $charge ) {
 			$payment_method_details = $charge->get_payment_method_details();
 			if ( $payment_method_details ) {
-				$this->store_payment_method_details( $order, $payment_method_details );
-				$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY, $charge_id );
-				$order->save_meta_data();
+				$this->store_payment_method_details_for_charge( $order, $payment_method_details, $charge_id );
 			}
 		}
 
@@ -4903,7 +4901,7 @@ class WC_Payments_Order_Service {
 	 * Store payment method details in the order meta.
 	 *
 	 * Also removes the ID of the charge the previous details were recorded from, so new details are never paired
-	 * with an older charge. A caller that has the charge records its ID after this call.
+	 * with an older charge. A caller that has the charge uses store_payment_method_details_for_charge() instead.
 	 *
 	 * @param  WC_Order $order                  The order.
 	 * @param  array    $payment_method_details The payment method details.
@@ -4912,6 +4910,22 @@ class WC_Payments_Order_Service {
 	public function store_payment_method_details( WC_Order $order, array $payment_method_details ): void {
 		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY, wp_json_encode( $payment_method_details ) );
 		$order->delete_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY );
+		$order->save_meta_data();
+	}
+
+	/**
+	 * Store payment method details in the order meta, paired with the charge they were recorded from.
+	 *
+	 * The refund path reads the payment method type from these details only while that charge is the order's charge.
+	 *
+	 * @param  WC_Order $order                  The order.
+	 * @param  array    $payment_method_details The payment method details.
+	 * @param  string   $charge_id              The ID of the charge the details come from.
+	 * @return void
+	 */
+	public function store_payment_method_details_for_charge( WC_Order $order, array $payment_method_details, string $charge_id ): void {
+		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_META_KEY, wp_json_encode( $payment_method_details ) );
+		$order->update_meta_data( self::PAYMENT_METHOD_DETAILS_CHARGE_ID_META_KEY, $charge_id );
 		$order->save_meta_data();
 	}
 
