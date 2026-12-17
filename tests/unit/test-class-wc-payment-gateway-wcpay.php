@@ -3030,6 +3030,51 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 0.853, wc_get_order( $order->get_id() )->get_meta( '_wcpay_multi_currency_stripe_exchange_rate' ) );
 	}
 
+	/**
+	 * The gateway must not keep the intent charge once the exchange rate is attached, whichever way that returns.
+	 *
+	 * @dataProvider provider_attach_exchange_info_to_order_return_paths
+	 *
+	 * @param string $charge_id        ID of the charge to attach the exchange rate from.
+	 * @param string $order_currency   The order currency.
+	 * @param string $account_currency The account default currency.
+	 */
+	public function test_attach_exchange_info_to_order_clears_the_intent_charge( string $charge_id, string $order_currency, string $account_currency ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( $order_currency );
+		$order->save();
+
+		$this->mock_wcpay_account
+			->method( 'get_account_default_currency' )
+			->willReturn( $account_currency );
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+
+		$intent_charge = new ReflectionProperty( $this->card_gateway, 'intent_charge' );
+		$intent_charge->setAccessible( true );
+		$intent_charge->setValue(
+			$this->card_gateway,
+			WC_Helper_Intention::create_charge( [ 'balance_transaction' => [ 'exchange_rate' => 0.65 ] ] )
+		);
+
+		$this->card_gateway->attach_exchange_info_to_order( $order, $charge_id );
+
+		$this->assertNull( $intent_charge->getValue( $this->card_gateway ) );
+	}
+
+	/**
+	 * Each way attach_exchange_info_to_order() can return.
+	 *
+	 * @return array
+	 */
+	public function provider_attach_exchange_info_to_order_return_paths(): array {
+		return [
+			'no charge ID'                        => [ '', Currency_Code::EURO, 'usd' ],
+			'store and account currencies differ' => [ 'ch_mock', Currency_Code::EURO, 'eur' ],
+			'order in the account currency'       => [ 'ch_mock', Currency_Code::UNITED_STATES_DOLLAR, 'usd' ],
+			'rate read from the intent charge'    => [ 'ch_mock', Currency_Code::EURO, 'usd' ],
+		];
+	}
+
 	public function test_attach_exchange_info_to_order_swallows_charge_lookup_failure() {
 		// The Stripe exchange rate is analytics-only enrichment (the _wcpay_multi_currency_order_exchange_rate
 		// meta is the reporting fallback), so a Get_Charge failure must not propagate and break the

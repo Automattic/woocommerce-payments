@@ -417,8 +417,8 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	protected $stripe_id;
 
 	/**
-	 * The charge of the intent this gateway handled last, so that attach_exchange_info_to_order() can read the
-	 * exchange rate from its balance transaction instead of fetching the same charge again.
+	 * The charge of the intent being handled, set right before attach_exchange_info_to_order() so that it can read
+	 * the exchange rate from its balance transaction instead of fetching the same charge again. That call clears it.
 	 *
 	 * @var WC_Payments_API_Charge|null
 	 */
@@ -3264,6 +3264,11 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 * @param string   $charge_id ID of the charge to attach data from.
 	 */
 	public function attach_exchange_info_to_order( $order, $charge_id ) {
+		// Taken and cleared up front, so that whichever way this returns, a long-running process (CLI, cron) does
+		// not keep the charge on the gateway, and a later call cannot read it.
+		$intent_charge       = $this->intent_charge;
+		$this->intent_charge = null;
+
 		if ( empty( $charge_id ) ) {
 			return;
 		}
@@ -3286,7 +3291,7 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				// balance transaction already, so the charge is fetched only when it has no exchange rate to give.
 				// A callback on wcpay_get_charge_request can replace that request, so with one attached the charge
 				// is always fetched and the callback keeps running.
-				$exchange_rate = has_filter( 'wcpay_get_charge_request' ) ? null : $this->get_exchange_rate_from_intent_charge( $charge_id );
+				$exchange_rate = has_filter( 'wcpay_get_charge_request' ) ? null : $this->get_exchange_rate_from_intent_charge( $intent_charge, $charge_id );
 				if ( null === $exchange_rate ) {
 					$request = Get_Charge::create( $charge_id );
 					$request->set_hook_args( $charge_id );
@@ -3307,19 +3312,20 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
-	 * Reads the exchange rate from the balance transaction of the remembered intent charge.
+	 * Reads the exchange rate from the balance transaction of the intent charge.
 	 *
-	 * @param string $charge_id ID of the charge the exchange rate is needed for.
+	 * @param WC_Payments_API_Charge|null $intent_charge The charge of the intent being handled, if any.
+	 * @param string                      $charge_id     ID of the charge the exchange rate is needed for.
 	 *
-	 * @return mixed The exchange rate, or null when the remembered charge is another one or carries no usable rate.
+	 * @return mixed The exchange rate, or null when the intent charge is another one or carries no usable rate.
 	 */
-	private function get_exchange_rate_from_intent_charge( $charge_id ) {
-		if ( null === $this->intent_charge || $this->intent_charge->get_id() !== $charge_id ) {
+	private function get_exchange_rate_from_intent_charge( $intent_charge, $charge_id ) {
+		if ( null === $intent_charge || $intent_charge->get_id() !== $charge_id ) {
 			return null;
 		}
 
 		// An unexpanded balance transaction is only its ID, so the charge is fetched for the rate.
-		$balance_transaction = $this->intent_charge->get_balance_transaction();
+		$balance_transaction = $intent_charge->get_balance_transaction();
 		if ( ! is_array( $balance_transaction ) ) {
 			return null;
 		}
