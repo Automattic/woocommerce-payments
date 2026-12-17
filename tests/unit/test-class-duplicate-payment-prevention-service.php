@@ -268,9 +268,6 @@ class Duplicate_Payment_Prevention_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * A resubscribe or early renewal checkout placed again after the webhook paid the first order.
 	 *
-	 * On classic checkout both early renewals carry the subscription's copied hash, so this also covers a second,
-	 * deliberate early renewal of the same subscription, which the check accepts deleting.
-	 *
 	 * @dataProvider provider_subscription_orders_created_at_checkout
 	 */
 	public function test_check_session_order_deletes_subscription_order_resubmitted_for_the_same_subscription( array $relations ) {
