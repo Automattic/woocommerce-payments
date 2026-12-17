@@ -371,6 +371,14 @@
 // WordPress admin styles give every `dd` a bottom margin, which outranks `Text`'s layered reset.
 .wcpay-settings-screen__fee-row > dd {
 	margin: 0;
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+// Programmatic focus on the non-interactive base fee list starts screen readers at the top;
+// hide the ring on pointer clicks so only keyboard focus shows an outline.
+.wcpay-settings-screen__fee-list--base:focus:not( :focus-visible ) {
+	outline: none;
 }
 
 // The design system's heading colour outranks the muted class on the "Additional fees" label.
