@@ -21,7 +21,8 @@ export const TestingInstructions = ( {
 	instructions,
 	theme,
 }: TestingInstructionsProps ): JSX.Element | null => {
-	if ( ! getUPEConfig( 'testMode' ) ) {
+	// Most methods have no instructions; an empty paragraph would still add spacing.
+	if ( ! getUPEConfig( 'testMode' ) || ! instructions ) {
 		return null;
 	}
 

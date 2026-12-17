@@ -143,6 +143,19 @@ describe( 'Checkout block payment method registration', () => {
 		}
 	);
 
+	it( 'renders no empty instructions paragraph for a method without testing instructions', () => {
+		restoreTestMode = overrideProperty(
+			global.wcpay_upe_config,
+			'testMode',
+			true
+		);
+		const { edit } = getRegisteredMethod( SEPA_GATEWAY_ID );
+
+		const { container } = renderWithBlockProps( edit, SEPA_GATEWAY_ID );
+
+		expect( container.querySelector( 'p.content' ) ).toBeNull();
+	} );
+
 	it( 'still loads Stripe for the card fields on the checkout page', () => {
 		const { content } = getRegisteredMethod( CARD_GATEWAY_ID );
 
