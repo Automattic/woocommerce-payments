@@ -683,7 +683,11 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		remove_filter( 'wcpay_woopay_button_is_product_supported', '__return_true' );
 	}
 
-	public function test_display_woopay_button_html_renders_div_placeholder() {
+	/**
+	 * @testWith [true, "1"]
+	 *           [false, ""]
+	 */
+	public function test_display_woopay_button_html_renders_div_placeholder( bool $is_product, string $expected_flag ) {
 		$mock_handler = $this->getMockBuilder( WC_Payments_WooPay_Button_Handler::class )
 			->setConstructorArgs(
 				[
@@ -700,7 +704,7 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 
 		$this->mock_express_checkout_helper
 			->method( 'is_product' )
-			->willReturn( true );
+			->willReturn( $is_product );
 
 		ob_start();
 		$mock_handler->display_woopay_button_html();
@@ -713,5 +717,6 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->assertStringNotContainsString( 'disabled', $output );
 		$this->assertStringContainsString( 'woopay-express-button', $output );
 		$this->assertStringContainsString( '<div id="wcpay-woopay-button"', $output );
+		$this->assertStringContainsString( 'data-product_page="' . $expected_flag . '"', $output );
 	}
 }

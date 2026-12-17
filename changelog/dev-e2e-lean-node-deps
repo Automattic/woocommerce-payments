@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Install only the E2E test dependencies in CI jobs that use a prebuilt client, by moving them into a tests/e2e workspace package.

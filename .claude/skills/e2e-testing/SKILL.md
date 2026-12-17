@@ -32,7 +32,7 @@ Choose a focused spec or scenario, and inspect the current environment before se
 | Start containers | `pnpm run test:e2e-up` |
 | Stop containers | `pnpm run test:e2e-down` |
 | Full reset | `pnpm run test:e2e-reset` |
-| View report | `pnpm exec playwright show-report` |
+| View report | `tests/e2e/node_modules/.bin/playwright show-report` |
 
 ## Workflow 1: First-Time Setup
 
@@ -149,9 +149,9 @@ Stop when the relevant checks pass. If setup or an integration blocks a check, r
 ### Reading results
 
 - **Console output:** Pass/fail summary printed after run
-- **HTML report:** Run `pnpm exec playwright show-report` to open in browser
+- **HTML report:** Run `tests/e2e/node_modules/.bin/playwright show-report` to open in browser
 - **On failure:** Screenshots saved to `tests/e2e/test-results/`
-- **Traces:** Available in `tests/e2e/test-results/` (open with `pnpm exec playwright show-trace <trace.zip>`)
+- **Traces:** Available in `tests/e2e/test-results/` (open with `tests/e2e/node_modules/.bin/playwright show-trace <trace.zip>`)
 
 ### Test mapping — which specs cover which features
 
@@ -185,10 +185,10 @@ The console shows which test failed and the error message. Look for:
 ls tests/e2e/test-results/
 
 # Open the HTML report
-pnpm exec playwright show-report
+tests/e2e/node_modules/.bin/playwright show-report
 
 # Open a specific trace
-pnpm exec playwright show-trace tests/e2e/test-results/<test-folder>/trace.zip
+tests/e2e/node_modules/.bin/playwright show-trace tests/e2e/test-results/<test-folder>/trace.zip
 ```
 
 ### Step 3: Access the E2E site directly
