@@ -1544,7 +1544,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'pm_foo', $paid_order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( 'eur', $paid_order->get_meta( '_wcpay_intent_currency' ) );
 		$this->assertSame( 'succeeded', $paid_order->get_meta( '_intention_status' ) );
-		// The Link details are stored with their charge, so a refund can read the payment method type from the order.
+		// The webhook pairs the Link details with their charge, even when it arrives before checkout saves the charge.
 		$this->assertSame( 'ch_order_payment', $paid_order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
 		$this->assertSame(
 			[
