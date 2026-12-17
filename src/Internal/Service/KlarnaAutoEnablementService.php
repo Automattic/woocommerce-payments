@@ -291,16 +291,11 @@ class KlarnaAutoEnablementService {
 			return;
 		}
 
-		// Sent even when the capability is already active: the server records the promotion from the request.
-		// A no-op while a capability request chain runs.
-		$scheduled = $this->capability_request_service->schedule_request( Payment_Method::KLARNA, self::ACCOUNT_FLAG );
-
-		// The refreshed account data is fresh, so an active capability needs no wait. The request's completion is
-		// then ignored, as the state is no longer requested.
-		if ( $scheduled && $this->is_capability_active( $account ) ) {
-			$this->activate( $state );
-			return;
-		}
+		// Sent even when the capability is already active: the server records the promotion from the request. Klarna
+		// is enabled only once the request completed, in the job's request, so the server hears of it first. Enabling it
+		// here would also clash with a settings save whose own account refresh got here: the save would then disable
+		// Klarna again, as its posted list doesn't have it. A no-op while a capability request chain runs.
+		$this->capability_request_service->schedule_request( Payment_Method::KLARNA, self::ACCOUNT_FLAG );
 
 		if ( self::STATUS_REQUESTED !== $status ) {
 			$state['status'] = self::STATUS_REQUESTED;
@@ -355,7 +350,6 @@ class KlarnaAutoEnablementService {
 	 * @return void
 	 */
 	private function retry_later( array $state, string $reason ): void {
-		$state['status']   = self::STATUS_REQUESTED;
 		$state['attempts'] = ( $state['attempts'] ?? 0 ) + 1;
 		if ( $state['attempts'] >= self::MAX_ATTEMPTS ) {
 			$this->end( $state, self::STATUS_FAILED, $reason );
@@ -444,19 +438,6 @@ class KlarnaAutoEnablementService {
 		return true === ( $account['is_live'] ?? false )
 			&& empty( $account['is_test_drive'] )
 			&& $this->mode->is_live();
-	}
-
-	/**
-	 * Whether the account data shows Klarna's capability as active.
-	 *
-	 * @param array $account Account data.
-	 *
-	 * @return bool
-	 */
-	private function is_capability_active( array $account ): bool {
-		$capability_key = $this->gateway->get_payment_method_capability_key_map()[ Payment_Method::KLARNA ] ?? null;
-
-		return is_string( $capability_key ) && 'active' === ( $account['capabilities'][ $capability_key ] ?? null );
 	}
 
 	/**

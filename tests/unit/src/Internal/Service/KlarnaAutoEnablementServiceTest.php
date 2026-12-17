@@ -115,9 +115,9 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private $payment_method_gateway_enable_throws;
 
 	/**
-	 * Whether WooPayments is enabled, or the answers to successive checks.
+	 * Whether WooPayments is enabled.
 	 *
-	 * @var bool|bool[]
+	 * @var bool
 	 */
 	private $wcpay_enabled;
 
@@ -444,11 +444,14 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A settings save that enables a never-requested method refreshes the account before it reads the enabled list,
+	 * so Klarna enabled during the refresh would be disabled again by the same save.
+	 *
 	 * @dataProvider provider_states_requesting_capability
 	 *
 	 * @param array|bool $stored_state Stored state.
 	 */
-	public function test_refresh_with_active_capability_requests_it_and_enables_payment_method_at_once( $stored_state ) {
+	public function test_refresh_with_active_capability_only_requests_it( $stored_state ) {
 		update_option( self::OPTION_NAME, $stored_state );
 		$this->mock_capability_request_service
 			->expects( $this->once() )
@@ -458,12 +461,10 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 
 		$this->sut->maybe_start( self::LIVE_ACCOUNT_WITH_ACTIVE_CAPABILITY );
 
-		$this->assertTrue( $this->payment_method_gateway_enabled );
-		$this->assertSame( [ 'card', 'klarna' ], $this->enabled_payment_method_ids );
-		$state = get_option( self::OPTION_NAME );
-		$this->assertSame( 'activated', $state['status'] );
-		$this->assertSame( WCPAY_VERSION_NUMBER, $state['plugin_version'] );
-		$this->assertCount( 1, $this->get_inbox_note_ids() );
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$this->assertSame( [ 'card' ], $this->enabled_payment_method_ids );
+		$this->assertSame( 'requested', get_option( self::OPTION_NAME )['status'] );
+		$this->assertSame( [], $this->get_inbox_note_ids() );
 	}
 
 	public function provider_states_requesting_capability(): array {
@@ -473,24 +474,14 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		];
 	}
 
-	public function test_refresh_with_active_capability_waits_when_request_cannot_be_scheduled() {
-		$this->mock_capability_request_service->method( 'schedule_request' )->willReturn( false );
-
-		$this->sut->maybe_start( self::LIVE_ACCOUNT_WITH_ACTIVE_CAPABILITY );
-
-		$this->assertFalse( $this->payment_method_gateway_enabled );
-		$this->assertSame( [ 'status' => 'requested' ], get_option( self::OPTION_NAME ) );
-	}
-
-	public function test_completion_after_activation_on_refresh_is_ignored() {
-		$this->mock_capability_request_service->method( 'schedule_request' )->willReturn( true );
-		$this->sut->maybe_start( self::LIVE_ACCOUNT_WITH_ACTIVE_CAPABILITY );
+	public function test_completion_after_activation_is_ignored() {
+		$this->set_activated_state();
 		$activated_state = get_option( self::OPTION_NAME );
 
 		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
 
 		$this->assertSame( $activated_state, get_option( self::OPTION_NAME ) );
-		$this->assertCount( 1, $this->get_inbox_note_ids() );
+		$this->assertSame( [], $this->get_inbox_note_ids() );
 	}
 
 	public function test_refresh_keeps_requested_state_alive() {
@@ -942,19 +933,6 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->assertEqualsWithDelta( time() + DAY_IN_SECONDS, $state['retry_at'], 5 );
 	}
 
-	public function test_immediate_activation_tries_again_later_when_reloaded_settings_show_woopayments_disabled() {
-		// Enabled in the settings read at the start of the request, disabled once activation reads them again.
-		$this->wcpay_enabled = [ true, false ];
-		$this->mock_capability_request_service->method( 'schedule_request' )->willReturn( true );
-
-		$this->sut->maybe_start( self::LIVE_ACCOUNT_WITH_ACTIVE_CAPABILITY );
-
-		$this->assertFalse( $this->payment_method_gateway_enabled );
-		$state = get_option( self::OPTION_NAME );
-		$this->assertSame( 'requested', $state['status'] );
-		$this->assertSame( 1, $state['attempts'] );
-	}
-
 	public function test_activation_skips_when_another_klarna_gateway_was_enabled_meanwhile() {
 		$this->set_requested_state();
 		$this->other_klarna_gateways = [ 'kco' ];
@@ -1264,10 +1242,12 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private function create_gateway_mock() {
 		$gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
 		$gateway->method( 'get_option_key' )->willReturn( self::SETTINGS_KEY );
+		// As the real gateway, so the test would notice the service reading the capability from account data.
+		$gateway->method( 'get_payment_method_capability_key_map' )->willReturn( [ self::PAYMENT_METHOD => self::CAPABILITY_KEY ] );
 		$gateway->method( 'get_account_domestic_currency' )->willReturn( strtolower( self::ACCOUNT_CURRENCY ) );
 		$gateway->method( 'is_enabled' )->willReturnCallback(
 			function () {
-				return is_array( $this->wcpay_enabled ) ? array_shift( $this->wcpay_enabled ) : $this->wcpay_enabled;
+				return $this->wcpay_enabled;
 			}
 		);
 		$gateway->method( 'find_other_plugin_gateways' )->willReturnCallback(
@@ -1276,7 +1256,6 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 				return $this->other_klarna_gateways;
 			}
 		);
-		$gateway->method( 'get_payment_method_capability_key_map' )->willReturn( [ self::PAYMENT_METHOD => self::CAPABILITY_KEY ] );
 		$gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturnCallback(
 			function () {
 				return $this->enabled_payment_method_ids;
