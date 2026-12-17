@@ -28,7 +28,7 @@ use WP_Error;
  * then does what it does when opened from wp-admin (the Capital offer page, for example, asks the
  * server for a link).
  *
- * A link signed for this site redirects anyone, so a logged-out merchant is sent to log in first.
+ * Anyone can follow a signed link. On the same host, signed-out merchants go to the login page first.
  * An unsigned link, or one whose signature no longer matches (for example after the site was
  * reconnected), only redirects users who can manage WooCommerce.
  */
@@ -185,7 +185,7 @@ class AdminRedirectService {
 		}
 
 		if ( $this->redirect_to_admin( $url ) ) {
-			// Ending the request would end the test run; the redirect itself is tested through the `wp_redirect` filter.
+			// The tests intercept the redirect before WordPress sends the headers.
 			exit; // @codeCoverageIgnore
 		}
 
@@ -264,17 +264,20 @@ class AdminRedirectService {
 			}
 		}
 
-		$expected = $this->calculate_signature( $type, $query );
-		if ( is_wp_error( $expected ) ) {
-			$this->log_rejection( $expected->get_error_message() );
-			return false;
-		}
-		if ( ! hash_equals( $expected, $signature ) ) {
-			$this->log_rejection( 'signature mismatch' );
+		$signatures = $this->calculate_signatures( $type, $query );
+		if ( is_wp_error( $signatures ) ) {
+			$this->log_rejection( $signatures->get_error_message() );
 			return false;
 		}
 
-		return true;
+		foreach ( $signatures as $expected ) {
+			if ( hash_equals( $expected, $signature ) ) {
+				return true;
+			}
+		}
+
+		$this->log_rejection( 'signature mismatch' );
+		return false;
 	}
 
 	/**
@@ -286,9 +289,9 @@ class AdminRedirectService {
 	 * @return string|null Lowercase hex HMAC-SHA256.
 	 */
 	public function get_signature( string $type, array $params ): ?string {
-		$signature = $this->calculate_signature( $type, $params );
+		$signatures = $this->calculate_signatures( $type, $params );
 
-		return is_string( $signature ) ? $signature : null;
+		return is_wp_error( $signatures ) ? null : $signatures[0];
 	}
 
 	/**
@@ -389,9 +392,9 @@ class AdminRedirectService {
 	 *
 	 * @param string                $type   Destination type.
 	 * @param array<string, string> $params Signed query parameters.
-	 * @return string|WP_Error
+	 * @return string[]|WP_Error Signatures in Jetpack's token order, or the reason signing failed.
 	 */
-	private function calculate_signature( string $type, array $params ) {
+	private function calculate_signatures( string $type, array $params ) {
 		$blog_id = $this->legacy_proxy->call_static( 'Jetpack_Options', 'get_option', 'id' );
 		if ( ! ( is_int( $blog_id ) || is_string( $blog_id ) ) || '' === (string) $blog_id ) {
 			return new WP_Error( 'missing_blog_id', 'missing blog ID' );
@@ -403,12 +406,19 @@ class AdminRedirectService {
 			return new WP_Error( 'locked_blog_token', 'locked blog token' );
 		}
 
-		// Without a key, Jetpack returns a special `;`-prefixed token from JETPACK_BLOG_TOKEN before the
-		// blog token, which isn't the one WordPress.com signs with.
-		$token      = $tokens->get_access_token( false, Tokens::MAGIC_NORMAL_TOKEN_KEY );
-		$blog_token = $token->secret ?? null;
+		$blog_token = $tokens->get_access_token()->secret ?? null;
 		if ( ! is_string( $blog_token ) || '' === $blog_token ) {
 			return new WP_Error( 'missing_blog_token', 'missing blog token' );
+		}
+
+		// Jetpack prefers a special token (prefixed with ";") on Atomic.
+		// Existing links can still use the normal blog token.
+		$blog_tokens = [ $blog_token ];
+		if ( ';' === $blog_token[0] ) {
+			$normal_token = $tokens->get_access_token( false, Tokens::MAGIC_NORMAL_TOKEN_KEY )->secret ?? null;
+			if ( is_string( $normal_token ) && '' !== $normal_token ) {
+				$blog_tokens[] = $normal_token;
+			}
 		}
 
 		ksort( $params );
@@ -422,11 +432,16 @@ class AdminRedirectService {
 			]
 		);
 
-		return hash_hmac( 'sha256', $message, hash_hkdf( 'sha256', $blog_token, 32, self::SIGNATURE_PURPOSE ) );
+		$signatures = [];
+		foreach ( $blog_tokens as $secret ) {
+			$signatures[] = hash_hmac( 'sha256', $message, hash_hkdf( 'sha256', $secret, 32, self::SIGNATURE_PURPOSE ) );
+		}
+
+		return $signatures;
 	}
 
 	/**
-	 * Logs the first rejection per reason in a five-minute window.
+	 * Suppresses repeated warnings for five minutes, though simultaneous requests can both log.
 	 *
 	 * @param string $reason Fixed reason without any link or token data.
 	 */

@@ -41,7 +41,7 @@ class WC_Payments_VAT_Redirect_Service_Test extends WCPAY_UnitTestCase {
 		$_GET = [ 'woopayments-vat-details-redirect' => '' ];
 		$this->log_in_store_manager();
 
-		$this->run_redirect();
+		$this->run_template_redirect();
 
 		$this->assertSame(
 			admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ),

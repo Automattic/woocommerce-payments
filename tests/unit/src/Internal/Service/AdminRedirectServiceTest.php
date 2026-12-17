@@ -97,14 +97,9 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_init_hooks_registers_the_redirect_early_on_template_redirect() {
-		$callback = [ $this->sut, 'maybe_redirect' ];
-		$this->sut->init_hooks();
+		$service = wcpay_get_container()->get( AdminRedirectService::class );
 
-		try {
-			$this->assertSame( 1, has_action( 'template_redirect', $callback ) );
-		} finally {
-			remove_action( 'template_redirect', $callback, 1 );
-		}
+		$this->assertSame( 1, has_action( 'template_redirect', [ $service, 'maybe_redirect' ] ) );
 	}
 
 	public function test_signed_link_uses_the_configured_jetpack_blog_token() {
@@ -121,17 +116,36 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_signed_link_ignores_a_special_jetpack_blog_token() {
-		Constants::set_constant( 'JETPACK_BLOG_TOKEN', ';special;.secret' );
+	/**
+	 * @dataProvider provider_atomic_blog_tokens
+	 */
+	public function test_signed_link_accepts_the_atomic_or_normal_blog_token( bool $has_normal_token, string $signature ) {
+		$this->jetpack_options['blog_token'] = $has_normal_token ? self::BLOG_TOKEN : false;
+		Constants::set_constant( 'JETPACK_BLOG_TOKEN', ';atomic1;1234;.example' );
 
 		try {
-			$_GET = $this->signed_query( 'overview' );
+			$_GET = [
+				'woopayments-redirect' => 'overview',
+				'woopayments-sig'      => $signature,
+			];
+
 			$this->run_redirect();
 
 			$this->assertSame( wp_login_url( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Foverview' ) ), $this->redirect_location );
 		} finally {
 			Constants::clear_single_constant( 'JETPACK_BLOG_TOKEN' );
 		}
+	}
+
+	public function provider_atomic_blog_tokens(): array {
+		$atomic = 'b2e297b1b573c9e82f152f166e2d09a315adddea41ede1a7eeb26c6c37ff8d58';
+		$normal = '9ef1b87b799285e899a52e07c96d0cb34e725e150a3243f4639b4e473502e12a';
+
+		return [
+			'Atomic only'            => [ false, $atomic ],
+			'both, signed by Atomic' => [ true, $atomic ],
+			'both, signed by normal' => [ true, $normal ],
+		];
 	}
 
 	public function test_checking_a_signed_link_leaves_locked_connection_tokens_in_place() {
@@ -263,6 +277,19 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			'http://example.org/hidden-login/?redirect_to=http%3A%2F%2Fexample.org%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Fpayouts%252Fdetails%26id%3Dpo_123',
 			$this->redirect_location
 		);
+	}
+
+	public function test_a_late_filter_can_cancel_the_login_redirect() {
+		$_GET = $this->signed_query( 'payout', [ 'id' => 'po_123' ] );
+		add_filter( 'wp_redirect', '__return_false', PHP_INT_MAX );
+
+		try {
+			$this->sut->maybe_redirect();
+		} finally {
+			remove_filter( 'wp_redirect', '__return_false', PHP_INT_MAX );
+		}
+
+		$this->assertNull( $this->redirect_location );
 	}
 
 	public function test_link_sends_nocache_headers_also_when_it_does_not_redirect() {
@@ -672,15 +699,14 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	public function test_redirect_reaches_wp_admin_in_a_subdirectory() {
 		update_option( 'home', 'http://shop.example.com' );
 		update_option( 'siteurl', 'http://shop.example.com/shop' );
-		$_GET = $this->signed_query(
-			'dispute',
-			[
-				'id'             => 'pi_123',
-				'transaction_id' => 'txn_456',
-			]
-		);
+		$_GET = [
+			'woopayments-redirect' => 'dispute',
+			'id'                   => 'pi_123',
+			'transaction_id'       => 'txn_456',
+			'woopayments-sig'      => '05eb651d404974dd1fc5872f2afb653e39beb54ea58dbd10d92ca4e500299014',
+		];
 
-		$this->run_redirect();
+		$this->run_template_redirect();
 
 		$this->assertSame(
 			'http://shop.example.com/shop/wp-login.php?redirect_to=http%3A%2F%2Fshop.example.com%2Fshop%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Ftransactions%252Fdetails%26id%3Dpi_123%26transaction_id%3Dtxn_456%26type%3Ddispute',

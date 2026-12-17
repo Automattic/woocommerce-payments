@@ -649,6 +649,10 @@ class WC_Payments {
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
 
+		// @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
+		// Remove this initialization when the permanent solution is implemented.
+		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
+
 		self::$apple_pay_registration = new WC_Payments_Apple_Pay_Registration( self::$api_client, self::$account, self::get_gateway() );
 		self::$apple_pay_registration->init_hooks();
 

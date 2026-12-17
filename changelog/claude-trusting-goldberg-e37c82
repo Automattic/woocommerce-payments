@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Open admin links from WooPayments emails through the store's address, so they work when wp-admin is on another address, in a subdirectory, renamed or behind a hidden login page.
+Use the store's configured admin and login URLs for WooPayments email links, including when WordPress is in a subdirectory.
