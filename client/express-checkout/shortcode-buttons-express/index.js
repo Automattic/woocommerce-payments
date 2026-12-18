@@ -954,6 +954,11 @@ jQuery( ( $ ) => {
 						} else if (
 							Object.keys( elementsUpdateOptions ).length
 						) {
+							// The kept button's record no longer matches its
+							// group, so a later refresh builds a new one.
+							if ( mountedButton?.elements === elements ) {
+								mountedButton = null;
+							}
 							await elements.update( elementsUpdateOptions );
 						}
 
