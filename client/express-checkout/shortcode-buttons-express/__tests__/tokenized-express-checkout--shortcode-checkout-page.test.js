@@ -121,20 +121,24 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		restoreJQuery,
 		restoreElementBlockUi;
 
-	const initialize = async () => {
+	// `withinModules` runs in the module registry of the script under test.
+	const initialize = async ( withinModules = async () => {} ) => {
 		const stopCollecting = listeners.start();
 		try {
 			await jest.isolateModulesAsync( async () => {
 				await import( '..' );
+				await withinModules();
 			} );
 		} finally {
 			stopCollecting();
 		}
 	};
 
+	// The wallets this browser has. A describe block can change it in `beforeAll`.
+	let availablePaymentMethods = { googlePay: true };
 	const reportWallets = () =>
 		stripeElementMock.getRegisteredEvent( 'ready' )( {
-			availablePaymentMethods: { googlePay: true },
+			availablePaymentMethods,
 		} );
 	const showReadyWallet = async () => {
 		await waitFor( () =>
@@ -1186,6 +1190,31 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			).toBeVisible();
 		} );
 
+		describe( 'in a browser with no wallet', () => {
+			beforeAll( () => {
+				availablePaymentMethods = { googlePay: false };
+			} );
+			afterAll( () => {
+				availablePaymentMethods = { googlePay: true };
+			} );
+
+			it( 'should keep the row hidden when only the total changes', async () => {
+				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
+
+				await refreshAndSettle();
+
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+				expect(
+					screen.getByTestId( 'wcpay-express-checkout-element' )
+				).not.toBeVisible();
+				expect(
+					document.getElementById(
+						'wcpay-express-checkout-button-separator'
+					)
+				).not.toBeVisible();
+			} );
+		} );
+
 		it( 'should leave the mounted button alone when nothing it shows changed', async () => {
 			await refreshAndSettle();
 
@@ -1728,6 +1757,71 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 			expect( container() ).not.toBeVisible();
 			expect( recordUserEvent ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should keep the button hidden when a product change on the page empties the cart before Stripe reports a wallet', async () => {
+			global.wcpayExpressCheckoutParams.cart_total = PAGE_TOTAL;
+			let doAction;
+			await initialize( async () => {
+				( { doAction } = await import( '@wordpress/hooks' ) );
+			} );
+			await waitFor( () =>
+				expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 )
+			);
+			// A paid cart stood behind the button first.
+			await refreshAndSettle();
+
+			// A variation form on the page, such as a product block, made the
+			// cart free.
+			serveCart( cartWithItemsAndCouponMock );
+			doAction( 'wcpay.express-checkout.update-button-data' );
+			await waitFor( () =>
+				expect( firstElements().update ).toHaveBeenCalled()
+			);
+			await flushPromises();
+			await showReadyWallet();
+
+			expect( container() ).not.toBeVisible();
+		} );
+
+		describe( 'in a browser with no wallet', () => {
+			beforeAll( () => {
+				availablePaymentMethods = { googlePay: false };
+			} );
+			afterAll( () => {
+				availablePaymentMethods = { googlePay: true };
+			} );
+
+			it.each( [
+				[
+					'before the cart data',
+					async () => {
+						await showReadyWallet();
+						await refreshAndSettle();
+					},
+				],
+				[
+					'after the cart data',
+					async () => {
+						await refreshAndSettle();
+						await showReadyWallet();
+					},
+				],
+			] )(
+				'should keep the row hidden when Stripe reports no wallet %s',
+				async ( _, reportAndRefresh ) => {
+					await mountEarly();
+
+					await reportAndRefresh();
+
+					expect( container() ).not.toBeVisible();
+					expect(
+						document.getElementById(
+							'wcpay-express-checkout-button-separator'
+						)
+					).not.toBeVisible();
+				}
+			);
 		} );
 
 		it( 'should reject and announce a click before the cart data arrived', async () => {
