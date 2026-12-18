@@ -491,12 +491,24 @@ const realCheckRanFor = new Set< string >();
 // The contexts whose real check is already waiting for the page to load.
 const verificationScheduledFor = new Set< string >();
 
+// A slow image or third-party script can hold `load` back. A wrong stored
+// answer stays on the page no longer than this.
+const verifyAtLatestMs = 4000;
+
 function whenPageHasLoadedAndIdle( callback: () => void ) {
+	let hasRun = false;
+	const runOnce = () => {
+		if ( ! hasRun ) {
+			hasRun = true;
+			callback();
+		}
+	};
+	setTimeout( runOnce, verifyAtLatestMs );
 	const afterIdle = () => {
 		if ( typeof window.requestIdleCallback === 'function' ) {
-			window.requestIdleCallback( callback, { timeout: 2000 } );
+			window.requestIdleCallback( runOnce, { timeout: 2000 } );
 		} else {
-			setTimeout( callback, 1 );
+			setTimeout( runOnce, 1 );
 		}
 	};
 	if ( document.readyState === 'complete' ) {
@@ -508,9 +520,9 @@ function whenPageHasLoadedAndIdle( callback: () => void ) {
 
 /**
  * Runs the real check for a context answered from storage, once per page
- * view. After `load` the visible buttons' Stripe frames are in the HTTP cache,
- * so the check costs nothing on the way to the payment form. When its answer
- * differs, Blocks asks again and gets it.
+ * view, after `load` or 4 s at the latest. After `load` the visible buttons'
+ * Stripe frames are in the HTTP cache, so the check costs nothing on the way
+ * to the payment form. When its answer differs, Blocks asks again and gets it.
  */
 function verifyAfterPageLoad(
 	context: string,

@@ -1230,6 +1230,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		const HOUR_MS = 60 * 60 * 1000;
 		const DAY_MS = 24 * HOUR_MS;
 		const SLOW_LOAD_MS = 5000;
+		const VERIFY_AT_LATEST_MS = 4000;
 		// What the file's mock element reports.
 		const ELEMENT_METHODS = {
 			applePay: true,
@@ -1359,7 +1360,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		it( 'runs the real check once after the page has loaded', async () => {
 			seed( OTHER_METHODS );
 			await askAll();
-			await passIdleWait();
+			await jest.advanceTimersByTimeAsync( VERIFY_AT_LATEST_MS - 1 );
 			expect( mockStripe.elements ).not.toHaveBeenCalled();
 
 			await finishLoading();
@@ -1368,6 +1369,21 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
 				1
 			);
+		} );
+
+		it( 'runs the real check 4 s after the stored answer when the page is still loading', async () => {
+			seed( OTHER_METHODS );
+			await ask( 'applePay' );
+
+			await jest.advanceTimersByTimeAsync( VERIFY_AT_LATEST_MS );
+
+			expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
+			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
+				1
+			);
+			// The page's own `load` later runs nothing more.
+			await finishLoading();
+			expect( mockStripe.elements ).toHaveBeenCalledTimes( 1 );
 		} );
 
 		it( 'runs the real check without waiting when the page has already loaded', async () => {
@@ -1407,7 +1423,8 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			await finishLoading();
 
 			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
-			expect( storedEntry().at ).toBe( Date.now() );
+			// The check ran at once after `load`.
+			expect( storedEntry().at ).toBe( NOW );
 		} );
 
 		// A check that gives up says nothing about the device: nothing is
