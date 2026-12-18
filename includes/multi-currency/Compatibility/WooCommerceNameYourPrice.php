@@ -41,6 +41,13 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 				}
 			}
 
+			add_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $this, 'maybe_remove_cart_item' ], 10, 4 );
+
+			// With only the store currency enabled there is nothing to convert.
+			if ( 2 > count( $this->multi_currency->get_enabled_currencies() ) ) {
+				return;
+			}
+
 			// Convert meta prices.
 			add_filter( 'wc_nyp_raw_minimum_price', [ $this, 'get_nyp_prices' ] );
 			add_filter( 'wc_nyp_raw_maximum_price', [ $this, 'get_nyp_prices' ] );
@@ -48,7 +55,6 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 
 			// Maybe translate cart prices.
 			add_filter( 'woocommerce_add_cart_item_data', [ $this, 'add_initial_currency' ], 20, 3 );
-			add_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $this, 'maybe_remove_cart_item' ], 10, 4 );
 			add_filter( 'woocommerce_get_cart_item_from_session', [ $this, 'convert_cart_currency' ], 20, 2 );
 			add_filter( MultiCurrency::FILTER_PREFIX . 'should_convert_product_price', [ $this, 'should_convert_product_price' ], 50, 2 );
 

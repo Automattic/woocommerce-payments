@@ -63,6 +63,31 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$this->set_is_nyp( false );
 	}
 
+	public function test_init_registers_removal_and_conversion_with_two_enabled_currencies() {
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn(
+			[
+				'USD' => 1,
+				'EUR' => 1,
+			]
+		);
+
+		$nyp = new WooCommerceNameYourPrice( $this->mock_multi_currency, $this->mock_utils );
+
+		$this->assertSame( 10, has_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $nyp, 'maybe_remove_cart_item' ] ) );
+		$this->assertSame( 20, has_filter( 'woocommerce_get_cart_item_from_session', [ $nyp, 'convert_cart_currency' ] ) );
+		$this->assertSame( 10, has_filter( 'wc_nyp_get_initial_price', [ $nyp, 'get_initial_price' ] ) );
+	}
+
+	public function test_init_registers_only_removal_with_one_enabled_currency() {
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( [ 'USD' => 1 ] );
+
+		$nyp = new WooCommerceNameYourPrice( $this->mock_multi_currency, $this->mock_utils );
+
+		$this->assertSame( 10, has_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $nyp, 'maybe_remove_cart_item' ] ) );
+		$this->assertFalse( has_filter( 'woocommerce_get_cart_item_from_session', [ $nyp, 'convert_cart_currency' ] ) );
+		$this->assertFalse( has_filter( 'wc_nyp_get_initial_price', [ $nyp, 'get_initial_price' ] ) );
+	}
+
 	// Tests the return values for get_nyp_prices.
 	public function test_get_nyp_prices() {
 		// Arrange: Set the expected price and set up the mock method.
