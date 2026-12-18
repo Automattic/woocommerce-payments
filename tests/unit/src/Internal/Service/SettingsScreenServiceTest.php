@@ -252,6 +252,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_init_hooks_respects_feature_flag(): void {
+		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
 		$disable_filter = static fn() => [];
 		$enable_filter  = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
 
@@ -347,6 +351,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_register_entity_fields_registers_with_and_without_built_module(): void {
+		if ( ! class_exists( \WP_Entity_Fields_Registry::class ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
 		$asset_path     = WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-fields.asset.php';
 		$asset_backup   = null;
 		$created_dir    = false;
