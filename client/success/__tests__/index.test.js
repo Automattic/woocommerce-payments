@@ -6,9 +6,12 @@ import '../index';
 const TEXT_COLOR = 'rgb(10, 20, 30)';
 const PAGE_BACKGROUND = 'rgb(1, 2, 3)';
 
-const renderReceipt = ( textColor = TEXT_COLOR ) => {
+const renderReceipt = (
+	textColor = TEXT_COLOR,
+	pageBackground = PAGE_BACKGROUND
+) => {
 	document.body.innerHTML = `
-		<div style="background-color: ${ PAGE_BACKGROUND }">
+		<div style="background-color: ${ pageBackground }">
 			<div style="background-color: rgba(0, 0, 0, 0)">
 				<div id="wc-payment-gateway-multibanco-instructions-container" style="color: ${ textColor }"></div>
 			</div>
@@ -54,6 +57,16 @@ describe( 'Multibanco instructions on the order received page', () => {
 			} );
 		}
 	);
+
+	test( 'sit on white when every background behind them is transparent', () => {
+		const container = renderReceipt( TEXT_COLOR, 'rgba(0, 0, 0, 0)' );
+
+		runSuccessScript();
+
+		expect( colorVariables( container )[ 'card-bg' ] ).toBe(
+			'rgb(255, 255, 255)'
+		);
+	} );
 
 	test( 'keep the stylesheet tints for a text color that is not rgb, and count such a background as solid', () => {
 		const container = renderReceipt();
