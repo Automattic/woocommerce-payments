@@ -190,15 +190,18 @@ describe( 'Classic checkout UPE utils', () => {
 
 		it( 'should return false when the store made an empty field optional that the locale requires', () => {
 			const storeFields = getUPEConfig( 'enabledBillingFields' );
-			getUPEConfig.mockImplementation( ( argument ) =>
-				argument === 'enabledBillingFields'
+			getUPEConfig.mockImplementation( ( argument ) => {
+				if ( argument === 'enabledBillingFieldsCountry' ) {
+					return 'DK';
+				}
+				return argument === 'enabledBillingFields'
 					? {
 							...storeFields,
 							billing_address_1: { required: false },
 							billing_postcode: { required: false },
 						}
-					: undefined
-			);
+					: undefined;
+			} );
 			form = buildForm( [
 				{ id: 'billing_first_name', value: 'Test' },
 				{ id: 'billing_last_name', value: 'User' },
@@ -239,6 +242,31 @@ describe( 'Classic checkout UPE utils', () => {
 			] );
 			document.getElementById( 'billing_address_1' ).checkVisibility =
 				() => true;
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should return true when the shopper switches from a country where an empty field is optional to one that requires it', () => {
+			const storeFields = getUPEConfig( 'enabledBillingFields' );
+			getUPEConfig.mockImplementation( ( argument ) => {
+				if ( argument === 'enabledBillingFieldsCountry' ) {
+					return 'HK';
+				}
+				return argument === 'enabledBillingFields'
+					? {
+							...storeFields,
+							billing_postcode: { required: false },
+						}
+					: undefined;
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
 			expect( isBillingInformationMissing() ).toBe( true );
 		} );
 	} );

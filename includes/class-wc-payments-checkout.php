@@ -213,6 +213,22 @@ class WC_Payments_Checkout {
 	}
 
 	/**
+	 * Gets the country whose address locale WooCommerce applied to the checkout's billing fields,
+	 * so the client can tell a field the store made optional from one that country leaves optional.
+	 *
+	 * Mirrors WC_Checkout::initialize_checkout_fields(), which does not expose the country it used.
+	 *
+	 * @return string Country code.
+	 */
+	private function get_billing_fields_country(): string {
+		$country = WC()->checkout()->get_value( 'billing_country' );
+		$country = empty( $country ) ? WC()->countries->get_base_country() : $country;
+		$allowed = WC()->countries->get_allowed_countries();
+
+		return array_key_exists( $country, $allowed ) ? $country : (string) key( $allowed );
+	}
+
+	/**
 	 * Generates the configuration values, needed for payment fields.
 	 *
 	 * Isolated as a separate method in order to be available both
@@ -295,7 +311,8 @@ class WC_Payments_Checkout {
 				];
 			}
 		}
-		$payment_fields['enabledBillingFields'] = $enabled_billing_fields;
+		$payment_fields['enabledBillingFields']        = $enabled_billing_fields;
+		$payment_fields['enabledBillingFieldsCountry'] = $this->get_billing_fields_country();
 
 		if ( is_wc_endpoint_url( 'order-pay' ) ) {
 			if ( $this->gateway->is_subscriptions_enabled() && $this->gateway->is_changing_payment_method_for_subscription() ) {

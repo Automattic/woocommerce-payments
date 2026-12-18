@@ -340,6 +340,9 @@ function getParsedLocale() {
  */
 export const isBillingInformationMissing = () => {
 	const enabledBillingFields = getUPEConfig( 'enabledBillingFields' );
+	const enabledBillingFieldsCountry = getUPEConfig(
+		'enabledBillingFieldsCountry'
+	);
 
 	// first name and last name are kinda special - we just need one of them to be at checkout
 	const name = `${
@@ -382,13 +385,17 @@ export const isBillingInformationMissing = () => {
 			let isRequired = enabledBillingFields[ fieldName ]?.required;
 			const locale = getParsedLocale();
 
-			// The locale follows the country picked on the page, but can't require a field the checkout config marks optional.
 			if ( country && locale && fieldName !== 'billing_email' ) {
 				const key = fieldName.replace( 'billing_', '' );
+				const localeRequires = ( countryCode ) =>
+					locale[ countryCode ]?.[ key ]?.required ??
+					locale.default?.[ key ]?.required;
+				// The config's flag folds in the page-load country's locale; only the store's own changes outlast a country switch.
+				const isMadeOptionalByStore =
+					! isRequired &&
+					localeRequires( enabledBillingFieldsCountry ) !== false;
 				isRequired =
-					isRequired &&
-					( locale[ country ]?.[ key ]?.required ??
-						locale.default?.[ key ]?.required );
+					! isMadeOptionalByStore && localeRequires( country );
 			}
 
 			// A shopper can't fill a hidden field, so WooCommerce's validation decides whether it's needed.
