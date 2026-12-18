@@ -269,13 +269,7 @@ describe( 'Reports page tabs', () => {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
 
-		// TabPanel schedules an internal Ariakit tab update outside userEvent's
-		// act boundary, so this click needs a narrow wrapper.
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'tab', { name: 'Fees' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'tab', { name: 'Fees' } ) );
 
 		await waitFor( () => {
 			expect( mockUpdateQueryString ).toHaveBeenCalledWith(
@@ -315,11 +309,7 @@ describe( 'Reports page tabs', () => {
 		await renderReportsPage( {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'tab', { name: 'Fees' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'tab', { name: 'Fees' } ) );
 
 		expect( recordEventMock ).toHaveBeenCalledWith(
 			'wcpay_reports_tab_change',
@@ -331,11 +321,7 @@ describe( 'Reports page tabs', () => {
 		await renderReportsPage( {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'tab', { name: 'Balance' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'tab', { name: 'Balance' } ) );
 
 		expect(
 			recordEventMock.mock.calls.map( ( [ event ] ) => event )

@@ -155,6 +155,12 @@ class WC_Payments_Payment_Method_Messaging_Element {
 		);
 
 		if ( ! $is_cart_block ) {
+			if ( $script_data['isCart'] ) {
+				// WooCommerce re-renders this container with the cart totals. The total travels with it, so the
+				// message updates without asking for the total again.
+				return sprintf( '<div id="payment-method-message" data-cart-total="%d"></div>', $script_data['cartTotal'] );
+			}
+
 			return '<div id="payment-method-message"></div>';
 		}
 	}
