@@ -2,7 +2,7 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -82,6 +82,9 @@ describe( 'AccountFees', () => {
 				},
 			},
 		] );
+		expect(
+			screen.getByRole( 'heading', { name: 'Active discounts' } )
+		).toBeInTheDocument();
 		expect( accountFees ).toHaveTextContent( 'Card transactions' );
 		expect( accountFees ).toHaveTextContent(
 			'2.9% + $0.30 per transaction 2.9% + $0.30 per transaction'
@@ -173,6 +176,12 @@ describe( 'AccountFees', () => {
 		expect( accountFees ).toHaveTextContent(
 			'0.7% + £0.10 per transaction'
 		);
+		expect(
+			accountFees.querySelector( '.progressbar__outer-progress-label' )
+		).toHaveTextContent( '£12,345.56' );
+		expect(
+			accountFees.querySelector( '.progressbar__total-label' )
+		).toHaveTextContent( '£1,000,000.00' );
 		expect( accountFees ).toHaveTextContent(
 			'Discounted base fee expires after the first £1,000,000.00 of total payment volume.'
 		);
@@ -203,6 +212,12 @@ describe( 'AccountFees', () => {
 		expect( accountFees ).toHaveTextContent(
 			'0.7% + £0.10 per transaction'
 		);
+		expect(
+			accountFees.querySelector( '.progressbar__outer-progress-label' )
+		).toHaveTextContent( '$12,345.56' );
+		expect(
+			accountFees.querySelector( '.progressbar__total-label' )
+		).toHaveTextContent( '$1,000,000.00' );
 		expect( accountFees ).toHaveTextContent(
 			'Discounted base fee expires after the first $1,000,000.00 of total payment volume.'
 		);
@@ -430,6 +445,9 @@ describe( 'AccountFees', () => {
 			},
 		] );
 
+		expect(
+			screen.getByRole( 'heading', { name: 'Active discounts' } )
+		).toBeInTheDocument();
 		expect( accountFees ).toHaveTextContent( 'Card transactions' );
 		expect( accountFees ).toHaveTextContent( 'giropay transactions' );
 		expect( accountFees ).toHaveTextContent( 'Sofort transactions' );

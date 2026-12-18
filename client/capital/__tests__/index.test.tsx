@@ -121,6 +121,9 @@ describe( 'CapitalPage', () => {
 		const { container } = render( <CapitalPage /> );
 
 		expect(
+			within( container ).getByText( /Viewing test loans\./ )
+		).toBeInTheDocument();
+		expect(
 			screen.getByRole( 'heading', { name: 'All loans' } )
 		).toBeInTheDocument();
 		expect(
@@ -138,6 +141,15 @@ describe( 'CapitalPage', () => {
 			'15%',
 			'-',
 		] );
+		expect( within( loanRow ).getByText( 'Active' ) ).toHaveClass(
+			'chip-warning'
+		);
+		expect(
+			within( loanRow ).getByRole( 'link', { name: 'Oct 28, 2024' } )
+		).toHaveAttribute(
+			'href',
+			'admin.php?page=wc-admin&path=%2Fpayments%2Ftransactions&type=charge&filter=advanced&loan_id_is=financingoffer_1QEpQ2J5cIRIG92xWoVJJE3S'
+		);
 		expect(
 			Array.from(
 				container.querySelectorAll(
