@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+Check payment store requests and cancellation state in Jest.

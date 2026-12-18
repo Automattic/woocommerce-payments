@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import React from 'react';
 
 /**
@@ -77,8 +77,12 @@ declare const global: {
 	wcSettings: { countries: Record< string, string > };
 };
 
+let incomingSettings: typeof global.wcpaySettings;
+
 beforeEach( () => {
+	incomingSettings = global.wcpaySettings;
 	global.wcpaySettings = {
+		...incomingSettings,
 		zeroDecimalCurrencies: [],
 		connect: {
 			country: 'US',
@@ -97,39 +101,70 @@ beforeEach( () => {
 	};
 } );
 
+afterEach( () => {
+	global.wcpaySettings = incomingSettings;
+} );
+
+function expectBankDetails() {
+	expect(
+		screen.getByRole( 'heading', { name: 'Bank account' } )
+	).toBeVisible();
+	expect( screen.getByText( 'MOCK BANK •••• 1234 (USD)' ) ).toBeVisible();
+	expect(
+		screen.getByRole( 'heading', { name: 'Bank reference ID' } )
+	).toBeVisible();
+	expect( screen.getByText( 'Not available' ) ).toBeVisible();
+	expect(
+		screen.queryByRole( 'button', {
+			name: 'Copy bank reference ID to clipboard',
+		} )
+	).not.toBeInTheDocument();
+}
+
 describe( 'Deposit overview', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
-
-	beforeEach( () => {
-		jest.clearAllMocks();
-	} );
-
 	test( 'renders automatic payout correctly', () => {
-		const { container: overview, getByText } = render(
-			<DepositOverview deposit={ mockDeposit } />
-		);
-		getByText( /Payout date:/ );
-		getByText( 'Completed (paid)' );
-		expect( overview ).toMatchSnapshot();
+		render( <DepositOverview deposit={ mockDeposit } /> );
+
+		expect( screen.getByText( 'Payout date: Jan 2, 2020' ) ).toBeVisible();
+		expect( screen.getByText( 'Completed (paid)' ) ).toBeVisible();
+		expect( screen.getByText( '$20.00' ) ).toBeVisible();
+		expect( screen.getByText( 'Payout details' ) ).toBeVisible();
+		expect( screen.queryByText( /service fee/ ) ).not.toBeInTheDocument();
+		expectBankDetails();
 	} );
 
 	test( 'renders automatic withdrawal correctly', () => {
-		const { container: overview, getByText } = render(
-			<DepositOverview deposit={ mockWithdrawal } />
-		);
-		getByText( /Withdrawal date:/ );
-		getByText( 'Completed (deducted)' );
-		expect( overview ).toMatchSnapshot();
+		render( <DepositOverview deposit={ mockWithdrawal } /> );
+
+		expect(
+			screen.getByText( 'Withdrawal date: Jan 2, 2020' )
+		).toBeVisible();
+		expect( screen.getByText( 'Completed (deducted)' ) ).toBeVisible();
+		expect( screen.getByText( '-$20.00' ) ).toBeVisible();
+		expect( screen.getByText( 'Withdrawal details' ) ).toBeVisible();
+		expect( screen.queryByText( /service fee/ ) ).not.toBeInTheDocument();
+		expectBankDetails();
 	} );
 
 	test( 'renders instant deposit correctly', () => {
-		const { container: overview } = render(
-			<DepositOverview deposit={ { ...mockDeposit, automatic: false } } />
+		render( <DepositOverview deposit={ mockInstantDeposit } /> );
+
+		const overview = screen.getByRole( 'menu', {
+			name: 'Payout overview',
+		} );
+		expect( overview ).toHaveAccessibleDescription(
+			'List of data points available for filtering. Use arrow keys to cycle through the list. Click a data point for a detailed report.'
 		);
-		expect( overview ).toMatchSnapshot();
+		const [ dateAndStatus, amount, fee, net ] =
+			within( overview ).getAllByRole( 'listitem' );
+		expect( dateAndStatus ).toHaveTextContent(
+			/^Instant payout date: Jan 2, 2020\s*Completed \(paid\)$/
+		);
+		expect( amount ).toHaveTextContent( /^Payout amount\s*\$20\.30$/ );
+		expect( fee ).toHaveTextContent( /^1\.5% service fee\s*\$0\.30$/ );
+		expect( net ).toHaveTextContent( /^Net payout amount\s*\$20\.00$/ );
+		expect( screen.getByText( 'Payout details' ) ).toBeVisible();
+		expectBankDetails();
 	} );
 
 	test( 'renders manual payout date label for a manual payout', () => {
@@ -140,12 +175,22 @@ describe( 'Deposit overview', () => {
 		expect( queryByText( /Instant payout date:/ ) ).not.toBeInTheDocument();
 	} );
 
-	// test when deposit data could not be found, it renders a notice
 	test( 'renders notice when deposit data is not found', () => {
-		const { container: overview } = render(
-			<DepositOverview deposit={ undefined } />
-		);
-		expect( overview ).toMatchSnapshot();
+		render( <DepositOverview deposit={ undefined } /> );
+
+		expect( screen.getByText( 'Error notice' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'The deposit you are looking for cannot be found.',
+				{ selector: ':not([aria-live])' }
+			)
+		).toBeVisible();
+		expect(
+			screen.queryByRole( 'heading', { name: 'Bank account' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: /Dismiss/ } )
+		).not.toBeInTheDocument();
 	} );
 
 	test( 'renders failure reason when deposit has a known failure code', () => {

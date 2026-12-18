@@ -620,34 +620,4 @@ export const processPayment = (
 	return false;
 };
 
-/**
- * Used only for testing, resets the hasCheckoutCompleted value.
- *
- * @return {void}
- */
-export function __resetHasCheckoutCompleted() {
-	hasCheckoutCompleted = false;
-}
-
-/**
- * Used only for testing, resets a payment method's entry in the
- * gatewayUPEComponents cache: its element, where it is mounted, its Link
- * email and whether it is blocked.
- *
- * @param {string} paymentMethodType The payment method to reset.
- * @return {void}
- */
-export function __resetGatewayUPEComponentsElement( paymentMethodType ) {
-	const components = gatewayUPEComponents[ paymentMethodType ];
-	if ( ! components ) {
-		return;
-	}
-
-	delete components.upeElement;
-	delete components.linkEmail;
-	delete components.mountedIn;
-	delete components.loadErrorMessage;
-	components.hasLoadError = false;
-}
-
 export { isMissingRequiredAddressFieldsForBNPL };

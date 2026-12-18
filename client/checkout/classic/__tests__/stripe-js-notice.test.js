@@ -7,17 +7,6 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
-import {
-	mountStripePaymentElement,
-	mountStripePaymentElements,
-	processPayment,
-	processPaymentIfNotUsingSavedMethod,
-	restoreStripeJsSlowNotices,
-	startStripeJsSlowNotice,
-	__resetGatewayUPEComponentsElement,
-	__resetHasCheckoutCompleted,
-} from '../payment-processing';
-import { __resetStripeJsNoticeAnnouncement } from '../stripe-js-notice';
 import { getFingerprint } from 'wcpay/checkout/utils/fingerprint';
 import showErrorCheckout from 'wcpay/checkout/utils/show-error-checkout';
 import {
@@ -25,10 +14,7 @@ import {
 	getSelectedUPEGatewayPaymentMethod,
 	isUsingSavedPaymentMethod,
 } from '../upe-utils';
-import {
-	stripeJsSlowLoadMs,
-	markStripeJsWaitError,
-} from 'wcpay/checkout/utils/stripe-js-load';
+import { stripeJsSlowLoadMs } from 'wcpay/checkout/utils/stripe-js-load';
 
 // The notice module is driven through payment processing, which owns the
 // payment methods' state and calls it on mount, submit and checkout events.
@@ -134,6 +120,13 @@ describe( 'Stripe.js slow to load', () => {
 		} ) ),
 		attr: jest.fn().mockReturnValue( 'checkout' ),
 	};
+	let mountStripePaymentElement;
+	let mountStripePaymentElements;
+	let processPayment;
+	let processPaymentIfNotUsingSavedMethod;
+	let restoreStripeJsSlowNotices;
+	let startStripeJsSlowNotice;
+	let markStripeJsWaitError;
 	let cardElement;
 	let idealElement;
 
@@ -200,6 +193,19 @@ describe( 'Stripe.js slow to load', () => {
 
 	beforeEach( () => {
 		jest.useFakeTimers();
+		jest.isolateModules( () => {
+			( {
+				mountStripePaymentElement,
+				mountStripePaymentElements,
+				processPayment,
+				processPaymentIfNotUsingSavedMethod,
+				restoreStripeJsSlowNotices,
+				startStripeJsSlowNotice,
+			} = jest.requireActual( '../payment-processing' ) );
+			( { markStripeJsWaitError } = jest.requireActual(
+				'wcpay/checkout/utils/stripe-js-load'
+			) );
+		} );
 		eventHandlersFromElementsCreate = {};
 		getFingerprint.mockImplementation( () => 'fingerprint' );
 		cardElement = createUpeElement( 'card' );
@@ -215,10 +221,6 @@ describe( 'Stripe.js slow to load', () => {
 		idealElement.remove();
 		listItem?.remove();
 		listItem = undefined;
-		__resetGatewayUPEComponentsElement( 'card' );
-		__resetGatewayUPEComponentsElement( 'ideal' );
-		__resetHasCheckoutCompleted();
-		__resetStripeJsNoticeAnnouncement();
 		jest.clearAllMocks();
 	} );
 

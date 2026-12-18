@@ -1,37 +1,17 @@
 /** @format */
 
-/**
- * External dependencies
- */
-import { dateI18n, setSettings } from '@wordpress/date';
-// WordPress core's wp.date ships timezone data; this import loads it for the
-// copy Jest uses.
-import moment from 'moment-timezone';
-
-/**
- * Internal dependencies
- */
-import { formatDateValue } from '..';
-
-// The site settings WordPress prints for wp.date.
-const setSiteTimezone = ( timezone, locale = 'en' ) =>
-	setSettings( {
-		l10n: {
-			locale,
-			months: moment.months(),
-			monthsShort: moment.monthsShort(),
-			weekdays: moment.weekdays(),
-			weekdaysShort: moment.weekdaysShort(),
-			meridiem: { am: 'am', pm: 'pm', AM: 'AM', PM: 'PM' },
-			relative: {},
-		},
-		formats: { time: 'g:i a', date: 'F j, Y', datetime: 'F j, Y g:i a' },
-		timezone,
-	} );
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
 
 describe( 'formatDateValue', () => {
-	afterEach( () => {
-		setSiteTimezone( { offset: '0', string: '' } );
+	let formatDateValue;
+	let setSiteTimezone;
+
+	beforeAll( () => {
+		// WordPress date settings also change Moment's locale data.
+		jest.isolateModules( () => {
+			setSiteTimezone = createSiteTimezoneSetter();
+			( { formatDateValue } = jest.requireActual( '..' ) );
+		} );
 	} );
 
 	// Jest runs the browser in America/New_York (tests/js/jest-global-setup.js),
@@ -127,17 +107,35 @@ describe( 'formatDateValue', () => {
 	} );
 
 	it( 'reads the offset in plain digits when the admin locale localizes them', () => {
-		// A plugin that loads moment's own Arabic locale makes localized dates
-		// use Arabic-Indic digits. Loading it also selects it globally.
-		require( 'moment/locale/ar' );
-		moment.locale( 'en' );
-		setSiteTimezone( { offset: -5, string: 'America/New_York' }, 'ar' );
+		// Loading Moment's Arabic locale changes its locale registry. Keep
+		// that bundled locale and the WordPress configuration on one runtime.
+		jest.isolateModules( () => {
+			const isolatedMoment = jest.requireActual( 'moment-timezone' );
+			const {
+				dateI18n,
+				__experimentalGetSettings: getLocalizedSettings,
+				setSettings: setLocalizedSettings,
+			} = jest.requireActual( '@wordpress/date' );
+			const { formatDateValue: formatLocalizedDateValue } =
+				jest.requireActual( '..' );
+			jest.requireActual( 'moment/locale/ar' );
+			isolatedMoment.locale( 'en' );
 
-		expect( dateI18n( 'Y', '2026-01-15T12:00:00Z' ) ).toBe( '٢٠٢٦' );
-		expect( formatDateValue( '2026-01-15' ) ).toBe( '2026-01-15 05:00:00' );
-		expect( formatDateValue( '2026-01-15', true ) ).toBe(
-			'2026-01-16 04:59:59'
-		);
+			const settings = getLocalizedSettings();
+			setLocalizedSettings( {
+				...settings,
+				l10n: { ...settings.l10n, locale: 'ar' },
+				timezone: { offset: -5, string: 'America/New_York' },
+			} );
+
+			expect( dateI18n( 'Y', '2026-01-15T12:00:00Z' ) ).toBe( '٢٠٢٦' );
+			expect( formatLocalizedDateValue( '2026-01-15' ) ).toBe(
+				'2026-01-15 05:00:00'
+			);
+			expect( formatLocalizedDateValue( '2026-01-15', true ) ).toBe(
+				'2026-01-16 04:59:59'
+			);
+		} );
 	} );
 
 	it( 'passes an empty value through', () => {

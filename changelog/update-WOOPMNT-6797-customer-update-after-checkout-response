@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Make checkout faster for returning customers: their payment profile is now updated by a background job after the order is placed, instead of while the shopper waits. For developers: outside WooPay, checkout no longer calls WC_Payment_Gateway_WCPay::update_customer_with_order_data(); the update runs in the wcpay_update_customer_from_order job.

@@ -1,9 +1,18 @@
 /**
  * External dependencies
  */
-import { createReduxStore, dispatch, register, select } from '@wordpress/data';
+import { useEffect } from 'react';
+import { render } from '@testing-library/react';
+import {
+	createReduxStore,
+	dispatch,
+	register,
+	select,
+	subscribe,
+} from '@wordpress/data';
 import { speak } from '@wordpress/a11y';
 import { registerFakeNoticesStore } from 'jest-utils/fake-notices-store';
+import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 
 /**
  * Internal dependencies
@@ -13,6 +22,7 @@ import {
 	registerPlaceOrderCheck,
 	startPlaceOrderGuardOnCheckoutBlock,
 } from '../guard-place-order';
+import { usePlaceOrderCheck } from '../use-place-order-check';
 
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
 
@@ -385,6 +395,47 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 	} );
 
+	it( 'lets Place Order go only once Blocks takes up the observer of a check registered with usePlaceOrderCheck', () => {
+		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
+		dispatch( 'wc/store/payment' ).setInitialized( true );
+		const { PaymentEvents, getCommittedObservers } =
+			createFakePaymentEvents();
+		let committedObserversAtRelease;
+		const stopWatching = subscribe( () => {
+			const isHeld = select( 'wc/store/validation' ).getValidationError(
+				ERROR_ID
+			);
+			if ( ! isHeld && committedObserversAtRelease === undefined ) {
+				committedObserversAtRelease = getCommittedObservers().length;
+			}
+		} );
+		const Fields = ( { onPaymentSetup } ) => {
+			const markObserverRegistered = usePlaceOrderCheck(
+				'woocommerce_payments'
+			);
+			useEffect( () => {
+				const removeObserver = onPaymentSetup( () => true );
+				markObserverRegistered();
+				return removeObserver;
+			}, [ onPaymentSetup, markObserverRegistered ] );
+			return null;
+		};
+
+		try {
+			render(
+				<PaymentEvents>
+					{ ( onPaymentSetup ) => (
+						<Fields onPaymentSetup={ onPaymentSetup } />
+					) }
+				</PaymentEvents>
+			).unmount();
+		} finally {
+			stopWatching();
+		}
+
+		expect( committedObserversAtRelease ).toBe( 1 );
+	} );
+
 	it( 'announces nothing when only the Stripe.js wait check takes over a held press', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
@@ -441,10 +492,12 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 	} );
 
-	it( 'logs a warning when payment methods are still loading 10 s after page load', () => {
+	it( 'logs a warning when payment methods are still loading 15 s after page load', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 14999 );
+		expect( console ).not.toHaveWarned();
+		jest.advanceTimersByTime( 1 );
 
 		expect( console ).toHaveWarnedWith(
 			'WooPayments: Place Order is on hold because WooCommerce has not finished loading the payment methods. ' +
@@ -456,7 +509,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		loadPaymentMethods();
 
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		expect( console ).not.toHaveWarned();
 	} );
@@ -479,7 +532,7 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 
 		unsubscribe();
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		expect( console ).not.toHaveWarned();
 	} );
@@ -497,13 +550,12 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 				"The payment form couldn't load, which can happen when an ad blocker or privacy extension is active. " +
 				'Please choose another payment method or refresh the page.'
 		);
-		expect( console ).toHaveWarned();
 	} );
 
 	it( 'asks the shopper to refresh when the payment methods never finish loading', () => {
 		window.Stripe = jest.fn();
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
@@ -515,10 +567,10 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		expect( console ).toHaveWarned();
 	} );
 
-	it( 'keeps asking the shopper to wait until 10 s after page load', () => {
+	it( 'keeps asking the shopper to wait until 15 s after page load, while the express checks may still be waiting', () => {
 		window.Stripe = jest.fn();
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
-		jest.advanceTimersByTime( 9999 );
+		jest.advanceTimersByTime( 14999 );
 
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 
@@ -529,11 +581,11 @@ describe( 'guardPlaceOrderUntilPaymentMethodsLoad', () => {
 		);
 	} );
 
-	it( 'keeps asking the shopper to wait after 10 s when only the fields are left to mount', () => {
+	it( 'keeps asking the shopper to wait after 15 s when only the fields are left to mount', () => {
 		window.Stripe = jest.fn();
 		dispatch( 'wc/store/payment' ).setActive( 'woocommerce_payments' );
 		dispatch( 'wc/store/payment' ).setInitialized( true );
-		jest.advanceTimersByTime( 10000 );
+		jest.advanceTimersByTime( 15000 );
 
 		dispatch( 'wc/store/checkout' ).setStatus( 'before_processing' );
 

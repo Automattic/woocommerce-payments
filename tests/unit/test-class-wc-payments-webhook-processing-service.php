@@ -1503,7 +1503,10 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 						'amount'                 => 1500,
 						'created'                => $created,
 						'payment_method'         => 'pm_foo',
-						'payment_method_details' => [ 'type' => Payment_Method::CARD ],
+						'payment_method_details' => [
+							'type' => Payment_Method::LINK,
+							'link' => [ 'funding_source_group' => 'lfsg_003' ],
+						],
 					],
 				],
 			],
@@ -1516,18 +1519,40 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->mock_wcpay_gateway->expects( $this->never() )->method( 'get_option' );
 
 		$this->use_persisted_webhook_orders();
-		$note_query     = [ 'order_id' => $order->get_id() ];
-		$existing_notes = wp_list_pluck( wc_get_order_notes( $note_query ), 'id', 'id' );
-		$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), $intent_id );
+		$note_query                   = [ 'order_id' => $order->get_id() ];
+		$existing_notes               = wp_list_pluck( wc_get_order_notes( $note_query ), 'id', 'id' );
+		$payment_method_at_completion = null;
+		$capture_title                = static function ( $order_id ) use ( &$payment_method_at_completion ) {
+			$rows                         = wc_get_order( $order_id )->get_order_item_totals();
+			$payment_method_at_completion = $rows['payment_method']['value'];
+		};
+		add_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		try {
+			$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), $intent_id );
+		} finally {
+			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		}
+
+		$this->assertSame( 'Link (bank)', $payment_method_at_completion );
 
 		$paid_order = wc_get_order( $order->get_id() );
 		$this->assertSame( 'processing', $paid_order->get_status() );
 		$this->assertSame( 'pi_order_payment', $paid_order->get_transaction_id() );
 		$this->assertSame( 'pi_order_payment', $paid_order->get_meta( '_intent_id' ) );
+		$this->assertSame( 'pi_order_payment', $paid_order->get_meta( '_wcpay_completed_intent_id' ) );
 		$this->assertSame( 'ch_order_payment', $paid_order->get_meta( '_charge_id' ) );
 		$this->assertSame( 'pm_foo', $paid_order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( 'eur', $paid_order->get_meta( '_wcpay_intent_currency' ) );
 		$this->assertSame( 'succeeded', $paid_order->get_meta( '_intention_status' ) );
+		// The webhook pairs the Link details with their charge, even when it arrives before checkout saves the charge.
+		$this->assertSame( 'ch_order_payment', $paid_order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
+		$this->assertSame(
+			[
+				'type' => 'link',
+				'link' => [ 'funding_source_group' => 'lfsg_003' ],
+			],
+			$this->order_service->get_payment_method_details_for_current_charge( $paid_order )
+		);
 		$notes        = wp_list_pluck( wc_get_order_notes( $note_query ), 'content', 'id' );
 		$charge_notes = array_filter(
 			array_diff_key( $notes, $existing_notes ),
@@ -1543,6 +1568,58 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $unrelated_order->get_transaction_id() );
 		$this->assertSame( 'pi_unrelated_payment', $unrelated_order->get_meta( '_intent_id' ) );
 		$this->assertSame( 'ch_unrelated_payment', $unrelated_order->get_meta( '_charge_id' ) );
+	}
+
+	/**
+	 * A card payment must not show the Link funding source of an earlier attempt in the processing email.
+	 *
+	 * @dataProvider provider_link_details_saved_before_the_webhook
+	 *
+	 * @param string $saved_intent_id The intent the order's Link details came from.
+	 * @param string $expected_title  The payment method shown when the order completes.
+	 */
+	public function test_payment_intent_succeeded_keeps_link_details_only_for_the_same_intent( string $saved_intent_id, string $expected_title ) {
+		$order = $this->create_webhook_checkout_order();
+		$order->add_product( WC_Helper_Product::create_simple_product(), 1 );
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_payment_method_title( 'Card' );
+		$order->update_meta_data( '_intent_id', $saved_intent_id );
+		$order->update_meta_data( '_wcpay_mode', 'prod' );
+		$order->save();
+		$this->order_service->store_payment_method_details(
+			$order,
+			[
+				'type' => Payment_Method::LINK,
+				'link' => [ 'funding_source_group' => 'lfsg_003' ],
+			]
+		);
+		$this->set_up_late_payment_intent_succeeded( $order, time() );
+
+		$payment_method_at_completion = null;
+		$capture_title                = static function ( $order_id ) use ( &$payment_method_at_completion ) {
+			$rows                         = wc_get_order( $order_id )->get_order_item_totals();
+			$payment_method_at_completion = $rows['payment_method']['value'];
+		};
+		add_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		try {
+			$this->process_webhook_with_isolated_fee_scheduler( $order->get_id(), self::LATE_INTENT_ID );
+		} finally {
+			remove_action( 'woocommerce_order_status_pending_to_processing', $capture_title, 1 );
+		}
+
+		$this->assertSame( $expected_title, $payment_method_at_completion );
+	}
+
+	/**
+	 * Link details saved on the order by the succeeding intent or by an earlier one.
+	 *
+	 * @return array
+	 */
+	public function provider_link_details_saved_before_the_webhook(): array {
+		return [
+			'an earlier bank attempt' => [ self::DECLINED_INTENT_ID, 'Card' ],
+			'the succeeding intent'   => [ self::LATE_INTENT_ID, 'Link (bank)' ],
+		];
 	}
 
 	/**
@@ -2111,7 +2188,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->mock_order
-			->expects( $this->exactly( 8 ) )
+			->expects( $this->exactly( 9 ) )
 			->method( 'update_meta_data' )
 			->withConsecutive(
 				[ '_intent_id', $id ],
@@ -2121,6 +2198,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 				[ '_wcpay_transaction_fee', $expected_fee ],
 				[ '_wcpay_transaction_fee_currency', $expected_fee_currency ],
 				[ '_wcpay_net', $expected_net ],
+				[ '_wcpay_completed_intent_id', 'pi_mock' ],
 				[ '_intention_status', $intent_status ],
 			);
 
@@ -2246,13 +2324,14 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->mock_order
-			->expects( $this->exactly( 5 ) )
+			->expects( $this->exactly( 6 ) )
 			->method( 'update_meta_data' )
 			->withConsecutive(
 				[ '_intent_id', $id ],
 				[ '_charge_id', $charge_id ],
 				[ '_payment_method_id', $payment_method_id ],
 				[ WC_Payments_Utils::ORDER_INTENT_CURRENCY_META_KEY, $currency ],
+				[ '_wcpay_completed_intent_id', 'pi_mock' ],
 				[ '_intention_status', $intent_status ]
 			);
 
@@ -2607,7 +2686,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 			);
 
 		$this->mock_order
-			->expects( $this->exactly( 6 ) )
+			->expects( $this->exactly( 7 ) )
 			->method( 'update_meta_data' )
 			->withConsecutive(
 				[ '_intent_id', $id ],
@@ -2615,6 +2694,7 @@ class WC_Payments_Webhook_Processing_Service_Test extends WCPAY_UnitTestCase {
 				[ '_payment_method_id', $payment_method_id ],
 				[ WC_Payments_Utils::ORDER_INTENT_CURRENCY_META_KEY, $currency ],
 				[ '_stripe_mandate_id', $mandate_id ],
+				[ '_wcpay_completed_intent_id', 'pi_mock' ],
 				[ '_intention_status', $intent_status ]
 			);
 
