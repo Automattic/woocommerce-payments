@@ -14,6 +14,7 @@ const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
 const STORED_METHODS = { applePay: true, googlePay: false, amazonPay: true };
+const VALID_STRIPE = { publishableKey: PUBLISHABLE_KEY, accountId: ACCOUNT_ID };
 
 describe( 'remembered wallet availability', () => {
 	let getRememberedAvailabilityContext,
@@ -30,10 +31,7 @@ describe( 'remembered wallet availability', () => {
 	const seed = ( entries ) =>
 		localStorage.setItem( STORAGE_KEY, JSON.stringify( entries ) );
 
-	const readStored = () =>
-		JSON.parse(
-			localStorage.getItem( 'wcpay_express_wallet_availability' )
-		);
+	const readStored = () => JSON.parse( localStorage.getItem( STORAGE_KEY ) );
 
 	beforeEach( () => {
 		jest.useFakeTimers( { now: NOW } );
@@ -55,22 +53,15 @@ describe( 'remembered wallet availability', () => {
 	} );
 
 	describe( 'getRememberedAvailabilityContext', () => {
-		it( 'keys the context on the account and the check', () => {
-			setParams( {
-				flags: { isWalletAvailabilityRemembered: true },
-				stripe: {
-					publishableKey: PUBLISHABLE_KEY,
-					accountId: ACCOUNT_ID,
-				},
-			} );
-
-			expect( getRememberedAvailabilityContext( CHECK_KEY ) ).toBe(
-				'pk_test_123|acct_123|priced-usd-payment-undefined-card|{"useConfirmationToken":true,"isManualCaptureEnabled":false}'
-			);
-		} );
-
-		// Both change the options the hidden check gives Stripe.
+		// The capture and confirmation settings change the options the hidden
+		// check gives Stripe.
 		it.each( [
+			[
+				'the account and the check',
+				{ isWalletAvailabilityRemembered: true },
+				undefined,
+				'pk_test_123|acct_123|priced-usd-payment-undefined-card|{"useConfirmationToken":true,"isManualCaptureEnabled":false}',
+			],
 			[
 				'manual capture',
 				{ isWalletAvailabilityRemembered: true },
@@ -108,17 +99,13 @@ describe( 'remembered wallet availability', () => {
 			[
 				'the store turns it off',
 				{ isWalletAvailabilityRemembered: false },
-				{ publishableKey: PUBLISHABLE_KEY, accountId: ACCOUNT_ID },
+				VALID_STRIPE,
 			],
-			[
-				'the flag is missing',
-				{},
-				{ publishableKey: PUBLISHABLE_KEY, accountId: ACCOUNT_ID },
-			],
+			[ 'the flag is missing', {}, VALID_STRIPE ],
 			[
 				'the flag is not exactly true',
 				{ isWalletAvailabilityRemembered: '1' },
-				{ publishableKey: PUBLISHABLE_KEY, accountId: ACCOUNT_ID },
+				VALID_STRIPE,
 			],
 			[
 				'the publishable key is empty',

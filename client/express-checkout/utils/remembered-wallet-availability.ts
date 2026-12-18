@@ -12,13 +12,12 @@ import { getExpressCheckoutData, shouldUseConfirmationTokens } from '.';
  * method, whether it is empty or priced, and the capture and confirmation settings.
  * Nothing about the shopper.
  */
-export type WalletAvailability = {
-	applePay: boolean;
-	googlePay: boolean;
-	amazonPay: boolean;
-};
-
 export const WALLETS = [ 'applePay', 'googlePay', 'amazonPay' ] as const;
+
+export type WalletAvailability = Record<
+	( typeof WALLETS )[ number ],
+	boolean
+>;
 
 const storageKey = 'wcpay_express_wallet_availability';
 
@@ -101,6 +100,17 @@ function isFreshEntry( entry: unknown ): entry is StoredEntry {
 	);
 }
 
+// Returns false when storage refused the write: nothing changes, and the
+// stored entries expire within a day anyway.
+function writeAll( entries: Record< string, unknown > ): boolean {
+	try {
+		window.localStorage.setItem( storageKey, JSON.stringify( entries ) );
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 export function readRememberedAvailability(
 	context: string
 ): WalletAvailability | null {
@@ -116,11 +126,9 @@ export function rememberAvailability(
 	context: string,
 	available: Partial< Record< string, boolean > >
 ): void {
-	const methods: WalletAvailability = {
-		applePay: available.applePay === true,
-		googlePay: available.googlePay === true,
-		amazonPay: available.amazonPay === true,
-	};
+	const methods = Object.fromEntries(
+		WALLETS.map( ( wallet ) => [ wallet, available[ wallet ] === true ] )
+	) as WalletAvailability;
 	const serialized = JSON.stringify( methods );
 	if ( writtenThisView.get( context ) === serialized ) {
 		return;
@@ -133,12 +141,8 @@ export function rememberAvailability(
 		}
 	}
 	entries[ context ] = { at: Date.now(), methods };
-
-	try {
-		window.localStorage.setItem( storageKey, JSON.stringify( entries ) );
+	if ( writeAll( entries ) ) {
 		writtenThisView.set( context, serialized );
-	} catch {
-		// Nothing remembered: the next page view checks as before.
 	}
 }
 
@@ -154,9 +158,5 @@ export function forgetAvailability( context: string ): void {
 		return;
 	}
 	delete entries[ context ];
-	try {
-		window.localStorage.setItem( storageKey, JSON.stringify( entries ) );
-	} catch {
-		// The entry expires within a day anyway.
-	}
+	writeAll( entries );
 }
