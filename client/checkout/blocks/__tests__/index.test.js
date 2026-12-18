@@ -3,8 +3,11 @@
  */
 import { cloneElement } from 'react';
 import { render, screen } from '@testing-library/react';
-// eslint-disable-next-line import/no-unresolved
-import { registerPaymentMethod } from '@woocommerce/blocks-registry';
+import {
+	registerPaymentMethod,
+	registerExpressPaymentMethod,
+	// eslint-disable-next-line import/no-unresolved
+} from '@woocommerce/blocks-registry';
 import { overrideProperty } from 'jest-utils/browser-state';
 
 /**
@@ -39,11 +42,13 @@ const CARD_TITLE = 'Card';
 const SEPA_TITLE = 'SEPA Direct Debit';
 
 describe( 'Checkout block payment method registration', () => {
-	let registeredMethods;
+	let editorMethods;
+	let checkoutCard;
+	let expressMethods;
 	let restoreConfig;
 	let restoreTestMode;
-	const getRegisteredMethod = ( gatewayId ) =>
-		registeredMethods.find( ( config ) => config.name === gatewayId );
+	const getEditorMethod = ( gatewayId ) =>
+		editorMethods.find( ( config ) => config.name === gatewayId );
 	// WooCommerce Blocks clones `content` and `edit` with these props.
 	const renderWithBlockProps = ( element, gatewayId ) =>
 		render(
@@ -57,6 +62,16 @@ describe( 'Checkout block payment method registration', () => {
 	beforeAll( () => {
 		restoreConfig = overrideProperty( global, 'wcpay_upe_config', {
 			publishableKey: PUBLISHABLE_KEY,
+			isWooPayEnabled: true,
+			shouldShowWooPayButton: true,
+			isPaymentRequestEnabled: true,
+			isAmazonPayEnabled: true,
+			woopayButton: {
+				height: '48',
+				theme: 'dark',
+				type: 'default',
+				context: 'checkout',
+			},
 			accountId: ACCOUNT_ID,
 			cartTotal: CART_TOTAL,
 			currency: CURRENCY,
@@ -76,13 +91,20 @@ describe( 'Checkout block payment method registration', () => {
 			},
 		} );
 
-		// The module registers the payment methods on import, so it has to be
-		// loaded after the config above is in place.
-		require( '../index' );
-		// Captured here because `clearMocks` wipes the calls before each test.
-		registeredMethods = registerPaymentMethod.mock.calls.map(
+		// Each entry registers on import. Capture the calls before Jest clears them.
+		require( '../editor' );
+		editorMethods = registerPaymentMethod.mock.calls.map(
 			( [ config ] ) => config
 		);
+		expressMethods = registerExpressPaymentMethod.mock.calls.map(
+			( [ config ] ) => config
+		);
+
+		registerPaymentMethod.mockClear();
+		require( '../index' );
+		checkoutCard = registerPaymentMethod.mock.calls.find(
+			( [ config ] ) => config.name === CARD_GATEWAY_ID
+		)[ 0 ];
 	} );
 
 	afterEach( () => {
@@ -102,7 +124,7 @@ describe( 'Checkout block payment method registration', () => {
 	] )(
 		'shows a static placeholder in the editor for %s without loading Stripe',
 		( gatewayId, expectedSkeletonCount ) => {
-			const { edit } = getRegisteredMethod( gatewayId );
+			const { edit } = getEditorMethod( gatewayId );
 
 			const { container } = renderWithBlockProps( edit, gatewayId );
 
@@ -133,7 +155,7 @@ describe( 'Checkout block payment method registration', () => {
 				'testMode',
 				testMode
 			);
-			const { edit } = getRegisteredMethod( CARD_GATEWAY_ID );
+			const { edit } = getEditorMethod( CARD_GATEWAY_ID );
 
 			renderWithBlockProps( edit, CARD_GATEWAY_ID );
 
@@ -149,17 +171,56 @@ describe( 'Checkout block payment method registration', () => {
 			'testMode',
 			true
 		);
-		const { edit } = getRegisteredMethod( SEPA_GATEWAY_ID );
+		const { edit } = getEditorMethod( SEPA_GATEWAY_ID );
 
 		const { container } = renderWithBlockProps( edit, SEPA_GATEWAY_ID );
 
 		expect( container.querySelector( 'p.content' ) ).toBeNull();
 	} );
 
-	it( 'still loads Stripe for the card fields on the checkout page', () => {
-		const { content } = getRegisteredMethod( CARD_GATEWAY_ID );
+	it( 'keeps the express payment previews in the editor', async () => {
+		const restoreGoogle = overrideProperty( window, 'google', {
+			payments: {
+				api: {
+					PaymentsClient: class {
+						createButton() {
+							const button = document.createElement( 'button' );
+							button.textContent = 'Google Pay';
+							return button;
+						}
+					},
+				},
+			},
+		} );
 
-		renderWithBlockProps( content, CARD_GATEWAY_ID );
+		try {
+			render(
+				<>
+					{ expressMethods.map( ( method ) =>
+						cloneElement( method.edit, { key: method.name } )
+					) }
+				</>
+			);
+
+			for ( const name of [
+				'WooPay',
+				'Apple Pay',
+				'Google Pay',
+				'Amazon Pay',
+			] ) {
+				expect(
+					await screen.findByRole( 'button', { name } )
+				).toBeInTheDocument();
+			}
+
+			expect( useStripeForUPE ).not.toHaveBeenCalled();
+		} finally {
+			restoreGoogle();
+		}
+	} );
+
+	it( 'still loads Stripe for the card fields on the checkout page', () => {
+		renderWithBlockProps( checkoutCard.content, CARD_GATEWAY_ID );
 
 		expect( useStripeForUPE ).toHaveBeenCalled();
 	} );
