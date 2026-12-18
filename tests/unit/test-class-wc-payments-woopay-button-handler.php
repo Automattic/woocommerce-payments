@@ -382,6 +382,10 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 
 		$this->run_in_fresh_registries(
 			function () use ( $handler, $product_id ) {
+				// Keep the core footer printer. WooCommerce 7.6's Mini-Cart calls the deprecated WP_Scripts::print_inline_script().
+				remove_all_actions( 'wp_print_footer_scripts' );
+				add_action( 'wp_print_footer_scripts', '_wp_footer_scripts' );
+
 				$handler->scripts();
 				$footer = get_echo( 'wp_print_footer_scripts' );
 				$offer  = do_shortcode( '[product_page id="' . $product_id . '"]' );
