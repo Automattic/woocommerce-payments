@@ -116,7 +116,7 @@ Local environments have fast MySQL and small datasets. A query imperceptible loc
 - [ ] If UI changed: component renders correctly, user interactions work
 - [ ] No new snapshot-only or whole-component `toMatchSnapshot()` tests where focused Testing Library assertions work
 - [ ] Repeated test blocks covering the same code path with different inputs use `test.each` / `@dataProvider`
-- [ ] No broad (`phpcs:disable`, bare `phpcs:ignore`, `@codingStandardsIgnore*`) or already-excluded PHPCS suppressions in `tests/`
+- [ ] No broad (bare `phpcs:disable`, bare `phpcs:ignore`, `@codingStandardsIgnore*`) or already-excluded PHPCS suppressions in `tests/`
 - [ ] Existing tests still relevant (no stale assertions after code changes)
 
 ---
