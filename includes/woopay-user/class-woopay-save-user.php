@@ -70,7 +70,7 @@ class WooPay_Save_User {
 		// Where the checkout block renders, the section also reads `wc.blocksCheckout` and the `wc/store/*` stores. The
 		// block loads those scripts anyway; declaring them keeps them ahead of this one and satisfies WooCommerce's
 		// dependency check. The block does not render on the order-pay and order-received endpoints.
-		if ( has_block( 'woocommerce/checkout' ) && ! is_wc_endpoint_url() ) {
+		if ( WC_Payments_Utils::is_checkout_block_form() ) {
 			array_push( $dependencies, 'wc-blocks-checkout', 'wc-blocks-data-store' );
 		}
 		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', 'dist/woopay', $dependencies );
