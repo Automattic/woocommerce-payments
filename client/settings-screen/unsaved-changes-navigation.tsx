@@ -6,15 +6,6 @@ import { dispatch, select } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 import { AlertDialog } from '@wordpress/ui';
 
-export const getErrorMessage = ( error: unknown ): string =>
-	typeof error === 'object' &&
-	error !== null &&
-	'message' in error &&
-	typeof error.message === 'string' &&
-	error.message !== ''
-		? error.message
-		: __( 'Unable to save settings.', 'woocommerce-payments' );
-
 /**
  * Returns the in-app router path when `href` points to the WooPayments settings screen or one of
  * its sub-pages, or `null` for external/classic URLs.
@@ -54,12 +45,13 @@ export const isModifiedClick = ( event: React.MouseEvent ): boolean =>
 interface UnsavedChangesDialogProps {
 	open: boolean;
 	onOpenChange: ( open: boolean ) => void;
-	onConfirm: () => Promise< { close?: boolean; error?: string } | void >;
+	onConfirm: () => void;
 }
 
 /**
  * Standard `@wordpress/ui` confirmation dialog shown before in-app navigation when the current
- * settings page has unsaved edits.
+ * settings page has unsaved edits, following Gutenberg's Save & Submit "Unsaved changes on exit"
+ * pattern.
  */
 export const UnsavedChangesDialog = ( {
 	open,
@@ -72,16 +64,17 @@ export const UnsavedChangesDialog = ( {
 		onConfirm={ onConfirm }
 	>
 		<AlertDialog.Popup
-			title={ __( 'You have unsaved changes', 'woocommerce-payments' ) }
+			intent="irreversible"
+			title={ __( 'Discard unsaved changes?', 'woocommerce-payments' ) }
 			description={ __(
-				'Save your changes before leaving this page, or cancel to stay.',
+				'Your changes will be lost if you leave this page.',
 				'woocommerce-payments'
 			) }
 			confirmButtonText={ __(
-				'Save and continue',
+				'Discard changes',
 				'woocommerce-payments'
 			) }
-			cancelButtonText={ __( 'Cancel', 'woocommerce-payments' ) }
+			cancelButtonText={ __( 'Keep editing', 'woocommerce-payments' ) }
 		/>
 	</AlertDialog.Root>
 );
@@ -95,8 +88,8 @@ const useFallbackNavigate =
 	};
 
 /**
- * Navigates from the main settings page to a sub-page via `@wordpress/route`, prompting to save
- * first when the main settings record has unsaved edits.
+ * Navigates from the main settings page to a sub-page via `@wordpress/route`, prompting to discard
+ * edits first when the main settings record has unsaved changes.
  */
 export const useMainPageNavigation = () => {
 	const [ pendingPath, setPendingPath ] = useState< string | null >( null );
@@ -139,23 +132,23 @@ export const useMainPageNavigation = () => {
 		navigateTo( path );
 	};
 
-	const handleConfirm = async () => {
+	const handleConfirm = () => {
 		const { kind, recordId } = wcpaySettingsScreenConfig;
-		try {
-			await dispatch( 'core' ).saveEditedEntityRecord(
+		const record = select( 'core' ).getEntityRecord(
+			kind,
+			recordId,
+			recordId
+		) as Record< string, unknown > | undefined;
+		if ( record ) {
+			dispatch( 'core' ).editEntityRecord(
 				kind,
 				recordId,
 				recordId,
-				{ throwOnError: true }
+				record
 			);
-			if ( pendingPath ) {
-				navigate( { to: pendingPath } );
-			}
-		} catch ( error ) {
-			return {
-				close: false,
-				error: getErrorMessage( error ),
-			};
+		}
+		if ( pendingPath ) {
+			navigate( { to: pendingPath } );
 		}
 	};
 

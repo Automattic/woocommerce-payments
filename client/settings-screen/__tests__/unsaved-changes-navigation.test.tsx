@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dispatch, select } from '@wordpress/data';
 
@@ -60,7 +60,8 @@ describe( 'getInAppSettingsPath', () => {
 
 describe( 'FraudRulesLink', () => {
 	const mockNavigate = jest.fn();
-	const mockSaveEditedEntityRecord = jest.fn();
+	const mockEditEntityRecord = jest.fn();
+	const savedRecord = { current_protection_level: 'basic' };
 	let hasEdits = false;
 	const originalConfig = ( global as Record< string, unknown > )
 		.wcpaySettingsScreenConfig;
@@ -69,12 +70,13 @@ describe( 'FraudRulesLink', () => {
 	beforeEach( () => {
 		hasEdits = false;
 		mockNavigate.mockReset();
-		mockSaveEditedEntityRecord.mockReset().mockResolvedValue( {} );
+		mockEditEntityRecord.mockReset();
 		( select as jest.Mock ).mockReturnValue( {
 			hasEditsForEntityRecord: () => hasEdits,
+			getEntityRecord: () => savedRecord,
 		} );
 		( dispatch as jest.Mock ).mockReturnValue( {
-			saveEditedEntityRecord: mockSaveEditedEntityRecord,
+			editEntityRecord: mockEditEntityRecord,
 		} );
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
 			kind: 'woo_settings_payments',
@@ -106,7 +108,7 @@ describe( 'FraudRulesLink', () => {
 		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
 	} );
 
-	it( 'prompts to save before navigating when there are unsaved edits', async () => {
+	it( 'prompts to discard edits and stays on the page when Keep editing is clicked', async () => {
 		hasEdits = true;
 		render( <FraudRulesLink /> );
 
@@ -114,48 +116,57 @@ describe( 'FraudRulesLink', () => {
 			screen.getByRole( 'link', { name: 'Configure' } )
 		);
 
-		expect( screen.getByRole( 'alertdialog' ) ).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'alertdialog', {
+				name: 'Discard unsaved changes?',
+			} )
+		).toBeInTheDocument();
+		expect(
+			screen.getByText(
+				'Your changes will be lost if you leave this page.'
+			)
+		).toBeInTheDocument();
 		expect( mockNavigate ).not.toHaveBeenCalled();
 
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Save and continue' } )
+			screen.getByRole( 'button', { name: 'Keep editing' } )
 		);
 
 		await waitFor( () => {
-			expect( mockSaveEditedEntityRecord ).toHaveBeenCalledWith(
-				'woo_settings_payments',
-				'woopayments',
-				'woopayments',
-				{ throwOnError: true }
-			);
-			expect( mockNavigate ).toHaveBeenCalledWith( {
-				to: '/settings/payments/woopayments/fraud-protection',
-			} );
 			expect(
 				screen.queryByRole( 'alertdialog' )
 			).not.toBeInTheDocument();
 		} );
+		expect( mockEditEntityRecord ).not.toHaveBeenCalled();
+		expect( mockNavigate ).not.toHaveBeenCalled();
 	} );
 
-	it( 'keeps the dialog open and shows an error if saving fails', async () => {
+	it( 'discards edits and navigates when Discard changes is confirmed', async () => {
 		hasEdits = true;
-		mockSaveEditedEntityRecord.mockRejectedValueOnce(
-			new Error( 'Statement descriptor is invalid.' )
-		);
 		render( <FraudRulesLink /> );
 
 		await userEvent.click(
 			screen.getByRole( 'link', { name: 'Configure' } )
 		);
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Save and continue' } )
-		);
+		await act( async () => {
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Discard changes' } )
+			);
+		} );
 
-		expect(
-			await within( screen.getByRole( 'alertdialog' ) ).findByText(
-				'Statement descriptor is invalid.'
-			)
-		).toBeInTheDocument();
-		expect( mockNavigate ).not.toHaveBeenCalled();
+		await waitFor( () => {
+			expect(
+				screen.queryByRole( 'alertdialog' )
+			).not.toBeInTheDocument();
+		} );
+		expect( mockEditEntityRecord ).toHaveBeenCalledWith(
+			'woo_settings_payments',
+			'woopayments',
+			'woopayments',
+			{ current_protection_level: 'basic' }
+		);
+		expect( mockNavigate ).toHaveBeenCalledWith( {
+			to: '/settings/payments/woopayments/fraud-protection',
+		} );
 	} );
 } );

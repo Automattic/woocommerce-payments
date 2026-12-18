@@ -109,35 +109,37 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		data ? fields : emptyFields,
 		form ?? emptyForm
 	);
-	const persistSubPage = async () => {
-		await save();
-		// Keep the cached AVS flag in sync after a fraud rules save until the account cache refreshes.
-		const savedRules = data?.advanced_fraud_protection_settings;
-		const fraudProtection = (
-			window as {
-				wcpaySettings?: {
-					accountStatus?: {
-						fraudProtection?: {
-							declineOnAVSFailure?: boolean;
-						};
-					};
-				};
-			}
-		 ).wcpaySettings?.accountStatus?.fraudProtection;
-		if ( Array.isArray( savedRules ) && fraudProtection ) {
-			fraudProtection.declineOnAVSFailure = savedRules.some(
-				( rule: { key?: string } ) => rule?.key === 'avs_verification'
-			);
-		}
-		invalidateResolution( 'getEntityRecord', [ kind, recordId, recordId ] );
-	};
 	const saveSettings = async () => {
 		if ( isSaving || ! hasEdits || ! isValid ) {
 			return;
 		}
 		setNotice( undefined );
 		try {
-			await persistSubPage();
+			await save();
+			// Keep the cached AVS flag in sync after a fraud rules save until the account cache refreshes.
+			const savedRules = data?.advanced_fraud_protection_settings;
+			const fraudProtection = (
+				window as {
+					wcpaySettings?: {
+						accountStatus?: {
+							fraudProtection?: {
+								declineOnAVSFailure?: boolean;
+							};
+						};
+					};
+				}
+			 ).wcpaySettings?.accountStatus?.fraudProtection;
+			if ( Array.isArray( savedRules ) && fraudProtection ) {
+				fraudProtection.declineOnAVSFailure = savedRules.some(
+					( rule: { key?: string } ) =>
+						rule?.key === 'avs_verification'
+				);
+			}
+			invalidateResolution( 'getEntityRecord', [
+				kind,
+				recordId,
+				recordId,
+			] );
 			setNotice( {
 				status: 'success',
 				message: __( 'Settings saved.', 'woocommerce-payments' ),
@@ -170,29 +172,12 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		event.stopPropagation();
 		setPendingPath( path );
 	};
-	const handleConfirmLeave = async () => {
-		if ( ! isValid ) {
-			return {
-				close: false,
-				error: __(
-					'Fix the validation errors before saving.',
-					'woocommerce-payments'
-				),
-			};
+	const handleConfirmLeave = () => {
+		if ( record ) {
+			edit( record );
 		}
-		try {
-			await persistSubPage();
-			if ( pendingPath ) {
-				navigate( { to: pendingPath } );
-			}
-		} catch ( error ) {
-			return {
-				close: false,
-				error: getErrorMessage(
-					error,
-					__( 'Unable to save settings.', 'woocommerce-payments' )
-				),
-			};
+		if ( pendingPath ) {
+			navigate( { to: pendingPath } );
 		}
 	};
 	const hasLoadError = !! loadError;
