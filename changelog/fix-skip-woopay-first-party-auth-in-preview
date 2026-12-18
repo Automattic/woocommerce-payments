@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Stop the WooPay express checkout button preview from initializing first-party auth on settings pages, preventing console errors and broken iframe requests.
+Stop the WooPay express checkout button preview from connecting to WooPay in WP Admin, preventing broken iframe requests and console errors on settings pages.

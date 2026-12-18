@@ -13,6 +13,10 @@ import { render as baseRender, screen } from '@testing-library/react';
  * Internal dependencies
  */
 import PaymentRequestButtonPreview from '../payment-request-button-preview';
+import {
+	usePaymentRequestEnabledSettings,
+	useWooPayEnabledSettings,
+} from 'wcpay/data/settings';
 
 jest.mock( '@wordpress/a11y', () => ( {
 	...jest.requireActual( '@wordpress/a11y' ),
@@ -37,8 +41,8 @@ jest.mock( 'wcpay/data/settings', () => {
 	return {
 		__esModule: true,
 		...actual,
-		useWooPayEnabledSettings: () => [ false, jest.fn() ],
-		usePaymentRequestEnabledSettings: () => [ true, jest.fn() ],
+		useWooPayEnabledSettings: jest.fn( () => [ false, jest.fn() ] ),
+		usePaymentRequestEnabledSettings: jest.fn( () => [ true, jest.fn() ] ),
 	};
 } );
 
@@ -70,6 +74,8 @@ const render = ( ui, options ) =>
 describe( 'PaymentRequestButtonPreview', () => {
 	afterEach( () => {
 		jest.clearAllMocks();
+		useWooPayEnabledSettings.mockReturnValue( [ false, jest.fn() ] );
+		usePaymentRequestEnabledSettings.mockReturnValue( [ true, jest.fn() ] );
 	} );
 
 	it( 'displays the button preview', async () => {
@@ -86,5 +92,22 @@ describe( 'PaymentRequestButtonPreview', () => {
 				}
 			)
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'renders the WooPay button preview without injecting the connect iframe', () => {
+		useWooPayEnabledSettings.mockReturnValue( [ true, jest.fn() ] );
+		usePaymentRequestEnabledSettings.mockReturnValue( [
+			false,
+			jest.fn(),
+		] );
+
+		render( <PaymentRequestButtonPreview /> );
+
+		expect(
+			screen.getByRole( 'button', { name: 'WooPay' } )
+		).toBeInTheDocument();
+		expect(
+			document.querySelector( '#woopay-connect-iframe-container' )
+		).toBeNull();
 	} );
 } );
