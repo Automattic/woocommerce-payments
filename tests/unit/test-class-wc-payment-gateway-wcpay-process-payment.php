@@ -496,7 +496,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
 
 		$title_pos  = array_search( 'title', $calls, true );
@@ -562,7 +562,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.86 ] ] );
 
 		// Act: process a successful payment.
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$result              = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
 
 		// Assert: Returning correct array.
@@ -665,7 +665,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.86 ] ] );
 
 		// Act: process payment.
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, WCPay\Constants\Payment_Type::SINGLE(), WCPay\Constants\Payment_Initiated_By::CUSTOMER(), WCPay\Constants\Payment_Capture_Type::MANUAL(), 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, WCPay\Constants\Payment_Type::SINGLE(), WCPay\Constants\Payment_Initiated_By::CUSTOMER(), WCPay\Constants\Payment_Capture_Type::MANUAL(), 'card' );
 		$result              = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
 
 		// Assert: Returning correct array.
@@ -683,7 +683,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->expects( $this->once() )
 			->method( 'get_customer_id_by_user_id' )
 			->willReturn( 'cus_mock' );
-		WCPay\Payment_Information::from_payment_request( $_POST, $order, WCPay\Constants\Payment_Type::SINGLE(), WCPay\Constants\Payment_Initiated_By::CUSTOMER(), WCPay\Constants\Payment_Capture_Type::AUTOMATIC(), 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		WCPay\Payment_Information::from_payment_request( $_POST, $order, WCPay\Constants\Payment_Type::SINGLE(), WCPay\Constants\Payment_Initiated_By::CUSTOMER(), WCPay\Constants\Payment_Capture_Type::AUTOMATIC(), 'card' );
 
 		// Arrange: Throw an exception in create_and_confirm_intention.
 		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
@@ -1018,7 +1018,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 					],
 				]
 			);
-			apply_filters( 'rest_request_before_callbacks', [], [], $request ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			apply_filters( 'rest_request_before_callbacks', [], [], $request );
 			$response = $this->mock_wcpay_gateway->process_payment( $order_id );
 		} finally {
 			foreach ( $incoming_hooks as $hook => $priorities ) {
@@ -1292,7 +1292,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.86 ] ] );
 
 		// Act: process payment.
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$result              = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
 
 		// Assert: Returning correct array.
@@ -1388,7 +1388,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		}
 
 		try {
-			$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+			$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' );
 			$gateway->process_payment_for_order( $this->createMock( 'WC_Cart' ), $payment_information );
 		} finally {
 			unset( $_POST['express_payment_type'] );
@@ -1733,7 +1733,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'empty_cart' );
 
 		// Act: prepare payment information.
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$payment_information->must_save_payment_method_to_store();
 
 		// Act: process payment.
@@ -1807,7 +1807,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$payment_information->must_save_payment_method_to_store();
 
 		$this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
@@ -1866,7 +1866,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$payment_information->must_save_payment_method_to_store();
 
 		$result = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
@@ -1932,7 +1932,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$this->assertTrue( $payment_information->is_using_saved_payment_method(), 'Test setup: the payment must use the saved token to exercise the no-intent path.' );
 
 		$result = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
@@ -1981,7 +1981,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			}
 		);
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 		$this->assertInstanceOf( \WC_Payment_Token_WCPay_Link::class, $payment_information->get_payment_token(), 'Test setup: the payment must use the saved Link token.' );
 
 		$result = $this->mock_wcpay_gateway->process_payment_for_order( $this->createMock( 'WC_Cart' ), $payment_information );
@@ -2129,7 +2129,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$job = $this->capture_customer_update_job();
 		$this->mock_wcpay_request( Create_And_Confirm_Intention::class, 0 );
 		$this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class, 0 );
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD );
 
 		$this->exercise_with_isolated_shutdown(
 			function () use ( $payment_information, $order ) {
@@ -2674,7 +2674,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( [ 'id' => 'ch_mock' ] );
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 
 		// Act: process a successful payment.
 		$result = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
@@ -2733,7 +2733,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		$request->expects( $this->once() )
 			->method( 'format_response' )
 			->willReturn( $intent );
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' );
 
 		// Act: process a successful payment.
 		$result = $this->mock_wcpay_gateway->process_payment_for_order( $mock_cart, $payment_information );
@@ -2830,7 +2830,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( $intent );
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' );
 		$payment_information->must_save_payment_method_to_store();
 
 		// Assert: The payment method is not added to the user.
@@ -2874,7 +2874,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( $intent );
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, 'card' );
 		$payment_information->must_save_payment_method_to_store();
 
 		// Assert: The payment method is added to the user.
@@ -2986,7 +2986,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		// Act: Use a confirmation token in the POST data.
 		$_POST['wcpay-payment-method'] = $confirmation_token;
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $mock_order, null, null, null, 'card' );
 
 		// Verify that this is indeed using a confirmation token.
 		$this->assertTrue( $payment_information->is_using_confirmation_token() );
@@ -3154,7 +3154,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 
 		$sent = [];
 		$this->intercept_intent_response( Create_And_Confirm_Intention::class, $sent, WC_Helper_Intention::payment_intent_response() );
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD );
 
 		$this->mock_order_service->expects( $this->once() )->method( 'set_customer_id_for_order' );
 		$this->mock_order_service->expects( $this->once() )->method( 'set_payment_method_id_for_order' );
@@ -3223,7 +3223,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		// Record the update as the API client sends it: after the `wcpay_api_request_params` filter.
 		$this->mock_customer_service->method( 'update_customer_for_user' )->willReturnCallback(
 			static function ( $customer_id, $user, array $billing ) use ( &$updates ) {
-				$params    = apply_filters( 'wcpay_api_request_params', $billing, 'customers/' . $customer_id, 'POST' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				$params    = apply_filters( 'wcpay_api_request_params', $billing, 'customers/' . $customer_id, 'POST' );
 				$updates[] = [ $customer_id, $params['email'] ];
 				return $customer_id;
 			}
@@ -3436,7 +3436,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		// The mock's payment method has no ID, and only the main gateway registers the job's hook.
 		$this->mock_wcpay_gateway->id = WC_Payment_Gateway_WCPay::GATEWAY_ID;
 		$this->mock_wcpay_gateway->init_hooks();
-		do_action_ref_array( 'wcpay_update_customer_from_order', array_values( $job->args ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action_ref_array( 'wcpay_update_customer_from_order', array_values( $job->args ) );
 	}
 
 	/**
@@ -3452,18 +3452,16 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 		unset( $wp_filter['shutdown'] );
 		try {
 			$exercise();
-			do_action( 'shutdown' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			do_action( 'shutdown' );
 		} finally {
 			unset( $wp_filter['shutdown'], $wp_actions['shutdown'] );
 			// Restore only the isolated hook and counter for the next test.
-			// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
 			if ( null !== $previous_shutdown ) {
 				$wp_filter['shutdown'] = $previous_shutdown;
 			}
 			if ( null !== $previous_count ) {
 				$wp_actions['shutdown'] = $previous_count;
 			}
-			// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 		}
 	}
 
@@ -3513,7 +3511,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.86 ] ] );
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD );
 		$result              = $this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
 
 		$this->assertSame( 'success', $result['result'] );
@@ -3607,7 +3605,7 @@ class WC_Payment_Gateway_WCPay_Process_Payment_Test extends WCPAY_UnitTestCase {
 			->with( 'pm_mock', $shopper )
 			->willReturn( WC_Helper_Token::create_token( 'pm_mock' ) );
 
-		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD ); // phpcs:ignore WordPress.Security.NonceVerification.Missing
+		$payment_information = WCPay\Payment_Information::from_payment_request( $_POST, $order, null, null, null, Payment_Method::CARD );
 		$payment_information->must_save_payment_method_to_store();
 		$result = $this->mock_wcpay_gateway->process_payment_for_order( null, $payment_information );
 

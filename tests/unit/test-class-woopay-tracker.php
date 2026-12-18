@@ -517,11 +517,9 @@ class WooPay_Tracker_Test extends WCPAY_UnitTestCase {
 			$screen = WP_Screen::get( self::TRACKER_ADMIN_SCREEN );
 		}
 
-		// phpcs:disable WordPress.WP.GlobalVariablesOverride.Prohibited
 		$GLOBALS['current_screen'] = $screen;
 		$GLOBALS['typenow']        = $screen->post_type ?? null;
 		$GLOBALS['taxnow']         = $screen->taxonomy ?? null;
-		// phpcs:enable WordPress.WP.GlobalVariablesOverride.Prohibited
 	}
 
 	/**
