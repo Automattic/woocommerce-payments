@@ -92,6 +92,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			array_column( $this->sut->get_entities(), 'label', 'name' )
 		);
 	}
+
 	public function test_read_returns_settings_as_the_shared_record(): void {
 		update_option( 'wcpay_settings_screen_test', true );
 
@@ -352,8 +353,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	 * @testWith ["woopay"]
 	 *           ["payment_request"]
 	 *           ["amazon_pay"]
-	 *
-	 * @param string $method The express checkout method.
 	 */
 	public function test_sub_page_view_config_places_every_field_in_a_card( string $method ): void {
 		$in_cards  = $this->get_fields_in_cards( $this->sut->get_subpage_view_config( $this->create_config(), $method ) );
@@ -380,11 +379,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( $expected, SettingsScreenService::resolve_classic_redirect_url( $query_params ) );
 	}
 
-	/**
-	 * Classic query params and their expected new settings screen URL suffix (or null when untouched).
-	 *
-	 * @return array<string, array{array<string, string>, string|null}>
-	 */
 	public function provide_classic_redirect_cases(): array {
 		return [
 			'main WooPayments settings'     => [
@@ -451,9 +445,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				null,
 			],
 			'other admin page ignored'      => [
-				[
-					'page' => 'other-page',
-				],
+				[ 'page' => 'other-page' ],
 				null,
 			],
 			'non-checkout tab ignored'      => [
@@ -472,39 +464,26 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		$disable_filter = static fn() => [];
-		$enable_filter  = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
 		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
 			class_alias( self::class, \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class );
 		}
 
-		try {
-			add_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
-			$this->assertFalse( SettingsScreenService::is_screen_available() );
-			$this->assertSame(
-				[ 'isSettingsScreenEnabled' => false ],
-				$this->sut->add_js_settings( [] )
-			);
-			remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+		$disable_filter = static fn() => [];
+		add_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+		$this->assertFalse( SettingsScreenService::is_screen_available() );
+		$this->assertSame( [ 'isSettingsScreenEnabled' => false ], $this->sut->add_js_settings( [] ) );
+		remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
 
-			add_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
-			set_current_screen( 'front' );
-			$this->assertTrue( SettingsScreenService::is_screen_available() );
-			$this->assertSame(
-				[ 'isSettingsScreenEnabled' => true ],
-				$this->sut->add_js_settings( [] )
-			);
+		add_filter( 'woocommerce_admin_features', static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] ), PHP_INT_MAX );
+		set_current_screen( 'front' );
+		$this->assertTrue( SettingsScreenService::is_screen_available() );
+		$this->assertSame( [ 'isSettingsScreenEnabled' => true ], $this->sut->add_js_settings( [] ) );
 
-			set_current_screen( 'dashboard' );
-			$this->assertSame(
-				function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ),
-				SettingsScreenService::is_screen_available()
-			);
-		} finally {
-			remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
-			remove_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
-			set_current_screen( 'front' );
-		}
+		set_current_screen( 'dashboard' );
+		$this->assertSame(
+			function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ),
+			SettingsScreenService::is_screen_available()
+		);
 	}
 
 	public function test_maybe_redirect_classic_settings(): void {
@@ -512,63 +491,53 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		$enable_filter = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
 		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
 			class_alias( self::class, \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class );
 		}
-		$redirected_to   = null;
-		$redirect_filter = static function ( string $location ) use ( &$redirected_to ) {
-			$redirected_to = $location;
-			return false;
-		};
-		$original_get    = $_GET;
-		$original_post   = $_POST;
 
-		try {
-			add_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
-			add_filter( 'wp_redirect', $redirect_filter );
-			set_current_screen( 'front' );
+		$redirected_to = null;
+		add_filter( 'woocommerce_admin_features', static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] ), PHP_INT_MAX );
+		add_filter(
+			'wp_redirect',
+			static function ( string $location ) use ( &$redirected_to ) {
+				$redirected_to = $location;
+				return false;
+			}
+		);
+		set_current_screen( 'front' );
 
-			// Customer lacks capability -> no redirect.
-			wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
-			$_GET = [
-				'page'    => 'wc-settings',
-				'tab'     => 'checkout',
-				'section' => 'woocommerce_payments',
-			];
-			$this->sut->maybe_redirect_classic_settings();
-			$this->assertNull( $redirected_to );
+		$admin_id   = get_current_user_id();
+		$main_query = [
+			'page'    => 'wc-settings',
+			'tab'     => 'checkout',
+			'section' => 'woocommerce_payments',
+		];
 
-			// Admin with non-empty POST -> no redirect.
-			wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
-			$_POST = [ 'save' => '1' ];
-			$this->sut->maybe_redirect_classic_settings();
-			$this->assertNull( $redirected_to );
-			$_POST = [];
+		// Customer lacks capability -> no redirect.
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+		$_GET = $main_query;
+		$this->sut->maybe_redirect_classic_settings();
+		$this->assertNull( $redirected_to );
 
-			// Admin with non-matching GET -> no redirect.
-			$_GET = [ 'page' => 'other' ];
-			$this->sut->maybe_redirect_classic_settings();
-			$this->assertNull( $redirected_to );
+		// Admin with non-empty POST -> no redirect.
+		wp_set_current_user( $admin_id );
+		$_POST = [ 'save' => '1' ];
+		$this->sut->maybe_redirect_classic_settings();
+		$this->assertNull( $redirected_to );
+		$_POST = [];
 
-			// Admin with matching GET -> redirects to modernized settings screen.
-			$_GET = [
-				'page'    => 'wc-settings',
-				'tab'     => 'checkout',
-				'section' => 'woocommerce_payments',
-			];
-			$this->sut->maybe_redirect_classic_settings();
-			$this->assertSame(
-				admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments' ),
-				$redirected_to
-			);
-		} finally {
-			remove_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
-			remove_filter( 'wp_redirect', $redirect_filter );
-			$_GET  = $original_get;
-			$_POST = $original_post;
-			set_current_screen( 'front' );
-		}
+		// Admin with non-matching GET -> no redirect.
+		$_GET = [ 'page' => 'other' ];
+		$this->sut->maybe_redirect_classic_settings();
+		$this->assertNull( $redirected_to );
+
+		// Admin with matching GET -> redirects to modernized settings screen.
+		$_GET = $main_query;
+		$this->sut->maybe_redirect_classic_settings();
+		$this->assertSame(
+			admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments' ),
+			$redirected_to
+		);
 	}
 
 	public function test_enqueue_scripts_registers_subpage_route_when_available(): void {
@@ -664,6 +633,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			}
 		}
 	}
+
 	private function create_config() {
 		return new class() {
 			/**
