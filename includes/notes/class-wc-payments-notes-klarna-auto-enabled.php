@@ -43,8 +43,8 @@ class WC_Payments_Notes_Klarna_Auto_Enabled {
 		$note->set_content(
 			WC_Payments_Utils::esc_interpolated_html(
 				sprintf(
-					/* translators: %s: WooPayments version, e.g. 11.4.0. */
-					__( "Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime in your <settings_link>WooPayments settings</settings_link>. <learn_more_link>Learn more</learn_more_link>", 'woocommerce-payments' ),
+					/* translators: %s: WooPayments version, e.g. 11.4.0. The arrow marks a link that opens in a new tab: notes can't use the ExternalLink icon. */
+					__( "Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime in your <settings_link>WooPayments settings</settings_link>. <learn_more_link>Learn more ↗</learn_more_link>", 'woocommerce-payments' ),
 					WCPAY_VERSION_NUMBER
 				),
 				[
