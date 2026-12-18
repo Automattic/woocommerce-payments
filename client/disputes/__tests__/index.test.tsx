@@ -196,7 +196,7 @@ describe( 'Disputes list', () => {
 		mockUseSettings.mockReturnValue( {
 			isLoading: false,
 			isSaving: false,
-			saveSettings: () => null,
+			saveSettings: () => Promise.resolve( true ),
 			isDirty: false,
 		} );
 
