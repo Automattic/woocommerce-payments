@@ -4,6 +4,7 @@
  * External dependencies
  */
 import { sumBy } from 'lodash';
+import moment from 'moment';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -17,6 +18,18 @@ import {
 	ChargeRefund,
 } from 'types/charges';
 import { PaymentIntent } from '../../types/payment-intents';
+import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
+
+export const getCaptureDeadline = (
+	created: string,
+	paymentMethod?: string | null
+): moment.Moment => {
+	const authorized = moment.utc( created );
+	// Klarna expires at midnight UTC on day 28, regardless of the charge time.
+	return paymentMethod === PAYMENT_METHOD_IDS.KLARNA
+		? authorized.add( 28, 'days' ).startOf( 'day' )
+		: authorized.add( 7, 'days' );
+};
 
 // Prefer the array when the server sends it — it's authoritative and already
 // includes the singular dispute. Fall back to `charge.dispute` for payloads
