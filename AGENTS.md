@@ -12,6 +12,7 @@ Before working in an area below, read its linked reference and follow the applic
 | Setup, builds, tests, dependencies, commits, PRs, Docker or tunnels | [Development and delivery](.claude/docs/agent-development.md) |
 | Public signatures, hooks, subclass overrides, REST/Abilities, asset handles, options/meta, migrations, upstream contracts, multisite or install paths | [Compatibility and migrations](.claude/docs/agent-compatibility.md) |
 | Writing or reviewing tests, PHPCS method-ordering scope, styles cache, Abilities, ExPlat/Tracks, query encoding or agent documentation | [Feature rules and documentation](.claude/docs/agent-feature-rules.md) |
+| Building or reviewing UI with `@wordpress/ui`, `@wordpress/components` or `@wordpress/theme` | [WordPress Design System](.claude/docs/agent-design-system.md) |
 | E2E execution, setup or debugging | [E2E skill](.claude/skills/e2e-testing/SKILL.md) and [test overview](tests/README.md) |
 | Checking a change by hand in a browser on the dev site | [Browse skill](.claude/skills/browse/SKILL.md) |
 | Code review | [.claude/review-rules.md](.claude/review-rules.md), plus the references for the affected areas |
@@ -23,7 +24,7 @@ For feature-specific investigations, the architecture reference indexes payment 
 - Preserve the payment layers: checkout JS → gateway orchestration → typed Request classes → API client → HTTP/Jetpack → server → Stripe. Feature and gateway code must use typed Requests, not the API client directly. Do not modify the HTTP/Jetpack layer directly.
 - Search both `src/` and `includes/`. Prefer existing files; new PHP belongs in `src/` with PSR-4, DI registration and matching tests, except when extending established legacy code or adding migrations in `includes/migrations/`.
 - In `includes/`, keep the file docblock immediately after `<?php`; do not add `declare(strict_types=1)`. Import or fully qualify global classes from namespaced files. Run `composer run phpstan` before pushing new cross-namespace references.
-- Reuse nearby WooPayments/WooCommerce UI and WordPress components, tokens and patterns. Check the WordPress/WooCommerce Storybooks before creating custom components. Prefer TypeScript for new client code and `@wordpress/data` for shared state.
+- Reuse nearby WooPayments/WooCommerce UI and WordPress components, tokens and patterns before creating custom ones; see [WordPress Design System](.claude/docs/agent-design-system.md) for current component and token sources. Prefer TypeScript for new client code and `@wordpress/data` for shared state.
 - Trace upstream WooCommerce behavior for base classes, hooks and order/customer/product operations, particularly order-status emails and per-request hook costs. Check the supported dependency version and the actual configured lint scope.
 - Verify assumptions against the current implementation. Trace affected callers and the source of the data before changing shared behavior.
 - Handle failures, missing data and successful empty results explicitly. Preserve meaningful `false`, `0` and `null` values rather than treating them as absence.
