@@ -36,6 +36,22 @@
 	background-color: var( --woopayments-multibanco-bg-color );
 }
 
+/* Tints of the theme's text color, in any color format. Browsers without color-mix() keep the grey ones above. */
+@supports ( color: color-mix( in srgb, currentColor 6%, transparent ) ) {
+	#wc-payment-gateway-multibanco-instructions-container {
+		--woopayments-multibanco-bg-color: color-mix(
+			in srgb,
+			currentColor 6%,
+			transparent
+		);
+		--woopayments-multibanco-border-color: color-mix(
+			in srgb,
+			currentColor 16%,
+			transparent
+		);
+	}
+}
+
 #wc-payment-gateway-multibanco-instructions-container .card {
 	background-color: var( --woopayments-multibanco-card-bg-color );
 	border: 1px solid var( --woopayments-multibanco-border-color );
