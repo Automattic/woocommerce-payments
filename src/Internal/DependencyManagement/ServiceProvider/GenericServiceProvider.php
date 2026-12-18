@@ -22,6 +22,7 @@ use WCPay\Internal\Service\Level3Service;
 use WCPay\Internal\Service\OrderService;
 use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
 use WCPay\Internal\Service\SessionService;
+use WCPay\Internal\PluginManagement\ChunkTranslations;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
 /**
@@ -42,6 +43,7 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		PaymentMethodCapabilityRequestService::class,
 		AdminRedirectService::class,
 		TranslationsLoader::class,
+		ChunkTranslations::class,
 	];
 
 	/**
@@ -85,6 +87,9 @@ class GenericServiceProvider extends AbstractServiceProvider {
 
 		$container->addShared( TranslationsLoader::class )
 			->addArgument( Logger::class )
+			->addArgument( HooksProxy::class );
+
+		$container->addShared( ChunkTranslations::class )
 			->addArgument( HooksProxy::class );
 	}
 }
