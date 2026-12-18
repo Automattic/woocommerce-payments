@@ -151,6 +151,13 @@ class KlarnaAutoEnablementService {
 		add_action( 'woocommerce_payments_account_refreshed', [ $this, 'maybe_start' ] );
 		add_action( PaymentMethodCapabilityRequestService::COMPLETED_ACTION, [ $this, 'handle_capability_request_completed' ], 10, 3 );
 		add_action( 'update_option_' . $this->gateway->get_option_key(), [ $this, 'handle_gateway_settings_updated' ], 10, 2 );
+
+		// Klarna's own gateway keeps its `enabled` setting in its own option, which the main gateway's settings do not
+		// reflect, so a merchant disabling Klarna there (WC's settings screen, REST API, CLI) needs its own listener.
+		$klarna_gateway = $this->legacy_proxy->call_static( WC_Payments::class, 'get_payment_gateway_by_id', Payment_Method::KLARNA );
+		if ( $klarna_gateway instanceof WC_Payment_Gateway_WCPay ) {
+			add_action( 'update_option_' . $klarna_gateway->get_option_key(), [ $this, 'handle_klarna_gateway_settings_updated' ], 10, 2 );
+		}
 	}
 
 	/**
@@ -248,6 +255,36 @@ class KlarnaAutoEnablementService {
 			// Same value the notices' dismiss buttons store through the settings option endpoint.
 			update_option( self::DISMISSED_OPTION, '1' );
 		}
+	}
+
+	/**
+	 * Action callback: respects the merchant disabling Klarna through its own gateway's settings.
+	 *
+	 * The split gateway stores its `enabled` setting in its own option, which the main gateway's settings listener
+	 * above does not see. A disable there while the promotion is pending is the merchant's choice, exactly like
+	 * disabling through the WooPayments settings. An activated promotion is left alone: its notices keep telling the
+	 * merchant about the auto-enablement until they dismiss them or disable Klarna through the WooPayments settings.
+	 * Runs on every save of the Klarna gateway's settings (WC's settings screen, REST API, CLI), so it only compares
+	 * the two `enabled` values and reads options.
+	 *
+	 * @param mixed $old_settings Previous gateway settings.
+	 * @param mixed $settings     New gateway settings.
+	 *
+	 * @return void
+	 */
+	public function handle_klarna_gateway_settings_updated( $old_settings, $settings ): void {
+		$was_enabled = is_array( $old_settings ) && 'yes' === ( $old_settings['enabled'] ?? null );
+		$is_enabled  = is_array( $settings ) && 'yes' === ( $settings['enabled'] ?? null );
+		if ( ! $was_enabled || $is_enabled ) {
+			return;
+		}
+
+		$state = $this->get_state();
+		if ( self::STATUS_REQUESTED !== ( $state['status'] ?? null ) ) {
+			return;
+		}
+
+		$this->end( $state, self::STATUS_SKIPPED, 'disabled_by_merchant' );
 	}
 
 	/**

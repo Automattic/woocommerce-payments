@@ -818,6 +818,44 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'disabled_by_merchant', $state['reason'] );
 	}
 
+	public function test_disabling_klarna_through_its_own_gateway_while_requested_skips_for_good() {
+		$this->set_requested_state();
+		$this->sut->init_hooks();
+		add_option( self::SETTINGS_KEY, [ 'enabled' => 'yes' ] );
+
+		// The merchant disables Klarna through its own gateway's settings (WC's settings screen, REST API, CLI),
+		// which the main gateway's settings do not reflect.
+		update_option( self::SETTINGS_KEY, [ 'enabled' => 'no' ] );
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'skipped', $state['status'] );
+		$this->assertSame( 'disabled_by_merchant', $state['reason'] );
+	}
+
+	public function test_enabling_klarna_through_its_own_gateway_while_requested_keeps_the_promotion() {
+		$this->set_requested_state();
+		$this->sut->init_hooks();
+		add_option( self::SETTINGS_KEY, [ 'enabled' => 'no' ] );
+
+		update_option( self::SETTINGS_KEY, [ 'enabled' => 'yes' ] );
+
+		$this->assertSame( [ 'status' => 'requested' ], get_option( self::OPTION_NAME ) );
+	}
+
+	public function test_disabling_klarna_through_its_own_gateway_while_activated_keeps_the_notices() {
+		$this->set_activated_state();
+		$this->sut->init_hooks();
+		add_option( self::SETTINGS_KEY, [ 'enabled' => 'yes' ] );
+
+		update_option( self::SETTINGS_KEY, [ 'enabled' => 'no' ] );
+
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'activated', $state['status'] );
+		$this->assertFalse( get_option( self::DISMISSED_NAME, false ) );
+	}
+
 	public function test_active_capability_fails_when_payment_method_cannot_be_enabled() {
 		$this->set_requested_state();
 		$this->payment_method_gateway_available = false;
