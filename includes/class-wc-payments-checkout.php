@@ -430,9 +430,12 @@ class WC_Payments_Checkout {
 			'<script>window.wcpay_upe_config && Object.assign( window.wcpay_upe_config, %s );</script>',
 			wp_json_encode(
 				[
-					'paymentMethodsConfig' => $js_config['paymentMethodsConfig'],
-					'currency'             => $js_config['currency'],
-					'cartTotal'            => $js_config['cartTotal'],
+					'paymentMethodsConfig'        => $js_config['paymentMethodsConfig'],
+					'currency'                    => $js_config['currency'],
+					'cartTotal'                   => $js_config['cartTotal'],
+					// The store may change which fields it requires with the country or the shipping method.
+					'enabledBillingFields'        => $js_config['enabledBillingFields'],
+					'enabledBillingFieldsCountry' => $js_config['enabledBillingFieldsCountry'],
 				]
 			)
 		);

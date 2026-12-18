@@ -248,6 +248,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
 		if ( null !== $this->original_billing_country ) {
 			WC()->customer->set_billing_country( $this->original_billing_country );
+			$this->reset_checkout_fields_cache();
 		}
 
 		global $wp, $wp_query;
@@ -380,6 +381,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
 		$this->assertSame( 'HK', $payment_fields['enabledBillingFieldsCountry'] );
+		$this->assertFalse( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
 	}
 
 	public function test_get_payment_fields_js_config_sends_the_store_country_when_the_customer_has_none() {
@@ -390,6 +392,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
 		$this->assertSame( 'DK', $payment_fields['enabledBillingFieldsCountry'] );
+		$this->assertTrue( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
 	}
 
 	public function test_get_payment_fields_js_config_sends_the_first_allowed_country_when_the_customer_country_is_not_allowed() {
@@ -401,16 +404,28 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
 		$this->assertSame( 'DK', $payment_fields['enabledBillingFieldsCountry'] );
+		$this->assertTrue( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
 	}
 
 	/**
-	 * Sets the session customer's billing country; tear_down restores it.
+	 * Sets the session customer's billing country and drops WC_Checkout's cached fields, as a new request would;
+	 * tear_down restores both.
 	 *
 	 * @param string $country Country code, or '' for none.
 	 */
 	private function set_customer_billing_country( string $country ) {
 		$this->original_billing_country = WC()->customer->get_billing_country();
 		WC()->customer->set_billing_country( $country );
+		$this->reset_checkout_fields_cache();
+	}
+
+	/**
+	 * Drops the checkout fields WC_Checkout built for an earlier customer country.
+	 */
+	private function reset_checkout_fields_cache() {
+		$fields = new ReflectionProperty( WC_Checkout::class, 'fields' );
+		$fields->setAccessible( true );
+		$fields->setValue( WC()->checkout(), null );
 	}
 
 	public function test_get_payment_fields_js_config_exposes_order_for_guest_order_with_matching_key() {
@@ -1416,6 +1431,19 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
 
 		$this->assertSame( $fragments, $result );
+	}
+
+	public function test_add_payment_methods_config_to_fragments_refreshes_the_billing_fields_for_the_current_country() {
+		$this->stub_enabled_payment_methods();
+		$this->set_customer_billing_country( Country_Code::HONG_KONG );
+		$fragments = [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ];
+
+		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+
+		$this->assertSame( 1, preg_match( '~Object\.assign\(\s*window\.wcpay_upe_config,\s*(\{.*\})\s*\);~s', $result['.woocommerce-checkout-payment'], $match ) );
+		$config = json_decode( $match[1], true );
+		$this->assertSame( 'HK', $config['enabledBillingFieldsCountry'] );
+		$this->assertFalse( $config['enabledBillingFields']['billing_postcode']['required'] );
 	}
 
 	public function test_add_payment_methods_config_to_fragments_includes_dynamic_config_values() {
