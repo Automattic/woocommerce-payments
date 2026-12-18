@@ -1103,9 +1103,10 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			$( document.body ).trigger( 'updated_checkout' );
 			await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
 		};
+		let availablePaymentMethods = { googlePay: true };
 		const reportWallets = () =>
 			stripeElementMock.getRegisteredEvent( 'ready' )( {
-				availablePaymentMethods: { googlePay: true },
+				availablePaymentMethods,
 			} );
 		const firstElements = () =>
 			stripeInstance.elements.mock.results[ 0 ].value;
@@ -1139,6 +1140,31 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect(
 				screen.getByTestId( 'wcpay-express-checkout-element' )
 			).toBeVisible();
+		} );
+
+		describe( 'in a browser with no wallet', () => {
+			beforeAll( () => {
+				availablePaymentMethods = { googlePay: false };
+			} );
+			afterAll( () => {
+				availablePaymentMethods = { googlePay: true };
+			} );
+
+			it( 'should keep the row hidden when only the total changes', async () => {
+				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
+
+				await refreshAndSettle();
+
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+				expect(
+					screen.getByTestId( 'wcpay-express-checkout-element' )
+				).not.toBeVisible();
+				expect(
+					document.getElementById(
+						'wcpay-express-checkout-button-separator'
+					)
+				).not.toBeVisible();
+			} );
 		} );
 
 		it( 'should leave the mounted button alone when nothing it shows changed', async () => {
