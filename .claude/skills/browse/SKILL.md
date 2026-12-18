@@ -37,7 +37,7 @@ Nothing here asserts anything. When a check is worth keeping, write an E2E spec 
 | `api <method> <path> [data]` | A REST request as the logged-in user, such as `api GET /wc/v3/orders/123` |
 | `snapshot`, `click <ref>`, `type`, `press`, `screenshot`, `goto <url>` | playwright-cli; see `pnpm exec playwright-cli --help` |
 
-Arguments are read as JSON when they are JSON. `snapshot` prints the page as an accessibility tree with a `ref` for each element, which `click` and `fill` take. Snapshots and screenshots go to `tests/e2e/artifacts/browse/`.
+Arguments are read as JSON when they are JSON. `snapshot` prints the page as an accessibility tree with a `ref` for each element, which `click` and `fill` take. Snapshots and screenshots go to `tests/e2e/artifacts/browse/` (screenshots capture at 2x DPI by default).
 
 ## Example: a 3DS payment as a guest
 
