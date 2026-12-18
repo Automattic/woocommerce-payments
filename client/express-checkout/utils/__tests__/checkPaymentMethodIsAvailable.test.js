@@ -1223,7 +1223,8 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		const PUBLISHABLE_KEY = 'pk_test_123';
 		const ACCOUNT_ID = 'acct_123';
 		const USD_CHECK_KEY = 'priced-usd-payment-null-card,amazon_pay';
-		const CHECK_SETTINGS = 'confirmation-tokens|automatic-capture';
+		const CHECK_SETTINGS =
+			'{"useConfirmationToken":true,"isManualCaptureEnabled":false}';
 		const USD_CONTEXT = `${ PUBLISHABLE_KEY }|${ ACCOUNT_ID }|${ USD_CHECK_KEY }|${ CHECK_SETTINGS }`;
 		const NOW = Date.UTC( 2026, 11, 15, 9, 0, 0 );
 		const HOUR_MS = 60 * 60 * 1000;

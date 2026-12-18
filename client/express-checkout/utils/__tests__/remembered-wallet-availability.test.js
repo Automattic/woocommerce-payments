@@ -65,7 +65,7 @@ describe( 'remembered wallet availability', () => {
 			} );
 
 			expect( getRememberedAvailabilityContext( CHECK_KEY ) ).toBe(
-				'pk_test_123|acct_123|priced-usd-payment-undefined-card|confirmation-tokens|automatic-capture'
+				'pk_test_123|acct_123|priced-usd-payment-undefined-card|{"useConfirmationToken":true,"isManualCaptureEnabled":false}'
 			);
 		} );
 
@@ -75,7 +75,7 @@ describe( 'remembered wallet availability', () => {
 				'manual capture',
 				{ isWalletAvailabilityRemembered: true },
 				true,
-				'pk_test_123|acct_123|priced-usd-payment-undefined-card|confirmation-tokens|manual-capture',
+				'pk_test_123|acct_123|priced-usd-payment-undefined-card|{"useConfirmationToken":true,"isManualCaptureEnabled":true}',
 			],
 			[
 				'confirmation tokens off',
@@ -84,7 +84,7 @@ describe( 'remembered wallet availability', () => {
 					isEceUsingConfirmationTokens: false,
 				},
 				false,
-				'pk_test_123|acct_123|priced-usd-payment-undefined-card|manual-creation|automatic-capture',
+				'pk_test_123|acct_123|priced-usd-payment-undefined-card|{"useConfirmationToken":false,"isManualCaptureEnabled":false}',
 			],
 		] )(
 			'keys the context on %s',

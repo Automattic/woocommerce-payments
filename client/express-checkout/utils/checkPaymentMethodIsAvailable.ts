@@ -13,10 +13,11 @@ import type {
  * Internal dependencies
  */
 import type WCPayAPI from 'wcpay/checkout/api';
-import { getExpressCheckoutData, type SetupFutureUsage } from '.';
+import type { SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
 import {
 	WALLETS,
+	getCheckSettings,
 	getRememberedAvailabilityContext,
 	readRememberedAvailability,
 	rememberAvailability,
@@ -98,10 +99,7 @@ function checkAvailablePaymentMethods(
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
 ): AvailabilityProbe {
-	const useConfirmationToken =
-		getExpressCheckoutData( 'flags' )?.isEceUsingConfirmationTokens ?? true;
-	const isManualCaptureEnabled =
-		getExpressCheckoutData( 'is_manual_capture' ) ?? false;
+	const { useConfirmationToken, isManualCaptureEnabled } = getCheckSettings();
 
 	let container: HTMLDivElement | null = null;
 	let eceButton: StripeExpressCheckoutElement | null = null;
@@ -120,9 +118,8 @@ function checkAvailablePaymentMethods(
 				container.style.top = '-9999px';
 				document.body.appendChild( container );
 
-				// The stored answer's key (getRememberedAvailabilityContext)
-				// must change with every option here, or a stored answer is
-				// served for a different element.
+				// A page setting used here belongs in getCheckSettings(), so
+				// the stored answer's key changes with it.
 				const elements = stripe.elements( {
 					mode: mode as 'payment' | 'subscription',
 					amount: Math.max( amount, 1 ),

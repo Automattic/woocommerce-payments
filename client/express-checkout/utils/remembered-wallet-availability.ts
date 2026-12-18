@@ -1,7 +1,7 @@
 /**
  * Internal dependencies
  */
-import { getExpressCheckoutData } from '.';
+import { getExpressCheckoutData, shouldUseConfirmationTokens } from '.';
 
 /**
  * Which express checkout wallets a device offered on an earlier page view, so
@@ -32,6 +32,19 @@ type StoredEntry = { at: number; methods: WalletAvailability };
 const writtenThisView = new Map< string, string >();
 
 /**
+ * The page settings the hidden element is built with, besides the cart's.
+ * The stored answer's key includes all of them, so a stored answer is never
+ * served for an element built with other settings.
+ */
+export function getCheckSettings() {
+	return {
+		useConfirmationToken: shouldUseConfirmationTokens(),
+		isManualCaptureEnabled:
+			getExpressCheckoutData( 'is_manual_capture' ) ?? false,
+	};
+}
+
+/**
  * The key for the stored answer, or `null` when the store turned remembering
  * off or the page lacks the account it belongs to.
  */
@@ -50,14 +63,9 @@ export function getRememberedAvailabilityContext(
 	if ( ! publishableKey || ! accountId ) {
 		return null;
 	}
-	// Both change the options Stripe gets, so they are part of the check.
-	const useConfirmationToken =
-		getExpressCheckoutData( 'flags' )?.isEceUsingConfirmationTokens ?? true;
-	const isManualCaptureEnabled =
-		getExpressCheckoutData( 'is_manual_capture' ) ?? false;
-	return `${ publishableKey }|${ accountId }|${ checkKey }|${
-		useConfirmationToken ? 'confirmation-tokens' : 'manual-creation'
-	}|${ isManualCaptureEnabled ? 'manual-capture' : 'automatic-capture' }`;
+	return `${ publishableKey }|${ accountId }|${ checkKey }|${ JSON.stringify(
+		getCheckSettings()
+	) }`;
 }
 
 // A blocked, full or corrupt storage means nothing is remembered.
