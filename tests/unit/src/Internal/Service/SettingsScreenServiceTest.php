@@ -491,6 +491,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_is_screen_available_and_add_js_settings(): void {
+		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
 		$disable_filter = static fn() => [];
 		$enable_filter  = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
 		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
@@ -527,6 +531,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_redirect_classic_settings(): void {
+		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
 		$enable_filter = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
 		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
 			class_alias( self::class, \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class );
@@ -587,6 +595,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_enqueue_scripts_registers_subpage_route_when_available(): void {
+		if ( ! function_exists( 'wp_register_script_module' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Script Modules API.' );
+		}
+
 		$GLOBALS['wcpay_test_registered_routes'] = [];
 		require_once __DIR__ . '/fixtures/settings-screen-route-stub.php';
 
