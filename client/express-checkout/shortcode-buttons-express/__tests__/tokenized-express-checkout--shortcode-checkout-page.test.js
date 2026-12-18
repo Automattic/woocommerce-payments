@@ -1804,6 +1804,8 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 					'after the cart data',
 					async () => {
 						await refreshAndSettle();
+						// Nothing is known about the wallets yet.
+						expect( container() ).not.toBeVisible();
 						await showReadyWallet();
 					},
 				],
