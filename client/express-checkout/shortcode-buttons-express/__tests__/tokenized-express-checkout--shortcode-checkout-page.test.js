@@ -121,11 +121,13 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		restoreJQuery,
 		restoreElementBlockUi;
 
-	const initialize = async () => {
+	// `withinModules` runs in the module registry of the script under test.
+	const initialize = async ( withinModules = async () => {} ) => {
 		const stopCollecting = listeners.start();
 		try {
 			await jest.isolateModulesAsync( async () => {
 				await import( '..' );
+				await withinModules();
 			} );
 		} finally {
 			stopCollecting();
@@ -1687,6 +1689,31 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 			expect( container() ).not.toBeVisible();
 			expect( recordUserEvent ).not.toHaveBeenCalled();
+		} );
+
+		it( 'should keep the button hidden when a product change on the page empties the cart before Stripe reports a wallet', async () => {
+			global.wcpayExpressCheckoutParams.cart_total = PAGE_TOTAL;
+			let doAction;
+			await initialize( async () => {
+				( { doAction } = await import( '@wordpress/hooks' ) );
+			} );
+			await waitFor( () =>
+				expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 )
+			);
+			// A paid cart stood behind the button first.
+			await refreshAndSettle();
+
+			// A variation form on the page, such as a product block, made the
+			// cart free.
+			serveCart( cartWithItemsAndCouponMock );
+			doAction( 'wcpay.express-checkout.update-button-data' );
+			await waitFor( () =>
+				expect( firstElements().update ).toHaveBeenCalled()
+			);
+			await flushPromises();
+			await showReadyWallet();
+
+			expect( container() ).not.toBeVisible();
 		} );
 
 		it( 'should reject and announce a click before the cart data arrived', async () => {

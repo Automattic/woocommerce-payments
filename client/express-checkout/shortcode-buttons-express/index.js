@@ -910,8 +910,10 @@ jQuery( ( $ ) => {
 				expressCheckoutButtonUi.hideContainer();
 				expressCheckoutButtonUi.getButtonSeparator().hide();
 
-				if ( mountedButton && ! isProductContext ) {
-					mountedButton.awaitsCartData = true;
+				// The button in the row, even when a refresh may no longer
+				// reuse it: Stripe can still report its wallet.
+				if ( latestButton && ! isProductContext ) {
+					latestButton.awaitsCartData = true;
 				}
 			};
 
@@ -1030,8 +1032,7 @@ jQuery( ( $ ) => {
 						);
 
 						if ( ! isNewCartEligible ) {
-							expressCheckoutButtonUi.hideContainer();
-							expressCheckoutButtonUi.getButtonSeparator().hide();
+							hideButton();
 						} else {
 							showButtonIfReady( latestButton );
 						}
