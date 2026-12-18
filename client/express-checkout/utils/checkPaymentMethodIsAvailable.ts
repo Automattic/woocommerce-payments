@@ -12,6 +12,7 @@ import type {
 /**
  * Internal dependencies
  */
+import { recordUserEvent } from 'tracks';
 import type WCPayAPI from 'wcpay/checkout/api';
 import type { SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
@@ -550,6 +551,10 @@ function verifyAfterPageLoad(
 					Boolean( current[ wallet ] ) !== remembered[ wallet ]
 			)
 		) {
+			// Tells how often a stored answer is wrong once it ships.
+			recordUserEvent( 'express_remembered_wallets_mismatch', {
+				reason: answer ? 'different' : 'no_answer',
+			} );
 			requestAvailabilityRecheck();
 		}
 	} );

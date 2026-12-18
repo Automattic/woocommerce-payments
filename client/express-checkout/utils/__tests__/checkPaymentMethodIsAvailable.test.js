@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { dispatch } from '@wordpress/data';
+import { recordUserEvent } from 'tracks';
 
 /**
  * Internal dependencies
@@ -10,6 +11,10 @@ import { replaceProperties } from '../../__fixtures__/properties';
 import { overrideProperty } from 'jest-utils/browser-state';
 
 const ENABLED_METHODS = [ 'payment_request', 'amazon_pay' ];
+
+jest.mock( 'tracks', () => ( {
+	recordUserEvent: jest.fn(),
+} ) );
 
 const mockUpdateAvailablePaymentMethods = jest.fn();
 jest.mock( '@wordpress/data', () => ( {
@@ -1408,6 +1413,10 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect( mockUpdateAvailablePaymentMethods ).toHaveBeenCalledTimes(
 				1
 			);
+			expect( recordUserEvent ).toHaveBeenCalledWith(
+				'express_remembered_wallets_mismatch',
+				{ reason: 'different' }
+			);
 			expect( storedEntry().methods ).toEqual( {
 				applePay: true,
 				googlePay: false,
@@ -1423,6 +1432,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			await finishLoading();
 
 			expect( mockUpdateAvailablePaymentMethods ).not.toHaveBeenCalled();
+			expect( recordUserEvent ).not.toHaveBeenCalled();
 			// The check ran at once after `load`.
 			expect( storedEntry().at ).toBe( NOW );
 		} );
@@ -1482,6 +1492,10 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).toHaveBeenCalledTimes( 1 );
+				expect( recordUserEvent ).toHaveBeenCalledWith(
+					'express_remembered_wallets_mismatch',
+					{ reason: 'no_answer' }
+				);
 				expect( await ask( 'applePay' ) ).toBe( false );
 				checkConsole();
 			}
