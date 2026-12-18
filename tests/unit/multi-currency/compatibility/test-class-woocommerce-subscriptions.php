@@ -27,15 +27,13 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 	 * Frame lists that `should_convert_product_price()` looks for in the backtrace, keyed by the data provider's names.
 	 */
 	const PRODUCT_PRICE_BACKTRACES = [
-		'renewal_cart_setup'  => [ 'WCS_Cart_Renewal->setup_cart' ],
-		'cart_totals'         => [
+		'renewal_cart_setup' => [ 'WCS_Cart_Renewal->setup_cart' ],
+		'cart_totals'        => [
 			'WC_Cart_Totals->calculate_item_totals',
 			'WC_Cart->get_product_subtotal',
 			'wc_get_price_excluding_tax',
 			'wc_get_price_including_tax',
 		],
-		'recurring_item_data' => [ 'WC_Payments_Subscription_Service->get_recurring_item_data_for_subscription' ],
-		'product_get_price'   => [ 'WC_Product->get_price' ],
 	];
 
 	/**
@@ -158,24 +156,6 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 
 		// Assert: Confirm the result value is null.
 		$this->assertNull( $result );
-	}
-
-	/**
-	 * Will not convert the sub price due to the is_call_in_backtrace calls in should_convert_product_price return true, which
-	 * causes should_convert_product_price to return false to not convert the price.
-	 */
-	public function test_get_subscription_product_price_does_not_convert_price() {
-		// Arrange: Set our mock return values.
-		$this->mock_utils
-			->method( 'is_call_in_backtrace' )
-			->willReturn( true );
-		$this->mock_utils
-			->method( 'is_class_loaded' )
-			->with( 'WC_Subscription' )
-			->willReturn( true );
-
-		// Act/Assert: Confirm the result value is not converted.
-		$this->assertSame( 10.0, $this->woocommerce_subscriptions->get_subscription_product_price( 10.0, $this->mock_product ) );
 	}
 
 	// Will not convert the sub signup fee due null is passed as the fee.
@@ -734,11 +714,6 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 					return in_array( $frames, $matching_frames, true );
 				}
 			);
-		// The recurring item data check runs only once WC_Subscription is loaded.
-		$this->mock_utils
-			->method( 'is_class_loaded' )
-			->with( 'WC_Subscription' )
-			->willReturn( true );
 
 		$this->assertSame( $expected, $this->woocommerce_subscriptions->should_convert_product_price( true, $this->mock_product ) );
 	}
@@ -747,35 +722,30 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		return [
 			'no subscription in cart, no backtrace matches' => [ null, [], true ],
 			'no subscription in cart, cart totals in backtrace' => [ null, [ 'cart_totals' ], true ],
-			'no subscription in cart, only recurring item data' => [ null, [ 'recurring_item_data' ], true ],
-			'no subscription in cart, only product get_price' => [ null, [ 'product_get_price' ], true ],
-			'no subscription in cart, recurring item data price' => [ null, [ 'recurring_item_data', 'product_get_price' ], false ],
-			'renewal in cart, no backtrace matches'      => [ 'renewal', [], true ],
-			'renewal in cart, cart totals in backtrace'  => [ 'renewal', [ 'cart_totals' ], false ],
-			'renewal in cart, cart being set up'         => [ 'renewal', [ 'renewal_cart_setup', 'cart_totals' ], true ],
-			'renewal in cart, only recurring item data'  => [ 'renewal', [ 'recurring_item_data' ], true ],
-			'renewal in cart, recurring item data price' => [ 'renewal', [ 'recurring_item_data', 'product_get_price' ], false ],
-			'resubscribe in cart, no backtrace matches'  => [ 'resubscribe', [], true ],
+			'renewal in cart, no backtrace matches'     => [ 'renewal', [], true ],
+			'renewal in cart, cart totals in backtrace' => [ 'renewal', [ 'cart_totals' ], false ],
+			'renewal in cart, cart being set up'        => [ 'renewal', [ 'renewal_cart_setup', 'cart_totals' ], true ],
+			'resubscribe in cart, no backtrace matches' => [ 'resubscribe', [], true ],
 			'resubscribe in cart, cart totals in backtrace' => [ 'resubscribe', [ 'cart_totals' ], false ],
 			'resubscribe in cart, renewal cart setup does not apply' => [ 'resubscribe', [ 'renewal_cart_setup', 'cart_totals' ], false ],
-			'resubscribe in cart, only recurring item data' => [ 'resubscribe', [ 'recurring_item_data' ], true ],
-			'resubscribe in cart, recurring item data price' => [ 'resubscribe', [ 'recurring_item_data', 'product_get_price' ], false ],
 		];
 	}
 
 	/**
-	 * A store that loads no subscriptions code converts a regular product's price without walking the stack.
+	 * With no renewal or resubscribe in the cart, a product price is converted without walking the stack, even on
+	 * stores that load subscriptions code. Only the backtrace lookup is stubbed, so any other Utils check runs as is.
 	 */
-	public function test_should_convert_product_price_checks_no_backtrace_without_subscription_class() {
-		$this->mock_utils
-			->method( 'is_class_loaded' )
-			->with( 'WC_Subscription' )
-			->willReturn( false );
-		$this->mock_utils
+	public function test_should_convert_product_price_checks_no_backtrace_without_subscription_in_cart() {
+		$utils = $this->getMockBuilder( Utils::class )
+			->onlyMethods( [ 'is_call_in_backtrace' ] )
+			->getMock();
+		$utils
 			->expects( $this->never() )
 			->method( 'is_call_in_backtrace' );
+		$woocommerce_subscriptions = new WooCommerceSubscriptions( $this->mock_multi_currency, $utils );
 
-		$this->assertTrue( $this->woocommerce_subscriptions->should_convert_product_price( true, $this->mock_product ) );
+		$this->assertTrue( class_exists( 'WC_Subscription', false ) );
+		$this->assertTrue( $woocommerce_subscriptions->should_convert_product_price( true, $this->mock_product ) );
 	}
 
 	/**
