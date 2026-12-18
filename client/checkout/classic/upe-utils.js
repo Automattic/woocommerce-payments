@@ -379,16 +379,14 @@ export const isBillingInformationMissing = () => {
 	return Boolean(
 		billingFieldsToValidate.find( ( fieldName ) => {
 			const field = document.querySelector( `#${ fieldName }` );
-			const isRequiredByStore =
-				enabledBillingFields[ fieldName ]?.required;
-			let isRequired = isRequiredByStore;
+			let isRequired = enabledBillingFields[ fieldName ]?.required;
 			const locale = getParsedLocale();
 
-			// The locale follows the country picked on the page, but a field the store made optional stays optional.
+			// The locale follows the country picked on the page, but can't require a field the checkout config marks optional.
 			if ( country && locale && fieldName !== 'billing_email' ) {
 				const key = fieldName.replace( 'billing_', '' );
 				isRequired =
-					isRequiredByStore &&
+					isRequired &&
 					( locale[ country ]?.[ key ]?.required ??
 						locale.default?.[ key ]?.required );
 			}
