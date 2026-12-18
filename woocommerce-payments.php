@@ -8,10 +8,10 @@
  * Text Domain: woocommerce-payments
  * Domain Path: /languages
  * WC requires at least: 7.6
- * WC tested up to: 11.2.0
+ * WC tested up to: 11.3.0
  * Requires at least: 6.0
  * Requires PHP: 7.4
- * Version: 11.2.0
+ * Version: 11.3.1
  * Requires Plugins: woocommerce
  * License: GPLv3 or later
  * License URI: https://www.gnu.org/licenses/gpl-3.0.html
@@ -166,39 +166,8 @@ function wcpay_init() {
 	 */
 	\WCPay\WooPay\WooPay_Session::init();
 
-	/**
-	 * Only initialize the ECE product page session handler when needed to avoid interfering
-	 * with other payment methods like BNPL. This handler is specifically designed for
-	 * Express Checkout Elements (Google Pay/Apple Pay) on product pages.
-	 * See: https://github.com/Automattic/woocommerce-payments/pull/9021
-	 *
-	 * Initialize only when:
-	 * 1. On order-received page with custom session parameter (cart restoration needed), OR
-	 * 2. Store API request with ECE headers (product page ECE checkout in progress)
-	 */
-	$should_init_ece_session_handler = false;
-
-	// Check if this is an order-received page with our custom parameter (cart needs restoration).
-	// Note: We use strpos() on REQUEST_URI instead of is_order_received_page() because this runs
-	// at plugins_loaded, before WordPress parses the URL into $wp->query_vars.
-	// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-	if ( ! empty( $_SERVER['REQUEST_URI'] ) &&
-		false !== strpos( $_SERVER['REQUEST_URI'], 'order-received' ) &&
-		false !== strpos( $_SERVER['REQUEST_URI'], 'woopayments-custom-session' ) ) {
-		$should_init_ece_session_handler = true;
-	}
-	// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-
-	// Check if this is a Store API request with ECE headers (indicating product page ECE checkout).
-	// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-	if ( ! empty( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION_NONCE'] ) ) {
-		$should_init_ece_session_handler = true;
-	}
-	// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash
-
-	if ( $should_init_ece_session_handler ) {
-		( new WC_Payments_Payment_Request_Session() )->init();
-	}
+	// init() only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
+	( new WC_Payments_Payment_Request_Session() )->init();
 
 	// @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
 	// Remove this initialization when the permanent solution is implemented.
@@ -216,7 +185,10 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 	 * Initialise subscriptions-core if WC Subscriptions (the plugin) isn't loaded
 	 */
 	function wcpay_init_subscriptions_core() {
-		if ( ! class_exists( 'WooCommerce' ) || ! WC_Payments_Features::is_wcpay_subscriptions_enabled() ) {
+		// Hooked twice (see below), so it loads subscriptions-core at most once.
+		static $is_loaded = false;
+
+		if ( $is_loaded || ! class_exists( 'WooCommerce' ) || ! WC_Payments_Features::is_wcpay_subscriptions_enabled() ) {
 			return;
 		}
 
@@ -296,10 +268,15 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 
 		require_once $wcs_core_path . 'includes/class-wc-subscriptions-core-plugin.php';
 		new WC_Subscriptions_Core_Plugin();
+		$is_loaded = true;
 
 		add_filter( 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data', PHP_INT_MAX );
 	}
 }
+// Run before WooCommerce fires `woocommerce_loaded` (`plugins_loaded` priority -1): subscriptions-core attaches some of its callbacks on that action.
+add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', -2 );
+// Run again after it, for stores that turn the feature on with a `wcpay_is_wcpay_subscriptions_enabled` callback added on `woocommerce_loaded`.
+// subscriptions-core then misses its `woocommerce_loaded` callbacks, as it did when it loaded at this priority.
 add_action( 'plugins_loaded', 'wcpay_init_subscriptions_core', 0 );
 
 if ( ! function_exists( 'wcpay_prepare_subscriptions_copied_data' ) ) {

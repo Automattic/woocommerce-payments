@@ -7,6 +7,7 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
+use WCPay\Constants\Payment_Method;
 
 /**
  * WC_REST_Payments_Customer_Controller_Test unit tests.
@@ -29,15 +30,13 @@ class WC_REST_Payments_Customer_Controller_Test extends WCPAY_UnitTestCase {
 	 */
 	private $mock_customer_service;
 
-	/**
-	 * Enabled payment methods.
-	 *
-	 * @var array
-	 */
-	private $enabled_payment_methods; // Instead of mocking gateway, we will get enabled payment methods and after tests, return the existing ones.
-
 	public function set_up() {
 		parent::set_up();
+
+		$gateway = WC_Payments::get_gateway();
+		$this->preserve_gateway_settings( $gateway );
+		$gateway->settings['upe_enabled_payment_method_ids'] = [ Payment_Method::CARD ];
+
 		$this->mock_api_client       = $this->createMock( WC_Payments_API_Client::class );
 		$this->mock_customer_service = $this->createMock( WC_Payments_Customer_Service::class );
 		$this->controller            = new WC_REST_Payments_Customer_Controller( $this->mock_api_client, $this->mock_customer_service );
@@ -46,7 +45,7 @@ class WC_REST_Payments_Customer_Controller_Test extends WCPAY_UnitTestCase {
 	public function test_get_customer_payment_methods_endpoint_will_return_correct_response_for_card() {
 
 		$request = new WP_REST_Request( 'GET' );
-		$request->set_param( 'customer_id', 1 );
+		$request->set_param( 'customer_id', 'cus_saved_cards_fixture' );
 		$payment_method         = $this->get_base_payment_method_data();
 		$payment_method['type'] = 'card';
 		$payment_method['card'] = [
@@ -76,21 +75,57 @@ class WC_REST_Payments_Customer_Controller_Test extends WCPAY_UnitTestCase {
 		$this->mock_customer_service
 			->expects( $this->once() )
 			->method( 'get_payment_methods_for_customer' )
-			->with( $this->anything(), 'card' )
-			->willReturn( [ $payment_method ] ); // We will test each payment method type in different test.
+			->with( 'cus_saved_cards_fixture', 'card' )
+			->willReturn( [ $payment_method ] );
 
 		$response = $this->controller->get_customer_payment_methods( $request );
-		$data     = $response->get_data()[0];
+
+		$this->assertSame( 200, $response->get_status() );
+		$data = $response->get_data();
 		$this->assertIsArray( $data );
-		$this->assertSame( $data['id'], $payment_method['id'] );
-		$this->assertSame( $data['type'], $payment_method['type'] );
-		$this->assertSame( $data['billing_details'], $payment_method['billing_details'] );
-		$this->assertSame( $data['billing_details'], $payment_method['billing_details'] );
-		$this->assertSame( $data['card']['brand'], $payment_method['card']['brand'] );
-		$this->assertSame( $data['card']['last4'], $payment_method['card']['last4'] );
-		$this->assertSame( $data['card']['exp_month'], $payment_method['card']['exp_month'] );
-		$this->assertArrayNotHasKey( 'sepa_debit', $data );
-		$this->assertArrayNotHasKey( 'link', $data );
+		$this->assertSame( [ 0 ], array_keys( $data ) );
+
+		$expected_card = [
+			'id'              => 'pm_mock',
+			'type'            => 'card',
+			'billing_details' => [
+				'address' => [
+					'city'        => 'Los Angeles',
+					'country'     => 'US',
+					'line1'       => '123 Sunset Blvd',
+					'line2'       => 'Apt 456',
+					'postal_code' => '90028',
+					'state'       => 'CA',
+				],
+				'email'   => 'john.doe@example.com',
+				'name'    => 'John Doe',
+				'phone'   => '1234567890',
+			],
+			'card'            => [
+				'brand'     => 'mastercard',
+				'last4'     => '5678',
+				'exp_month' => 11,
+				'exp_year'  => 2030,
+			],
+		];
+		$this->assertSame( $this->sort_response_keys( $expected_card ), $this->sort_response_keys( $data[0] ) );
+	}
+
+	/**
+	 * Sort the fields of a response object and its nested objects for strict comparisons.
+	 *
+	 * @param mixed $value Response object or field value.
+	 * @return mixed
+	 */
+	private function sort_response_keys( $value ) {
+		if ( is_array( $value ) ) {
+			ksort( $value, SORT_STRING );
+			foreach ( $value as $key => $field ) {
+				$value[ $key ] = $this->sort_response_keys( $field );
+			}
+		}
+
+		return $value;
 	}
 
 	/**

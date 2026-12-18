@@ -42,11 +42,13 @@ declare global {
 		};
 		accountFees: Record< string, any >;
 		fraudServices: unknown[];
+		stripeJsUrl?: string;
 		testMode: boolean;
 		testModeOnboarding: boolean;
 		devMode: boolean;
 		devModeReason?: string;
 		isJetpackConnected: boolean;
+		autoStartTestDriveOnboarding: boolean;
 		isJetpackIdcActive: boolean;
 		isAccountConnected: boolean;
 		isAccountValid: boolean;
@@ -266,6 +268,7 @@ declare global {
 		initWooPayNonce: string;
 		genericErrorMessage: string;
 		fraudServices: unknown[];
+		stripeJsUrl: string;
 		features: string[];
 		forceNetworkSavedCards: boolean;
 		locale: string;
@@ -308,6 +311,7 @@ declare global {
 	};
 
 	interface Window {
+		wcpayStripeJsOriginCheckDisabled?: boolean;
 		wcpaySettings: typeof wcpaySettings;
 		wc: typeof wc;
 		wcTracks: typeof wcTracks;

@@ -112,6 +112,8 @@ const renderWithSettingsProvider = ( ui ) =>
 	);
 
 describe( 'PaymentRequestSettings', () => {
+	const originalSettings = global.wcpaySettings;
+
 	beforeEach( () => {
 		// Mock the global wcpaySettings
 		global.wcpaySettings = {
@@ -142,15 +144,33 @@ describe( 'PaymentRequestSettings', () => {
 		);
 	} );
 
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
+	} );
+
 	it( 'renders enable settings with defaults', () => {
 		renderWithSettingsProvider(
 			<PaymentRequestSettings section="enable" />
 		);
 
-		// confirm checkbox groups displayed
-		const checkboxes = screen.queryAllByRole( 'checkbox' );
-
-		expect( checkboxes ).toHaveLength( 5 ); // Apple/Google Pay in payment methods, express buttons, and 3 location checkboxes
+		expect( screen.getAllByRole( 'checkbox' ) ).toHaveLength( 5 );
+		expect(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable Apple Pay / Google Pay as express payment buttons',
+			} )
+		).toBeChecked();
+		expect(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable express checkout methods as options in the payment methods list',
+			} )
+		).not.toBeChecked();
+		for ( const name of [
+			'Show on checkout page',
+			'Show on product page',
+			'Show on cart page',
+		] ) {
+			expect( screen.getByRole( 'checkbox', { name } ) ).toBeChecked();
+		}
 	} );
 
 	it( 'renders express checkout in payment methods checkbox when feature flag is enabled', () => {

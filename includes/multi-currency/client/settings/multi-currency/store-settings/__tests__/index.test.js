@@ -14,101 +14,128 @@ jest.mock( 'multi-currency/data', () => ( {
 	useStoreSettings: jest.fn(),
 } ) );
 
-const changeableSettings = [
-	'enable_storefront_switcher',
-	'enable_auto_currency',
-];
+const autoCurrencyLabel =
+	'Automatically switch customers to their local currency if it has been enabled';
+const currencySwitcherLabel =
+	'Add a currency switcher to the Storefront theme on breadcrumb section.';
 
 const mockUpdateStoreSettingValues = jest.fn();
 const mockSaveStoreSettings = jest.fn();
 
-useStoreSettings.mockReturnValue( {
-	storeSettings: {
-		enable_storefront_switcher: false,
-		enable_auto_currency: false,
-		site_theme: 'Storefront',
-	},
-	isDirty: false,
-	isSaving: false,
-	updateStoreSettingValues: mockUpdateStoreSettingValues,
-	saveStoreSettings: mockSaveStoreSettings,
-} );
-
-const createContainer = () => {
-	const { container } = render( <StoreSettings /> );
-	return container;
+const mockStoreSettings = ( settings = {}, state = {} ) => {
+	useStoreSettings.mockReturnValue( {
+		storeSettings: {
+			enable_storefront_switcher: false,
+			enable_auto_currency: false,
+			site_theme: 'Storefront',
+			...settings,
+		},
+		isDirty: false,
+		isSaving: false,
+		updateStoreSettingValues: mockUpdateStoreSettingValues,
+		saveStoreSettings: mockSaveStoreSettings,
+		...state,
+	} );
 };
 
 describe( 'Multi-Currency store settings', () => {
-	afterEach( () => {
+	let previousBeforeUnload;
+
+	beforeEach( () => {
 		jest.clearAllMocks();
+		previousBeforeUnload = window.onbeforeunload;
+		mockStoreSettings();
 	} );
 
-	test( 'store settings task renders correctly', () => {
-		const container = createContainer();
-		expect( container ).toMatchSnapshot(
-			'snapshot-multi-currency-store_settings'
+	afterEach( () => {
+		window.onbeforeunload = previousBeforeUnload;
+	} );
+
+	test( 'offers help and previews for the store settings', () => {
+		render( <StoreSettings /> );
+		expect(
+			screen.getByRole( 'heading', { name: 'Store settings' } )
+		).toBeVisible();
+		const helpLink = screen.getByRole( 'link', {
+			name: 'Learn more (opens in a new tab)',
+		} );
+		expect( helpLink ).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/#store-settings'
 		);
+		expect( helpLink ).toHaveAttribute( 'target', '_blank' );
+		expect(
+			screen.getByRole( 'checkbox', { name: autoCurrencyLabel } )
+		).toHaveAccessibleDescription(
+			'Customers will be notified via store alert banner. Preview'
+		);
+		expect(
+			screen.getByRole( 'button', { name: 'Preview' } )
+		).toBeEnabled();
+		expect(
+			screen.getByRole( 'checkbox', { name: currencySwitcherLabel } )
+		).toHaveAccessibleDescription(
+			'A currency switcher is also available in your widgets. Configure now'
+		);
+		expect(
+			screen.getByRole( 'link', { name: 'Configure now' } )
+		).toHaveAttribute( 'href', 'widgets.php' );
 	} );
 
 	test( 'store settings are default unchecked', () => {
-		createContainer();
-		changeableSettings.forEach( ( setting ) => {
-			expect( screen.getByTestId( setting ) ).not.toBeChecked();
-		} );
+		render( <StoreSettings /> );
+		expect(
+			screen.getByRole( 'checkbox', { name: autoCurrencyLabel } )
+		).not.toBeChecked();
+		expect(
+			screen.getByRole( 'checkbox', { name: currencySwitcherLabel } )
+		).not.toBeChecked();
 	} );
 
 	test( 'store settings checkbox calls updateStoreSettingValues on click', () => {
-		createContainer();
-		fireEvent.click( screen.getByTestId( 'enable_auto_currency' ) );
+		render( <StoreSettings /> );
+		fireEvent.click(
+			screen.getByRole( 'checkbox', { name: autoCurrencyLabel } )
+		);
 		expect( mockUpdateStoreSettingValues ).toHaveBeenCalledWith( {
 			enable_auto_currency: true,
 		} );
 
-		fireEvent.click( screen.getByTestId( 'enable_storefront_switcher' ) );
+		fireEvent.click(
+			screen.getByRole( 'checkbox', { name: currencySwitcherLabel } )
+		);
 		expect( mockUpdateStoreSettingValues ).toHaveBeenCalledWith( {
 			enable_storefront_switcher: true,
 		} );
 	} );
 
 	test( 'store settings button is disabled when not dirty', () => {
-		createContainer();
+		render( <StoreSettings /> );
+		const saveStatus = screen.getByRole( 'status' );
+		expect( saveStatus ).toBeEmptyDOMElement();
+		expect( saveStatus.closest( '[aria-busy]' ) ).toHaveAttribute(
+			'aria-busy',
+			'false'
+		);
 		expect(
 			screen.getByRole( 'button', { name: /Save changes/ } )
 		).toBeDisabled();
 	} );
 
 	test( 'store settings button is enabled when dirty', () => {
-		useStoreSettings.mockReturnValue( {
-			storeSettings: {
-				enable_storefront_switcher: false,
-				enable_auto_currency: true,
-				site_theme: 'Storefront',
-			},
-			isDirty: true,
-			isSaving: false,
-			updateStoreSettingValues: mockUpdateStoreSettingValues,
-			saveStoreSettings: mockSaveStoreSettings,
-		} );
-		createContainer();
+		mockStoreSettings( { enable_auto_currency: true }, { isDirty: true } );
+		render( <StoreSettings /> );
 		expect(
 			screen.getByRole( 'button', { name: /Save changes/ } )
 		).toBeEnabled();
 	} );
 
 	test( 'save button calls saveStoreSettings', () => {
-		useStoreSettings.mockReturnValue( {
-			storeSettings: {
-				enable_storefront_switcher: true,
-				enable_auto_currency: true,
-				site_theme: 'Storefront',
-			},
-			isDirty: true,
-			isSaving: false,
-			updateStoreSettingValues: mockUpdateStoreSettingValues,
-			saveStoreSettings: mockSaveStoreSettings,
-		} );
-		createContainer();
+		mockStoreSettings(
+			{ enable_storefront_switcher: true, enable_auto_currency: true },
+			{ isDirty: true }
+		);
+		render( <StoreSettings /> );
 		fireEvent.click(
 			screen.getByRole( 'button', {
 				name: /Save changes/,
@@ -119,42 +146,22 @@ describe( 'Multi-Currency store settings', () => {
 
 	test( 'clears window.onbeforeunload when not dirty', () => {
 		window.onbeforeunload = jest.fn();
-		useStoreSettings.mockReturnValue( {
-			storeSettings: {
-				enable_storefront_switcher: false,
-				enable_auto_currency: false,
-				site_theme: 'Storefront',
-			},
-			isDirty: false,
-			isSaving: false,
-			updateStoreSettingValues: mockUpdateStoreSettingValues,
-			saveStoreSettings: mockSaveStoreSettings,
-		} );
-		createContainer();
+		render( <StoreSettings /> );
 		expect( window.onbeforeunload ).toBeNull();
 	} );
 
 	const mockRecommendation = ( overrides = {} ) => {
-		useStoreSettings.mockReturnValue( {
-			storeSettings: {
-				enable_storefront_switcher: false,
-				enable_auto_currency: false,
-				site_theme: 'Storefront',
-				is_cache_optimized_feature_enabled: true,
-				rendering_mode: 'speed',
-				should_recommend_cache_mode: true,
-				...overrides,
-			},
-			isDirty: false,
-			isSaving: false,
-			updateStoreSettingValues: mockUpdateStoreSettingValues,
-			saveStoreSettings: mockSaveStoreSettings,
+		mockStoreSettings( {
+			is_cache_optimized_feature_enabled: true,
+			rendering_mode: 'speed',
+			should_recommend_cache_mode: true,
+			...overrides,
 		} );
 	};
 
 	test( 'shows the cache-mode recommendation notice when recommended', () => {
 		mockRecommendation();
-		createContainer();
+		render( <StoreSettings /> );
 		// Assert via the notice's action button: the message text is also mirrored
 		// into wp.a11y's live region, so a text query would match twice.
 		expect(
@@ -164,7 +171,7 @@ describe( 'Multi-Currency store settings', () => {
 
 	test( 'hides the recommendation notice when not recommended', () => {
 		mockRecommendation( { should_recommend_cache_mode: false } );
-		createContainer();
+		render( <StoreSettings /> );
 		expect(
 			screen.queryByRole( 'button', { name: /Use caching mode/i } )
 		).not.toBeInTheDocument();
@@ -172,7 +179,7 @@ describe( 'Multi-Currency store settings', () => {
 
 	test( '"Use caching mode" enables cache rendering and saves', () => {
 		mockRecommendation();
-		createContainer();
+		render( <StoreSettings /> );
 		fireEvent.click(
 			screen.getByRole( 'button', { name: /Use caching mode/i } )
 		);
@@ -184,7 +191,7 @@ describe( 'Multi-Currency store settings', () => {
 
 	test( 'dismissing the recommendation persists the dismissal and saves', () => {
 		mockRecommendation();
-		createContainer();
+		render( <StoreSettings /> );
 		fireEvent.click( screen.getByRole( 'button', { name: /^Close$/i } ) );
 		expect( mockUpdateStoreSettingValues ).toHaveBeenCalledWith( {
 			cache_recommendation_dismissed: true,

@@ -53,6 +53,13 @@ class Compatibility extends BaseCompatibility {
 	 * @return void
 	 */
 	public function init_compatibility_classes() {
+		// A cart rebuilt from a subscription keeps the subscription's amounts, so it keeps its currency too, even when
+		// only the store currency is enabled. No currency is enabled while Multi-Currency is off, so nothing loads then.
+		if ( 1 === count( $this->multi_currency->get_enabled_currencies() ) ) {
+			$this->compatibility_classes[] = new WooCommerceSubscriptions( $this->multi_currency, $this->utils );
+			return;
+		}
+
 		if ( 1 < count( $this->multi_currency->get_enabled_currencies() ) ) {
 			$this->compatibility_classes[] = new WooCommerceBookings( $this->multi_currency, $this->utils, $this->multi_currency->get_frontend_currencies() );
 			$this->compatibility_classes[] = new WooCommerceFedEx( $this->multi_currency, $this->utils );
@@ -169,6 +176,29 @@ class Compatibility extends BaseCompatibility {
 	}
 
 	/**
+	 * Checks to see if the coupon's minimum and maximum amounts should be converted.
+	 *
+	 * @param object $coupon Coupon object to test.
+	 *
+	 * @return bool True if they should be converted.
+	 */
+	public function should_convert_coupon_min_max_amount( $coupon = null ): bool {
+		if ( ! $coupon ) {
+			return true;
+		}
+
+		/**
+		 * Filters whether a coupon's minimum and maximum amounts should be converted to the selected currency.
+		 *
+		 * @since 11.3.0
+		 *
+		 * @param bool   $convert Whether the minimum and maximum amounts should be converted. Default true.
+		 * @param object $coupon  The coupon object being tested.
+		 */
+		return (bool) apply_filters( MultiCurrency::FILTER_PREFIX . 'should_convert_coupon_min_max_amount', true, $coupon );
+	}
+
+	/**
 	 * Checks to see if the product's price should be converted.
 	 *
 	 * @param object $product Product object to test.
@@ -208,6 +238,8 @@ class Compatibility extends BaseCompatibility {
 		 *
 		 * Some shipping methods (such as live-rate plugins) return costs that are already
 		 * converted to the customer's currency. Converting again would double-convert the cost.
+		 * Returning false also skips converting a flat-rate cost formula's cart cost back to the
+		 * store currency before the formula is evaluated.
 		 *
 		 * @since 10.10.0
 		 *

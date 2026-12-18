@@ -79,6 +79,24 @@ class WC_REST_Payments_Settings_Option_Controller_Test extends WCPAY_UnitTestCas
 		$this->assertSame( $expected_result, $this->controller->validate_option_name( $option ) );
 	}
 
+	public function test_update_option_rejects_non_string_option_name() {
+		$request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings/wcpay_multi_currency_setup_completed' );
+		$request->set_header( 'Content-Type', 'application/json' );
+		$request->set_body(
+			wp_json_encode(
+				[
+					'option_name' => [ 'wcpay_multi_currency_setup_completed' ],
+					'value'       => true,
+				]
+			)
+		);
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertArrayHasKey( 'option_name', $response->get_data()['data']['params'] );
+	}
+
 	/**
 	 * Data provider for valid option values.
 	 *
