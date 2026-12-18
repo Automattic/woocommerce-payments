@@ -270,6 +270,32 @@ class UPE_Payment_Method_Test extends WCPAY_UnitTestCase {
 		WC_Subscriptions::set_wcs_is_manual_renewal_enabled( null );
 	}
 
+	public function test_is_enabled_at_checkout_does_not_ask_about_manual_renewals_outside_a_subscription_context() {
+		$ideal_method = $this->getMockBuilder( UPE_Payment_Method::class )
+			->onlyMethods( [ 'is_reusable', 'is_subscription_item_in_cart' ] )
+			->disableOriginalConstructor()
+			->getMock();
+		$ideal_method->method( 'is_subscription_item_in_cart' )->willReturn( false );
+		$ideal_method->expects( $this->never() )->method( 'is_reusable' );
+
+		$manual_renewal_checks = 0;
+		WC_Subscriptions::set_wcs_is_manual_renewal_enabled(
+			function () use ( &$manual_renewal_checks ) {
+				++$manual_renewal_checks;
+				return false;
+			}
+		);
+
+		try {
+			$result = $ideal_method->is_enabled_at_checkout( Country_Code::NETHERLANDS, true );
+		} finally {
+			WC_Subscriptions::set_wcs_is_manual_renewal_enabled( null );
+		}
+
+		$this->assertTrue( $result );
+		$this->assertSame( 0, $manual_renewal_checks );
+	}
+
 	/**
 	 * @dataProvider provider_is_enabled_at_checkout_on_renewal_order_pay
 	 *

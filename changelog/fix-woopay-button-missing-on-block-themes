@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the WooPay button on the Cart and Checkout blocks in block themes when the page is slow to load.
