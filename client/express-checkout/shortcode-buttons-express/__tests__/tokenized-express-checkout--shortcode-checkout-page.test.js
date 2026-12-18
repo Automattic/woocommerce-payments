@@ -1363,6 +1363,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			await refreshAndSettle();
 
 			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
+			expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 2 );
 		} );
 
 		it( 'should close the row, and hide the separator, when Stripe finds no wallet for a new button', async () => {
