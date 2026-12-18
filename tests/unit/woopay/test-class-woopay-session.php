@@ -99,6 +99,13 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 */
 	private $fills_cart = false;
 
+	/**
+	 * Whether the test routed WooPayments logging to a mock.
+	 *
+	 * @var bool
+	 */
+	private $replaced_logging = false;
+
 	public function set_up() {
 		parent::set_up();
 
@@ -141,6 +148,10 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$this->resolved_attestations_property()->setValue( null, $this->original_resolved_attestations );
 		if ( $this->fills_cart ) {
 			WC()->cart->empty_cart();
+		}
+		if ( $this->replaced_logging ) {
+			wcpay_get_test_container()->reset_replacement( WCPay\Internal\Logger::class );
+			wcpay_get_test_container()->reset_replacement( WCPay\Internal\LoggerContext::class );
 		}
 
 		// The request context this class fakes must not outlive it: suites that run later
@@ -1089,6 +1100,97 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$_SERVER['HTTP_CART_TOKEN'] = 'not.a.valid.token';
 
 		$this->expect_woopay_request_to_die( 'The Cart-Token on this WooPay request is invalid or expired.' );
+	}
+
+	public function test_rejected_request_dies_once_with_401_while_logging() {
+		$wc_logger = $this->capture_woopay_logs();
+		$wc_logger->expects( $this->once() )
+			->method( 'log' )
+			->with( 'info', 'WooPay request rejected: woopay_request_not_authenticated', $this->anything() );
+		// WordPress 6.3 to 6.7 read the current user while wp_die() sends its no-cache headers.
+		$read_user_in_wp_die = static function ( $handler ) {
+			is_user_logged_in();
+			return $handler;
+		};
+		add_filter( 'wp_die_handler', $read_user_in_wp_die, 11 );
+
+		$runs = 0;
+		try {
+			$this->detect_current_user_through_woopay( $runs );
+			$this->fail( 'Expected the request to be refused, but it was allowed through.' );
+		} catch ( WPDieException $e ) {
+			$this->assertSame( 401, $e->getCode() );
+		} finally {
+			remove_filter( 'wp_die_handler', $read_user_in_wp_die, 11 );
+		}
+
+		$this->assertSame( 1, $runs );
+		$this->assertSame( 0, get_current_user_id() );
+	}
+
+	public function test_cart_token_without_a_nonce_resolves_once_as_guest_while_logging() {
+		$shopper                    = self::factory()->user->create_and_get();
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$this->setup_session( $shopper->ID );
+		$wc_logger = $this->capture_woopay_logs();
+		$wc_logger->expects( $this->once() )
+			->method( 'log' )
+			->with( 'info', $this->stringStartsWith( 'WooPay Cart-Token rejected:' ), $this->anything() );
+
+		$runs = 0;
+		$this->detect_current_user_through_woopay( $runs );
+
+		$this->assertSame( 1, $runs );
+		$this->assertSame( 0, get_current_user_id() );
+	}
+
+	/**
+	 * Routes WooPayments log entries to a mock, through a logger context that is not built yet, as at the start of a request.
+	 *
+	 * @return WC_Logger_Interface&MockObject
+	 */
+	private function capture_woopay_logs() {
+		$wc_logger = $this->createMock( WC_Logger_Interface::class );
+		$mode      = $this->createMock( WCPay\Core\Mode::class );
+		$mode->method( 'is_dev' )->willReturn( true );
+
+		$container = wcpay_get_test_container();
+		$container->replace( WCPay\Internal\Logger::class, new WCPay\Internal\Logger( $wc_logger, $mode ) );
+		$container->replace( WCPay\Internal\LoggerContext::class, new WCPay\Internal\LoggerContext() );
+		$this->replaced_logging = true;
+
+		return $wc_logger;
+	}
+
+	/**
+	 * Lets WordPress determine the current user with only WooPay's own filter in front of it.
+	 *
+	 * The filter bails on re-entry, so a regression fails the run count instead of exhausting the stack.
+	 *
+	 * @param int $runs Set to the number of times the filter ran.
+	 */
+	private function detect_current_user_through_woopay( int &$runs ) {
+		$hook          = 'determine_current_user';
+		$woopay_filter = [ WooPay_Session::class, 'determine_current_user_for_woopay' ];
+		$guarded       = static function ( $user ) use ( &$runs ) {
+			if ( ++$runs > 1 ) {
+				return $user;
+			}
+			return WooPay_Session::determine_current_user_for_woopay( $user );
+		};
+		$was_hooked    = remove_filter( $hook, $woopay_filter, 20 );
+		add_filter( $hook, $guarded, 20 );
+		// Forget the current user so WordPress runs `determine_current_user` again; tear_down() resets it.
+		$GLOBALS['current_user'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		try {
+			wp_get_current_user();
+		} finally {
+			remove_filter( $hook, $guarded, 20 );
+			if ( $was_hooked ) {
+				add_filter( $hook, $woopay_filter, 20 );
+			}
+		}
 	}
 
 	/**
