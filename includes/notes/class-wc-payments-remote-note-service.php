@@ -17,6 +17,23 @@ class WC_Payments_Remote_Note_Service {
 	const NOTE_NAME_PREFIX = 'wc-payments-remote-notes-';
 
 	/**
+	 * Domains that note actions may link to outside of WP Admin, including their subdomains.
+	 * Notes arrive from the server, so the lists are not filterable.
+	 *
+	 * @var string[]
+	 */
+	const ALLOWED_EXTERNAL_DOMAINS = [ 'woo.com', 'woocommerce.com' ];
+
+	/**
+	 * Hosts that note actions may link to, matched exactly. Subdomains of wordpress.com are
+	 * user sites, so only the listed hosts are allowed. Opt-out and unsubscribe links redirect
+	 * to public-api.wordpress.com.
+	 *
+	 * @var string[]
+	 */
+	const ALLOWED_EXTERNAL_HOSTS = [ 'wordpress.com', 'public-api.wordpress.com' ];
+
+	/**
 	 * Notes data store.
 	 *
 	 * @var WC_Data_Store
@@ -90,7 +107,10 @@ class WC_Payments_Remote_Note_Service {
 				} elseif ( isset( $action['url_is_admin'] ) && (bool) $action['url_is_admin'] ) {
 					$url = admin_url( $action['url'] );
 				} else {
-					throw new Rest_Request_Exception( 'Invalid note.' );
+					$url = $this->get_allowed_external_url( $action['url'] );
+					if ( null === $url ) {
+						throw new Rest_Request_Exception( 'Invalid note.' );
+					}
 				}
 
 				$note->add_action(
@@ -104,6 +124,53 @@ class WC_Payments_Remote_Note_Service {
 		}
 
 		return $note;
+	}
+
+	/**
+	 * Returns the URL to link a note action to, if it is an HTTPS URL on an allowed host, or on an
+	 * allowed domain or its subdomains.
+	 *
+	 * @param mixed $url URL from the note action.
+	 *
+	 * @return string|null The sanitized URL, or null if the note action may not link to it.
+	 */
+	private function get_allowed_external_url( $url ): ?string {
+		// Require an explicit scheme, as esc_url_raw() would add one to e.g. `woocommerce.com/page`.
+		if ( ! is_string( $url ) || 0 !== stripos( $url, 'https://' ) ) {
+			return null;
+		}
+
+		// Note::add_action() sanitizes the URL too. Checking the sanitized URL checks the link the
+		// merchant opens, as sanitizing encodes or strips characters and lowercases the scheme.
+		$sanitized_url = esc_url_raw( $url, [ 'https' ] );
+		$parts         = wp_parse_url( $sanitized_url );
+		if (
+			! is_array( $parts )
+			|| 'https' !== ( $parts['scheme'] ?? '' )
+			|| ! isset( $parts['host'] )
+			|| isset( $parts['user'] )
+			|| isset( $parts['pass'] )
+		) {
+			return null;
+		}
+
+		// Sanitizing leaves characters such as `%` and `|` in the host, which browsers cannot open.
+		$host = strtolower( $parts['host'] );
+		if ( ! preg_match( '/^[a-z0-9-]+(\.[a-z0-9-]+)*$/', $host ) ) {
+			return null;
+		}
+
+		if ( in_array( $host, self::ALLOWED_EXTERNAL_HOSTS, true ) ) {
+			return $sanitized_url;
+		}
+
+		foreach ( self::ALLOWED_EXTERNAL_DOMAINS as $domain ) {
+			if ( $host === $domain || str_ends_with( $host, '.' . $domain ) ) {
+				return $sanitized_url;
+			}
+		}
+
+		return null;
 	}
 
 	/**
