@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep WooPay off after onboarding when the merchant turned it off.

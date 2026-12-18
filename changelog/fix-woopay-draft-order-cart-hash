@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Only resume a WooPay direct checkout draft order when it matches the cart.
