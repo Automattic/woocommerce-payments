@@ -25,6 +25,11 @@ class WC_Payments_Notes_Klarna_Auto_Enabled {
 	const NOTE_NAME = 'wc-payments-notes-klarna-auto-enabled';
 
 	/**
+	 * Explains the change to merchants whose store had Klarna turned on automatically.
+	 */
+	const LEARN_MORE_URL = 'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/klarna-existing-stores-2027/';
+
+	/**
 	 * Get the note. Added in the request that turns Klarna on, so the running version is the one that did.
 	 *
 	 * @return Note
@@ -39,10 +44,13 @@ class WC_Payments_Notes_Klarna_Auto_Enabled {
 			WC_Payments_Utils::esc_interpolated_html(
 				sprintf(
 					/* translators: %s: WooPayments version, e.g. 11.4.0. */
-					__( "Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime in your <a>WooPayments settings</a>.", 'woocommerce-payments' ),
+					__( "Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime in your <settings_link>WooPayments settings</settings_link>. <learn_more_link>Learn more</learn_more_link>", 'woocommerce-payments' ),
 					WCPAY_VERSION_NUMBER
 				),
-				[ 'a' => '<a href="' . esc_url( $settings_url ) . '">' ]
+				[
+					'settings_link'   => '<a href="' . esc_url( $settings_url ) . '">',
+					'learn_more_link' => '<a href="' . esc_url( self::LEARN_MORE_URL ) . '" rel="noopener noreferrer" target="_blank">',
+				]
 			)
 		);
 		$note->set_content_data( (object) [] );

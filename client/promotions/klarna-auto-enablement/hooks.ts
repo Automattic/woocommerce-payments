@@ -22,6 +22,12 @@ export const klarnaSettingsUrl = getAdminUrl( {
 } );
 
 /**
+ * Explains the change to merchants whose store had Klarna turned on automatically.
+ */
+export const klarnaLearnMoreUrl =
+	'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/klarna-existing-stores-2027/';
+
+/**
  * Re-renders the mounted notices once they are dismissed, e.g. the settings page's top notice when Klarna is
  * unchecked in its row.
  */

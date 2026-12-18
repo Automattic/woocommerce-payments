@@ -39,8 +39,15 @@
 	.wcpay-banner-notice__actions {
 		display: flex;
 		flex-wrap: wrap;
+		// Centred on the 32px buttons, the link's 20px line sits level with the buttons' text.
+		align-items: center;
 		gap: 12px;
 		margin-top: 8px;
+
+		.wcpay-klarna-auto-enablement-notice__learn-more {
+			font-size: 13px;
+			line-height: 20px;
+		}
 
 		.components-button {
 			height: 32px;

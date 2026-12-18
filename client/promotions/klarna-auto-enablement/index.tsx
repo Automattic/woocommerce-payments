@@ -3,12 +3,17 @@
  */
 import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
+import { Button, ExternalLink } from '@wordpress/components';
 
 /**
  * Internal dependencies
  */
 import BannerNotice from 'wcpay/components/banner-notice';
-import { klarnaSettingsUrl, useKlarnaAutoEnablementNotice } from './hooks';
+import {
+	klarnaLearnMoreUrl,
+	klarnaSettingsUrl,
+	useKlarnaAutoEnablementNotice,
+} from './hooks';
 import './notice.scss';
 
 /**
@@ -16,6 +21,9 @@ import './notice.scss';
  *
  * "Leave Klarna on" and the close button dismiss every notice. "Turn off in Settings" only
  * navigates: the notice stays until Klarna is actually disabled.
+ *
+ * The actions row is rendered here rather than through `BannerNotice`'s `actions`, which only renders buttons,
+ * so "Learn more" can sit in the same row. It keeps `BannerNotice`'s class and button props.
  */
 const KlarnaAutoEnablementNotice: React.FC = () => {
 	const { notice, dismiss } = useKlarnaAutoEnablementNotice();
@@ -29,17 +37,6 @@ const KlarnaAutoEnablementNotice: React.FC = () => {
 			className="wcpay-klarna-auto-enablement-notice"
 			icon
 			onRemove={ dismiss }
-			actions={ [
-				{
-					label: __( 'Leave Klarna on', 'woocommerce-payments' ),
-					variant: 'primary',
-					onClick: dismiss,
-				},
-				{
-					label: __( 'Turn off in Settings', 'woocommerce-payments' ),
-					url: klarnaSettingsUrl,
-				},
-			] }
 		>
 			<p className="wcpay-klarna-auto-enablement-notice__title">
 				{ __(
@@ -57,6 +54,28 @@ const KlarnaAutoEnablementNotice: React.FC = () => {
 					notice.pluginVersion
 				) }
 			</p>
+			<div className="wcpay-banner-notice__actions">
+				<Button
+					variant="primary"
+					onClick={ dismiss }
+					__next40pxDefaultSize
+				>
+					{ __( 'Leave Klarna on', 'woocommerce-payments' ) }
+				</Button>
+				<Button
+					variant="link"
+					href={ klarnaSettingsUrl }
+					__next40pxDefaultSize
+				>
+					{ __( 'Turn off in Settings', 'woocommerce-payments' ) }
+				</Button>
+				<ExternalLink
+					className="wcpay-klarna-auto-enablement-notice__learn-more"
+					href={ klarnaLearnMoreUrl }
+				>
+					{ __( 'Learn more', 'woocommerce-payments' ) }
+				</ExternalLink>
+			</div>
 		</BannerNotice>
 	);
 };

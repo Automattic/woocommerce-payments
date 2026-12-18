@@ -88,6 +88,21 @@ describe( 'KlarnaAutoEnablementNotice', () => {
 		);
 	} );
 
+	it( 'links "Learn more" to the Klarna document in a new tab, in the actions row', () => {
+		render( <KlarnaAutoEnablementNotice /> );
+
+		const learnMore = screen.getByRole( 'link', { name: /^Learn more/ } );
+		expect( learnMore ).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/klarna-existing-stores-2027/'
+		);
+		expect( learnMore ).toHaveAttribute( 'target', '_blank' );
+		expect( learnMore.parentElement ).toBe(
+			screen.getByRole( 'button', { name: 'Leave Klarna on' } )
+				.parentElement
+		);
+	} );
+
 	it( 'announces the notice to screen readers', () => {
 		render( <KlarnaAutoEnablementNotice /> );
 
