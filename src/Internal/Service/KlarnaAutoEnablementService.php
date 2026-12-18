@@ -110,6 +110,13 @@ class KlarnaAutoEnablementService {
 	private $logger;
 
 	/**
+	 * Account data from a refresh that came before `wp_loaded`, waiting for it.
+	 *
+	 * @var array|null
+	 */
+	private $account_waiting_for_load;
+
+	/**
 	 * KlarnaAutoEnablementService constructor.
 	 *
 	 * @param PaymentMethodCapabilityRequestService $capability_request_service Capability request service.
@@ -160,11 +167,32 @@ class KlarnaAutoEnablementService {
 			return;
 		}
 
+		// An expired account cache is refreshed as early as `setup_theme` or during Multi-Currency's `init`, before
+		// Multi-Currency, Action Scheduler and the gateway list are ready. Their checks would answer wrongly then.
+		if ( ! did_action( 'wp_loaded' ) ) {
+			if ( null === $this->account_waiting_for_load ) {
+				add_action( 'wp_loaded', [ $this, 'start_after_load' ] );
+			}
+			$this->account_waiting_for_load = $account;
+			return;
+		}
+
 		try {
 			$this->start( $account );
 		} catch ( \Throwable $e ) {
 			$this->logger->warning( 'Klarna auto-enablement: starting failed: ' . $e->getMessage() );
 		}
+	}
+
+	/**
+	 * Action callback: starts the promotion for an account refreshed before `wp_loaded`.
+	 *
+	 * @return void
+	 */
+	public function start_after_load(): void {
+		$account                        = $this->account_waiting_for_load;
+		$this->account_waiting_for_load = null;
+		$this->maybe_start( $account );
 	}
 
 	/**
@@ -396,7 +424,15 @@ class KlarnaAutoEnablementService {
 			$this->end( $state, self::STATUS_SKIPPED, 'currency_required' );
 			return;
 		}
-		if ( $this->has_other_klarna_gateway() ) {
+		try {
+			$has_other_klarna_gateway = $this->has_other_klarna_gateway();
+		} catch ( \Throwable $e ) {
+			// Other plugins' gateways are built here; one failing in a background request may well work next time.
+			$this->logger->warning( 'Klarna auto-enablement: checking other Klarna gateways failed: ' . $e->getMessage() );
+			$this->retry_later( $state, 'duplicate_check_failed' );
+			return;
+		}
+		if ( $has_other_klarna_gateway ) {
 			$this->end( $state, self::STATUS_SKIPPED, 'duplicate_gateway' );
 			return;
 		}

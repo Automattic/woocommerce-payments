@@ -14,6 +14,7 @@ use WC_Payments;
 use WC_Payments_Account;
 use WC_Payments_Notes_Klarna_Auto_Enabled;
 use WCPay\Core\Mode;
+use WCPay\Duplicates_Detection_Service;
 use WCPay\Internal\Logger;
 use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Service\KlarnaAutoEnablementService;
@@ -36,6 +37,7 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	const PAYMENT_METHOD                      = 'klarna';
 	const CAPABILITY_KEY                      = 'klarna_payments';
 	const SETTINGS_KEY                        = 'woocommerce_test_gateway_settings';
+	const MAIN_GATEWAY_ID                     = 'wcpay_klarna_auto_enablement_test_main';
 	const DUE_RETRY_STATE                     = [
 		'status'   => 'requested',
 		'attempts' => 1,
@@ -122,9 +124,9 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	private $wcpay_enabled;
 
 	/**
-	 * Enabled Klarna gateways of other plugins.
+	 * Enabled Klarna gateways of other plugins, or null when looking them up fails.
 	 *
-	 * @var string[]
+	 * @var string[]|null
 	 */
 	private $other_klarna_gateways;
 
@@ -973,6 +975,146 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$this->assertEqualsWithDelta( time() + DAY_IN_SECONDS, $state['retry_at'], 5 );
 	}
 
+	public function test_refresh_before_load_starts_once_loaded() {
+		global $wp_actions, $wp_filter;
+		$this->sut->init_hooks();
+		$scheduled = 0;
+		$this->mock_capability_request_service->method( 'schedule_request' )->willReturnCallback(
+			function () use ( &$scheduled ) {
+				++$scheduled;
+				return true;
+			}
+		);
+		$loaded_count  = $wp_actions['wp_loaded'] ?? null;
+		$load_handlers = $wp_filter['wp_loaded'] ?? null;
+		unset( $wp_actions['wp_loaded'], $wp_filter['wp_loaded'] );
+
+		try {
+			// As the expired account cache is refreshed at `setup_theme`, and again later in the same request.
+			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the account service does.
+			do_action( 'woocommerce_payments_account_refreshed', self::LIVE_ACCOUNT );
+			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the documented action as the account service does.
+			do_action( 'woocommerce_payments_account_refreshed', self::LIVE_ACCOUNT );
+
+			$this->assertSame( 0, $scheduled );
+			$this->assertFalse( get_option( self::OPTION_NAME ) );
+
+			// phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- Fires the core action.
+			do_action( 'wp_loaded' );
+		} finally {
+			$wp_actions['wp_loaded'] = $loaded_count; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the count the test set aside.
+			if ( null === $load_handlers ) {
+				unset( $wp_filter['wp_loaded'] );
+			} else {
+				$wp_filter['wp_loaded'] = $load_handlers; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restores the handlers the test set aside.
+			}
+		}
+
+		$this->assertSame( 1, $scheduled );
+		$this->assertSame( [ 'status' => 'requested' ], get_option( self::OPTION_NAME ) );
+	}
+
+	public function test_activation_tries_again_later_when_checking_other_klarna_gateways_fails() {
+		$this->set_requested_state();
+		$this->other_klarna_gateways = null;
+		$this->mock_logger->expects( $this->once() )->method( 'warning' )->with( 'Klarna auto-enablement: checking other Klarna gateways failed: Gateway failed.' );
+
+		$this->sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+		$this->assertFalse( $this->payment_method_gateway_enabled );
+		$state = get_option( self::OPTION_NAME );
+		$this->assertSame( 'requested', $state['status'] );
+		$this->assertSame( 1, $state['attempts'] );
+	}
+
+	public function test_refresh_skips_store_with_another_plugins_klarna_gateway() {
+		// Klarna Checkout for WooCommerce, whose ID names no payment method.
+		$other_gateway          = new class() extends \WC_Payment_Gateway {};
+		$other_gateway->id      = 'kco';
+		$other_gateway->enabled = 'yes';
+		$gateway                = $this->create_main_gateway_with_stored_settings( [ $other_gateway ] );
+		$sut                    = $this->create_service_for_gateway( $gateway );
+		$this->mock_capability_request_service->expects( $this->never() )->method( 'schedule_request' );
+
+		try {
+			update_option( $gateway->get_option_key(), [ 'enabled' => 'yes' ] );
+			$gateway->init_settings();
+
+			$sut->maybe_start( self::LIVE_ACCOUNT );
+		} finally {
+			delete_option( $gateway->get_option_key() );
+		}
+
+		$this->assertSame(
+			[
+				'status' => 'skipped',
+				'reason' => 'duplicate_gateway',
+			],
+			get_option( self::OPTION_NAME )
+		);
+	}
+
+	/**
+	 * @dataProvider provider_main_gateway_settings_saved_meanwhile
+	 *
+	 * @param array $saved_settings Main gateway settings another request saved during the remote calls.
+	 * @param array $expected_state Expected state, apart from `retry_at`.
+	 */
+	public function test_activation_checks_main_gateway_settings_saved_by_another_request( array $saved_settings, array $expected_state ) {
+		$gateway        = $this->create_main_gateway_with_stored_settings();
+		$klarna_gateway = $this->create_gateway_with_stored_settings();
+		$sut            = $this->create_service_for_gateway( $gateway, $klarna_gateway );
+		$this->set_requested_state();
+
+		try {
+			update_option(
+				$gateway->get_option_key(),
+				[
+					'enabled'                        => 'yes',
+					'upe_enabled_payment_method_ids' => [ 'card' ],
+				]
+			);
+			// Loaded when the job started.
+			$gateway->init_settings();
+			$this->save_option_in_another_request( $gateway->get_option_key(), $saved_settings );
+
+			$sut->handle_capability_request_completed( self::PAYMENT_METHOD, 'active', self::ACCOUNT_FLAG );
+
+			$state = $this->get_option_from_database( self::OPTION_NAME );
+			unset( $state['retry_at'] );
+			$this->assertSame( $expected_state, $state );
+			$this->assertSame( $saved_settings, $this->get_option_from_database( $gateway->get_option_key() ) );
+		} finally {
+			delete_option( $gateway->get_option_key() );
+			delete_option( $klarna_gateway->get_option_key() );
+		}
+	}
+
+	public function provider_main_gateway_settings_saved_meanwhile(): array {
+		return [
+			'WooPayments disabled' => [
+				[
+					'enabled'                        => 'no',
+					'upe_enabled_payment_method_ids' => [ 'card' ],
+				],
+				[
+					'status'   => 'requested',
+					'attempts' => 1,
+				],
+			],
+			'Klarna enabled'       => [
+				[
+					'enabled'                        => 'yes',
+					'upe_enabled_payment_method_ids' => [ 'card', 'klarna' ],
+				],
+				[
+					'status' => 'skipped',
+					'reason' => 'already_enabled',
+				],
+			],
+		];
+	}
+
 	public function test_activation_skips_when_another_klarna_gateway_was_enabled_meanwhile() {
 		$this->set_requested_state();
 		$this->other_klarna_gateways = [ 'kco' ];
@@ -1201,17 +1343,60 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Creates the service for a live store whose Klarna and main gateway is the given one.
+	 * Creates a main gateway that runs its own checks on settings it loads and saves like a real one, under a test
+	 * option, and looks for other plugins' gateways among the given ones.
 	 *
-	 * @param WC_Payment_Gateway_WCPay $gateway Gateway.
+	 * @param \WC_Payment_Gateway[] $registered_gateways Gateways registered with WooCommerce.
+	 *
+	 * @return WC_Payment_Gateway_WCPay|MockObject
+	 */
+	private function create_main_gateway_with_stored_settings( array $registered_gateways = [] ) {
+		$gateway = $this->getMockBuilder( WC_Payment_Gateway_WCPay::class )
+			->disableOriginalConstructor()
+			->onlyMethods( [ 'get_upe_available_payment_methods', 'get_account_domestic_currency' ] )
+			->getMock();
+		$gateway->method( 'get_upe_available_payment_methods' )->willReturn( [ 'card', self::PAYMENT_METHOD ] );
+		$gateway->method( 'get_account_domestic_currency' )->willReturn( self::ACCOUNT_CURRENCY );
+		$gateway->id = self::MAIN_GATEWAY_ID;
+		$this->set_private_property( $gateway, 'stripe_id', 'card' );
+
+		$detection_service = new Duplicates_Detection_Service();
+		$this->set_private_property( $detection_service, 'registered_gateways', $registered_gateways );
+		$this->set_private_property( $gateway, 'duplicate_payment_methods_detection_service', $detection_service );
+
+		return $gateway;
+	}
+
+	/**
+	 * Sets a property a test can't reach otherwise.
+	 *
+	 * @param object $instance Object.
+	 * @param string $name     Property name.
+	 * @param mixed  $value    Value.
+	 */
+	private function set_private_property( $instance, string $name, $value ): void {
+		$property = new \ReflectionProperty( $instance, $name );
+		$property->setAccessible( true );
+		$property->setValue( $instance, $value );
+	}
+
+	/**
+	 * Creates the service for a live store with the given main gateway, also Klarna's unless another is given.
+	 *
+	 * @param WC_Payment_Gateway_WCPay      $gateway        Main gateway.
+	 * @param WC_Payment_Gateway_WCPay|null $klarna_gateway Klarna's gateway.
 	 *
 	 * @return KlarnaAutoEnablementService
 	 */
-	private function create_service_for_gateway( WC_Payment_Gateway_WCPay $gateway ): KlarnaAutoEnablementService {
-		$legacy_proxy = $this->createMock( LegacyProxy::class );
+	private function create_service_for_gateway( WC_Payment_Gateway_WCPay $gateway, WC_Payment_Gateway_WCPay $klarna_gateway = null ): KlarnaAutoEnablementService {
+		$klarna_gateway = $klarna_gateway ?? $gateway;
+		$legacy_proxy   = $this->createMock( LegacyProxy::class );
 		$legacy_proxy->method( 'call_static' )->willReturnCallback(
-			function ( $class_name, $method_name ) use ( $gateway ) {
-				return 'get_payment_gateway_by_id' === $method_name ? $gateway : [ self::PAYMENT_METHOD => $gateway ];
+			function ( $class_name, $method_name ) use ( $gateway, $klarna_gateway ) {
+				return 'get_payment_gateway_by_id' === $method_name ? $klarna_gateway : [
+					'card'               => $gateway,
+					self::PAYMENT_METHOD => $klarna_gateway,
+				];
 			}
 		);
 		$mock_mode = $this->createMock( Mode::class );
@@ -1301,6 +1486,9 @@ class KlarnaAutoEnablementServiceTest extends WCPAY_UnitTestCase {
 		$gateway->method( 'find_other_plugin_gateways' )->willReturnCallback(
 			function ( $payment_method_id ) {
 				$this->assertSame( 'klarna', $payment_method_id );
+				if ( null === $this->other_klarna_gateways ) {
+					throw new \Exception( 'Gateway failed.' );
+				}
 				return $this->other_klarna_gateways;
 			}
 		);
