@@ -321,6 +321,7 @@ describe( 'PaymentDetailsSummary', () => {
 		await userEvent.click(
 			await screen.findByRole( 'menuitem', { name: 'Refund in full' } )
 		);
+
 		expect(
 			await screen.findByText( /This will issue a full refund of/ )
 		).toHaveTextContent(
@@ -1449,7 +1450,7 @@ describe( 'PaymentDetailsSummary', () => {
 	} );
 
 	describe( 'order missing notice', () => {
-		test( 'renders notice if order missing', () => {
+		test( 'renders notice if order missing', async () => {
 			const charge = getBaseCharge();
 			charge.order = null;
 
@@ -1463,7 +1464,9 @@ describe( 'PaymentDetailsSummary', () => {
 
 			expect( container ).toMatchSnapshot();
 
-			userEvent.click( screen.getByRole( 'button', { name: 'Refund' } ) );
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Refund' } )
+			);
 			const dialog = screen.getByRole( 'dialog', {
 				name: 'Refund transaction',
 			} );
@@ -1475,9 +1478,10 @@ describe( 'PaymentDetailsSummary', () => {
 					name: /Go to the order/i,
 				} )
 			).not.toBeInTheDocument();
-			userEvent.click(
+			await userEvent.click(
 				within( dialog ).getByRole( 'button', { name: 'Cancel' } )
 			);
+
 			expect( dialog ).not.toBeInTheDocument();
 		} );
 
@@ -1514,11 +1518,10 @@ describe( 'PaymentDetailsSummary', () => {
 			await act( async () => {
 				renderCharge( getBaseCharge() );
 			} );
-			await act( async () => {
-				await userEvent.click(
-					screen.getByLabelText( 'Transaction actions' )
-				);
-			} );
+			await userEvent.click(
+				screen.getByLabelText( 'Transaction actions' )
+			);
+
 			expect( screen.getByText( 'Refund in full' ) ).toBeInTheDocument();
 		} );
 
@@ -1526,11 +1529,10 @@ describe( 'PaymentDetailsSummary', () => {
 			await act( async () => {
 				renderCharge( { ...getBaseCharge(), amount_refunded: 42 } );
 			} );
-			await act( async () => {
-				await userEvent.click(
-					screen.getByLabelText( 'Transaction actions' )
-				);
-			} );
+			await userEvent.click(
+				screen.getByLabelText( 'Transaction actions' )
+			);
+
 			expect(
 				screen.queryByText( 'Refund in full' )
 			).not.toBeInTheDocument();
@@ -1540,11 +1542,10 @@ describe( 'PaymentDetailsSummary', () => {
 			await act( async () => {
 				renderCharge( getBaseCharge() );
 			} );
-			await act( async () => {
-				await userEvent.click(
-					screen.getByLabelText( 'Transaction actions' )
-				);
-			} );
+			await userEvent.click(
+				screen.getByLabelText( 'Transaction actions' )
+			);
+
 			expect( screen.getByText( 'Partial refund' ) ).toBeInTheDocument();
 		} );
 

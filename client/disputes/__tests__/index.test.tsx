@@ -5,16 +5,18 @@
 import { render } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 import { useUserPreferences } from '@woocommerce/data';
-import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 import DisputesList from '..';
 import { useDisputes, useDisputesSummary } from 'wcpay/data/disputes';
 import { useSettings } from 'wcpay/data/settings';
 import {
-	installScopedBrowserClock,
 	overrideProperty,
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
@@ -298,7 +300,7 @@ describe( 'Disputes list', () => {
 		test( 'should fetch export after confirmation when download button is selected for unfiltered exports larger than 1000.', async () => {
 			const confirm = jest.fn( () => true );
 			const restoreConfirm = overrideWindowMethod( 'confirm', confirm );
-			const clock = installScopedBrowserClock();
+			const user = setupUserWithFakeTimers();
 			mockUseDisputesSummary.mockReturnValue( {
 				disputesSummary: {
 					count: 1100,
@@ -318,11 +320,7 @@ describe( 'Disputes list', () => {
 					getByRole( 'button', { name: 'Next Page' } )
 				).toBeEnabled();
 
-				await act( async () => {
-					await userEvent.click(
-						getByRole( 'button', { name: 'Export' } )
-					);
-				} );
+				await user.click( getByRole( 'button', { name: 'Export' } ) );
 
 				expect( confirm ).toHaveBeenCalledTimes( 1 );
 				expect( confirm ).toHaveBeenCalledWith(
@@ -337,17 +335,17 @@ describe( 'Disputes list', () => {
 					],
 				] );
 
-				await act( () => clock.advanceByAsync( 1000 ) );
+				await act( () => jest.advanceTimersByTimeAsync( 1000 ) );
 				expect( mockApiFetch ).toHaveBeenNthCalledWith( 2, {
 					method: 'GET',
 					path: '/wc/v3/payments/disputes/download/disputes-export',
 				} );
 
 				unmount();
-				await act( () => clock.advanceByAsync( 1000 ) );
+				await act( () => jest.advanceTimersByTimeAsync( 1000 ) );
 				expect( mockApiFetch ).toHaveBeenCalledTimes( 2 );
 			} finally {
-				await clock.finish( restoreConfirm );
+				await cleanupUserWithFakeTimers( restoreConfirm );
 			}
 		} );
 	} );

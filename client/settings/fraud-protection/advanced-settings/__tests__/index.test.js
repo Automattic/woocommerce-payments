@@ -206,7 +206,7 @@ describe( 'Advanced fraud protection settings', () => {
 		expect( save ).toBeDisabled();
 	} );
 
-	test( 'shows the fetch error and prevents saving even after an edit', () => {
+	test( 'shows the fetch error and prevents saving even after an edit', async () => {
 		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
 			renderPage( 'error' );
 
@@ -222,26 +222,28 @@ describe( 'Advanced fraud protection settings', () => {
 		const avs = page.getByRole( 'checkbox', {
 			name: 'Enable AVS Mismatch filter',
 		} );
-		userEvent.click( avs );
+		await userEvent.click( avs );
 
 		expect( avs ).toBeChecked();
 		expect( save ).toBeDisabled();
-		userEvent.click( save );
+		await userEvent.click( save );
+
 		expect( updateRules ).not.toHaveBeenCalled();
 		expect( updateProtectionLevel ).not.toHaveBeenCalled();
 		expect( saveSettings ).not.toHaveBeenCalled();
 	} );
 
-	test( 'refuses to save a purchase price threshold with its limits reversed', () => {
+	test( 'refuses to save a purchase price threshold with its limits reversed', async () => {
 		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
 			renderPage( [ purchasePriceRule( '1000|USD', '100|USD' ) ] );
 
-		userEvent.click(
+		await userEvent.click(
 			page.getByRole( 'checkbox', { name: 'Enable AVS Mismatch filter' } )
 		);
+
 		expect( save ).toBeEnabled();
 		expect( page.queryByText( validationMessage ) ).not.toBeInTheDocument();
-		userEvent.click( save );
+		await userEvent.click( save );
 
 		expect( page.getByText( validationMessage ) ).toBeVisible();
 		expect( page.getByRole( 'button', { name: 'Close' } ) ).toBeEnabled();
@@ -250,7 +252,7 @@ describe( 'Advanced fraud protection settings', () => {
 		expect( saveSettings ).not.toHaveBeenCalled();
 	} );
 
-	test( 'writes the edited purchase price threshold in minor currency units before saving', () => {
+	test( 'writes the edited purchase price threshold in minor currency units before saving', async () => {
 		const { page, save, saveSettings, updateRules } = renderPage( [
 			purchasePriceRule( '100|USD', '1000|USD' ),
 		] );
@@ -260,10 +262,11 @@ describe( 'Advanced fraud protection settings', () => {
 		const [ minimum, maximum ] = page.getAllByRole( 'textbox' );
 		expect( minimum ).toHaveValue( '1' );
 		expect( maximum ).toHaveValue( '10' );
-		userEvent.clear( minimum );
-		userEvent.type( minimum, '2.5' );
+		await userEvent.clear( minimum );
+		await userEvent.type( minimum, '2.5' );
+
 		expect( save ).toBeEnabled();
-		userEvent.click( save );
+		await userEvent.click( save );
 
 		expect( updateRules.mock.calls ).toStrictEqual( [
 			[
@@ -303,19 +306,19 @@ describe( 'Advanced fraud protection settings', () => {
 		[ ProtectionLevel.ADVANCED, [] ],
 	] )(
 		'saves a risk rule at the %s protection level',
-		( initialLevel, levelUpdates ) => {
+		async ( initialLevel, levelUpdates ) => {
 			const { page, save, saveSettings, updateProtectionLevel } =
 				renderPage(
 					[ purchasePriceRule( '100|USD', '1000|USD' ) ],
 					initialLevel
 				);
 
-			userEvent.click(
+			await userEvent.click(
 				page.getByRole( 'checkbox', {
 					name: 'Enable Address Mismatch filter',
 				} )
 			);
-			userEvent.click( save );
+			await userEvent.click( save );
 
 			expect( saveSettings ).toHaveBeenCalledTimes( 1 );
 			expect( updateProtectionLevel.mock.calls ).toStrictEqual(
@@ -324,7 +327,7 @@ describe( 'Advanced fraud protection settings', () => {
 		}
 	);
 
-	test( 'saves an empty ruleset and returns to basic protection when the last rule is disabled', () => {
+	test( 'saves an empty ruleset and returns to basic protection when the last rule is disabled', async () => {
 		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
 			renderPage(
 				[ purchasePriceRule( '100|USD', '1000|USD' ) ],
@@ -335,9 +338,10 @@ describe( 'Advanced fraud protection settings', () => {
 			name: 'Enable Purchase Price Threshold filter',
 		} );
 		expect( filter ).toBeChecked();
-		userEvent.click( filter );
+		await userEvent.click( filter );
+
 		expect( filter ).not.toBeChecked();
-		userEvent.click( save );
+		await userEvent.click( save );
 
 		expect( updateRules.mock.calls ).toStrictEqual( [ [ [] ] ] );
 		expect( updateProtectionLevel.mock.calls ).toStrictEqual( [
