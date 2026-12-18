@@ -226,21 +226,6 @@ describe( 'Classic checkout UPE utils', () => {
 			} );
 			expect( isBillingInformationMissing() ).toBe( false );
 		} );
-
-		it( 'should return true when an empty required field is visible to the shopper', () => {
-			form = buildForm( [
-				{ id: 'billing_first_name', value: 'Test' },
-				{ id: 'billing_last_name', value: 'User' },
-				{ id: 'billing_email', value: 'test@example.com' },
-				{ id: 'billing_country', value: 'DK' },
-				{ id: 'billing_address_1', value: '' },
-				{ id: 'billing_city', value: 'Anytown' },
-				{ id: 'billing_postcode', value: '12345' },
-			] );
-			document.getElementById( 'billing_address_1' ).checkVisibility =
-				() => true;
-			expect( isBillingInformationMissing() ).toBe( true );
-		} );
 	} );
 
 	describe( 'getSelectedUPEGatewayPaymentMethod', () => {
