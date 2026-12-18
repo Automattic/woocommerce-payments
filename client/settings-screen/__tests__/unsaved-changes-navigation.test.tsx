@@ -9,8 +9,10 @@ import { dispatch, select } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import { getInAppSettingsPath } from '../unsaved-changes-navigation';
-import { FraudRulesLink } from '../fraud-rules-link';
+import {
+	FraudRulesLink,
+	getInAppSettingsPath,
+} from '../unsaved-changes-navigation';
 
 jest.mock( '@wordpress/data', () => ( {
 	select: jest.fn(),

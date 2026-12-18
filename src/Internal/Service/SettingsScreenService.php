@@ -188,33 +188,26 @@ class SettingsScreenService {
 	 * @return string|null
 	 */
 	public static function resolve_classic_redirect_url( array $query_params ): ?string {
-		$page = isset( $query_params['page'] ) && is_string( $query_params['page'] ) ? $query_params['page'] : '';
+		$param = static fn( string $key ): string => isset( $query_params[ $key ] ) && is_string( $query_params[ $key ] ) ? $query_params[ $key ] : '';
+		$page  = $param( 'page' );
 
 		if ( 'wc-admin' === $page ) {
-			$path = isset( $query_params['path'] ) && is_string( $query_params['path'] ) ? $query_params['path'] : '';
-			if ( '/payments/fraud-protection' === $path ) {
-				return self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) );
-			}
+			return '/payments/fraud-protection' === $param( 'path' )
+				? self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) )
+				: null;
+		}
+
+		if ( 'wc-settings' !== $page || 'checkout' !== $param( 'tab' ) ) {
 			return null;
 		}
 
-		if ( 'wc-settings' !== $page ) {
-			return null;
-		}
-
-		$tab     = isset( $query_params['tab'] ) && is_string( $query_params['tab'] ) ? $query_params['tab'] : '';
-		$section = isset( $query_params['section'] ) && is_string( $query_params['section'] ) ? $query_params['section'] : '';
-		if ( 'checkout' !== $tab ) {
-			return null;
-		}
-
+		$section    = $param( 'section' );
 		$gateway_id = WC_Payment_Gateway_WCPay::GATEWAY_ID;
 		if ( $gateway_id !== $section && 0 !== strpos( $section, $gateway_id . '_' ) ) {
 			return null;
 		}
 
-		$method = isset( $query_params['method'] ) && is_string( $query_params['method'] ) ? $query_params['method'] : '';
-		return self::get_url_for_method( $method );
+		return self::get_url_for_method( $param( 'method' ) );
 	}
 
 	/**
@@ -398,12 +391,7 @@ class SettingsScreenService {
 		}
 
 		$descriptions = array_map(
-			static fn( string $id ): array => [
-				'id'       => $id,
-				'type'     => 'text',
-				'label'    => __( 'Description', 'woocommerce-payments' ),
-				'readOnly' => true,
-			],
+			[ $this, 'read_only_field' ],
 			[ ...array_values( self::CARD_DESCRIPTIONS ), 'account_details_summary', 'account_status_notice', 'payout_bank_account', 'payout_schedule_notice', 'test_account_notice', 'fraud_protection_error', 'fraud_rules_link' ]
 		);
 
@@ -487,10 +475,6 @@ class SettingsScreenService {
 	 * @return mixed
 	 */
 	public function get_view_config( $config ) {
-		if ( ! is_object( $config ) || ! is_callable( [ $config, 'merge' ] ) ) {
-			return $config;
-		}
-
 		$payout_schedule = [
 			'id'       => 'payout-schedule',
 			'layout'   => [ 'type' => 'row' ],
@@ -532,18 +516,7 @@ class SettingsScreenService {
 			$fields[] = $this->collapsible_card( $id, $label, $children );
 		}
 
-		return $config->merge(
-			[
-				'form' => [
-					'layout' => [
-						'type'          => 'regular',
-						'labelPosition' => 'top',
-					],
-					'fields' => $fields,
-				],
-			],
-			1
-		);
+		return $this->merge_form_config( $config, $fields );
 	}
 
 	/**
@@ -642,13 +615,7 @@ class SettingsScreenService {
 	 * @return array[]
 	 */
 	public function get_subpage_fields( string $method ): array {
-		$read_only = static fn( string $id ): array => [
-			'id'       => $id,
-			'type'     => 'text',
-			'label'    => __( 'Description', 'woocommerce-payments' ),
-			'readOnly' => true,
-		];
-		$select    = fn( string $id, string $label, string $edit ): array => [
+		$select = fn( string $id, string $label, string $edit ): array => [
 			'id'       => $id,
 			'type'     => 'text',
 			'label'    => $label,
@@ -656,7 +623,7 @@ class SettingsScreenService {
 			'elements' => $this->format_select_elements( $this->get_form_field_options( $id ) ),
 		];
 
-		$fields = [ $read_only( "{$method}_placement_description" ) ];
+		$fields = [ $this->read_only_field( "{$method}_placement_description" ) ];
 		foreach ( [
 			'product'  => __( 'Show on product page', 'woocommerce-payments' ),
 			'cart'     => __( 'Show on cart page', 'woocommerce-payments' ),
@@ -688,11 +655,11 @@ class SettingsScreenService {
 				'label' => __( 'Checkout policies', 'woocommerce-payments' ),
 				'Edit'  => 'textarea',
 			];
-			$fields[] = $read_only( 'woopay_checkout_preview' );
+			$fields[] = $this->read_only_field( 'woopay_checkout_preview' );
 		}
 
 		if ( 'amazon_pay' !== $method ) {
-			$fields[] = $read_only( 'button_style_description' );
+			$fields[] = $this->read_only_field( 'button_style_description' );
 			$fields[] = $select( 'payment_request_button_type', __( 'Button label', 'woocommerce-payments' ), 'select' );
 			$fields[] = $select( 'payment_request_button_size', __( 'Button size', 'woocommerce-payments' ), 'radio' );
 			$fields[] = $select( 'payment_request_button_theme', __( 'Theme', 'woocommerce-payments' ), 'radio' );
@@ -701,7 +668,7 @@ class SettingsScreenService {
 				'type'  => 'integer',
 				'label' => __( 'Corner radius', 'woocommerce-payments' ),
 			];
-			$fields[] = $read_only( 'button_preview' );
+			$fields[] = $this->read_only_field( 'button_preview' );
 		}
 
 		return $fields;
@@ -715,10 +682,6 @@ class SettingsScreenService {
 	 * @return mixed
 	 */
 	public function get_subpage_view_config( $config, string $method ) {
-		if ( ! is_object( $config ) || ! is_callable( [ $config, 'merge' ] ) ) {
-			return $config;
-		}
-
 		$cards = [
 			$this->collapsible_card( 'placement', __( 'Button placement', 'woocommerce-payments' ), [ $this->unlabelled_field( "{$method}_placement_description" ), "{$method}_on_product", "{$method}_on_cart", "{$method}_on_checkout" ] ),
 		];
@@ -729,18 +692,7 @@ class SettingsScreenService {
 			$cards[] = $this->collapsible_card( 'button-style', __( 'Button style', 'woocommerce-payments' ), [ $this->unlabelled_field( 'button_style_description' ), 'payment_request_button_type', 'payment_request_button_size', 'payment_request_button_theme', 'payment_request_button_border_radius', $this->unlabelled_field( 'button_preview' ) ] );
 		}
 
-		return $config->merge(
-			[
-				'form' => [
-					'layout' => [
-						'type'          => 'regular',
-						'labelPosition' => 'top',
-					],
-					'fields' => $cards,
-				],
-			],
-			1
-		);
+		return $this->merge_form_config( $config, $cards );
 	}
 
 	/**
@@ -766,22 +718,7 @@ class SettingsScreenService {
 	 * @return mixed
 	 */
 	public function get_fraud_protection_view_config( $config ) {
-		if ( ! is_object( $config ) || ! is_callable( [ $config, 'merge' ] ) ) {
-			return $config;
-		}
-
-		return $config->merge(
-			[
-				'form' => [
-					'layout' => [
-						'type'          => 'regular',
-						'labelPosition' => 'none',
-					],
-					'fields' => [ 'advanced_fraud_protection_settings' ],
-				],
-			],
-			1
-		);
+		return $this->merge_form_config( $config, [ 'advanced_fraud_protection_settings' ], 'none' );
 	}
 
 	/**
@@ -907,6 +844,48 @@ class SettingsScreenService {
 			],
 			array_keys( $options ),
 			$options
+		);
+	}
+
+	/**
+	 * Builds a read-only text field entry for descriptions, notices, and previews.
+	 *
+	 * @param string $id Field ID.
+	 * @return array
+	 */
+	private function read_only_field( string $id ): array {
+		return [
+			'id'       => $id,
+			'type'     => 'text',
+			'label'    => __( 'Description', 'woocommerce-payments' ),
+			'readOnly' => true,
+		];
+	}
+
+	/**
+	 * Merges a DataForm layout into a View Config container when it supports `merge()`.
+	 *
+	 * @param mixed                    $config         The View Config container.
+	 * @param array<int, string|array> $fields         Top-level form fields or cards.
+	 * @param string                   $label_position Default form label position.
+	 * @return mixed
+	 */
+	private function merge_form_config( $config, array $fields, string $label_position = 'top' ) {
+		if ( ! is_object( $config ) || ! is_callable( [ $config, 'merge' ] ) ) {
+			return $config;
+		}
+
+		return $config->merge(
+			[
+				'form' => [
+					'layout' => [
+						'type'          => 'regular',
+						'labelPosition' => $label_position,
+					],
+					'fields' => $fields,
+				],
+			],
+			1
 		);
 	}
 

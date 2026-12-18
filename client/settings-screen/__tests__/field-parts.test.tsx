@@ -264,16 +264,14 @@ describe( 'payout_bank_account visibility', () => {
 			originalSettings;
 	} );
 
-	it( 'hides the bank account block when accountLink is absent', () => {
+	it( 'shows the bank account block only when accountLink is present', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			accountStatus: {},
 		};
 		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
 			false
 		);
-	} );
 
-	it( 'shows the bank account block when accountLink is present', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			accountStatus: {
 				accountLink: 'https://dashboard.stripe.com/express',

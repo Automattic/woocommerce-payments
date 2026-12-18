@@ -18,15 +18,10 @@ import type { Field, Form } from 'dataviews-settings-screen';
 /**
  * Internal dependencies
  */
-import {
-	getInAppSettingsPath,
-	isModifiedClick,
-	UnsavedChangesDialog,
-} from '../unsaved-changes-navigation';
+import type { Settings } from '../shared';
+import { useUnsavedChangesNavigation } from '../unsaved-changes-navigation';
 import { getEntityFields, getEntityFieldsStatus } from './entity-fields';
 import { getCrumbs, getSubPage, SubPage } from './pages';
-
-type Settings = Record< string, unknown >;
 
 const emptyForm: Form = { fields: [] };
 const emptyFields: Field< Settings >[] = [];
@@ -76,7 +71,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const { record, editedRecord, hasEdits, edit, save } =
 		useEntityRecord< Settings >( kind, name, recordId );
 	const navigate = useNavigate();
-	const [ pendingPath, setPendingPath ] = useState< string | null >( null );
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const { form } = useViewConfig( { kind, name } );
 	const [ notice, setNotice ] = useState< {
@@ -118,17 +112,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			await save();
 			// Keep the cached AVS flag in sync after a fraud rules save until the account cache refreshes.
 			const savedRules = data?.advanced_fraud_protection_settings;
-			const fraudProtection = (
-				window as {
-					wcpaySettings?: {
-						accountStatus?: {
-							fraudProtection?: {
-								declineOnAVSFailure?: boolean;
-							};
-						};
-					};
-				}
-			 ).wcpaySettings?.accountStatus?.fraudProtection;
+			const fraudProtection =
+				window.wcpaySettings?.accountStatus?.fraudProtection;
 			if ( Array.isArray( savedRules ) && fraudProtection ) {
 				fraudProtection.declineOnAVSFailure = savedRules.some(
 					( rule: { key?: string } ) =>
@@ -154,32 +139,18 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			} );
 		}
 	};
-	const handleBreadcrumbClickCapture = ( event: React.MouseEvent ) => {
-		if ( ! hasEdits || isModifiedClick( event ) ) {
-			return;
-		}
-		const anchor = ( event.target as HTMLElement | null )?.closest(
-			'a[href]'
-		) as HTMLAnchorElement | null;
-		if ( ! anchor ) {
-			return;
-		}
-		const path = getInAppSettingsPath( anchor.href, recordId );
-		if ( ! path ) {
-			return;
-		}
-		event.preventDefault();
-		event.stopPropagation();
-		setPendingPath( path );
-	};
-	const handleConfirmLeave = () => {
-		if ( record ) {
-			edit( record );
-		}
-		if ( pendingPath ) {
-			navigate( { to: pendingPath } );
-		}
-	};
+	const {
+		handleLinkClick: handleBreadcrumbClickCapture,
+		dialog: unsavedChangesDialog,
+	} = useUnsavedChangesNavigation( {
+		hasEdits: () => hasEdits,
+		onDiscard: () => {
+			if ( record ) {
+				edit( record );
+			}
+		},
+		navigate,
+	} );
 	const hasLoadError = !! loadError;
 	const isReady = ! hasLoadError && !! data && !! form && hasFields;
 	// Notice.List announces only the notices added after it mounts, so notices wait for the list.
@@ -298,15 +269,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					) }
 				</Stack>
 			</Page>
-			<UnsavedChangesDialog
-				open={ pendingPath !== null }
-				onOpenChange={ ( open ) => {
-					if ( ! open ) {
-						setPendingPath( null );
-					}
-				} }
-				onConfirm={ handleConfirmLeave }
-			/>
+			{ unsavedChangesDialog }
 		</>
 	);
 }

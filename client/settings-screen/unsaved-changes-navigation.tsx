@@ -2,6 +2,7 @@
  * External dependencies
  */
 import React, { useState } from 'react';
+import { Button } from '@wordpress/components';
 import { dispatch, select } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 import { AlertDialog } from '@wordpress/ui';
@@ -35,49 +36,106 @@ export const getInAppSettingsPath = (
 	return null;
 };
 
-export const isModifiedClick = ( event: React.MouseEvent ): boolean =>
+const isModifiedClick = ( event: React.MouseEvent ): boolean =>
 	event.metaKey ||
 	event.ctrlKey ||
 	event.shiftKey ||
 	event.altKey ||
 	event.button !== 0;
 
-interface UnsavedChangesDialogProps {
-	open: boolean;
-	onOpenChange: ( open: boolean ) => void;
-	onConfirm: () => void;
-}
+const getClickedSettingsPath = (
+	event: React.MouseEvent,
+	recordId: string
+): string | null => {
+	if ( isModifiedClick( event ) ) {
+		return null;
+	}
+	const anchor = ( event.target as HTMLElement | null )?.closest(
+		'a[href]'
+	) as HTMLAnchorElement | null;
+	if ( ! anchor || anchor.target === '_blank' ) {
+		return null;
+	}
+	return getInAppSettingsPath( anchor.href, recordId );
+};
 
 /**
- * Standard `@wordpress/ui` confirmation dialog shown before in-app navigation when the current
- * settings page has unsaved edits, following Gutenberg's Save & Submit "Unsaved changes on exit"
- * pattern.
+ * Prompts before in-app settings navigation when the current page has unsaved edits, following
+ * Gutenberg's Save & Submit "Unsaved changes on exit" pattern.
  */
-export const UnsavedChangesDialog = ( {
-	open,
-	onOpenChange,
-	onConfirm,
-}: UnsavedChangesDialogProps ) => (
-	<AlertDialog.Root
-		open={ open }
-		onOpenChange={ onOpenChange }
-		onConfirm={ onConfirm }
-	>
-		<AlertDialog.Popup
-			intent="irreversible"
-			title={ __( 'Discard unsaved changes?', 'woocommerce-payments' ) }
-			description={ __(
-				'Your changes will be lost if you leave this page.',
-				'woocommerce-payments'
-			) }
-			confirmButtonText={ __(
-				'Discard changes',
-				'woocommerce-payments'
-			) }
-			cancelButtonText={ __( 'Keep editing', 'woocommerce-payments' ) }
-		/>
-	</AlertDialog.Root>
-);
+export const useUnsavedChangesNavigation = ( {
+	hasEdits,
+	onDiscard,
+	navigate,
+	interceptClean = false,
+}: {
+	hasEdits: () => boolean;
+	onDiscard: () => void;
+	navigate: ( options: { to: string } ) => void;
+	interceptClean?: boolean;
+} ) => {
+	const [ pendingPath, setPendingPath ] = useState< string | null >( null );
+
+	const handleLinkClick = ( event: React.MouseEvent ) => {
+		const dirty = hasEdits();
+		if ( ! dirty && ! interceptClean ) {
+			return;
+		}
+		const path = getClickedSettingsPath(
+			event,
+			wcpaySettingsScreenConfig.recordId
+		);
+		if ( ! path ) {
+			return;
+		}
+		event.preventDefault();
+		if ( dirty ) {
+			event.stopPropagation();
+			setPendingPath( path );
+		} else {
+			navigate( { to: path } );
+		}
+	};
+
+	const dialog = (
+		<AlertDialog.Root
+			open={ pendingPath !== null }
+			onOpenChange={ ( open ) => {
+				if ( ! open ) {
+					setPendingPath( null );
+				}
+			} }
+			onConfirm={ () => {
+				onDiscard();
+				if ( pendingPath ) {
+					navigate( { to: pendingPath } );
+				}
+			} }
+		>
+			<AlertDialog.Popup
+				intent="irreversible"
+				title={ __(
+					'Discard unsaved changes?',
+					'woocommerce-payments'
+				) }
+				description={ __(
+					'Your changes will be lost if you leave this page.',
+					'woocommerce-payments'
+				) }
+				confirmButtonText={ __(
+					'Discard changes',
+					'woocommerce-payments'
+				) }
+				cancelButtonText={ __(
+					'Keep editing',
+					'woocommerce-payments'
+				) }
+			/>
+		</AlertDialog.Root>
+	);
+
+	return { handleLinkClick, dialog };
+};
 
 const useFallbackNavigate =
 	() =>
@@ -87,82 +145,54 @@ const useFallbackNavigate =
 		window.location.assign( url.toString() );
 	};
 
-/**
- * Navigates from the main settings page to a sub-page via `@wordpress/route`, prompting to discard
- * edits first when the main settings record has unsaved changes.
- */
+/** Navigates from the main settings page to a sub-page via `@wordpress/route`, prompting on unsaved edits. */
 export const useMainPageNavigation = () => {
-	const [ pendingPath, setPendingPath ] = useState< string | null >( null );
 	const useRouteNavigate =
 		window.wcpaySettingsScreen?.useNavigate ?? useFallbackNavigate;
 	const navigate = useRouteNavigate();
+	const { kind, recordId } = wcpaySettingsScreenConfig;
 
-	const navigateTo = ( path: string ) => {
-		const { kind, recordId } = wcpaySettingsScreenConfig;
-		const hasEdits = select( 'core' ).hasEditsForEntityRecord(
-			kind,
-			recordId,
-			recordId
-		);
-		if ( hasEdits ) {
-			setPendingPath( path );
-			return;
-		}
-		navigate( { to: path } );
-	};
-
-	const handleLinkClick = ( event: React.MouseEvent ) => {
-		if ( isModifiedClick( event ) ) {
-			return;
-		}
-		const anchor = ( event.target as HTMLElement | null )?.closest(
-			'a[href]'
-		) as HTMLAnchorElement | null;
-		if ( ! anchor || anchor.target === '_blank' ) {
-			return;
-		}
-		const path = getInAppSettingsPath(
-			anchor.href,
-			wcpaySettingsScreenConfig.recordId
-		);
-		if ( ! path ) {
-			return;
-		}
-		event.preventDefault();
-		navigateTo( path );
-	};
-
-	const handleConfirm = () => {
-		const { kind, recordId } = wcpaySettingsScreenConfig;
-		const record = select( 'core' ).getEntityRecord(
-			kind,
-			recordId,
-			recordId
-		) as Record< string, unknown > | undefined;
-		if ( record ) {
-			dispatch( 'core' ).editEntityRecord(
+	return useUnsavedChangesNavigation( {
+		interceptClean: true,
+		navigate,
+		hasEdits: () =>
+			select( 'core' ).hasEditsForEntityRecord(
 				kind,
 				recordId,
+				recordId
+			),
+		onDiscard: () => {
+			const record = select( 'core' ).getEntityRecord(
+				kind,
 				recordId,
-				record
-			);
-		}
-		if ( pendingPath ) {
-			navigate( { to: pendingPath } );
-		}
-	};
+				recordId
+			) as Record< string, unknown > | undefined;
+			if ( record ) {
+				dispatch( 'core' ).editEntityRecord(
+					kind,
+					recordId,
+					recordId,
+					record
+				);
+			}
+		},
+	} );
+};
 
-	const dialog = (
-		<UnsavedChangesDialog
-			open={ pendingPath !== null }
-			onOpenChange={ ( open ) => {
-				if ( ! open ) {
-					setPendingPath( null );
-				}
-			} }
-			onConfirm={ handleConfirm }
-		/>
+export const FraudRulesLink = () => {
+	const { handleLinkClick, dialog } = useMainPageNavigation();
+
+	return (
+		<>
+			<Button
+				variant="secondary"
+				className="wcpay-settings-screen__fraud-rules-link"
+				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
+				onClick={ handleLinkClick }
+			>
+				{ __( 'Configure', 'woocommerce-payments' ) }
+			</Button>
+			{ dialog }
+		</>
 	);
-
-	return { handleLinkClick, dialog };
 };

@@ -1,9 +1,8 @@
 <?php
 /**
- * Stub for the function that adds a route to WooCommerce's experimental settings screen.
+ * Stubs for WooCommerce's experimental settings screen route helpers and WordPress 7.2's Entity Fields API.
  *
- * wp-build generates it in WooCommerce's build output, and WooCommerce only loads it while it loads
- * the screen. `SettingsScreenService` checks that it exists before calling it.
+ * `SettingsScreenService` checks `function_exists()` before calling each function.
  *
  * Consumers: PHPStan (discovered via `phpstan.neon` → `scanFiles`).
  *

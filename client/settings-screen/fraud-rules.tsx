@@ -34,7 +34,7 @@ import {
 	FraudProtectionRule,
 	ProtectionSettingsUI,
 } from '../settings/fraud-protection/interfaces';
-import { EditProps, Settings } from './express-checkout-controls';
+import { EditProps, Settings } from './shared';
 
 type Ruleset = FraudProtectionRule[] | string;
 

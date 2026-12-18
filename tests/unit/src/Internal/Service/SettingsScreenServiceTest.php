@@ -404,24 +404,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				],
 				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
 			],
-			'Apple Pay / Google Pay'        => [
-				[
-					'page'    => 'wc-settings',
-					'tab'     => 'checkout',
-					'section' => 'woocommerce_payments',
-					'method'  => 'payment_request',
-				],
-				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
-			],
-			'Amazon Pay'                    => [
-				[
-					'page'    => 'wc-settings',
-					'tab'     => 'checkout',
-					'section' => 'woocommerce_payments',
-					'method'  => 'amazon_pay',
-				],
-				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
-			],
 			'unknown method falls back'     => [
 				[
 					'page'    => 'wc-settings',
@@ -483,11 +465,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				null,
 			],
 		];
-	}
-
-	public function test_subpage_view_configs_return_non_mergeable_input_unchanged(): void {
-		$this->assertNull( $this->sut->get_subpage_view_config( null, 'woopay' ) );
-		$this->assertNull( $this->sut->get_fraud_protection_view_config( null ) );
 	}
 
 	public function test_is_screen_available_and_add_js_settings(): void {

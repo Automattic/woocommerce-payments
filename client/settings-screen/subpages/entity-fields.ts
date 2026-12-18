@@ -4,7 +4,10 @@
 import { __dangerousOptInToUnstableAPIsOnlyForCoreModules } from '@wordpress/private-apis';
 import type { Field } from 'dataviews-settings-screen';
 
-type Settings = Record< string, unknown >;
+/**
+ * Internal dependencies
+ */
+import type { Settings } from '../shared';
 
 // The editor's field registry is private until the Field Collection API is public.
 const { unlock } = __dangerousOptInToUnstableAPIsOnlyForCoreModules(

@@ -18,10 +18,7 @@ import { __ } from '@wordpress/i18n';
  */
 import WooPayFileUpload from '../settings/express-checkout-settings/file-upload';
 import WooPayPreview from '../settings/express-checkout-settings/woopay-preview';
-import type { EditProps } from './connection-details';
-
-export type Settings = Record< string, unknown >;
-export type { EditProps };
+import type { EditProps, Settings } from './shared';
 
 // Set for the existing WooPay settings, but not typed in the globals.
 const woopayConfig = wcpaySettings as typeof wcpaySettings & {

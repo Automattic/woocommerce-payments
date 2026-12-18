@@ -33,7 +33,7 @@ import TestAccountNotice from './test-account-notice';
 import { getCurrentEntityName } from './settings-registry';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError } from './fraud-rules';
-import { FraudRulesLink } from './fraud-rules-link';
+import { FraudRulesLink } from './unsaved-changes-navigation';
 
 export type { Settings };
 
