@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: Correct the duplicate payment check's note on classic-checkout early renewals; no behavior change, follows up the unreleased #12723.
+
+
