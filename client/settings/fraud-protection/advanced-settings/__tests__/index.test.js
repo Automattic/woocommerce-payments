@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -20,6 +20,7 @@ import { sellingLocations } from 'jest-utils/fraud-protection';
 import {
 	useAdvancedFraudProtectionSettings,
 	useCurrentProtectionLevel,
+	useFraudPreventionProxySupport,
 	useSettings,
 } from 'wcpay/data/settings';
 
@@ -27,6 +28,7 @@ jest.mock( 'wcpay/data/settings', () => ( {
 	useSettings: jest.fn(),
 	useCurrentProtectionLevel: jest.fn(),
 	useAdvancedFraudProtectionSettings: jest.fn(),
+	useFraudPreventionProxySupport: jest.fn(),
 } ) );
 
 // Workaround for mocking @wordpress/data.
@@ -50,6 +52,9 @@ jest.mock( '@wordpress/data', () => ( {
 const mockUseCurrentProtectionLevel = jest.mocked( useCurrentProtectionLevel );
 const mockUseAdvancedFraudProtectionSettings = jest.mocked(
 	useAdvancedFraudProtectionSettings
+);
+const mockUseFraudPreventionProxySupport = jest.mocked(
+	useFraudPreventionProxySupport
 );
 const mockUseSettings = jest.mocked( useSettings );
 
@@ -76,8 +81,12 @@ const purchasePriceRule = ( min, max ) => ( {
 	},
 } );
 
-function renderPage( rules = [], protectionLevel = ProtectionLevel.STANDARD ) {
-	const saveSettings = jest.fn();
+function renderPage(
+	rules = [],
+	protectionLevel = ProtectionLevel.STANDARD,
+	{ proxySupport = true, saveResult = true } = {}
+) {
+	const saveSettings = jest.fn().mockResolvedValue( saveResult );
 	const updateProtectionLevel = jest.fn();
 	const updateRules = jest.fn();
 	mockUseSettings.mockReturnValue( {
@@ -93,6 +102,11 @@ function renderPage( rules = [], protectionLevel = ProtectionLevel.STANDARD ) {
 		rules,
 		updateRules,
 	] );
+	const updateProxySupport = jest.fn();
+	mockUseFraudPreventionProxySupport.mockReturnValue( [
+		proxySupport,
+		updateProxySupport,
+	] );
 	const { container } = render( <FraudProtectionAdvancedSettingsPage /> );
 
 	return {
@@ -101,6 +115,7 @@ function renderPage( rules = [], protectionLevel = ProtectionLevel.STANDARD ) {
 		saveSettings,
 		updateProtectionLevel,
 		updateRules,
+		updateProxySupport,
 	};
 }
 
@@ -348,5 +363,118 @@ describe( 'Advanced fraud protection settings', () => {
 			[ 'basic' ],
 		] );
 		expect( saveSettings ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'saves a proxy-only change on Basic without the rules-required notice', async () => {
+		const {
+			page,
+			save,
+			saveSettings,
+			updateRules,
+			updateProtectionLevel,
+			updateProxySupport,
+		} = renderPage( [], ProtectionLevel.BASIC, { proxySupport: true } );
+
+		expect( save ).toBeDisabled();
+
+		await userEvent.click(
+			page.getByRole( 'radio', {
+				name: /direct connection IP only/i,
+			} )
+		);
+
+		expect( save ).toBeEnabled();
+
+		await userEvent.click( save );
+
+		await waitFor( () =>
+			expect( saveSettings ).toHaveBeenCalledTimes( 1 )
+		);
+		expect( saveSettings ).toHaveBeenCalledWith( [
+			'fraud_prevention_proxy_support',
+		] );
+		expect( updateProxySupport ).toHaveBeenCalledWith( false );
+		expect( updateRules ).not.toHaveBeenCalled();
+		expect( updateProtectionLevel ).not.toHaveBeenCalled();
+	} );
+
+	test( 'does not dispatch the proxy support change until Save is clicked', async () => {
+		const { page, updateProxySupport } = renderPage(
+			[],
+			ProtectionLevel.BASIC,
+			{ proxySupport: true }
+		);
+
+		await userEvent.click(
+			page.getByRole( 'radio', {
+				name: /direct connection IP only/i,
+			} )
+		);
+
+		expect( updateProxySupport ).not.toHaveBeenCalled();
+	} );
+
+	test( 'rolls back the proxy support update when saveSettings fails', async () => {
+		const { page, save, saveSettings, updateProxySupport } = renderPage(
+			[],
+			ProtectionLevel.BASIC,
+			{ proxySupport: true, saveResult: false }
+		);
+
+		await userEvent.click(
+			page.getByRole( 'radio', {
+				name: /direct connection IP only/i,
+			} )
+		);
+		await userEvent.click( save );
+
+		await waitFor( () =>
+			expect( updateProxySupport.mock.calls ).toStrictEqual( [
+				[ false ],
+				[ true ],
+			] )
+		);
+		expect( saveSettings ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'preserves the proxy draft on the radio after saveSettings fails', async () => {
+		const { page, save } = renderPage( [], ProtectionLevel.BASIC, {
+			proxySupport: true,
+			saveResult: false,
+		} );
+
+		await userEvent.click(
+			page.getByRole( 'radio', { name: /direct connection IP only/i } )
+		);
+		await userEvent.click( save );
+
+		await waitFor( () =>
+			expect(
+				page.getByRole( 'radio', {
+					name: /direct connection IP only/i,
+				} )
+			).toBeChecked()
+		);
+		expect( save ).toBeEnabled();
+	} );
+
+	test( 'preserves the ruleset draft on the checkboxes after saveSettings fails', async () => {
+		const { page, save, updateRules } = renderPage(
+			[],
+			ProtectionLevel.BASIC,
+			{ saveResult: false }
+		);
+
+		const avs = page.getByRole( 'checkbox', {
+			name: 'Enable AVS Mismatch filter',
+		} );
+		await userEvent.click( avs );
+		expect( avs ).toBeChecked();
+
+		await userEvent.click( save );
+
+		await waitFor( () => expect( updateRules ).toHaveBeenCalledTimes( 2 ) );
+		expect( avs ).toBeChecked();
+		expect( save ).toBeEnabled();
 	} );
 } );

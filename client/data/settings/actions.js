@@ -180,17 +180,25 @@ export function updateDepositScheduleMonthlyAnchor(
 	} );
 }
 
-export function* saveSettings() {
+export function* saveSettings( keys ) {
 	let error = null;
 	try {
 		const settings = select( STORE_NAME ).getSettings();
+		const data =
+			Array.isArray( keys ) && keys.length > 0
+				? Object.fromEntries(
+						keys
+							.filter( ( key ) => key in settings )
+							.map( ( key ) => [ key, settings[ key ] ] )
+					)
+				: settings;
 
 		yield updateIsSavingSettings( true, null );
 
 		const response = yield apiFetch( {
 			path: `${ NAMESPACE }/settings`,
 			method: 'post',
-			data: settings,
+			data,
 		} );
 
 		// otherwise mid-save edits linger in the store with `isDirty` falsely false
@@ -251,6 +259,12 @@ export function updateProtectionLevel( level ) {
 export function updateAdvancedFraudProtectionSettings( settings ) {
 	return updateSettingsValues( {
 		advanced_fraud_protection_settings: settings,
+	} );
+}
+
+export function updateFraudPreventionProxySupport( enabled ) {
+	return updateSettingsValues( {
+		fraud_prevention_proxy_support: enabled,
 	} );
 }
 

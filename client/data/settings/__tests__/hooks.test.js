@@ -19,6 +19,7 @@ import {
 	useWooPayEnabledSettings,
 	useWooPayCustomMessage,
 	useWooPayStoreLogo,
+	useFraudPreventionProxySupport,
 	useGetDuplicatedPaymentMethodIds,
 } from '../hooks';
 import { STORE_NAME } from '../store';
@@ -395,6 +396,28 @@ describe( 'Settings hooks tests', () => {
 			expect( actions.updateWooPayStoreLogo ).toHaveBeenCalledWith(
 				messageAfterUpdate
 			);
+		} );
+	} );
+
+	describe( 'useFraudPreventionProxySupport()', () => {
+		test( 'returns and updates the proxy-support flag', () => {
+			actions = {
+				updateFraudPreventionProxySupport: jest.fn(),
+			};
+
+			selectors = {
+				getFraudPreventionProxySupport: jest.fn( () => true ),
+			};
+
+			const [ proxySupport, updateProxySupport ] =
+				useFraudPreventionProxySupport();
+
+			updateProxySupport( false );
+
+			expect( proxySupport ).toEqual( true );
+			expect(
+				actions.updateFraudPreventionProxySupport
+			).toHaveBeenCalledWith( false );
 		} );
 	} );
 
