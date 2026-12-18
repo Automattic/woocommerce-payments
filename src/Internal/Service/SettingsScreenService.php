@@ -57,8 +57,10 @@ class SettingsScreenService {
 	const WC_FEATURE_FLAG = 'experimental-admin-screens';
 
 	/**
-	 * Cards with a description. DataForm card descriptions can only be text, so each description is a
-	 * read-only field, rendered with its links by the screen's script and placed first in its card.
+	 * Cards with a description. Workaround for DataForm card descriptions only accepting plain text:
+	 * each description is registered as a read-only, unlabelled first field in its card.
+	 *
+	 * @see https://github.com/WordPress/gutenberg/pull/80807#discussion_r3843817932
 	 */
 	private const CARD_DESCRIPTIONS = [
 		'fraud-protection'        => 'fraud_protection_description',
