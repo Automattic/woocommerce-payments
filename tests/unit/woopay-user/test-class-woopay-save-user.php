@@ -79,7 +79,9 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 
 		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
 
+		$this->assertNotFalse( $scripts->query( 'WCPAY_WOOPAY', 'registered' ) );
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertNotFalse( $styles->query( 'WCPAY_WOOPAY', 'registered' ) );
 		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
@@ -87,9 +89,12 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 		$this->rename_receipt_endpoint();
 		$this->view_checkout_endpoint( [ 'order-received' => '' ], '[woocommerce_checkout]' );
 
-		[ $scripts ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
 
+		$this->assertNotFalse( $scripts->query( 'WCPAY_WOOPAY', 'registered' ) );
 		$this->assertFalse( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertNotFalse( $styles->query( 'WCPAY_WOOPAY', 'registered' ) );
+		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
 	public function test_order_received_page_registers_the_save_user_assets_without_loading_them() {
