@@ -51,12 +51,12 @@ class AdminRedirectService {
 	 * Version label of the signature scheme. Used as the HKDF label and the first line of the signed message.
 	 * Adding tracking parameters after WordPress.com signs the query breaks the signature.
 	 */
-	public const SIGNATURE_PURPOSE = 'woopayments-admin-redirect-v1';
+	private const SIGNATURE_PURPOSE = 'woopayments-admin-redirect-v1';
 
 	/**
 	 * Prefix added to forwarded flags on the settings URL. Mirrored by `settingsRedirectFlagPrefix` in `client/settings/settings-redirect-flags.ts`.
 	 */
-	public const FLAG_PREFIX = 'woopayments-flag-';
+	private const FLAG_PREFIX = 'woopayments-flag-';
 
 	/**
 	 * Flags the settings link forwards to the settings page. Add a name here when a notice starts reading it.
@@ -206,6 +206,20 @@ class AdminRedirectService {
 	}
 
 	/**
+	 * Returns the signature of a link, or null when the site has no Jetpack connection to sign with.
+	 *
+	 * @param string                $type   Destination type.
+	 * @param array<string, string> $params Every query arg including the Unix timestamp `woopayments-expires`, except the redirect and signature args.
+	 *
+	 * @return string|null Lowercase hex HMAC-SHA256.
+	 */
+	public function get_signature( string $type, array $params ): ?string {
+		$signatures = $this->calculate_signatures( $type, $params );
+
+		return is_wp_error( $signatures ) ? null : $signatures[0];
+	}
+
+	/**
 	 * Redirects to a URL built with `admin_url()`, also when wp-admin is on another host than the storefront.
 	 *
 	 * Logged-out visitors go through `wp_login_url()`, which login-hiding plugins rewrite, while they block
@@ -219,7 +233,7 @@ class AdminRedirectService {
 	 *
 	 * @return bool Whether the redirect was sent.
 	 */
-	public function redirect_to_admin( string $url ): bool {
+	private function redirect_to_admin( string $url ): bool {
 		$admin_host = wp_parse_url( admin_url(), PHP_URL_HOST );
 		if ( ! is_string( $admin_host ) || '' === $admin_host ) {
 			return false;
@@ -255,7 +269,7 @@ class AdminRedirectService {
 	 *
 	 * @return bool
 	 */
-	public function is_signed( string $type, array $query ): bool {
+	private function is_signed( string $type, array $query ): bool {
 		$signature = $query[ self::SIGNATURE_QUERY_ARG ] ?? null;
 		if ( null === $signature ) {
 			return false;
@@ -299,25 +313,11 @@ class AdminRedirectService {
 	}
 
 	/**
-	 * Returns the signature of a link, or null when the site has no Jetpack connection to sign with.
-	 *
-	 * @param string                $type   Destination type.
-	 * @param array<string, string> $params Every query arg including the Unix timestamp `woopayments-expires`, except the redirect and signature args.
-	 *
-	 * @return string|null Lowercase hex HMAC-SHA256.
-	 */
-	public function get_signature( string $type, array $params ): ?string {
-		$signatures = $this->calculate_signatures( $type, $params );
-
-		return is_wp_error( $signatures ) ? null : $signatures[0];
-	}
-
-	/**
 	 * Whether the current user may follow a link without a valid signature.
 	 *
 	 * @return bool
 	 */
-	public function can_follow_unsigned(): bool {
+	private function can_follow_unsigned(): bool {
 		return is_user_logged_in() && current_user_can( 'manage_woocommerce' );
 	}
 
@@ -330,7 +330,7 @@ class AdminRedirectService {
 	 *
 	 * @return string|null
 	 */
-	public function get_target_url( string $type, array $query ): ?string {
+	private function get_target_url( string $type, array $query ): ?string {
 		switch ( $type ) {
 			case 'overview':
 				return $this->get_wc_admin_url( '/payments/overview' );

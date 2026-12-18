@@ -287,17 +287,15 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		);
 	}
 
-	public function test_a_late_filter_can_cancel_the_login_redirect() {
+	public function test_a_filter_can_cancel_the_login_redirect() {
 		$_GET = $this->signed_query( 'payout', [ 'id' => 'po_123' ] );
-		add_filter( 'wp_redirect', '__return_false', PHP_INT_MAX );
 
-		try {
-			$this->sut->maybe_redirect();
-		} finally {
-			remove_filter( 'wp_redirect', '__return_false', PHP_INT_MAX );
-		}
+		$this->cancel_redirect();
 
-		$this->assertNull( $this->redirect_location );
+		$this->assertSame(
+			'http://example.org/wp-login.php?redirect_to=http%3A%2F%2Fexample.org%2Fwp-admin%2Fadmin.php%3Fpage%3Dwc-admin%26path%3D%252Fpayments%252Fpayouts%252Fdetails%26id%3Dpo_123',
+			$this->redirect_location
+		);
 	}
 
 	public function test_link_sends_nocache_headers_also_when_it_does_not_redirect() {
@@ -785,23 +783,34 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		);
 	}
 
-	public function test_redirect_to_admin_rejects_a_missing_admin_host() {
+	public function test_redirect_skips_an_admin_url_without_a_host() {
+		$_GET = [ AdminRedirectService::REDIRECT_QUERY_ARG => 'overview' ];
+		$this->log_in_store_manager();
 		add_filter( 'admin_url', 'wp_make_link_relative' );
 
 		try {
-			$sent = $this->sut->redirect_to_admin( admin_url( 'admin.php' ) );
+			$this->sut->maybe_redirect();
 		} finally {
 			remove_filter( 'admin_url', 'wp_make_link_relative' );
 		}
 
-		$this->assertFalse( $sent );
 		$this->assertNull( $this->redirect_location );
 	}
 
-	public function test_redirect_to_admin_rejects_a_url_on_another_host() {
-		$sent = $this->sut->redirect_to_admin( 'https://other.example/admin.php' );
+	public function test_redirect_skips_an_admin_page_on_another_host() {
+		$move_admin_page = static function ( $url, $path ) {
+			return 'admin.php' === $path ? 'https://other.example/wp-admin/admin.php' : $url;
+		};
+		$_GET            = [ AdminRedirectService::REDIRECT_QUERY_ARG => 'overview' ];
+		$this->log_in_store_manager();
+		add_filter( 'admin_url', $move_admin_page, 10, 2 );
 
-		$this->assertFalse( $sent );
+		try {
+			$this->sut->maybe_redirect();
+		} finally {
+			remove_filter( 'admin_url', $move_admin_page );
+		}
+
 		$this->assertNull( $this->redirect_location );
 	}
 
