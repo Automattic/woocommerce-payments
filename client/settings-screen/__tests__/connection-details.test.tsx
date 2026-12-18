@@ -100,12 +100,16 @@ describe( 'ConnectionDetails', () => {
 		} );
 	} );
 
-	it( 'locks switching for test accounts and renders Test badge', () => {
-		const item = {
-			is_test_mode_onboarding: true,
-			is_test_mode_enabled: false,
-		};
-
+	it.each( [
+		[
+			'test accounts',
+			{ is_test_mode_onboarding: true, is_test_mode_enabled: false },
+		],
+		[
+			'development mode',
+			{ is_dev_mode_enabled: true, is_test_mode_enabled: false },
+		],
+	] )( 'locks switching for %s and renders Test badge', ( unused, item ) => {
 		const { rerender } = render( <ConnectionStatusBadge item={ item } /> );
 		expect( screen.getByText( 'Test' ) ).toBeInTheDocument();
 

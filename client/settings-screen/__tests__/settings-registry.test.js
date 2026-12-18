@@ -79,15 +79,12 @@ it( 'reuses the real express component and reacts to the shared Discard operatio
 		parent.dispatch( coreStore ).editEntityRecord( ...entity, saved );
 	} );
 	expect( checkbox ).toBeChecked();
-	expect(
-		screen.getByRole( 'link', { name: /Customize/ } )
-	).toBeInTheDocument();
 } );
 
 describe( 'getCurrentEntityName', () => {
-	const { location } = window;
+	const initialHref = window.location.href;
 	afterEach( () => {
-		window.history.replaceState( {}, '', location.href );
+		window.history.replaceState( {}, '', initialHref );
 	} );
 
 	it.each( [

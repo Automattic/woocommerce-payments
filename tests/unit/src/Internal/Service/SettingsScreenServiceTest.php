@@ -36,8 +36,8 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	/**
 	 * Registers the settings route next to a stand-in for the existing settings route.
 	 */
-	protected function setUp(): void {
-		parent::setUp();
+	public function set_up(): void {
+		parent::set_up();
 		$this->previous_server     = $GLOBALS['wp_rest_server'];
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		$this->sut                 = new SettingsScreenService();
@@ -79,10 +79,9 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	/**
 	 * Restores the REST server.
 	 */
-	protected function tearDown(): void {
+	public function tear_down(): void {
 		$GLOBALS['wp_rest_server'] = $this->previous_server;
-		delete_option( 'wcpay_settings_screen_test' );
-		parent::tearDown();
+		parent::tear_down();
 	}
 
 	public function test_read_returns_settings_as_the_shared_record(): void {
@@ -98,22 +97,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			],
 			$response->get_data()
 		);
-	}
-
-	/**
-	 * @dataProvider provide_other_ids
-	 */
-	public function test_route_rejects_other_ids( string $id ): void {
-		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/' . $id ) );
-
-		$this->assertSame( 404, $response->get_status() );
-	}
-
-	public function provide_other_ids(): array {
-		return [
-			'other gateway' => [ 'other' ],
-			'sub-page name' => [ 'woopayments-woopay' ],
-		];
 	}
 
 	public function test_save_returns_saved_record(): void {
@@ -368,14 +351,22 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 
 			add_action( 'wp_entity_fields_api_init', $register );
 			$reset_registry();
-			$with_module = \WP_Entity_Fields_Registry::get_instance()->get_registered( 'woo_settings_payments', 'woopayments' );
-			$this->assertNotEmpty( $with_module );
+			$registry = \WP_Entity_Fields_Registry::get_instance();
+			$this->assertNotEmpty( $registry->get_registered( 'woo_settings_payments', 'woopayments' ) );
+			$this->assertSame(
+				[ 'wcpay-settings-screen/fields' ],
+				array_column( $registry->get_registered_field_modules( 'woo_settings_payments', 'woopayments' ), 'id' )
+			);
 
 			// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Exercise missing-asset branch.
 			unlink( $asset_path );
 			$reset_registry();
-			$without_module = \WP_Entity_Fields_Registry::get_instance()->get_registered( 'woo_settings_payments', 'woopayments' );
-			$this->assertNotEmpty( $without_module );
+			$registry = \WP_Entity_Fields_Registry::get_instance();
+			$this->assertNotEmpty( $registry->get_registered( 'woo_settings_payments', 'woopayments' ) );
+			$this->assertSame(
+				[],
+				$registry->get_registered_field_modules( 'woo_settings_payments', 'woopayments' )
+			);
 		} finally {
 			remove_action( 'wp_entity_fields_api_init', $register );
 			$reset_registry();

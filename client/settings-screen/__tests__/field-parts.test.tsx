@@ -10,10 +10,6 @@ import { render, screen } from '@testing-library/react';
 import { getFieldParts } from '../field-parts';
 
 describe( 'payout schedule notice', () => {
-	const { payout_schedule_notice: notice } = getFieldParts();
-	const Notice = notice.render as React.ComponentType< {
-		item: Record< string, unknown >;
-	} >;
 	const unlocked = {
 		deposit_status: 'enabled',
 		deposit_restrictions: 'deposits_unrestricted',
@@ -21,7 +17,17 @@ describe( 'payout schedule notice', () => {
 	};
 
 	it( 'shows only while the schedule is locked', () => {
+		const { payout_schedule_notice: notice } = getFieldParts();
 		expect( notice.isVisible?.( unlocked ) ).toBe( false );
+		expect(
+			notice.isVisible?.( { ...unlocked, deposit_status: 'disabled' } )
+		).toBe( true );
+		expect(
+			notice.isVisible?.( {
+				...unlocked,
+				deposit_restrictions: 'schedule_restricted',
+			} )
+		).toBe( true );
 		expect(
 			notice.isVisible?.( {
 				...unlocked,
@@ -42,6 +48,10 @@ describe( 'payout schedule notice', () => {
 			/7-day waiting period/,
 		],
 	] )( 'explains %s', ( unused, override, expected ) => {
+		const Notice = getFieldParts().payout_schedule_notice
+			.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
 		render( <Notice item={ { ...unlocked, ...override } } /> );
 		expect(
 			screen.getByText( expected, {
@@ -52,12 +62,8 @@ describe( 'payout schedule notice', () => {
 } );
 
 describe( 'payout schedule fields', () => {
-	const {
-		deposit_schedule_interval: interval,
-		deposit_schedule_monthly_anchor: monthlyAnchor,
-	} = getFieldParts();
-
 	it( 'defaults the weekly and monthly anchors when switching from daily', () => {
+		const { deposit_schedule_interval: interval } = getFieldParts();
 		expect(
 			interval.setValue?.( {
 				item: {
@@ -88,6 +94,7 @@ describe( 'payout schedule fields', () => {
 	} );
 
 	it( 'preserves existing valid weekly and monthly anchors when switching interval', () => {
+		const { deposit_schedule_interval: interval } = getFieldParts();
 		expect(
 			interval.setValue?.( {
 				item: {
@@ -114,6 +121,8 @@ describe( 'payout schedule fields', () => {
 	} );
 
 	it( 'coerces string monthly anchors to integers on save', () => {
+		const { deposit_schedule_monthly_anchor: monthlyAnchor } =
+			getFieldParts();
 		expect( monthlyAnchor.setValue?.( { item: {}, value: '15' } ) ).toEqual(
 			{ deposit_schedule_monthly_anchor: 15 }
 		);
