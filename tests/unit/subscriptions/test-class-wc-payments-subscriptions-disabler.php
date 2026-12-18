@@ -1125,6 +1125,58 @@ class WC_Payments_Subscriptions_Disabler_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * Verify that order-pay redirects for a subscription that isn't a `shop_subscription` post, as on HPOS stores.
+	 */
+	public function test_order_pay_redirects_for_hpos_subscription_id() {
+		global $wp;
+
+		$subscription_id = WC_Helper_Order::create_order()->get_id();
+		WC_Subscriptions::set_wcs_is_subscription(
+			function ( $order ) use ( $subscription_id ) {
+				return absint( $order ) === $subscription_id;
+			}
+		);
+
+		$wp->query_vars['order-pay'] = $subscription_id;
+
+		try {
+			$this->disabler->maybe_redirect_account_endpoints();
+		} finally {
+			unset( $wp->query_vars['order-pay'] );
+			WC_Subscriptions::set_wcs_is_subscription( null );
+		}
+
+		$this->assertSame( wc_get_page_permalink( 'myaccount' ), $this->disabler->redirected_to );
+	}
+
+	/**
+	 * Verify that change_payment_method naming a subscription that isn't a `shop_subscription` post redirects.
+	 */
+	public function test_order_pay_redirects_for_change_payment_method_with_hpos_subscription_id() {
+		global $wp;
+
+		$renewal_id      = WC_Helper_Order::create_order()->get_id();
+		$subscription_id = WC_Helper_Order::create_order()->get_id();
+		WC_Subscriptions::set_wcs_is_subscription(
+			function ( $order ) use ( $subscription_id ) {
+				return absint( $order ) === $subscription_id;
+			}
+		);
+
+		$wp->query_vars['order-pay']   = $renewal_id;
+		$_GET['change_payment_method'] = (string) $subscription_id;
+
+		try {
+			$this->disabler->maybe_redirect_account_endpoints();
+		} finally {
+			unset( $wp->query_vars['order-pay'], $_GET['change_payment_method'] );
+			WC_Subscriptions::set_wcs_is_subscription( null );
+		}
+
+		$this->assertSame( wc_get_page_permalink( 'myaccount' ), $this->disabler->redirected_to );
+	}
+
+	/**
 	 * Verify that subscription endpoints are redirected during pre_get_posts.
 	 *
 	 * This tests the early redirect that happens BEFORE WooCommerce Subscriptions

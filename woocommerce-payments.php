@@ -257,6 +257,9 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 		$is_loaded = true;
 
 		add_filter( 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data', PHP_INT_MAX );
+
+		require_once __DIR__ . '/includes/subscriptions/class-wc-payments-subscriptions-core-payment-guard.php';
+		( new WC_Payments_Subscriptions_Core_Payment_Guard() )->init_hooks();
 	}
 }
 // Run before WooCommerce fires `woocommerce_loaded` (`plugins_loaded` priority -1): subscriptions-core attaches some of its callbacks on that action.
