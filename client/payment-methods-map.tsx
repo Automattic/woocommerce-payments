@@ -9,7 +9,8 @@ import clsx from 'clsx';
  * Internal dependencies
  */
 
-import { JCBIcon } from 'wcpay/payment-methods-icons';
+import { JCBIcon, JCBSquareIcon } from 'wcpay/payment-methods-icons';
+import { getSquarePaymentMethodIconAsset } from './payment-methods-square-icons';
 
 import type { PaymentMethodMapEntry } from './types/payment-methods';
 
@@ -20,18 +21,32 @@ if ( typeof wooPaymentsPaymentMethodDefinitions === 'undefined' ) {
 const PaymentMethodInformationObject: Record< string, PaymentMethodMapEntry > =
 	Object.keys( wooPaymentsPaymentMethodDefinitions ).reduce(
 		( acc: Record< string, PaymentMethodMapEntry >, key: string ) => {
+			const definition = wooPaymentsPaymentMethodDefinitions[ key ];
+			const squareAsset = getSquarePaymentMethodIconAsset(
+				key,
+				definition.settings_icon_url
+			);
 			acc[ key ] = {
-				...wooPaymentsPaymentMethodDefinitions[ key ],
+				...definition,
 				icon: ( { className }: { className?: string } ) => (
 					<img
-						src={
-							wooPaymentsPaymentMethodDefinitions[ key ]
-								.settings_icon_url
-						}
-						alt={ wooPaymentsPaymentMethodDefinitions[ key ].label }
+						src={ definition.settings_icon_url }
+						alt={ definition.label }
 						className={ clsx( 'payment-method__icon', className ) }
 					/>
 				),
+				...( squareAsset && {
+					squareIcon: ( { className }: { className?: string } ) => (
+						<img
+							src={ squareAsset }
+							alt={ definition.label }
+							className={ clsx(
+								'payment-method__icon',
+								className
+							) }
+						/>
+					),
+				} ),
 			};
 			return acc;
 		},
@@ -44,6 +59,7 @@ const PaymentMethodInformationObject: Record< string, PaymentMethodMapEntry > =
 					'woocommerce-payments'
 				),
 				icon: JCBIcon,
+				squareIcon: JCBSquareIcon,
 				currencies: [ 'JPY' ],
 				stripe_key: 'jcb_payments',
 				allows_manual_capture: false,

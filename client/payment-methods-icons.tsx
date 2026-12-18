@@ -9,11 +9,13 @@ import clsx from 'clsx';
  * Internal dependencies
  */
 import JCBAsset from 'assets/images/payment-methods/jcb.svg?asset';
+import JCBSquareAsset from 'assets/images/payment-methods/40x40/jcb.svg?asset';
 import VisaAsset from 'assets/images/cards/visa.svg?asset';
 import MasterCardAsset from 'assets/images/cards/mastercard.svg?asset';
 import AmexAsset from 'assets/images/cards/amex.svg?asset';
 import WooAsset from 'assets/images/payment-methods/woo.svg?asset';
 import WooAssetShort from 'assets/images/payment-methods/woo-short.svg?asset';
+import WooPaySquareAsset from 'assets/images/payment-methods/40x40/woopay.svg?asset';
 import DinersClubAsset from 'assets/images/cards/diners.svg?asset';
 import DiscoverAsset from 'assets/images/cards/discover.svg?asset';
 import CBAsset from 'assets/images/cards/cb.svg?asset';
@@ -55,6 +57,10 @@ export const JCBIcon = iconComponent(
 	JCBAsset,
 	__( 'JCB', 'woocommerce-payments' )
 );
+export const JCBSquareIcon = iconComponent(
+	JCBSquareAsset,
+	__( 'JCB', 'woocommerce-payments' )
+);
 export const MastercardIcon = iconComponent(
 	MasterCardAsset,
 	__( 'Mastercard', 'woocommerce-payments' )
@@ -76,4 +82,8 @@ export const WooIconShort = iconComponent(
 	WooAssetShort,
 	__( 'WooPay', 'woocommerce-payments' ),
 	false
+);
+export const WooSquareIcon = iconComponent(
+	WooPaySquareAsset,
+	__( 'WooPay', 'woocommerce-payments' )
 );
