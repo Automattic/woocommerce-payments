@@ -7,6 +7,7 @@
 
 use WCPay\Constants\Intent_Status;
 use WCPay\Constants\Order_Mode;
+use WCPay\Database_Cache;
 
 /**
  * WC_Payments_Status unit tests.
@@ -41,6 +42,13 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 	private $mock_account;
 
 	/**
+	 * Real database cache, so the tests can check what the tools leave behind.
+	 *
+	 * @var Database_Cache
+	 */
+	private $database_cache;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
@@ -53,10 +61,13 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 		$this->mock_http    = $this->createMock( WC_Payments_Http_Interface::class );
 		$this->mock_account = $this->createMock( WC_Payments_Account::class );
 
+		$this->database_cache = new Database_Cache();
+
 		$this->status = new WC_Payments_Status(
 			$this->mock_gateway,
 			$this->mock_http,
-			$this->mock_account
+			$this->mock_account,
+			$this->database_cache
 		);
 	}
 
@@ -89,11 +100,91 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 
 		$this->assertArrayHasKey( 'name', $clear_cache_tool );
 		$this->assertArrayHasKey( 'button', $clear_cache_tool );
-		$this->assertArrayHasKey( 'desc', $clear_cache_tool );
-		$this->assertArrayHasKey( 'callback', $clear_cache_tool );
 
 		$this->assertStringContainsString( 'Clear', $clear_cache_tool['name'] );
 		$this->assertEquals( 'Clear', $clear_cache_tool['button'] );
+
+		// The tool only refreshes the account data, so it points to the tool that clears the rest.
+		$this->assertStringContainsString( 'refresh the account data', $clear_cache_tool['desc'] );
+		$this->assertStringContainsString( '"Clear WooPayments cached data"', $clear_cache_tool['desc'] );
+		$this->assertStringNotContainsString( 'clear the cached account values', $clear_cache_tool['desc'] );
+		$this->assertStringNotContainsString( 'all of the data', $clear_cache_tool['desc'] );
+		$this->assertSame( [ $this->mock_account, 'refresh_account_data' ], $clear_cache_tool['callback'] );
+	}
+
+	/**
+	 * Test that the clear cached data tool is registered with its copy.
+	 */
+	public function test_clear_cached_data_tool_structure() {
+		$tools = $this->status->debug_tools( [] );
+
+		$this->assertArrayHasKey( 'clear_wcpay_cached_data', $tools );
+		$tool = $tools['clear_wcpay_cached_data'];
+
+		// Not "Clear all": the multi-currency rates and WooPayments' transients survive the tool.
+		$this->assertSame( 'Clear WooPayments cached data', $tool['name'] );
+		$this->assertSame( 'Clear', $tool['button'] );
+		$this->assertStringContainsString( 'refresh the account data instead of clearing it', $tool['desc'] );
+		$this->assertStringContainsString( 'before a WooPayments account is set up', $tool['desc'] );
+		$this->assertSame( [ $this->status, 'clear_cached_data' ], $tool['callback'] );
+	}
+
+	/**
+	 * Clearing all cached data removes every cache entry except the account, including the
+	 * onboarding entries that can block a store with no account.
+	 */
+	public function test_clear_cached_data_deletes_every_cache_entry_except_the_account() {
+		foreach ( Database_Cache::ALL_KEYS as $key ) {
+			$this->database_cache->add( $key, [ 'cached' => $key ] );
+		}
+
+		$result = $this->status->clear_cached_data();
+
+		$this->assertSame( 'WooPayments cached data cleared. The account data was refreshed where possible and kept otherwise.', $result );
+		foreach ( array_diff( Database_Cache::ALL_KEYS, [ Database_Cache::ACCOUNT_KEY ] ) as $key ) {
+			$this->assertFalse( get_option( $key ), "Cache entry $key was not cleared." );
+		}
+	}
+
+	/**
+	 * The account entry is force-refreshed rather than deleted, because a failed refresh keeps the
+	 * previous account data while a deleted entry would make a connected store look disconnected
+	 * until the next successful fetch.
+	 */
+	public function test_clear_cached_data_refreshes_the_account_instead_of_deleting_it() {
+		$this->database_cache->add( Database_Cache::ACCOUNT_KEY, [ 'account_id' => 'acct_123' ] );
+		$this->mock_account->expects( $this->once() )->method( 'refresh_account_data' );
+
+		$this->status->clear_cached_data();
+
+		$this->assertSame( [ 'account_id' => 'acct_123' ], get_option( Database_Cache::ACCOUNT_KEY )['data'] );
+	}
+
+	/**
+	 * Users who cannot manage WooCommerce cannot clear the cached data.
+	 */
+	public function test_clear_cached_data_requires_manage_woocommerce_capability() {
+		$this->database_cache->add( Database_Cache::ONBOARDING_FIELDS_DATA_KEY, [ 'cached' => true ] );
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+		$this->mock_account->expects( $this->never() )->method( 'refresh_account_data' );
+
+		$result = $this->status->clear_cached_data();
+
+		$this->assertSame( 'You do not have permission to run this tool.', $result );
+		$this->assertSame( [ 'cached' => true ], get_option( Database_Cache::ONBOARDING_FIELDS_DATA_KEY )['data'] );
+	}
+
+	/**
+	 * Without an injected cache, the tool falls back to the plugin's shared database cache, so
+	 * code that builds the status class with the original three arguments keeps working.
+	 */
+	public function test_clear_cached_data_uses_the_shared_cache_when_none_is_injected() {
+		$status = new WC_Payments_Status( $this->mock_gateway, $this->mock_http, $this->mock_account );
+		WC_Payments::get_database_cache()->add( Database_Cache::BUSINESS_TYPES_KEY, [ 'cached' => true ] );
+
+		$status->clear_cached_data();
+
+		$this->assertFalse( get_option( Database_Cache::BUSINESS_TYPES_KEY ) );
 	}
 
 	/**
