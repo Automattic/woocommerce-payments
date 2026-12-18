@@ -153,6 +153,13 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_script_registry = [];
 
+	/**
+	 * Customer billing country before the test changed it; null when the test left it alone.
+	 *
+	 * @var string|null
+	 */
+	private $original_billing_country;
+
 	public function set_up() {
 		parent::set_up();
 
@@ -239,6 +246,9 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
+		if ( null !== $this->original_billing_country ) {
+			WC()->customer->set_billing_country( $this->original_billing_country );
+		}
 
 		global $wp, $wp_query;
 		if ( isset( $wp ) ) {
@@ -365,30 +375,42 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 
 	public function test_get_payment_fields_js_config_sends_the_country_the_billing_fields_were_built_for() {
 		$this->stub_enabled_payment_methods();
-		$original_country = WC()->customer->get_billing_country();
-		WC()->customer->set_billing_country( Country_Code::HONG_KONG );
+		$this->set_customer_billing_country( Country_Code::HONG_KONG );
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
-		WC()->customer->set_billing_country( $original_country );
 		$this->assertSame( 'HK', $payment_fields['enabledBillingFieldsCountry'] );
+	}
+
+	public function test_get_payment_fields_js_config_sends_the_store_country_when_the_customer_has_none() {
+		$this->stub_enabled_payment_methods();
+		update_option( 'woocommerce_default_country', Country_Code::DENMARK );
+		$this->set_customer_billing_country( '' );
+
+		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+
+		$this->assertSame( 'DK', $payment_fields['enabledBillingFieldsCountry'] );
 	}
 
 	public function test_get_payment_fields_js_config_sends_the_first_allowed_country_when_the_customer_country_is_not_allowed() {
 		$this->stub_enabled_payment_methods();
-		$original_country          = WC()->customer->get_billing_country();
-		$original_allowed          = get_option( 'woocommerce_allowed_countries' );
-		$original_specific_allowed = get_option( 'woocommerce_specific_allowed_countries' );
 		update_option( 'woocommerce_allowed_countries', 'specific' );
 		update_option( 'woocommerce_specific_allowed_countries', [ Country_Code::DENMARK ] );
-		WC()->customer->set_billing_country( Country_Code::UNITED_STATES );
+		$this->set_customer_billing_country( Country_Code::UNITED_STATES );
 
 		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
 
-		WC()->customer->set_billing_country( $original_country );
-		update_option( 'woocommerce_allowed_countries', $original_allowed );
-		update_option( 'woocommerce_specific_allowed_countries', $original_specific_allowed );
 		$this->assertSame( 'DK', $payment_fields['enabledBillingFieldsCountry'] );
+	}
+
+	/**
+	 * Sets the session customer's billing country; tear_down restores it.
+	 *
+	 * @param string $country Country code, or '' for none.
+	 */
+	private function set_customer_billing_country( string $country ) {
+		$this->original_billing_country = WC()->customer->get_billing_country();
+		WC()->customer->set_billing_country( $country );
 	}
 
 	public function test_get_payment_fields_js_config_exposes_order_for_guest_order_with_matching_key() {
