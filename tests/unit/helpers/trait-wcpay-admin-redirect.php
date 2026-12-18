@@ -70,12 +70,14 @@ trait WCPay_Admin_Redirect {
 		return $this->jetpack_options[ $name ] ?? $value;
 	}
 
-	private function sign( string $type, array $params = [] ): string {
+	private function signed_params( string $type, array $params = [], string $token = self::BLOG_TOKEN ): array {
+		$params += [ 'woopayments-expires' => (string) ( time() + DAY_IN_SECONDS ) ];
 		ksort( $params );
 		$message = "woopayments-admin-redirect-v1\n" . self::BLOG_ID . "\n" . $type . "\n" . http_build_query( $params, '', '&', PHP_QUERY_RFC3986 );
-		$key     = hash_hkdf( 'sha256', self::BLOG_TOKEN, 32, 'woopayments-admin-redirect-v1' );
+		$key     = hash_hkdf( 'sha256', $token, 32, 'woopayments-admin-redirect-v1' );
 
-		return hash_hmac( 'sha256', $message, $key );
+		$params['woopayments-sig'] = hash_hmac( 'sha256', $message, $key );
+		return $params;
 	}
 
 	/**
@@ -99,6 +101,17 @@ trait WCPay_Admin_Redirect {
 		}
 
 		$this->fail( 'Expected a redirect.' );
+	}
+
+	private function assert_expired_link_message(): void {
+		try {
+			$this->sut->maybe_redirect();
+			$this->fail( 'Expected an expiry message.' );
+		} catch ( WPDieException $e ) {
+			$this->assertSame( 200, $e->getCode() );
+			$this->assertSame( 'This link has expired. Sign in to your WordPress dashboard and open Payments.', $e->getMessage() );
+			$this->assertNull( $this->redirect_location );
+		}
 	}
 
 	private function run_template_redirect(): void {

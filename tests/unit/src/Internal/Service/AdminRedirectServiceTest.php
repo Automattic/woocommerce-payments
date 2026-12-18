@@ -25,6 +25,8 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	use \WCPay_Admin_Redirect;
 
 	const BLOG_ID             = 1234;
+	const EXPIRES             = '1702592000';
+	const ATOMIC_TOKEN        = ';atomic1;1234;.example';
 	const BLOG_TOKEN          = 'blog-token.secret';
 	const REGISTERED_METHOD   = 'card';
 	const UNREGISTERED_METHOD = 'not_a_method';
@@ -124,15 +126,12 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_atomic_blog_tokens
 	 */
-	public function test_signed_link_accepts_the_atomic_or_normal_blog_token( bool $has_normal_token, string $signature ) {
+	public function test_signed_link_accepts_the_atomic_or_normal_blog_token( bool $has_normal_token, string $token ) {
 		$this->jetpack_options['blog_token'] = $has_normal_token ? self::BLOG_TOKEN : false;
-		Constants::set_constant( 'JETPACK_BLOG_TOKEN', ';atomic1;1234;.example' );
+		Constants::set_constant( 'JETPACK_BLOG_TOKEN', self::ATOMIC_TOKEN );
 
 		try {
-			$_GET = [
-				'woopayments-redirect' => 'overview',
-				'woopayments-sig'      => $signature,
-			];
+			$_GET = [ 'woopayments-redirect' => 'overview' ] + $this->signed_params( 'overview', [], $token );
 
 			$this->run_redirect();
 
@@ -143,13 +142,10 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function provider_atomic_blog_tokens(): array {
-		$atomic = 'b2e297b1b573c9e82f152f166e2d09a315adddea41ede1a7eeb26c6c37ff8d58';
-		$normal = '9ef1b87b799285e899a52e07c96d0cb34e725e150a3243f4639b4e473502e12a';
-
 		return [
-			'Atomic only'            => [ false, $atomic ],
-			'both, signed by Atomic' => [ true, $atomic ],
-			'both, signed by normal' => [ true, $normal ],
+			'Atomic only'            => [ false, self::ATOMIC_TOKEN ],
+			'both, signed by Atomic' => [ true, self::ATOMIC_TOKEN ],
+			'both, signed by normal' => [ true, self::BLOG_TOKEN ],
 		];
 	}
 
@@ -169,46 +165,51 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 	public function test_signature_matches_the_reference_vector() {
 		$params = [
-			'utm_campaign' => 'spring 2026',
-			'rates-update' => '',
-			'method'       => self::REGISTERED_METHOD,
+			'woopayments-expires' => self::EXPIRES,
+			'utm_campaign'        => 'spring 2026',
+			'rates-update'        => '',
+			'method'              => self::REGISTERED_METHOD,
 		];
 
 		$this->assertSame(
-			'50d7320c16d9a39501a856fa325057f97c951af97335400ad465ecd1c63fd86b',
+			'153b463f51b20b286ef0beb5e51ceea45c5ab716152931622f124faa5a13d6f8',
 			$this->sut->get_signature( 'settings', $params )
 		);
 	}
 
 	public function test_signature_does_not_depend_on_param_order() {
 		$params = [
-			'transaction_id' => 'txn_456',
-			'id'             => 'pi_123',
+			'woopayments-expires' => self::EXPIRES,
+			'transaction_id'      => 'txn_456',
+			'id'                  => 'pi_123',
 		];
 
 		$this->assertSame(
-			'05eb651d404974dd1fc5872f2afb653e39beb54ea58dbd10d92ca4e500299014',
+			'e84e7993c4855e31e1c2b500d17a1f3a565d6742fdfb39518c002baf449147f8',
 			$this->sut->get_signature( 'dispute', $params )
 		);
 		$this->assertSame(
-			'05eb651d404974dd1fc5872f2afb653e39beb54ea58dbd10d92ca4e500299014',
+			'e84e7993c4855e31e1c2b500d17a1f3a565d6742fdfb39518c002baf449147f8',
 			$this->sut->get_signature( 'dispute', array_reverse( $params, true ) )
 		);
 	}
 
-	public function test_signature_without_params_matches_the_reference_vector() {
+	public function test_signature_with_only_the_expiry_matches_the_reference_vector() {
+		$params = [ 'woopayments-expires' => self::EXPIRES ];
+
 		$this->assertSame(
-			'9ef1b87b799285e899a52e07c96d0cb34e725e150a3243f4639b4e473502e12a',
-			$this->sut->get_signature( 'overview', [] )
+			'3c40805890929f6d2d12055c1cd037c71703a2894e0b1a31f1d77e949012cffd',
+			$this->sut->get_signature( 'overview', $params )
 		);
 	}
 
 	public function test_signature_for_another_blog_matches_the_reference_vector() {
 		$this->jetpack_options['id'] = 4321;
+		$params                      = [ 'woopayments-expires' => self::EXPIRES ];
 
 		$this->assertSame(
-			'b2d00c19b14f85023cab4d4441a7be7b12db974a5df8803ed0c36896183a6b61',
-			$this->sut->get_signature( 'overview', [] )
+			'24dad85304dfd9349fad6538aef68e65ecb15a82494cf896807061775f23cd3f',
+			$this->sut->get_signature( 'overview', $params )
 		);
 	}
 
@@ -251,11 +252,13 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_signed_vat_link_opens_only_the_vat_modal_after_login() {
-		$query = [
-			'method'       => self::REGISTERED_METHOD,
-			'rates-update' => '1',
-		];
-		$query[ AdminRedirectService::SIGNATURE_QUERY_ARG ] = $this->sign( 'vat-details', $query );
+		$query = $this->signed_params(
+			'vat-details',
+			[
+				'method'       => self::REGISTERED_METHOD,
+				'rates-update' => '1',
+			]
+		);
 
 		$this->run_redirect( fn() => $this->sut->redirect( $query, true ) );
 
@@ -307,6 +310,59 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 		$this->assertNull( $this->redirect_location );
 	}
 
+	public function test_link_without_an_expiry_does_not_redirect_a_visitor() {
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: missing expiry.', 'warning' );
+
+		$_GET = [
+			'woopayments-redirect' => 'overview',
+			'woopayments-sig'      => '9ef1b87b799285e899a52e07c96d0cb34e725e150a3243f4639b4e473502e12a',
+		];
+
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
+	}
+
+	public function test_expired_link_only_redirects_a_store_manager() {
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: expired link.', 'warning' );
+
+		$_GET = $this->signed_query(
+			'payout',
+			[
+				'id'                  => 'po_123',
+				'woopayments-expires' => (string) time(),
+			]
+		);
+
+		$this->assert_expired_link_message();
+
+		$this->log_in_customer();
+		$this->assert_expired_link_message();
+
+		$this->log_in_store_manager();
+		$this->run_redirect();
+
+		$this->assertSame( admin_url( 'admin.php?page=wc-admin&path=%2Fpayments%2Fpayouts%2Fdetails&id=po_123' ), $this->redirect_location );
+	}
+
+	public function test_expired_link_with_wp_admin_on_another_host_points_to_the_dashboard() {
+		update_option( 'home', 'http://shop.example.com' );
+		update_option( 'siteurl', 'http://admin.example.net' );
+		$_GET = $this->signed_query( 'overview', [ 'woopayments-expires' => (string) ( time() - 1 ) ] );
+
+		$this->assert_expired_link_message();
+	}
+
+	public function test_signed_link_rejects_a_malformed_expiry() {
+		$this->logger->expects( $this->once() )->method( 'log' )->with( 'Rejected WooPayments email link: invalid expiry.', 'warning' );
+
+		$_GET = $this->signed_query( 'overview', [ 'woopayments-expires' => ( time() + DAY_IN_SECONDS ) . 'abc' ] );
+
+		$this->sut->maybe_redirect();
+
+		$this->assertNull( $this->redirect_location );
+	}
+
 	public function test_unsigned_link_does_not_redirect_a_visitor() {
 		$_GET = [ AdminRedirectService::REDIRECT_QUERY_ARG => 'overview' ];
 
@@ -328,6 +384,18 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_invalid_signatures(): array {
 		return [
+			'backdated expiry'  => [
+				function ( array $query ) {
+					$query['woopayments-expires'] = (string) ( time() - 1 );
+					return $query;
+				},
+			],
+			'extended expiry'   => [
+				function ( array $query ) {
+					$query['woopayments-expires'] = (string) ( time() + 2 * DAY_IN_SECONDS );
+					return $query;
+				},
+			],
 			'changed param'     => [
 				function ( array $query ) {
 					$query['id'] = 'po_456';
@@ -366,7 +434,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 			],
 			'raw token as key'  => [
 				function ( array $query ) {
-					$query[ AdminRedirectService::SIGNATURE_QUERY_ARG ] = hash_hmac( 'sha256', "woopayments-admin-redirect-v1\n1234\npayout\nid=po_123", 'blog-token.secret' );
+					$query[ AdminRedirectService::SIGNATURE_QUERY_ARG ] = hash_hmac( 'sha256', "woopayments-admin-redirect-v1\n1234\npayout\nid=po_123&woopayments-expires=" . $query['woopayments-expires'], self::BLOG_TOKEN );
 					return $query;
 				},
 			],
@@ -670,10 +738,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_legacy_settings_marker_does_not_accept_a_signature() {
-		$_GET = [
-			'woopayments-settings-redirect'           => '',
-			AdminRedirectService::SIGNATURE_QUERY_ARG => $this->sign( 'settings', [ 'woopayments-settings-redirect' => '' ] ),
-		];
+		$_GET = $this->signed_params( 'settings', [ 'woopayments-settings-redirect' => '' ] );
 
 		$this->sut->maybe_redirect();
 
@@ -702,12 +767,13 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	public function test_redirect_reaches_wp_admin_in_a_subdirectory() {
 		update_option( 'home', 'http://shop.example.com' );
 		update_option( 'siteurl', 'http://shop.example.com/shop' );
-		$_GET = [
-			'woopayments-redirect' => 'dispute',
-			'id'                   => 'pi_123',
-			'transaction_id'       => 'txn_456',
-			'woopayments-sig'      => '05eb651d404974dd1fc5872f2afb653e39beb54ea58dbd10d92ca4e500299014',
-		];
+		$_GET = $this->signed_query(
+			'dispute',
+			[
+				'id'             => 'pi_123',
+				'transaction_id' => 'txn_456',
+			]
+		);
 
 		$this->run_template_redirect();
 
@@ -798,11 +864,7 @@ class AdminRedirectServiceTest extends WCPAY_UnitTestCase {
 	 * @return array
 	 */
 	private function signed_query( string $type, array $params = [] ): array {
-		return array_merge(
-			[ AdminRedirectService::REDIRECT_QUERY_ARG => $type ],
-			$params,
-			[ AdminRedirectService::SIGNATURE_QUERY_ARG => $this->sign( $type, $params ) ]
-		);
+		return [ AdminRedirectService::REDIRECT_QUERY_ARG => $type ] + $this->signed_params( $type, $params );
 	}
 
 	/**
