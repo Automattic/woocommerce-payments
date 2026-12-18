@@ -65,6 +65,33 @@ test.each( [
 	}
 );
 
+// Classic themes print the config first; a parsed page has nothing left to print.
+test.each( [
+	[ 'the config is printed', 'loading', {}, true ],
+	[
+		'the page is parsed without the config',
+		'interactive',
+		undefined,
+		false,
+	],
+] )(
+	'answers straight away once %s',
+	( _, documentReadyState, config, expected ) => {
+		const readyState = jest
+			.spyOn( document, 'readyState', 'get' )
+			.mockReturnValue( documentReadyState );
+		if ( config ) {
+			window.wcpayConfig = config;
+		}
+		try {
+			expect( loadPaymentMethod().canMakePayment() ).toBe( expected );
+		} finally {
+			readyState.mockRestore();
+			delete window.wcpayConfig;
+		}
+	}
+);
+
 test( 'updates the Blocks WooPay button when the preferred card arrives', async () => {
 	jest.useFakeTimers();
 	const savedCard = localStorage.getItem( CACHE_KEY );
