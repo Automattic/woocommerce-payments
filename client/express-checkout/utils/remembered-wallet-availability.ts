@@ -141,3 +141,22 @@ export function rememberAvailability(
 		// Nothing remembered: the next page view checks as before.
 	}
 }
+
+/**
+ * Drops the stored answer for this context, after a check that gave no answer:
+ * Stripe may be blocked on this device, so the next page view checks as if
+ * nothing was stored.
+ */
+export function forgetAvailability( context: string ): void {
+	writtenThisView.delete( context );
+	const entries = readAll();
+	if ( ! ( context in entries ) ) {
+		return;
+	}
+	delete entries[ context ];
+	try {
+		window.localStorage.setItem( storageKey, JSON.stringify( entries ) );
+	} catch {
+		// The entry expires within a day anyway.
+	}
+}

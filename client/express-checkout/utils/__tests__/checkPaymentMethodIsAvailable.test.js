@@ -1427,9 +1427,9 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			expect( storedEntry().at ).toBe( NOW );
 		} );
 
-		// A check that gives up says nothing about the device: nothing is
-		// stored, and the page goes back to the check it uses without a
-		// stored answer.
+		// A check that gives up says nothing about the device, and Stripe may
+		// be blocked on it: the stored answer is dropped, and the page goes
+		// back to the check it uses without one.
 		it.each( [
 			{
 				way: 'the element never reports',
@@ -1469,7 +1469,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			'goes back to the check without a stored answer when $way',
 			async ( { giveUp, checkConsole } ) => {
 				giveUp();
-				const item = seed(
+				seed(
 					{ applePay: true, googlePay: false, amazonPay: false },
 					{ at: NOW - HOUR_MS }
 				);
@@ -1478,7 +1478,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 				await finishLoading();
 				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
 
-				expect( localStorage.getItem( STORAGE_KEY ) ).toBe( item );
+				expect( storedEntry() ).toBeUndefined();
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).toHaveBeenCalledTimes( 1 );

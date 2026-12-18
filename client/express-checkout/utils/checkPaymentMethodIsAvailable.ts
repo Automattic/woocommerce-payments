@@ -17,6 +17,7 @@ import type { SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
 import {
 	WALLETS,
+	forgetAvailability,
 	getCheckSettings,
 	getRememberedAvailabilityContext,
 	readRememberedAvailability,
@@ -539,6 +540,8 @@ function verifyAfterPageLoad(
 		realCheckRanFor.add( context );
 		if ( answer ) {
 			rememberAvailability( context, answer );
+		} else {
+			forgetAvailability( context );
 		}
 		const current = answer ?? {};
 		if (
