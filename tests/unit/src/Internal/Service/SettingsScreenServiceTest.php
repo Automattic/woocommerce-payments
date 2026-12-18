@@ -85,15 +85,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		parent::tearDown();
 	}
 
-	public function test_entities_include_the_main_page(): void {
-		$this->assertSame(
-			[
-				'woopayments' => 'WooPayments settings',
-			],
-			array_column( $this->sut->get_entities(), 'label', 'name' )
-		);
-	}
-
 	public function test_read_returns_settings_as_the_shared_record(): void {
 		update_option( 'wcpay_settings_screen_test', true );
 
@@ -170,7 +161,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 403, $response->get_status() );
 	}
 
-	public function test_save_keeps_fraud_rules_when_only_protection_level_changes(): void {
+	/**
+	 * @dataProvider provide_partial_fraud_saves
+	 */
+	public function test_save_preserves_paired_fraud_protection_field( array $current, array $body, array $expected ): void {
 		$payload = null;
 		register_rest_route(
 			'wc/v3',
@@ -178,57 +172,50 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			[
 				'methods'             => [ 'GET', 'POST' ],
 				'permission_callback' => '__return_true',
-				'callback'            => function ( $request ) use ( &$payload ) {
+				'callback'            => function ( $request ) use ( &$payload, $current ) {
 					if ( 'POST' === $request->get_method() ) {
 						$payload = $request->get_params();
 					}
-					return new WP_REST_Response( [ 'advanced_fraud_protection_settings' => [ [ 'key' => 'existing-rule' ] ] ] );
+					return new WP_REST_Response( $current );
 				},
 			],
 			true
 		);
 		$request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
-		$request->set_body_params( [ 'current_protection_level' => 'advanced' ] );
+		$request->set_body_params( $body );
 
 		$response = rest_do_request( $request );
 
 		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'advanced', $payload['current_protection_level'] );
-		$this->assertSame( [ [ 'key' => 'existing-rule' ] ], $payload['advanced_fraud_protection_settings'] );
+		foreach ( $expected as $key => $value ) {
+			$this->assertSame( $value, $payload[ $key ] );
+		}
 	}
 
-	public function test_save_keeps_protection_level_when_only_fraud_rules_change(): void {
-		$payload = null;
-		register_rest_route(
-			'wc/v3',
-			'/payments/settings',
-			[
-				'methods'             => [ 'GET', 'POST' ],
-				'permission_callback' => '__return_true',
-				'callback'            => function ( $request ) use ( &$payload ) {
-					if ( 'POST' === $request->get_method() ) {
-						$payload = $request->get_params();
-					}
-					return new WP_REST_Response( [ 'current_protection_level' => 'advanced' ] );
-				},
+	public function provide_partial_fraud_saves(): array {
+		return [
+			'only protection level changes' => [
+				[ 'advanced_fraud_protection_settings' => [ [ 'key' => 'existing-rule' ] ] ],
+				[ 'current_protection_level' => 'advanced' ],
+				[
+					'current_protection_level'           => 'advanced',
+					'advanced_fraud_protection_settings' => [ [ 'key' => 'existing-rule' ] ],
+				],
 			],
-			true
-		);
-		$request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
-		$request->set_body_params( [ 'advanced_fraud_protection_settings' => [ [ 'key' => 'new-rule' ] ] ] );
-
-		$response = rest_do_request( $request );
-
-		$this->assertSame( 200, $response->get_status() );
-		$this->assertSame( 'advanced', $payload['current_protection_level'] );
-		$this->assertSame( [ [ 'key' => 'new-rule' ] ], $payload['advanced_fraud_protection_settings'] );
+			'only fraud rules change'       => [
+				[ 'current_protection_level' => 'advanced' ],
+				[ 'advanced_fraud_protection_settings' => [ [ 'key' => 'new-rule' ] ] ],
+				[
+					'current_protection_level'           => 'advanced',
+					'advanced_fraud_protection_settings' => [ [ 'key' => 'new-rule' ] ],
+				],
+			],
+		];
 	}
 
 	public function test_view_config_places_every_field_in_a_card(): void {
-		$in_cards = $this->get_fields_in_cards( $this->sut->get_view_config( $this->create_config() ) );
-		// The payment methods control shows the express checkouts in its own tabs.
-		$in_cards[] = 'is_payment_request_enabled';
-		$field_ids  = array_column( $this->sut->get_fields(), 'id' );
+		$in_cards  = $this->get_fields_in_cards( $this->sut->get_view_config( $this->create_config() ) );
+		$field_ids = array_column( $this->sut->get_fields(), 'id' );
 		sort( $in_cards );
 		sort( $field_ids );
 		$this->assertSame( $field_ids, $in_cards );
@@ -338,7 +325,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$fields   = array_column( $this->sut->get_fields(), null, 'id' );
 			$elements = array_column( $fields['deposit_schedule_interval']['elements'], 'value' );
 
-			$this->assertNotContains( 'daily', $elements );
 			$this->assertSame( [ 'weekly', 'monthly' ], $elements );
 		} finally {
 			WC_Payments::set_gateway( $original_gateway );

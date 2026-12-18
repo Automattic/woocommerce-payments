@@ -141,11 +141,7 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Reads or saves the settings through the existing settings route, returning the saved record.
-	 *
-	 * The existing route keeps its validation and side effects. Its save response wraps the record
-	 * in another response, so the saved settings are read again for core-data. Every entity reads the
-	 * same settings, with the entity's name as the record ID.
+	 * Reads or saves settings through the existing settings route, returning the saved record.
 	 *
 	 * @param WP_REST_Request $request The request.
 	 * @return WP_REST_Response|WP_Error
@@ -261,10 +257,6 @@ class SettingsScreenService {
 					'id'    => 'enabled_payment_method_ids',
 					'label' => __( 'Payment methods', 'woocommerce-payments' ),
 				],
-				[
-					'id'    => 'is_payment_request_enabled',
-					'label' => __( 'Express checkouts', 'woocommerce-payments' ),
-				],
 				$toggle(
 					'is_saved_cards_enabled',
 					__( 'Enable payments via saved cards', 'woocommerce-payments' ),
@@ -325,48 +317,39 @@ class SettingsScreenService {
 			return $config;
 		}
 
-		// The payment methods control shows the express checkouts too, in tabs inside its card.
-		$payment_methods = $this->unlabelled_field( 'enabled_payment_method_ids' );
-
-		// Frequency and day sit side by side.
-		$payout_schedule     = [
+		$payout_schedule = [
 			'id'       => 'payout-schedule',
 			'layout'   => [ 'type' => 'row' ],
 			'children' => [ 'deposit_schedule_interval', 'deposit_schedule_weekly_anchor', 'deposit_schedule_monthly_anchor' ],
 		];
-		$payout_bank_account = $this->unlabelled_field( 'payout_bank_account' );
-		$fraud_rules_link    = $this->unlabelled_field( 'fraud_rules_link' );
 
 		$cards = [
-			'fraud-protection'        => [ __( 'Fraud protection', 'woocommerce-payments' ), [ $this->unlabelled_field( 'fraud_protection_error' ), 'current_protection_level', $fraud_rules_link ] ],
-			'payouts'                 => [ __( 'Payout schedule', 'woocommerce-payments' ), [ $this->unlabelled_field( 'payout_schedule_notice' ), $payout_schedule, $payout_bank_account ] ],
-			'payment-methods'         => [ __( 'Payment methods', 'woocommerce-payments' ), [ $payment_methods ] ],
+			'fraud-protection'        => [ __( 'Fraud protection', 'woocommerce-payments' ), [ $this->unlabelled_field( 'fraud_protection_error' ), 'current_protection_level', $this->unlabelled_field( 'fraud_rules_link' ) ] ],
+			'payouts'                 => [ __( 'Payout schedule', 'woocommerce-payments' ), [ $this->unlabelled_field( 'payout_schedule_notice' ), $payout_schedule, $this->unlabelled_field( 'payout_bank_account' ) ] ],
+			'payment-methods'         => [ __( 'Payment methods', 'woocommerce-payments' ), [ $this->unlabelled_field( 'enabled_payment_method_ids' ) ] ],
 			'transactions'            => [ __( 'Transaction preferences', 'woocommerce-payments' ), [ 'is_saved_cards_enabled', 'is_manual_capture_enabled', 'is_multi_currency_enabled', 'is_stripe_billing_enabled' ] ],
 			'account-details'         => [ __( 'Account details', 'woocommerce-payments' ), [ $this->unlabelled_field( 'account_details_summary' ), 'account_communications_email' ] ],
 			'customer-facing-details' => [ __( 'Customer-facing details', 'woocommerce-payments' ), [ 'account_statement_descriptor', 'account_statement_descriptor_kanji', 'account_statement_descriptor_kana', 'account_business_support_email', 'account_business_support_phone' ] ],
 			'debug'                   => [ __( 'Debug mode', 'woocommerce-payments' ), [ 'is_debug_log_enabled' ] ],
 		];
 
-		// Notices about the whole account sit above the cards; the connection card starts collapsed with its status badge.
 		$fields = [
 			$this->unlabelled_field( 'test_account_notice' ),
 			$this->unlabelled_field( 'account_status_notice' ),
-			[
-				'id'       => 'connection',
-				'label'    => __( 'WooPayments connection', 'woocommerce-payments' ),
-				'layout'   => [
-					'type'          => 'card',
-					'isCollapsible' => true,
-					'isOpened'      => false,
-					'summary'       => [
+			$this->collapsible_card(
+				'connection',
+				__( 'WooPayments connection', 'woocommerce-payments' ),
+				[ $this->unlabelled_field( 'is_test_mode_enabled' ) ],
+				[
+					'isOpened' => false,
+					'summary'  => [
 						[
 							'id'         => 'is_test_mode_enabled',
 							'visibility' => 'when-collapsed',
 						],
 					],
-				],
-				'children' => [ $this->unlabelled_field( 'is_test_mode_enabled' ) ],
-			],
+				]
+			),
 		];
 		foreach ( $cards as $id => [ $label, $children ] ) {
 			if ( isset( self::CARD_DESCRIPTIONS[ $id ] ) ) {
@@ -390,10 +373,7 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Registers the main page and sub-page fields with the WordPress 7.2 Entity Fields API.
-	 *
-	 * The JavaScript parts (custom controls, visibility, validation, value getters/setters) are
-	 * supplied by the `fields` script module, which reads them from the settings-screen script.
+	 * Registers the settings entity fields with the WordPress 7.2 Entity Fields API.
 	 */
 	public function register_entity_fields(): void {
 		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
@@ -417,10 +397,7 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Enqueues the screen's script and styles on the payment settings screen, and adds the sub-page route.
-	 *
-	 * The script registers the entities before the screen loads and exposes the JavaScript parts of
-	 * their fields for the fields script module.
+	 * Enqueues the screen's script and styles on the payment settings screen.
 	 */
 	public function enqueue_scripts(): void {
 		if ( ! current_user_can( 'manage_woocommerce' ) ) {
@@ -565,21 +542,24 @@ class SettingsScreenService {
 	/**
 	 * Builds a collapsible DataForm card layout entry.
 	 *
-	 * @param string  $id        Card ID.
-	 * @param string  $label     Card title.
-	 * @param array[] $children  Field IDs or layout entries inside the card.
-	 * @param bool    $is_opened Whether the card starts expanded.
+	 * @param string  $id       Card ID.
+	 * @param string  $label    Card title.
+	 * @param array[] $children Field IDs or layout entries inside the card.
+	 * @param array   $layout   Extra card layout overrides.
 	 * @return array
 	 */
-	private function collapsible_card( string $id, string $label, array $children, bool $is_opened = true ): array {
+	private function collapsible_card( string $id, string $label, array $children, array $layout = [] ): array {
 		return [
 			'id'       => $id,
 			'label'    => $label,
-			'layout'   => [
-				'type'          => 'card',
-				'isCollapsible' => true,
-				'isOpened'      => $is_opened,
-			],
+			'layout'   => array_merge(
+				[
+					'type'          => 'card',
+					'isCollapsible' => true,
+					'isOpened'      => true,
+				],
+				$layout
+			),
 			'children' => $children,
 		];
 	}

@@ -12,16 +12,20 @@ import interpolateComponents from '@automattic/interpolate-components';
  */
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
 import { AccountDetails } from './account-details';
-import {
-	ConnectionDetails,
-	ConnectionStatusBadge,
-	EditProps,
-} from './connection-details';
+import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
 import { PaymentMethods } from './existing-controls';
+import {
+	CardDescription,
+	EditProps,
+	Settings,
+	isTestAccount,
+	isTestModeActive,
+	isTestModeLocked,
+} from './shared';
 import TestAccountNotice from './test-account-notice';
 import InlineNotice from 'wcpay/components/inline-notice';
 
-export type Settings = Record< string, unknown >;
+export type { Settings };
 
 /** The parts of a field that PHP can't describe. They're merged into the field registered with the Fields API. */
 export type FieldParts = {
@@ -44,12 +48,8 @@ export type FieldParts = {
 const isDevMode = ( { item }: { item: Settings } ) =>
 	item.is_dev_mode_enabled === true;
 
-const isTestAccount = ( item: Settings ) =>
-	item.is_test_mode_onboarding === true;
-
 const isJapaneseAccount = ( item: Settings ) => item.account_country === 'JP';
 
-// Matches the existing settings page, which hides the schedule when payouts are restricted or new.
 const isPayoutScheduleLocked = ( { item }: { item: Settings } ) =>
 	item.deposit_status !== 'enabled' ||
 	item.deposit_restrictions === 'schedule_restricted' ||
@@ -68,17 +68,33 @@ const validMonthlyAnchors = new Set( [
 	31,
 ] );
 
-const getAccountStatusNotice = (): {
+const withLearnMoreLink = ( mixedString: string, href: string ) =>
+	interpolateComponents( {
+		mixedString,
+		components: {
+			learnMoreLink: (
+				// @ts-expect-error: children is provided when interpolating the component
+				<ExternalLink href={ href } />
+			),
+		},
+	} );
+
+type AccountStatusNoticeConfig = {
 	status: 'warning' | 'error';
 	title: string;
 	message: string;
-} | null => {
+};
+
+const getAccountStatusNotice = (): AccountStatusNoticeConfig | null => {
 	const accountStatus = wcpaySettings.accountStatus?.status;
 	if ( typeof accountStatus !== 'string' ) {
 		return null;
 	}
-	if ( accountStatus.startsWith( 'rejected' ) ) {
-		return {
+	const key = accountStatus.startsWith( 'rejected' )
+		? 'rejected'
+		: accountStatus;
+	const notices: Record< string, AccountStatusNoticeConfig > = {
+		rejected: {
 			status: 'error',
 			title: __(
 				'Your account has been rejected',
@@ -88,30 +104,24 @@ const getAccountStatusNotice = (): {
 				'Your WooPayments account application was not approved, so payments and payouts are disabled.',
 				'woocommerce-payments'
 			),
-		};
-	}
-	if ( accountStatus === 'under_review' ) {
-		return {
+		},
+		under_review: {
 			status: 'warning',
 			title: __( 'Your account is under review', 'woocommerce-payments' ),
 			message: __(
 				'Payments and payouts are paused while your account is being reviewed.',
 				'woocommerce-payments'
 			),
-		};
-	}
-	if ( accountStatus === 'restricted' ) {
-		return {
+		},
+		restricted: {
 			status: 'error',
 			title: __( 'Your account is restricted', 'woocommerce-payments' ),
 			message: __(
 				'Payments or payouts are currently restricted. Update your account details to restore full access.',
 				'woocommerce-payments'
 			),
-		};
-	}
-	if ( accountStatus === 'restricted_soon' ) {
-		return {
+		},
+		restricted_soon: {
 			status: 'warning',
 			title: __(
 				'Action required to keep your account active',
@@ -121,12 +131,11 @@ const getAccountStatusNotice = (): {
 				'Additional information is needed to prevent restrictions on your payments and payouts.',
 				'woocommerce-payments'
 			),
-		};
-	}
-	return null;
+		},
+	};
+	return notices[ key ] ?? null;
 };
 
-/** Tells a merchant with a restricted, under-review, or rejected account where to resolve it. */
 const AccountStatusNotice = () => {
 	const notice = getAccountStatusNotice();
 	if ( ! notice ) {
@@ -151,53 +160,41 @@ const AccountStatusNotice = () => {
 	);
 };
 
-// Matches the payout schedule description copy with interval-specific clauses.
 const getPayoutScheduleDescription = (
 	delayDays: unknown,
 	interval: unknown
 ): string => {
-	const days = String( delayDays ?? '' );
-	switch ( String( interval ) ) {
-		case 'daily':
-			return sprintf(
-				/* translators: %s: number of business days. */
-				__(
-					'Funds are available for payout %s business days after they’re received, and payouts will occur every business day.',
-					'woocommerce-payments'
-				),
-				days
-			);
-		case 'weekly':
-			return sprintf(
-				/* translators: %s: number of business days. */
-				__(
-					'Funds are available for payout %s business days after they’re received, and payouts that fall on a holiday will initiate on the next business day.',
-					'woocommerce-payments'
-				),
-				days
-			);
-		case 'monthly':
-			return sprintf(
-				/* translators: %s: number of business days. */
-				__(
-					'Funds are available for payout %s business days after they’re received, and payouts scheduled on a weekend will be sent on the next business day.',
-					'woocommerce-payments'
-				),
-				days
-			);
-		default:
-			return sprintf(
-				/* translators: %s: number of business days. */
-				__(
-					'Funds are available for payout %s business days after they’re received.',
-					'woocommerce-payments'
-				),
-				days
-			);
-	}
+	const templates: Record< string, string > = {
+		daily:
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received, and payouts will occur every business day.',
+				'woocommerce-payments'
+			),
+		weekly:
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received, and payouts that fall on a holiday will initiate on the next business day.',
+				'woocommerce-payments'
+			),
+		monthly:
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received, and payouts scheduled on a weekend will be sent on the next business day.',
+				'woocommerce-payments'
+			),
+	};
+	return sprintf(
+		templates[ String( interval ) ] ??
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received.',
+				'woocommerce-payments'
+			),
+		String( delayDays ?? '' )
+	);
 };
 
-/** Explains why the payout schedule can't be changed, as the classic settings page does. */
 const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
 	<InlineNotice status="warning" isDismissible={ false } icon>
 		{ item.deposit_status !== 'enabled' ||
@@ -217,25 +214,6 @@ const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
 			) }
 		</ExternalLink>
 	</InlineNotice>
-);
-
-/** A card's description, shown by a read-only field since DataForm card descriptions can only be text. */
-const CardDescription = ( {
-	text,
-	link,
-}: {
-	text: string;
-	link?: { href: string; label: string };
-} ) => (
-	<p className="wcpay-settings-screen__card-description">
-		{ text }
-		{ link && (
-			<>
-				{ ' ' }
-				<ExternalLink href={ link.href }>{ link.label }</ExternalLink>
-			</>
-		) }
-	</p>
 );
 
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
@@ -274,31 +252,36 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 		),
 	},
 	payout_bank_account: {
-		render: () => (
-			<div className="wcpay-settings-screen__bank-account">
-				<p className="wcpay-settings-screen__bank-account-title">
-					{ __( 'Manage your bank account', 'woocommerce-payments' ) }
-				</p>
-				<CardDescription
-					text={ __(
-						'Manage and update your bank account information to receive payouts.',
-						'woocommerce-payments'
-					) }
-					link={
-						wcpaySettings.accountStatus?.accountLink
-							? {
-									href: wcpaySettings.accountStatus
-										.accountLink,
-									label: __(
-										'Manage in Stripe',
-										'woocommerce-payments'
-									),
-								}
-							: undefined
-					}
-				/>
-			</div>
-		),
+		render: () => {
+			const accountLink = wcpaySettings.accountStatus?.accountLink;
+			return (
+				<div className="wcpay-settings-screen__bank-account">
+					<p className="wcpay-settings-screen__bank-account-title">
+						{ __(
+							'Manage your bank account',
+							'woocommerce-payments'
+						) }
+					</p>
+					<CardDescription
+						text={ __(
+							'Manage and update your bank account information to receive payouts.',
+							'woocommerce-payments'
+						) }
+						link={
+							accountLink
+								? {
+										href: accountLink,
+										label: __(
+											'Manage in Stripe',
+											'woocommerce-payments'
+										),
+									}
+								: undefined
+						}
+					/>
+				</div>
+			);
+		},
 	},
 	transactions_description: {
 		render: () => (
@@ -332,13 +315,8 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 export const getFieldParts = (): Record< string, FieldParts > => ( {
 	...getCardDescriptions(),
 	is_test_mode_enabled: {
-		// Test accounts and development mode can only take test payments, so test mode stays on.
-		getValue: ( { item } ) =>
-			isTestAccount( item ) ||
-			item.is_dev_mode_enabled === true ||
-			item.is_test_mode_enabled === true,
-		isDisabled: ( { item } ) =>
-			isTestAccount( item ) || item.is_dev_mode_enabled === true,
+		getValue: ( { item } ) => isTestModeActive( item ),
+		isDisabled: ( { item } ) => isTestModeLocked( item ),
 		render: ConnectionStatusBadge,
 		Edit: ConnectionDetails,
 	},
@@ -425,18 +403,13 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		Edit: PaymentMethods,
 	},
 	is_manual_capture_enabled: {
-		description: interpolateComponents( {
-			mixedString: __(
+		description: withLearnMoreLink(
+			__(
 				'Issue an authorization on checkout and capture later. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
 				'woocommerce-payments'
 			),
-			components: {
-				learnMoreLink: (
-					// @ts-expect-error: children is provided when interpolating the component
-					<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/" />
-				),
-			},
-		} ),
+			'https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/'
+		),
 		isDisabled: ( { item } ) => item.is_stripe_billing_enabled === true,
 	},
 	account_statement_descriptor_kanji: {
@@ -475,19 +448,10 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		isDisabled: isPayoutScheduleLocked,
 	},
 	deposit_schedule_monthly_anchor: {
-		// Days 1 to 28, and 31 for the last day of the month.
 		elements: [ ...validMonthlyAnchors ].map( ( anchor ) => ( {
 			value: anchor,
 			label: getDepositMonthlyAnchorLabel( { monthlyAnchor: anchor } ),
 		} ) ),
-		getValue: ( { item } ) => {
-			const raw = item.deposit_schedule_monthly_anchor;
-			if ( raw === null || raw === undefined || raw === '' ) {
-				return raw;
-			}
-			const parsed = Number( raw );
-			return Number.isNaN( parsed ) ? raw : parsed;
-		},
 		setValue: ( { value } ) => ( {
 			deposit_schedule_monthly_anchor: Number( value ),
 		} ),
@@ -495,22 +459,17 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		isDisabled: isPayoutScheduleLocked,
 	},
 	is_multi_currency_enabled: {
-		description: interpolateComponents( {
-			mixedString: __(
+		description: withLearnMoreLink(
+			__(
 				'Allow customers to shop and pay in multiple currencies. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
 				'woocommerce-payments'
 			),
-			components: {
-				learnMoreLink: (
-					// @ts-expect-error: children is provided when interpolating the component
-					<ExternalLink href="https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/" />
-				),
-			},
-		} ),
+			'https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/'
+		),
 	},
 	is_stripe_billing_enabled: {
-		description: interpolateComponents( {
-			mixedString: sprintf(
+		description: withLearnMoreLink(
+			sprintf(
 				__(
 					'Future %s subscriptions will use Stripe Billing, which charges a 1%% fee on the full total of any order' +
 						' containing a subscription. It supports card payments only and does not support all' +
@@ -519,20 +478,15 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 				),
 				'WooPayments'
 			),
-			components: {
-				learnMoreLink: (
-					// @ts-expect-error: children is provided when interpolating the component
-					<ExternalLink href="https://woocommerce.com/document/woopayments/fees/" />
-				),
-			},
-		} ),
+			'https://woocommerce.com/document/woopayments/fees/'
+		),
 		isVisible: () => wcpaySettings.isStripeBillingEligible === true,
 	},
 	is_debug_log_enabled: {
-		description:
-			typeof wcpaySettingsScreenConfig !== 'undefined' &&
-			wcpaySettingsScreenConfig.logsUrl
-				? interpolateComponents( {
+		...( typeof wcpaySettingsScreenConfig !== 'undefined' &&
+		wcpaySettingsScreenConfig.logsUrl
+			? {
+					description: interpolateComponents( {
 						mixedString: __(
 							'When enabled, payment errors are logged in {{logsLink}}WooCommerce Status Logs{{/logsLink}}.',
 							'woocommerce-payments'
@@ -544,11 +498,9 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 								/>
 							),
 						},
-					} )
-				: __(
-						'When enabled, payment error logs will be saved to WooCommerce > Status > Logs.',
-						'woocommerce-payments'
-					),
+					} ),
+				}
+			: {} ),
 		isDisabled: isDevMode,
 	},
 } );

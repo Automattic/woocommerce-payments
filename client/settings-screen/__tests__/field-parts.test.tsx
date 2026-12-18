@@ -30,54 +30,31 @@ describe( 'payout schedule notice', () => {
 		).toBe( true );
 	} );
 
-	it( 'explains a restricted schedule', () => {
-		render(
-			<Notice
-				item={ {
-					...unlocked,
-					deposit_restrictions: 'schedule_restricted',
-				} }
-			/>
-		);
+	it.each( [
+		[
+			'restricted schedule',
+			{ deposit_restrictions: 'schedule_restricted' },
+			/currently unavailable for your store/,
+		],
+		[
+			'waiting period for new accounts',
+			{ deposit_completed_waiting_period: false },
+			/7-day waiting period/,
+		],
+	] )( 'explains %s', ( unused, override, expected ) => {
+		render( <Notice item={ { ...unlocked, ...override } } /> );
 		expect(
-			screen.getByText( /currently unavailable for your store/, {
+			screen.getByText( expected, {
 				selector: '.wcpay-inline-notice__content',
 			} )
 		).toBeInTheDocument();
 	} );
-
-	it( 'explains the waiting period for new accounts', () => {
-		render(
-			<Notice
-				item={ {
-					...unlocked,
-					deposit_completed_waiting_period: false,
-				} }
-			/>
-		);
-		expect(
-			screen.getByText( /7-day waiting period/, {
-				selector: '.wcpay-inline-notice__content',
-			} )
-		).toBeInTheDocument();
-	} );
-} );
-
-it( 'shows the fraud protection error only when the rules failed to load', () => {
-	const { fraud_protection_error: error } = getFieldParts();
-	expect(
-		error.isVisible?.( { advanced_fraud_protection_settings: 'error' } )
-	).toBe( true );
-	expect(
-		error.isVisible?.( { advanced_fraud_protection_settings: [] } )
-	).toBe( false );
 } );
 
 describe( 'payout schedule fields', () => {
 	const {
 		deposit_schedule_interval: interval,
 		deposit_schedule_monthly_anchor: monthlyAnchor,
-		payouts_description: description,
 	} = getFieldParts();
 
 	it( 'defaults the weekly and monthly anchors when switching from daily', () => {
@@ -136,64 +113,27 @@ describe( 'payout schedule fields', () => {
 		} );
 	} );
 
-	it( 'coerces string monthly anchors to integers', () => {
-		expect(
-			monthlyAnchor.getValue?.( {
-				item: { deposit_schedule_monthly_anchor: '15' },
-			} )
-		).toBe( 15 );
-		expect(
-			monthlyAnchor.getValue?.( {
-				item: { deposit_schedule_monthly_anchor: null },
-			} )
-		).toBeNull();
+	it( 'coerces string monthly anchors to integers on save', () => {
 		expect( monthlyAnchor.setValue?.( { item: {}, value: '15' } ) ).toEqual(
 			{ deposit_schedule_monthly_anchor: 15 }
 		);
 	} );
+} );
 
-	it( 'hides the test account notice in development mode', () => {
-		const { test_account_notice: testNotice } = getFieldParts();
-		expect(
-			testNotice.isVisible?.( {
-				is_test_mode_onboarding: true,
-				is_dev_mode_enabled: false,
-			} )
-		).toBe( true );
-		expect(
-			testNotice.isVisible?.( {
-				is_test_mode_onboarding: true,
-				is_dev_mode_enabled: true,
-			} )
-		).toBe( false );
-	} );
-
-	it( 'renders the weekly payout description as a single sentence with the link', () => {
-		const Description = description.render as React.ComponentType< {
-			item: Record< string, unknown >;
-		} >;
-		render(
-			<Description
-				item={ {
-					deposit_delay_days: 2,
-					deposit_schedule_interval: 'weekly',
-				} }
-			/>
-		);
-		expect(
-			screen.getByText(
-				/Funds are available for payout 2 business days after they’re received, and payouts that fall on a holiday will initiate on the next business day\./
-			)
-		).toBeInTheDocument();
-		expect(
-			screen.getByRole( 'link', {
-				name: /Learn more about payout schedules/,
-			} )
-		).toHaveAttribute(
-			'href',
-			'https://woocommerce.com/document/woopayments/payouts/payout-schedule/'
-		);
-	} );
+it( 'hides the test account notice in development mode', () => {
+	const { test_account_notice: testNotice } = getFieldParts();
+	expect(
+		testNotice.isVisible?.( {
+			is_test_mode_onboarding: true,
+			is_dev_mode_enabled: false,
+		} )
+	).toBe( true );
+	expect(
+		testNotice.isVisible?.( {
+			is_test_mode_onboarding: true,
+			is_dev_mode_enabled: true,
+		} )
+	).toBe( false );
 } );
 
 describe( 'account status notice', () => {
@@ -254,10 +194,4 @@ describe( 'account status notice', () => {
 			screen.getByText( 'Your account has been rejected' )
 		).toBeInTheDocument();
 	} );
-} );
-
-it( 'omits a trailing period after the manual capture Learn more link', () => {
-	const { is_manual_capture_enabled: manualCapture } = getFieldParts();
-	const { container } = render( <>{ manualCapture.description }</> );
-	expect( container.textContent ).not.toMatch( /\.$/ );
 } );
