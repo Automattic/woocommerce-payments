@@ -69,24 +69,21 @@ class WC_Payments_WooPay_Direct_Checkout {
 		$draft_order_id = absint( WC()->session->get( 'store_api_draft_order' ) );
 		$draft_order    = $draft_order_id ? wc_get_order( $draft_order_id ) : false;
 
-		// Only resume the session's draft order when it is genuinely the customer's current,
-		// resumable order, mirroring WooCommerce core's own validity check
-		// (WooCommerce\StoreApi\Utilities\DraftOrderTrait::is_valid_draft_order()): it must be a
-		// checkout-draft, or an unpaid order that still matches the current cart. Anything else is
-		// discarded so checkout falls through to normal order creation rather than resuming the
-		// wrong order — or fataling. This covers a pointer left dangling by the daily
-		// `woocommerce_cleanup_draft_orders` cleanup (where wc_get_order() returns false), a
-		// trashed order, and a stale order that no longer matches the cart.
+		// Resume the draft only when WC_Checkout::create_order() will rebuild it from this cart, which needs a matching
+		// cart hash. A draft the Store API refused is saved before validation, so any other draft must stay a draft.
 		$cart      = WC()->cart;
 		$cart_hash = $cart instanceof WC_Cart ? $cart->get_cart_hash() : '';
 
 		$is_resumable_draft_order = $draft_order instanceof WC_Order
-			&& (
-				$draft_order->has_status( 'checkout-draft' )
-				|| ( $draft_order->needs_payment() && $draft_order->has_cart_hash( $cart_hash ) )
-			);
+			&& '' !== $cart_hash
+			&& $draft_order->has_cart_hash( $cart_hash )
+			&& ( $draft_order->has_status( 'checkout-draft' ) || $draft_order->needs_payment() );
 
 		if ( ! $is_resumable_draft_order ) {
+			// The new order would otherwise fail to reserve stock the stale draft still holds.
+			if ( $draft_order instanceof WC_Order && $draft_order->has_status( 'checkout-draft' ) ) {
+				wc_release_stock_for_order( $draft_order );
+			}
 			WC()->session->set( 'store_api_draft_order', null );
 			return $order_id;
 		}
