@@ -132,9 +132,11 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 		}
 	};
 
+	// The wallets this browser has. A describe block can change it in `beforeAll`.
+	let availablePaymentMethods = { googlePay: true };
 	const reportWallets = () =>
 		stripeElementMock.getRegisteredEvent( 'ready' )( {
-			availablePaymentMethods: { googlePay: true },
+			availablePaymentMethods,
 		} );
 	const showReadyWallet = async () => {
 		await waitFor( () =>
@@ -1136,6 +1138,31 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect(
 				screen.getByTestId( 'wcpay-express-checkout-element' )
 			).toBeVisible();
+		} );
+
+		describe( 'in a browser with no wallet', () => {
+			beforeAll( () => {
+				availablePaymentMethods = { googlePay: false };
+			} );
+			afterAll( () => {
+				availablePaymentMethods = { googlePay: true };
+			} );
+
+			it( 'should keep the row hidden when only the total changes', async () => {
+				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
+
+				await refreshAndSettle();
+
+				expect( stripeInstance.elements ).toHaveBeenCalledTimes( 1 );
+				expect(
+					screen.getByTestId( 'wcpay-express-checkout-element' )
+				).not.toBeVisible();
+				expect(
+					document.getElementById(
+						'wcpay-express-checkout-button-separator'
+					)
+				).not.toBeVisible();
+			} );
 		} );
 
 		it( 'should leave the mounted button alone when nothing it shows changed', async () => {
