@@ -42,8 +42,9 @@ describe( 'Multibanco instructions on the order received page', () => {
 		jest.restoreAllMocks();
 	} );
 
+	// The stylesheet works out the tints from the text color, so the script leaves them alone.
 	test.each( [ 'rgb(10, 20, 30)', 'rgba(10, 20, 30, 0.8)' ] )(
-		'are tinted with a %s text color, on the first solid background behind them',
+		'take a %s text color, on the first solid background behind them',
 		( textColor ) => {
 			const container = renderReceipt( textColor );
 
@@ -51,8 +52,8 @@ describe( 'Multibanco instructions on the order received page', () => {
 
 			expect( colorVariables( container ) ).toEqual( {
 				text: textColor,
-				bg: 'rgba(10, 20, 30, 0.06)',
-				border: 'rgba(10, 20, 30, 0.16)',
+				bg: '',
+				border: '',
 				'card-bg': 'rgb(1, 2, 3)',
 			} );
 		}
@@ -68,7 +69,7 @@ describe( 'Multibanco instructions on the order received page', () => {
 		);
 	} );
 
-	test( 'keep the stylesheet tints for a text color that is not rgb, and count such a background as solid', () => {
+	test( 'take a text color that is not rgb, and count such a background as solid', () => {
 		const container = renderReceipt();
 		const getComputedStyle = window.getComputedStyle.bind( window );
 		jest.spyOn( window, 'getComputedStyle' ).mockImplementation(
