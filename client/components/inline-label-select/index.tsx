@@ -215,12 +215,11 @@ function InlineLabelSelect< ItemType extends SelectItem >( {
 			<ul { ...safeMenuProps } onKeyDown={ onKeyDownHandler }>
 				{ isOpen &&
 					items.map( ( item, index ) => (
-						// eslint-disable-next-line react/jsx-key
 						<li
+							key={ item.key }
 							{ ...getItemProps( {
 								item,
 								index,
-								key: item.key,
 								className: clsx(
 									item.className,
 									'wcpay-filter components-custom-select-control__item',
