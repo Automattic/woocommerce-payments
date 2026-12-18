@@ -7,7 +7,6 @@
 
 use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Compatibility\WooCommerceNameYourPrice;
-use WCPay\MultiCurrency\Exceptions\InvalidCurrencyException;
 use WCPay\MultiCurrency\MultiCurrency;
 use WCPay\MultiCurrency\Utils;
 use WCPay\MultiCurrency\Currency;
@@ -447,6 +446,14 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$expected_price    = $initial_price;
 		$selected_currency = new Currency( $this->localization_service, 'EUR', 2.0 );
 		$store_currency    = new Currency( $this->localization_service, 'USD', 1 );
+		$this->mock_multi_currency
+			->method( 'get_enabled_currencies' )
+			->willReturn(
+				[
+					'USD' => $store_currency,
+					'EUR' => $selected_currency,
+				]
+			);
 
 		// Arrange: Set expectations for calls to get_selected_currency method.
 		if ( $get_selected_currency ) {
@@ -534,6 +541,26 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 				'get_selected_currency' => true,
 				'get_raw_conversion'    => true,
 			],
+			'Lowercase currency - return converted price' => [
+				'initial_price'         => 10.00,
+				'suffix'                => '_suffix',
+				'request'               => [
+					'nyp_raw_suffix' => 10.00,
+					'nyp_currency'   => 'usd',
+				],
+				'get_selected_currency' => true,
+				'get_raw_conversion'    => true,
+			],
+			'Empty currency - return initial_price'       => [
+				'initial_price'         => 10.00,
+				'suffix'                => '_suffix',
+				'request'               => [
+					'nyp_raw_suffix' => 10.00,
+					'nyp_currency'   => '',
+				],
+				'get_selected_currency' => true,
+				'get_raw_conversion'    => false,
+			],
 		];
 	}
 
@@ -545,10 +572,11 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 			->method( 'get_selected_currency' )
 			->willReturn( $selected_currency );
 		$this->mock_multi_currency
-			->expects( $this->once() )
-			->method( 'get_raw_conversion' )
-			->with( 10.0, 'USD', 'ZZZ' )
-			->willThrowException( new InvalidCurrencyException( 'Invalid currency passed to get_raw_conversion: ZZZ' ) );
+			->method( 'get_enabled_currencies' )
+			->willReturn( [ 'USD' => $selected_currency ] );
+		$this->mock_multi_currency
+			->expects( $this->never() )
+			->method( 'get_raw_conversion' );
 
 		$_REQUEST['nyp_raw']      = '10';
 		$_REQUEST['nyp_currency'] = 'ZZZ';

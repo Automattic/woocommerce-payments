@@ -7,7 +7,6 @@
 
 namespace WCPay\MultiCurrency\Compatibility;
 
-use WCPay\MultiCurrency\Exceptions\InvalidCurrencyException;
 use WCPay\MultiCurrency\Logger;
 use WCPay\MultiCurrency\MultiCurrency;
 
@@ -229,13 +228,10 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 
 			$selected_currency = $this->multi_currency->get_selected_currency();
 
-			if ( is_string( $from_currency ) && $from_currency !== $selected_currency->get_code() ) {
-				try {
-					$initial_price = $this->multi_currency->get_raw_conversion( $raw_price, $selected_currency->get_code(), $from_currency );
-				} catch ( InvalidCurrencyException $e ) {
-					// nyp_currency comes from the URL and can name any code. get_raw_conversion() has logged it.
-					return $initial_price;
-				}
+			// nyp_currency comes from the URL and can name any code, so convert only from an enabled currency.
+			$from_currency = is_string( $from_currency ) ? strtoupper( $from_currency ) : '';
+			if ( $from_currency !== $selected_currency->get_code() && isset( $this->multi_currency->get_enabled_currencies()[ $from_currency ] ) ) {
+				$initial_price = $this->multi_currency->get_raw_conversion( $raw_price, $selected_currency->get_code(), $from_currency );
 			}
 		}
 
