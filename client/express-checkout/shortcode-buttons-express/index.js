@@ -491,6 +491,8 @@ jQuery( ( $ ) => {
 			eceButton.on( 'loaderror', () => {
 				// Stripe destroys the Element after `loaderror`: build a new one next time.
 				forgetThisButton();
+				// No product change may show the row again for this button.
+				thisButton.hasPaymentMethods = false;
 				closeRowWithoutWallet( thisButton );
 			} );
 
