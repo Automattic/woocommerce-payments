@@ -39,9 +39,12 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	const FAILING_FEE_MESSAGE           = 'Fee service unavailable';
 	const STORE_API_CART_ROUTE          = '/wc/store/v1/cart';
 	const STOREFRONT_REQUEST_URI        = '/shop/';
+	const STORE_API_CHECKOUT_URI        = '/wp-json/wc/store/v1/checkout';
+	const OTHER_CURRENCY_ORDER_TOTAL    = '10.55';
 	const PAYMENT_WC_AJAX_ACTION        = 'ppc-create-order';
 	const FRAGMENTS_WC_AJAX_ACTION      = 'get_refreshed_fragments';
 	const FRAGMENTS_RECALCULATED_KEY    = 'wcpay_stale_totals_fragments_recalculated';
+	const RENEWAL_SUBSCRIPTION_ID       = 404;
 
 	/**
 	 * Mock enabled currencies.
@@ -316,6 +319,8 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		delete_option( '_wcpay_feature_customer_multi_currency' );
 		delete_option( 'wcpay_multi_currency_store_currency' );
 		Utils::set_matched_store_api_route( false );
+		WC()->cart->empty_cart();
+		WC_Subscriptions::set_wcs_get_subscription( null );
 
 		if ( null !== $this->original_request_context ) {
 			[ $_SERVER, $_GET, $_POST, $_REQUEST ] = $this->original_request_context;
@@ -661,6 +666,49 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->assertSame( 'USD', $this->multi_currency->get_explicit_selected_currency()->get_code() );
 	}
 
+	/**
+	 * Only the Subscriptions compatibility's own override keeps a currency the merchant has disabled. A disabled code
+	 * from any other source (another plugin, the REST `?currency=` parameter) still counts for nothing.
+	 *
+	 * @dataProvider provider_disabled_currency_override_sources
+	 */
+	public function test_get_explicit_selected_currency_keeps_a_disabled_currency_only_for_a_subscription_cart( bool $from_subscription_cart, $expected ) {
+		remove_all_filters( 'wcpay_multi_currency_override_selected_currency' );
+		$this->assertArrayNotHasKey( 'EUR', $this->multi_currency->get_enabled_currencies() );
+
+		if ( $from_subscription_cart ) {
+			$this->put_subscription_renewal_in_cart( Currency_Code::EURO );
+		} else {
+			$this->multi_currency->get_compatibility()->init_compatibility_classes();
+			add_filter( 'wcpay_multi_currency_override_selected_currency', fn() => Currency_Code::EURO );
+		}
+
+		$currency = $this->multi_currency->get_explicit_selected_currency();
+
+		$this->assertSame( $expected, $currency ? $currency->get_code() : null );
+	}
+
+	public function provider_disabled_currency_override_sources(): array {
+		return [
+			'subscription cart'       => [ true, 'EUR' ],
+			'another override source' => [ false, null ],
+		];
+	}
+
+	/**
+	 * A disabled currency kept for a subscription cart has only its fetched rate, so without one the cart's other
+	 * prices would be converted at the 1.0 placeholder. It falls back like a stored selection without a rate.
+	 */
+	public function test_get_explicit_selected_currency_drops_a_disabled_subscription_currency_without_rate() {
+		unset( $this->mock_cached_currencies['currencies'][ Currency_Code::EURO ] );
+		$this->init_multi_currency();
+		$this->assertArrayNotHasKey( 'EUR', $this->multi_currency->get_enabled_currencies() );
+		$this->put_subscription_renewal_in_cart( Currency_Code::EURO );
+
+		$this->assertNull( $this->multi_currency->get_explicit_selected_currency() );
+		$this->assertSame( 'USD', $this->multi_currency->get_selected_currency()->get_code() );
+	}
+
 	public function test_get_selected_currency_does_not_trigger_null_offset_deprecation_without_stored_currency() {
 		// Regression test for WOOPMNT-6238. With no currency stored for the user or
 		// session, the resolved currency code is null. Subscripting the enabled
@@ -717,6 +765,35 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		update_user_meta( self::LOGGED_IN_USER_ID, WCPay\MultiCurrency\MultiCurrency::CURRENCY_META_KEY, 'GBP' );
 
 		$this->assertSame( 'GBP', $this->multi_currency->get_selected_currency()->get_code() );
+	}
+
+	/**
+	 * @dataProvider provider_selected_currency_while_rates_are_unavailable
+	 */
+	public function test_get_selected_currency_while_rates_are_unavailable( array $settings, string $expected_code, float $expected_price ) {
+		$this->mock_currency_settings( Currency_Code::POUND_STERLING, $settings );
+		$this->mock_cached_currencies = null;
+		$this->init_multi_currency();
+		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
+
+		$this->assertSame( $expected_code, $this->multi_currency->get_selected_currency()->get_code() );
+		$this->assertSame( $expected_price, $this->multi_currency->get_price( 10, 'exchange_rate' ) );
+		$this->assertArrayHasKey( 'GBP', $this->multi_currency->get_enabled_currencies() );
+	}
+
+	public function provider_selected_currency_while_rates_are_unavailable(): array {
+		return [
+			'automatic rate, none fetched' => [ [], 'USD', 10.0 ],
+			'manual mode, no manual rate'  => [ [ 'exchange_rate' => 'manual' ], 'USD', 10.0 ],
+			'manual rate'                  => [
+				[
+					'exchange_rate' => 'manual',
+					'manual_rate'   => '0.8',
+				],
+				'GBP',
+				8.0,
+			],
+		];
 	}
 
 	public function test_get_selected_currency_returns_default_currency_with_no_stripe_account() {
@@ -1124,6 +1201,206 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				$this->assertNotFalse( has_action( 'woocommerce_after_calculate_totals', [ $this->multi_currency, 'record_cart_totals_currency' ] ) );
 			}
 		);
+	}
+
+	/**
+	 * A checkout posted to admin-ajax.php is a storefront checkout: the renewal keeps the subscription's currency, and
+	 * other products are priced in it.
+	 */
+	public function test_a_renewal_checkout_posted_to_admin_ajax_keeps_the_subscription_currency() {
+		// Hooks left by the set_up() instance and by other suites would answer for the gates under test.
+		remove_all_filters( 'woocommerce_currency' );
+		remove_all_filters( 'woocommerce_product_get_price' );
+		remove_all_filters( 'wcpay_multi_currency_override_selected_currency' );
+		$other_product = WC_Helper_Product::create_simple_product();
+
+		set_current_screen( 'dashboard' );
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		$_REQUEST['action'] = 'woocommerce_checkout';
+
+		try {
+			$this->init_multi_currency();
+			$this->put_subscription_renewal_in_cart( Currency_Code::CANADIAN_DOLLAR );
+
+			$this->assertSame( 'CAD', get_woocommerce_currency() );
+			// 10 USD at 1.206823, ceiled to CAD's default 1.00 rounding.
+			$this->assertEquals( 13, wc_get_product( $other_product->get_id() )->get_price() );
+		} finally {
+			unset( $_REQUEST['action'] );
+			remove_filter( 'wp_doing_ajax', '__return_true' );
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
+	 * In wp-admin on a store in cache-optimized mode without a session, where the storefront price hooks
+	 * never register, orders on a zero-decimal store load at their own currency's precision: a USD order
+	 * keeps its cents, so the amount to capture is the authorized one. An order in the store's own currency
+	 * is not raised: on a USD store it reads at the store's decimals.
+	 */
+	public function test_admin_order_reads_keep_each_order_currency_precision_on_a_zero_decimal_store() {
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		$usd_order = WC_Helper_Order::create_order();
+		$usd_order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$usd_order->set_total( '11.22' );
+		$usd_order->save();
+
+		update_option( 'woocommerce_price_num_decimals', '0' );
+		update_option( MultiCurrency::RENDERING_MODE_OPTION, MultiCurrency::RENDERING_MODE_CACHE );
+		// set_up() initialised another instance on the storefront, with its own decimals filter.
+		remove_all_filters( 'wc_get_price_decimals' );
+		set_current_screen( 'edit-post' );
+
+		try {
+			$this->init_multi_currency();
+			$this->assertFalse( $this->multi_currency->has_active_session(), 'Precondition: no session.' );
+
+			wp_cache_flush();
+			$usd_total = wc_get_order( $usd_order->get_id() )->get_total();
+
+			$this->assertSame( '11.22', $usd_total );
+			$this->assertSame( 1122, WC_Payments_Utils::prepare_amount( $usd_total, 'USD' ) );
+
+			// On a USD store at 0 decimals the USD order is in the store currency, so it reads at the store's decimals as before.
+			update_option( 'woocommerce_currency', Currency_Code::UNITED_STATES_DOLLAR );
+			remove_all_filters( 'wc_get_price_decimals' );
+			$this->init_multi_currency();
+			wp_cache_flush();
+			$this->assertSame( '11', wc_get_order( $usd_order->get_id() )->get_total() );
+		} finally {
+			set_current_screen( 'front' );
+		}
+	}
+
+	/**
+	 * Saving an order's items in wp-admin restages its tax lines (update_taxes()) and recalculates its
+	 * totals (calculate_totals( false )), then stores both. On a zero-decimal store a USD order of
+	 * 10.20 + 1.02 tax keeps both, rather than being rewritten to a tax of 1 and a total of 11.
+	 */
+	public function test_saving_order_items_in_admin_keeps_the_order_currency_precision_on_a_zero_decimal_store() {
+		if ( ! function_exists( 'wc_save_order_items' ) ) {
+			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+		}
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		$rate_id = $this->insert_tax_rate();
+		$order   = $this->create_taxed_usd_order( $rate_id );
+
+		update_option( 'woocommerce_price_num_decimals', '0' );
+		// set_up() initialised another instance on the storefront, with its own decimals filter.
+		remove_all_filters( 'wc_get_price_decimals' );
+		set_current_screen( 'edit-post' );
+
+		try {
+			$this->init_multi_currency();
+
+			wc_save_order_items( $order->get_id(), [] );
+
+			wp_cache_flush();
+			$saved = wc_get_order( $order->get_id() );
+			$this->assertSame( '1.02', $saved->get_cart_tax() );
+			$this->assertSame( '1.02', $saved->get_total_tax() );
+			$this->assertSame( '11.22', $saved->get_total() );
+		} finally {
+			set_current_screen( 'front' );
+			WC_Tax::_delete_tax_rate( $rate_id );
+		}
+	}
+
+	/**
+	 * A save that throws after its order's currency is recorded never reaches its after hook. A later save of
+	 * another order still uses that order's own currency: on a zero-decimal JPY store, a USD order of
+	 * 10.20 + 1.02 tax saved after a failed save of a JPY order keeps its cents.
+	 */
+	public function test_saving_order_items_after_a_failed_save_keeps_the_order_currency_precision() {
+		if ( ! function_exists( 'wc_save_order_items' ) ) {
+			require_once WC_ABSPATH . 'includes/admin/wc-admin-functions.php';
+		}
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		$rate_id   = $this->insert_tax_rate();
+		$usd_order = $this->create_taxed_usd_order( $rate_id );
+		$jpy_order = new WC_Order();
+		$jpy_order->set_currency( Currency_Code::JAPANESE_YEN );
+		$jpy_order->save();
+
+		update_option( 'woocommerce_price_num_decimals', '0' );
+		// set_up() initialised another instance on the storefront, with its own decimals filter.
+		remove_all_filters( 'wc_get_price_decimals' );
+		set_current_screen( 'edit-post' );
+		add_action(
+			'woocommerce_before_save_order_items',
+			function ( $order_id ) use ( $jpy_order ) {
+				if ( (int) $order_id === $jpy_order->get_id() ) {
+					throw new RuntimeException( 'Saving the order items failed.' );
+				}
+			},
+			11
+		);
+
+		try {
+			$this->init_multi_currency();
+			try {
+				wc_save_order_items( $jpy_order->get_id(), [] );
+				$this->fail( 'Saving the JPY order items should have thrown.' );
+			} catch ( RuntimeException $e ) {
+				$this->assertSame( 'Saving the order items failed.', $e->getMessage() );
+			}
+
+			wc_save_order_items( $usd_order->get_id(), [] );
+
+			wp_cache_flush();
+			$saved = wc_get_order( $usd_order->get_id() );
+			$this->assertSame( '1.02', $saved->get_total_tax() );
+			$this->assertSame( '11.22', $saved->get_total() );
+		} finally {
+			set_current_screen( 'front' );
+			WC_Tax::_delete_tax_rate( $rate_id );
+		}
+	}
+
+	/**
+	 * An order is read again on the storefront when it is paid (e.g. a subscription renewal through the Store
+	 * API checkout), possibly in a currency the merchant has since disabled. On a zero-decimal JPY store with
+	 * only JPY enabled, a USD order of 10.55 still reads as 10.55 on a Store API checkout request, so the
+	 * amount charged is 1055 cents.
+	 */
+	public function test_storefront_order_read_keeps_the_precision_of_a_currency_no_longer_enabled() {
+		$previous_request_uri = $_SERVER['REQUEST_URI'] ?? null;
+		$previous_session     = WC()->session;
+
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		update_option( self::ENABLED_CURRENCIES_OPTION, [ Currency_Code::JAPANESE_YEN ] );
+		$order = new WC_Order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( self::OTHER_CURRENCY_ORDER_TOTAL );
+		$order->save();
+
+		update_option( 'woocommerce_price_num_decimals', '0' );
+		// set_up() initialised another instance, with its own decimals filters.
+		remove_all_filters( 'wc_get_price_decimals' );
+		$_SERVER['REQUEST_URI'] = self::STORE_API_CHECKOUT_URI;
+
+		try {
+			// The real Utils, so that an order being read is recognised as such, as it is on a real request.
+			$this->init_multi_currency( null, true, null, null, null, true, new Utils() );
+			$this->assertTrue( Utils::is_store_api_request(), 'Precondition: Store API request.' );
+			$this->assertNotFalse( has_filter( 'wc_get_price_decimals', [ $this->multi_currency->get_frontend_currencies(), 'get_price_decimals' ] ), 'Precondition: storefront hooks.' );
+			$this->assertSame( [ 'JPY' ], array_keys( $this->multi_currency->get_enabled_currencies() ), 'Precondition: only JPY enabled.' );
+
+			wp_cache_flush();
+			$total = wc_get_order( $order->get_id() )->get_total();
+
+			$this->assertSame( '10.55', $total );
+			$this->assertSame( 1055, WC_Payments_Utils::prepare_amount( $total, 'USD' ) );
+		} finally {
+			if ( null === $previous_request_uri ) {
+				unset( $_SERVER['REQUEST_URI'] );
+			} else {
+				$_SERVER['REQUEST_URI'] = $previous_request_uri;
+			}
+			// WC()->is_store_api_request() may swap the session handler.
+			WC()->session = $previous_session;
+			Utils::set_matched_store_api_route( false );
+		}
 	}
 
 	/**
@@ -3373,6 +3650,33 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		];
 	}
 
+	/**
+	 * @dataProvider provider_selected_disabled_currency_operands
+	 */
+	public function test_get_raw_conversion_accepts_the_selected_currency_when_it_is_not_enabled( string $to_currency, string $from_currency, float $expected ) {
+		$this->put_subscription_renewal_in_cart( Currency_Code::EURO );
+
+		$converted = $this->multi_currency->get_raw_conversion( 10.0, $to_currency, $from_currency );
+
+		$this->assertEqualsWithDelta( $expected, $converted, 0.000001 );
+	}
+
+	public function provider_selected_disabled_currency_operands(): array {
+		return [
+			'to the selected currency'   => [ Currency_Code::EURO, '', 8.26381 ],
+			'from the selected currency' => [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO, 12.100956 ],
+		];
+	}
+
+	public function test_get_raw_conversion_throws_for_a_disabled_currency_that_is_not_selected() {
+		$this->put_subscription_renewal_in_cart( Currency_Code::EURO );
+
+		$this->expectException( InvalidCurrencyException::class );
+		$this->expectExceptionMessage( 'Invalid currency passed to get_raw_conversion: CLP' );
+
+		$this->multi_currency->get_raw_conversion( 10.0, Currency_Code::CHILEAN_PESO );
+	}
+
 	public function test_get_raw_conversion_throws_exception_on_invalid_from_rate() {
 		// Arrange: Update a valid currency to be enabled and have a zero conversion rate.
 		$this->mock_enabled_currencies[]        = 'BAM';
@@ -4228,6 +4532,17 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->assertEquals( $expected, get_option( MultiCurrency::CUSTOMER_CURRENCIES_KEY ) );
 	}
 
+	public function test_get_public_config_uses_store_currency_for_selected_currency_without_rate() {
+		unset( $this->mock_cached_currencies['currencies'][ Currency_Code::POUND_STERLING ] );
+		$this->init_multi_currency();
+		WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, Currency_Code::POUND_STERLING );
+
+		$config = $this->multi_currency->get_public_config();
+
+		$this->assertSame( 'USD', $config['selected_currency'] );
+		$this->assertArrayNotHasKey( 'GBP', $config['currencies'] );
+	}
+
 	public function test_get_public_config_uses_wc_store_settings_for_default_currency() {
 		// Snapshot original WC options to restore after the test.
 		$original_decimal_sep  = get_option( 'woocommerce_price_decimal_sep' );
@@ -4426,7 +4741,38 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		}
 	}
 
-	private function init_multi_currency( $mock_api_client = null, $wcpay_account_connected = true, $mock_account = null, $mock_cache = null, $mock_caching_environment = null, $run_init = true ) {
+	/**
+	 * Loads the compatibility classes and fills the cart with the renewal of a subscription in the given currency,
+	 * the way Subscriptions rebuilds the cart from a renewal order.
+	 *
+	 * @param string $currency_code The subscription's currency.
+	 */
+	private function put_subscription_renewal_in_cart( string $currency_code ) {
+		remove_all_filters( 'wcpay_multi_currency_override_selected_currency' );
+		$this->multi_currency->get_compatibility()->init_compatibility_classes();
+
+		$subscription = new WC_Subscription( self::RENEWAL_SUBSCRIPTION_ID );
+		$subscription->set_currency( $currency_code );
+		WC_Subscriptions::set_wcs_get_subscription(
+			function () use ( $subscription ) {
+				return $subscription;
+			}
+		);
+
+		$product = WC_Helper_Product::create_simple_product();
+		WC()->cart->set_cart_contents(
+			[
+				'renewal' => [
+					'subscription_renewal' => [ 'subscription_id' => self::RENEWAL_SUBSCRIPTION_ID ],
+					'product_id'           => $product->get_id(),
+					'key'                  => 'renewal',
+					'data'                 => $product,
+				],
+			]
+		);
+	}
+
+	private function init_multi_currency( $mock_api_client = null, $wcpay_account_connected = true, $mock_account = null, $mock_cache = null, $mock_caching_environment = null, $run_init = true, $utils = null ) {
 		$this->mock_api_client = $this->createMock( MultiCurrencyApiClientInterface::class );
 
 		$this->mock_account = $mock_account ?? $this->createMock( MultiCurrencyAccountInterface::class );
@@ -4437,7 +4783,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->mock_cache = $this->createMock( MultiCurrencyCacheInterface::class );
 		$this->mock_cache->method( 'get_or_add' )->willReturn( $this->mock_cached_currencies );
 
-		$this->mock_utils = $this->createMock( Utils::class );
+		$this->mock_utils = $utils ?? $this->createMock( Utils::class );
 
 		$this->mock_settings = $this->createMock( MultiCurrencySettingsInterface::class );
 
@@ -4928,5 +5274,54 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 				return $theme;
 			}
 		);
+	}
+
+	/**
+	 * Inserts a 10% tax rate that applies everywhere.
+	 *
+	 * @return int The tax rate id.
+	 */
+	private function insert_tax_rate(): int {
+		return WC_Tax::_insert_tax_rate(
+			[
+				'tax_rate_country'  => '',
+				'tax_rate'          => '10.0000',
+				'tax_rate_name'     => 'Tax',
+				'tax_rate_priority' => 1,
+				'tax_rate_compound' => 0,
+				'tax_rate_shipping' => 1,
+				'tax_rate_order'    => 0,
+				'tax_rate_class'    => '',
+			]
+		);
+	}
+
+	/**
+	 * Creates a saved USD order of one 10.20 item with 1.02 tax, totals calculated.
+	 *
+	 * @param int $rate_id The tax rate id.
+	 *
+	 * @return WC_Order
+	 */
+	private function create_taxed_usd_order( int $rate_id ): WC_Order {
+		$item = new WC_Order_Item_Product();
+		$item->set_name( 'Tea' );
+		$item->set_quantity( 1 );
+		$item->set_subtotal( '10.20' );
+		$item->set_total( '10.20' );
+		$item->set_taxes(
+			[
+				'subtotal' => [ $rate_id => '1.02' ],
+				'total'    => [ $rate_id => '1.02' ],
+			]
+		);
+		$order = new WC_Order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->add_item( $item );
+		$order->save();
+		$order->update_taxes();
+		$order->calculate_totals( false );
+
+		return $order;
 	}
 }
