@@ -270,19 +270,22 @@ class WC_Payments_WooPay_Button_Handler {
 	 * @return bool
 	 */
 	public function should_show_woopay_button() {
+		// Before the page check: on some pages nothing else builds the gateways, and their constructors add hooks of their own.
+		$payment_gateways = WC()->payment_gateways();
+
+		// Page not supported. Checked before the available gateways are worked out: this runs on every storefront page.
+		if ( ! $this->express_checkout_helper->is_product() && ! $this->express_checkout_helper->is_cart() && ! $this->express_checkout_helper->is_checkout() ) {
+			return false;
+		}
+
 		// WCPay is not available.
-		$gateways = WC()->payment_gateways()->get_available_payment_gateways();
+		$gateways = $payment_gateways->get_available_payment_gateways();
 		if ( ! isset( $gateways['woocommerce_payments'] ) ) {
 			return false;
 		}
 
 		// WooPay is not enabled.
 		if ( ! $this->is_woopay_enabled() ) {
-			return false;
-		}
-
-		// Page not supported.
-		if ( ! $this->express_checkout_helper->is_product() && ! $this->express_checkout_helper->is_cart() && ! $this->express_checkout_helper->is_checkout() ) {
 			return false;
 		}
 
