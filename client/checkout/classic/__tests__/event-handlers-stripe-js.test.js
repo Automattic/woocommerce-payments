@@ -207,4 +207,43 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 			window.innerWidth = originalWidth;
 		}
 	} );
+
+	test( 'keeps the card brand logos responsive when the payment section stays in place', () => {
+		const TABLET_WIDTH = 800;
+		const originalWidth = window.innerWidth;
+		getCardBrands.mockReturnValue(
+			[ 'visa', 'mastercard', 'amex', 'discover', 'jcb' ].map(
+				( name ) => ( { name, component: `/${ name }.svg` } )
+			)
+		);
+		const addSpy = jest.spyOn( window, 'addEventListener' );
+
+		try {
+			document.body.innerHTML =
+				'<label for="payment_method_woocommerce_payments">Card <img src="/card.svg" alt="" /></label>';
+			$( document.body ).trigger( 'updated_checkout' );
+			$( document.body ).trigger( 'updated_checkout' );
+
+			window.innerWidth = TABLET_WIDTH;
+			window.dispatchEvent( new Event( 'resize' ) );
+
+			expect(
+				document.querySelectorAll(
+					'[data-testid="payment-methods-logos"] img'
+				)
+			).toHaveLength( 1 );
+			expect(
+				document.querySelector( '.payment-methods--logos-count' )
+					.textContent
+			).toBe( '+ 4' );
+		} finally {
+			addSpy.mock.calls
+				.filter( ( [ type ] ) => type === 'resize' )
+				.forEach( ( [ , listener ] ) =>
+					window.removeEventListener( 'resize', listener )
+				);
+			addSpy.mockRestore();
+			window.innerWidth = originalWidth;
+		}
+	} );
 } );
