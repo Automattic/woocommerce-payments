@@ -62,6 +62,11 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$this->set_is_nyp( false );
 	}
 
+	public function tearDown(): void {
+		wc_clear_notices();
+		parent::tearDown();
+	}
+
 	public function test_init_registers_removal_and_conversion_with_two_enabled_currencies() {
 		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn(
 			[
@@ -293,13 +298,11 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 			'nyp_currency' => Currency_Code::EURO,
 			'nyp_original' => 25.0,
 		];
-		wc_clear_notices();
 
 		$remove = $this->woocommerce_nyp->maybe_remove_cart_item( false, 'key', $cart_item, $product );
 
 		$this->assertTrue( $remove );
 		$this->assertStringStartsWith( 'Donation was removed from your cart', wc_get_notices( 'notice' )[0]['notice'] );
-		wc_clear_notices();
 	}
 
 	/**
@@ -307,7 +310,6 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 	 */
 	public function test_maybe_remove_cart_item_keeps_item( $cart_item ) {
 		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO ], Currency_Code::UNITED_STATES_DOLLAR );
-		wc_clear_notices();
 
 		$remove = $this->woocommerce_nyp->maybe_remove_cart_item( false, 'key', $cart_item, WC_Helper_Product::create_simple_product() );
 
@@ -346,11 +348,14 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 	}
 
 	public function test_maybe_remove_cart_item_keeps_an_earlier_removal() {
-		$this->mock_multi_currency
-			->expects( $this->never() )
-			->method( 'get_enabled_currencies' );
+		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO ], Currency_Code::UNITED_STATES_DOLLAR );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
 
-		$this->assertTrue( $this->woocommerce_nyp->maybe_remove_cart_item( true, 'key', [], WC_Helper_Product::create_simple_product() ) );
+		$this->assertTrue( $this->woocommerce_nyp->maybe_remove_cart_item( true, 'key', $cart_item, WC_Helper_Product::create_simple_product() ) );
+		$this->assertSame( 0, wc_notice_count() );
 	}
 
 	// If the method is passed false it should return false.
