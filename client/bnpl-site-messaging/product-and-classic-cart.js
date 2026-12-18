@@ -182,32 +182,25 @@ jQuery( async function ( $ ) {
 	let cartTotalContainer = document.getElementById(
 		'payment-method-message'
 	);
-	const getRenderedCartTotal = () => {
+
+	$( document.body ).on( 'updated_cart_totals', async () => {
 		const container = document.getElementById( 'payment-method-message' );
 		const isRerendered = container !== cartTotalContainer;
 		cartTotalContainer = container;
+		const renderedCartTotal = isRerendered && container?.dataset.cartTotal;
 
-		return ( isRerendered && container?.dataset.cartTotal ) || null;
-	};
-
-	$( document.body ).on( 'updated_cart_totals', () => {
-		const renderedCartTotal = getRenderedCartTotal();
 		$( '#payment-method-message' ).before(
 			'<div class="pmme-loading"></div>'
 		);
 		$( '#payment-method-message' ).hide();
-		const cartTotalResponse = renderedCartTotal
-			? Promise.resolve( { total: renderedCartTotal } )
-			: bnplGetCartTotal();
-		cartTotalResponse.then( ( response ) => {
-			window.wcpayStripeSiteMessaging.cartTotal = response.total;
-			initializeBnplSiteMessaging().then( () => {
-				setTimeout( () => {
-					$( '.pmme-loading' ).remove();
-					$( '#payment-method-message' ).show();
-					$( '#payment-method-message' ).addClass( 'pmme-updated' );
-				}, 1000 );
-			} );
+		window.wcpayStripeSiteMessaging.cartTotal =
+			renderedCartTotal || ( await bnplGetCartTotal() ).total;
+		initializeBnplSiteMessaging().then( () => {
+			setTimeout( () => {
+				$( '.pmme-loading' ).remove();
+				$( '#payment-method-message' ).show();
+				$( '#payment-method-message' ).addClass( 'pmme-updated' );
+			}, 1000 );
 		} );
 	} );
 
