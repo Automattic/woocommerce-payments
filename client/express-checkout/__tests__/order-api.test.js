@@ -7,35 +7,46 @@ import apiFetch from '@wordpress/api-fetch';
  * Internal dependencies
  */
 import ExpressCheckoutOrderApi from '../order-api';
+import { replaceProperties } from '../__fixtures__/properties';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
-global.wcpayExpressCheckoutParams = {};
-global.wcpayExpressCheckoutParams.nonce = {};
-global.wcpayExpressCheckoutParams.nonce.store_api_nonce =
-	'global_store_api_nonce';
-
 describe( 'ExpressCheckoutOrderApi', () => {
+	let restoreConfig;
+
+	beforeEach( () => {
+		restoreConfig = replaceProperties( global, {
+			wcpayExpressCheckoutParams: {
+				nonce: { store_api_nonce: 'global_store_api_nonce' },
+			},
+		} );
+	} );
+
 	afterEach( () => {
-		jest.resetAllMocks();
+		apiFetch.mockReset();
+		restoreConfig();
 	} );
 
 	it( 'gets order data with the provided arguments', async () => {
 		const api = new ExpressCheckoutOrderApi( {
 			orderId: '1',
 			key: 'key_123',
-			billingEmail: 'cheese@toast.com',
+			billingEmail: 'buyer+wallet@example.com',
 		} );
 
 		await api.getCart();
-		expect( apiFetch ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				method: 'GET',
-				path: expect.stringMatching(
-					// I am using a regex to ensure the order of the parameters doesn't matter.
-					/(?=.*\/wc\/store\/v1\/order\/1)(?=.*billing_email=cheese%40toast.com)(?=.*key=key_123)/
-				),
-			} )
+
+		expect( apiFetch ).toHaveBeenCalledTimes( 1 );
+		const [ { method, path } ] = apiFetch.mock.calls[ 0 ];
+		const url = new URL( path, 'https://example.com' );
+		expect( method ).toBe( 'GET' );
+		expect( url.pathname ).toBe( '/wc/store/v1/order/1' );
+		expect( url.searchParams.getAll( 'key' ) ).toStrictEqual( [
+			'key_123',
+		] );
+		expect( url.searchParams.getAll( 'billing_email' ) ).toHaveLength( 1 );
+		expect( url.search.slice( 1 ).split( '&' ) ).toContain(
+			'billing_email=buyer%2Bwallet%40example.com'
 		);
 	} );
 
@@ -139,6 +150,69 @@ describe( 'ExpressCheckoutOrderApi', () => {
 				} ),
 			} )
 		);
+	} );
+
+	describe( 'when the order has no shipping last name', () => {
+		const ORDER_BILLING_ADDRESS = {
+			first_name: 'Patrice',
+			last_name: '-',
+			address_1: '1 High Street',
+			city: 'London',
+			postcode: 'N1 1AA',
+			country: 'GB',
+			email: 'patrice@example.com',
+			phone: '5551234567',
+		};
+
+		const placeOrderWithShippingAddress = async ( shippingAddress ) => {
+			const api = new ExpressCheckoutOrderApi( {
+				orderId: '1',
+				key: 'key_123',
+			} );
+			apiFetch.mockResolvedValueOnce( {
+				billing_address: ORDER_BILLING_ADDRESS,
+				shipping_address: shippingAddress,
+			} );
+			await api.getCart();
+			await api.placeOrder( {} );
+
+			return apiFetch.mock.lastCall[ 0 ].data.shipping_address;
+		};
+
+		it.each( [
+			[ 'empty', '' ],
+			[ 'blank', '  ' ],
+		] )(
+			'sends "-" when the saved last name is %s',
+			async ( _, lastName ) => {
+				const shippingAddress = await placeOrderWithShippingAddress( {
+					first_name: 'Patrice',
+					last_name: lastName,
+					address_1: '1 High Street',
+					city: 'London',
+					postcode: 'N1 1AA',
+					country: 'GB',
+					phone: '5551234567',
+				} );
+
+				expect( shippingAddress.first_name ).toBe( 'Patrice' );
+				expect( shippingAddress.last_name ).toBe( '-' );
+			}
+		);
+
+		it( 'leaves a shipping address without a country unchanged', async () => {
+			const shippingAddress = await placeOrderWithShippingAddress( {
+				first_name: '',
+				last_name: '',
+				address_1: '',
+				city: '',
+				postcode: '',
+				country: '',
+				phone: '',
+			} );
+
+			expect( shippingAddress.last_name ).toBe( '' );
+		} );
 	} );
 
 	it( 'authorizes a later attempt (e.g. switching express method) once the order has been placed', async () => {

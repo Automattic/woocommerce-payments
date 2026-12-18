@@ -14,15 +14,31 @@ require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-sessio
  */
 class WC_Payments_Payment_Request_Session_Handler_Test extends WCPAY_UnitTestCase {
 
+	private const CART_COOKIE_ACTION = 'woocommerce_set_cart_cookies';
+
+	private const SESSION_HEADERS = [
+		'HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION' => true,
+		'HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART' => true,
+	];
+
 	/**
-	 * Previous user ID.
-	 * @var int
+	 * Server fields, cookies and user before arranging the test request.
+	 *
+	 * @var array
 	 */
-	private $previous_user_id;
+	private $previous_request_state;
+
+	/**
+	 * Cart-cookie callbacks registered before the case.
+	 *
+	 * @var array
+	 */
+	private $previous_cart_cookie_callbacks;
 
 	/**
 	 * Cookies set during the execution of one test.
-	 * @var int
+	 *
+	 * @var string[]
 	 */
 	private $cookies_jar = [];
 
@@ -36,26 +52,74 @@ class WC_Payments_Payment_Request_Session_Handler_Test extends WCPAY_UnitTestCas
 	 * Pre-test setup
 	 */
 	public function set_up() {
+		global $wp_filter;
+
+		$cookie_key                           = 'wp_woocommerce_session_' . COOKIEHASH;
+		$this->previous_cart_cookie_callbacks = $wp_filter[ self::CART_COOKIE_ACTION ]->callbacks ?? [];
+		$this->previous_request_state         = [
+			array_intersect_key( $_SERVER, self::SESSION_HEADERS ),
+			array_intersect_key( $_COOKIE, [ $cookie_key => true ] ),
+			get_current_user_id(),
+			$cookie_key,
+		];
 		parent::set_up();
 
-		$this->previous_user_id = get_current_user_id();
+		// The real test handler registers on the same action as the suite's session.
+		$session = WC()->session;
+		if ( $session instanceof WC_Session_Handler ) {
+			$callback = [ $session, 'set_customer_session_cookie' ];
+			foreach ( array_keys( $wp_filter[ self::CART_COOKIE_ACTION ]->callbacks ?? [] ) as $priority ) {
+				remove_action( self::CART_COOKIE_ACTION, $callback, $priority );
+			}
+		}
+
+		$this->clear_session_request( $cookie_key );
+		wp_set_current_user( 0 );
 		add_filter( 'woocommerce_set_cookie_enabled', [ $this, '__cookie_handler' ], 10, 3 );
-		wp_logout();
-		// emptying the cookies that would otherwise have been set by `wp_logout`.
-		$this->cookies_jar = [];
+
 		if ( version_compare( WC_VERSION, '10.0.0', '>=' ) ) {
 			$this->cookies_separator = '|';
 		}
 	}
 
 	public function tear_down() {
-		wp_set_current_user( $this->previous_user_id );
-		unset( $_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION'] );
-		unset( $_COOKIE[ 'wp_woocommerce_session_' . COOKIEHASH ] );
-		remove_filter( 'woocommerce_set_cookie_enabled', [ $this, '__cookie_handler' ] );
-		$this->cookies_jar = [];
+		global $wp_filter;
 
-		parent::tear_down();
+		remove_filter( 'woocommerce_set_cookie_enabled', [ $this, '__cookie_handler' ] );
+		try {
+			parent::tear_down();
+		} finally {
+			// WordPress restores the suite snapshot. Put back the callbacks this case received.
+			if ( ( $wp_filter[ self::CART_COOKIE_ACTION ]->callbacks ?? [] ) !== $this->previous_cart_cookie_callbacks ) {
+				remove_all_actions( self::CART_COOKIE_ACTION );
+				foreach ( $this->previous_cart_cookie_callbacks as $priority => $callbacks ) {
+					foreach ( $callbacks as $callback ) {
+						add_action( self::CART_COOKIE_ACTION, $callback['function'], $priority, $callback['accepted_args'] );
+					}
+				}
+			}
+			[ $headers, $cookies, $user_id, $cookie_key ] = $this->previous_request_state;
+			$this->clear_session_request( $cookie_key );
+			$_SERVER += $headers;
+			$_COOKIE += $cookies;
+			wp_set_current_user( $user_id );
+
+			$this->previous_request_state         = [];
+			$this->previous_cart_cookie_callbacks = [];
+			$this->cookies_jar                    = [];
+		}
+	}
+
+	/**
+	 * Clear the token headers and WooCommerce session cookie owned by the fixture.
+	 *
+	 * @param string $cookie_key Name of WooCommerce's session cookie.
+	 */
+	private function clear_session_request( string $cookie_key ): void {
+		foreach ( self::SESSION_HEADERS as $header => $_ ) {
+			unset( $_SERVER[ $header ] );
+		}
+		unset( $_COOKIE[ $cookie_key ] );
 	}
 
 	public function __cookie_handler( $_, $name, $value ) {
@@ -88,6 +152,23 @@ class WC_Payments_Payment_Request_Session_Handler_Test extends WCPAY_UnitTestCas
 				$cookie_hash,
 			]
 		);
+	}
+
+	/**
+	 * Code outside the handler, like Multi-Currency switching the currency from a `?currency=` param,
+	 * can ask for the session cookie directly. An ephemeral cart must not send it either way.
+	 */
+	public function test_ephemeral_cart_does_not_send_session_cookie_when_asked_directly() {
+		$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_SESSION']           = '';
+		$_SERVER['HTTP_X_WOOPAYMENTS_TOKENIZED_CART_IS_EPHEMERAL_CART'] = '1';
+
+		$session_handler = new WC_Payments_Payment_Request_Session_Handler();
+		$session_handler->init();
+
+		$session_handler->set_customer_session_cookie( true );
+
+		$this->assertArrayNotHasKey( 'wp_woocommerce_session_' . COOKIEHASH, $this->cookies_jar );
+		$this->assertFalse( $session_handler->has_session() );
 	}
 
 	/**

@@ -1,113 +1,90 @@
 /**
- * Jest environment configuration
- */
-
-/**
  * Internal dependencies
  */
 import { getCardBrands } from '../card-brands';
-import { getUPEConfig } from 'wcpay/utils/checkout';
 
-// Mock the getUPEConfig function
-jest.mock( 'wcpay/utils/checkout', () => ( {
-	getUPEConfig: jest.fn(),
-} ) );
+const baseBrandNames = [
+	'visa',
+	'mastercard',
+	'amex',
+	'discover',
+	'jcb',
+	'unionpay',
+];
+const frenchBrandNames = [ ...baseBrandNames, 'cartes_bancaires' ];
 
-// Mock the global wcpaySettings will be set in each test
+const setCheckoutCountry = ( storeCountry ) =>
+	Object.defineProperty( window, 'wcpay_upe_config', {
+		configurable: true,
+		value: storeCountry ? { storeCountry } : undefined,
+	} );
+
+const setAccountSettings = ( settings ) =>
+	Object.defineProperty( window, 'wcpaySettings', {
+		configurable: true,
+		value: settings,
+	} );
 
 describe( 'getCardBrands', () => {
+	const settingsKeys = [ 'wcpay_upe_config', 'wcpaySettings' ];
+	let descriptors;
+
+	beforeEach( () => {
+		descriptors = settingsKeys.map( ( key ) =>
+			Object.getOwnPropertyDescriptor( window, key )
+		);
+	} );
+
+	afterEach( () => {
+		settingsKeys.forEach( ( key, index ) => {
+			const descriptor = descriptors[ index ];
+			if ( descriptor ) {
+				Object.defineProperty( window, key, descriptor );
+			} else {
+				delete window[ key ];
+			}
+		} );
+	} );
+
 	test( 'returns base brands for non-France merchants', () => {
-		global.window.wcpaySettings = {
-			accountStatus: {
-				country: 'US',
-			},
-		};
-		// Mock getUPEConfig to return null
-		getUPEConfig.mockReturnValue( null );
+		setAccountSettings( { accountStatus: { country: 'FR' } } );
+		setCheckoutCountry( 'US' );
 
-		const brands = getCardBrands();
-
-		// Should include the 4 base brands plus JCB and CUP
-		expect( brands ).toHaveLength( 6 );
-		expect( brands.map( ( b ) => b.name ) ).toEqual( [
-			'visa',
-			'mastercard',
-			'amex',
-			'discover',
-			'jcb',
-			'unionpay',
-		] );
+		expect( getCardBrands().map( ( brand ) => brand.name ) ).toStrictEqual(
+			baseBrandNames
+		);
 	} );
 
 	test( 'includes CB for France merchants', () => {
-		global.window.wcpaySettings = {
-			accountStatus: {
-				country: 'FR',
-			},
-		};
-		// Mock getUPEConfig to return France
-		getUPEConfig.mockReturnValue( 'FR' );
+		setAccountSettings( { accountStatus: { country: 'US' } } );
+		setCheckoutCountry( 'FR' );
 
-		const brands = getCardBrands();
-
-		// Should include all brands including CB
-		expect( brands ).toHaveLength( 7 );
-		expect( brands.map( ( b ) => b.name ) ).toEqual( [
-			'visa',
-			'mastercard',
-			'amex',
-			'discover',
-			'jcb',
-			'unionpay',
-			'cartes_bancaires',
-		] );
-	} );
-
-	test( 'handles missing account status gracefully', () => {
-		global.window.wcpaySettings = {};
-		// Mock getUPEConfig to return null
-		getUPEConfig.mockReturnValue( null );
-
-		const brands = getCardBrands();
-
-		// Should still return base brands without CB
-		expect( brands ).toHaveLength( 6 );
-		expect( brands.map( ( b ) => b.name ) ).not.toContain(
-			'cartes_bancaires'
+		expect( getCardBrands().map( ( brand ) => brand.name ) ).toStrictEqual(
+			frenchBrandNames
 		);
 	} );
 
-	test( 'handles missing wcpaySettings gracefully', () => {
-		global.window.wcpaySettings = undefined;
-		// Mock getUPEConfig to return null
-		getUPEConfig.mockReturnValue( null );
+	test( 'returns base brands when checkout config is missing', () => {
+		setCheckoutCountry( undefined );
 
-		const brands = getCardBrands();
-
-		// Should still return base brands without CB
-		expect( brands ).toHaveLength( 6 );
-		expect( brands.map( ( b ) => b.name ) ).not.toContain(
-			'cartes_bancaires'
-		);
+		for ( const settings of [
+			{ accountStatus: { country: 'FR' } },
+			{},
+			undefined,
+		] ) {
+			setAccountSettings( settings );
+			expect(
+				getCardBrands().map( ( brand ) => brand.name )
+			).toStrictEqual( baseBrandNames );
+		}
 	} );
 
 	test( 'uses UPE config storeCountry when wcpaySettings is not available', () => {
-		global.window.wcpaySettings = undefined;
-		// Mock getUPEConfig to return France for storeCountry
-		getUPEConfig.mockImplementation( ( key ) => {
-			if ( key === 'storeCountry' ) {
-				return 'FR';
-			}
-			return null;
-		} );
+		setAccountSettings( undefined );
+		setCheckoutCountry( 'FR' );
 
-		const brands = getCardBrands();
-
-		// Check if getUPEConfig was called
-		expect( getUPEConfig ).toHaveBeenCalledWith( 'storeCountry' );
-
-		// Should include CB for France
-		expect( brands ).toHaveLength( 7 );
-		expect( brands.map( ( b ) => b.name ) ).toContain( 'cartes_bancaires' );
+		expect( getCardBrands().map( ( brand ) => brand.name ) ).toStrictEqual(
+			frenchBrandNames
+		);
 	} );
 } );

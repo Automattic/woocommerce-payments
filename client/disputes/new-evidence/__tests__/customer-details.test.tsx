@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -38,6 +38,28 @@ describe( 'CustomerDetails', () => {
 		).toBeInTheDocument();
 	} );
 
+	it.each( [
+		[ '', '-' ],
+		[ '2001:db8::1', '2001:db8::1' ],
+	] )( 'renders the order IP %s as %s', ( ipAddress, expected ) => {
+		const { container } = render(
+			<CustomerDetails
+				dispute={
+					{
+						...baseDispute,
+						order: { ip_address: ipAddress },
+					} as any
+				}
+			/>
+		);
+
+		expect(
+			container.querySelector(
+				'.wcpay-dispute-evidence-customer-details__ip-address'
+			)?.textContent
+		).toBe( expected );
+	} );
+
 	it( 'renders dash when formatted address is missing', () => {
 		const dispute = {
 			charge: {
@@ -59,7 +81,17 @@ describe( 'CustomerDetails', () => {
 	it( 'renders dashes for missing data', () => {
 		const dispute = { charge: {}, order: {} };
 		render( <CustomerDetails dispute={ dispute as any } /> );
-		expect( screen.getAllByText( '-' ).length ).toBeGreaterThan( 0 );
+		for ( const label of [
+			'NAME',
+			'PHONE',
+			'EMAIL',
+			'IP ADDRESS',
+			'BILLING ADDRESS',
+		] ) {
+			const field = screen.getByText( label )
+				.parentElement as HTMLElement;
+			expect( within( field ).getByText( '-' ) ).toBeInTheDocument();
+		}
 	} );
 
 	it( 'renders email as mailto link', () => {

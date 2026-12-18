@@ -2,13 +2,22 @@
  * External Dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
  * Internal Dependencies
  */
 import GroupedSelectControl, { GroupedSelectControlProps } from '..';
+
+// fireEvent.change, not userEvent.type: under React 19, typing into the
+// search box can log an un-awaited act() console error, which fails the test.
+const openAndSearch = async ( searchText: string ) => {
+	await userEvent.click( screen.getByRole( 'button' ) );
+	fireEvent.change( screen.getByRole( 'combobox' ), {
+		target: { value: searchText },
+	} );
+};
 
 describe( 'Grouped Select Control', () => {
 	const onChange = jest.fn();
@@ -125,7 +134,7 @@ describe( 'Grouped Select Control', () => {
 
 		const input = screen.getByRole( 'combobox' );
 
-		await userEvent.type( input, '1' );
+		fireEvent.change( input, { target: { value: '1' } } );
 		expect( screen.getByText( 'Option 1' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Option 2' ) ).not.toBeInTheDocument();
 	} );
@@ -138,7 +147,7 @@ describe( 'Grouped Select Control', () => {
 
 		const input = screen.getByRole( 'combobox' );
 
-		await userEvent.type( input, 'z' );
+		fireEvent.change( input, { target: { value: 'z' } } );
 		expect( screen.queryByText( 'Option 1' ) ).not.toBeInTheDocument();
 		expect( screen.getByText( 'Option 5' ) ).toBeInTheDocument();
 	} );
@@ -146,11 +155,7 @@ describe( 'Grouped Select Control', () => {
 	it( 'shows matching groups as headings instead of options while searching', async () => {
 		renderControl( { searchable: true } );
 
-		const select = screen.getByRole( 'button' );
-		await userEvent.click( select );
-
-		const input = screen.getByRole( 'combobox' );
-		await userEvent.type( input, 'Option 1' );
+		await openAndSearch( 'Option 1' );
 
 		expect( screen.getByText( 'Group 1' ) ).toBeInTheDocument();
 		expect(
@@ -164,32 +169,18 @@ describe( 'Grouped Select Control', () => {
 	it( 'skips group headings when navigating search results with the keyboard', async () => {
 		renderControl( { searchable: true } );
 
-		const select = screen.getByRole( 'button' );
-		await userEvent.click( select );
+		await openAndSearch( 'Option' );
+		await userEvent.keyboard( '{ArrowDown}' );
 
-		const input = screen.getByRole( 'combobox' );
-		await userEvent.type( input, 'Option' );
-		await userEvent.keyboard( '{ArrowDown}{Enter}' );
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toHaveClass( 'is-highlighted' );
 
-		expect( onChange ).toHaveBeenCalledWith(
-			expect.objectContaining( {
-				selectedItem: options[ 1 ],
-			} )
-		);
-	} );
-
-	it( 'keeps the highlight on the right option after crossing several group headings', async () => {
-		renderControl( { searchable: true } );
-
-		await userEvent.click( screen.getByRole( 'button' ) );
-
-		const input = screen.getByRole( 'combobox' );
-		await userEvent.type( input, 'Option' );
-		await userEvent.keyboard( '{ArrowDown}{ArrowDown}{ArrowDown}' );
+		await userEvent.keyboard( '{ArrowDown}{ArrowDown}' );
 
 		const highlighted = screen.getByRole( 'option', { name: 'Option 3' } );
 		expect( highlighted ).toHaveClass( 'is-highlighted' );
-		expect( input ).toHaveAttribute(
+		expect( screen.getByRole( 'combobox' ) ).toHaveAttribute(
 			'aria-activedescendant',
 			highlighted.id
 		);
@@ -206,12 +197,10 @@ describe( 'Grouped Select Control', () => {
 	it( 'returns focus to the field after picking an option from the search results', async () => {
 		renderControl( { searchable: true } );
 
-		const select = screen.getByRole( 'button' );
-		await userEvent.click( select );
-		await userEvent.type( screen.getByRole( 'combobox' ), 'Option' );
+		await openAndSearch( 'Option' );
 		await userEvent.keyboard( '{ArrowDown}{Enter}' );
 
-		expect( select ).toHaveFocus();
+		expect( screen.getByRole( 'button' ) ).toHaveFocus();
 	} );
 
 	it( 'returns focus to the field when the menu is closed with Escape', async () => {
@@ -237,11 +226,75 @@ describe( 'Grouped Select Control', () => {
 		expect( select ).toHaveFocus();
 	} );
 
-	it( 'ignores clicks on group headings while searching', async () => {
+	it( 'selects the clicked option among duplicate names in search results', async () => {
+		const duplicateOptions = [
+			{ key: 'g1', name: 'Group 1', items: [ 'g1__shared' ] },
+			{ key: 'g1__shared', name: 'Shared', group: 'g1' },
+			{ key: 'g2', name: 'Group 2', items: [ 'g2__shared' ] },
+			{ key: 'g2__shared', name: 'Shared', group: 'g2' },
+		];
+		render(
+			<GroupedSelectControl
+				label="Group select"
+				options={ duplicateOptions }
+				onChange={ onChange }
+				searchable
+			/>
+		);
+
+		await openAndSearch( 'Shared' );
+		const [ firstShared, secondShared ] = screen.getAllByRole( 'option', {
+			name: 'Shared',
+		} );
+
+		expect( firstShared ).toHaveAccessibleDescription( 'Group 1' );
+		expect( secondShared ).toHaveAccessibleDescription( 'Group 2' );
+
+		await userEvent.click( secondShared );
+
+		expect( onChange ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				selectedItem: duplicateOptions[ 3 ],
+			} )
+		);
+	} );
+
+	it( 'keeps the highlight on the selected option when a search changes the list', async () => {
+		renderControl( { searchable: true, value: options[ 1 ] } );
+
+		await openAndSearch( 'Option' );
+
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toHaveClass( 'is-highlighted' );
+
+		await userEvent.keyboard( '{Enter}' );
+
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'drops a highlight left over from browsing when a search changes the list', async () => {
 		renderControl( { searchable: true } );
 
 		await userEvent.click( screen.getByRole( 'button' ) );
-		await userEvent.type( screen.getByRole( 'combobox' ), 'Option' );
+		await userEvent.keyboard( '{ArrowDown}{ArrowDown}{ArrowDown}' );
+		fireEvent.change( screen.getByRole( 'combobox' ), {
+			target: { value: 'Option' },
+		} );
+
+		expect(
+			screen
+				.queryAllByRole( 'option' )
+				.filter( ( option ) =>
+					option.classList.contains( 'is-highlighted' )
+				)
+		).toHaveLength( 0 );
+	} );
+
+	it( 'ignores clicks on group headings while searching', async () => {
+		renderControl( { searchable: true } );
+
+		await openAndSearch( 'Option' );
 		await userEvent.click( screen.getByText( 'Group 1' ) );
 
 		expect( onChange ).not.toHaveBeenCalled();
@@ -265,7 +318,7 @@ describe( 'Grouped Select Control', () => {
 		);
 		expect( input ).not.toHaveAttribute( 'aria-activedescendant' );
 
-		await userEvent.type( input, 'Option 1' );
+		fireEvent.change( input, { target: { value: 'Option 1' } } );
 		await userEvent.keyboard( '{ArrowDown}' );
 
 		expect( input ).toHaveAttribute(
@@ -288,11 +341,11 @@ describe( 'Grouped Select Control', () => {
 		expect( screen.queryByText( 'Option 3' ) ).toBeInTheDocument();
 
 		const input = screen.getByRole( 'combobox' );
-		await userEvent.type( input, 'z' );
+		fireEvent.change( input, { target: { value: 'z' } } );
 		expect( screen.queryByText( 'Option 5' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Option 3' ) ).not.toBeInTheDocument();
 
-		await userEvent.clear( input );
+		fireEvent.change( input, { target: { value: '' } } );
 
 		expect( screen.queryByText( 'Option 5' ) ).not.toBeInTheDocument();
 		expect( screen.queryByText( 'Option 3' ) ).toBeInTheDocument();

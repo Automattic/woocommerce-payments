@@ -46,9 +46,12 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	const toggleButtonRef = useRef< HTMLButtonElement >( null );
 	const restoreFocusRef = useRef( false );
 	const instanceId = useId();
-	const previousStateRef = useRef< {
-		visibleItems: Set< string >;
-	} >();
+	const previousStateRef = useRef<
+		| {
+				visibleItems: Set< string >;
+		  }
+		| undefined
+	>( undefined );
 	const groupKeys = listItems
 		.filter( ( item ) => item.items?.length )
 		.map( ( group ) => group.key );
@@ -87,6 +90,7 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 		getLabelProps,
 		highlightedIndex,
 		getItemProps,
+		setHighlightedIndex,
 	} = useSelect( {
 		items: selectableItems,
 		labelId,
@@ -150,8 +154,9 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			};
 		}
 
+		let nextVisibleItems: Set< string >;
 		if ( target.value === '' ) {
-			setVisibleItems( previousStateRef.current.visibleItems );
+			nextVisibleItems = previousStateRef.current.visibleItems;
 			previousStateRef.current = undefined;
 		} else {
 			const filteredItems = listItems.filter(
@@ -164,13 +169,26 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			const filteredGroups = filteredItems.map(
 				( item ): string => item?.group || ''
 			);
-			const filteredVisibleItems = new Set( [
+			nextVisibleItems = new Set( [
 				...filteredItems.map( ( i ) => i.key ),
 				...filteredGroups,
 			] );
-			setVisibleItems( filteredVisibleItems );
 		}
 
+		// Downshift keeps the highlighted index when the items change, so it
+		// would point at whichever option moved into that position. Follow the
+		// selected option instead, or highlight nothing if it isn't listed.
+		const nextSelectableItems = listItems.filter(
+			( item ) =>
+				nextVisibleItems.has( item.key ) &&
+				( target.value === '' || ! item.items )
+		);
+		setHighlightedIndex(
+			nextSelectableItems.findIndex(
+				( item ) => item.key === selectedItem?.key
+			)
+		);
+		setVisibleItems( nextVisibleItems );
 		setSearchText( target.value );
 	};
 
@@ -189,6 +207,10 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			}
 		},
 	} );
+
+	// Search headings are not in `selectableItems`, so only option rows take
+	// the next index.
+	let selectableIndex = 0;
 
 	return (
 		<div
@@ -277,15 +299,14 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 									);
 								}
 
-								const index = selectableItems.indexOf( item );
+								const index = selectableIndex++;
 
 								return (
-									// eslint-disable-next-line react/jsx-key
 									<li
+										key={ item.key }
 										{ ...getItemProps( {
 											item,
 											index,
-											key: item.key,
 											'aria-describedby':
 												isSearching && item.group
 													? getGroupHeadingId(

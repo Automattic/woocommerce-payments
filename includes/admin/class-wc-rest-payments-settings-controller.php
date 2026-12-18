@@ -9,6 +9,7 @@ use WCPay\Constants\Payment_Method;
 use WCPay\Constants\Country_Code;
 use WCPay\Fraud_Prevention\Fraud_Risk_Tools;
 use WCPay\Constants\Track_Events;
+use WCPay\Core\Server\Request\Request_Account_Capability;
 use WCPay\Fraud_Prevention\Models\Rule;
 use WCPay\Logger;
 use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
@@ -391,12 +392,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the business support email.
 	 *
-	 * @param string          $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_business_support_email_address( string $value, WP_REST_Request $request, string $param ) {
+	public function validate_business_support_email_address( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -415,12 +416,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the business support phone.
 	 *
-	 * @param string          $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_business_support_phone( string $value, WP_REST_Request $request, string $param ) {
+	public function validate_business_support_phone( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -449,12 +450,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the business support address.
 	 *
-	 * @param array           $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_business_support_address( array $value, WP_REST_Request $request, string $param ) {
+	public function validate_business_support_address( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -477,12 +478,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the account communications email.
 	 *
-	 * @param string          $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_account_communications_email( string $value, WP_REST_Request $request, string $param ) {
+	public function validate_account_communications_email( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -666,6 +667,8 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 		if ( $request ) {
 			return new WP_REST_Response( [], 200 );
 		}
+
+		return null;
 	}
 
 	/**
@@ -816,7 +819,10 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 			// reported as 'unrequested' — and the settings UI treats that absence as 'unrequested',
 			// letting the merchant enable the method. Default the same way so it gets requested here.
 			if ( 'unrequested' === ( $payment_method_statuses[ $stripe_key ]['status'] ?? 'unrequested' ) ) {
-				$request_result      = $this->api_client->request_capability( $stripe_key, true );
+				$request = Request_Account_Capability::create();
+				$request->set_capability_id( $stripe_key );
+				$request->set_requested( true );
+				$request_result      = $request->send();
 				$cache_needs_refresh = $cache_needs_refresh || 'unrequested' !== $request_result['status'];
 			}
 		}

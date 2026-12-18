@@ -16,6 +16,7 @@ use WCPay\Exceptions\API_Exception;
 use WCPay\Logger;
 use WCPay\Constants\Order_Status;
 use WCPay\Constants\Intent_Status;
+use WCPay\Constants\Order_Mode;
 use WCPay\Constants\Payment_Method;
 
 /**
@@ -212,6 +213,10 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 			// Update the order: set the payment method and attach intent attributes.
 			$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
 			$order->set_payment_method_title( __( 'WooCommerce In-Person Payments', 'woocommerce-payments' ) );
+			// An earlier online attempt can leave the other mode on the order. The intent was just fetched
+			// in the store's mode, and attaching it saves the order.
+			$order->update_meta_data( WC_Payments_Order_Service::WCPAY_MODE_META_KEY, WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION );
+			$this->order_service->set_payment_mode_for_order( $order );
 			$this->order_service->attach_intent_info_to_order( $order, $intent );
 
 			$this->order_service->update_order_status_from_intent( $order, $intent );
@@ -383,6 +388,19 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 					__( 'Payment cannot be captured for partially or fully refunded orders.', 'woocommerce-payments' ),
 					[ 'status' => 400 ]
 				);
+			}
+
+			// The gateway captures the order's transaction ID, so refuse any other intent, such as an earlier attempt's.
+			if ( '' === $order->get_transaction_id() || $intent_id !== $order->get_transaction_id() ) {
+				Logger::error(
+					'Payment capture rejected due to failed validation: intent is not the order\'s transaction.',
+					[
+						'order_id'            => $order->get_id(),
+						'requested_intent_id' => $intent_id,
+						'transaction_id'      => $order->get_transaction_id(),
+					]
+				);
+				return new WP_Error( 'wcpay_intent_order_mismatch', __( 'The payment cannot be captured', 'woocommerce-payments' ), [ 'status' => 409 ] );
 			}
 
 			// Do not process intents that can't be captured.
@@ -622,6 +640,19 @@ class WC_REST_Payments_Orders_Controller extends WC_Payments_REST_Controller {
 					__( 'Payment cannot be canceled for partially or fully refunded orders.', 'woocommerce-payments' ),
 					[ 'status' => 400 ]
 				);
+			}
+
+			// The gateway voids the order's transaction ID, so refuse any other intent, such as an earlier attempt's.
+			if ( '' === $order->get_transaction_id() || $intent_id !== $order->get_transaction_id() ) {
+				Logger::error(
+					'Payment cancellation rejected due to failed validation: intent is not the order\'s transaction.',
+					[
+						'order_id'            => $order->get_id(),
+						'requested_intent_id' => $intent_id,
+						'transaction_id'      => $order->get_transaction_id(),
+					]
+				);
+				return new WP_Error( 'wcpay_intent_order_mismatch', __( 'The payment cannot be canceled', 'woocommerce-payments' ), [ 'status' => 409 ] );
 			}
 
 			// Do not process intents that can't be canceled.

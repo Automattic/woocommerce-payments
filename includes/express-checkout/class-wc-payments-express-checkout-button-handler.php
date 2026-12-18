@@ -76,7 +76,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 		}
 
 		// Checks if at least one express checkout method is enabled.
-		if ( ! $this->gateway->is_payment_request_enabled() && ! $this->express_checkout_helper->can_use_amazon_pay() ) {
+		if ( ! $this->gateway->is_payment_request_enabled() && ! $this->express_checkout_helper->is_amazon_pay_enabled_by_merchant() ) {
 			return;
 		}
 
@@ -116,7 +116,9 @@ class WC_Payments_Express_Checkout_Button_Handler {
 				empty( $context )
 				|| $this->express_checkout_helper->is_express_checkout_method_enabled_at( $context, 'payment_request' )
 			);
-		$config['isAmazonPayEnabled']      = $this->express_checkout_helper->can_use_amazon_pay()
+		// Registers the block button even when the page loads in a currency Amazon Pay doesn't
+		// support; its `canMakePayment()` follows the live cart's currency from there.
+		$config['isAmazonPayEnabled'] = $this->express_checkout_helper->is_amazon_pay_enabled_by_merchant()
 			&& (
 				empty( $context )
 				|| $this->express_checkout_helper->is_express_checkout_method_enabled_at( $context, 'amazon_pay' )
@@ -300,7 +302,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 			]
 		);
 
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_EXPRESS_CHECKOUT_ECE',
 			plugins_url( 'dist/express-checkout.css', WCPAY_PLUGIN_FILE ),
 			[],
@@ -312,11 +314,18 @@ class WC_Payments_Express_Checkout_Button_Handler {
 
 		wp_set_script_translations( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'woocommerce-payments' );
 
-		wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		// The order-received page is a checkout endpoint with no checkout form, so no button renders there, and the
+		// script would only load Stripe.js. The assets stay registered, as before, for code that depends on them. A
+		// product shortcode on the checkout page still gets its button. A product offer rendered later, from a thank-you
+		// hook, gets none: unlike the WooPay button, it never had a working product button on the receipt.
+		if ( ! WC_Payments_Utils::is_order_receipt_page() || $this->express_checkout_helper->is_product() ) {
+			wp_enqueue_style( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+			wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		}
 
 		Fraud_Prevention_Service::maybe_append_fraud_prevention_token();
 
-		$gateways = WC()->payment_gateways->get_available_payment_gateways();
+		$gateways = WC()->payment_gateways()->get_available_payment_gateways();
 		if ( isset( $gateways['woocommerce_payments'] ) ) {
 			WC_Payments::get_wc_payments_checkout()->register_scripts();
 		}

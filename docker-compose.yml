@@ -20,6 +20,9 @@ services:
     build:
       context: .
       dockerfile: ./docker/wordpress_xdebug/Dockerfile
+      # Check for a newer base image on every build, so PHP security releases
+      # land with the next `pnpm run up` instead of waiting on a manual pull.
+      pull: true
       args:
         - XDEBUG_REMOTE_PORT=9000
         - XDEBUG_START_WITH_REQUEST=trigger
@@ -30,6 +33,8 @@ services:
       - "${WORDPRESS_PORT:-8082}:80"
     env_file:
       - default.env
+    environment:
+      WORDPRESS_PORT: ${WORDPRESS_PORT:-8082}
     volumes:
       - ./docker/wordpress:/var/www/html/
       ## Shared volumes overlay wp-content subdirectories

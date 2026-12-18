@@ -36,6 +36,7 @@ describe( 'LazyLoadedBalanceReport', () => {
 			} )
 		);
 
+		expect( screen.queryByRole( 'status' ) ).not.toBeInTheDocument();
 		expect( onReload ).toHaveBeenCalledTimes( 1 );
 	} );
 } );

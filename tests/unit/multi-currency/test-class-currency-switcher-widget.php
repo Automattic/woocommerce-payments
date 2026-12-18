@@ -47,7 +47,7 @@ class WCPay_Multi_Currency_Currency_Switcher_Widget_Tests extends WCPAY_UnitTest
 
 		$this->mock_compatibility   = $this->createMock( WCPay\MultiCurrency\Compatibility::class );
 		$this->mock_multi_currency  = $this->createMock( WCPay\MultiCurrency\MultiCurrency::class );
-		$this->localization_service = new WC_Payments_Localization_Service();
+		$this->localization_service = WC_Payments::get_localization_service();
 		$this->mock_multi_currency
 			->method( 'get_enabled_currencies' )
 			->willReturn(
@@ -103,13 +103,18 @@ class WCPay_Multi_Currency_Currency_Switcher_Widget_Tests extends WCPAY_UnitTest
 	}
 
 	public function test_widget_renders_hidden_input() {
-		$_GET = [
-			'test_name'  => 'test_value',
-			'test_array' => [ 0 => [ 0 => 'test_array_value' ] ],
-			'named_key'  => [ 'key' => 'value' ],
-		];
 		$this->expectOutputRegex( '/type="hidden" name="test_name" value="test_value".+type="hidden" name="test_array\[0\]\[0\]" value="test_array_value".+type="hidden" name="named_key\[key\]" value="value"/s' );
-		$this->render_widget();
+		$original_get = $_GET;
+		try {
+			$_GET = [
+				'test_name'  => 'test_value',
+				'test_array' => [ 0 => [ 0 => 'test_array_value' ] ],
+				'named_key'  => [ 'key' => 'value' ],
+			];
+			$this->render_widget();
+		} finally {
+			$_GET = $original_get;
+		}
 	}
 
 	public function test_widget_selects_selected_currency() {

@@ -19,8 +19,8 @@ class GetDisputesTest extends WCPAY_UnitTestCase {
 		$args = GetDisputes::get_registration_args();
 
 		// Pagination input properties from the base class.
-		$this->assertArrayHasKey( 'page', $args['input_schema']['properties'] );
-		$this->assertArrayHasKey( 'per_page', $args['input_schema']['properties'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['input_schema']['properties']['per_page']['type'] );
 		$this->assertSame( 25, $args['input_schema']['properties']['per_page']['default'] );
 		$this->assertSame( 100, $args['input_schema']['properties']['per_page']['maximum'] );
 		$this->assertSame( 1, $args['input_schema']['properties']['page']['default'] );
@@ -29,9 +29,9 @@ class GetDisputesTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'object', $args['output_schema']['type'] );
 		$this->assertArrayHasKey( 'disputes', $args['output_schema']['properties'] );
 		$this->assertSame( 'array', $args['output_schema']['properties']['disputes']['type'] );
-		$this->assertArrayHasKey( 'total_pages', $args['output_schema']['properties'] );
-		$this->assertArrayHasKey( 'page', $args['output_schema']['properties'] );
-		$this->assertArrayHasKey( 'per_page', $args['output_schema']['properties'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['total_pages']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['page']['type'] );
+		$this->assertSame( 'integer', $args['output_schema']['properties']['per_page']['type'] );
 		$this->assertFalse( $args['output_schema']['additionalProperties'] );
 	}
 
@@ -43,12 +43,17 @@ class GetDisputesTest extends WCPAY_UnitTestCase {
 		$this->assertArrayHasKey( 'store_currency_is', $properties );
 		$this->assertArrayHasKey( 'date_before', $properties );
 		$this->assertArrayHasKey( 'date_after', $properties );
-		$this->assertArrayHasKey( 'date_between', $properties );
-		$this->assertArrayHasKey( 'search', $properties );
+		$this->assertSame( 'array', $properties['date_between']['type'] );
+		$this->assertSame( 'string', $properties['date_between']['items']['type'] );
+		$this->assertSame( 'array', $properties['search']['type'] );
+		$this->assertSame( 'string', $properties['search']['items']['type'] );
 		$this->assertArrayHasKey( 'status_is', $properties );
 		$this->assertArrayHasKey( 'status_is_not', $properties );
-		$this->assertArrayHasKey( 'orderby', $properties );
-		$this->assertArrayHasKey( 'order', $properties );
+		$this->assertSame( 'string', $properties['orderby']['type'] );
+		$this->assertSame( 'string', $properties['order']['type'] );
+		$directions = $properties['order']['enum'];
+		sort( $directions, SORT_STRING );
+		$this->assertSame( [ 'asc', 'desc' ], $directions );
 	}
 
 	public function test_execute_defaults_page_and_per_page_when_input_is_empty(): void {
@@ -58,6 +63,11 @@ class GetDisputesTest extends WCPAY_UnitTestCase {
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/disputes' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( 1, $query['page'] ?? null );
+				$this->assertSame( 25, $query['pagesize'] ?? null );
+				$this->assertArrayNotHasKey( 'per_page', $query );
 				return new \WP_REST_Response( $fixture, 200 );
 			}
 			return $result;
@@ -86,6 +96,11 @@ class GetDisputesTest extends WCPAY_UnitTestCase {
 		];
 		$filter  = function ( $result, $server, $request ) use ( $fixture ) {
 			if ( $request->get_route() === '/wc/v3/payments/disputes' ) {
+				$this->assertSame( 'GET', $request->get_method() );
+				$query = $request->get_query_params();
+				$this->assertSame( 4, $query['page'] ?? null );
+				$this->assertSame( 10, $query['pagesize'] ?? null );
+				$this->assertArrayNotHasKey( 'per_page', $query );
 				return new \WP_REST_Response( $fixture, 200 );
 			}
 			return $result;
@@ -104,6 +119,7 @@ class GetDisputesTest extends WCPAY_UnitTestCase {
 		}
 
 		$this->assertIsArray( $result );
+		$this->assertSame( [ [ 'id' => 'dp_x' ] ], $result['disputes'] );
 		$this->assertSame( 4, $result['page'] );
 		$this->assertSame( 10, $result['per_page'] );
 		// total_pages = ceil(100 / 10) = 10.
@@ -124,14 +140,22 @@ class GetDisputesTest extends WCPAY_UnitTestCase {
 			}
 			return $result;
 		};
+		// This fixture owns the diagnostic from the synthetic abilities error.
+		$discard_ability_log = static function ( $message, $level, $context ) {
+			$fixture_message = 'AbilitiesRegistrar delegation failed [GET /wc/v3/payments/disputes]: Intentional test failure (wcpay_test_error)';
+			return 'woopayments-abilities' === ( $context['source'] ?? null ) && $fixture_message === $message ? null : $message;
+		};
+		add_filter( 'woocommerce_logger_log_message', $discard_ability_log, 10, 3 );
 		add_filter( 'rest_pre_dispatch', $filter, 10, 3 );
 
 		try {
 			$result = GetDisputes::execute( [] );
 		} finally {
 			remove_filter( 'rest_pre_dispatch', $filter, 10 );
+			remove_filter( 'woocommerce_logger_log_message', $discard_ability_log );
 		}
 
 		$this->assertInstanceOf( \WP_Error::class, $result );
+		$this->assertSame( 'wcpay_test_error', $result->get_error_code() );
 	}
 }
