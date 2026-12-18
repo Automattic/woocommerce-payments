@@ -29,39 +29,48 @@ const replaceCartTotals = (
 	$( document.body ).trigger( 'updated_cart_totals' );
 };
 
+const loadMessaging = async ( pageHtml, siteMessaging ) => {
+	global.$ = global.jQuery = $;
+	$.fn.ready = ( callback ) => callback( $ );
+	$.fn.slideUp = jest.fn();
+	$.fn.slideDown = jest.fn();
+	document.body.innerHTML = pageHtml;
+	window.wcpayStripeSiteMessaging = {
+		shouldInitializePMME: true,
+		productId: 'base_product',
+		country: 'US',
+		wcAjaxUrl: '/?wc-ajax=%%endpoint%%',
+		nonce: { get_cart_total: 'nonce', is_bnpl_available: 'nonce' },
+		...siteMessaging,
+	};
+
+	await jest.isolateModulesAsync( async () => {
+		await import( '../product-and-classic-cart' );
+	} );
+	await waitFor( () =>
+		expect( initializeBnplSiteMessaging ).toHaveBeenCalledTimes( 1 )
+	);
+};
+
+afterEach( () => {
+	$( document.body ).off();
+} );
+
 describe( 'BNPL messaging on the classic cart', () => {
 	beforeEach( async () => {
-		global.$ = global.jQuery = $;
-		$.fn.ready = ( callback ) => callback( $ );
-		$.fn.slideUp = jest.fn();
 		initializeBnplSiteMessaging.mockReset();
 		initializeBnplSiteMessaging.mockResolvedValue( { update: jest.fn() } );
 		request.mockReset();
 		request.mockResolvedValue( { total: REQUESTED_CART_TOTAL } );
-		document.body.innerHTML = `
-			<form class="woocommerce-cart-form"><div class="quantity"><input type="number" value="1" /></div></form>
-			<div class="cart_totals"><div id="payment-method-message" data-cart-total="${ PAGE_CART_TOTAL }"></div></div>`;
-		window.wcpayStripeSiteMessaging = {
-			shouldInitializePMME: true,
-			productVariations: [],
-			productId: 'base_product',
-			isCart: true,
-			cartTotal: PAGE_CART_TOTAL,
-			country: 'US',
-			wcAjaxUrl: '/?wc-ajax=%%endpoint%%',
-			nonce: { get_cart_total: 'nonce', is_bnpl_available: 'nonce' },
-		};
-
-		await jest.isolateModulesAsync( async () => {
-			await import( '../product-and-classic-cart' );
-		} );
-		await waitFor( () =>
-			expect( initializeBnplSiteMessaging ).toHaveBeenCalledTimes( 1 )
+		await loadMessaging(
+			`<form class="woocommerce-cart-form"><div class="quantity"><input type="number" value="1" /></div></form>
+			<div class="cart_totals"><div id="payment-method-message" data-cart-total="${ PAGE_CART_TOTAL }"></div></div>`,
+			{
+				productVariations: [],
+				isCart: true,
+				cartTotal: PAGE_CART_TOTAL,
+			}
 		);
-	} );
-
-	afterEach( () => {
-		$( document.body ).off();
 	} );
 
 	it( 'should take the new total from the re-rendered cart totals, without requesting it', async () => {
@@ -121,5 +130,46 @@ describe( 'BNPL messaging on the classic cart', () => {
 		await new Promise( ( resolve ) => setTimeout( resolve ) );
 		expect( request ).not.toHaveBeenCalled();
 		expect( $.fn.slideUp ).not.toHaveBeenCalled();
+	} );
+} );
+
+describe( 'BNPL messaging on the product page', () => {
+	const PRODUCT_AMOUNT = 1000;
+	const QUANTITY = '2';
+	let paymentMessageElement;
+
+	beforeEach( async () => {
+		paymentMessageElement = { update: jest.fn() };
+		initializeBnplSiteMessaging.mockReset();
+		initializeBnplSiteMessaging.mockResolvedValue( paymentMessageElement );
+		request.mockReset();
+		request.mockResolvedValue( {
+			success: true,
+			data: { is_available: true },
+		} );
+		await loadMessaging(
+			`<form class="cart"><div class="quantity"><input type="number" value="1" /></div></form>
+			<div id="payment-method-message"></div>`,
+			{
+				productVariations: {
+					base_product: { amount: PRODUCT_AMOUNT, currency: 'USD' },
+				},
+				isCart: false,
+			}
+		);
+	} );
+
+	it( 'should update the message and check availability when the quantity changes', async () => {
+		$( '.quantity input' ).val( QUANTITY ).trigger( 'change' );
+
+		await waitFor( () => expect( $.fn.slideDown ).toHaveBeenCalled() );
+		expect( paymentMessageElement.update ).toHaveBeenCalledWith( {
+			amount: 2000,
+			currency: 'USD',
+		} );
+		expect( request ).toHaveBeenCalledWith(
+			'/?wc-ajax=wcpay_check_bnpl_availability',
+			{ security: 'nonce', price: 2000, currency: 'USD', country: 'US' }
+		);
 	} );
 } );
