@@ -299,15 +299,10 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 			->with( 'cart', 'woopay' )
 			->willReturn( true );
 
-		$this->with_shippable_cart(
-			fn() => $this->with_fresh_script_registries(
-				function () {
-					$this->mock_pr->scripts();
-					$this->assertTrue( wp_style_is( 'WCPAY_WOOPAY', 'registered' ) );
-					$this->assertFalse( wp_style_is( 'WCPAY_WOOPAY', 'enqueued' ) );
-				}
-			)
-		);
+		[ , $styles ] = $this->with_shippable_cart( fn() => $this->run_in_fresh_registries( [ $this->mock_pr, 'scripts' ] ) );
+
+		$this->assertNotFalse( $styles->query( 'WCPAY_WOOPAY', 'registered' ) );
+		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
 	public function test_scripts_register_the_button_but_do_not_load_it_on_the_order_received_page() {
