@@ -59,7 +59,7 @@ describe( 'remembered wallet availability', () => {
 			[
 				'the account and the check',
 				{ isWalletAvailabilityRemembered: true },
-				undefined,
+				'',
 				'pk_test_123|acct_123|priced-usd-payment-undefined-card|{"useConfirmationToken":true,"isManualCaptureEnabled":false}',
 			],
 			[

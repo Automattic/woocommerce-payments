@@ -1201,6 +1201,7 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 		const CHECK_SETTINGS =
 			'{"useConfirmationToken":true,"isManualCaptureEnabled":false}';
 		const USD_CONTEXT = `${ PUBLISHABLE_KEY }|${ ACCOUNT_ID }|${ USD_CHECK_KEY }|${ CHECK_SETTINGS }`;
+		const EUR_CONTEXT = USD_CONTEXT.replace( '-usd-', '-eur-' );
 		const NOW = Date.UTC( 2026, 11, 15, 9, 0, 0 );
 		const HOUR_MS = 60 * 60 * 1000;
 		const DAY_MS = 24 * HOUR_MS;
@@ -1248,9 +1249,10 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			restoreReadyState = null;
 		};
 
-		// Lets the wait for an idle moment pass, and the check that follows it
-		// run until it needs time to pass.
-		const passIdleWait = () => jest.runOnlyPendingTimersAsync();
+		// Lets the wait for an idle moment pass (jsdom has no
+		// requestIdleCallback, so the 1 ms fallback), and the check that
+		// follows it run until it needs time to pass. Well short of the 4 s cap.
+		const passIdleWait = () => jest.advanceTimersByTimeAsync( 1 );
 
 		const finishLoading = async () => {
 			markPageLoaded();
@@ -1449,16 +1451,29 @@ describe( 'checkPaymentMethodIsAvailable', () => {
 			'goes back to the check without a stored answer when $way',
 			async ( { giveUp, checkConsole } ) => {
 				giveUp();
-				seed(
-					{ applePay: true, googlePay: false, amazonPay: false },
-					{ at: NOW - HOUR_MS }
+				const eurEntry = { at: NOW - HOUR_MS, methods: OTHER_METHODS };
+				localStorage.setItem(
+					STORAGE_KEY,
+					JSON.stringify( {
+						[ USD_CONTEXT ]: {
+							at: NOW - HOUR_MS,
+							methods: {
+								applePay: true,
+								googlePay: false,
+								amazonPay: false,
+							},
+						},
+						[ EUR_CONTEXT ]: eurEntry,
+					} )
 				);
 				expect( await ask( 'applePay' ) ).toBe( true );
 
 				await finishLoading();
 				await jest.advanceTimersByTimeAsync( SLOW_LOAD_MS );
 
-				expect( storedEntry() ).toBeUndefined();
+				expect(
+					JSON.parse( localStorage.getItem( STORAGE_KEY ) )
+				).toEqual( { [ EUR_CONTEXT ]: eurEntry } );
 				expect(
 					mockUpdateAvailablePaymentMethods
 				).toHaveBeenCalledTimes( 1 );

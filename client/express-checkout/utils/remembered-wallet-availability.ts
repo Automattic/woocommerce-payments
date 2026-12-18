@@ -38,8 +38,10 @@ const writtenThisView = new Map< string, string >();
 export function getCheckSettings() {
 	return {
 		useConfirmationToken: shouldUseConfirmationTokens(),
-		isManualCaptureEnabled:
-			getExpressCheckoutData( 'is_manual_capture' ) ?? false,
+		// wp_localize_script() sends PHP's false as an empty string.
+		isManualCaptureEnabled: Boolean(
+			getExpressCheckoutData( 'is_manual_capture' )
+		),
 	};
 }
 
