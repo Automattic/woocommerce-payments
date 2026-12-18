@@ -154,6 +154,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			'description' => '',
 			'default'     => 'no',
 		],
+		'fraud_prevention_proxy_support'    => [
+			'title'       => 'Shopper IP source',
+			'label'       => 'Trust forwarded proxy headers when deriving the shopper IP and country for fraud filters.',
+			'type'        => 'checkbox',
+			'description' => '',
+			'default'     => 'yes',
+		],
 		'payment_request_details'           => [
 			'title'       => 'Payment request buttons',
 			'type'        => 'title',
@@ -655,6 +662,13 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 				'type'        => 'checkbox',
 				'description' => '',
 				'default'     => 'no',
+			],
+			'fraud_prevention_proxy_support'    => [
+				'title'       => __( 'Shopper IP source', 'woocommerce-payments' ),
+				'label'       => __( 'Trust forwarded proxy headers when deriving the shopper IP and country for fraud filters.', 'woocommerce-payments' ),
+				'type'        => 'checkbox',
+				'description' => '',
+				'default'     => 'yes',
 			],
 			'payment_request_details'           => [
 				'title'       => __( 'Payment request buttons', 'woocommerce-payments' ),

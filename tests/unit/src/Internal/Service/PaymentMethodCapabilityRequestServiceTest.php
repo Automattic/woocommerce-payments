@@ -151,7 +151,7 @@ class PaymentMethodCapabilityRequestServiceTest extends WCPAY_UnitTestCase {
 				}
 				$account_data = $this->account_data();
 				if ( false !== $account_data ) {
-					do_action( 'woocommerce_payments_account_refreshed', $account_data ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment -- The account service fires this only after a successful fetch.
+					do_action( 'woocommerce_payments_account_refreshed', $account_data );
 				}
 				return $account_data;
 			}

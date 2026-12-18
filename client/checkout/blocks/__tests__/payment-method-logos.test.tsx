@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import { PaymentMethodsLogos } from '../payment-methods-logos';
 
 const mockPaymentMethods = [
@@ -64,28 +65,26 @@ describe( 'PaymentMethodsLogos', () => {
 	} );
 
 	describe( 'overflow interaction', () => {
-		beforeEach( () => {
-			jest.useFakeTimers();
-		} );
-
 		afterEach( () => {
 			jest.useRealTimers();
 		} );
 
 		it.each( [ 'click', 'keyboard' ] )(
 			'opens the visible overflow dialog with %s',
-			( interaction ) => {
+			async ( interaction ) => {
+				const user = setupUserWithFakeTimers();
 				renderLogos( 3 );
 				const button = screen.getByRole( 'button', {
 					name: 'Visa MasterCard PayPal + 2',
 				} );
 
 				if ( interaction === 'click' ) {
-					userEvent.click( button );
+					await user.click( button );
 				} else {
-					userEvent.tab();
+					await user.tab();
+
 					expect( button ).toHaveFocus();
-					userEvent.keyboard( '{Enter}' );
+					await user.keyboard( '{Enter}' );
 				}
 				act( () => jest.advanceTimersToNextFrame() );
 
@@ -121,10 +120,10 @@ describe( 'PaymentMethodsLogos', () => {
 		] );
 	} );
 
-	it( 'keeps the popover closed when a logo is clicked and all brands fit', () => {
+	it( 'keeps the popover closed when a logo is clicked and all brands fit', async () => {
 		renderLogos( 10 );
 
-		userEvent.click( screen.getByRole( 'img', { name: 'Visa' } ) );
+		await userEvent.click( screen.getByRole( 'img', { name: 'Visa' } ) );
 
 		expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 	} );

@@ -34,26 +34,34 @@ const mockUpdatePending = ( pending, key, value ) => {
 		pending.delete( key );
 	}
 };
-jest.mock( '@wordpress/data', () => ( {
-	select: ( store ) =>
-		store === 'wc/store/cart'
-			? {
-					isItemPendingDelete: ( key ) =>
-						mockPendingRemoval.has( key ),
-					isItemPendingQuantity: ( key ) =>
-						mockPendingQuantity.has( key ),
-				}
-			: {},
-	dispatch: ( store ) =>
-		store === 'wc/store/cart'
-			? {
-					itemIsPendingDelete: ( key, value ) =>
-						mockUpdatePending( mockPendingRemoval, key, value ),
-					itemIsPendingQuantity: ( key, value ) =>
-						mockUpdatePending( mockPendingQuantity, key, value ),
-				}
-			: {},
-} ) );
+// Direct Checkout reads the cart store from the `wp.data` global, which the Cart block pages load.
+window.wp = {
+	...window.wp,
+	data: {
+		select: ( store ) =>
+			store === 'wc/store/cart'
+				? {
+						isItemPendingDelete: ( key ) =>
+							mockPendingRemoval.has( key ),
+						isItemPendingQuantity: ( key ) =>
+							mockPendingQuantity.has( key ),
+					}
+				: {},
+		dispatch: ( store ) =>
+			store === 'wc/store/cart'
+				? {
+						itemIsPendingDelete: ( key, value ) =>
+							mockUpdatePending( mockPendingRemoval, key, value ),
+						itemIsPendingQuantity: ( key, value ) =>
+							mockUpdatePending(
+								mockPendingQuantity,
+								key,
+								value
+							),
+					}
+				: {},
+	},
+};
 
 jest.mock(
 	'wcpay/checkout/woopay/direct-checkout/woopay-direct-checkout',

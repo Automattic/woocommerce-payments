@@ -199,20 +199,10 @@ module.exports = {
 					// host DataViews version.
 					return null;
 				}
-
-				switch ( request ) {
-					case 'wp-mediaelement':
-						return [ 'wp', 'mediaelement' ];
-				}
 			},
 			requestToHandle( request ) {
 				if ( request.startsWith( '@wordpress/dataviews' ) ) {
 					return null;
-				}
-
-				switch ( request ) {
-					case 'wp-mediaelement':
-						return 'wp-mediaelement';
 				}
 			},
 		} ),

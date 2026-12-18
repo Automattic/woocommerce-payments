@@ -3,7 +3,7 @@
  */
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import { userEvent as user } from 'jest-utils/user-event-timers';
+import user from '@testing-library/user-event';
 
 /**
  * Internal dependencies
