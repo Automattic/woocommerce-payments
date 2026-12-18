@@ -343,19 +343,16 @@ jQuery( ( $ ) => {
 				enabledMethods.includes( 'amazon_pay' ) && 'amazon_pay',
 			].filter( Boolean );
 
-			// The options a kept button can't follow by updating its amount.
-			// `elements.update()` can't change the payment method types, and a
-			// change to any of these can change which wallets show, so those
-			// still get a new group. The currency, the payment method types and
-			// the saved-payment-method need change with the cart. The
-			// confirmation-token flag and the capture method are page settings,
-			// and so are the appearance, locale and button style, which are left
-			// out: they are fixed until the page reloads.
+			// The cart options a kept button doesn't follow by updating its
+			// amount. `elements.update()` could change them, but the wallets
+			// are chosen when the button mounts, so a change to the currency,
+			// the payment method types or the saved-payment-method need still
+			// gets a new group. The other options (confirmation tokens, capture
+			// method, appearance, locale, button style) are fixed until the
+			// page reloads.
 			const elementsKey = JSON.stringify( [
 				creationOptions.currency,
 				paymentMethodTypes,
-				useConfirmationToken,
-				isManualCaptureEnabled,
 				setupFutureUsage ?? null,
 			] );
 
