@@ -379,19 +379,25 @@ export const isBillingInformationMissing = () => {
 	return Boolean(
 		billingFieldsToValidate.find( ( fieldName ) => {
 			const field = document.querySelector( `#${ fieldName }` );
-			let isRequired = enabledBillingFields[ fieldName ]?.required;
+			const isRequiredByStore =
+				enabledBillingFields[ fieldName ]?.required;
+			let isRequired = isRequiredByStore;
 			const locale = getParsedLocale();
 
+			// The locale follows the country picked on the page, but a field the store made optional stays optional.
 			if ( country && locale && fieldName !== 'billing_email' ) {
 				const key = fieldName.replace( 'billing_', '' );
 				isRequired =
-					locale[ country ]?.[ key ]?.required ??
-					locale.default?.[ key ]?.required;
+					isRequiredByStore &&
+					( locale[ country ]?.[ key ]?.required ??
+						locale.default?.[ key ]?.required );
 			}
 
+			// A shopper can't fill a hidden field, so WooCommerce's validation decides whether it's needed.
+			const isVisible = field?.checkVisibility?.() ?? true;
 			const hasValue = field?.value;
 
-			return isRequired && ! hasValue;
+			return isRequired && isVisible && ! hasValue;
 		} )
 	);
 };
