@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Reuse initialized locale data in PHPUnit currency fixtures.

@@ -1,250 +1,245 @@
 /**
- * External dependencies
- */
-import { dispatch, select } from '@wordpress/data';
-import { apiFetch } from '@wordpress/data-controls';
-
-/**
  * Internal dependencies
  */
-import {
-	saveSettings,
-	updateIsSavingSettings,
-	updateIsExpressCheckoutInPaymentMethodsEnabled,
-} from '../actions';
+import { updateIsExpressCheckoutInPaymentMethodsEnabled } from '../actions';
+import { SETTINGS_STORE_NAME } from '../../store-names';
 
-jest.mock( '@wordpress/data' );
-jest.mock( '@wordpress/data-controls' );
+const savedResponse = {
+	data: {
+		payment_method_statuses: {
+			card_payments: { status: 'active', requirements: [] },
+		},
+	},
+};
 
 describe( 'Settings actions tests', () => {
 	describe( 'saveSettings()', () => {
-		beforeEach( () => {
-			const noticesDispatch = {
-				createSuccessNotice: jest.fn(),
-				createErrorNotice: jest.fn(),
-			};
+		let actions;
+		let selectors;
+		let mockApiFetch;
+		let createSuccessNotice;
+		let createErrorNotice;
 
-			apiFetch.mockImplementation( () => {} );
-			dispatch.mockImplementation( ( storeName ) => {
-				if ( storeName === 'core/notices' ) {
-					return noticesDispatch;
-				}
-
-				return {};
-			} );
-			select.mockImplementation( () => ( {
-				getSettings: jest.fn(),
-			} ) );
-		} );
-
-		test( 'makes POST request with settings', () => {
-			const settingsMock = {
-				enabled_payment_method_ids: [ 'foo', 'bar' ],
-				is_wcpay_enabled: true,
-			};
-
-			select.mockReturnValue( {
-				getSettings: () => settingsMock,
-			} );
-
-			apiFetch.mockReturnValue( 'api response' );
-
-			const yielded = [ ...saveSettings() ];
-
-			expect( apiFetch ).toHaveBeenCalledWith( {
-				method: 'post',
-				path: '/wc/v3/payments/settings',
-				data: settingsMock,
-			} );
-			expect( yielded ).toContainEqual( 'api response' );
-		} );
-
-		test( 'before saving sets isSaving to true, and after - to false', () => {
-			const apiResponse = {
-				data: {
-					payment_method_statuses: {
-						bancontact: 'active',
-					},
-				},
-			};
-			apiFetch.mockReturnValue( { ...apiResponse } );
-
-			const saveGenerator = saveSettings();
-
-			// Assert the first yield is updating isSaving to true
-			let next = saveGenerator.next();
-			expect( next.value ).toEqual(
-				updateIsSavingSettings( true, null )
-			);
-
-			// Execute the next step, which should be the apiFetch call
-			next = saveGenerator.next();
-			expect( next.value ).toEqual( apiResponse );
-
-			// Simulate the response from the apiFetch call and proceed to the next yield
-			// Since the actual fetching process is mocked, pass the apiResponse to the next saveGenerator step directly
-			next = saveGenerator.next( apiResponse );
-			expect( next.value ).toEqual( {
-				type: 'SET_SETTINGS',
-				data: {
-					payment_method_statuses:
-						apiResponse.data.payment_method_statuses,
-				},
-			} );
-
-			next = saveGenerator.next(); // Skip the success notice
-			next = saveGenerator.next(); // Move to updateIsSavingSettings(false)
-			expect( next.value ).toEqual(
-				updateIsSavingSettings( false, null )
-			);
-
-			// Check if the saveGenerator is complete
-			expect( saveGenerator.next().done ).toBeTruthy();
-		} );
-
-		test( 'on success, restores the saved snapshot (discarding mid-save edits)', () => {
-			// on success, we reset back the settings to the state they were when the saving started (so any mid-save edits get discarded)
-			const snapshot = {
-				enabled_payment_method_ids: [ 'card' ],
-				is_wcpay_enabled: true,
-			};
-			select.mockReturnValue( {
-				getSettings: () => snapshot,
-			} );
-
-			const apiResponse = {
-				data: {
-					payment_method_statuses: { card: 'active' },
-				},
-			};
-			apiFetch.mockReturnValue( apiResponse );
-
-			const saveGenerator = saveSettings();
-			saveGenerator.next(); // updateIsSavingSettings( true )
-			saveGenerator.next(); // apiFetch
-			const next = saveGenerator.next( apiResponse );
-
-			expect( next.value ).toEqual( {
-				type: 'SET_SETTINGS',
-				data: {
-					...snapshot,
-					payment_method_statuses:
-						apiResponse.data.payment_method_statuses,
-				},
-			} );
-		} );
-
-		test( 'displays success notice after saving', () => {
-			const apiResponse = {
-				data: {
-					payment_method_statuses: {
-						bancontact: 'active',
-					},
-				},
-			};
-			apiFetch.mockReturnValue( { ...apiResponse } );
-
-			// Execute the generator until the end
-			const saveGenerator = saveSettings();
-			while ( ! saveGenerator.next( apiResponse ).done ) {
-				// Intentionally empty
-			}
-			expect( saveGenerator.next().done ).toBeTruthy();
-
-			expect(
-				dispatch( 'core/notices' ).createSuccessNotice
-			).toHaveBeenCalledWith( 'Settings saved.' );
-		} );
-
-		test( 'displays error notice if error is thrown', () => {
-			const saveGenerator = saveSettings();
-
-			apiFetch.mockImplementation( () => {
-				saveGenerator.throw( 'Some error' );
-			} );
-
-			// eslint-disable-next-line no-unused-expressions
-			[ ...saveGenerator ];
-
-			expect(
-				dispatch( 'core/notices' ).createErrorNotice
-			).toHaveBeenCalledWith( 'Error saving settings.' );
-			expect(
-				dispatch( 'core/notices' ).createSuccessNotice
-			).not.toHaveBeenCalled();
-		} );
-
-		test( 'after throwing error, isSaving is reset', () => {
-			const saveGenerator = saveSettings();
-
-			apiFetch.mockImplementation( () => {
-				saveGenerator.throw( 'Some error' );
-			} );
-
-			const yielded = [ ...saveGenerator ];
-
-			expect(
-				dispatch( 'core/notices' ).createErrorNotice
-			).toHaveBeenCalled();
-			expect( yielded ).toEqual(
-				expect.arrayContaining( [
-					expect.objectContaining( {
-						type: 'SET_IS_SAVING_SETTINGS',
-						isSaving: false,
-					} ),
-				] )
-			);
-		} );
-
-		test( 'displays server_error as a second notice only when no inline details are provided', () => {
-			const saveGenerator = saveSettings();
-
-			apiFetch.mockImplementation( () => {
-				// eslint-disable-next-line no-throw-literal
-				throw {
-					server_error: 'Stripe rejected this',
-				};
-			} );
-
-			// eslint-disable-next-line no-unused-expressions
-			[ ...saveGenerator ];
-
-			expect(
-				dispatch( 'core/notices' ).createErrorNotice
-			).toHaveBeenCalledWith( 'Error saving settings.' );
-			expect(
-				dispatch( 'core/notices' ).createErrorNotice
-			).toHaveBeenCalledWith( 'Stripe rejected this' );
-		} );
-
-		test( 'skips the duplicate server_error notice when inline details are present', () => {
-			const saveGenerator = saveSettings();
-
-			apiFetch.mockImplementation( () => {
-				// eslint-disable-next-line no-throw-literal
-				throw {
-					server_error: 'Stripe rejected this',
-					data: {
-						details: {
-							account_business_support_phone: {
-								code: 'wcpay_failed_to_update_stripe_account',
-								message: 'Stripe rejected this',
-								data: null,
-							},
+		beforeEach( async () => {
+			const request = jest.fn().mockResolvedValue( savedResponse );
+			const recordSuccessNotice = jest.fn();
+			const recordErrorNotice = jest.fn();
+			mockApiFetch = request;
+			createSuccessNotice = recordSuccessNotice;
+			createErrorNotice = recordErrorNotice;
+			// saveSettings uses the default registry for settings and notices.
+			// Give each case its own registry and the two WP admin notice actions.
+			jest.isolateModules( () => {
+				// This middleware belongs to the API module instance inside the case.
+				const { default: apiFetch } = jest.requireActual(
+					'@wordpress/api-fetch'
+				);
+				apiFetch.use( ( options ) => request( options ) );
+				const { dispatch, registerStore, select } =
+					jest.requireActual( '@wordpress/data' );
+				jest.requireActual( '../store' );
+				registerStore( 'core/notices', {
+					reducer: ( state = {} ) => state,
+					actions: {
+						createSuccessNotice: ( content ) => {
+							recordSuccessNotice( content );
+							return { type: 'CREATE_SUCCESS_NOTICE' };
+						},
+						createErrorNotice: ( content ) => {
+							recordErrorNotice( content );
+							return { type: 'CREATE_ERROR_NOTICE' };
 						},
 					},
-				};
+				} );
+				actions = dispatch( SETTINGS_STORE_NAME );
+				selectors = select( SETTINGS_STORE_NAME );
+			} );
+			await actions.finishResolution( 'getSettings', [] );
+		} );
+
+		afterEach( () => {
+			mockApiFetch.mockReset();
+			createSuccessNotice.mockReset();
+			createErrorNotice.mockReset();
+		} );
+
+		const startSave = () => {
+			const requestStarted = Promise.withResolvers();
+			const response = Promise.withResolvers();
+			mockApiFetch.mockImplementationOnce( () => {
+				requestStarted.resolve();
+				return response.promise;
+			} );
+			const result = actions.saveSettings();
+			return {
+				reachedRequest: Promise.race( [
+					requestStarted.promise,
+					result,
+				] ),
+				result,
+				respond: response.resolve,
+			};
+		};
+
+		test( 'posts the current settings and persists the server statuses', async () => {
+			await actions.updateSettings( {
+				enabled_payment_method_ids: [ 'card', 'bancontact' ],
+				is_wcpay_enabled: true,
 			} );
 
-			// eslint-disable-next-line no-unused-expressions
-			[ ...saveGenerator ];
+			await expect( actions.saveSettings() ).resolves.toBe( true );
 
-			expect(
-				dispatch( 'core/notices' ).createErrorNotice
-			).toHaveBeenCalledWith( 'Error saving settings.' );
-			expect(
-				dispatch( 'core/notices' ).createErrorNotice
-			).not.toHaveBeenCalledWith( 'Stripe rejected this' );
+			expect( mockApiFetch.mock.calls ).toStrictEqual( [
+				[
+					{
+						method: 'post',
+						path: '/wc/v3/payments/settings',
+						data: {
+							enabled_payment_method_ids: [
+								'card',
+								'bancontact',
+							],
+							is_wcpay_enabled: true,
+						},
+					},
+				],
+			] );
+			expect( selectors.getPaymentMethodStatuses() ).toStrictEqual( {
+				card_payments: { status: 'active', requirements: [] },
+			} );
+		} );
+
+		test( 'marks settings as saving until the request settles', async () => {
+			const save = startSave();
+
+			try {
+				await save.reachedRequest;
+				expect( selectors.isSavingSettings() ).toBe( true );
+				expect( selectors.getSavingError() ).toBeNull();
+			} finally {
+				save.respond( savedResponse );
+				await save.result;
+			}
+
+			await expect( save.result ).resolves.toBe( true );
+			expect( selectors.isSavingSettings() ).toBe( false );
+			expect( selectors.getSavingError() ).toBeNull();
+		} );
+
+		test( 'restores the saved snapshot after an edit during the request', async () => {
+			await actions.updateSettings( {
+				enabled_payment_method_ids: [ 'card' ],
+				is_wcpay_enabled: true,
+			} );
+			const save = startSave();
+
+			try {
+				await save.reachedRequest;
+				expect( mockApiFetch ).toHaveBeenCalledWith( {
+					method: 'post',
+					path: '/wc/v3/payments/settings',
+					data: {
+						enabled_payment_method_ids: [ 'card' ],
+						is_wcpay_enabled: true,
+					},
+				} );
+				await actions.updateEnabledPaymentMethodIds( [ 'bancontact' ] );
+				expect( selectors.getEnabledPaymentMethodIds() ).toStrictEqual(
+					[ 'bancontact' ]
+				);
+			} finally {
+				save.respond( savedResponse );
+				await save.result;
+			}
+
+			expect( selectors.getSettings() ).toStrictEqual( {
+				enabled_payment_method_ids: [ 'card' ],
+				is_wcpay_enabled: true,
+				payment_method_statuses: {
+					card_payments: { status: 'active', requirements: [] },
+				},
+			} );
+			expect( selectors.isDirty() ).toBe( false );
+		} );
+
+		test( 'displays the success notice after saving', async () => {
+			await expect( actions.saveSettings() ).resolves.toBe( true );
+
+			expect( createSuccessNotice.mock.calls ).toStrictEqual( [
+				[ 'Settings saved.' ],
+			] );
+			expect( createErrorNotice ).not.toHaveBeenCalled();
+		} );
+
+		test( 'displays an error notice after the save request is rejected', async () => {
+			mockApiFetch.mockRejectedValueOnce( {
+				code: 'wcpay_settings_save_error',
+				message: 'Settings rejected',
+				data: { status: 400 },
+			} );
+
+			await expect( actions.saveSettings() ).resolves.toBe( false );
+
+			expect( createErrorNotice.mock.calls ).toStrictEqual( [
+				[ 'Error saving settings.' ],
+			] );
+			expect( createSuccessNotice ).not.toHaveBeenCalled();
+		} );
+
+		test( 'clears saving and retains the rejection and unsaved edits', async () => {
+			const error = {
+				code: 'wcpay_settings_save_error',
+				message: 'Settings rejected',
+				data: { status: 400 },
+			};
+			await actions.updateEnabledPaymentMethodIds( [ 'card' ] );
+			mockApiFetch.mockRejectedValueOnce( error );
+
+			await expect( actions.saveSettings() ).resolves.toBe( false );
+
+			expect( selectors.isSavingSettings() ).toBe( false );
+			expect( selectors.getSavingError() ).toBe( error );
+			expect( selectors.isDirty() ).toBe( true );
+			expect( selectors.getEnabledPaymentMethodIds() ).toStrictEqual( [
+				'card',
+			] );
+			expect( createErrorNotice ).toHaveBeenCalledWith(
+				'Error saving settings.'
+			);
+		} );
+
+		test( 'displays server_error as a second notice only when no inline details are provided', async () => {
+			mockApiFetch.mockRejectedValueOnce( {
+				server_error: 'Stripe rejected this',
+			} );
+
+			await expect( actions.saveSettings() ).resolves.toBe( false );
+
+			expect( createErrorNotice.mock.calls ).toStrictEqual( [
+				[ 'Error saving settings.' ],
+				[ 'Stripe rejected this' ],
+			] );
+		} );
+
+		test( 'skips the duplicate server_error notice when inline details are present', async () => {
+			mockApiFetch.mockRejectedValueOnce( {
+				server_error: 'Stripe rejected this',
+				data: {
+					details: {
+						account_business_support_phone: {
+							code: 'wcpay_failed_to_update_stripe_account',
+							message: 'Stripe rejected this',
+							data: null,
+						},
+					},
+				},
+			} );
+
+			await expect( actions.saveSettings() ).resolves.toBe( false );
+
+			expect( createErrorNotice.mock.calls ).toStrictEqual( [
+				[ 'Error saving settings.' ],
+			] );
 		} );
 	} );
 

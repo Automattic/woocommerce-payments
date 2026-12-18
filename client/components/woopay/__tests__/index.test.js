@@ -84,21 +84,17 @@ describe( 'woopayPaymentMethod', () => {
 		} );
 		expect( buyNowButton ).not.toBeDisabled();
 
-		// Let's click it. It should be disabled and initWooPay should be called.
-		await userEvent.click( buyNowButton );
-		expect( buyNowButton ).toBeDisabled();
-		expect( initWooPay ).toHaveBeenCalledTimes( 1 );
-
-		/*
-		 * The button should be enabled again once the promise is resolved and
-		 * the browser should be told to navigate to a new URL.
-		 */
-		resolvePromise( {
-			url: 'https://example.org/',
-		} );
-		await act( async () => {
-			await initCheckoutPromise;
-		} );
+		try {
+			await userEvent.click( buyNowButton );
+			expect( buyNowButton ).toBeDisabled();
+			expect( initWooPay ).toHaveBeenCalledTimes( 1 );
+			expect( initWooPay ).toHaveBeenCalledWith( apiMock.request );
+		} finally {
+			await act( async () => {
+				resolvePromise( { url: 'https://example.org/' } );
+				await initCheckoutPromise;
+			} );
+		}
 		expect( buyNowButton ).not.toBeDisabled();
 		expect( redirectTo ).toHaveBeenCalledWith( 'https://example.org/' );
 	} );

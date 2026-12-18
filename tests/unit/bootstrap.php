@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments
  */
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use WCPay\Container;
 use WCPay\Internal\DependencyManagement\ExtendedContainer;
 
@@ -143,9 +144,21 @@ tests_add_filter( 'setup_theme', 'wcpay_install_woocommerce_roles' );
 // Need those polyfills to run tests in CI.
 require_once __DIR__ . '/../../vendor/yoast/phpunit-polyfills/phpunitpolyfills-autoload.php';
 
+// WP 7.2+ deletes its own test uploads dir after plugins load (Trac #63532), so keep the classic one.
+if ( ! defined( 'UPLOADS' ) ) {
+	define( 'UPLOADS', 'wp-content/uploads' );
+}
+
 // Start up the WP testing environment.
 require $_tests_dir . '/includes/bootstrap.php';
 require __DIR__ . '/../WCPAY_UnitTestCase.php';
+
+// WooCommerce 7.6 omits HPOS tables on install. Inside a test transaction WordPress would create
+// temporary tables, which MySQL cannot join twice when loading an order's billing and shipping addresses.
+$data_synchronizer = wc_get_container()->get( DataSynchronizer::class );
+if ( ! $data_synchronizer->check_orders_table_exists() ) {
+	$data_synchronizer->create_database_tables();
+}
 
 // We use outdated PHPUnit version, which emits deprecation errors in PHP 7.4 (deprecated reflection APIs).
 if ( defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70400 ) {

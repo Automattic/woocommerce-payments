@@ -7,6 +7,10 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Constants\Country_Code;
+use WCPay\Constants\Payment_Method;
+use WCPay\PaymentMethods\Configs\Definitions\ApplePayDefinition;
+use WCPay\PaymentMethods\Configs\Definitions\GooglePayDefinition;
+use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 use WCPay\Database_Cache;
 use WCPay\Exceptions\API_Exception;
 
@@ -38,165 +42,102 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Mock WC_Payments_Session_Service
 	 *
-	 * @var MockObject
+	 * @var WC_Payments_Session_Service&MockObject
 	 */
 	private $mock_session_service;
-
-	/**
-	 * Example business types array.
-	 *
-	 * @var array
-	 */
-	private $mock_business_types = [
-		[
-			'key'   => Country_Code::UNITED_STATES,
-			'name'  => 'United States (US)',
-			'types' => [
-				[
-					'key'        => 'individual',
-					'name'       => 'Individual',
-					'structures' => [],
-				],
-				[
-					'key'        => 'company',
-					'name'       => 'Company',
-					'structures' => [
-						[
-							'key'  => 'sole_proprietorship',
-							'name' => 'Sole proprietorship',
-						],
-						[
-							'key'  => 'single_member_llc',
-							'name' => 'Single member llc',
-						],
-						[
-							'key'  => 'multi_member_llc',
-							'name' => 'Multi member llc',
-						],
-						[
-							'key'  => 'private_partnership',
-							'name' => 'Private partnership',
-						],
-						[
-							'key'  => 'private_corporation',
-							'name' => 'Private corporation',
-						],
-						[
-							'key'  => 'unincorporated_association',
-							'name' => 'Unincorporated association',
-						],
-						[
-							'key'  => 'public_partnership',
-							'name' => 'Public partnership',
-						],
-						[
-							'key'  => 'public_corporation',
-							'name' => 'Public corporation',
-						],
-					],
-				],
-				[
-					'key'        => 'non_profit',
-					'name'       => 'Non profit',
-					'structures' => [
-						[
-							'key'  => 'incorporated_non_profit',
-							'name' => 'Incorporated non profit',
-						],
-						[
-							'key'  => 'unincorporated_non_profit',
-							'name' => 'Unincorporated non profit',
-						],
-					],
-				],
-				[
-					'key'        => 'government_entity',
-					'name'       => 'Government entity',
-					'structures' => [
-						[
-							'key'  => 'governmental_unit',
-							'name' => 'Governmental unit',
-						],
-						[
-							'key'  => 'government_instrumentality',
-							'name' => 'Government instrumentality',
-						],
-						[
-							'key'  => 'tax_exempt_government_instrumentality',
-							'name' => 'Tax exempt government instrumentality',
-						],
-					],
-				],
-			],
-		],
-	];
 
 	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
+		$option_names = [
+			WC_Payments_Onboarding_Service::TEST_MODE_OPTION,
+			WC_Payments::get_gateway()->get_option_key(),
+			Database_Cache::ONBOARDING_FIELDS_DATA_KEY,
+			Database_Cache::BUSINESS_TYPES_KEY,
+			Database_Cache::RECOMMENDED_PAYMENT_METHODS,
+		];
+		foreach ( [ Payment_Method::CARD, LinkDefinition::get_id(), ApplePayDefinition::get_id(), GooglePayDefinition::get_id() ] as $id ) {
+			$gateway = WC_Payments::get_payment_gateway_by_id( $id );
+			if ( $gateway ) {
+				$option_names[] = $gateway->get_option_key();
+			}
+		}
+		$this->capture_option_cache( ...array_unique( $option_names ) );
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway(), ...array_values( WC_Payments::get_payment_gateway_map() ) );
 
-		$this->mock_api_client      = $this->createMock( WC_Payments_API_Client::class );
-		$this->mock_database_cache  = $this->createMock( Database_Cache::class );
-		$this->mock_session_service = $this->createMock( WC_Payments_Session_Service::class );
+		$this->mock_api_client     = $this->createMock( WC_Payments_API_Client::class );
+		$this->mock_database_cache = $this->createMock( Database_Cache::class );
+		/** @var WC_Payments_Session_Service&MockObject $session_service */
+		$session_service            = $this->createMock( WC_Payments_Session_Service::class );
+		$this->mock_session_service = $session_service;
 
 		$this->onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $this->mock_database_cache, $this->mock_session_service );
 		$this->onboarding_service->init_hooks();
 	}
 
+	/**
+	 * Swap in a mock account service that reports a connected account.
+	 */
+	private function mock_account_connected(): void {
+		$mock_account = $this->createMock( WC_Payments_Account::class );
+		$mock_account->method( 'is_stripe_connected' )->willReturn( true );
+		WC_Payments::set_account_service( $mock_account );
+	}
+
 	public function test_filters_registered_properly() {
 		$this->assertNotFalse( has_filter( 'admin_body_class', [ $this->onboarding_service, 'add_admin_body_classes' ] ) );
 		$this->assertNotFalse( has_filter( 'wc_payments_get_onboarding_data_args', [ $this->onboarding_service, 'add_woocommerce_store_id_to_request' ] ) );
-		$this->assertNotFalse( has_action( 'woocommerce_woocommerce_payments_updated', [ $this->onboarding_service, 'clear_cached_onboarding_fields_data' ] ) );
 	}
 
-	public function test_clear_cached_onboarding_fields_data() {
-		$this->mock_database_cache
-			->expects( $this->exactly( 2 ) )
-			->method( 'delete' )
-			->withConsecutive(
-				[ Database_Cache::ONBOARDING_FIELDS_DATA_KEY ],
-				[ Database_Cache::BUSINESS_TYPES_KEY ]
-			);
+	public function test_plugin_update_clears_onboarding_fields_and_business_types() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$cache = new Database_Cache();
+		$cache->add( Database_Cache::ONBOARDING_FIELDS_DATA_KEY, [ 'required' => [ 'company' ] ] );
+		$cache->add( Database_Cache::BUSINESS_TYPES_KEY, [ [ 'key' => Country_Code::UNITED_STATES ] ] );
+		$cache->add( Database_Cache::RECOMMENDED_PAYMENT_METHODS, [ Payment_Method::CARD ] );
 
-		$this->onboarding_service->clear_cached_onboarding_fields_data();
+		// Isolate the service whose hooks we initialize from the bootstrap and setup services.
+		remove_all_actions( 'woocommerce_woocommerce_payments_updated' );
+		$onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $cache, $this->mock_session_service );
+		$onboarding_service->init_hooks();
+
+		/** This action is fired when WooPayments runs its version upgrade tasks. */
+		do_action( 'woocommerce_woocommerce_payments_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+
+		$this->assertNull( $cache->get( 'wcpay_onboarding_fields_data', true ) );
+		$this->assertNull( $cache->get( 'wcpay_business_types_data', true ) );
+		$this->assertFalse( get_option( 'wcpay_onboarding_fields_data' ) );
+		$this->assertFalse( get_option( 'wcpay_business_types_data' ) );
+		$this->assertSame( [ 'card' ], $cache->get( 'wcpay_recommended_payment_methods', true ) );
 	}
 
 	public function test_cleanup_on_account_reset_deletes_store_had_woopayments_options() {
+		$this->restore_captured_option_cache_on_tear_down();
 		// Arrange.
 		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments', 'yes' );
 		update_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version', 2 );
+
+		WC_Payments_Onboarding_Service::set_test_mode( true );
+		$gateway = WC_Payments::get_gateway();
+		$gateway->update_option( 'test_mode', 'yes' );
 
 		// Act.
 		$this->onboarding_service->cleanup_on_account_reset();
 
 		// Assert.
+		$saved_onboarding_mode  = get_option( WC_Payments_Onboarding_Service::TEST_MODE_OPTION );
+		$saved_gateway_settings = get_option( $gateway->get_option_key() );
+		$this->assertSame( 'no', $saved_onboarding_mode );
+		$this->assertSame( 'no', $saved_gateway_settings['test_mode'] ?? null );
 		$this->assertFalse( get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments' ) );
 		$this->assertFalse( get_option( 'woocommerce_admin_pes_incentive_woopayments_store_had_woopayments_version' ) );
 	}
 
 	public function test_create_embedded_kyc_session() {
 		// Arrange.
-		$this->mock_api_client
-			->method( 'is_server_connected' )
-			->willReturn( true );
-
-		$expected_account_session = [
-			'client_secret'             => 'secret',
-			'expires_at'                => time() + 3600,
-			'account_id'                => 'acc_123',
-			'is_live'                   => true,
-			'account_created'           => true,
-			'publishable_key'           => 'pk_test_123',
-			'woopay_enabled_by_default' => true,
-		];
-
-		$this->mock_api_client
-			->method( 'initialize_onboarding_embedded_kyc' )
-			->willReturn( $expected_account_session );
-
-		$this->onboarding_service->clear_embedded_kyc_in_progress();
+		$expected_account_session = $this->mock_embedded_kyc_session();
 
 		delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 
@@ -213,6 +154,136 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->assertTrue( $this->onboarding_service->is_embedded_kyc_in_progress() );
 		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_drops_stale_woopay_default_when_platform_default_is_off() {
+		// Arrange: a WooPay default left by an earlier session, then a session where the platform does not ask for it.
+		$this->mock_embedded_kyc_session( false );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$this->onboarding_service->create_embedded_kyc_session( [] );
+
+		// Assert.
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_does_not_store_woopay_default_for_existing_account() {
+		// Resuming onboarding for a connected store (e.g. the "Continue onboarding" fallback) sends no selection.
+		$this->mock_embedded_kyc_session( true, false );
+		delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
+
+		$this->onboarding_service->create_embedded_kyc_session( [] );
+
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_keeps_woopay_default_for_existing_account() {
+		// A default stored when the account was created survives the session being recreated, e.g. on reload.
+		$this->mock_embedded_kyc_session( false, false );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		$this->onboarding_service->create_embedded_kyc_session( [] );
+
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	/**
+	 * @dataProvider provider_explicit_woopay_selection
+	 */
+	public function test_create_embedded_kyc_session_does_not_store_woopay_default_with_explicit_selection( bool $woopay_selected ) {
+		// Arrange.
+		$this->mock_embedded_kyc_session();
+		// A stale flag from an earlier session must not survive an explicit selection either.
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+		$capabilities = [
+			'card'         => true,
+			'apple_google' => true,
+			'woopay'       => $woopay_selected,
+		];
+
+		// Act.
+		$this->onboarding_service->create_embedded_kyc_session( [], $capabilities );
+
+		// Assert.
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+		$this->assertSame( $woopay_selected, WC_Payments::get_gateway()->get_option( 'platform_checkout' ) === 'yes' );
+	}
+
+	public function test_create_embedded_kyc_session_drops_stale_woopay_default_when_session_request_fails() {
+		// Arrange: a WooPay default left by an earlier session, then a session request that fails.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client
+			->method( 'initialize_onboarding_embedded_kyc' )
+			->willThrowException( new API_Exception( 'test exception', 'server_error', 500 ) );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$result = $this->onboarding_service->create_embedded_kyc_session(
+			[],
+			[
+				'card'   => true,
+				'woopay' => false,
+			]
+		);
+
+		// Assert.
+		$this->assertSame( [], $result );
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_keeps_woopay_default_when_session_request_fails_without_selection() {
+		// Arrange: a WooPay default from an earlier session, then the plugin's own wizard (no selection) hits a failure.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client
+			->method( 'initialize_onboarding_embedded_kyc' )
+			->willThrowException( new API_Exception( 'test exception', 'server_error', 500 ) );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$result = $this->onboarding_service->create_embedded_kyc_session( [] );
+
+		// Assert: nothing decided WooPay, so the earlier default stays for the retry.
+		$this->assertSame( [], $result );
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function provider_explicit_woopay_selection(): array {
+		return [
+			'WooPay deselected' => [ false ],
+			'WooPay selected'   => [ true ],
+		];
+	}
+
+	/**
+	 * Stubs a successful embedded KYC session.
+	 *
+	 * @param bool $woopay_enabled_by_default Whether the platform asks for WooPay to be enabled by default.
+	 * @param bool $account_created           Whether the session created the account.
+	 *
+	 * @return array The account session the API client returns.
+	 */
+	private function mock_embedded_kyc_session( bool $woopay_enabled_by_default = true, bool $account_created = true ): array {
+		$account_session = [
+			'client_secret'             => 'secret',
+			'expires_at'                => time() + 3600,
+			'account_id'                => 'acc_123',
+			'is_live'                   => true,
+			'account_created'           => $account_created,
+			'publishable_key'           => 'pk_test_123',
+			'woopay_enabled_by_default' => $woopay_enabled_by_default,
+		];
+
+		$this->mock_api_client
+			->method( 'is_server_connected' )
+			->willReturn( true );
+		$this->mock_api_client
+			->method( 'initialize_onboarding_embedded_kyc' )
+			->willReturn( $account_session );
+
+		$this->onboarding_service->clear_embedded_kyc_in_progress();
+
+		return $account_session;
 	}
 
 	public function test_create_embedded_kyc_session_no_wpcom_connection() {
@@ -300,35 +371,76 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( [], $this->onboarding_service->get_cached_business_types() );
 	}
 
-	public function test_get_cached_business_types_from_cache() {
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'is_server_connected' )
-			->willReturn( true );
+	public function test_get_cached_business_types_fetches_and_reuses_saved_types() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$cache = new Database_Cache();
+		$cache->delete( Database_Cache::BUSINESS_TYPES_KEY );
+		$business_types = [
+			[
+				'key'   => Country_Code::UNITED_STATES,
+				'name'  => 'United States (US)',
+				'types' => [
+					[
+						'key'        => 'individual',
+						'name'       => 'Individual',
+						'structures' => [],
+					],
+					[
+						'key'        => 'company',
+						'name'       => 'Company',
+						'structures' => [
+							[
+								'key'  => 'single_member_llc',
+								'name' => 'Single member llc',
+							],
+						],
+					],
+					[
+						'key'        => 'non_profit',
+						'name'       => 'Non profit',
+						'structures' => [
+							[
+								'key'  => 'incorporated_non_profit',
+								'name' => 'Incorporated non profit',
+							],
+						],
+					],
+					[
+						'key'        => 'government_entity',
+						'name'       => 'Government entity',
+						'structures' => [
+							[
+								'key'  => 'governmental_unit',
+								'name' => 'Governmental unit',
+							],
+						],
+					],
+				],
+			],
+		];
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client->expects( $this->once() )->method( 'get_onboarding_business_types' )->willReturn( $business_types );
 
-		$this->mock_database_cache
-			->expects( $this->once() )
-			->method( 'get_or_add' )
-			->willReturn( $this->mock_business_types );
+		$onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $cache, $this->mock_session_service );
+		$fresh_service      = new WC_Payments_Onboarding_Service( $this->mock_api_client, new Database_Cache(), $this->mock_session_service );
+		$fetched            = $onboarding_service->get_cached_business_types();
+		$cached             = $fresh_service->get_cached_business_types();
 
-		$this->assertEquals(
-			$this->mock_business_types,
-			$this->onboarding_service->get_cached_business_types()
-		);
+		$this->assertSame( $business_types, $fetched );
+		$this->assertSame( $business_types, $cached );
+		$this->assertSame( $business_types, get_option( 'wcpay_business_types_data' )['data'] ?? null );
 	}
 
-	public function test_get_cached_business_types_cached_error() {
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'is_server_connected' )
-			->willReturn( true );
+	public function test_get_cached_business_types_returns_false_when_no_types_are_available() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$cache = new Database_Cache();
+		$cache->delete( Database_Cache::BUSINESS_TYPES_KEY );
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client->expects( $this->once() )->method( 'get_onboarding_business_types' )->willReturn( [] );
 
-		$this->mock_database_cache
-			->expects( $this->once() )
-			->method( 'get_or_add' )
-			->willReturn( null );
+		$onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $cache, $this->mock_session_service );
 
-		$this->assertFalse( $this->onboarding_service->get_cached_business_types() );
+		$this->assertFalse( $onboarding_service->get_cached_business_types() );
 	}
 
 	public function test_add_admin_body_classes_when_not_onboarding() {
@@ -566,6 +678,11 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function data_get_source(): array {
 		return [
+			'Array path in referer is ignored without a TypeError' => [
+				'wcadmin-settings-page',
+				'/wp-admin/admin.php?page=wc-settings&tab=checkout&path[]=/woopayments/onboarding',
+				[],
+			],
 			'Valid source GET param trumps everything'    => [
 				'wcpay-connect-page',
 				'/wp-admin/admin.php?page=wc-settings&tab=checkout',
@@ -773,6 +890,103 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * A connected store keeps the mode it was onboarded in, ignoring both the requested mode and auto-detection.
+	 *
+	 * @dataProvider data_connected_account_keeps_mode
+	 *
+	 * @param bool        $stored_test_mode Whether the store was onboarded in test mode.
+	 * @param string|null $requested_mode   The mode the request asks for.
+	 * @param string|null $ambient_mode     Gateway mode to force ('live' or 'test'), or null to leave the default.
+	 *                                      Forcing the opposite of the stored mode proves the connected-store
+	 *                                      branch beats auto-detection when no mode is requested.
+	 */
+	public function test_create_embedded_kyc_session_connected_account_keeps_mode( bool $stored_test_mode, ?string $requested_mode, ?string $ambient_mode = null ) {
+		// Arrange: a connected store already onboarded in the stored mode.
+		WC_Payments_Onboarding_Service::set_test_mode( $stored_test_mode );
+		$this->mock_account_connected();
+
+		if ( 'test' === $ambient_mode ) {
+			WC_Payments::mode()->test();
+		} elseif ( 'live' === $ambient_mode ) {
+			WC_Payments::mode()->live();
+		}
+
+		$this->mock_api_client
+			->method( 'is_server_connected' )
+			->willReturn( true );
+
+		// The embedded session must be requested for the STORED mode, never the requested one.
+		$this->mock_api_client
+			->expects( $this->once() )
+			->method( 'initialize_onboarding_embedded_kyc' )
+			->with( ! $stored_test_mode ) // First arg $live_account is true only when the stored mode is live.
+			->willReturn(
+				[
+					'client_secret'             => 'secret',
+					'expires_at'                => time() + 3600,
+					'account_id'                => 'acc_123',
+					'is_live'                   => ! $stored_test_mode,
+					'account_created'           => false,
+					'publishable_key'           => $stored_test_mode ? 'pk_test_123' : 'pk_live_123',
+					'woopay_enabled_by_default' => false,
+				]
+			);
+
+		$this->onboarding_service->clear_embedded_kyc_in_progress();
+
+		// Act.
+		$result = $this->onboarding_service->create_embedded_kyc_session( [], [], $requested_mode );
+
+		// Assert: the stored mode is unchanged regardless of the requested mode or auto-detection.
+		$this->assertNotEmpty( $result );
+		$this->assertSame( $stored_test_mode, WC_Payments_Onboarding_Service::is_test_mode_enabled() );
+
+		// Clean up: reset any forced mode so it does not leak into other tests.
+		if ( null !== $ambient_mode ) {
+			WC_Payments::mode()->live();
+		}
+	}
+
+	/**
+	 * Data provider for the connected-store keep-mode test.
+	 *
+	 * The requested-mode rows prove an explicit request is ignored. The no-requested-mode rows force the
+	 * opposite gateway mode, so auto-detection alone would switch the store's mode; they prove the connected-store
+	 * branch wins. The no-mode path is the one WC core uses (WooPaymentsService::get_onboarding_kyc_session()
+	 * sends no mode).
+	 *
+	 * @return array[]
+	 */
+	public function data_connected_account_keeps_mode(): array {
+		return [
+			'stored live, requested test -> stays live' => [ false, 'test' ],
+			'stored live, requested live -> stays live' => [ false, 'live' ],
+			'stored test, requested live -> stays test' => [ true, 'live' ],
+			'stored test, requested test -> stays test' => [ true, 'test' ],
+			'stored live, no mode, gateway test -> stays live' => [ false, null, 'test' ],
+			'stored test, no mode, gateway live -> stays test' => [ true, null, 'live' ],
+		];
+	}
+
+	/**
+	 * init_test_drive_account refuses to run when a Stripe account is already connected.
+	 */
+	public function test_init_test_drive_account_throws_when_account_connected() {
+		// Arrange.
+		$this->mock_api_client
+			->method( 'is_server_connected' )
+			->willReturn( true );
+		$this->mock_account_connected();
+
+		// Assert.
+		$this->expectException( Exception::class );
+		$this->expectExceptionMessage( 'An account is already set up. Please reset the onboarding first.' );
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account( Country_Code::UNITED_STATES );
+	}
+
+	/**
 	 * Test backwards compatibility: no explicit mode falls back to auto-detection.
 	 */
 	public function test_create_embedded_kyc_session_no_explicit_mode_uses_auto_detection() {
@@ -807,6 +1021,90 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 
 		// Assert.
 		$this->assertNotEmpty( $result );
+	}
+
+	public function test_init_test_drive_account_drops_stale_woopay_default_with_explicit_selection() {
+		// Arrange: a WooPay default left by an earlier session.
+		$this->mock_test_drive_account_created();
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account(
+			'US',
+			[
+				'card'   => true,
+				'woopay' => false,
+			]
+		);
+
+		// Assert.
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_init_test_drive_account_stores_woopay_default_without_selection() {
+		// Arrange.
+		$this->mock_test_drive_account_created();
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account( 'US', [] );
+
+		// Assert.
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_init_test_drive_account_stores_woopay_default_when_selection_includes_woopay() {
+		// Arrange.
+		$this->mock_test_drive_account_created();
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account(
+			'US',
+			[
+				'card'   => true,
+				'woopay' => true,
+			]
+		);
+
+		// Assert.
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+		$this->assertSame( 'yes', WC_Payments::get_gateway()->get_option( 'platform_checkout' ) );
+	}
+
+	public function test_init_test_drive_account_decides_woopay_default_after_applying_selection() {
+		// Arrange: WooPay is on and the selection picks both WooPay and Link. Link wins, so applying the
+		// selection turns WooPay off, which clears the flag.
+		WC_Payments::get_gateway()->update_option( 'platform_checkout', 'yes' );
+		$this->mock_test_drive_account_created();
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account(
+			'US',
+			[
+				'card'   => true,
+				'link'   => true,
+				'woopay' => true,
+			]
+		);
+
+		// Assert: the flag is decided after the selection, so turning WooPay off did not drop it.
+		// The success page still keeps WooPay off while Link is enabled.
+		$this->assertSame( 'no', WC_Payments::get_gateway()->get_option( 'platform_checkout' ) );
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	/**
+	 * Stubs a test-drive account that the platform creates right away, asking for WooPay to be enabled by default.
+	 */
+	private function mock_test_drive_account_created(): void {
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client
+			->method( 'get_onboarding_data' )
+			->willReturn(
+				[
+					'url'                       => false,
+					'woopay_enabled_by_default' => true,
+				]
+			);
 	}
 
 	public function test_init_test_drive_account_merges_additional_account_data() {
@@ -885,45 +1183,78 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_enabled_payment_methods_ids_keeps_woopay_off_when_link_explicitly_enabled() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card', 'link' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD, LinkDefinition::get_id() ], 'yes' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( false );
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, [ 'woopay' => true ] );
 
-		$this->onboarding_service->update_enabled_payment_methods_ids( $mock_gateway, [ 'woopay' => true ] );
+		$this->assert_wallet_settings( $gateway, [ 'card', 'link' ], 'no' );
 	}
 
 	public function test_update_enabled_payment_methods_ids_keeps_woopay_off_when_link_enabled_via_capabilities() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD ], 'yes' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( false );
+		$capabilities = [
+			'woopay'                 => true,
+			LinkDefinition::get_id() => true,
+		];
 
-		$this->onboarding_service->update_enabled_payment_methods_ids(
-			$mock_gateway,
-			[
-				'woopay' => true,
-				'link'   => true,
-			]
-		);
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, $capabilities );
+
+		$this->assert_wallet_settings( $gateway, [ 'card', 'link' ], 'no' );
 	}
 
 	public function test_update_enabled_payment_methods_ids_enables_woopay_when_link_not_enabled() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD ], 'no' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( true );
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, [ 'woopay' => true ] );
 
-		$this->onboarding_service->update_enabled_payment_methods_ids( $mock_gateway, [ 'woopay' => true ] );
+		$this->assert_wallet_settings( $gateway, [ 'card' ], 'yes' );
 	}
 
 	public function test_update_enabled_payment_methods_ids_disables_woopay_when_capability_absent() {
-		$mock_gateway = $this->createMock( WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_upe_enabled_payment_method_ids' )->willReturn( [ 'card', 'link' ] );
+		$gateway = $this->set_initial_wallet_settings( [ Payment_Method::CARD ], 'yes' );
 
-		$mock_gateway->expects( $this->once() )->method( 'update_is_woopay_enabled' )->with( false );
+		$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, [] );
 
-		$this->onboarding_service->update_enabled_payment_methods_ids( $mock_gateway, [] );
+		$this->assert_wallet_settings( $gateway, [ 'card' ], 'no' );
+	}
+
+	/**
+	 * Creates the initial wallet choices on the real gateways captured in setup.
+	 *
+	 * @param array  $payment_methods Enabled payment method IDs.
+	 * @param string $woopay          Saved WooPay setting.
+	 */
+	private function set_initial_wallet_settings( array $payment_methods, string $woopay ): WC_Payment_Gateway_WCPay {
+		$this->restore_captured_option_cache_on_tear_down();
+		$gateway      = WC_Payments::get_gateway();
+		$link_gateway = WC_Payments::get_payment_gateway_map()[ LinkDefinition::get_id() ];
+		$gateway->update_option( 'upe_enabled_payment_method_ids', $payment_methods );
+		$gateway->update_option( 'platform_checkout', $woopay );
+		$link_gateway->update_option( 'enabled', in_array( LinkDefinition::get_id(), $payment_methods, true ) ? 'yes' : 'no' );
+
+		return $gateway;
+	}
+
+	/**
+	 * Checks the saved wallet choice and the state the live gateways expose.
+	 *
+	 * @param WC_Payment_Gateway_WCPay $gateway         The card gateway.
+	 * @param array                    $payment_methods Expected enabled payment method IDs.
+	 * @param string                   $woopay          Expected WooPay setting.
+	 */
+	private function assert_wallet_settings( WC_Payment_Gateway_WCPay $gateway, array $payment_methods, string $woopay ): void {
+		$stored_settings = get_option( $gateway->get_option_key() );
+		$this->assertSame( $payment_methods, $stored_settings['upe_enabled_payment_method_ids'] ?? null );
+		$this->assertSame( $woopay, $stored_settings['platform_checkout'] ?? null );
+		$this->assertSame( $payment_methods, $gateway->get_upe_enabled_payment_method_ids() );
+		$this->assertSame( $woopay, $gateway->get_option( 'platform_checkout' ) );
+
+		$link_gateway    = WC_Payments::get_payment_gateway_map()[ LinkDefinition::get_id() ];
+		$link_is_enabled = in_array( 'link', $payment_methods, true );
+		$link_settings   = get_option( $link_gateway->get_option_key() );
+		$this->assertSame( $link_is_enabled ? 'yes' : 'no', $link_settings['enabled'] ?? null );
+		$this->assertSame( $link_is_enabled, $link_gateway->is_enabled() );
 	}
 
 	public function test_maybe_add_test_drive_settings_adds_capabilities_and_keeps_transient() {

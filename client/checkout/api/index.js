@@ -8,6 +8,11 @@ import {
 	getExpressCheckoutConfig,
 	buildAjaxURL,
 } from 'wcpay/utils/express-checkout';
+import {
+	assertStripeJsOrigin,
+	isStripeJsReady,
+} from '../utils/verify-stripe-origin';
+import { markStripeJsWaitError } from '../utils/stripe-js-load';
 
 /**
  * Handles generic connections to the server and Stripe.
@@ -27,7 +32,13 @@ export default class WCPayAPI {
 	}
 
 	createStripe( publishableKey, locale, accountId = '', betas = [] ) {
-		const options = { locale };
+		// Every `new Stripe()` goes through here, including callers that skip getStripe().
+		assertStripeJsOrigin();
+
+		const options = {
+			locale,
+			developerTools: { assistant: { enabled: false } },
+		};
 
 		if ( accountId ) {
 			options.stripeAccount = accountId;
@@ -55,17 +66,26 @@ export default class WCPayAPI {
 	}
 
 	async getStripe( forceAccountRequest = false ) {
-		const maxWaitTime = 600 * 1000; // 600 seconds
-		const waitInterval = 100;
-		let currentWaitTime = 0;
-		while ( ! window.Stripe ) {
-			await new Promise( ( resolve ) =>
-				setTimeout( resolve, waitInterval )
-			);
-			currentWaitTime += waitInterval;
-			if ( currentWaitTime > maxWaitTime ) {
-				throw new Error( 'Stripe object not found' );
+		try {
+			// Fail now on a foreign `src` rather than wait for a `window.Stripe` that may
+			// never load. A missing `src` is waited for: an optimizer may restore it.
+			assertStripeJsOrigin( { allowNoSrc: true } );
+
+			const maxWaitTime = 600 * 1000; // 600 seconds
+			const waitInterval = 100;
+			let currentWaitTime = 0;
+			while ( ! isStripeJsReady() ) {
+				await new Promise( ( resolve ) =>
+					setTimeout( resolve, waitInterval )
+				);
+				currentWaitTime += waitInterval;
+				if ( currentWaitTime > maxWaitTime ) {
+					assertStripeJsOrigin();
+					throw new Error( 'Stripe object not found' );
+				}
 			}
+		} catch ( error ) {
+			throw markStripeJsWaitError( error );
 		}
 		return this.__getStripe( forceAccountRequest );
 	}
@@ -97,7 +117,12 @@ export default class WCPayAPI {
 
 		if ( ! this.stripe ) {
 			let betas = [ 'card_country_event_beta_1' ];
-			if ( isStripeLinkEnabled ) {
+			// Nothing calls `linkAutofillModal()`, so the beta does nothing. On a dated
+			// release (Dahlia, or Clover from WC Stripe), Stripe.js would send it as an
+			// extra version header we haven't tested. Read the loaded release rather than
+			// our flag: WC Stripe can register the `stripe` handle first and load its own.
+			const isStripeJsV3 = window.Stripe.version === 3;
+			if ( isStripeLinkEnabled && isStripeJsV3 ) {
 				// https://stripe.com/docs/payments/link/autofill-modal
 				betas = betas.concat( [ 'link_autofill_modal_beta_1' ] );
 			}
@@ -136,9 +161,14 @@ export default class WCPayAPI {
 	 *
 	 * @param {string}  redirectUrl             The redirect URL, returned from the server.
 	 * @param {boolean} shouldSavePaymentMethod Whether the payment method should be saved.
+	 * @param {boolean} usedIsolatedCart        Whether the order used a separate product-page cart.
 	 * @return {Promise<string>|boolean} A redirect URL on success, or `true` if no confirmation is needed.
 	 */
-	confirmIntent( redirectUrl, shouldSavePaymentMethod = false ) {
+	confirmIntent(
+		redirectUrl,
+		shouldSavePaymentMethod = false,
+		usedIsolatedCart = false
+	) {
 		// The `confirmationToken` group is optional, it's needed for `SetupIntent`s through the ECE.
 		// Format: #wcpay-confirm-{si|pi}:{orderId}:{clientSecret}:{nonce}[:{confirmationToken}]
 		const partials = redirectUrl.match(
@@ -246,6 +276,7 @@ export default class WCPayAPI {
 						// order status call works when a guest user creates an account during checkout.
 						_ajax_nonce: nonce,
 						intent_id: intentId,
+						...( usedIsolatedCart && { wcpay_isolated_cart: '1' } ),
 						should_save_payment_method: shouldSavePaymentMethod
 							? 'true'
 							: 'false',

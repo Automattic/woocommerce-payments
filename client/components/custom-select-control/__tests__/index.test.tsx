@@ -4,7 +4,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, RenderResult, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import user from '@testing-library/user-event';
 
 /**
@@ -39,8 +39,8 @@ const options = [
 function renderCustomSelectControl(
 	placeholder?: string,
 	children?: ( item: Item ) => JSX.Element
-): RenderResult {
-	return render(
+) {
+	render(
 		<CustomSelectControl
 			className="onboarding-select-control"
 			label="Favourite fruit"
@@ -50,40 +50,76 @@ function renderCustomSelectControl(
 			children={ children }
 		/>
 	);
+	return screen.getByRole( 'button', { name: 'Favourite fruit' } );
 }
 
 describe( 'CustomSelectControl', () => {
 	test( 'renders options', async () => {
-		const { container: onboardingSelectControl } =
-			renderCustomSelectControl();
+		const toggle = renderCustomSelectControl();
+		const label = screen.getByText( 'Favourite fruit', {
+			selector: 'label',
+		} ) as HTMLLabelElement;
+		expect( label.control ).toBe( toggle );
+		expect( toggle ).toHaveTextContent( 'Pineapple' );
+		expect( toggle ).toHaveAttribute( 'aria-haspopup', 'listbox' );
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'false' );
 
-		await user.click( screen.getByRole( 'button' ) );
+		await user.click( toggle );
 
-		expect( onboardingSelectControl ).toMatchSnapshot();
+		const menu = screen.getByRole( 'listbox', { name: 'Favourite fruit' } );
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'true' );
+		const selected = within( menu ).getByRole( 'option', {
+			name: 'Pineapple',
+			selected: true,
+		} );
+		expect(
+			document.getElementById(
+				menu.getAttribute( 'aria-activedescendant' ) ?? ''
+			)
+		).toBe( selected );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[ 'Pineapple', 'Mango', 'Orange' ].map( ( name ) =>
+				choices.getByRole( 'option', { name } )
+			)
+		);
+		expect(
+			choices
+				.getAllByRole( 'option' )
+				.map( ( option ) => option.textContent )
+		).toEqual( [ 'Pineapple', 'Mango', 'Orange' ] );
 	} );
-} );
 
-describe( 'CustomSelectControl', () => {
 	test( 'renders options with custom children', async () => {
-		const { container: onboardingSelectControl } =
-			renderCustomSelectControl( undefined, ( item ) => (
-				<>
-					<span>{ item.icon }</span>
-					<span>{ item.name }</span>
-				</>
-			) );
+		const toggle = renderCustomSelectControl( undefined, ( item ) => (
+			<>
+				<span>{ item.icon }</span>
+				<span>{ item.name }</span>
+			</>
+		) );
+		await user.click( toggle );
 
-		await user.click( screen.getByRole( 'button' ) );
-
-		expect( onboardingSelectControl ).toMatchSnapshot();
+		const menu = screen.getByRole( 'listbox', { name: 'Favourite fruit' } );
+		const choices = within( menu );
+		expect( choices.getAllByRole( 'option' ) ).toEqual(
+			[ '🍍 Pineapple', '🥭 Mango', '🍊 Orange' ].map( ( name ) =>
+				choices.getByRole( 'option', { name } )
+			)
+		);
+		expect(
+			choices
+				.getAllByRole( 'option' )
+				.map( ( option ) => option.textContent )
+		).toEqual( [ '🍍Pineapple', '🥭Mango', '🍊Orange' ] );
 	} );
-} );
 
-describe( 'CustomSelectControl', () => {
 	test( 'renders with placeholder', () => {
-		const { container: onboardingSelectControl } =
-			renderCustomSelectControl( 'Which fruit do you like best?' );
+		const toggle = renderCustomSelectControl(
+			'Which fruit do you like best?'
+		);
 
-		expect( onboardingSelectControl ).toMatchSnapshot();
+		expect( toggle ).toHaveTextContent( 'Which fruit do you like best?' );
+		expect( toggle ).toHaveAttribute( 'aria-expanded', 'false' );
+		expect( screen.queryByRole( 'listbox' ) ).not.toBeInTheDocument();
 	} );
 } );

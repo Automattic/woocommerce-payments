@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use Automattic\WooCommerce\Admin\Notes\DataStore;
 use WCPay\MultiCurrency\Notes\NoteMultiCurrencyAvailable;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
 
@@ -32,15 +33,14 @@ class Note_Multi_Currency_Available_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_removes_note_on_extension_deactivation() {
-		if ( version_compare( WC_VERSION, '4.4.0', '>=' ) ) {
-			// Trigger WCPay extension deactivation callback.
-			wcpay_multi_currency_deactivated();
+		$note = NoteMultiCurrencyAvailable::get_note();
+		$note->save();
+		$data_store = new DataStore();
+		$this->assertContains( $note->get_id(), array_map( 'intval', $data_store->get_notes_with_name( NoteMultiCurrencyAvailable::NOTE_NAME ) ) );
 
-			$note_id = NoteMultiCurrencyAvailable::NOTE_NAME;
-			$this->assertSame( [], ( WC_Data_Store::load( 'admin-note' ) )->get_notes_with_name( $note_id ) );
-		} else {
-			$this->markTestSkipped( 'The used WC components are not backward compatible' );
-		}
+		wcpay_multi_currency_deactivated();
+
+		$this->assertSame( [], $data_store->get_notes_with_name( NoteMultiCurrencyAvailable::NOTE_NAME ) );
 	}
 
 	public function test_get_note() {

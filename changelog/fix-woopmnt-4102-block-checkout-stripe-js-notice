@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Explain missing card fields on block checkout when Stripe.js can't load, and stop Place Order from creating a failed order.
