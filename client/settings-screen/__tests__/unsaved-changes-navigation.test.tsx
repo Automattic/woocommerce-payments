@@ -2,13 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import {
-	act,
-	fireEvent,
-	render,
-	screen,
-	waitFor,
-} from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dispatch, select } from '@wordpress/data';
 
@@ -156,11 +150,9 @@ describe( 'FraudRulesLink', () => {
 		await userEvent.click(
 			screen.getByRole( 'link', { name: 'Configure' } )
 		);
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', { name: 'Discard changes' } )
-			);
-		} );
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		);
 
 		await waitFor( () => {
 			expect(

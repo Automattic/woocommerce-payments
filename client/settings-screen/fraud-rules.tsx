@@ -148,6 +148,9 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 			value={ {
 				protectionSettingsUI: settings,
 				setProtectionSettingsUI,
+				proxySupportUI: true,
+				setProxySupportUI: () => null,
+				proxySupportDisabled: false,
 				setIsDirty: () => null,
 			} }
 		>
