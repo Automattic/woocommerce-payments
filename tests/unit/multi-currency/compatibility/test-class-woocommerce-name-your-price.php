@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Compatibility\WooCommerceNameYourPrice;
 use WCPay\MultiCurrency\MultiCurrency;
 use WCPay\MultiCurrency\Utils;
@@ -59,6 +60,38 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 
 		// Set is_nyp to return false by default.
 		$this->set_is_nyp( false );
+	}
+
+	public function tearDown(): void {
+		wc_clear_notices();
+		parent::tearDown();
+	}
+
+	public function test_init_registers_removal_and_conversion_with_two_enabled_currencies() {
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn(
+			[
+				'USD' => 1,
+				'EUR' => 1,
+			]
+		);
+
+		$nyp = new WooCommerceNameYourPrice( $this->mock_multi_currency, $this->mock_utils );
+
+		$this->assertSame( 10, has_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $nyp, 'maybe_remove_cart_item' ] ) );
+		$this->assertSame( 20, has_filter( 'woocommerce_get_cart_item_from_session', [ $nyp, 'convert_cart_currency' ] ) );
+		$this->assertSame( 10, has_filter( 'wc_nyp_get_initial_price', [ $nyp, 'get_initial_price' ] ) );
+	}
+
+	public function test_init_registers_only_cart_item_filters_with_one_enabled_currency() {
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( [ 'USD' => 1 ] );
+
+		$nyp = new WooCommerceNameYourPrice( $this->mock_multi_currency, $this->mock_utils );
+
+		$this->assertSame( 10, has_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $nyp, 'maybe_remove_cart_item' ] ) );
+		$this->assertSame( 20, has_filter( 'woocommerce_get_cart_item_from_session', [ $nyp, 'convert_cart_currency' ] ) );
+		$this->assertSame( 50, has_filter( 'wcpay_multi_currency_should_convert_product_price', [ $nyp, 'should_convert_product_price' ] ) );
+		$this->assertFalse( has_filter( 'woocommerce_add_cart_item_data', [ $nyp, 'add_initial_currency' ] ) );
+		$this->assertFalse( has_filter( 'wc_nyp_get_initial_price', [ $nyp, 'get_initial_price' ] ) );
 	}
 
 	// Tests the return values for get_nyp_prices.
@@ -259,6 +292,74 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$this->assertEquals( $expected_value, $cart_item['nyp'] );
 	}
 
+	public function test_maybe_remove_cart_item_removes_item_whose_currency_is_not_enabled() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_name( 'Donation' );
+		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::JAPANESE_YEN ], Currency_Code::UNITED_STATES_DOLLAR );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
+
+		$remove = $this->woocommerce_nyp->maybe_remove_cart_item( false, 'key', $cart_item, $product );
+
+		$this->assertTrue( $remove );
+		$this->assertStringStartsWith( 'Donation was removed from your cart', wc_get_notices( 'notice' )[0]['notice'] );
+	}
+
+	/**
+	 * @dataProvider provider_maybe_remove_cart_item_keeps_item
+	 */
+	public function test_maybe_remove_cart_item_keeps_item( $cart_item ) {
+		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO ], Currency_Code::UNITED_STATES_DOLLAR );
+
+		$remove = $this->woocommerce_nyp->maybe_remove_cart_item( false, 'key', $cart_item, WC_Helper_Product::create_simple_product() );
+
+		$this->assertFalse( $remove );
+		$this->assertSame( 0, wc_notice_count() );
+	}
+
+	public function provider_maybe_remove_cart_item_keeps_item() {
+		return [
+			'not a Name Your Price item'     => [ [] ],
+			'item currency enabled'          => [
+				[
+					'nyp_currency' => Currency_Code::EURO,
+					'nyp_original' => 25.0,
+				],
+			],
+			'item currency is the selection' => [
+				[
+					'nyp_currency' => Currency_Code::UNITED_STATES_DOLLAR,
+					'nyp_original' => 25.0,
+				],
+			],
+		];
+	}
+
+	public function test_maybe_remove_cart_item_keeps_item_in_selected_currency_that_is_not_enabled() {
+		$selected_currency = new Currency( $this->localization_service, Currency_Code::EURO, 1 );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $selected_currency );
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( [] );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
+
+		$this->assertFalse( $this->woocommerce_nyp->maybe_remove_cart_item( false, 'key', $cart_item, WC_Helper_Product::create_simple_product() ) );
+	}
+
+	public function test_maybe_remove_cart_item_keeps_an_earlier_removal() {
+		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO ], Currency_Code::UNITED_STATES_DOLLAR );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
+
+		$this->assertTrue( $this->woocommerce_nyp->maybe_remove_cart_item( true, 'key', $cart_item, WC_Helper_Product::create_simple_product() ) );
+		$this->assertSame( 0, wc_notice_count() );
+	}
+
 	// If the method is passed false it should return false.
 	public function test_should_convert_product_price_returns_false_when_passed_false() {
 		// Assert: Confirm false is returned if false is passed.
@@ -352,6 +453,14 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$expected_price    = $initial_price;
 		$selected_currency = new Currency( $this->localization_service, 'EUR', 2.0 );
 		$store_currency    = new Currency( $this->localization_service, 'USD', 1 );
+		$this->mock_multi_currency
+			->method( 'get_enabled_currencies' )
+			->willReturn(
+				[
+					'USD' => $store_currency,
+					'EUR' => $selected_currency,
+				]
+			);
 
 		// Arrange: Set expectations for calls to get_selected_currency method.
 		if ( $get_selected_currency ) {
@@ -439,7 +548,87 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 				'get_selected_currency' => true,
 				'get_raw_conversion'    => true,
 			],
+			'Lowercase currency - return converted price' => [
+				'initial_price'         => 10.00,
+				'suffix'                => '_suffix',
+				'request'               => [
+					'nyp_raw_suffix' => 10.00,
+					'nyp_currency'   => 'usd',
+				],
+				'get_selected_currency' => true,
+				'get_raw_conversion'    => true,
+			],
+			'Empty currency - return initial_price'       => [
+				'initial_price'         => 10.00,
+				'suffix'                => '_suffix',
+				'request'               => [
+					'nyp_raw_suffix' => 10.00,
+					'nyp_currency'   => '',
+				],
+				'get_selected_currency' => true,
+				'get_raw_conversion'    => false,
+			],
 		];
+	}
+
+	public function test_get_initial_price_keeps_initial_price_when_requested_currency_is_not_enabled() {
+		$selected_currency = new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1 );
+		$initial_price     = 10.0;
+
+		$this->mock_multi_currency
+			->method( 'get_selected_currency' )
+			->willReturn( $selected_currency );
+		$this->mock_multi_currency
+			->method( 'get_enabled_currencies' )
+			->willReturn( [ 'USD' => $selected_currency ] );
+		$this->mock_multi_currency
+			->expects( $this->never() )
+			->method( 'get_raw_conversion' );
+
+		$_REQUEST['nyp_raw']      = '10';
+		$_REQUEST['nyp_currency'] = 'ZZZ';
+		try {
+			$result = $this->woocommerce_nyp->get_initial_price( $initial_price, '', '' );
+		} finally {
+			unset( $_REQUEST['nyp_raw'], $_REQUEST['nyp_currency'] );
+		}
+
+		$this->assertSame( 10.0, $result );
+	}
+
+	public function test_get_initial_price_ignores_a_requested_currency_that_is_not_a_string() {
+		$this->mock_multi_currency
+			->method( 'get_selected_currency' )
+			->willReturn( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1 ) );
+		$this->mock_multi_currency
+			->expects( $this->never() )
+			->method( 'get_raw_conversion' );
+
+		$_REQUEST['nyp_raw']      = '10';
+		$_REQUEST['nyp_currency'] = [ Currency_Code::EURO ];
+		try {
+			$result = $this->woocommerce_nyp->get_initial_price( 10.0, '', '' );
+		} finally {
+			unset( $_REQUEST['nyp_raw'], $_REQUEST['nyp_currency'] );
+		}
+
+		$this->assertSame( 10.0, $result );
+	}
+
+	/**
+	 * Sets the currencies the Multi-Currency mock reports as enabled and selected.
+	 *
+	 * @param string[] $enabled_codes Enabled currency codes.
+	 * @param string   $selected_code Selected currency code.
+	 */
+	private function set_enabled_and_selected_currencies( array $enabled_codes, string $selected_code ) {
+		$enabled = [];
+		foreach ( $enabled_codes as $code ) {
+			$enabled[ $code ] = new Currency( $this->localization_service, $code, 1 );
+		}
+
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( $enabled );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $enabled[ $selected_code ] );
 	}
 
 	/**
