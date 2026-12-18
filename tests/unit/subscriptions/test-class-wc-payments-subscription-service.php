@@ -10,6 +10,7 @@ use WCPay\Constants\Currency_Code;
 use WCPay\Constants\Order_Mode;
 use WCPay\Core\Mode;
 use WCPay\Exceptions\Subscription_Mode_Mismatch_Exception;
+use WCPay\Exceptions\API_Exception;
 
 /**
  * WC_Payments_Subscription_Service_Test unit tests.
@@ -29,6 +30,22 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 	 * @const string
 	 */
 	const SUBSCRIPTION_ITEM_ID_META_KEY = '_wcpay_subscription_item_id';
+
+	/**
+	 * A date that stays in the future: 2100-01-01 00:00:00 UTC.
+	 *
+	 * @const int
+	 */
+	const FUTURE_DATE = 4102444800;
+
+	/**
+	 * Arrange/act values for the payment method change tests.
+	 */
+	const CHANGED_SUBSCRIPTION_ID = 9120;
+	const WCPAY_SUBSCRIPTION_ID   = 'sub_test_changed_method';
+	const RENEWAL_INVOICE_ID      = 'in_test_renewal';
+	const NEW_PAYMENT_METHOD      = 'cod';
+	const SCHEDULED_PAYMENT_HOOK  = 'woocommerce_scheduled_subscription_payment';
 
 	/**
 	 * Mock WC_Payments_API_Client.
@@ -84,6 +101,17 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 
 		$theorder = null;
 
+		$payment_actions = as_get_scheduled_actions(
+			[
+				'hook' => self::SCHEDULED_PAYMENT_HOOK,
+				'args' => [ 'subscription_id' => self::CHANGED_SUBSCRIPTION_ID ],
+			],
+			'ids'
+		);
+		foreach ( $payment_actions as $action_id ) {
+			ActionScheduler::store()->delete_action( $action_id );
+		}
+
 		parent::tear_down();
 	}
 
@@ -126,6 +154,7 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$mock_subscription  = new WC_Subscription();
 		$mock_subscription->set_parent( $mock_order );
 		$mock_subscription->set_props( [ 'payment_method' => WC_Payment_Gateway_WCPay::GATEWAY_ID ] );
+		$mock_subscription->next_payment = self::FUTURE_DATE;
 		$mock_wcpay_product_id           = 'wcpay_prod_test123';
 		$mock_wcpay_subscription_id      = 'wcpay_subscription_test12345';
 		$mock_wcpay_subscription_item_id = 'wcpay_subscription_item_test12345';
@@ -220,6 +249,45 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		foreach ( $mock_order->get_items( 'line_item', 'shipping' ) as $item ) {
 			$this->assertEquals( $item->get_meta( self::SUBSCRIPTION_ITEM_ID_META_KEY ), $mock_wcpay_subscription_item_id );
 		}
+	}
+
+	public function test_create_subscription_sends_prepaid_term_end_as_trial_end_for_resubscribe() {
+		$checkout_order = new WC_Order();
+		$checkout_order->save();
+		$subscription = new WC_Subscription();
+		$subscription->set_parent( $checkout_order );
+		$subscription->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$subscription->next_payment = self::FUTURE_DATE;
+
+		$resubscribed_subscription = new WC_Subscription();
+		$resubscribed_subscription->update_status( 'pending-cancel' );
+		$resubscribed_subscription->end = self::FUTURE_DATE;
+
+		WC_Subscriptions::set_wcs_get_subscriptions_for_order(
+			function ( $order, $args = [] ) use ( $checkout_order, $resubscribed_subscription ) {
+				return $checkout_order->get_id() === $order && [ 'order_type' => 'resubscribe' ] === $args ? [ $resubscribed_subscription ] : [];
+			}
+		);
+
+		$this->mock_customer_service->method( 'get_customer_id_for_order' )->willReturn( 'cus_test' );
+
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'create_subscription' )
+			->with(
+				$this->callback(
+					function ( $data ) {
+						return 4102444800 === ( $data['trial_end'] ?? null );
+					}
+				)
+			)
+			->willReturn(
+				[
+					'id'    => 'sub_test',
+					'items' => [ 'data' => [] ],
+				]
+			);
+
+		$this->subscription_service->create_subscription( $subscription );
 	}
 
 	/**
@@ -1103,5 +1171,180 @@ class WC_Payments_Subscription_Service_Test extends WCPAY_UnitTestCase {
 		$this->expectException( Subscription_Mode_Mismatch_Exception::class );
 		$this->expectExceptionMessage( $expected_message );
 		$this->subscription_service->check_wcpay_mode_for_subscription( [ 'item1', 'item2' ], $mock_order, $mock_subscription );
+	}
+
+	/**
+	 * Builds an active subscription linked to a WooPayments subscription.
+	 *
+	 * @param int $next_payment Next payment timestamp.
+	 * @return WC_Subscription
+	 */
+	private function get_linked_subscription( int $next_payment ): WC_Subscription {
+		$subscription = new WC_Subscription();
+		$subscription->set_id( self::CHANGED_SUBSCRIPTION_ID );
+		$subscription->status       = 'active';
+		$subscription->next_payment = $next_payment;
+		$subscription->update_meta_data( self::SUBSCRIPTION_ID_META_KEY, self::WCPAY_SUBSCRIPTION_ID );
+
+		return $subscription;
+	}
+
+	/**
+	 * Mocks the Stripe subscription read after the cancel, and its latest invoice.
+	 *
+	 * @param string $status             Stripe subscription status.
+	 * @param int    $period_start       Stripe current_period_start.
+	 * @param int    $period_end         Stripe current_period_end.
+	 * @param string $invoice_status     Latest invoice status.
+	 * @param ?int   $invoice_period_end Latest invoice period_end; defaults to the Stripe period start.
+	 */
+	private function mock_stripe_state( string $status, int $period_start, int $period_end, string $invoice_status, ?int $invoice_period_end = null ) {
+		$this->mock_api_client->method( 'get_subscription' )->willReturn(
+			[
+				'status'               => $status,
+				'current_period_start' => $period_start,
+				'current_period_end'   => $period_end,
+				'latest_invoice'       => self::RENEWAL_INVOICE_ID,
+			]
+		);
+		$this->mock_api_client->method( 'get_invoice' )->willReturn(
+			[
+				'id'             => self::RENEWAL_INVOICE_ID,
+				'billing_reason' => 'subscription_cycle',
+				'status'         => $invoice_status,
+				'period_end'     => $invoice_period_end ?? $period_start,
+			]
+		);
+	}
+
+	/**
+	 * Gets the pending scheduled payment actions of the test subscription.
+	 *
+	 * @param array $query Extra Action Scheduler query arguments, such as 'date' to get only the actions due by then.
+	 * @return array Action IDs.
+	 */
+	private function get_pending_payment_actions( array $query = [] ): array {
+		return as_get_scheduled_actions(
+			$query + [
+				'hook'   => self::SCHEDULED_PAYMENT_HOOK,
+				'args'   => [ 'subscription_id' => self::CHANGED_SUBSCRIPTION_ID ],
+				'status' => ActionScheduler_Store::STATUS_PENDING,
+			],
+			'ids'
+		);
+	}
+
+	public function provider_uncollected_due_payment(): array {
+		// Offsets from the due time: Stripe period start, Stripe period end, invoice status, action already pending.
+		return [
+			'Stripe period ended and never renewed' => [ -MONTH_IN_SECONDS, 0, 'paid', false ],
+			'current cycle invoice is a draft'      => [ 0, MONTH_IN_SECONDS, 'draft', false ],
+			'payment action already pending'        => [ 0, MONTH_IN_SECONDS, 'draft', true ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_uncollected_due_payment
+	 */
+	public function test_maybe_cancel_subscription_after_the_payment_date_schedules_one_payment_when_stripe_left_it_uncollected( int $start_offset, int $end_offset, string $invoice_status, bool $already_pending ) {
+		$due          = time() - 10 * MINUTE_IN_SECONDS;
+		$subscription = $this->get_linked_subscription( $due );
+		$this->mock_stripe_state( 'canceled', $due + $start_offset, $due + $end_offset, $invoice_status );
+		if ( $already_pending ) {
+			as_schedule_single_action( $due, self::SCHEDULED_PAYMENT_HOOK, [ 'subscription_id' => self::CHANGED_SUBSCRIPTION_ID ] );
+		}
+
+		$this->subscription_service->maybe_cancel_subscription( $subscription, self::NEW_PAYMENT_METHOD );
+
+		$this->assertCount( 1, $this->get_pending_payment_actions() );
+		$this->assertSame( [], $subscription->order_notes );
+		$this->assertSame( $due, $subscription->get_time( 'next_payment' ) );
+	}
+
+	public function provider_collected_due_payment(): array {
+		// Whether the paid period is the subscription's last, with an overdue payment action pending.
+		return [
+			'more periods follow'                      => [ false ],
+			'final paid period with an overdue action' => [ true ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_collected_due_payment
+	 */
+	public function test_maybe_cancel_subscription_after_the_payment_date_moves_next_payment_when_stripe_collected_it( bool $final_paid_period ) {
+		$due          = time() - 10 * MINUTE_IN_SECONDS;
+		$period_end   = $due + MONTH_IN_SECONDS;
+		$subscription = $this->get_linked_subscription( $due );
+		if ( $final_paid_period ) {
+			$subscription->end = $period_end;
+			as_schedule_single_action( $due, self::SCHEDULED_PAYMENT_HOOK, [ 'subscription_id' => self::CHANGED_SUBSCRIPTION_ID ] );
+		}
+		$this->mock_stripe_state( 'canceled', $due, $period_end, 'paid' );
+
+		$this->subscription_service->maybe_cancel_subscription( $subscription, self::NEW_PAYMENT_METHOD );
+
+		$this->assertSame( [], $this->get_pending_payment_actions( [ 'date' => time() ] ) );
+		$this->assertSame( $final_paid_period ? $due : $period_end, $subscription->get_time( 'next_payment' ) );
+		$this->assertCount( 1, $subscription->order_notes );
+		$this->assertStringContainsString( 'in_test_renewal', $subscription->order_notes[0] );
+	}
+
+	public function provider_unconfirmed_due_payment(): array {
+		// Cancel fails, Stripe status, invoice status, invoice period_end offset from Stripe's current_period_start, payment action running.
+		return [
+			'cancel failed'                   => [ true, 'active', 'draft', 0, false ],
+			'cycle invoice open'              => [ false, 'canceled', 'open', 0, false ],
+			'paid invoice for another period' => [ false, 'canceled', 'paid', -MONTH_IN_SECONDS, false ],
+			'payment action running'          => [ false, 'canceled', 'draft', 0, true ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_unconfirmed_due_payment
+	 */
+	public function test_maybe_cancel_subscription_after_the_payment_date_schedules_nothing_when_stripe_state_is_unconfirmed( bool $cancel_fails, string $stripe_status, string $invoice_status, int $invoice_end_offset, bool $action_running ) {
+		$due          = time() - 10 * MINUTE_IN_SECONDS;
+		$subscription = $this->get_linked_subscription( $due );
+		if ( $action_running ) {
+			ActionScheduler::store()->log_execution( as_schedule_single_action( $due, self::SCHEDULED_PAYMENT_HOOK, [ 'subscription_id' => self::CHANGED_SUBSCRIPTION_ID ] ) );
+		}
+		if ( $cancel_fails ) {
+			$this->mock_api_client->method( 'cancel_subscription' )->willThrowException( new API_Exception( 'Server error', 'server_error', 500 ) );
+		}
+		$this->mock_stripe_state( $stripe_status, $due, $due + MONTH_IN_SECONDS, $invoice_status, $due + $invoice_end_offset );
+
+		$this->subscription_service->maybe_cancel_subscription( $subscription, self::NEW_PAYMENT_METHOD );
+
+		$this->assertCount( 0, $this->get_pending_payment_actions() );
+		$this->assertCount( 1, $subscription->order_notes );
+		$this->assertStringContainsString( 'sub_test_changed_method', $subscription->order_notes[0] );
+		$this->assertSame( $due, $subscription->get_time( 'next_payment' ) );
+	}
+
+	public function provider_no_due_payment(): array {
+		// Subscription status, next payment timestamp.
+		return [
+			'payment date in the future'  => [ 'active', time() + DAY_IN_SECONDS ],
+			'past payment date, on hold'  => [ 'on-hold', time() - 10 * MINUTE_IN_SECONDS ],
+			'active without payment date' => [ 'active', 0 ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_no_due_payment
+	 */
+	public function test_maybe_cancel_subscription_without_a_due_payment_leaves_scheduling_to_the_store( string $status, int $next_payment ) {
+		$subscription         = $this->get_linked_subscription( $next_payment );
+		$subscription->status = $status;
+
+		$this->mock_api_client->expects( $this->once() )->method( 'cancel_subscription' )->with( 'sub_test_changed_method' );
+		$this->mock_api_client->expects( $this->never() )->method( 'get_subscription' );
+		$this->mock_api_client->expects( $this->never() )->method( 'get_invoice' );
+
+		$this->subscription_service->maybe_cancel_subscription( $subscription, self::NEW_PAYMENT_METHOD );
+
+		$this->assertCount( 0, $this->get_pending_payment_actions() );
+		$this->assertSame( [], $subscription->order_notes );
 	}
 }

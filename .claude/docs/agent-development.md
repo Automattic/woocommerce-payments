@@ -1,6 +1,6 @@
 # Development and delivery
 
-**Last updated:** 2026-11-20
+**Last updated:** 2026-12-11
 
 Read the sections relevant to the current task. Paths and commands in this reference are relative to the repository root unless stated otherwise.
 
@@ -84,8 +84,17 @@ For PHPUnit, use `--filter` (see PHP Tests above). PHPUnit 9.6 has no `--no-prog
 pnpm run changelog                   # Interactive
 pnpm run changelog:add --type=fix --entry="Fixed a bug"
 pnpm run changelog:add --type=add --entry="Added feature" --significance=minor
+pnpm run changelog:add --type=dev --entry="" --comment="CI only: run QIT E2E every six hours."
 ```
 Types: `add`, `fix`, `update`, `dev`. Significances: `patch` (default), `minor`, `major`. Entries go in `changelog/`.
+
+Leave the entry empty, with a comment that says what changed, when no one using or extending the plugin could notice the change. The release changelog then skips it. This applies to:
+- CI workflows and actions.
+- Dev-only dependency bumps: `require-dev`, `devDependencies` and the QIT test package.
+- Agent instructions, contributor docs and the REST API docs site.
+- A fix or revert of a change that has not shipped yet.
+
+Everything else gets visible text, including test-only changes (PHPUnit, Jest, E2E) as `dev` and runtime dependency bumps. An empty entry needs `patch` significance and a comment. When editing a file by hand, put `Comment:` in the header, directly under `Type:`: a line after the blank line is the entry text and ships.
 
 ### Dependencies & supply-chain cooldown
 
@@ -121,7 +130,7 @@ gh pr list --head "$(git branch --show-current)" --state merged --json number --
 If non-zero, create a new branch off `develop` instead.
 
 **Before creating a PR:**
-- Add and commit a changelog entry: `pnpm run changelog:add --type=<type> --entry="<description>"`
+- Add and commit a changelog entry: `pnpm run changelog:add --type=<type> --entry="<description>"`, or an empty entry with `--comment` for the changes listed under [Changelog](#changelog)
 - Use PR template from `.github/PULL_REQUEST_TEMPLATE.md`
 - Open PRs in **draft mode** (`gh pr create --draft`).
 
