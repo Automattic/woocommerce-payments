@@ -20,7 +20,7 @@ use WP_Error;
 
 /**
  * Sends links from WooPayments emails to a WooPayments admin page:
- * `{home_url}/?woopayments-redirect=<type>[&<param>=<value>...]&woopayments-sig=<signature>`.
+ * `{home_url}/?woopayments-redirect=<type>[&<param>=<value>...]&woopayments-expires=<timestamp>&woopayments-sig=<signature>`.
  *
  * The link lives on the storefront, so it does not depend on where wp-admin is, and the target is
  * always built with `admin_url()`. Each type maps to one admin page; params are checked against a
@@ -28,9 +28,8 @@ use WP_Error;
  * then does what it does when opened from wp-admin (the Capital offer page, for example, asks the
  * server for a link).
  *
- * Anyone can follow a signed link. On the same host, signed-out merchants go to the login page first.
- * An unsigned link, or one whose signature no longer matches (for example after the site was
- * reconnected), only redirects users who can manage WooCommerce.
+ * WordPress.com sets the expiry. On the same host, signed-out merchants go to the login
+ * page first. Only users who can manage WooCommerce can follow a link without a valid, unexpired signature.
  */
 class AdminRedirectService {
 	/**
@@ -42,6 +41,11 @@ class AdminRedirectService {
 	 * Query arg holding the signature.
 	 */
 	public const SIGNATURE_QUERY_ARG = 'woopayments-sig';
+
+	/**
+	 * Query arg holding the signed expiry as a Unix timestamp.
+	 */
+	public const EXPIRES_QUERY_ARG = 'woopayments-expires';
 
 	/**
 	 * Version label of the signature scheme. Used as the HKDF label and the first line of the signed message.
@@ -88,6 +92,7 @@ class AdminRedirectService {
 	/**
 	 * Param formats.
 	 */
+	private const EXPIRES_PATTERN                = '/\A[0-9]{10}\z/';
 	private const PAYOUT_ID_PATTERN              = '/\Apo_[A-Za-z0-9_]{1,250}\z/';
 	private const PAYMENT_ID_PATTERN             = '/\A(?:pi|ch|py)_[A-Za-z0-9_]{1,250}\z/';
 	private const BALANCE_TRANSACTION_ID_PATTERN = '/\Atxn_[A-Za-z0-9_]{1,250}\z/';
@@ -172,6 +177,14 @@ class AdminRedirectService {
 			if ( ! $this->is_signed( $type, $query ) ) {
 				return false;
 			}
+			if ( (int) $query[ self::EXPIRES_QUERY_ARG ] <= time() ) {
+				$this->log_rejection( 'expired link' );
+				wp_die(
+					esc_html__( 'This link has expired. Sign in to your WordPress dashboard and open Payments.', 'woocommerce-payments' ),
+					esc_html__( 'WooPayments', 'woocommerce-payments' ),
+					[ 'response' => 200 ]
+				);
+			}
 		}
 
 		$url = $vat_details
@@ -196,7 +209,7 @@ class AdminRedirectService {
 	 * Returns the signature of a link, or null when the site has no Jetpack connection to sign with.
 	 *
 	 * @param string                $type   Destination type.
-	 * @param array<string, string> $params Every query arg except the redirect and signature args.
+	 * @param array<string, string> $params Every query arg including the Unix timestamp `woopayments-expires`, except the redirect and signature args.
 	 *
 	 * @return string|null Lowercase hex HMAC-SHA256.
 	 */
@@ -249,7 +262,7 @@ class AdminRedirectService {
 	}
 
 	/**
-	 * Whether the query carries a valid signature for this site.
+	 * Whether the signature matches a link with a well-formed expiry, even if it has expired.
 	 *
 	 * @param string $type  Destination type the signature covers.
 	 * @param array  $query Query args without the VAT marker.
@@ -263,6 +276,11 @@ class AdminRedirectService {
 		}
 		if ( ! is_string( $signature ) || '' === $signature ) {
 			$this->log_rejection( 'invalid signature format' );
+			return false;
+		}
+
+		if ( null === $this->get_param( $query, self::EXPIRES_QUERY_ARG, self::EXPIRES_PATTERN ) ) {
+			$this->log_rejection( isset( $query[ self::EXPIRES_QUERY_ARG ] ) ? 'invalid expiry' : 'missing expiry' );
 			return false;
 		}
 
