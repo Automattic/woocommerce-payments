@@ -1886,8 +1886,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 				update_option( $key, $value );
 			}
 			$_SERVER['HTTPS'] = 'on';
-			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- WordPress reads raw block content from the current post.
-			$GLOBALS['post'] = new WP_Post(
+			$GLOBALS['post']  = new WP_Post(
 				(object) [
 					'filter'       => 'raw',
 					'post_content' => '<!-- wp:woocommerce/cart /-->',
@@ -1950,7 +1949,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 				unset( $_SERVER['HTTPS'] );
 			}
 			if ( array_key_exists( 'post', $original_post ) ) {
-				$GLOBALS['post'] = $original_post['post']; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the prior cart context.
+				$GLOBALS['post'] = $original_post['post'];
 			} else {
 				unset( $GLOBALS['post'] );
 			}

@@ -870,7 +870,6 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$callback();
 		} finally {
 			foreach ( $original_actions as $action => $count ) {
-				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the $wp_actions snapshot taken above.
 				$wp_actions[ $action ] = $count;
 			}
 		}
@@ -1831,7 +1830,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->add_product_to_cart();
 
 		$this->multi_currency->start_cart_totals_calculation( WC()->cart );
-		do_action( 'woocommerce_cart_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_cart_updated' );
 		WC()->session->set( 'cart_totals', [ 'total' => self::STORE_CURRENCY_CART_TOTAL ] );
 
 		try {
@@ -1903,7 +1902,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 			$totals          = WC()->session->get( 'cart_totals' );
 			$totals['total'] = self::STORE_CURRENCY_CART_TOTAL;
 			WC()->session->set( 'cart_totals', $totals );
-			do_action( 'woocommerce_cart_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+			do_action( 'woocommerce_cart_updated' );
 		};
 	}
 
@@ -2474,7 +2473,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 		$this->init_multi_currency();
 
 		// Simulate an active session (e.g. after add-to-cart) by setting the session cookie.
-		$cookie_name             = apply_filters( 'woocommerce_cookie', 'wp_woocommerce_session_' . COOKIEHASH ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		$cookie_name             = apply_filters( 'woocommerce_cookie', 'wp_woocommerce_session_' . COOKIEHASH );
 		$_COOKIE[ $cookie_name ] = 'test-session-id';
 
 		try {
@@ -2910,7 +2909,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 								// value captured below can only come from the deferred callback firing on the cart-load
 								// hook, as it would on the Cart-Token session that renders the response.
 								WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, null );
-								do_action( 'woocommerce_cart_loaded_from_session' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+								do_action( 'woocommerce_cart_loaded_from_session' );
 								$seen_at_load = WC()->session->get( MultiCurrency::CURRENCY_SESSION_KEY );
 								return rest_ensure_response( [ 'ok' => true ] );
 							},
@@ -2970,7 +2969,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 							'callback'            => function () use ( &$seen_before_load, &$seen_after_load, $cart_token_currency ) {
 								$seen_before_load = get_woocommerce_currency();
 								WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, $cart_token_currency );
-								do_action( 'woocommerce_cart_loaded_from_session' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+								do_action( 'woocommerce_cart_loaded_from_session' );
 								$seen_after_load = get_woocommerce_currency();
 								return rest_ensure_response( [ 'ok' => true ] );
 							},
@@ -3106,7 +3105,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 								$seen_store_api_request = Utils::is_store_api_request();
 								get_woocommerce_currency();
 								WC()->session->set( MultiCurrency::CURRENCY_SESSION_KEY, $cart_token_currency );
-								do_action( 'woocommerce_cart_loaded_from_session' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+								do_action( 'woocommerce_cart_loaded_from_session' );
 								$seen_after_load = get_woocommerce_currency();
 								return rest_ensure_response( [ 'ok' => true ] );
 							},
@@ -4992,7 +4991,7 @@ class WCPay_Multi_Currency_Tests extends WCPAY_UnitTestCase {
 	}
 
 	private function match_rest_route( $route ) {
-		return apply_filters( 'rest_request_before_callbacks', null, [], new WP_REST_Request( 'POST', $route ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		return apply_filters( 'rest_request_before_callbacks', null, [], new WP_REST_Request( 'POST', $route ) );
 	}
 
 	private function add_mock_order_with_currency_meta( $currency ) {

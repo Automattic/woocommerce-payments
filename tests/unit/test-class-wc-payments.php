@@ -116,7 +116,7 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_cart_block_only_enqueues_bnpl_script_for_active_method( $status, $should_enqueue ) {
 		$previous_post   = $GLOBALS['post'] ?? null;
-		$GLOBALS['post'] = get_post( // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Simulate a cart block for this test.
+		$GLOBALS['post'] = get_post(
 			self::factory()->post->create( [ 'post_content' => '<!-- wp:woocommerce/cart /-->' ] )
 		);
 
@@ -141,7 +141,7 @@ class WC_Payments_Test extends WCPAY_UnitTestCase {
 			$this->assertTrue( wp_style_is( 'WCPAY_CART_BLOCK', 'enqueued' ) );
 			$this->assertStringEndsWith( '/dist/cart-block.css', wp_styles()->registered['WCPAY_CART_BLOCK']->src );
 		} finally {
-			$GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the cart page context.
+			$GLOBALS['post'] = $previous_post;
 			wp_dequeue_script( 'WCPAY_CART' );
 			wp_deregister_script( 'WCPAY_CART' );
 			wp_dequeue_script( 'WCPAY_BNPL_CART_BLOCK' );

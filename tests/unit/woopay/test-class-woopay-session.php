@@ -1180,7 +1180,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$was_hooked    = remove_filter( $hook, $woopay_filter, 20 );
 		add_filter( $hook, $guarded, 20 );
 		// Forget the current user so WordPress runs `determine_current_user` again; tear_down() resets it.
-		$GLOBALS['current_user'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['current_user'] = null;
 
 		try {
 			wp_get_current_user();

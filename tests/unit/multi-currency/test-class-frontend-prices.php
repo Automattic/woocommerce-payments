@@ -73,7 +73,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 	public function set_up() {
 		parent::set_up();
 
-		$this->original_get        = $_GET; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->original_get        = $_GET;
 		$this->original_main_query = $GLOBALS['wp_the_query'] ?? null;
 
 		$this->mock_compatibility   = $this->createMock( WCPay\MultiCurrency\Compatibility::class );
@@ -95,8 +95,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 			remove_filter( 'woocommerce_currency', $this->reported_currency_filter, 5 );
 		}
 		WC()->session->cleanup_sessions();
-		$_GET = $this->original_get;
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the main query a test replaced.
+		$_GET                    = $this->original_get;
 		$GLOBALS['wp_the_query'] = $this->original_main_query;
 
 		parent::tear_down();
@@ -2046,7 +2045,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 				'max_price'    => '54',
 				'filter_color' => 'blue',
 			],
-			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$_GET
 		);
 
 		$this->assertSame( [ 'where' => 'x' ], $this->frontend_prices->restore_price_filter_get_params( [ 'where' => 'x' ], $query ) );
@@ -2056,7 +2055,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 				'max_price'    => '40',
 				'filter_color' => 'blue',
 			],
-			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$_GET
 		);
 	}
 
@@ -2069,11 +2068,11 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$secondary = new WP_Query();
 		$secondary->set( 'wc_query', 'product_query' );
 		$this->frontend_prices->swap_price_filter_get_params( [], $secondary );
-		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '30' ], $_GET );
 
 		$main_without_products = $this->main_product_query( '' );
 		$this->frontend_prices->swap_price_filter_get_params( [], $main_without_products );
-		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '30' ], $_GET );
 	}
 
 	/**
@@ -2092,10 +2091,10 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$this->frontend_prices->swap_price_filter_get_params( [], $query );
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
 		$this->frontend_prices->swap_price_filter_get_params( [], $query );
-		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '39' ], $_GET );
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
 
-		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '30' ], $_GET );
 	}
 
 	/**
@@ -2107,7 +2106,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
 
-		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '30' ], $_GET );
 	}
 
 	public function test_swap_same_currency_is_a_no_op() {
@@ -2126,7 +2125,7 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 				'min_price' => '30',
 				'max_price' => '40',
 			],
-			$_GET // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			$_GET
 		);
 	}
 
@@ -2142,10 +2141,10 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 
 		$this->frontend_prices->swap_price_filter_get_params( [], $query );
 		$this->frontend_prices->restore_price_filter_get_params( [], new WP_Query() );
-		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '39' ], $_GET );
 
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
-		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '30' ], $_GET );
 	}
 
 	/**
@@ -2160,10 +2159,10 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 
 		$this->frontend_prices->swap_price_filter_get_params( [], $query );
 		$this->frontend_prices->swap_price_filter_get_params( [], $query );
-		$this->assertSame( [ 'min_price' => '39' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '39' ], $_GET );
 
 		$this->frontend_prices->restore_price_filter_get_params( [], $query );
-		$this->assertSame( [ 'min_price' => '30' ], $_GET ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+		$this->assertSame( [ 'min_price' => '30' ], $_GET );
 	}
 
 	/**
@@ -2323,7 +2322,6 @@ class WCPay_Multi_Currency_Frontend_Prices_Tests extends WCPAY_UnitTestCase {
 		$query->query      = $args;
 		$query->query_vars = $args;
 		$query->set( 'wc_query', $wc_query );
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Making it the main query, as go_to() does.
 		$GLOBALS['wp_the_query'] = $query;
 
 		return $query;

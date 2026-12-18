@@ -154,7 +154,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 		$this->assertSame( 'JPY', $this->frontend_currencies->get_woocommerce_currency( 'USD' ) );
 
-		do_action( 'woocommerce_cart_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_cart_updated' );
 
 		$this->assertSame( 'USD', $this->frontend_currencies->get_woocommerce_currency( 'USD' ) );
 	}
@@ -1523,9 +1523,9 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 			// WordPress leaves a throwing hook mid-dispatch. Use disposable hooks for these callbacks.
 			foreach ( $scoped_hooks as $name ) {
 				if ( 'wp_redirect' === $name ) {
-					$wp_filter[ $name ] = new WP_Hook(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+					$wp_filter[ $name ] = new WP_Hook();
 				} elseif ( isset( $original_hooks[ $name ] ) ) {
-					$wp_filter[ $name ] = clone $original_hooks[ $name ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+					$wp_filter[ $name ] = clone $original_hooks[ $name ];
 				}
 			}
 			add_filter( 'wp_redirect', $on_redirect, PHP_INT_MIN );
@@ -1533,13 +1533,13 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		} finally {
 			$_SERVER           = $original_server;
 			$_GET              = $original_query;
-			$wp_current_filter = $original_hook_stack; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wp_current_filter = $original_hook_stack;
 			if ( null !== $original_filter_counts ) {
-				$GLOBALS['wp_filters'] = $original_filter_counts; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$GLOBALS['wp_filters'] = $original_filter_counts;
 			}
 			foreach ( $scoped_hooks as $name ) {
 				if ( array_key_exists( $name, $original_hooks ) ) {
-					$wp_filter[ $name ] = $original_hooks[ $name ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+					$wp_filter[ $name ] = $original_hooks[ $name ];
 				} else {
 					unset( $wp_filter[ $name ] );
 				}

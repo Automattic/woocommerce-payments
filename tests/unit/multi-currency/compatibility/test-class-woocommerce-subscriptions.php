@@ -1151,7 +1151,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		add_action( $cart_setup_action, $store_copy );
 
 		// Act: Set up the cart, which reads the coupon while storing it.
-		do_action( $cart_setup_action ); // phpcs:ignore WooCommerce.Commenting.CommentHooks
+		do_action( $cart_setup_action );
 		remove_action( $cart_setup_action, $store_copy );
 
 		// Assert: The copy's amount is converted when it's read, during and after the setup.
@@ -1168,7 +1168,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 			$this->arrange_session_copy_of_mock_coupon( 'renewal_fee' );
 		};
 		add_action( $cart_setup_action, $store_copy );
-		do_action( $cart_setup_action ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( $cart_setup_action );
 		remove_action( $cart_setup_action, $store_copy );
 
 		// Arrange: Rewrite the copy with a converted amount, without marking it.
@@ -1580,7 +1580,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		};
 
 		add_action( $action, $listener );
-		do_action( $action ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( $action );
 		remove_action( $action, $listener );
 
 		return $result;
