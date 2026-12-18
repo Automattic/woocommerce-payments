@@ -189,13 +189,14 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 				],
 			],
 			'installed, shop manager'      => [ $standard_file, 'shop_manager', $activate, 'Ask a site administrator to activate it.', [] ],
+			// The folder WooCommerce.com installs create.
 			'installed in another folder'  => [
-				'renamed-folder/woocommerce-subscriptions.php',
+				'woocommerce-com-woocommerce-subscriptions/woocommerce-subscriptions.php',
 				'administrator',
 				$activate,
-				'WooCommerce Subscriptions is installed in the folder "renamed-folder". Rename the folder to "woocommerce-subscriptions" before activating it.',
+				'',
 				[
-					'Contact WooPayments support' => [ 'https://woocommerce.com/my-account/contact-support/', false ],
+					'Activate WooCommerce Subscriptions' => [ 'plugins.php?action=activate&plugin=woocommerce-com-woocommerce-subscriptions/woocommerce-subscriptions.php&_wpnonce=valid', true ],
 				],
 			],
 		];
@@ -268,7 +269,7 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 			'another core runs the subscriptions' => [ [ BundledSubscriptionsStateService::ENGINE_OTHER_CORE, 2, null ], true, 'administrator', null ],
 			'user cannot manage WooCommerce'      => [ [ $core, 1, 0 ], true, 'editor', null ],
 			// Its own notice tells administrators what it needs.
-			'WooCommerce Subscriptions is active but stopped' => [ [ BundledSubscriptionsStateService::ENGINE_NONE, 1, null ], true, 'administrator', WC_Payments_Subscriptions_Admin_Notices::SUBSCRIPTIONS_PLUGIN_FILE ],
+			'WooCommerce Subscriptions is active but stopped' => [ [ BundledSubscriptionsStateService::ENGINE_NONE, 0, 2 ], true, 'administrator', WC_Payments_Subscriptions_Admin_Notices::SUBSCRIPTIONS_PLUGIN_FILE ],
 		];
 	}
 
@@ -289,25 +290,53 @@ class WC_Payments_Subscriptions_Admin_Notices_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $this->render() );
 	}
 
-	public function test_stays_off_the_page_that_says_built_in_subscriptions_are_no_longer_available() {
-		$this->given_snapshot( BundledSubscriptionsStateService::ENGINE_WOOPAYMENTS_CORE, 1, 0 );
-		$this->assertStringContainsString( 'notice-warning', $this->render() );
+	public function test_says_stripe_billing_may_keep_collecting_when_no_engine_records_linked_subscriptions() {
+		$this->given_snapshot( BundledSubscriptionsStateService::ENGINE_NONE, 2, 1 );
 
-		$previous_get = $_GET;
-		// Where WC_Payments_Subscriptions_Disabler sends old subscription screens.
-		$_GET = [
-			'page'                        => 'wc-settings',
-			'tab'                         => 'checkout',
-			'section'                     => 'woocommerce_payments',
-			'wcpay_subscription_disabled' => '1',
-		];
-		try {
-			$output = $this->render();
-		} finally {
-			$_GET = $previous_get;
-		}
+		$output = $this->render();
 
-		$this->assertSame( '', $output );
+		$this->assertStringContainsString( "Stripe Billing may continue collecting payments. Check Payments > Transactions for successful charges. WooCommerce won't automatically create the missing renewal orders.", $this->text_of( $output ) );
+		$this->assertArrayHasKey( 'View transactions', $this->links_of( $output ) );
+	}
+
+	/**
+	 * Shop managers don't see WooCommerce Subscriptions' own notice, and only WooPayments knows Stripe Billing may
+	 * still be collecting payments.
+	 */
+	public function test_still_warns_about_stripe_billing_when_woocommerce_subscriptions_is_active_but_stopped() {
+		$this->login_as( 'shop_manager' );
+		$this->installed_plugin_file   = WC_Payments_Subscriptions_Admin_Notices::SUBSCRIPTIONS_PLUGIN_FILE;
+		$this->installed_plugin_active = true;
+		$this->given_snapshot( BundledSubscriptionsStateService::ENGINE_NONE, 2, 1 );
+
+		$output = $this->render();
+
+		$this->assertStringContainsString( '<h2>Renewals of your Stripe Billing subscriptions are not being recorded</h2>', $output );
+		$this->assertStringContainsString( "2 subscriptions on this store are linked to Stripe Billing, but WooCommerce Subscriptions isn't running, so WooCommerce can't record their renewals. Stripe Billing may continue collecting payments.", $this->text_of( $output ) );
+		$this->assertSame(
+			[ 'View transactions' => [ $this->describe_url( admin_url( 'admin.php?page=wc-admin&path=/payments/transactions' ) ), false ] ],
+			$this->links_of( $output )
+		);
+		$this->assertStringNotContainsString( 'Remind me in a week', $output );
+	}
+
+	public function test_the_no_engine_billing_warning_cannot_be_snoozed() {
+		$this->given_snapshot( BundledSubscriptionsStateService::ENGINE_NONE, 1, null );
+		$this->hide( WC_Payments_Subscriptions_Admin_Notices::LEVEL_WARNING );
+
+		$output = $this->render();
+
+		$this->assertStringContainsString( 'Stripe Billing may continue collecting payments.', $output );
+		$this->assertStringNotContainsString( 'Remind me in a week', $output );
+	}
+
+	public function test_a_no_engine_warning_without_linked_subscriptions_can_still_be_snoozed() {
+		$this->given_snapshot( BundledSubscriptionsStateService::ENGINE_NONE, 0, 2 );
+		$this->assertStringContainsString( 'Remind me in a week', $this->render() );
+
+		$this->hide( WC_Payments_Subscriptions_Admin_Notices::LEVEL_WARNING );
+
+		$this->assertSame( '', $this->render() );
 	}
 
 	public function test_reminds_a_week_after_a_warning_is_hidden() {

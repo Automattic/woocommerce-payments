@@ -47,13 +47,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	const PRODUCT_URL = 'https://woocommerce.com/products/woocommerce-subscriptions/';
 
 	/**
-	 * WooPayments support.
-	 */
-	const SUPPORT_URL = 'https://woocommerce.com/my-account/contact-support/';
-
-	/**
-	 * The only plugin file WooPayments' built-in engine loader recognizes as WooCommerce Subscriptions. Activating a
-	 * copy in another folder would load both engines in the same request, so the notice does not offer it.
+	 * WooCommerce Subscriptions' standard plugin file, preferred when more than one copy is installed.
 	 */
 	const SUBSCRIPTIONS_PLUGIN_FILE = 'woocommerce-subscriptions/woocommerce-subscriptions.php';
 
@@ -96,7 +90,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 		}
 
 		$notice = $this->get_notice();
-		if ( null === $notice || $this->is_hidden( $notice['level'] ) ) {
+		if ( null === $notice || ( empty( $notice['persistent'] ) && $this->is_hidden( $notice['level'] ) ) ) {
 			return;
 		}
 
@@ -136,8 +130,8 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	/**
 	 * Builds the notice from the stored observation.
 	 *
-	 * @return array|null `level`, `heading`, `text` and `links` (`url`, `label`, optional `button`), or null when there
-	 *                    is nothing to say.
+	 * @return array|null `level`, `heading`, `text`, `links` (`url`, `label`, optional `button`) and optional
+	 *                    `persistent` (it cannot be hidden), or null when there is nothing to say.
 	 */
 	public function get_notice(): ?array {
 		$state    = $this->get_state_service();
@@ -157,12 +151,34 @@ class WC_Payments_Subscriptions_Admin_Notices {
 		$total              = $linked + (int) $other_live;
 
 		if ( $depends_on_builtin && $total > 0 ) {
-			// When WordPress lists WooCommerce Subscriptions as active but its API is not loaded, it stopped itself, and its
-			// own notice tells administrators what it needs. Saying more here would mean guessing its requirements.
 			$plugin_file = $this->get_subscriptions_plugin_file();
-			return null === $plugin_file || ! $this->is_plugin_active( $plugin_file )
-				? $this->get_install_message( $engine, $linked, $other_live, $plugin_file )
-				: null;
+			if ( null === $plugin_file || ! $this->is_plugin_active( $plugin_file ) ) {
+				return $this->get_install_message( $engine, $linked, $other_live, $plugin_file );
+			}
+
+			// WordPress lists WooCommerce Subscriptions as active but its API is not loaded: it stopped itself, and its own
+			// notice tells administrators what it needs. Saying more would mean guessing its requirements, so there is no
+			// install or activate advice, only the billing warning, which nothing else gives.
+			if ( BundledSubscriptionsStateService::ENGINE_NONE !== $engine || 0 === $linked ) {
+				return null;
+			}
+
+			return [
+				'level'      => self::LEVEL_WARNING,
+				'heading'    => __( 'Renewals of your Stripe Billing subscriptions are not being recorded', 'woocommerce-payments' ),
+				'text'       => sprintf(
+					/* translators: %d: number of subscriptions linked to Stripe Billing. */
+					_n(
+						'%d subscription on this store is linked to Stripe Billing, but WooCommerce Subscriptions isn\'t running, so WooCommerce can\'t record its renewals.',
+						'%d subscriptions on this store are linked to Stripe Billing, but WooCommerce Subscriptions isn\'t running, so WooCommerce can\'t record their renewals.',
+						$linked,
+						'woocommerce-payments'
+					),
+					$linked
+				) . ' ' . $this->get_unrecorded_payments_text(),
+				'links'      => [ $this->get_transactions_link() ],
+				'persistent' => true,
+			];
 		}
 
 		if ( BundledSubscriptionsStateService::ENGINE_WC_SUBSCRIPTIONS === $engine && $linked > 0 && ! WC_Payments_Features::is_stripe_billing_enabled() ) {
@@ -256,11 +272,42 @@ class WC_Payments_Subscriptions_Admin_Notices {
 			);
 		}
 
+		$links         = $this->get_install_links( $plugin_file );
+		$is_unrecorded = BundledSubscriptionsStateService::ENGINE_NONE === $engine && $linked > 0;
+		if ( $is_unrecorded ) {
+			$text   .= ' ' . $this->get_unrecorded_payments_text();
+			$links[] = $this->get_transactions_link();
+		}
+
 		return [
-			'level'   => self::LEVEL_WARNING,
-			'heading' => $heading,
-			'text'    => $text,
-			'links'   => $this->get_install_links( $plugin_file ),
+			'level'      => self::LEVEL_WARNING,
+			'heading'    => $heading,
+			'text'       => $text,
+			'links'      => $links,
+			'persistent' => $is_unrecorded,
+		];
+	}
+
+	/**
+	 * What happens to Stripe Billing payments while no subscriptions engine records them.
+	 *
+	 * The wording says "may": subscriptions on hold have collection paused at Stripe.
+	 *
+	 * @return string
+	 */
+	private function get_unrecorded_payments_text(): string {
+		return __( 'Stripe Billing may continue collecting payments. Check Payments > Transactions for successful charges. WooCommerce won\'t automatically create the missing renewal orders.', 'woocommerce-payments' );
+	}
+
+	/**
+	 * The link to the transactions list, where those payments show.
+	 *
+	 * @return array
+	 */
+	private function get_transactions_link(): array {
+		return [
+			'url'   => admin_url( 'admin.php?page=wc-admin&path=/payments/transactions' ),
+			'label' => __( 'View transactions', 'woocommerce-payments' ),
 		];
 	}
 
@@ -272,23 +319,6 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	 * @return array[]
 	 */
 	protected function get_install_links( ?string $plugin_file ): array {
-		if ( null !== $plugin_file && self::SUBSCRIPTIONS_PLUGIN_FILE !== $plugin_file ) {
-			return [
-				[
-					'url'   => '',
-					'label' => sprintf(
-						/* translators: %s: the folder WooCommerce Subscriptions is installed in. */
-						__( 'WooCommerce Subscriptions is installed in the folder "%s". Rename the folder to "woocommerce-subscriptions" before activating it.', 'woocommerce-payments' ),
-						dirname( $plugin_file )
-					),
-				],
-				[
-					'url'   => self::SUPPORT_URL,
-					'label' => __( 'Contact WooPayments support', 'woocommerce-payments' ),
-				],
-			];
-		}
-
 		if ( null !== $plugin_file ) {
 			if ( ! current_user_can( 'activate_plugin', $plugin_file ) ) {
 				return [
@@ -393,18 +423,12 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	}
 
 	/**
-	 * Whether the notice stays off this screen: plugin installs and updates run their own flows, and the page old
-	 * subscription screens redirect to shows the subscriptions disabler's own notice.
+	 * Whether the notice stays off this screen: plugin installs and updates run their own flows.
 	 *
 	 * @return bool
 	 */
 	protected function is_excluded_screen(): bool {
 		global $pagenow;
-
-		// Set by WC_Payments_Subscriptions_Disabler::redirect_to_admin_overview().
-		if ( ! empty( $_GET['wcpay_subscription_disabled'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			return true;
-		}
 
 		return in_array( $pagenow, [ 'update.php', 'update-core.php', 'plugin-install.php' ], true );
 	}
@@ -434,11 +458,13 @@ class WC_Payments_Subscriptions_Admin_Notices {
 					<?php endforeach; ?>
 				</p>
 			<?php endif; ?>
-			<p>
-				<a href="<?php echo esc_url( $hide_url ); ?>">
-					<?php echo esc_html( $is_warning ? __( 'Remind me in a week', 'woocommerce-payments' ) : __( 'Hide this message', 'woocommerce-payments' ) ); ?>
-				</a>
-			</p>
+			<?php if ( empty( $notice['persistent'] ) ) : ?>
+				<p>
+					<a href="<?php echo esc_url( $hide_url ); ?>">
+						<?php echo esc_html( $is_warning ? __( 'Remind me in a week', 'woocommerce-payments' ) : __( 'Hide this message', 'woocommerce-payments' ) ); ?>
+					</a>
+				</p>
+			<?php endif; ?>
 		</div>
 		<?php
 	}
@@ -493,7 +519,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	 * @return bool
 	 */
 	protected function is_bundled_subscriptions_enabled() {
-		$has_bundled_subs = WC_Payments_Features::is_wcpay_subscriptions_enabled() || WC_Payments_Features::is_stripe_billing_enabled();
+		$has_bundled_subs = '1' === get_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' ) || WC_Payments_Features::is_stripe_billing_enabled();
 
 		return $has_bundled_subs && ! class_exists( 'WC_Subscriptions' );
 	}

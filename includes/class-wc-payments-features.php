@@ -21,6 +21,10 @@ class WC_Payments_Features {
 	 *   - The next version of WooPayments.
 	 *   - The flag to be deleted.
 	 */
+	/**
+	 * Set while a store used the subscriptions feature that used to be built into WooPayments. No longer written,
+	 * but kept: it records that the store used the feature, and a downgrade reads it to load the feature again.
+	 */
 	const WCPAY_SUBSCRIPTIONS_FLAG_NAME                       = '_wcpay_feature_subscriptions';
 	const STRIPE_BILLING_FLAG_NAME                            = '_wcpay_feature_stripe_billing';
 	const WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME                   = '_wcpay_feature_woopay_express_checkout';
@@ -70,120 +74,49 @@ class WC_Payments_Features {
 	}
 
 	/**
-	 * Checks whether WCPay Subscriptions is enabled.
+	 * Whether the subscriptions feature that used to be built into WooPayments is enabled. It no longer exists.
 	 *
-	 * @return bool
+	 * The `wcpay_is_wcpay_subscriptions_enabled` filter still fires, as deprecated, but its result is ignored.
+	 *
+	 * @deprecated 11.5.0 WooPayments no longer includes a subscriptions feature. Use WooCommerce Subscriptions.
+	 *
+	 * @return bool Always false.
 	 */
 	public static function is_wcpay_subscriptions_enabled() {
-		// After completing the WooCommerce onboarding, check if the merchant has chosen Subscription product types and enable the feature flag.
-		if ( (bool) get_option( 'wcpay_check_subscriptions_eligibility_after_onboarding', false ) ) {
-			if ( defined( 'WC_VERSION' ) && version_compare( WC_VERSION, '7.9.0', '<' ) ) {
-				self::maybe_enable_wcpay_subscriptions_after_onboarding( [], get_option( 'woocommerce_onboarding_profile', [] ) );
-			}
+		_deprecated_function( __METHOD__, '11.5.0' );
 
-			delete_option( 'wcpay_check_subscriptions_eligibility_after_onboarding' );
-		}
-
-		/**
-		 * Allows filtering of whether WCPay Subscriptions is enabled.
-		 *
-		 * @since 3.9.0
-		 *
-		 * @param bool $enabled Whether WCPay Subscriptions is enabled.
-		 */
-		return apply_filters( 'wcpay_is_wcpay_subscriptions_enabled', '1' === get_option( self::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' ) );
-	}
-
-	/**
-	 * Returns whether the store is eligible to use WCPay Subscriptions (the free subscriptions bundled in WooPayments)
-	 *
-	 * Stores are eligible for the WCPay Subscriptions feature if:
-	 * 1. The store has existing WCPay Subscriptions, or
-	 * 2. The store has Stripe Billing product metadata on at least 1 product subscription product.
-	 *
-	 * @return bool
-	 */
-	public static function is_wcpay_subscriptions_eligible() {
-		/**
-		 * Check if they have at least 1 WCPay Subscription.
-		 *
-		 * Note: this is only possible if WCPay Subscriptions is enabled, otherwise the wcs_get_subscriptions function wouldn't exist.
-		 */
-		if ( function_exists( 'wcs_get_subscriptions' ) ) {
-			$wcpay_subscriptions = wcs_get_subscriptions(
-				[
-					'subscriptions_per_page' => 1,
-					'subscription_status'    => 'any',
-					'meta_query'             => [ // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_query
-						[
-							'key'     => '_wcpay_subscription_id',
-							'compare' => 'EXISTS',
-						],
-					],
-				]
-			);
-
-			if ( ( is_countable( $wcpay_subscriptions ) ? count( $wcpay_subscriptions ) : 0 ) > 0 ) {
-				return true;
-			}
-		}
-
-		/**
-		 * Check if they have at least 1 Stripe Billing enabled product.
-		 */
-		$stripe_billing_meta_query_handler = function ( $query, $query_vars ) {
-			if ( ! empty( $query_vars['stripe_billing_product'] ) ) {
-				$query['meta_query'][] = [
-					'key'     => '_wcpay_product_hash',
-					'compare' => 'EXISTS',
-				];
-			}
-
-			return $query;
-		};
-
-		add_filter( 'woocommerce_product_data_store_cpt_get_products_query', $stripe_billing_meta_query_handler, 10, 2 );
-
-		$subscription_products = wc_get_products(
-			[
-				'limit'                  => 1,
-				'type'                   => [ 'subscription', 'variable-subscription' ],
-				'status'                 => 'publish',
-				'return'                 => 'ids',
-				'stripe_billing_product' => 'true',
-			]
-		);
-
-		remove_filter( 'woocommerce_product_data_store_cpt_get_products_query', $stripe_billing_meta_query_handler, 10 );
-
-		if ( ( is_countable( $subscription_products ) ? count( $subscription_products ) : 0 ) > 0 ) {
-			return true;
-		}
+		// No translated message: this can run before translations load.
+		apply_filters_deprecated( 'wcpay_is_wcpay_subscriptions_enabled', [ false ], '11.5.0' );
 
 		return false;
 	}
 
 	/**
-	 * Checks whether the merchant has chosen Subscription product types during onboarding
-	 * WooCommerce and is elible for WCPay Subscriptions, if so, enables the feature flag.
+	 * Whether the store was eligible for the subscriptions feature that used to be built into WooPayments.
+	 *
+	 * @deprecated 11.5.0 WooPayments no longer includes a subscriptions feature. Use WooCommerce Subscriptions.
+	 *
+	 * @return bool Always false.
+	 */
+	public static function is_wcpay_subscriptions_eligible() {
+		_deprecated_function( __METHOD__, '11.5.0' );
+
+		return false;
+	}
+
+	/**
+	 * Turned on the subscriptions feature that used to be built into WooPayments after the WooCommerce onboarding.
 	 *
 	 * @since 6.2.0
+	 * @deprecated 11.5.0 WooPayments no longer includes a subscriptions feature. Does nothing.
 	 *
 	 * @param array $onboarding_data Onboarding data.
 	 * @param array $updated         Updated onboarding settings.
 	 *
 	 * @return void
 	 */
-	public static function maybe_enable_wcpay_subscriptions_after_onboarding( $onboarding_data, $updated ) {
-		if ( empty( $updated['product_types'] ) || ! is_array( $updated['product_types'] ) || ! in_array( 'subscriptions', $updated['product_types'], true ) ) {
-			return;
-		}
-
-		if ( ! self::is_wcpay_subscriptions_eligible() ) {
-			return;
-		}
-
-		update_option( self::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '1' );
+	public static function maybe_enable_wcpay_subscriptions_after_onboarding( $onboarding_data, $updated ) { // phpcs:ignore VariableAnalysis.CodeAnalysis.VariableAnalysis.UnusedVariable -- The signature stays for callers.
+		_deprecated_function( __METHOD__, '11.5.0' );
 	}
 
 	/**
@@ -323,23 +256,16 @@ class WC_Payments_Features {
 	}
 
 	/**
-	 * Checks whether the merchant is using WCPay Subscription or opted into Stripe Billing.
+	 * Checks whether new subscriptions are billed through Stripe Billing.
 	 *
-	 * Note: Stripe Billing is only used when the merchant is using WooCommerce Subscriptions and turned it on or is still using WCPay Subscriptions.
+	 * That is the case when WooCommerce Subscriptions is active and the merchant turned the Stripe Billing setting on.
+	 * Subscriptions already linked to Stripe Billing are handled per subscription, whatever this returns.
 	 *
 	 * @return bool
 	 */
 	public static function should_use_stripe_billing() {
 		// We intentionally check for the existence of the 'WC_Subscriptions' class here as we want to confirm the Plugin is active.
-		if ( self::is_wcpay_subscriptions_enabled() && ! class_exists( 'WC_Subscriptions' ) ) {
-			return true;
-		}
-
-		if ( self::is_stripe_billing_enabled() && class_exists( 'WC_Subscriptions' ) ) {
-			return true;
-		}
-
-		return false;
+		return self::is_stripe_billing_enabled() && class_exists( 'WC_Subscriptions' );
 	}
 
 	/**

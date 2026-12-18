@@ -100,11 +100,27 @@ class WC_Payments_Invoice_Service {
 			return;
 		}
 
-		if ( WC_Payments_Features::should_use_stripe_billing() ) {
+		// The same stores as before the built-in engine was removed: Stripe Billing on with WooCommerce Subscriptions, or
+		// the built-in option on without it (no engine now, or another copy of the core).
+		$is_built_in_store = '1' === get_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' ) && ! class_exists( 'WC_Subscriptions' );
+		if ( WC_Payments_Features::should_use_stripe_billing() || $is_built_in_store ) {
 			add_action( 'woocommerce_order_payment_status_changed', [ $this, 'maybe_record_invoice_payment' ], 10, 1 );
 			add_action( 'woocommerce_renewal_order_payment_complete', [ $this, 'maybe_record_invoice_payment' ], 11, 1 );
-			add_action( self::RECORD_INVOICE_PAYMENT_RETRY_HOOK, [ $this, 'retry_record_invoice_payment' ], 10, 1 );
 		}
+
+		// Only already-queued retries run this, so it is always registered: without a callback Action Scheduler would
+		// fail them for good. With no subscriptions engine the callback puts them back in the queue instead.
+		add_action( self::RECORD_INVOICE_PAYMENT_RETRY_HOOK, [ $this, 'retry_record_invoice_payment' ], 10, 1 );
+	}
+
+	/**
+	 * Whether a subscriptions engine runs: its API is loaded, the rule BundledSubscriptionsStateService::get_engine()
+	 * uses. A stopped WooCommerce Subscriptions still defines its classes, but not its API.
+	 *
+	 * @return bool
+	 */
+	protected function has_subscriptions_api(): bool {
+		return function_exists( 'wcs_get_subscriptions' );
 	}
 
 	/**
@@ -510,7 +526,17 @@ class WC_Payments_Invoice_Service {
 	 * @param array $payload Scheduled payload with order_id, subscription_id, invoice_id and attempt.
 	 */
 	public function retry_record_invoice_payment( $payload ) {
-		if ( ! is_array( $payload ) || ! function_exists( 'wcs_get_subscription' ) ) {
+		if ( ! is_array( $payload ) ) {
+			return;
+		}
+
+		// Without a subscriptions engine the subscription cannot be read. Completing the job would drop the record of a
+		// store payment Stripe does not know about, and Stripe could then collect the invoice again, so try again later.
+		if ( ! $this->has_subscriptions_api() ) {
+			$action_scheduler_service = WC_Payments::get_action_scheduler_service();
+			if ( $action_scheduler_service ) {
+				$action_scheduler_service->schedule_job( time() + DAY_IN_SECONDS, self::RECORD_INVOICE_PAYMENT_RETRY_HOOK, [ $payload ] );
+			}
 			return;
 		}
 

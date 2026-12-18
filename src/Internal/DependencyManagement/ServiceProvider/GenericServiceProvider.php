@@ -23,6 +23,8 @@ use WCPay\Internal\Service\OrderService;
 use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
 use WCPay\Internal\Service\SessionService;
 use WCPay\Internal\Service\SettingsRedirectService;
+use WCPay\Internal\Service\StripeBillingOrderPaymentGuardService;
+use WCPay\Internal\Service\SubscriptionProductGuardService;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
 /**
@@ -44,6 +46,8 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		SettingsRedirectService::class,
 		TranslationsLoader::class,
 		BundledSubscriptionsStateService::class,
+		StripeBillingOrderPaymentGuardService::class,
+		SubscriptionProductGuardService::class,
 	];
 
 	/**
@@ -90,6 +94,12 @@ class GenericServiceProvider extends AbstractServiceProvider {
 			->addArgument( HooksProxy::class );
 
 		$container->addShared( BundledSubscriptionsStateService::class )
+			->addArgument( LegacyProxy::class );
+
+		$container->addShared( StripeBillingOrderPaymentGuardService::class )
+			->addArgument( LegacyProxy::class );
+
+		$container->addShared( SubscriptionProductGuardService::class )
 			->addArgument( LegacyProxy::class );
 	}
 }

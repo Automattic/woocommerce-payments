@@ -11,6 +11,7 @@ includes:
     - vendor/woocommerce/php-stubs/stubs/woocommerce-points-and-rewards/latest.neon
     - vendor/woocommerce/php-stubs/stubs/woocommerce-pre-orders/latest.neon
     - vendor/woocommerce/php-stubs/stubs/woocommerce-product-addons/latest.neon
+    - vendor/woocommerce/php-stubs/stubs/woocommerce-subscriptions/latest.neon
 
 parameters:
     level: 5
@@ -44,6 +45,3 @@ parameters:
         - dev/phpstan-wcpay-constants.php
         - dev/phpstan-abilities-stubs.php
         - dev/phpstan-woocommerce-internal-stubs.php
-
-    scanDirectories:
-        - vendor/woocommerce/subscriptions-core

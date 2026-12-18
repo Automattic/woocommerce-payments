@@ -47,13 +47,11 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_admin_hooks_dismiss_notice_and_register_retired_assets(): void {
+	public function test_admin_hooks_dismiss_notice(): void {
 		$merchant_id = self::factory()->user->create( [ 'role' => 'administrator' ] );
 		wp_set_current_user( $merchant_id );
 		remove_all_actions( 'admin_init' );
-		remove_all_actions( 'admin_enqueue_scripts' );
 		$this->make_coordinator()->init_hooks();
-		$this->assert_retired_assets_are_available_to_admin_enqueue_consumers();
 
 		$redirect          = new RuntimeException( 'Notice redirect' );
 		$redirect_location = null;
@@ -99,50 +97,6 @@ class WC_Payments_Admin_Notices_Test extends WCPAY_UnitTestCase {
 
 	private static function interrupt_redirect( RuntimeException $redirect ): string {
 		throw $redirect;
-	}
-
-	private function assert_retired_assets_are_available_to_admin_enqueue_consumers(): void {
-		$registry_keys       = [ 'wp_scripts', 'wp_styles' ];
-		$previous_registries = [];
-		foreach ( $registry_keys as $key ) {
-			if ( array_key_exists( $key, $GLOBALS ) ) {
-				$previous_registries[ $key ] = $GLOBALS[ $key ];
-			}
-		}
-
-		try {
-			$GLOBALS['wp_scripts'] = new WP_Scripts(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate asset registration.
-			$GLOBALS['wp_styles']  = new WP_Styles(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolate asset registration.
-
-			$available = [];
-			add_action(
-				'admin_enqueue_scripts',
-				static function () use ( &$available ) {
-					foreach ( [ 'WCPAY_TEST_TO_LIVE_NOTICE', 'WCPAY_POST_KYC_ACTIVATION_NOTICE' ] as $handle ) {
-						$available[ $handle ] = [ wp_script_is( $handle, 'registered' ), wp_style_is( $handle, 'registered' ) ];
-					}
-				},
-				9
-			);
-			/** Registers and enqueues assets for a WordPress admin screen. */
-			do_action( 'admin_enqueue_scripts', 'index.php' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
-
-			$this->assertSame(
-				[
-					'WCPAY_TEST_TO_LIVE_NOTICE'        => [ true, true ],
-					'WCPAY_POST_KYC_ACTIVATION_NOTICE' => [ true, true ],
-				],
-				$available
-			);
-		} finally {
-			foreach ( $registry_keys as $key ) {
-				if ( array_key_exists( $key, $previous_registries ) ) {
-					$GLOBALS[ $key ] = $previous_registries[ $key ];
-				} else {
-					unset( $GLOBALS[ $key ] );
-				}
-			}
-		}
 	}
 
 	private function make_coordinator(): WC_Payments_Admin_Notices {
