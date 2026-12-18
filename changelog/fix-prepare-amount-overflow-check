@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Add an overflow check to `WC_Payments_Utils::prepare_amount()` and throw `Amount_Too_Large_Exception` when an order total exceeds `PHP_INT_MAX`, preventing arbitrary integer casts. Backported from the 11.3.1 release branch (originally in "Improve checkout and subscription checks"); most other changes from that commit were already on `develop`.
