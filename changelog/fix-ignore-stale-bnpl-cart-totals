@@ -1,0 +1,3 @@
+Significance: patch
+Type: fix
+Comment: fix: Ignore late cart totals in the unreleased buy now, pay later update from #12689.

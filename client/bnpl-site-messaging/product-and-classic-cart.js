@@ -182,8 +182,10 @@ jQuery( async function ( $ ) {
 	let cartTotalContainer = document.getElementById(
 		'payment-method-message'
 	);
+	let latestCartUpdateId = 0;
 
 	$( document.body ).on( 'updated_cart_totals', async () => {
+		const updateId = ++latestCartUpdateId;
 		const container = document.getElementById( 'payment-method-message' );
 		const isRerendered = container !== cartTotalContainer;
 		cartTotalContainer = container;
@@ -193,10 +195,24 @@ jQuery( async function ( $ ) {
 			'<div class="pmme-loading"></div>'
 		);
 		$( '#payment-method-message' ).hide();
-		window.wcpayStripeSiteMessaging.cartTotal =
+		const cartTotal =
 			renderedCartTotal || ( await bnplGetCartTotal() ).total;
+		if ( updateId !== latestCartUpdateId ) {
+			return;
+		}
+
+		// Emptying the cart removes the container without firing `updated_cart_totals`.
+		if ( ! container?.isConnected ) {
+			return;
+		}
+
+		window.wcpayStripeSiteMessaging.cartTotal = cartTotal;
 		initializeBnplSiteMessaging().then( () => {
 			setTimeout( () => {
+				if ( updateId !== latestCartUpdateId ) {
+					return;
+				}
+
 				$( '.pmme-loading' ).remove();
 				$( '#payment-method-message' ).show();
 				$( '#payment-method-message' ).addClass( 'pmme-updated' );
