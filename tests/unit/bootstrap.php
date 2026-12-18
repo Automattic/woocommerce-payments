@@ -68,6 +68,10 @@ function _manually_load_plugin() {
 
 	require $_plugin_dir . 'woocommerce-payments.php';
 
+	// Keep wcpay_init_subscriptions_core() from starting the subscriptions-core package while WordPress loads.
+	add_filter( 'wcpay_is_wcpay_subscriptions_enabled', '__return_false' );
+	add_action( 'plugins_loaded', 'wcpay_tests_load_subscriptions_mocks', 1 );
+
 	require_once $_plugin_dir . 'includes/class-wc-payments-db.php';
 	require_once $_plugin_dir . 'includes/wc-payment-api/models/class-wc-payments-api-charge.php';
 	require_once $_plugin_dir . 'includes/wc-payment-api/models/class-wc-payments-api-abstract-intention.php';
@@ -171,9 +175,12 @@ if ( defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70400 ) {
  * Init'ing the subscriptions-core loads all subscriptions class and hooks, which breaks existing WCPAY unit tests.
  * WCPAY already mocks the WC Subscriptions classes/functions it needs so there's no need to load them anyway.
  *
- * This function should only be used to load any mocked Subscriptions Core classes that need to be loaded before the PHPUnit FileLoader.
+ * This function runs right after wcpay_init_subscriptions_core(), which saw the feature as off and did nothing. It
+ * should only be used to load any mocked Subscriptions Core classes that need to be loaded before the PHPUnit FileLoader.
  */
-function wcpay_init_subscriptions_core() {
+function wcpay_tests_load_subscriptions_mocks() {
+	remove_filter( 'wcpay_is_wcpay_subscriptions_enabled', '__return_false' );
+
 	require_once __DIR__ . '/helpers/class-wcs-helper-background-repairer.php';
 	require_once __DIR__ . '/helpers/class-wc-helper-subscriptions.php';
 	require_once __DIR__ . '/helpers/class-wc-subscriptions-change-payment-gateway.php';

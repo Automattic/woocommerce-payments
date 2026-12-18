@@ -232,24 +232,14 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 				}
 			}
 
-			// Check if specified $plugin_name is active on a multisite installation via site wide plugins.
-			if ( is_multisite() ) {
-				$plugins = get_site_option( 'active_sitewide_plugins' );
-				if ( isset( $plugins[ $plugin_slug ] ) ) {
-					return true;
-				}
+			// Finally check if specified $plugin_name is active, on this site or network-wide. WooCommerce's
+			// PluginsHelper::is_plugin_active() gives the same answer for a plugin path, but only after get_plugins() has
+			// read the header of every plugin file.
+			if ( ! function_exists( 'is_plugin_active' ) ) {
+				include_once ABSPATH . 'wp-admin/includes/plugin.php';
 			}
 
-			// Finally check if specified $plugin_name is active.
-			if ( class_exists( 'Automattic\WooCommerce\Admin\PluginsHelper' ) ) {
-				return Automattic\WooCommerce\Admin\PluginsHelper::is_plugin_active( $plugin_slug );
-			} else {
-				if ( ! function_exists( 'is_plugin_active' ) ) {
-					include_once ABSPATH . 'wp-admin/includes/plugin.php';
-				}
-
-				return is_plugin_active( $plugin_slug );
-			}
+			return is_plugin_active( $plugin_slug );
 		};
 
 		$is_subscriptions_active = $is_plugin_active( 'woocommerce-subscriptions' );
