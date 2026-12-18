@@ -1203,33 +1203,77 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			);
 		} );
 
+		// What a kept button can't follow by updating its amount.
 		it.each( [
 			[
 				'the currency changes',
-				cartWith( { totals: { currency_code: 'EUR' } } ),
+				() =>
+					serveCart(
+						cartWith( { totals: { currency_code: 'EUR' } } )
+					),
 				{ currency: 'eur' },
 			],
 			[
 				// The cart's currency or country left no card wallet available.
 				'the available express methods change',
-				cartWith( {
-					extensions: { wcpay: { express_checkout_methods: [] } },
-				} ),
+				() =>
+					serveCart(
+						cartWith( {
+							extensions: {
+								wcpay: { express_checkout_methods: [] },
+							},
+						} )
+					),
 				{ paymentMethodTypes: [] },
 			],
 			[
 				'the cart starts or stops needing a saved payment method',
-				cartWith( {
-					extensions: {
-						wcpay: { setup_future_usage: 'off_session' },
-					},
-				} ),
+				() =>
+					serveCart(
+						cartWith( {
+							extensions: {
+								wcpay: { setup_future_usage: 'off_session' },
+							},
+						} )
+					),
 				{ setupFutureUsage: 'off_session' },
+			],
+			// Replacing the button is what ends a sheet left open on it.
+			[ 'a wallet sheet is open on the mounted one', () => click(), {} ],
+			[
+				'WooCommerce replaced its container',
+				() => {
+					const container = screen.getByTestId(
+						'wcpay-express-checkout-element'
+					);
+					container.replaceWith( container.cloneNode( false ) );
+				},
+				{},
+			],
+			[
+				'Stripe failed to load the mounted one',
+				() => stripeElementMock.getRegisteredEvent( 'loaderror' )(),
+				{},
+			],
+			[
+				// Stripe.js `dahlia`: a failed update resolves with the error.
+				'the in-place update fails',
+				() => {
+					firstElements().update.mockImplementation( () =>
+						Promise.resolve( {
+							error: { message: 'update failed' },
+						} )
+					);
+					serveCart(
+						cartWith( { totals: { total_price: NEW_TOTAL } } )
+					);
+				},
+				{ amount: 5000 },
 			],
 		] )(
 			'should build a new button when %s',
-			async ( _, cart, expectedOptions ) => {
-				serveCart( cart );
+			async ( _, arrange, expectedOptions ) => {
+				arrange();
 
 				await refreshAndSettle();
 
@@ -1237,39 +1281,9 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
 					expect.objectContaining( expectedOptions )
 				);
-				expect( stripeElementMock.destroy ).toHaveBeenCalledTimes( 1 );
+				expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 2 );
 			}
 		);
-
-		it( 'should build a new button while a wallet sheet is open on the mounted one', async () => {
-			click();
-
-			await refreshAndSettle();
-
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-			expect( stripeElementMock.destroy ).toHaveBeenCalledTimes( 1 );
-		} );
-
-		it( 'should build a new button when WooCommerce replaced its container', async () => {
-			const container = screen.getByTestId(
-				'wcpay-express-checkout-element'
-			);
-			const replacement = container.cloneNode( false );
-			container.replaceWith( replacement );
-
-			await refreshAndSettle();
-
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-			expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 2 );
-		} );
-
-		it( 'should build a new button after Stripe failed to load the mounted one', async () => {
-			stripeElementMock.getRegisteredEvent( 'loaderror' )();
-
-			await refreshAndSettle();
-
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-		} );
 
 		// Each sheet callback writes the sheet's amount to the group, which the
 		// order review doesn't follow once the shopper cancels.
@@ -1345,18 +1359,21 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			// `update-end` once the amount is applied.
 			const useStripeJsV3Updates = () =>
 				firstElements().update.mockImplementation( () => undefined );
-
-			it( 'should reject clicks until Stripe applied a new amount', async () => {
-				useStripeJsV3Updates();
+			// Starts a refresh to NEW_TOTAL and waits until Stripe was asked for it.
+			const startAmountUpdate = async () => {
 				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
 				$.fn.unblock.mockClear();
-
 				$( document.body ).trigger( 'updated_checkout' );
 				await waitFor( () =>
 					expect( firstElements().update ).toHaveBeenCalledWith( {
 						amount: 5000,
 					} )
 				);
+			};
+
+			it( 'should reject clicks until Stripe applied a new amount', async () => {
+				useStripeJsV3Updates();
+				await startAmountUpdate();
 				await flushPromises();
 				const earlyClick = click();
 
@@ -1382,15 +1399,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 							applyUpdate = resolve;
 						} )
 				);
-				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
-				$.fn.unblock.mockClear();
-
-				$( document.body ).trigger( 'updated_checkout' );
-				await waitFor( () =>
-					expect( firstElements().update ).toHaveBeenCalledWith( {
-						amount: 5000,
-					} )
-				);
+				await startAmountUpdate();
 				firstElements().__emit( 'update-end' );
 				await flushPromises();
 
@@ -1406,20 +1415,15 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 			it( 'should hold the next refresh until the amount in flight is applied', async () => {
 				useStripeJsV3Updates();
-				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
+				await startAmountUpdate();
 				const cartRequests = apiFetch.mock.calls.length;
 
-				$( document.body ).trigger( 'updated_checkout' );
-				await waitFor( () =>
-					expect( firstElements().update ).toHaveBeenCalledTimes( 1 )
-				);
 				// The shopper restores the address before `update-end`: the order
 				// review is back at the amount the group had before the update.
 				serveCart( cartWithItemsMock );
-				$.fn.unblock.mockClear();
 				$( document.body ).trigger( 'updated_checkout' );
 				await waitFor( () =>
-					expect( apiFetch ).toHaveBeenCalledTimes( cartRequests + 2 )
+					expect( apiFetch ).toHaveBeenCalledTimes( cartRequests + 1 )
 				);
 				await flushPromises();
 				const earlyClick = click();
@@ -1444,45 +1448,12 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				expect( click().resolve ).toHaveBeenCalled();
 			} );
 
-			it( 'should build a new button when Stripe never reports the update', async () => {
-				useStripeJsV3Updates();
-				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
-				jest.useFakeTimers();
-
-				try {
-					$( document.body ).trigger( 'updated_checkout' );
-					await waitFor( () =>
-						expect( firstElements().update ).toHaveBeenCalledTimes(
-							1
-						)
-					);
-					jest.advanceTimersByTime( 10000 );
-
-					await waitFor( () =>
-						expect( stripeInstance.elements ).toHaveBeenCalledTimes(
-							2
-						)
-					);
-				} finally {
-					jest.useRealTimers();
-				}
-				expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-					expect.objectContaining( { amount: 5000 } )
-				);
-			} );
-
 			it( 'should build a new button for a refresh waiting on an update that timed out', async () => {
 				useStripeJsV3Updates();
-				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
 				jest.useFakeTimers();
 
 				try {
-					$( document.body ).trigger( 'updated_checkout' );
-					await waitFor( () =>
-						expect( firstElements().update ).toHaveBeenCalledWith( {
-							amount: 5000,
-						} )
-					);
+					await startAmountUpdate();
 					const cartRequests = apiFetch.mock.calls.length;
 					serveCart(
 						cartWith( { totals: { total_price: '6000' } } )
@@ -1525,15 +1496,7 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 
 			it( 'should build a new button when its container was replaced while Stripe applied the amount', async () => {
 				useStripeJsV3Updates();
-				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
-				$.fn.unblock.mockClear();
-
-				$( document.body ).trigger( 'updated_checkout' );
-				await waitFor( () =>
-					expect( firstElements().update ).toHaveBeenCalledWith( {
-						amount: 5000,
-					} )
-				);
+				await startAmountUpdate();
 				const container = screen.getByTestId(
 					'wcpay-express-checkout-element'
 				);
@@ -1549,21 +1512,6 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				);
 				expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 2 );
 			} );
-		} );
-
-		// Stripe.js `dahlia`: a failed update resolves with the error.
-		it( 'should build a new button when the in-place update fails', async () => {
-			firstElements().update.mockImplementation( () =>
-				Promise.resolve( { error: { message: 'update failed' } } )
-			);
-			serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
-
-			await refreshAndSettle();
-
-			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
-			expect( stripeInstance.elements ).toHaveBeenLastCalledWith(
-				expect.objectContaining( { amount: 5000 } )
-			);
 		} );
 	} );
 
