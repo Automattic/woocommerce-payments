@@ -70,7 +70,7 @@ function _manually_load_plugin() {
 
 	// Keep wcpay_init_subscriptions_core() from starting the subscriptions-core package while WordPress loads.
 	add_filter( 'wcpay_is_wcpay_subscriptions_enabled', '__return_false' );
-	add_action( 'plugins_loaded', 'wcpay_tests_load_subscriptions_mocks', 0 );
+	add_action( 'plugins_loaded', 'wcpay_tests_load_subscriptions_mocks', 1 );
 
 	require_once $_plugin_dir . 'includes/class-wc-payments-db.php';
 	require_once $_plugin_dir . 'includes/wc-payment-api/models/class-wc-payments-api-charge.php';
