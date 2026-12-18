@@ -22,6 +22,38 @@ jest.mock( 'wcpay/checkout/woopay/connect/woopay-connect-iframe', () => ( {
 	appendWooPayConnectIframe: jest.fn(),
 } ) );
 
+describe( 'WoopayConnect iframe injection', () => {
+	afterEach( () => {
+		document.body.innerHTML = '';
+		getConfig.mockReset();
+	} );
+
+	it( 'appends the connect iframe to a hidden container when none is injected', () => {
+		let connect;
+		let appendWooPayConnectIframe;
+		jest.isolateModules( () => {
+			require( 'wcpay/checkout/woopay/connect/connect-utils' ).getConnectIframeInjectedState.mockReturnValueOnce(
+				'NOT_INJECTED'
+			);
+			( {
+				appendWooPayConnectIframe,
+			} = require( 'wcpay/checkout/woopay/connect/woopay-connect-iframe' ) );
+			const WoopayConnect = require( '../woopay-connect' ).default;
+			connect = new WoopayConnect();
+		} );
+
+		const container = document.getElementById(
+			'woopay-connect-iframe-container'
+		);
+		expect( container.parentElement ).toBe( document.body );
+		expect( container.style.visibility ).toBe( 'hidden' );
+		expect( appendWooPayConnectIframe ).toHaveBeenCalledTimes( 1 );
+		expect( appendWooPayConnectIframe ).toHaveBeenCalledWith( container );
+
+		connect.detachMessageListener();
+	} );
+} );
+
 describe( 'WoopayConnect origin validation', () => {
 	let WoopayConnect;
 	let connect;

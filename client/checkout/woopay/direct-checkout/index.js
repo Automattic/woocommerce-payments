@@ -7,10 +7,8 @@ import { addAction } from '@wordpress/hooks';
  * Internal dependencies
  */
 import { WC_STORE_CART } from 'wcpay/checkout/constants';
-import {
-	debounce,
-	waitMilliseconds,
-} from 'wcpay/checkout/woopay/direct-checkout/utils';
+import { waitMilliseconds } from 'wcpay/checkout/woopay/direct-checkout/utils';
+import debounce from 'wcpay/express-checkout/shortcode-buttons-express/debounce';
 import WooPayDirectCheckout from 'wcpay/checkout/woopay/direct-checkout/woopay-direct-checkout';
 import { shouldSkipWooPay } from 'wcpay/checkout/woopay/utils';
 
@@ -62,7 +60,7 @@ const getCartStore = () => ( {
  * Prefetches the WooPay session again once the cart settles.
  * Several events often report the same change, so this waits for them to stop.
  */
-const refreshAfterCartChange = debounce( handleWooPayDirectCheckout, 400 );
+const refreshAfterCartChange = debounce( 400, handleWooPayDirectCheckout );
 
 /**
  * The prefetched session carries a copy of the cart, which WooPay shows first.
@@ -81,7 +79,7 @@ const handleCartChange = () => {
  *
  * @type {Function} The debounced callback function.
  */
-const debounceSetItemQtyCallback = debounce( async ( { product } ) => {
+const debounceSetItemQtyCallback = debounce( 400, async ( { product } ) => {
 	WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched();
 	if ( ! ( await shouldPrefetchEncryptedSessionData() ) ) {
 		return;
@@ -108,7 +106,7 @@ const debounceSetItemQtyCallback = debounce( async ( { product } ) => {
 		// Only prefetch the WooPay session data if the item's quantity is updated.
 		handleCartChange();
 	}
-}, 400 );
+} );
 
 /**
  * The callback function to be called when an item is removed from the cart.
