@@ -71,6 +71,24 @@ class WCPay_Multi_Currency_Utils_Tests extends WCPAY_UnitTestCase {
 		$this->assertTrue( $this->utils->is_call_in_backtrace( [ 'WCPay_Multi_Currency_Utils_Tests->test_is_call_in_backtrace_return_true' ] ) );
 	}
 
+	public function test_is_class_loaded_never_autoloads() {
+		$autoloaded = [];
+		$probe      = static function ( $class_name ) use ( &$autoloaded ) {
+			$autoloaded[] = $class_name;
+		};
+		spl_autoload_register( $probe, true, true );
+		try {
+			$loaded_class    = $this->utils->is_class_loaded( WC_Order::class );
+			$undefined_class = $this->utils->is_class_loaded( 'WCPay_Multi_Currency_Utils_Tests_Undefined_Class' );
+		} finally {
+			spl_autoload_unregister( $probe );
+		}
+
+		$this->assertTrue( $loaded_class );
+		$this->assertFalse( $undefined_class );
+		$this->assertSame( [], $autoloaded );
+	}
+
 	public function test_is_page_with_vars_return_false() {
 		$this->assertFalse( $this->utils->is_page_with_vars( [ 'test' ], [ 'test' ] ) );
 	}

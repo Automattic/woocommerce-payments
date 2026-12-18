@@ -281,6 +281,30 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 		$this->assertSame( '#' . $user_id, $context['WP_USER'] );
 	}
 
+	public function test_logger_context_does_not_reenter_user_detection() {
+		$user_id                  = self::factory()->user->create();
+		$calls                    = 0;
+		$context_during_detection = null;
+		$detect_user_and_log      = function ( $user ) use ( $user_id, &$calls, &$context_during_detection ) {
+			// Bail on re-entry so a regression fails the assertion below instead of exhausting the stack.
+			if ( ++$calls > 1 ) {
+				return $user;
+			}
+			$context_during_detection = $this->sut->get_context();
+			return $user_id;
+		};
+		add_filter( 'determine_current_user', $detect_user_and_log, 100 );
+		// Forget the current user so WordPress runs `determine_current_user` again; tear_down() resets it.
+		$GLOBALS['current_user'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+
+		wp_get_current_user();
+		remove_filter( 'determine_current_user', $detect_user_and_log, 100 );
+
+		$this->assertSame( 1, $calls );
+		$this->assertArrayNotHasKey( 'WP_USER', $context_during_detection );
+		$this->assertSame( '#' . $user_id, $this->sut->get_context()['WP_USER'] );
+	}
+
 	/**
 	 * @dataProvider provider_logger_context_redacts_url_query
 	 */

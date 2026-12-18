@@ -158,8 +158,14 @@ class LoggerContext {
 	 * @return void
 	 */
 	private function init_context() {
-		// Keeps personal data out of the logs.
-		$this->set_value( 'WP_USER', is_user_logged_in() ? '#' . get_current_user_id() : 'Guest (non logged-in user)' );
+		// Reading the user while WordPress is still determining it re-enters the `determine_current_user`
+		// filter, and an entry logged from that filter (WooPay rejects requests there) then recurses until
+		// PHP runs out of stack. Leave the context uninitialized instead, so the next entry records the user.
+		$is_user_known = ! doing_filter( 'determine_current_user' );
+		if ( $is_user_known ) {
+			// Keeps personal data out of the logs.
+			$this->set_value( 'WP_USER', is_user_logged_in() ? '#' . get_current_user_id() : 'Guest (non logged-in user)' );
+		}
 		// Redact before sanitizing, which turns "<" into "&lt;" and so splits one value across two query parameters.
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
 		$this->set_value( 'HTTP_REFERER', sanitize_text_field( $this->redact_url_query( wp_unslash( $_SERVER['HTTP_REFERER'] ?? '--' ) ) ) );
@@ -184,7 +190,7 @@ class LoggerContext {
 
 		$this->set_value( 'WOOPAYMENTS_MODE', $woopayments_mode );
 
-		$this->context_initialized = true;
+		$this->context_initialized = $is_user_known;
 	}
 
 	/**

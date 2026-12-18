@@ -367,6 +367,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	 * Post-test teardown
 	 */
 	public function tear_down() {
+		WC_Payments::get_action_scheduler_service()->reset_scheduled_in_request();
 		parent::tear_down();
 
 		// Restore the cache service in the main class.
@@ -1477,6 +1478,49 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( [ 'card' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
 		$this->assertSame( [ 'card', 'affirm' ], array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits() ) );
+	}
+
+	/**
+	 * @dataProvider provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods
+	 *
+	 * @param bool     $in_admin               Whether the list is built in an admin context, which skips the currency check.
+	 * @param int      $expected_country_reads How many times the account's country is read.
+	 * @param string[] $expected_ids           The enabled payment method IDs.
+	 */
+	public function test_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods( bool $in_admin, int $expected_country_reads, array $expected_ids ) {
+		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
+		if ( $in_admin ) {
+			// The WordPress test case's tear_down resets the screen.
+			set_current_screen( 'dashboard' );
+		}
+
+		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
+		$this->mock_wcpay_account->expects( $this->exactly( $expected_country_reads ) )->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
+		$this->mock_wcpay_account
+			->method( 'get_cached_account_data' )
+			->willReturn(
+				[
+					'capabilities' => [
+						'card_payments'       => 'active',
+						'affirm_payments'     => 'active',
+						'bancontact_payments' => 'active',
+					],
+				]
+			);
+		// At checkout, a method that fails a check must not end the loop: Affirm's minimum is 35 USD and Bancontact only takes EUR.
+		$this->card_gateway->settings['upe_enabled_payment_method_ids'] = [ Payment_Method::AFFIRM, Payment_Method::BANCONTACT, Payment_Method::CARD ];
+		$this->set_checkout_cart_total( 10 );
+
+		$this->assertSame( $expected_ids, array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
+	}
+
+	public function provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods(): array {
+		return [
+			// Once for the country each method is checked against, once to work out the domestic currency.
+			'checkout' => [ false, 2, [ 'card' ] ],
+			// The amount limits and the currency check are skipped, so the domestic currency is not worked out.
+			'admin'    => [ true, 1, [ 'affirm', 'bancontact', 'card' ] ],
+		];
 	}
 
 	/**
@@ -3052,6 +3096,124 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 0.853, $order->get_meta( '_wcpay_multi_currency_stripe_exchange_rate' ) );
 	}
 
+	public function test_attach_exchange_info_to_order_fetches_the_requested_charge_when_another_was_remembered() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::EURO );
+		$order->save();
+
+		$this->mock_wcpay_account
+			->expects( $this->once() )
+			->method( 'get_account_default_currency' )
+			->willReturn( 'usd' );
+
+		// A reused gateway (CLI, cron, renewals) still remembers the previous intent's charge, with its own rate.
+		$intent_charge = new ReflectionProperty( $this->card_gateway, 'intent_charge' );
+		$intent_charge->setAccessible( true );
+		$intent_charge->setValue(
+			$this->card_gateway,
+			WC_Helper_Intention::create_charge(
+				[
+					'id'                  => 'ch_previous',
+					'balance_transaction' => [
+						'id'            => 'txn_previous',
+						'exchange_rate' => 0.65,
+					],
+				]
+			)
+		);
+
+		$charge_request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_mock' );
+		$charge_request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.853 ] ] );
+
+		$this->card_gateway->attach_exchange_info_to_order( $order, 'ch_mock' );
+
+		$this->assertEquals( 0.853, wc_get_order( $order->get_id() )->get_meta( '_wcpay_multi_currency_stripe_exchange_rate' ) );
+	}
+
+	public function test_attach_exchange_info_to_order_fetches_the_charge_when_its_request_filter_has_a_callback() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::EURO );
+		$order->save();
+
+		$this->mock_wcpay_account
+			->expects( $this->once() )
+			->method( 'get_account_default_currency' )
+			->willReturn( 'usd' );
+
+		// The intent's charge carries a usable rate, which would normally save the fetch.
+		$intent_charge = new ReflectionProperty( $this->card_gateway, 'intent_charge' );
+		$intent_charge->setAccessible( true );
+		$intent_charge->setValue(
+			$this->card_gateway,
+			WC_Helper_Intention::create_charge( [ 'balance_transaction' => [ 'exchange_rate' => 0.65 ] ] )
+		);
+
+		$filter_calls = 0;
+		add_filter(
+			'wcpay_get_charge_request',
+			function ( $request ) use ( &$filter_calls ) {
+				++$filter_calls;
+				return $request;
+			}
+		);
+		$charge_request = $this->mock_wcpay_request( Get_Charge::class, 1, 'ch_mock' );
+		$charge_request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( [ 'balance_transaction' => [ 'exchange_rate' => 0.853 ] ] );
+
+		$this->card_gateway->attach_exchange_info_to_order( $order, 'ch_mock' );
+
+		$this->assertSame( 1, $filter_calls );
+		$this->assertEquals( 0.853, wc_get_order( $order->get_id() )->get_meta( '_wcpay_multi_currency_stripe_exchange_rate' ) );
+	}
+
+	/**
+	 * The gateway must not keep the intent charge once the exchange rate is attached, whichever way that returns.
+	 *
+	 * @dataProvider provider_attach_exchange_info_to_order_return_paths
+	 *
+	 * @param string $charge_id        ID of the charge to attach the exchange rate from.
+	 * @param string $order_currency   The order currency.
+	 * @param string $account_currency The account default currency.
+	 */
+	public function test_attach_exchange_info_to_order_clears_the_intent_charge( string $charge_id, string $order_currency, string $account_currency ) {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( $order_currency );
+		$order->save();
+
+		$this->mock_wcpay_account
+			->method( 'get_account_default_currency' )
+			->willReturn( $account_currency );
+		$this->mock_wcpay_request( Get_Charge::class, 0 );
+
+		$intent_charge = new ReflectionProperty( $this->card_gateway, 'intent_charge' );
+		$intent_charge->setAccessible( true );
+		$intent_charge->setValue(
+			$this->card_gateway,
+			WC_Helper_Intention::create_charge( [ 'balance_transaction' => [ 'exchange_rate' => 0.65 ] ] )
+		);
+
+		$this->card_gateway->attach_exchange_info_to_order( $order, $charge_id );
+
+		$this->assertNull( $intent_charge->getValue( $this->card_gateway ) );
+	}
+
+	/**
+	 * Each way attach_exchange_info_to_order() can return.
+	 *
+	 * @return array
+	 */
+	public function provider_attach_exchange_info_to_order_return_paths(): array {
+		return [
+			'no charge ID'                        => [ '', Currency_Code::EURO, 'usd' ],
+			'store and account currencies differ' => [ 'ch_mock', Currency_Code::EURO, 'eur' ],
+			'order in the account currency'       => [ 'ch_mock', Currency_Code::UNITED_STATES_DOLLAR, 'usd' ],
+			'rate read from the intent charge'    => [ 'ch_mock', Currency_Code::EURO, 'usd' ],
+		];
+	}
+
 	public function test_attach_exchange_info_to_order_swallows_charge_lookup_failure() {
 		// The Stripe exchange rate is analytics-only enrichment (the _wcpay_multi_currency_order_exchange_rate
 		// meta is the reporting fallback), so a Get_Charge failure must not propagate and break the
@@ -3460,6 +3622,36 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider capture_payment_method_provider
+	 */
+	public function test_capture_charge_uses_authorized_method_for_level3( string $gateway_id, ?string $authorized_method, bool $expect_level3 ) {
+		$order = $this->create_capture_order();
+		$order->set_payment_method( $gateway_id );
+		$order->save();
+		if ( null !== $authorized_method ) {
+			$this->order_service->store_payment_method_details( $order, [ 'type' => $authorized_method ] );
+		}
+		$sent = [];
+		$this->intercept_capture( $sent, $order, 5000, $authorized_method ?? Payment_Method::KLARNA );
+
+		$result = $this->card_gateway->capture_charge( $order );
+
+		$this->assertSame( 'succeeded', $result['status'] );
+		$this->assertSame( $expect_level3, ! empty( $sent[0]['params']['level3'] ) );
+	}
+
+	public function capture_payment_method_provider(): array {
+		$card_gateway   = WC_Payment_Gateway_WCPay::GATEWAY_ID;
+		$klarna_gateway = $card_gateway . '_' . Payment_Method::KLARNA;
+
+		return [
+			'Klarna without cached details' => [ $klarna_gateway, null, false ],
+			'Klarna changed to card'        => [ $card_gateway, Payment_Method::KLARNA, false ],
+			'card changed to Klarna'        => [ $klarna_gateway, Payment_Method::CARD, true ],
+		];
+	}
+
+	/**
 	 * Check the merchant's capture result, note and saved order state.
 	 *
 	 * @param WC_Order $order          Captured order.
@@ -3543,11 +3735,12 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Supply the processor response while recording the real capture request.
 	 *
-	 * @param array    $sent   Outgoing capture details.
-	 * @param WC_Order $order  Authorized order.
-	 * @param int      $amount Processor amount in minor units.
+	 * @param array    $sent           Outgoing capture details.
+	 * @param WC_Order $order          Authorized order.
+	 * @param int      $amount         Processor amount in minor units.
+	 * @param string   $payment_method Authorized payment method.
 	 */
-	private function intercept_capture( array &$sent, WC_Order $order, int $amount ): void {
+	private function intercept_capture( array &$sent, WC_Order $order, int $amount, string $payment_method = Payment_Method::CARD ): void {
 		$intent_id = $order->get_transaction_id();
 		$currency  = strtolower( $order->get_currency() );
 		$response  = [
@@ -3571,7 +3764,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 						'captured'               => true,
 						'paid'                   => true,
 						'payment_intent'         => $intent_id,
-						'payment_method_details' => [ 'type' => Payment_Method::CARD ],
+						'payment_method_details' => [ 'type' => $payment_method ],
 						'application_fee_amount' => 0,
 					],
 				],
@@ -4092,6 +4285,13 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		);
 		$this->mock_token_service->method( 'add_payment_method_to_user' )
 			->willReturn( WC_Helper_Token::create_token( 'pm_replacement_card', $shopper->ID ) );
+		// The update of a returning customer runs in a job, so no update means no job either.
+		$jobs = [];
+		$this->mock_action_scheduler_service->method( 'schedule_job' )->willReturnCallback(
+			static function ( $timestamp, $hook ) use ( &$jobs ) {
+				$jobs[] = $hook;
+			}
+		);
 
 		$sent = [];
 		/** @var WC_Payments_Http&MockObject $http */
@@ -4153,6 +4353,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'cus_existing', $setup['customer'] );
 		$this->assertSame( 'pm_replacement_card', $setup['payment_method'] );
 		$this->assertSame( [], $updates );
+		$this->assertNotContains( 'wcpay_update_customer_from_order', $jobs );
 	}
 
 	public function test_add_payment_method_success() {
@@ -5081,6 +5282,67 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->card_gateway->process_payment_for_order( WC()->cart, $payment_information );
 	}
 
+	public function test_process_payment_for_order_ignores_a_woopay_intent_that_is_not_a_string() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( 100 );
+		$order->save();
+
+		$_POST['platform-checkout-intent'] = [ 'pi_mock' ];
+
+		$pi = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', 'card' );
+
+		$this->mock_wcpay_request( Get_Intention::class, 0 );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_intention( [ 'status' => 'success' ] ) );
+
+		try {
+			$result = $this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+		} finally {
+			unset( $_POST['platform-checkout-intent'] );
+		}
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
+	public function test_process_payment_for_order_ignores_a_woopay_setup_intent_that_is_not_a_string() {
+		$order = WC_Helper_Order::create_order();
+		$order->set_currency( Currency_Code::UNITED_STATES_DOLLAR );
+		$order->set_total( 0 );
+		$order->save();
+
+		$this->mock_customer_service
+			->method( 'get_customer_id_by_user_id' )
+			->willReturn( 'cus_12345' );
+
+		$_POST['platform-checkout-intent'] = [ 'seti_mock' ];
+
+		$pi = new Payment_Information( 'pm_test', $order, null, null, null, null, null, '', 'card' );
+		$pi->must_save_payment_method_to_store();
+
+		$this->mock_wcpay_request( Get_Setup_Intention::class, 0 );
+
+		$request = $this->mock_wcpay_request( Create_And_Confirm_Setup_Intention::class );
+		$request->expects( $this->once() )
+			->method( 'format_response' )
+			->willReturn( WC_Helper_Intention::create_setup_intention( [ 'id' => 'seti_mock_123' ] ) );
+
+		$this->mock_token_service
+			->method( 'add_payment_method_to_user' )
+			->willReturn( new WC_Payment_Token_CC() );
+
+		try {
+			$result = $this->card_gateway->process_payment_for_order( WC()->cart, $pi );
+		} finally {
+			unset( $_POST['platform-checkout-intent'] );
+		}
+
+		$this->assertSame( 'success', $result['result'] );
+	}
+
 	public function test_set_mandate_data_to_payment_intent_if_not_required() {
 		$payment_method = 'woocommerce_payments_sepa_debit';
 		$order          = WC_Helper_Order::create_order();
@@ -5617,16 +5879,28 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $afterpay->is_available() );
 	}
 
+	public function test_disabled_split_gateway_is_unavailable_without_reading_the_account() {
+		$this->card_gateway->update_option( 'enabled', 'yes' );
+		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
+		$afterpay->update_option( 'enabled', 'no' );
+		$afterpay->init_settings();
+
+		// Each per-method check reads the account: its country, capabilities, supported currencies or status.
+		$this->mock_wcpay_account->expects( $this->never() )->method( $this->anything() );
+
+		$this->assertFalse( $afterpay->is_available() );
+	}
+
 	/**
 	 * @dataProvider manual_capture_gateway_provider
 	 */
 	public function test_manual_capture_keeps_only_payment_methods_that_can_capture_later( $payment_method_id ) {
 		$this->card_gateway->update_option( 'manual_capture', 'yes' );
 		$gateway = $this->get_gateway( $payment_method_id );
-		$gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK, Payment_Method::KLARNA, Payment_Method::AMAZON_PAY ] );
+		$gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK, Payment_Method::KLARNA, Payment_Method::AMAZON_PAY, Payment_Method::BANCONTACT ] );
 
 		$this->assertSame(
-			[ 'card', 'link', 'amazon_pay' ],
+			[ 'card', 'link', 'klarna', 'amazon_pay' ],
 			array_values( $gateway->get_upe_enabled_payment_method_ids_based_on_manual_capture() )
 		);
 	}
