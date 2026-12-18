@@ -468,7 +468,168 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				],
 				null,
 			],
+			'other admin page ignored'      => [
+				[
+					'page' => 'other-page',
+				],
+				null,
+			],
+			'non-checkout tab ignored'      => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'general',
+					'section' => 'woocommerce_payments',
+				],
+				null,
+			],
 		];
+	}
+
+	public function test_subpage_view_configs_return_non_mergeable_input_unchanged(): void {
+		$this->assertNull( $this->sut->get_subpage_view_config( null, 'woopay' ) );
+		$this->assertNull( $this->sut->get_fraud_protection_view_config( null ) );
+	}
+
+	public function test_is_screen_available_and_add_js_settings(): void {
+		$disable_filter = static fn() => [];
+		$enable_filter  = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
+			class_alias( self::class, \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class );
+		}
+
+		try {
+			add_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+			$this->assertFalse( SettingsScreenService::is_screen_available() );
+			$this->assertSame(
+				[ 'isSettingsScreenEnabled' => false ],
+				$this->sut->add_js_settings( [] )
+			);
+			remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+
+			add_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
+			set_current_screen( 'front' );
+			$this->assertTrue( SettingsScreenService::is_screen_available() );
+			$this->assertSame(
+				[ 'isSettingsScreenEnabled' => true ],
+				$this->sut->add_js_settings( [] )
+			);
+
+			set_current_screen( 'dashboard' );
+			$this->assertSame(
+				function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ),
+				SettingsScreenService::is_screen_available()
+			);
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+			remove_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
+			set_current_screen( 'front' );
+		}
+	}
+
+	public function test_maybe_redirect_classic_settings(): void {
+		$enable_filter = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
+		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
+			class_alias( self::class, \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class );
+		}
+		$redirected_to   = null;
+		$redirect_filter = static function ( string $location ) use ( &$redirected_to ) {
+			$redirected_to = $location;
+			return false;
+		};
+		$original_get    = $_GET;
+		$original_post   = $_POST;
+
+		try {
+			add_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
+			add_filter( 'wp_redirect', $redirect_filter );
+			set_current_screen( 'front' );
+
+			// Customer lacks capability -> no redirect.
+			wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+			$_GET = [
+				'page'    => 'wc-settings',
+				'tab'     => 'checkout',
+				'section' => 'woocommerce_payments',
+			];
+			$this->sut->maybe_redirect_classic_settings();
+			$this->assertNull( $redirected_to );
+
+			// Admin with non-empty POST -> no redirect.
+			wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+			$_POST = [ 'save' => '1' ];
+			$this->sut->maybe_redirect_classic_settings();
+			$this->assertNull( $redirected_to );
+			$_POST = [];
+
+			// Admin with non-matching GET -> no redirect.
+			$_GET = [ 'page' => 'other' ];
+			$this->sut->maybe_redirect_classic_settings();
+			$this->assertNull( $redirected_to );
+
+			// Admin with matching GET -> redirects to modernized settings screen.
+			$_GET = [
+				'page'    => 'wc-settings',
+				'tab'     => 'checkout',
+				'section' => 'woocommerce_payments',
+			];
+			$this->sut->maybe_redirect_classic_settings();
+			$this->assertSame(
+				admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments' ),
+				$redirected_to
+			);
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
+			remove_filter( 'wp_redirect', $redirect_filter );
+			$_GET  = $original_get;
+			$_POST = $original_post;
+			set_current_screen( 'front' );
+		}
+	}
+
+	public function test_enqueue_scripts_registers_subpage_route_when_available(): void {
+		$GLOBALS['wcpay_test_registered_routes'] = [];
+		require_once __DIR__ . '/fixtures/settings-screen-route-stub.php';
+
+		$module_paths = [
+			WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-route.asset.php',
+			WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-stage.asset.php',
+		];
+
+		try {
+			$this->with_module_assets(
+				$module_paths,
+				function () use ( $module_paths ): void {
+					foreach ( $module_paths as $path ) {
+						if ( file_exists( $path ) ) {
+							unlink( $path );
+						}
+					}
+					$this->sut->enqueue_scripts();
+					$this->assertSame( [], $GLOBALS['wcpay_test_registered_routes'] );
+
+					foreach ( $module_paths as $path ) {
+						file_put_contents( $path, "<?php return [ 'dependencies' => [ 'wp-element' ], 'module_dependencies' => [], 'version' => 'test' ];\n" );
+					}
+					$this->sut->enqueue_scripts();
+					$this->assertSame(
+						[
+							[
+								'/settings/payments/woopayments/$subpage',
+								'wcpay-settings-screen/stage',
+								'wcpay-settings-screen/route',
+							],
+						],
+						$GLOBALS['wcpay_test_registered_routes']
+					);
+				}
+			);
+		} finally {
+			unset( $GLOBALS['wcpay_test_registered_routes'] );
+			wp_dequeue_script( 'wcpay-settings-screen' );
+			wp_deregister_script( 'wcpay-settings-screen' );
+			wp_dequeue_style( 'wcpay-settings-screen' );
+			wp_deregister_style( 'wcpay-settings-screen' );
+		}
 	}
 
 	private function stub_settings_route( callable $callback, $methods = 'GET' ): void {

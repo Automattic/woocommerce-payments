@@ -795,7 +795,7 @@ class SettingsScreenService {
 	private function register_subpage_route(): array {
 		// wp-build generates this from the screen's page, and WooCommerce only loads it while it loads the screen.
 		if ( ! function_exists( 'woocommerce_routes_register_wc_settings_screen_wp_admin_route' ) ) {
-			return [];
+			return []; // @codeCoverageIgnore
 		}
 
 		$dependencies = [];
