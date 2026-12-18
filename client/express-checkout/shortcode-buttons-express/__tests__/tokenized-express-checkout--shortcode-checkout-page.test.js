@@ -1716,6 +1716,46 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			expect( container() ).not.toBeVisible();
 		} );
 
+		describe( 'in a browser with no wallet', () => {
+			beforeAll( () => {
+				availablePaymentMethods = { googlePay: false };
+			} );
+			afterAll( () => {
+				availablePaymentMethods = { googlePay: true };
+			} );
+
+			it.each( [
+				[
+					'before the cart data',
+					async () => {
+						await showReadyWallet();
+						await refreshAndSettle();
+					},
+				],
+				[
+					'after the cart data',
+					async () => {
+						await refreshAndSettle();
+						await showReadyWallet();
+					},
+				],
+			] )(
+				'should keep the row hidden when Stripe reports no wallet %s',
+				async ( _, reportAndRefresh ) => {
+					await mountEarly();
+
+					await reportAndRefresh();
+
+					expect( container() ).not.toBeVisible();
+					expect(
+						document.getElementById(
+							'wcpay-express-checkout-button-separator'
+						)
+					).not.toBeVisible();
+				}
+			);
+		} );
+
 		it( 'should reject and announce a click before the cart data arrived', async () => {
 			await mountEarly();
 
