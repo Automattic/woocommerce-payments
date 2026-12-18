@@ -11,8 +11,6 @@ use WCPAY_UnitTestCase;
 use WCPay\Internal\Proxy\HooksProxy;
 use PHPUnit\Framework\MockObject\MockObject;
 
-// We'll have a helper here, which is not used outside of this file.
-
 /**
  * An object, used as a helper for the test.
  */

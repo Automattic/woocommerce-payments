@@ -63,7 +63,7 @@ class AbilitiesRegistrarTest extends WCPAY_UnitTestCase {
 
 		AbilitiesRegistrar::init();
 
-		/** WooCommerce consumes the class list returned by this filter. */
+		// WooCommerce consumes the class list returned by this filter.
 		$result = apply_filters( 'woocommerce_ability_definition_classes', $caller );
 
 		$this->assertSame( [ '\\Some\\Other\\Class' ], $result );

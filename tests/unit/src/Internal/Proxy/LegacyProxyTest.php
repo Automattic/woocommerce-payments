@@ -12,8 +12,6 @@ use WCPay\Internal\Proxy\LegacyProxy;
 use WCPay\Internal\Proxy\ProxyException;
 use PHPUnit\Framework\MockObject\MockObject;
 
-// We'll have a helper here, which is not used outside of this file.
-
 /**
  * An object, used as a helper for the test.
  */

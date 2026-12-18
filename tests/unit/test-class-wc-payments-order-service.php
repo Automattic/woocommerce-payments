@@ -2649,9 +2649,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->init_hooks();
 
 		foreach ( $email_ids as $email_id ) {
-			/** Filters the subject of a WooCommerce order email. */
 			$subject = apply_filters( "woocommerce_email_subject_{$email_id}", '[Apparel Clothing]: Order #1811', $this->order );
-			/** Filters the heading of a WooCommerce order email. */
 			$heading = apply_filters( "woocommerce_email_heading_{$email_id}", 'Order #1811', $this->order );
 
 			$this->assertSame( '[Test] [Apparel Clothing]: Order #1811', $subject, "Subject for {$email_id}" );
