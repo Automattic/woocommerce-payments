@@ -107,8 +107,8 @@ class WC_Payments_Status {
 					),
 					'button'   => __( 'Clear', 'woocommerce-payments' ),
 					'desc'     => sprintf(
-						/* translators: %1$s: WooPayments, %2$s: the name of the tool that clears all cached data */
-						__( 'This tool will refresh the account data that %1$s has cached. To clear all of the data %1$s has cached, use "%2$s".', 'woocommerce-payments' ),
+						/* translators: %1$s: WooPayments, %2$s: the name of the tool that clears the rest of the cached data */
+						__( 'This tool will refresh the account data that %1$s has cached. To clear the rest of the data %1$s has cached, use "%2$s".', 'woocommerce-payments' ),
 						'WooPayments',
 						$this->get_clear_cached_data_tool_name()
 					),
@@ -293,14 +293,16 @@ class WC_Payments_Status {
 	}
 
 	/**
-	 * Gets the name of the tool that clears all cached data, which the account cache tool also refers to.
+	 * Gets the name of the tool that clears the cached data, which the account cache tool also refers to.
+	 *
+	 * The name avoids "all": the multi-currency rates and WooPayments' transients survive the tool.
 	 *
 	 * @return string
 	 */
 	private function get_clear_cached_data_tool_name() {
 		return sprintf(
 			/* translators: %s: WooPayments */
-			__( 'Clear all %s cached data', 'woocommerce-payments' ),
+			__( 'Clear %s cached data', 'woocommerce-payments' ),
 			'WooPayments'
 		);
 	}

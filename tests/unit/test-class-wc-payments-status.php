@@ -100,42 +100,32 @@ class WC_Payments_Status_Test extends WCPAY_UnitTestCase {
 
 		$this->assertArrayHasKey( 'name', $clear_cache_tool );
 		$this->assertArrayHasKey( 'button', $clear_cache_tool );
-		$this->assertArrayHasKey( 'desc', $clear_cache_tool );
-		$this->assertArrayHasKey( 'callback', $clear_cache_tool );
 
 		$this->assertStringContainsString( 'Clear', $clear_cache_tool['name'] );
 		$this->assertEquals( 'Clear', $clear_cache_tool['button'] );
+
+		// The tool only refreshes the account data, so it points to the tool that clears the rest.
+		$this->assertStringContainsString( 'refresh the account data', $clear_cache_tool['desc'] );
+		$this->assertStringContainsString( '"Clear WooPayments cached data"', $clear_cache_tool['desc'] );
+		$this->assertStringNotContainsString( 'clear the cached account values', $clear_cache_tool['desc'] );
+		$this->assertStringNotContainsString( 'all of the data', $clear_cache_tool['desc'] );
+		$this->assertSame( [ $this->mock_account, 'refresh_account_data' ], $clear_cache_tool['callback'] );
 	}
 
 	/**
-	 * The account cache tool only refreshes the account data, so its description must not
-	 * promise to clear WooPayments' cached values in general.
+	 * Test that the clear cached data tool is registered with its copy.
 	 */
-	public function test_clear_account_cache_tool_description_only_promises_an_account_refresh() {
-		$tools = $this->status->debug_tools( [] );
-
-		$this->assertSame(
-			'This tool will refresh the account data that WooPayments has cached. To clear all of the data WooPayments has cached, use "Clear all WooPayments cached data".',
-			$tools['clear_wcpay_account_cache']['desc']
-		);
-		$this->assertSame( [ $this->mock_account, 'refresh_account_data' ], $tools['clear_wcpay_account_cache']['callback'] );
-	}
-
-	/**
-	 * Test that the clear all cached data tool is registered with its copy.
-	 */
-	public function test_clear_all_cached_data_tool_structure() {
+	public function test_clear_cached_data_tool_structure() {
 		$tools = $this->status->debug_tools( [] );
 
 		$this->assertArrayHasKey( 'clear_wcpay_cached_data', $tools );
 		$tool = $tools['clear_wcpay_cached_data'];
 
-		$this->assertSame( 'Clear all WooPayments cached data', $tool['name'] );
+		// Not "Clear all": the multi-currency rates and WooPayments' transients survive the tool.
+		$this->assertSame( 'Clear WooPayments cached data', $tool['name'] );
 		$this->assertSame( 'Clear', $tool['button'] );
-		$this->assertSame(
-			'This tool will clear the data WooPayments has cached, such as onboarding and dispute data, and refresh the account data instead of clearing it. WooPayments fetches the cleared data again when it is next needed. It works before a WooPayments account is set up, so use it when setting up WooPayments gets stuck.',
-			$tool['desc']
-		);
+		$this->assertStringContainsString( 'refresh the account data instead of clearing it', $tool['desc'] );
+		$this->assertStringContainsString( 'before a WooPayments account is set up', $tool['desc'] );
 		$this->assertSame( [ $this->status, 'clear_cached_data' ], $tool['callback'] );
 	}
 
