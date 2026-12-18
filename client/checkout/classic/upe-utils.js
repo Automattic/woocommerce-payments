@@ -390,7 +390,7 @@ export const isBillingInformationMissing = () => {
 				const localeRequires = ( countryCode ) =>
 					locale[ countryCode ]?.[ key ]?.required ??
 					locale.default?.[ key ]?.required;
-				// The config's flag folds in the page-load country's locale; only the store's own changes outlast a country switch.
+				// The config's flag folds in its country's locale; only the store's own changes outlast a country switch.
 				const isMadeOptionalByStore =
 					! isRequired &&
 					localeRequires( enabledBillingFieldsCountry ) !== false;
