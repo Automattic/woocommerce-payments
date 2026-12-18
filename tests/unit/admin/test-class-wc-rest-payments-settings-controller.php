@@ -616,6 +616,49 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 'yes', $this->gateway->get_option( 'enable_logging' ) );
 	}
 
+	public function test_get_settings_returns_fraud_prevention_proxy_support_default_true() {
+		$this->assertTrue( $this->controller->get_settings()->get_data()['fraud_prevention_proxy_support'] );
+	}
+
+	public function test_update_settings_saves_fraud_prevention_proxy_support_false() {
+		$request = new WP_REST_Request();
+		$request->set_param( 'fraud_prevention_proxy_support', false );
+
+		$this->controller->update_settings( $request );
+
+		$this->assertEquals( 'no', $this->gateway->get_option( 'fraud_prevention_proxy_support' ) );
+		$this->assertFalse( $this->controller->get_settings()->get_data()['fraud_prevention_proxy_support'] );
+	}
+
+	public function test_update_settings_saves_fraud_prevention_proxy_support_true() {
+		$this->gateway->update_option( 'fraud_prevention_proxy_support', 'no' );
+
+		$request = new WP_REST_Request();
+		$request->set_param( 'fraud_prevention_proxy_support', true );
+
+		$this->controller->update_settings( $request );
+
+		$this->assertEquals( 'yes', $this->gateway->get_option( 'fraud_prevention_proxy_support' ) );
+		$this->assertTrue( $this->controller->get_settings()->get_data()['fraud_prevention_proxy_support'] );
+	}
+
+	public function test_update_settings_leaves_fraud_prevention_proxy_support_when_not_supplied() {
+		$this->gateway->update_option( 'fraud_prevention_proxy_support', 'no' );
+
+		$this->controller->update_settings( new WP_REST_Request() );
+
+		$this->assertEquals( 'no', $this->gateway->get_option( 'fraud_prevention_proxy_support' ) );
+	}
+
+	public function test_update_settings_returns_error_on_non_bool_fraud_prevention_proxy_support() {
+		$request = new WP_REST_Request( 'POST', self::$settings_route );
+		$request->set_param( 'fraud_prevention_proxy_support', 'maybe' );
+
+		$response = rest_do_request( $request );
+
+		$this->assertEquals( 400, $response->get_status() );
+	}
+
 	public function test_update_settings_does_not_save_debug_log_when_dev_mode_enabled() {
 		WC_Payments::mode()->dev();
 		$this->assertEquals( 'no', $this->gateway->get_option( 'enable_logging' ) );
