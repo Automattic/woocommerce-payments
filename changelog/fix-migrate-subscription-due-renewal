@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Migrating Stripe Billing subscriptions to WooCommerce Subscriptions no longer skips a renewal that is due but not yet collected by Stripe.
