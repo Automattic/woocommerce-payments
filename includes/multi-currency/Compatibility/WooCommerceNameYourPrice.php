@@ -223,7 +223,7 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 
 			$selected_currency = $this->multi_currency->get_selected_currency();
 
-			if ( $from_currency !== $selected_currency->get_code() ) {
+			if ( is_string( $from_currency ) && $from_currency !== $selected_currency->get_code() ) {
 				try {
 					$initial_price = $this->multi_currency->get_raw_conversion( $raw_price, $selected_currency->get_code(), $from_currency );
 				} catch ( InvalidCurrencyException $e ) {

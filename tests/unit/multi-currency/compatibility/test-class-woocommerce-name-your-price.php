@@ -309,6 +309,18 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		];
 	}
 
+	public function test_maybe_remove_cart_item_keeps_item_in_selected_currency_that_is_not_enabled() {
+		$selected_currency = new Currency( $this->localization_service, Currency_Code::EURO, 1 );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $selected_currency );
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( [] );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
+
+		$this->assertFalse( $this->woocommerce_nyp->maybe_remove_cart_item( false, 'key', $cart_item, WC_Helper_Product::create_simple_product() ) );
+	}
+
 	public function test_maybe_remove_cart_item_keeps_an_earlier_removal() {
 		$this->mock_multi_currency
 			->expects( $this->never() )
@@ -517,6 +529,25 @@ class WCPay_Multi_Currency_WooCommerceNameYourPrice_Tests extends WCPAY_UnitTest
 		$_REQUEST['nyp_currency'] = 'ZZZ';
 		try {
 			$result = $this->woocommerce_nyp->get_initial_price( $initial_price, '', '' );
+		} finally {
+			unset( $_REQUEST['nyp_raw'], $_REQUEST['nyp_currency'] );
+		}
+
+		$this->assertSame( 10.0, $result );
+	}
+
+	public function test_get_initial_price_ignores_a_requested_currency_that_is_not_a_string() {
+		$this->mock_multi_currency
+			->method( 'get_selected_currency' )
+			->willReturn( new Currency( $this->localization_service, Currency_Code::UNITED_STATES_DOLLAR, 1 ) );
+		$this->mock_multi_currency
+			->expects( $this->never() )
+			->method( 'get_raw_conversion' );
+
+		$_REQUEST['nyp_raw']      = '10';
+		$_REQUEST['nyp_currency'] = [ Currency_Code::EURO ];
+		try {
+			$result = $this->woocommerce_nyp->get_initial_price( 10.0, '', '' );
 		} finally {
 			unset( $_REQUEST['nyp_raw'], $_REQUEST['nyp_currency'] );
 		}
