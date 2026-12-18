@@ -377,12 +377,14 @@ class WC_Payments_WooPay_Button_Handler {
 			return;
 		}
 
-		// A product offer rendered on the order receipt after scripts() held the button back, such as a [product_page]
-		// shortcode run from a thank-you hook or a purchase note, loads its script now; WordPress prints it in the
-		// footer. A block theme renders the offer before scripts() runs, so scripts() checks the printed flag instead.
 		$this->has_printed_button = true;
 		if ( $this->has_deferred_receipt_assets ) {
-			wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
+			// A theme can render its offer after WordPress has already printed the footer scripts.
+			if ( did_action( 'wp_print_footer_scripts' ) ) {
+				wp_scripts()->do_items( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
+			} else {
+				wp_enqueue_script( 'WCPAY_WOOPAY_EXPRESS_BUTTON' );
+			}
 		}
 
 		$settings = $this->get_button_settings();

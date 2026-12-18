@@ -374,6 +374,26 @@ class WC_Payments_WooPay_Button_Handler_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $styles->query( 'WCPAY_WOOPAY', 'enqueued' ) );
 	}
 
+	public function test_receipt_offer_after_footer_scripts_prints_the_button_script_once() {
+		$this->use_empty_cart();
+		$product_id = $this->create_offer_product();
+		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
+		$handler = $this->make_express_checkout_display();
+
+		$this->run_in_fresh_registries(
+			function () use ( $handler, $product_id ) {
+				$handler->scripts();
+				$footer = get_echo( 'wp_print_footer_scripts' );
+				$offer  = do_shortcode( '[product_page id="' . $product_id . '"]' );
+
+				$this->assertStringNotContainsString( 'woopay-express-button.js', $footer );
+				$this->assertStringContainsString( '<div id="wcpay-woopay-button"', $offer );
+				$this->assertSame( 1, substr_count( $offer, 'woopay-express-button.js' ) );
+				$this->assertStringContainsString( 'var wcpayConfig', $offer );
+			}
+		);
+	}
+
 	/**
 	 * Whether the offer renders before scripts() runs.
 	 *
