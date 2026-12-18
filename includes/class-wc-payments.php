@@ -648,7 +648,8 @@ class WC_Payments {
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\PaymentMethodCapabilityRequestService::class )->init_hooks();
 
-		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
+		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
 
 		self::$apple_pay_registration = new WC_Payments_Apple_Pay_Registration( self::$api_client, self::$account, self::get_gateway() );
 		self::$apple_pay_registration->init_hooks();

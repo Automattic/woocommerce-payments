@@ -7,15 +7,30 @@
 
 namespace WCPay;
 
+use WCPay\Internal\Service\AdminRedirectService;
+
 defined( 'ABSPATH' ) || exit; // block direct access.
 
 /**
  * Service class for handling VAT details redirect functionality.
  *
- * @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
- *       Remove this class when the permanent solution is implemented.
+ * The link follows the same rule as `AdminRedirectService`: a signed link redirects anyone, and an
+ * unsigned one only redirects users who can manage WooCommerce. It is signed as type `vat-details`
+ * over every query arg except this marker and the signature.
+ *
+ * @todo When merchants can enter a tax ID in Payments settings (WOOPMNT-5395),
+ *       redirect existing VAT email links to that section.
  */
 class WC_Payments_VAT_Redirect_Service {
+	/**
+	 * Query arg that triggers the redirect.
+	 */
+	const REDIRECT_QUERY_ARG = 'woopayments-vat-details-redirect';
+
+	/**
+	 * Destination type the link's signature covers.
+	 */
+	const SIGNATURE_TYPE = 'vat-details';
 
 	/**
 	 * Initialize hooks.
@@ -33,7 +48,7 @@ class WC_Payments_VAT_Redirect_Service {
 	 */
 	public function maybe_redirect(): void {
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended
-		if ( ! isset( $_GET['woopayments-vat-details-redirect'] ) ) {
+		if ( ! isset( $_GET[ self::REDIRECT_QUERY_ARG ] ) ) {
 			return;
 		}
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
@@ -48,7 +63,21 @@ class WC_Payments_VAT_Redirect_Service {
 			return;
 		}
 
-		wp_safe_redirect( admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&woopayments-vat-details-modal=true' ) );
-		exit;
+		$admin_redirect_service = wcpay_get_container()->get( AdminRedirectService::class );
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only redirect, authorized by signature or capability.
+		$query = wp_unslash( $_GET );
+		unset( $query[ self::REDIRECT_QUERY_ARG ] );
+
+		if ( $admin_redirect_service->redirect( $query, true ) ) {
+			return;
+		}
+
+		// A login link here would reveal the store's hidden login URL to anyone.
+		wp_die(
+			esc_html__( 'Sign in with an account that can manage WooCommerce, then open the VAT details link again.', 'woocommerce-payments' ),
+			esc_html__( 'WooPayments VAT details', 'woocommerce-payments' ),
+			[ 'response' => 200 ]
+		);
 	}
 }

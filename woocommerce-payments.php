@@ -159,6 +159,7 @@ add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
 function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
+	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
 	WC_Payments::init();
 	/**
 	 * Needs to be loaded as soon as possible
@@ -168,11 +169,6 @@ function wcpay_init() {
 
 	// init() only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
 	( new WC_Payments_Payment_Request_Session() )->init();
-
-	// @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
-	// Remove this initialization when the permanent solution is implemented.
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
-	( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
 }
 
 // Make sure this is run *after* WooCommerce has a chance to initialize its packages (wc-admin, etc). That is run with priority 10.
