@@ -62,6 +62,9 @@ jest.mock( '../entity-fields', () => ( {
 } ) );
 
 describe( 'sub-page load error', () => {
+	const originalConfig = ( global as Record< string, unknown > )
+		.wcpaySettingsScreenConfig;
+
 	beforeEach( () => {
 		fieldsError = undefined;
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
@@ -72,6 +75,11 @@ describe( 'sub-page load error', () => {
 				{ name: 'woopayments/woopay', label: 'WooPay' },
 			],
 		};
+	} );
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+			originalConfig;
 	} );
 
 	it( 'announces an error that arrives after the page opens', async () => {

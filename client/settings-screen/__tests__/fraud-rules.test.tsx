@@ -17,6 +17,11 @@ const avsRule = {
 };
 
 describe( 'FraudRules', () => {
+	const originalWcSettings = ( global as Record< string, unknown > )
+		.wcSettings;
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
 	beforeEach( () => {
 		( global as Record< string, unknown > ).wcSettings = {
 			admin: {
@@ -38,6 +43,12 @@ describe( 'FraudRules', () => {
 				fraudProtection: { declineOnAVSFailure: false },
 			},
 		};
+	} );
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcSettings = originalWcSettings;
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
 	} );
 
 	it( 'saves an enabled rule and switches to advanced protection', async () => {
@@ -135,26 +146,49 @@ describe( 'FraudRules', () => {
 } );
 
 describe( 'getRulesError', () => {
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
 	beforeEach( () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			featureFlags: { isFRTReviewFeatureActive: false },
 		};
 	} );
 
-	it( 'blocks saving a threshold rule without limits', () => {
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
+	} );
+
+	it( 'blocks saving when fraud protection settings failed to load', () => {
+		expect(
+			getRulesError( { advanced_fraud_protection_settings: 'error' } )
+		).toBe(
+			'There was an error retrieving your fraud protection settings.'
+		);
+	} );
+
+	it.each( [
+		[
+			'order_items_threshold',
+			'An item range must be set for the "Order Item Threshold" filter.',
+		],
+		[
+			'purchase_price_threshold',
+			'A price range must be set for the "Purchase Price threshold" filter.',
+		],
+	] )( 'blocks saving %s without limits', ( key, expected ) => {
 		expect(
 			getRulesError( {
 				advanced_fraud_protection_settings: [
 					{
-						key: 'order_items_threshold',
+						key,
 						outcome: 'block',
 						check: null,
 					},
 				],
 			} )
-		).toBe(
-			'An item range must be set for the "Order Item Threshold" filter.'
-		);
+		).toBe( expected );
 	} );
 
 	it( 'allows valid rules', () => {

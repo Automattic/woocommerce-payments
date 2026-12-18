@@ -46,6 +46,11 @@ describe( 'BorderRadiusControl', () => {
 			payment_request_button_border_radius: 30,
 		} );
 
+		fireEvent.change( input, { target: { value: '-5' } } );
+		expect( onChange ).toHaveBeenLastCalledWith( {
+			payment_request_button_border_radius: 0,
+		} );
+
 		fireEvent.change( input, { target: { value: '' } } );
 		expect( onChange ).toHaveBeenLastCalledWith( {
 			payment_request_button_border_radius: 0,

@@ -2,7 +2,13 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	fireEvent,
+	render,
+	screen,
+	waitFor,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { dispatch, select } from '@wordpress/data';
 
@@ -170,5 +176,17 @@ describe( 'FraudRulesLink', () => {
 		expect( mockNavigate ).toHaveBeenCalledWith( {
 			to: '/settings/payments/woopayments/fraud-protection',
 		} );
+	} );
+
+	it( 'does not intercept modified clicks so opening in a new tab works', () => {
+		hasEdits = true;
+		render( <FraudRulesLink /> );
+
+		fireEvent.click( screen.getByRole( 'link', { name: 'Configure' } ), {
+			metaKey: true,
+		} );
+
+		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
+		expect( mockNavigate ).not.toHaveBeenCalled();
 	} );
 } );

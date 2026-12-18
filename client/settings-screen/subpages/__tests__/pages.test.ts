@@ -13,14 +13,22 @@ const woopay = {
 	label: 'WooPay',
 };
 
+const originalConfig = ( global as Record< string, unknown > )
+	.wcpaySettingsScreenConfig;
+
 beforeEach( () => {
-	( global as any ).wcpaySettingsScreenConfig = {
+	( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
 		kind: 'woo_settings_payments',
 		baseURL: '/wc/v3/payments/settings-dataform',
 		recordId: 'woopayments',
 		entities: [ mainPage, woopay ],
 		fraudRulesUrl: '',
 	};
+} );
+
+afterEach( () => {
+	( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+		originalConfig;
 } );
 
 describe( 'getSubPage', () => {
@@ -44,9 +52,13 @@ describe( 'route', () => {
 	} );
 
 	it( 'shows "not found" for an unknown sub-page', () => {
-		expect( () =>
-			route.beforeLoad( { params: { subpage: 'nope' } } )
-		).toThrow();
+		let thrown: unknown;
+		try {
+			route.beforeLoad( { params: { subpage: 'nope' } } );
+		} catch ( error ) {
+			thrown = error;
+		}
+		expect( thrown ).toEqual( { isNotFound: true } );
 	} );
 } );
 
