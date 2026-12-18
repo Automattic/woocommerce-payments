@@ -232,12 +232,18 @@ describe( 'PaymentDetailsTimeline', () => {
 			<PaymentDetailsTimeline chargeId="ch_test" />
 		);
 
+		// The 11 mocked events expand into 27 timeline items (including status and payout entries).
 		expect(
 			container.querySelectorAll( '.woocommerce-timeline-item' )
 		).toHaveLength( 27 );
 		expect(
-			screen.queryByText( 'Error while loading timeline' )
-		).not.toBeInTheDocument();
+			screen.getByText(
+				'A payment of $79.00 was successfully authorized.'
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'A payment of $63.00 was successfully charged.' )
+		).toBeInTheDocument();
 	} );
 
 	test( 'renders subscription fee correctly', () => {

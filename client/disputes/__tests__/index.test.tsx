@@ -252,34 +252,37 @@ describe( 'Disputes list', () => {
 		return firstRow.children[ column ].firstElementChild as HTMLElement;
 	};
 
+	const renderRespondByCell = (
+		overrides: Partial< CachedDispute > = {}
+	) => {
+		mockUseDisputes.mockReturnValue( {
+			isLoading: false,
+			disputes: [ { ...mockDisputes[ 0 ], ...overrides } ],
+		} );
+
+		render( <DisputesList /> );
+
+		return getRespondByCell();
+	};
+
 	// The mocked current time is 2019-11-07 12:33:37 UTC.
 	test.each( [
 		[ 'needs_response', '2019-11-08 02:46:00', 'Last day today' ],
+		[ 'needs_response', '2019-11-08 12:33:37', 'Last day today' ],
+		[ 'needs_response', '2019-11-08 13:33:37', '1 day left' ],
 		[ 'needs_response', '2019-11-08 22:00:00', '1 day left' ],
 		[ 'needs_response', '2019-11-10 02:46:00', '2 days left' ],
+		[ 'needs_response', '2019-11-10 12:33:37', '3 days left' ],
 		[ 'needs_response', '2019-11-06 23:00:59', null ],
 		[ 'under_review', '2019-11-08 02:46:00', null ],
 	] )(
 		'renders the respond-by chip for a %s dispute due %s',
 		( status, dueBy, expectedChip ) => {
-			mockUseDisputes.mockReturnValue( {
-				isLoading: false,
-				disputes: [
-					{
-						...mockDisputes[ 0 ],
-						status: status as DisputeStatus,
-						due_by: dueBy,
-					},
-				],
-			} );
-			mockUseDisputesSummary.mockReturnValue( {
-				isLoading: false,
-				disputesSummary: { count: 1 },
+			const respondByCell = renderRespondByCell( {
+				status: status as DisputeStatus,
+				due_by: dueBy,
 			} );
 
-			render( <DisputesList /> );
-
-			const respondByCell = getRespondByCell();
 			if ( expectedChip ) {
 				expect(
 					within( respondByCell ).getByText( expectedChip )
@@ -290,22 +293,17 @@ describe( 'Disputes list', () => {
 		}
 	);
 
-	test( 'renders the respond-by date when the dispute is due in more than 72 hours', () => {
-		mockUseDisputes.mockReturnValue( {
-			isLoading: false,
-			disputes: [
-				{ ...mockDisputes[ 0 ], due_by: '2019-11-10 22:00:00' },
-			],
-		} );
-		mockUseDisputesSummary.mockReturnValue( {
-			isLoading: false,
-			disputesSummary: { count: 1 },
-		} );
+	test.each( [
+		[ '2019-11-10 13:33:37', '2019-11-10 / 8:33AM' ],
+		[ '2019-11-10 22:00:00', '2019-11-10 / 5:00PM' ],
+	] )(
+		'renders the respond-by date when the dispute due %s is more than 72 hours away',
+		( dueBy, expectedDate ) => {
+			const respondByCell = renderRespondByCell( { due_by: dueBy } );
 
-		render( <DisputesList /> );
-
-		expect( getRespondByCell() ).toHaveTextContent( '2019-11-10 / 5:00PM' );
-	} );
+			expect( respondByCell ).toHaveTextContent( expectedDate );
+		}
+	);
 
 	test( 'renders columns hidden as per user preferences', () => {
 		mockUseDisputesSummary.mockReturnValue( {
