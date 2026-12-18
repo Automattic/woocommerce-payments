@@ -2,7 +2,7 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import apiFetch from '@wordpress/api-fetch';
 import { useUserPreferences } from '@woocommerce/data';
 
@@ -243,6 +243,69 @@ describe( 'Disputes list', () => {
 		const { container: list } = render( <DisputesList /> );
 		expect( list ).toMatchSnapshot();
 	} );
+
+	const getRespondByCell = () => {
+		const column = screen
+			.getAllByRole( 'columnheader' )
+			.findIndex( ( header ) =>
+				header.textContent?.includes( 'Respond by' )
+			);
+		const [ , firstRow ] = screen.getAllByRole( 'row' );
+		return firstRow.children[ column ].firstElementChild as HTMLElement;
+	};
+
+	const renderRespondByCell = (
+		overrides: Partial< CachedDispute > = {}
+	) => {
+		mockUseDisputes.mockReturnValue( {
+			isLoading: false,
+			disputes: [ { ...mockDisputes[ 0 ], ...overrides } ],
+		} );
+
+		render( <DisputesList /> );
+
+		return getRespondByCell();
+	};
+
+	// The mocked current time is 2019-11-07 12:33:37 UTC.
+	test.each( [
+		[ 'needs_response', '2019-11-08 02:46:00', 'Last day today' ],
+		[ 'needs_response', '2019-11-08 12:33:37', 'Last day today' ],
+		[ 'needs_response', '2019-11-08 13:33:37', '1 day left' ],
+		[ 'needs_response', '2019-11-08 22:00:00', '1 day left' ],
+		[ 'needs_response', '2019-11-10 02:46:00', '2 days left' ],
+		[ 'needs_response', '2019-11-10 12:33:37', '3 days left' ],
+		[ 'needs_response', '2019-11-06 23:00:59', null ],
+		[ 'under_review', '2019-11-08 02:46:00', null ],
+	] )(
+		'renders the respond-by chip for a %s dispute due %s',
+		( status, dueBy, expectedChip ) => {
+			const respondByCell = renderRespondByCell( {
+				status: status as DisputeStatus,
+				due_by: dueBy,
+			} );
+
+			if ( expectedChip ) {
+				expect(
+					within( respondByCell ).getByText( expectedChip )
+				).toHaveClass( 'chip-alert' );
+			} else {
+				expect( respondByCell ).toBeEmptyDOMElement();
+			}
+		}
+	);
+
+	test.each( [
+		[ '2019-11-10 13:33:37', '2019-11-10 / 8:33AM' ],
+		[ '2019-11-10 22:00:00', '2019-11-10 / 5:00PM' ],
+	] )(
+		'renders the respond-by date when the dispute due %s is more than 72 hours away',
+		( dueBy, expectedDate ) => {
+			const respondByCell = renderRespondByCell( { due_by: dueBy } );
+
+			expect( respondByCell ).toHaveTextContent( expectedDate );
+		}
+	);
 
 	test( 'renders columns hidden as per user preferences', () => {
 		mockUseDisputesSummary.mockReturnValue( {
