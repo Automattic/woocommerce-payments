@@ -9,6 +9,8 @@ namespace WCPay\Tests\Internal\Service;
 
 use WCPay\Internal\Service\SettingsScreenService;
 use WCPAY_UnitTestCase;
+use WC_Payments;
+use WP_Error;
 use WP_REST_Request;
 use WP_REST_Response;
 use WP_REST_Server;
@@ -246,6 +248,180 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$this->assertTrue( $card['layout']['isCollapsible'], "Card {$card['id']} should be collapsible." );
 			$expected_open = 'connection' !== $card['id'];
 			$this->assertSame( $expected_open, $card['layout']['isOpened'], "Card {$card['id']} initial open state mismatch." );
+		}
+	}
+
+	public function test_init_hooks_respects_feature_flag(): void {
+		$disable_filter = static fn() => [];
+		$enable_filter  = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
+
+		try {
+			add_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+			$this->assertFalse( SettingsScreenService::is_enabled() );
+
+			$service_disabled = new SettingsScreenService();
+			$service_disabled->init_hooks();
+			$this->assertFalse( has_action( 'rest_api_init', [ $service_disabled, 'register_routes' ] ) );
+			remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+
+			add_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
+			$this->assertTrue( SettingsScreenService::is_enabled() );
+
+			$service_enabled = new SettingsScreenService();
+			$service_enabled->init_hooks();
+			$this->assertNotFalse( has_action( 'rest_api_init', [ $service_enabled, 'register_routes' ] ) );
+			$this->assertNotFalse( has_action( 'wp_entity_fields_api_init', [ $service_enabled, 'register_entity_fields' ] ) );
+			$this->assertNotFalse( has_filter( 'get_entity_view_config_woo_settings_payments_woopayments', [ $service_enabled, 'get_view_config' ] ) );
+			$this->assertNotFalse( has_action( 'wc-settings-screen-wp-admin_init', [ $service_enabled, 'enqueue_scripts' ] ) );
+
+			remove_action( 'rest_api_init', [ $service_enabled, 'register_routes' ] );
+			remove_action( 'wp_entity_fields_api_init', [ $service_enabled, 'register_entity_fields' ] );
+			remove_filter( 'get_entity_view_config_woo_settings_payments_woopayments', [ $service_enabled, 'get_view_config' ] );
+			remove_action( 'wc-settings-screen-wp-admin_init', [ $service_enabled, 'enqueue_scripts' ] );
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
+			remove_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
+		}
+	}
+
+	public function test_get_record_returns_error_when_settings_route_fails(): void {
+		register_rest_route(
+			'wc/v3',
+			'/payments/settings',
+			[
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => static fn() => new WP_Error( 'wcpay_test_error', 'Boom', [ 'status' => 500 ] ),
+			],
+			true
+		);
+
+		$get_response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+		$this->assertSame( 500, $get_response->get_status() );
+		$this->assertSame( 'wcpay_test_error', $get_response->get_data()['code'] );
+
+		$save_request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
+		$save_request->set_body_params( [ 'current_protection_level' => 'advanced' ] );
+		$save_response = rest_do_request( $save_request );
+		$this->assertSame( 500, $save_response->get_status() );
+		$this->assertSame( 'wcpay_test_error', $save_response->get_data()['code'] );
+	}
+
+	public function test_get_record_coerces_integer_fields(): void {
+		register_rest_route(
+			'wc/v3',
+			'/payments/settings',
+			[
+				'methods'             => 'GET',
+				'permission_callback' => '__return_true',
+				'callback'            => static fn() => new WP_REST_Response( [ 'deposit_schedule_monthly_anchor' => '15' ] ),
+			],
+			true
+		);
+
+		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( 15, $response->get_data()['deposit_schedule_monthly_anchor'] );
+	}
+
+	public function test_get_fields_omits_daily_payout_interval_for_japanese_accounts(): void {
+		$original_gateway = WC_Payments::get_gateway();
+		$mock_gateway     = $this->createMock( \WC_Payment_Gateway_WCPay::class );
+		$mock_gateway->method( 'get_option' )->with( 'account_country' )->willReturn( 'JP' );
+		try {
+			WC_Payments::set_gateway( $mock_gateway );
+			$fields   = array_column( $this->sut->get_fields(), null, 'id' );
+			$elements = array_column( $fields['deposit_schedule_interval']['elements'], 'value' );
+
+			$this->assertNotContains( 'daily', $elements );
+			$this->assertSame( [ 'weekly', 'monthly' ], $elements );
+		} finally {
+			WC_Payments::set_gateway( $original_gateway );
+		}
+	}
+
+	public function test_get_view_config_returns_non_mergeable_input_unchanged(): void {
+		$this->assertNull( $this->sut->get_view_config( null ) );
+		$this->assertSame( [ 'raw' => true ], $this->sut->get_view_config( [ 'raw' => true ] ) );
+	}
+
+	public function test_register_entity_fields_registers_with_and_without_built_module(): void {
+		$asset_path     = WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-fields.asset.php';
+		$asset_backup   = null;
+		$created_dir    = false;
+		$dir            = dirname( $asset_path );
+		$register       = [ $this->sut, 'register_entity_fields' ];
+		$reset_registry = static function (): void {
+			$ref = new \ReflectionProperty( \WP_Entity_Fields_Registry::class, 'instance' );
+			$ref->setAccessible( true );
+			$ref->setValue( null, null );
+		};
+
+		try {
+			if ( file_exists( $asset_path ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Local test fixture backup.
+				$asset_backup = file_get_contents( $asset_path );
+			} else {
+				if ( ! is_dir( $dir ) ) {
+					// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Local test fixture directory.
+					mkdir( $dir, 0777, true );
+					$created_dir = true;
+				}
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Local test fixture file.
+				file_put_contents( $asset_path, "<?php return [ 'dependencies' => [], 'module_dependencies' => [], 'version' => 'test' ];\n" );
+			}
+
+			add_action( 'wp_entity_fields_api_init', $register );
+			$reset_registry();
+			$with_module = \WP_Entity_Fields_Registry::get_instance()->get_registered( 'woo_settings_payments', 'woopayments' );
+			$this->assertNotEmpty( $with_module );
+
+			// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Exercise missing-asset branch.
+			unlink( $asset_path );
+			$reset_registry();
+			$without_module = \WP_Entity_Fields_Registry::get_instance()->get_registered( 'woo_settings_payments', 'woopayments' );
+			$this->assertNotEmpty( $without_module );
+		} finally {
+			remove_action( 'wp_entity_fields_api_init', $register );
+			$reset_registry();
+			if ( null !== $asset_backup ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_file_put_contents -- Restore original built asset.
+				file_put_contents( $asset_path, $asset_backup );
+			} elseif ( file_exists( $asset_path ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove temporary test fixture.
+				unlink( $asset_path );
+			}
+			if ( $created_dir && is_dir( $dir ) ) {
+				// phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Remove temporary test directory.
+				@rmdir( $dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			}
+		}
+	}
+
+	public function test_enqueue_scripts_checks_capability_and_enqueues_assets(): void {
+		$action_handle = null;
+		$listener      = static function ( string $handle ) use ( &$action_handle ): void {
+			$action_handle = $handle;
+		};
+		add_action( 'wcpay_settings_screen_register_scripts', $listener );
+
+		try {
+			wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+			$this->sut->enqueue_scripts();
+			$this->assertNull( $action_handle );
+
+			wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+			$this->sut->enqueue_scripts();
+			$this->assertSame( 'wcpay-settings-screen', $action_handle );
+			$this->assertTrue( wp_script_is( 'wcpay-settings-screen', 'enqueued' ) );
+			$this->assertTrue( wp_style_is( 'wcpay-settings-screen', 'enqueued' ) );
+		} finally {
+			remove_action( 'wcpay_settings_screen_register_scripts', $listener );
+			wp_dequeue_script( 'wcpay-settings-screen' );
+			wp_deregister_script( 'wcpay-settings-screen' );
+			wp_dequeue_style( 'wcpay-settings-screen' );
+			wp_deregister_style( 'wcpay-settings-screen' );
 		}
 	}
 

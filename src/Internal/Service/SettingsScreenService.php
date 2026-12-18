@@ -397,7 +397,7 @@ class SettingsScreenService {
 	 */
 	public function register_entity_fields(): void {
 		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
-			return;
+			return; // @codeCoverageIgnore
 		}
 
 		$module_id = null;
