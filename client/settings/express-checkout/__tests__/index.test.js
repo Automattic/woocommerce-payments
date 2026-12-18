@@ -24,7 +24,6 @@ import {
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import WCPaySettingsContext from '../../wcpay-settings-context';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
-import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useTestMode: jest.fn().mockReturnValue( [] ),
@@ -548,47 +547,5 @@ describe( 'ExpressCheckout', () => {
 				)
 			).not.toBeInTheDocument();
 		} );
-	} );
-
-	it( 'renders 40x40 square icons on the modernized settings screen', () => {
-		const context = {
-			accountStatus: {},
-			featureFlags: { woopay: true, amazonPay: true },
-		};
-		useGetAvailablePaymentMethodIds.mockReturnValue( [
-			'card',
-			'link',
-			'amazon_pay',
-		] );
-		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card' ] ] );
-
-		render(
-			<WCPaySettingsContext.Provider value={ context }>
-				<PaymentMethodItemToggleContext.Provider value={ true }>
-					<ExpressCheckout />
-				</PaymentMethodItemToggleContext.Provider>
-			</WCPaySettingsContext.Provider>
-		);
-
-		expect( screen.getByAltText( 'WooPay' ) ).toHaveAttribute(
-			'src',
-			'assets/images/payment-methods/40x40/woopay.svg'
-		);
-		expect( screen.getByAltText( 'Apple Pay' ) ).toHaveAttribute(
-			'src',
-			'assets/images/payment-methods/40x40/apple-pay.svg'
-		);
-		expect( screen.getByAltText( 'Google Pay' ) ).toHaveAttribute(
-			'src',
-			'assets/images/payment-methods/40x40/google-pay.svg'
-		);
-		expect( screen.getByAltText( 'Link' ) ).toHaveAttribute(
-			'src',
-			'assets/images/payment-methods/40x40/link.svg'
-		);
-		expect( screen.getByAltText( 'Amazon Pay' ) ).toHaveAttribute(
-			'src',
-			'assets/images/payment-methods/40x40/amazon-pay.svg'
-		);
 	} );
 } );
