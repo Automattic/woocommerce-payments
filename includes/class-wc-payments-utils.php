@@ -1661,6 +1661,16 @@ class WC_Payments_Utils {
 	}
 
 	/**
+	 * Whether the Checkout block renders the form. It checks the configured endpoint slugs,
+	 * while the classic shortcode checks the original query keys even after a rename.
+	 *
+	 * @return bool
+	 */
+	public static function is_checkout_block_form(): bool {
+		return has_block( 'woocommerce/checkout' ) && ! is_wc_endpoint_url( 'order-pay' ) && ! is_wc_endpoint_url( 'order-received' );
+	}
+
+	/**
 	 * Whether WooPayments may hold back the checkout scripts and styles that only serve a payment form: true on the
 	 * order-received endpoint, unless order-pay is also in the request. Then the assets still load, as before: the
 	 * shortcode checkout gives order-pay priority and can show the payment form, while a block theme shows the order confirmation.
@@ -1677,7 +1687,15 @@ class WC_Payments_Utils {
 		// checkout form elsewhere return true from it on that form, which needs these assets.
 		$checkout_page_id = wc_get_page_id( 'checkout' );
 
-		return $checkout_page_id > 0 && is_page( $checkout_page_id ) && isset( $wp->query_vars['order-received'] ) && ! is_checkout_pay_page();
+		if ( $checkout_page_id <= 0 || ! is_page( $checkout_page_id ) ) {
+			return false;
+		}
+
+		if ( ! isset( $wp->query_vars['order-received'] ) || is_checkout_pay_page() ) {
+			return false;
+		}
+
+		return ! self::is_checkout_block_form();
 	}
 
 	/**
