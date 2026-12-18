@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Only treat a free WooPay order as needing payment while it awaits payment and matches the cart.

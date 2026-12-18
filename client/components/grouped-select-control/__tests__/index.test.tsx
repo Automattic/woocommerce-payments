@@ -10,6 +10,15 @@ import userEvent from '@testing-library/user-event';
  */
 import GroupedSelectControl, { GroupedSelectControlProps } from '..';
 
+// fireEvent.change, not userEvent.type: under React 19, typing into the
+// search box can log an un-awaited act() console error, which fails the test.
+const openAndSearch = async ( searchText: string ) => {
+	await userEvent.click( screen.getByRole( 'button' ) );
+	fireEvent.change( screen.getByRole( 'textbox' ), {
+		target: { value: searchText },
+	} );
+};
+
 describe( 'Grouped Select Control', () => {
 	const onChange = jest.fn();
 
@@ -141,6 +150,125 @@ describe( 'Grouped Select Control', () => {
 		fireEvent.change( input, { target: { value: 'z' } } );
 		expect( screen.queryByText( 'Option 1' ) ).not.toBeInTheDocument();
 		expect( screen.getByText( 'Option 5' ) ).toBeInTheDocument();
+	} );
+
+	it( 'shows matching groups as headings instead of options while searching', async () => {
+		renderControl( { searchable: true } );
+
+		await openAndSearch( 'Option 1' );
+
+		expect( screen.getByText( 'Group 1' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'option', { name: 'Group 1' } )
+		).not.toBeInTheDocument();
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toHaveAccessibleDescription( 'Group 1' );
+	} );
+
+	it( 'skips group headings when navigating search results with the keyboard', async () => {
+		renderControl( { searchable: true } );
+
+		await openAndSearch( 'Option' );
+		await userEvent.keyboard( '{ArrowDown}' );
+
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toHaveClass( 'is-highlighted' );
+
+		await userEvent.keyboard( '{ArrowDown}{ArrowDown}' );
+
+		expect(
+			screen.getByRole( 'option', { name: 'Option 3' } )
+		).toHaveClass( 'is-highlighted' );
+
+		await userEvent.keyboard( '{Enter}' );
+
+		expect( onChange ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				selectedItem: options[ 4 ],
+			} )
+		);
+	} );
+
+	it( 'selects the clicked option among duplicate names in search results', async () => {
+		const duplicateOptions = [
+			{ key: 'g1', name: 'Group 1', items: [ 'g1__shared' ] },
+			{ key: 'g1__shared', name: 'Shared', group: 'g1' },
+			{ key: 'g2', name: 'Group 2', items: [ 'g2__shared' ] },
+			{ key: 'g2__shared', name: 'Shared', group: 'g2' },
+		];
+		render(
+			<GroupedSelectControl
+				label="Group select"
+				options={ duplicateOptions }
+				onChange={ onChange }
+				searchable
+			/>
+		);
+
+		await openAndSearch( 'Shared' );
+		const [ firstShared, secondShared ] = screen.getAllByRole( 'option', {
+			name: 'Shared',
+		} );
+
+		expect( firstShared ).toHaveAccessibleDescription( 'Group 1' );
+		expect( secondShared ).toHaveAccessibleDescription( 'Group 2' );
+
+		await userEvent.click( secondShared );
+
+		expect( onChange ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				selectedItem: duplicateOptions[ 3 ],
+			} )
+		);
+	} );
+
+	it( 'keeps the highlight on the selected option when a search changes the list', async () => {
+		renderControl( { searchable: true, value: options[ 1 ] } );
+
+		await openAndSearch( 'Option' );
+
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toHaveClass( 'is-highlighted' );
+
+		await userEvent.keyboard( '{Enter}' );
+
+		expect( onChange ).not.toHaveBeenCalled();
+	} );
+
+	it( 'drops a highlight left over from browsing when a search changes the list', async () => {
+		renderControl( { searchable: true } );
+
+		await userEvent.click( screen.getByRole( 'button' ) );
+		await userEvent.keyboard( '{ArrowDown}{ArrowDown}{ArrowDown}' );
+		fireEvent.change( screen.getByRole( 'textbox' ), {
+			target: { value: 'Option' },
+		} );
+
+		expect(
+			screen
+				.queryAllByRole( 'option' )
+				.filter( ( option ) =>
+					option.classList.contains( 'is-highlighted' )
+				)
+		).toHaveLength( 0 );
+	} );
+
+	it( 'ignores clicks on group headings while searching', async () => {
+		renderControl( { searchable: true } );
+
+		await openAndSearch( 'Option' );
+		await userEvent.click( screen.getByText( 'Group 1' ) );
+
+		expect( onChange ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'option', { name: 'Option 1' } )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'option', { name: 'Option 2' } )
+		).toBeInTheDocument();
 	} );
 
 	it( 'restores visibility state after clearing search', async () => {

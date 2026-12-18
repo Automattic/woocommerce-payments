@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep subscription renewals in the subscription's currency when the checkout is submitted through an AJAX endpoint, or after that currency is disabled in Multi-Currency.

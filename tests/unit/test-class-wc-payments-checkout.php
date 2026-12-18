@@ -103,6 +103,29 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_wp_query_query_vars;
 
+	/**
+	 * Number of times the wcpay_link_replaces_card_save_prompt filter ran.
+	 *
+	 * @var int
+	 */
+	private $link_filter_calls = 0;
+
+	/**
+	 * Value the wcpay_link_replaces_card_save_prompt spy returns, as [ 'value' => ... ]; empty passes the value through.
+	 *
+	 * @var array
+	 */
+	private $link_filter_override = [];
+
+	private const CARD_ONLY_FEES = [
+		Payment_Method::CARD => [ 'base' => [] ],
+	];
+
+	private const CARD_AND_LINK_FEES = [
+		Payment_Method::CARD => [ 'base' => [] ],
+		Payment_Method::LINK => [ 'base' => [] ],
+	];
+
 	private const ORDER_PAY_GET_FIELDS  = [ 'key' => true ];
 	private const ORDER_PAY_POST_FIELDS = [
 		'check_submission' => true,
@@ -170,6 +193,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 					'wc_payments_get_payment_method_by_id',
 					'display_gateway_html',
 					'init_settings',
+					'get_stripe_id',
 				]
 			)
 			->disableOriginalConstructor()
@@ -647,11 +671,127 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Check the save control in the rendered classic checkout form.
-	 *
-	 * @param bool $should_show Whether the shopper should see the checkbox.
+	 * @dataProvider classic_save_checkbox_with_link_provider
 	 */
-	private function assert_save_payment_checkbox_visibility( bool $should_show ): void {
+	public function test_payment_fields_save_checkbox_follows_whether_link_is_shown( string $gateway_stripe_id, array $checkout_payment_method_ids, array $fees, array $filter_override, bool $should_show, bool $filter_runs ) {
+		$this->arrange_classic_payment_fields( $gateway_stripe_id, $checkout_payment_method_ids, $fees );
+		$this->spy_on_link_filter( $filter_override );
+
+		$this->assert_save_payment_checkbox_visibility( $should_show );
+		$this->assertSame( $filter_runs, $this->link_filter_calls > 0 );
+	}
+
+	public function classic_save_checkbox_with_link_provider(): array {
+		return [
+			'Card, Link shown at checkout'                => [ Payment_Method::CARD, [ Payment_Method::CARD, Payment_Method::LINK ], self::CARD_AND_LINK_FEES, [], false, true ],
+			'Card, Link filtered out at checkout'         => [ Payment_Method::CARD, [ Payment_Method::CARD ], self::CARD_AND_LINK_FEES, [], true, false ],
+			'Card, Link at checkout without a fees entry' => [ Payment_Method::CARD, [ Payment_Method::CARD, Payment_Method::LINK ], self::CARD_ONLY_FEES, [], true, false ],
+			'Non-card gateway, Link shown at checkout'    => [ Payment_Method::SEPA, [ Payment_Method::CARD, Payment_Method::LINK, Payment_Method::SEPA ], self::CARD_AND_LINK_FEES, [], true, false ],
+			'Card, Link shown, opt-out filter false'      => [ Payment_Method::CARD, [ Payment_Method::CARD, Payment_Method::LINK ], self::CARD_AND_LINK_FEES, [ 'value' => false ], true, true ],
+		];
+	}
+
+	public function test_payment_fields_keep_forced_save_for_card_when_link_is_shown() {
+		add_filter( 'woocommerce_is_checkout', '__return_true' );
+		// A callback returning false forces saving, as the Subscriptions integration does for subscription carts.
+		add_filter( 'wc_payments_display_save_payment_method_checkbox', '__return_false' );
+		$this->mock_wcpay_gateway->supports = [ 'products', 'tokenization' ];
+		$this->arrange_classic_payment_fields( Payment_Method::CARD, [ Payment_Method::CARD, Payment_Method::LINK ], self::CARD_AND_LINK_FEES );
+		$this->spy_on_link_filter();
+
+		$this->assert_forced_save_payment_checkbox();
+		$this->assertSame( 0, $this->link_filter_calls );
+	}
+
+	public function test_payment_fields_keep_forced_save_for_card_on_add_payment_method_page_when_link_is_shown() {
+		$this->open_add_payment_method_page();
+		$this->assertTrue( is_add_payment_method_page() );
+		$this->mock_wcpay_gateway->supports = [ 'products', 'tokenization' ];
+		$this->arrange_classic_payment_fields( Payment_Method::CARD, [ Payment_Method::CARD, Payment_Method::LINK ], self::CARD_AND_LINK_FEES );
+		$this->spy_on_link_filter();
+
+		$this->assert_forced_save_payment_checkbox();
+		$this->assertSame( 0, $this->link_filter_calls );
+	}
+
+	/**
+	 * Check the rendered save control is hidden and checked, which forces saving.
+	 */
+	private function assert_forced_save_payment_checkbox(): void {
+		$xpath    = $this->render_payment_fields();
+		$checkbox = $xpath->query( '//input[@id="wc-woocommerce_payments-new-payment-method"]' )->item( 0 );
+
+		$this->assertInstanceOf( DOMElement::class, $checkbox );
+		$this->assertTrue( $checkbox->hasAttribute( 'checked' ) );
+		$this->assertSame( 1.0, $xpath->evaluate( 'count(ancestor-or-self::*[contains(translate(@style, " ", ""), "display:none")][1])', $checkbox ) );
+	}
+
+	/**
+	 * Point the current request at My account > Add payment method.
+	 */
+	private function open_add_payment_method_page(): void {
+		$page_id = self::factory()->post->create(
+			[
+				'post_type'    => 'page',
+				'post_status'  => 'publish',
+				'post_content' => '[woocommerce_my_account]',
+			]
+		);
+		update_option( 'woocommerce_myaccount_page_id', $page_id );
+		$this->go_to(
+			add_query_arg(
+				[
+					'page_id'            => $page_id,
+					'add-payment-method' => '',
+				],
+				home_url( '/' )
+			)
+		);
+	}
+
+	/**
+	 * Set up a logged-in shopper on the classic checkout with saved cards on.
+	 *
+	 * @param string $gateway_stripe_id           Payment method ID of the rendered gateway.
+	 * @param array  $checkout_payment_method_ids Payment method IDs enabled at checkout.
+	 * @param array  $fees                        Account fees.
+	 */
+	private function arrange_classic_payment_fields( string $gateway_stripe_id, array $checkout_payment_method_ids, array $fees ): void {
+		wp_set_current_user( $this->factory->user->create( [ 'role' => 'customer' ] ) );
+		$this->mock_wcpay_gateway->method( 'get_stripe_id' )->willReturn( $gateway_stripe_id );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( $checkout_payment_method_ids );
+		$this->mock_wcpay_account->method( 'get_fees' )->willReturn( $fees );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( true );
+		$this->mock_wcpay_gateway->method( 'should_support_saved_payments' )->willReturn( true );
+	}
+
+	/**
+	 * Count calls to wcpay_link_replaces_card_save_prompt, optionally overriding its value.
+	 *
+	 * @param array $override [ 'value' => mixed ] to return that value; empty to pass the value through.
+	 */
+	private function spy_on_link_filter( array $override = [] ): void {
+		$this->link_filter_override = $override;
+		add_filter( 'wcpay_link_replaces_card_save_prompt', [ $this, 'link_filter_spy' ] );
+	}
+
+	/**
+	 * Callback for spy_on_link_filter().
+	 *
+	 * @param bool $link_replaces_prompt The filtered value.
+	 * @return mixed
+	 */
+	public function link_filter_spy( $link_replaces_prompt ) {
+		++$this->link_filter_calls;
+		return array_key_exists( 'value', $this->link_filter_override ) ? $this->link_filter_override['value'] : $link_replaces_prompt;
+	}
+
+	/**
+	 * Render the classic checkout payment fields.
+	 *
+	 * @return DOMXPath XPath over the rendered markup.
+	 */
+	private function render_payment_fields(): DOMXPath {
 		ob_start();
 		try {
 			$this->system_under_test->payment_fields();
@@ -661,7 +801,17 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 
 		$document = new DOMDocument();
 		$document->loadHTML( '<html><body>' . $html . '</body></html>', LIBXML_NONET );
-		$xpath = new DOMXPath( $document );
+
+		return new DOMXPath( $document );
+	}
+
+	/**
+	 * Check the save control in the rendered classic checkout form.
+	 *
+	 * @param bool $should_show Whether the shopper should see the checkbox.
+	 */
+	private function assert_save_payment_checkbox_visibility( bool $should_show ): void {
+		$xpath = $this->render_payment_fields();
 		$this->assertCount( 1, $xpath->query( '//fieldset[contains(concat(" ", normalize-space(@class), " "), " wc-payment-form ")]' ) );
 
 		$checkboxes = $xpath->query( '//input[@name="wc-woocommerce_payments-new-payment-method" or @id="wc-woocommerce_payments-new-payment-method" or parent::*[contains(concat(" ", normalize-space(@class), " "), " woocommerce-SavedPaymentMethods-saveNew ")]]' );
@@ -857,7 +1007,8 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 					'title'                  => 'Card',
 					'icon'                   => $icon_url,
 					'darkIcon'               => $dark_icon_url,
-					'showSaveOption'         => true,
+					// Link offers its own save prompt, so the store's is not shown for card.
+					'showSaveOption'         => false,
 					'countries'              => [],
 					'gatewayId'              => 'woocommerce_payments',
 					'testingInstructions'    => 'Use test card <button type="button" class="js-woopayments-copy-test-number" aria-label="Click to copy the test number to clipboard" title="Copy to clipboard"><i></i><span>4242 4242 4242 4242</button> or refer to our <a href="https://woocommerce.com/document/woopayments/testing-and-troubleshooting/testing/#test-cards" target="_blank">testing guide</a>.',
@@ -1001,6 +1152,92 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 				new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class )
 			);
 			$this->assertSame( true, $this->system_under_test->get_payment_fields_js_config()['paymentMethodsConfig'][ Payment_Method::CARD ]['showSaveOption'] );
+	}
+
+	/**
+	 * @dataProvider card_save_option_with_link_provider
+	 */
+	public function test_card_save_option_follows_whether_link_is_shown_at_checkout( array $checkout_payment_method_ids, array $fees, array $filter_override, bool $link_in_config, bool $expected, bool $filter_runs ) {
+		$this->arrange_card_save_option_config( $checkout_payment_method_ids, $fees );
+		$this->spy_on_link_filter( $filter_override );
+
+		$config = $this->system_under_test->get_payment_fields_js_config()['paymentMethodsConfig'];
+
+		$this->assertSame( $link_in_config, array_key_exists( Payment_Method::LINK, $config ) );
+		$this->assertSame( $expected, $config[ Payment_Method::CARD ]['showSaveOption'] );
+		$this->assertSame( $filter_runs, $this->link_filter_calls > 0 );
+	}
+
+	public function card_save_option_with_link_provider(): array {
+		$link_shown = [ Payment_Method::CARD, Payment_Method::LINK ];
+
+		return [
+			'Link shown at checkout'                 => [ $link_shown, self::CARD_AND_LINK_FEES, [], true, false, true ],
+			'Link filtered out at checkout'          => [ [ Payment_Method::CARD ], self::CARD_AND_LINK_FEES, [], false, true, false ],
+			'Link at checkout without a fees entry'  => [ $link_shown, self::CARD_ONLY_FEES, [], false, true, false ],
+			'Opt-out filter returns false'           => [ $link_shown, self::CARD_AND_LINK_FEES, [ 'value' => false ], true, true, true ],
+			'Opt-out filter returns null'            => [ $link_shown, self::CARD_AND_LINK_FEES, [ 'value' => null ], true, false, true ],
+			'Opt-out filter returns 0'               => [ $link_shown, self::CARD_AND_LINK_FEES, [ 'value' => 0 ], true, false, true ],
+			'Opt-out filter returns an empty string' => [ $link_shown, self::CARD_AND_LINK_FEES, [ 'value' => '' ], true, false, true ],
+			'Opt-out filter returns "no"'            => [ $link_shown, self::CARD_AND_LINK_FEES, [ 'value' => 'no' ], true, false, true ],
+		];
+	}
+
+	/**
+	 * @dataProvider card_save_option_off_regardless_of_link_provider
+	 */
+	public function test_card_save_option_skips_link_check_when_saving_is_not_offered( bool $saved_cards_enabled, bool $subscription_in_cart ) {
+		$this->arrange_card_save_option_config( [ Payment_Method::CARD, Payment_Method::LINK ], self::CARD_AND_LINK_FEES, $saved_cards_enabled, $subscription_in_cart );
+		$this->spy_on_link_filter();
+
+		$this->assertFalse( $this->system_under_test->get_payment_fields_js_config()['paymentMethodsConfig'][ Payment_Method::CARD ]['showSaveOption'] );
+		$this->assertSame( 0, $this->link_filter_calls );
+	}
+
+	public function card_save_option_off_regardless_of_link_provider(): array {
+		return [
+			'Subscription in the cart' => [ true, true ],
+			'Saved cards disabled'     => [ false, false ],
+		];
+	}
+
+	public function test_all_payment_method_config_does_not_check_link_at_checkout() {
+		$this->mock_wcpay_gateway
+			->expects( $this->never() )
+			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' );
+		$this->arrange_card_save_option_config( [ Payment_Method::CARD, Payment_Method::LINK ], self::CARD_AND_LINK_FEES );
+		$payment_methods = new ReflectionProperty( WC_Payment_Gateway_WCPay::class, 'payment_methods' );
+		$payment_methods->setAccessible( true );
+		$payment_methods->setValue( $this->mock_wcpay_gateway, [ Payment_Method::CARD => new UPE_Payment_Method( $this->mock_token_service, CardDefinition::class ) ] );
+		$this->spy_on_link_filter();
+
+		$config = $this->system_under_test->get_all_payment_method_config();
+
+		$this->assertTrue( $config[ Payment_Method::CARD ]['showSaveOption'] );
+		$this->assertSame( 0, $this->link_filter_calls );
+	}
+
+	/**
+	 * Set up the account and gateway for building the card and Link payment method config.
+	 *
+	 * @param array $checkout_payment_method_ids Payment method IDs enabled at checkout.
+	 * @param array $fees                        Account fees.
+	 * @param bool  $saved_cards_enabled         Whether saved cards are enabled.
+	 * @param bool  $subscription_in_cart        Whether the cart holds a subscription.
+	 */
+	private function arrange_card_save_option_config( array $checkout_payment_method_ids, array $fees, bool $saved_cards_enabled = true, bool $subscription_in_cart = false ): void {
+		$this->mock_wcpay_account->method( 'get_account_country' )->willReturn( 'US' );
+		$this->mock_wcpay_account->method( 'get_fees' )->willReturn( $fees );
+		$this->mock_wcpay_gateway->method( 'is_subscription_item_in_cart' )->willReturn( $subscription_in_cart );
+		$this->mock_wcpay_gateway->method( 'is_saved_cards_enabled' )->willReturn( $saved_cards_enabled );
+		$this->mock_wcpay_gateway->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )->willReturn( $checkout_payment_method_ids );
+		$this->mock_wcpay_gateway
+			->method( 'wc_payments_get_payment_method_by_id' )
+			->willReturnCallback(
+				function ( string $payment_method_id ) {
+					return new UPE_Payment_Method( $this->mock_token_service, Payment_Method::LINK === $payment_method_id ? LinkDefinition::class : CardDefinition::class );
+				}
+			);
 	}
 
 	/**

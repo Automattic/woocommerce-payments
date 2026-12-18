@@ -441,4 +441,32 @@ class WCPay_Multi_Currency_Shipping_Formula_Conversion_Test extends WCPAY_UnitTe
 		$this->use_currency( Currency_Code::POUND_STERLING, 0.8 );
 		$this->assertSame( 80.0, $this->shipping_total_for( '[fee percent="10"]' ) );
 	}
+
+	/**
+	 * On a store whose currency has no decimals, a converted rate keeps the decimals of the currency it was
+	 * converted to: 370 JPY at 1 USD = 150 JPY with USD price rounding None is 2.47 USD, not 2.00. That
+	 * holds while a live-rate integration has the store currency reported during its calculation, as the
+	 * UPS compatibility does, because the cost is still converted to the selected currency.
+	 *
+	 * @dataProvider provider_reported_currency_during_rate_calculation
+	 */
+	public function test_converted_rate_keeps_the_selected_currency_decimals_on_a_zero_decimal_store( bool $store_currency_reported ) {
+		update_option( 'woocommerce_currency', Currency_Code::JAPANESE_YEN );
+		update_option( 'woocommerce_price_num_decimals', '0' );
+		update_option( 'wcpay_multi_currency_price_rounding_usd', '0' );
+		// use_currency() sets the given code's rate last, so USD gets 1/150 here.
+		$this->use_currency( Currency_Code::UNITED_STATES_DOLLAR, 1 / 150 );
+		if ( $store_currency_reported ) {
+			add_filter( 'wcpay_multi_currency_should_return_store_currency', '__return_true' );
+		}
+
+		$this->assertSame( 2.47, $this->shipping_total_for( '370', 370 ) );
+	}
+
+	public function provider_reported_currency_during_rate_calculation(): array {
+		return [
+			'selected currency reported' => [ false ],
+			'store currency reported'    => [ true ],
+		];
+	}
 }
