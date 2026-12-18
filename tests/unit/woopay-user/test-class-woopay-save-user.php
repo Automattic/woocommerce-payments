@@ -14,8 +14,6 @@ require_once __DIR__ . '/../helpers/trait-wcpay-checkout-endpoint-fixture.php';
 class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 	use WCPay_Checkout_Endpoint_Fixture;
 
-	private const ORDER_ID = '123';
-
 	/**
 	 * System under test.
 	 *
@@ -35,48 +33,33 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function tear_down() {
-		wp_dequeue_script( 'WCPAY_WOOPAY' );
-		wp_dequeue_style( 'WCPAY_WOOPAY' );
-		wp_deregister_script( 'WCPAY_WOOPAY' );
-		wp_deregister_style( 'WCPAY_WOOPAY' );
-
 		$this->tear_down_checkout_endpoint_fixture();
 		parent::tear_down();
 	}
 
 	public function test_classic_checkout_declares_wc_settings_without_the_blocks_scripts() {
-		add_filter( 'woocommerce_is_checkout', '__return_true' );
+		$this->view_checkout_endpoint( [], '<!-- wp:shortcode -->[woocommerce_checkout]<!-- /wp:shortcode -->' );
 
-		$this->save_user->register_checkout_page_scripts();
+		[ $scripts ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
 
-		$this->assertTrue( wp_script_is( 'WCPAY_WOOPAY', 'enqueued' ) );
-		$this->assertSame( [ 'wc-settings' ], $this->get_dependencies_declared_beyond_the_build() );
+		$this->assertTrue( $scripts->query( 'WCPAY_WOOPAY', 'enqueued' ) );
+		$this->assertSame( [ 'wc-settings' ], $this->get_dependencies_declared_beyond_the_build( $scripts ) );
 	}
 
 	public function test_block_checkout_page_declares_the_blocks_scripts_the_section_reads() {
-		$GLOBALS['post'] = $this->factory->post->create_and_get( [ 'post_content' => '<!-- wp:woocommerce/checkout /-->' ] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$this->view_checkout_endpoint( [] );
 
-		try {
-			$this->save_user->register_checkout_page_scripts();
-		} finally {
-			unset( $GLOBALS['post'] );
-		}
+		[ $scripts ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
 
-		$this->assertSame( [ 'wc-settings', 'wc-blocks-checkout', 'wc-blocks-data-store' ], $this->get_dependencies_declared_beyond_the_build() );
+		$this->assertSame( [ 'wc-settings', 'wc-blocks-checkout', 'wc-blocks-data-store' ], $this->get_dependencies_declared_beyond_the_build( $scripts ) );
 	}
 
 	public function test_pay_for_order_on_the_block_checkout_page_declares_no_blocks_scripts() {
-		global $wp;
-		$GLOBALS['post']             = $this->factory->post->create_and_get( [ 'post_content' => '<!-- wp:woocommerce/checkout /-->' ] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
-		$wp->query_vars['order-pay'] = self::ORDER_ID;
+		$this->view_checkout_endpoint( [ 'order-pay' => '7727' ] );
 
-		try {
-			$this->save_user->register_checkout_page_scripts();
-		} finally {
-			unset( $GLOBALS['post'], $wp->query_vars['order-pay'] );
-		}
+		[ $scripts ] = $this->run_in_fresh_registries( [ $this->save_user, 'register_checkout_page_scripts' ] );
 
-		$this->assertSame( [ 'wc-settings' ], $this->get_dependencies_declared_beyond_the_build() );
+		$this->assertSame( [ 'wc-settings' ], $this->get_dependencies_declared_beyond_the_build( $scripts ) );
 	}
 
 	public function test_order_received_page_registers_the_save_user_assets_without_loading_them() {
@@ -128,14 +111,18 @@ class WooPay_Save_User_Test extends WCPAY_UnitTestCase {
 	 * and older WooPayments may append `wp-polyfill` to every bundle's list, after the declared ones, so it is left out
 	 * of both lists.
 	 *
+	 * @param WP_Scripts $scripts The registry the section's script was registered in.
 	 * @return array
 	 */
-	private function get_dependencies_declared_beyond_the_build(): array {
-		WC_Payments::register_script_with_dependencies( 'woopay-build-only', 'dist/woopay' );
-		$build_dependencies = array_diff( wp_scripts()->registered['woopay-build-only']->deps, [ 'wp-polyfill' ] );
-		wp_deregister_script( 'woopay-build-only' );
+	private function get_dependencies_declared_beyond_the_build( WP_Scripts $scripts ): array {
+		[ $build_only ]     = $this->run_in_fresh_registries(
+			static function () {
+				WC_Payments::register_script_with_dependencies( 'woopay-build-only', 'dist/woopay' );
+			}
+		);
+		$build_dependencies = array_diff( $build_only->registered['woopay-build-only']->deps, [ 'wp-polyfill' ] );
 
-		$dependencies = array_diff( wp_scripts()->registered['WCPAY_WOOPAY']->deps, [ 'wp-polyfill' ] );
+		$dependencies = array_diff( $scripts->registered['WCPAY_WOOPAY']->deps, [ 'wp-polyfill' ] );
 
 		return array_slice( $dependencies, count( $build_dependencies ) );
 	}

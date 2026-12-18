@@ -75,16 +75,16 @@ jest.mock( 'tracks', () => ( {
 	},
 } ) );
 
-// The block checkout stores the section reads, by key.
-const blocksCheckoutStores = {
+// The block checkout stores the section reads, by key, with the given payment method active.
+const blocksCheckoutStoresWith = ( activePaymentMethod ) => ( {
 	'wc/store/checkout': {
 		isProcessing: () => false,
 		getUseShippingAsBilling: () => true,
 	},
 	'wc/store/payment': {
-		getActivePaymentMethod: () => 'woocommerce_payments',
+		getActivePaymentMethod: () => activePaymentMethod,
 	},
-};
+} );
 
 const BlocksCheckoutEnvironmentMock = ( {
 	children,
@@ -120,6 +120,7 @@ const blocksCheckout = ( phoneFields ) => (
 describe( 'CheckoutPageSaveUser', () => {
 	const globalKeys = [ '$', 'jQuery', 'wc', 'wcSettings', 'wcpaySettings' ];
 	let originalGlobals;
+	let blocksCheckoutStores;
 
 	beforeEach( () => {
 		originalGlobals = globalKeys.map( ( key ) => [
@@ -136,6 +137,9 @@ describe( 'CheckoutPageSaveUser', () => {
 				setShippingAddress: jest.fn(),
 			};
 		} );
+		blocksCheckoutStores = blocksCheckoutStoresWith(
+			'woocommerce_payments'
+		);
 		useSelect.mockImplementation( ( mapSelect ) =>
 			mapSelect( ( storeKey ) => blocksCheckoutStores[ storeKey ] )
 		);
@@ -236,6 +240,19 @@ describe( 'CheckoutPageSaveUser', () => {
 		} ) );
 
 		render( <CheckoutPageSaveUser /> );
+		expect(
+			screen.queryByLabelText(
+				'Securely save my information for 1-click checkout'
+			)
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'should not render checkbox for saving WooPay user on blocks checkout when another payment method is active', () => {
+		blocksCheckoutStores = blocksCheckoutStoresWith( 'cod' );
+
+		render( <BlocksCheckoutPageSaveUser />, {
+			wrapper: BlocksCheckoutEnvironmentMock,
+		} );
 		expect(
 			screen.queryByLabelText(
 				'Securely save my information for 1-click checkout'
