@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Classic checkout: card payments no longer fail with "Invalid or missing payment details" when the store makes billing address fields optional.

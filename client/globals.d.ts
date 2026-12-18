@@ -302,6 +302,7 @@ declare global {
 				required: boolean;
 			}
 		>;
+		enabledBillingFieldsCountry: string;
 		storeCountry: string;
 		isExpressCheckoutInPaymentMethodsEnabled: boolean;
 		stylesCacheVersion: string;

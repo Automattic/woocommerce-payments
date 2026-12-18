@@ -153,6 +153,13 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_script_registry = [];
 
+	/**
+	 * Customer billing country before the test changed it; null when the test left it alone.
+	 *
+	 * @var string|null
+	 */
+	private $original_billing_country;
+
 	public function set_up() {
 		parent::set_up();
 
@@ -239,6 +246,10 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
+		if ( null !== $this->original_billing_country ) {
+			WC()->customer->set_billing_country( $this->original_billing_country );
+			$this->reset_checkout_fields_cache();
+		}
 
 		global $wp, $wp_query;
 		if ( isset( $wp ) ) {
@@ -361,6 +372,60 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 			->expects( $this->any() )
 			->method( 'get_payment_method_ids_enabled_at_checkout_ignoring_amount_limits' )
 			->willReturn( [] );
+	}
+
+	public function test_get_payment_fields_js_config_sends_the_country_the_billing_fields_were_built_for() {
+		$this->stub_enabled_payment_methods();
+		$this->set_customer_billing_country( Country_Code::HONG_KONG );
+
+		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+
+		$this->assertSame( 'HK', $payment_fields['enabledBillingFieldsCountry'] );
+		$this->assertFalse( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
+	}
+
+	public function test_get_payment_fields_js_config_sends_the_store_country_when_the_customer_has_none() {
+		$this->stub_enabled_payment_methods();
+		update_option( 'woocommerce_default_country', Country_Code::DENMARK );
+		$this->set_customer_billing_country( '' );
+
+		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+
+		$this->assertSame( 'DK', $payment_fields['enabledBillingFieldsCountry'] );
+		$this->assertTrue( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
+	}
+
+	public function test_get_payment_fields_js_config_sends_the_first_allowed_country_when_the_customer_country_is_not_allowed() {
+		$this->stub_enabled_payment_methods();
+		update_option( 'woocommerce_allowed_countries', 'specific' );
+		update_option( 'woocommerce_specific_allowed_countries', [ Country_Code::DENMARK ] );
+		$this->set_customer_billing_country( Country_Code::UNITED_STATES );
+
+		$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+
+		$this->assertSame( 'DK', $payment_fields['enabledBillingFieldsCountry'] );
+		$this->assertTrue( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
+	}
+
+	/**
+	 * Sets the session customer's billing country and drops WC_Checkout's cached fields, as a new request would;
+	 * tear_down restores both.
+	 *
+	 * @param string $country Country code, or '' for none.
+	 */
+	private function set_customer_billing_country( string $country ) {
+		$this->original_billing_country = WC()->customer->get_billing_country();
+		WC()->customer->set_billing_country( $country );
+		$this->reset_checkout_fields_cache();
+	}
+
+	/**
+	 * Drops the checkout fields WC_Checkout built for an earlier customer country.
+	 */
+	private function reset_checkout_fields_cache() {
+		$fields = new ReflectionProperty( WC_Checkout::class, 'fields' );
+		$fields->setAccessible( true );
+		$fields->setValue( WC()->checkout(), null );
 	}
 
 	public function test_get_payment_fields_js_config_exposes_order_for_guest_order_with_matching_key() {
@@ -622,15 +687,23 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 				'The pay-for-order loader must not run on wp_enqueue_scripts, where it would pre-empt payment_fields().'
 			);
 		} finally {
-			remove_action( 'wc_payments_set_gateway', [ $this->system_under_test, 'set_gateway' ] );
-			remove_action( 'wc_payments_add_upe_payment_fields', [ $this->system_under_test, 'payment_fields' ] );
-			remove_action( 'wp', [ $this->mock_wcpay_gateway, 'maybe_process_upe_redirect' ] );
-			remove_action( 'wp_enqueue_scripts', [ $this->system_under_test, 'register_scripts' ] );
-			remove_action( 'wp_enqueue_scripts', [ $this->system_under_test, 'register_scripts_for_zero_order_total' ], 11 );
-			remove_action( 'wp_footer', [ $this->system_under_test, 'maybe_load_pay_for_order_scripts' ] );
-			remove_action( 'woocommerce_after_checkout_form', [ $this->system_under_test, 'maybe_load_checkout_scripts' ] );
-			remove_filter( 'woocommerce_update_order_review_fragments', [ $this->system_under_test, 'add_payment_methods_config_to_update_order_review_fragments' ] );
+			$this->remove_checkout_hooks();
 		}
+	}
+
+	/**
+	 * Removes the hooks init_hooks() adds.
+	 */
+	private function remove_checkout_hooks() {
+		remove_action( 'wc_payments_set_gateway', [ $this->system_under_test, 'set_gateway' ] );
+		remove_action( 'wc_payments_add_upe_payment_fields', [ $this->system_under_test, 'payment_fields' ] );
+		remove_action( 'wp', [ $this->mock_wcpay_gateway, 'maybe_process_upe_redirect' ] );
+		remove_action( 'wp_enqueue_scripts', [ $this->system_under_test, 'register_scripts' ] );
+		remove_action( 'wp_enqueue_scripts', [ $this->system_under_test, 'register_scripts_for_zero_order_total' ], 11 );
+		remove_action( 'wp_footer', [ $this->system_under_test, 'maybe_load_pay_for_order_scripts' ] );
+		remove_action( 'woocommerce_after_checkout_form', [ $this->system_under_test, 'maybe_load_checkout_scripts' ] );
+		remove_action( 'woocommerce_after_checkout_form', [ $this->system_under_test, 'render_billing_fields_config_placeholder' ] );
+		remove_filter( 'woocommerce_update_order_review_fragments', [ $this->system_under_test, 'add_payment_methods_config_to_update_order_review_fragments' ] );
 	}
 
 	public function test_payment_fields_omit_save_checkbox_when_saved_cards_are_disabled() {
@@ -1366,6 +1439,45 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
 
 		$this->assertSame( $fragments, $result );
+	}
+
+	public function test_add_payment_methods_config_to_fragments_refreshes_the_billing_fields_for_the_current_country() {
+		$this->stub_enabled_payment_methods();
+		$this->set_customer_billing_country( Country_Code::HONG_KONG );
+		$fragments = [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ];
+
+		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+
+		$this->assertSame( 1, preg_match( '~^<script id="wcpay-billing-fields-config">.*Object\.assign\(\s*window\.wcpay_upe_config,\s*(\{.*\})\s*\);</script>$~s', $result['#wcpay-billing-fields-config'], $match ) );
+		$config = json_decode( $match[1], true );
+		$this->assertSame( 'HK', $config['enabledBillingFieldsCountry'] );
+		$this->assertFalse( $config['enabledBillingFields']['billing_postcode']['required'] );
+	}
+
+	public function test_add_payment_methods_config_to_fragments_keeps_the_billing_fields_out_of_the_payment_section() {
+		$this->stub_enabled_payment_methods();
+		$fragments = [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ];
+
+		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+
+		// WooCommerce re-renders the payment section, and clears the card typed into it, whenever this fragment changes.
+		$this->assertStringNotContainsString( 'enabledBillingFields', $result['.woocommerce-checkout-payment'] );
+	}
+
+	public function test_checkout_form_renders_the_billing_fields_config_placeholder() {
+		$this->system_under_test->init_hooks();
+		try {
+			$is_hooked = has_action( 'woocommerce_after_checkout_form', [ $this->system_under_test, 'render_billing_fields_config_placeholder' ] );
+		} finally {
+			$this->remove_checkout_hooks();
+		}
+
+		ob_start();
+		$this->system_under_test->render_billing_fields_config_placeholder();
+		$output = ob_get_clean();
+
+		$this->assertNotFalse( $is_hooked );
+		$this->assertSame( '<script id="wcpay-billing-fields-config"></script>', $output );
 	}
 
 	public function test_add_payment_methods_config_to_fragments_includes_dynamic_config_values() {
