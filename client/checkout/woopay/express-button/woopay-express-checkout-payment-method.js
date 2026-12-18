@@ -65,6 +65,8 @@ const WooPayExpressCheckoutButtonContainer = ( { buttonAttributes } ) => {
 	return <div ref={ onRefChange } />;
 };
 
+const hasConfig = () => typeof wcpayConfig !== 'undefined';
+
 const wooPayExpressCheckoutPaymentMethod = () => ( {
 	name: PAYMENT_METHOD_NAME_WOOPAY_EXPRESS_CHECKOUT,
 	title: 'WooPayments - WooPay',
@@ -81,7 +83,25 @@ const wooPayExpressCheckoutPaymentMethod = () => ( {
 			emailSelector="#email"
 		/>
 	),
-	canMakePayment: () => typeof wcpayConfig !== 'undefined',
+	canMakePayment: () => {
+		const isSettled = () =>
+			hasConfig() || document.readyState !== 'loading';
+		if ( isSettled() ) {
+			return hasConfig();
+		}
+		// Block themes print `wcpayConfig` after this script, and Blocks asks
+		// again only when the cart changes, so wait for it until the page is
+		// parsed. Blocks asks the express methods one at a time, and the
+		// regular methods after them: answering as soon as it is there keeps
+		// them all from waiting for the parser.
+		return new Promise( function check( resolve ) {
+			if ( isSettled() ) {
+				resolve( hasConfig() );
+			} else {
+				setTimeout( () => check( resolve ), 20 );
+			}
+		} );
+	},
 	paymentMethodId: PAYMENT_METHOD_NAME_WOOPAY_EXPRESS_CHECKOUT,
 	supports: {
 		features: getConfig( 'features' ),
