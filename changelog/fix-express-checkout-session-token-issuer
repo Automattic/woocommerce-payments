@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Only accept express checkout session tokens that WooPayments issued.
