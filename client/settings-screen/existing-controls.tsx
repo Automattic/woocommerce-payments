@@ -2,10 +2,8 @@
  * External dependencies
  */
 import React, { useMemo, useState } from 'react';
-import { BaseControl, SlotFillProvider } from '@wordpress/components';
+import { SlotFillProvider } from '@wordpress/components';
 import { Tabs } from '@wordpress/ui';
-import { Elements } from '@stripe/react-stripe-js';
-import { loadStripe } from '@stripe/stripe-js';
 import { __ } from '@wordpress/i18n';
 import { RegistryProvider, useRegistry } from '@wordpress/data';
 
@@ -27,8 +25,7 @@ import {
 	createSettingsRegistry,
 	getCurrentEntityName,
 } from './settings-registry';
-import PaymentRequestButtonPreview from '../settings/express-checkout-settings/payment-request-button-preview';
-import { getExpressCheckoutConfig } from 'utils/express-checkout';
+import ExpressCheckoutButtonsPreview from '../settings/express-checkout-settings/express-checkout-buttons-preview';
 import { CardDescription } from './shared';
 
 const AccountContext = ( { children }: React.PropsWithChildren ) => {
@@ -158,25 +155,8 @@ export const PaymentMethods = () => (
 );
 
 /** A preview of the express checkout buttons with the style being edited. */
-export const ButtonPreview = () => {
-	const stripePromise = useMemo( () => {
-		const stripeSettings = getExpressCheckoutConfig( 'stripe' );
-		return loadStripe( stripeSettings.publishableKey, {
-			stripeAccount: stripeSettings.accountId,
-			locale: stripeSettings.locale,
-		} );
-	}, [] );
-	return (
-		<ExistingSettings>
-			{ /* eslint-disable-next-line @wordpress/no-base-control-with-label-without-id */ }
-			<BaseControl
-				label={ __( 'Preview', 'woocommerce-payments' ) }
-				__nextHasNoMarginBottom
-			>
-				<Elements stripe={ stripePromise }>
-					<PaymentRequestButtonPreview />
-				</Elements>
-			</BaseControl>
-		</ExistingSettings>
-	);
-};
+export const ButtonPreview = () => (
+	<ExistingSettings>
+		<ExpressCheckoutButtonsPreview />
+	</ExistingSettings>
+);
