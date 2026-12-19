@@ -229,6 +229,29 @@ class Mode {
 	}
 
 	/**
+	 * Runs a callback with test payment processing turned on or off, then puts the previous mode back.
+	 *
+	 * For background jobs that must run in the mode they were scheduled in. The mode is read once per
+	 * request, so a `wcpay_test_mode` filter added for one job is either ignored or kept for every job
+	 * after it in the same Action Scheduler batch.
+	 *
+	 * @param bool     $test_mode Whether to process payments in test mode while the callback runs.
+	 * @param callable $callback  The work to run in that mode.
+	 *
+	 * @return mixed What the callback returns.
+	 */
+	public function run_with_test_mode( bool $test_mode, callable $callback ) {
+		$previous_test_mode = $this->is_test();
+		$this->test_mode    = $test_mode;
+
+		try {
+			return $callback();
+		} finally {
+			$this->test_mode = $previous_test_mode;
+		}
+	}
+
+	/**
 	 * Enable test mode onboarding.
 	 *
 	 * @return void

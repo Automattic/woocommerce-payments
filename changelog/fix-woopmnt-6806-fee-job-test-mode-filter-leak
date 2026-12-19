@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Run the Fee details note and saved payment method update jobs in the mode they were scheduled in, without switching later background jobs into test or live mode.
