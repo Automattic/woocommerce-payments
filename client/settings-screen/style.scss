@@ -179,41 +179,10 @@
 	}
 }
 
-// The existing rule cards, in the order of the designs: title, how the filter protects, then its controls and notices.
-.wcpay-settings-screen__fraud-rules {
-	.fraud-protection-rule-card .wcpay-card-body {
-		display: flex;
-		flex-direction: column;
-		gap: var( --wpds-dimension-gap-lg );
-
-		// The gap spaces the children, so drop the card body's margins.
-		> * {
-			margin-block: 0;
-		}
-
-		// Styled like the screen's other card titles, which use `Text` `heading-lg`.
-		> h4 {
-			order: -2;
-			margin-block-end: var( --wpds-dimension-gap-sm );
-			font-family: var( --wpds-typography-font-family-heading );
-			font-size: var( --wpds-typography-font-size-lg );
-			font-weight: var( --wpds-typography-font-weight-emphasis );
-			line-height: var( --wpds-typography-line-height-sm );
-		}
-
-		> .fraud-protection-rule-description {
-			order: -1;
-
-			p {
-				margin: 0;
-				color: var( --wpds-color-foreground-content-neutral-weak );
-			}
-		}
-
-		> .wcpay-inline-notice {
-			order: 1;
-		}
-	}
+.wcpay-settings-screen__fraud-rule-limits {
+	display: grid;
+	grid-template-columns: repeat( auto-fit, minmax( 200px, 1fr ) );
+	gap: var( --wpds-dimension-gap-lg );
 }
 
 // The column WooCommerce's settings screen uses for its pages, so the sub-pages line up with the main page.
