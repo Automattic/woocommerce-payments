@@ -33,6 +33,8 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 		delete_option( Database_Cache::ACCOUNT_KEY );
 		delete_option( Database_Cache::CURRENCIES_KEY );
 		delete_option( Database_Cache::TRACKING_INFO_KEY );
+		delete_option( Database_Cache::ACTIVE_DISPUTES_KEY );
+		delete_option( Database_Cache::RECOMMENDED_PAYMENT_METHODS );
 
 		parent::tear_down();
 	}
@@ -873,6 +875,61 @@ class Database_Cache_Test extends WCPAY_UnitTestCase {
 			[ 'business_types' => [] ],
 			false,
 			WEEK_IN_SECONDS
+		);
+	}
+
+	/**
+	 * An errored active-disputes entry must expire on the backoff ladder, so a payments-service
+	 * outage does not hide the "Respond to active disputes" task for a full day after recovery.
+	 *
+	 * @dataProvider provider_errored_ttl_ladder
+	 */
+	public function test_active_disputes_errored_entries_use_progressive_backoff( int $consecutive_errors, int $expected_ttl ) {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::ACTIVE_DISPUTES_KEY,
+			[ [ 'dispute_id' => 'dp_test' ] ],
+			true,
+			$expected_ttl,
+			$consecutive_errors
+		);
+	}
+
+	public function test_active_disputes_successful_entries_are_cached_for_a_day() {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::ACTIVE_DISPUTES_KEY,
+			[ [ 'dispute_id' => 'dp_test' ] ],
+			false,
+			DAY_IN_SECONDS
+		);
+	}
+
+	/**
+	 * @dataProvider provider_errored_ttl_ladder
+	 */
+	public function test_recommended_payment_methods_errored_entries_use_progressive_backoff( int $consecutive_errors, int $expected_ttl ) {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::RECOMMENDED_PAYMENT_METHODS,
+			[
+				'payment_methods' => [ 'card' ],
+				'__locale'        => 'en_US',
+				'__country_code'  => 'US',
+			],
+			true,
+			$expected_ttl,
+			$consecutive_errors
+		);
+	}
+
+	public function test_recommended_payment_methods_successful_entries_are_cached_for_a_day() {
+		$this->assert_cache_get_respects_ttl(
+			Database_Cache::RECOMMENDED_PAYMENT_METHODS,
+			[
+				'payment_methods' => [ 'card' ],
+				'__locale'        => 'en_US',
+				'__country_code'  => 'US',
+			],
+			false,
+			DAY_IN_SECONDS
 		);
 	}
 
