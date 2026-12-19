@@ -1,16 +1,16 @@
 /**
- * @jest-environment-options {"url":"http://localhost/woopay/"}
+ * @jest-environment-options {"url":"http://localhost/woopay/?platform_checkout_key=handoff-key"}
  */
 
 /**
  * External dependencies
  */
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import { WoopayExpressCheckoutButton } from '../woopay-express-checkout-button';
 import WooPayFirstPartyAuth from '../woopay-first-party-auth';
 import { INJECTED_STATE } from '../../connect/connect-utils';
@@ -70,7 +70,8 @@ describe( 'WoopayExpressCheckoutButton', () => {
 								action: 'set_preemptive_session_data_success',
 								value: {
 									redirect_url:
-										ORIGIN + '/woopay/#ready-to-pay',
+										ORIGIN +
+										'/woopay/?platform_checkout_key=handoff-key#ready-to-pay',
 								},
 							},
 						} )
@@ -86,7 +87,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		const api = new WCPayAPI( {}, request );
 		let view;
 
-		jest.useFakeTimers();
+		const user = setupUserWithFakeTimers();
 		try {
 			view = render(
 				<WoopayExpressCheckoutButton
@@ -96,9 +97,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 				/>
 			);
 
-			await userEvent.click(
-				screen.getByRole( 'link', { name: 'WooPay' } )
-			);
+			await user.click( screen.getByRole( 'link', { name: 'WooPay' } ) );
 			await act( async () => {
 				await jest.advanceTimersByTimeAsync( 0 );
 			} );
@@ -130,7 +129,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 				'http://localhost'
 			);
 			expect( window.location.href ).toBe(
-				'http://localhost/woopay/#ready-to-pay'
+				'http://localhost/woopay/?platform_checkout_key=handoff-key#ready-to-pay'
 			);
 			expect( screen.queryByRole( 'dialog' ) ).not.toBeInTheDocument();
 		} finally {

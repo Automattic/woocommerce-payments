@@ -630,6 +630,19 @@ export const useAdvancedFraudProtectionSettings = () => {
 };
 
 /**
+ * @return {import('wcpay/types/wcpay-data-settings-hooks').GenericSettingsHook<boolean>}
+ */
+export const useFraudPreventionProxySupport = () => {
+	const { updateFraudPreventionProxySupport } = useDispatch( STORE_NAME );
+
+	const fraudPreventionProxySupport = useSelect( ( select ) =>
+		select( STORE_NAME ).getFraudPreventionProxySupport()
+	);
+
+	return [ fraudPreventionProxySupport, updateFraudPreventionProxySupport ];
+};
+
+/**
  * @return {boolean}
  */
 export const useWooPayShowIncompatibilityNotice = () =>

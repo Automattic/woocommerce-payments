@@ -138,6 +138,7 @@ class AsyncPriceRenderer {
 			[
 				'apiUrl'          => rest_url( 'wc/v3/payments/multi-currency/public/config' ),
 				'defaultCurrency' => [
+					'code'         => get_woocommerce_currency(),
 					'symbol'       => html_entity_decode( get_woocommerce_currency_symbol(), ENT_QUOTES | ENT_HTML5, 'UTF-8' ),
 					'decimals'     => wc_get_price_decimals(),
 					'decimal_sep'  => wc_get_price_decimal_separator(),

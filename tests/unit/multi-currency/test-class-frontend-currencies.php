@@ -154,7 +154,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 		$this->assertSame( 'JPY', $this->frontend_currencies->get_woocommerce_currency( 'USD' ) );
 
-		do_action( 'woocommerce_cart_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_cart_updated' );
 
 		$this->assertSame( 'USD', $this->frontend_currencies->get_woocommerce_currency( 'USD' ) );
 	}
@@ -213,7 +213,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		add_filter( 'woocommerce_currency', fn() => 'GBP', 5 );
 
 		// Run the filter chain as WooCommerce does, starting from the store currency.
-		$this->assertSame( 'GBP', apply_filters( 'woocommerce_currency', 'USD' ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		$this->assertSame( 'GBP', apply_filters( 'woocommerce_currency', 'USD' ) );
 	}
 
 	public function test_get_woocommerce_currency_passes_through_a_second_filtered_currency_when_idle() {
@@ -1262,8 +1262,7 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 	public function rest_api_ensure_filter_vals_provider() {
 		return [
-			// phpcs:ignore Squiz.PHP.CommentedOutCode.Found
-			// [ $request_uri, $store_currency_args, $product_price_args ]
+			// Request URI, store currency arguments, product price arguments.
 			[ '', [ false ], [ true ] ],
 			[ '/wp-json/wc/v2/products/1', [ true ], [ false ] ],
 		];
@@ -1441,13 +1440,69 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 	}
 
 	/**
+	 * A Product Collection's own price params (WooCommerce 11.4+) hold amounts in the old currency too.
+	 */
+	public function test_clear_url_price_params_strips_collection_price_params() {
+		$captured_url = null;
+		$redirect     = new RuntimeException( 'Redirect captured.' );
+
+		try {
+			$this->clear_url_price_params_for_request(
+				'/shop/?currency=EUR&wcp-71-min_price=30&wcp-71-max_price=40&wcp-71-filter_color=blue',
+				static function ( $location ) use ( &$captured_url, $redirect ) {
+					$captured_url = $location;
+					throw $redirect;
+				},
+				[
+					'currency'            => Currency_Code::EURO,
+					'wcp-71-min_price'    => '30',
+					'wcp-71-max_price'    => '40',
+					'wcp-71-filter_color' => 'blue',
+				],
+				false
+			);
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( $redirect, $e, 'Unexpected exception thrown.' );
+		}
+
+		$this->assertIsString( $captured_url, 'Expected a redirect URL to be captured.' );
+		parse_str( (string) wp_parse_url( $captured_url, PHP_URL_QUERY ), $query );
+		ksort( $query );
+		$this->assertSame(
+			[
+				'currency'            => 'EUR',
+				'wcp-71-filter_color' => 'blue',
+			],
+			$query
+		);
+	}
+
+	public function test_clear_url_price_params_does_not_redirect_without_price_params() {
+		$this->clear_url_price_params_for_request(
+			'/shop/?currency=EUR&wcp-71-filter_color=blue',
+			static function ( $location ) {
+				throw new Exception( 'Unexpected redirect to: ' . $location );
+			},
+			[
+				'currency'            => Currency_Code::EURO,
+				'wcp-71-filter_color' => 'blue',
+			],
+			false
+		);
+
+		$this->addToAssertionCount( 1 );
+	}
+
+	/**
 	 * Runs a price-filter request and intercepts the real redirect before it exits PHPUnit.
 	 *
 	 * @param string   $request_uri The request URI, including the price filters.
 	 * @param callable $on_redirect The filter that throws if a redirect is attempted.
 	 * @param array    $query Additional query arguments for the request.
+	 * @param bool     $add_price_params Whether to add `currency`, `min_price` and `max_price` to `$query`. Pass
+	 *                                   false to use `$query` as `$_GET` exactly.
 	 */
-	private function clear_url_price_params_for_request( string $request_uri, callable $on_redirect, array $query = [] ): void {
+	private function clear_url_price_params_for_request( string $request_uri, callable $on_redirect, array $query = [], bool $add_price_params = true ): void {
 		global $wp_filter, $wp_current_filter;
 
 		$scoped_hooks           = [ 'all', 'wp_safe_redirect_fallback', 'wp_redirect' ];
@@ -1459,18 +1514,18 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 
 		try {
 			$_SERVER['REQUEST_URI'] = $request_uri;
-			$_GET                   = $query + [
+			$_GET                   = $add_price_params ? $query + [
 				'currency'  => Currency_Code::EURO,
 				'min_price' => '10',
 				'max_price' => '50',
-			];
+			] : $query;
 
 			// WordPress leaves a throwing hook mid-dispatch. Use disposable hooks for these callbacks.
 			foreach ( $scoped_hooks as $name ) {
 				if ( 'wp_redirect' === $name ) {
-					$wp_filter[ $name ] = new WP_Hook(); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+					$wp_filter[ $name ] = new WP_Hook();
 				} elseif ( isset( $original_hooks[ $name ] ) ) {
-					$wp_filter[ $name ] = clone $original_hooks[ $name ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+					$wp_filter[ $name ] = clone $original_hooks[ $name ];
 				}
 			}
 			add_filter( 'wp_redirect', $on_redirect, PHP_INT_MIN );
@@ -1478,13 +1533,13 @@ class WCPay_Multi_Currency_Frontend_Currencies_Tests extends WCPAY_UnitTestCase 
 		} finally {
 			$_SERVER           = $original_server;
 			$_GET              = $original_query;
-			$wp_current_filter = $original_hook_stack; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$wp_current_filter = $original_hook_stack;
 			if ( null !== $original_filter_counts ) {
-				$GLOBALS['wp_filters'] = $original_filter_counts; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$GLOBALS['wp_filters'] = $original_filter_counts;
 			}
 			foreach ( $scoped_hooks as $name ) {
 				if ( array_key_exists( $name, $original_hooks ) ) {
-					$wp_filter[ $name ] = $original_hooks[ $name ]; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+					$wp_filter[ $name ] = $original_hooks[ $name ];
 				} else {
 					unset( $wp_filter[ $name ] );
 				}

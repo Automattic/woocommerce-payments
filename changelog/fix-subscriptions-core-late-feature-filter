@@ -1,0 +1,3 @@
+Significance: patch
+Type: fix
+Comment: Still load the bundled subscriptions engine when the wcpay_is_wcpay_subscriptions_enabled filter is added on woocommerce_loaded. Adjusts an unreleased change.
