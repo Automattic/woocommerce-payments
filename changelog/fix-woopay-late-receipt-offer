@@ -1,0 +1,5 @@
+Significance: patch
+Type: fix
+Comment: fix: Restore the WooPay button when a theme renders a receipt offer after footer scripts print.
+
+
