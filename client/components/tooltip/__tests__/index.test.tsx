@@ -5,15 +5,17 @@
  */
 import React, { act } from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { userEvent } from 'jest-utils/user-event-timers';
 
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import { HoverTooltip, ClickTooltip } from '..';
 
+let user: ReturnType< typeof setupUserWithFakeTimers >;
+
 beforeEach( () => {
-	jest.useFakeTimers();
+	user = setupUserWithFakeTimers();
 } );
 
 afterEach( () => {
@@ -75,18 +77,14 @@ describe( 'HoverTooltip', () => {
 			screen.queryByText( 'Tooltip content' )
 		).not.toBeInTheDocument();
 
-		await act( async () => {
-			await userEvent.click( screen.getByText( 'Trigger element' ) );
-		} );
+		await user.click( screen.getByText( 'Trigger element' ) );
 
 		jest.runAllTimers();
 
 		expect( screen.queryByText( 'Tooltip content' ) ).toBeInTheDocument();
 		expect( handleHideMock ).not.toHaveBeenCalled();
 
-		await act( async () => {
-			await userEvent.click( screen.getByText( 'Trigger element' ) );
-		} );
+		await user.click( screen.getByText( 'Trigger element' ) );
 		jest.runAllTimers();
 
 		expect( handleHideMock ).toHaveBeenCalled();
@@ -188,17 +186,13 @@ describe( 'ClickTooltip', () => {
 			screen.queryByText( 'Tooltip content' )
 		).not.toBeInTheDocument();
 
-		await act( async () => {
-			await userEvent.click( screen.getByText( 'Trigger element' ) );
-		} );
+		await user.click( screen.getByText( 'Trigger element' ) );
 		jest.runAllTimers();
 
 		expect( screen.queryByText( 'Tooltip content' ) ).toBeInTheDocument();
 		expect( handleHideMock ).not.toHaveBeenCalled();
 
-		await act( async () => {
-			await userEvent.click( screen.getByText( 'Trigger element' ) );
-		} );
+		await user.click( screen.getByText( 'Trigger element' ) );
 
 		await act( async () => {
 			jest.runAllTimers();
@@ -210,15 +204,17 @@ describe( 'ClickTooltip', () => {
 		expect( handleHideMock ).toHaveBeenCalled();
 
 		handleHideMock.mockClear();
-		await userEvent.click( screen.getByText( 'Trigger element' ) );
+		await user.click( screen.getByText( 'Trigger element' ) );
+
 		expect(
 			screen.getByRole( 'tooltip', { name: 'Tooltip content' } )
 		).toBeVisible();
 		expect( handleHideMock ).not.toHaveBeenCalled();
 
-		await userEvent.click(
+		await user.click(
 			screen.getByRole( 'button', { name: 'Outside tooltip' } )
 		);
+
 		expect(
 			screen.queryByRole( 'tooltip', { name: 'Tooltip content' } )
 		).not.toBeInTheDocument();
@@ -280,18 +276,14 @@ describe( 'ClickTooltip', () => {
 			screen.queryByText( 'Tooltip content' )
 		).not.toBeInTheDocument();
 
-		await act( async () => {
-			await userEvent.click( screen.getByText( 'Trigger element' ) );
-		} );
+		await user.click( screen.getByText( 'Trigger element' ) );
 		fireEvent.focus( screen.getByText( 'Trigger element' ) );
 		jest.runAllTimers();
 
 		expect( screen.queryByText( 'Tooltip content' ) ).toBeInTheDocument();
 		expect( handleHideMock ).not.toHaveBeenCalled();
 
-		await act( async () => {
-			await userEvent.tab();
-		} );
+		await user.tab();
 
 		expect(
 			screen.getAllByRole( 'link', { name: 'Link' } )[ 0 ]

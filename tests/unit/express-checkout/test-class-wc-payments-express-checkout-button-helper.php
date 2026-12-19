@@ -435,6 +435,40 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 		$this->assertNull( $this->system_under_test->get_setup_future_usage( 'cart' ) );
 	}
 
+	/**
+	 * @dataProvider provider_cart_totals_in_stripe_minor_units
+	 */
+	public function test_get_cart_total_in_stripe_minor_units_reads_the_totals_the_cart_holds( string $currency, int $expected ) {
+		update_option( 'woocommerce_currency', $currency );
+		$this->set_up_cart();
+		$this->assertSame( 0, $this->system_under_test->get_cart_total_in_stripe_minor_units( 'cart' ) );
+		$product = WC_Helper_Product::create_simple_product();
+		$this->put_product_in_cart( $product );
+		// A later price change reaches the totals only once WooCommerce recalculates them.
+		$product->set_price( 25 );
+
+		$this->assertSame( $expected, $this->system_under_test->get_cart_total_in_stripe_minor_units( 'cart' ) );
+		$this->assertSame( $expected, $this->system_under_test->get_cart_total_in_stripe_minor_units( 'checkout' ) );
+	}
+
+	public function provider_cart_totals_in_stripe_minor_units(): array {
+		return [
+			'two-decimal currency'  => [ Currency_Code::UNITED_STATES_DOLLAR, 1000 ],
+			'zero-decimal currency' => [ Currency_Code::JAPANESE_YEN, 10 ],
+		];
+	}
+
+	public function test_get_cart_total_in_stripe_minor_units_is_null_outside_the_cart_and_checkout_or_without_a_cart() {
+		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( 'product' ) );
+		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( 'pay_for_order' ) );
+		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( '' ) );
+
+		// The tear down puts back the cart `set_up_cart()` saved.
+		$this->set_up_cart();
+		WC()->cart = null;
+		$this->assertNull( $this->system_under_test->get_cart_total_in_stripe_minor_units( 'checkout' ) );
+	}
+
 	public function test_get_setup_future_usage_is_off_session_for_a_subscription_cart() {
 		WC_Subscriptions_Cart::set_cart_contains_subscription( true );
 
@@ -1886,8 +1920,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 				update_option( $key, $value );
 			}
 			$_SERVER['HTTPS'] = 'on';
-			// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- WordPress reads raw block content from the current post.
-			$GLOBALS['post'] = new WP_Post(
+			$GLOBALS['post']  = new WP_Post(
 				(object) [
 					'filter'       => 'raw',
 					'post_content' => '<!-- wp:woocommerce/cart /-->',
@@ -1950,7 +1983,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 				unset( $_SERVER['HTTPS'] );
 			}
 			if ( array_key_exists( 'post', $original_post ) ) {
-				$GLOBALS['post'] = $original_post['post']; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the prior cart context.
+				$GLOBALS['post'] = $original_post['post'];
 			} else {
 				unset( $GLOBALS['post'] );
 			}
@@ -2176,7 +2209,7 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	 * @param string $post_content The post content.
 	 */
 	private function set_current_post_content( string $post_content ) {
-		$GLOBALS['post'] = $this->factory->post->create_and_get( [ 'post_content' => $post_content ] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['post'] = $this->factory->post->create_and_get( [ 'post_content' => $post_content ] );
 	}
 
 	public function provider_block_page_content(): array {
@@ -2632,10 +2665,8 @@ class WC_Payments_Express_Checkout_Button_Helper_Test extends WCPAY_UnitTestCase
 	private function reset_main_query() {
 		unset( $GLOBALS['wp_query'], $GLOBALS['wp_the_query'] );
 
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Resetting the main query, as go_to() does.
 		$GLOBALS['wp_the_query'] = new WP_Query();
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Resetting the main query, as go_to() does.
-		$GLOBALS['wp_query'] = $GLOBALS['wp_the_query'];
+		$GLOBALS['wp_query']     = $GLOBALS['wp_the_query'];
 	}
 
 	/**

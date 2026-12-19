@@ -8,6 +8,7 @@ import { speak } from '@wordpress/a11y';
  * Internal dependencies
  */
 import {
+	getPaymentFormLoadedMessage,
 	getStripeJsUnavailableMessage,
 	stripeJsSlowLoadMs,
 } from 'wcpay/checkout/utils/stripe-js-load';
@@ -341,10 +342,7 @@ export function clearStripeJsSlowNotice( domElement, components ) {
 	// Only follow up what screen readers heard: the notice or a refused submit.
 	if ( isBlockageAnnounced ) {
 		isBlockageAnnounced = false;
-		speak(
-			__( 'The payment form has loaded.', 'woocommerce-payments' ),
-			'polite'
-		);
+		speak( getPaymentFormLoadedMessage(), 'polite' );
 	}
 
 	const wasBlocked = !! components.loadErrorMessage;
