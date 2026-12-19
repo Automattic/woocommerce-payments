@@ -596,20 +596,19 @@ class WCPAY_UnitTestCase extends WP_UnitTestCase {
 	protected function write_meta_in_another_request( int $order_id, string $meta_key, string $meta_value ): void {
 		global $wpdb;
 
-		// phpcs:disable WordPress.DB.SlowDBQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One row of a test order; the table and column are fixed.
 		[ $table, $column ] = $this->order_meta_table();
 		$row                = [
 			$column    => $order_id,
 			'meta_key' => $meta_key,
 		];
 
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- One row of a test order; the table and column are fixed.
 		$stored = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$table} WHERE {$column} = %d AND meta_key = %s", $order_id, $meta_key ) );
 		if ( 0 < $stored ) {
 			$wpdb->update( $table, [ 'meta_value' => $meta_value ], $row );
 		} else {
 			$wpdb->insert( $table, $row + [ 'meta_value' => $meta_value ] );
 		}
-		// phpcs:enable WordPress.DB.SlowDBQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	}
 
 	/**
