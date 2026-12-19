@@ -1,9 +1,9 @@
-// Values come from the info `Notice` of the WordPress design system, which the Klarna default-on design uses. They
-// replace `BannerNotice`'s own look (white box, accent left border, shadow), so the selectors repeat its class.
+// The notice below Klarna's settings row uses `BannerNotice`. These values come from the info `Notice` of the WordPress
+// design system, which the Klarna default-on design uses. They replace `BannerNotice`'s own look (white box, accent
+// left border, shadow), so the selectors repeat its class.
 .wcpay-klarna-auto-enablement-notice.wcpay-banner-notice {
 	align-items: flex-start;
 	gap: 4px;
-	margin: 0 0 $gap-large;
 	padding: 12px;
 	background-color: #f3f9ff;
 	border: 1px solid #adc6e2;
@@ -23,66 +23,12 @@
 		min-width: 0;
 	}
 
-	.wcpay-klarna-auto-enablement-notice__title,
 	.wcpay-klarna-auto-enablement-notice__text {
 		margin: 0;
 		padding: 2px 0;
 		font-size: inherit;
 		line-height: inherit;
 		color: inherit;
-	}
-
-	.wcpay-klarna-auto-enablement-notice__title {
-		font-weight: 600;
-	}
-
-	.wcpay-banner-notice__actions {
-		display: flex;
-		flex-wrap: wrap;
-		// Centred on the 32px buttons, the link's 20px line sits level with the buttons' text.
-		align-items: center;
-		gap: 12px;
-		margin-top: 8px;
-
-		.wcpay-klarna-auto-enablement-notice__learn-more {
-			font-size: 13px;
-			line-height: 20px;
-		}
-
-		.components-button {
-			height: 32px;
-			padding: 0 12px;
-			// wp-admin adds a theme-coloured border to link buttons; the outline comes from the box-shadow.
-			border: 0;
-			border-radius: 2px;
-			font-size: 13px;
-			font-weight: 500;
-			line-height: 20px;
-			letter-spacing: 0;
-		}
-
-		.components-button.is-primary {
-			background-color: #2d2d2d;
-			color: #f0f0f0;
-
-			&:hover:not( :disabled ) {
-				background-color: $gray-900;
-				color: $white;
-			}
-		}
-
-		// `BannerNotice` renders actions with a URL as links; the design shows them as secondary buttons.
-		.components-button.is-link {
-			background-color: transparent;
-			box-shadow: inset 0 0 0 1px #8d8d8d;
-			color: $gray-900;
-			text-decoration: none;
-
-			&:hover:not( :disabled ) {
-				background-color: rgba( 0, 0, 0, 0.05 );
-				color: $gray-900;
-			}
-		}
 	}
 
 	.wcpay-banner-notice__dismiss.components-button.has-icon {
@@ -99,10 +45,14 @@
 	border-color: #a9c6e7;
 }
 
+// The top notice on the Overview and settings pages is a `@wordpress/ui` `Notice`, which brings its own look.
+.wcpay-klarna-auto-enablement-notice:not( .wcpay-banner-notice ) {
+	margin: 0 0 $gap-large;
+}
+
 // At the top of the settings page, the notice lines up with the sections' cards, past their description column
 // (see `settings-section.scss`), and the design leaves more room before the first section.
-.wcpay-settings-layout
-	> .wcpay-klarna-auto-enablement-notice.wcpay-banner-notice {
+.wcpay-settings-layout > .wcpay-klarna-auto-enablement-notice {
 	margin-bottom: 32px;
 
 	@include breakpoint( '>800px' ) {

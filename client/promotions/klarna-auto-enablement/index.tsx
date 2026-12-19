@@ -3,12 +3,14 @@
  */
 import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
-import { Button, ExternalLink } from '@wordpress/components';
+import { speak } from '@wordpress/a11y';
+import domReady from '@wordpress/dom-ready';
+import { useEffect } from '@wordpress/element';
+import { Notice } from '@wordpress/ui';
 
 /**
  * Internal dependencies
  */
-import BannerNotice from 'wcpay/components/banner-notice';
 import {
 	klarnaLearnMoreUrl,
 	klarnaSettingsUrl,
@@ -22,61 +24,64 @@ import './notice.scss';
  * "Leave Klarna on" and the close button dismiss every notice. "Turn off in Settings" only
  * navigates: the notice stays until Klarna is actually disabled.
  *
- * The actions row is rendered here rather than through `BannerNotice`'s `actions`, which only renders buttons,
- * so "Learn more" can sit in the same row. It keeps `BannerNotice`'s class and button props.
+ * `Notice.Root` doesn't announce itself, and `Notice.List` skips notices already present when it mounts, as this one
+ * usually is. So the title and description are announced with `speak()`, as `BannerNotice` does.
  */
 const KlarnaAutoEnablementNotice: React.FC = () => {
 	const { notice, dismiss } = useKlarnaAutoEnablementNotice();
+
+	const title = __(
+		'Klarna was turned on automatically',
+		'woocommerce-payments'
+	);
+	const description = notice
+		? sprintf(
+				/* translators: %s: WooPayments version, e.g. 11.4.0. */
+				__(
+					"Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime.",
+					'woocommerce-payments'
+				),
+				notice.pluginVersion
+			)
+		: '';
+
+	useEffect( () => {
+		if ( description ) {
+			// The settings page renders before `wp.a11y` adds its live regions on DOM ready, which would drop the message.
+			domReady( () => speak( `${ title }. ${ description }`, 'polite' ) );
+		}
+	}, [ title, description ] );
 
 	if ( ! notice ) {
 		return null;
 	}
 
 	return (
-		<BannerNotice
+		<Notice.Root
 			className="wcpay-klarna-auto-enablement-notice"
-			icon
-			onRemove={ dismiss }
+			intent="info"
 		>
-			<p className="wcpay-klarna-auto-enablement-notice__title">
-				{ __(
-					'Klarna was turned on automatically',
-					'woocommerce-payments'
-				) }
-			</p>
-			<p className="wcpay-klarna-auto-enablement-notice__text">
-				{ sprintf(
-					/* translators: %s: WooPayments version, e.g. 11.4.0. */
-					__(
-						"Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments %s. You can turn it off anytime.",
-						'woocommerce-payments'
-					),
-					notice.pluginVersion
-				) }
-			</p>
-			<div className="wcpay-banner-notice__actions">
-				<Button
-					variant="primary"
-					onClick={ dismiss }
-					__next40pxDefaultSize
-				>
+			<Notice.Title>{ title }</Notice.Title>
+			<Notice.Description>{ description }</Notice.Description>
+			<Notice.Actions>
+				<Notice.ActionButton variant="solid" onClick={ dismiss }>
 					{ __( 'Leave Klarna on', 'woocommerce-payments' ) }
-				</Button>
-				<Button
-					variant="link"
+				</Notice.ActionButton>
+				<Notice.ActionButtonLink
+					variant="outline"
 					href={ klarnaSettingsUrl }
-					__next40pxDefaultSize
 				>
 					{ __( 'Turn off in Settings', 'woocommerce-payments' ) }
-				</Button>
-				<ExternalLink
-					className="wcpay-klarna-auto-enablement-notice__learn-more"
-					href={ klarnaLearnMoreUrl }
-				>
+				</Notice.ActionButtonLink>
+				<Notice.ActionLink href={ klarnaLearnMoreUrl } openInNewTab>
 					{ __( 'Learn more', 'woocommerce-payments' ) }
-				</ExternalLink>
-			</div>
-		</BannerNotice>
+				</Notice.ActionLink>
+			</Notice.Actions>
+			<Notice.CloseIconButton
+				label={ __( 'Dismiss this notice', 'woocommerce-payments' ) }
+				onClick={ dismiss }
+			/>
+		</Notice.Root>
 	);
 };
 

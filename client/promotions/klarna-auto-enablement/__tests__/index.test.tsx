@@ -13,8 +13,12 @@ import KlarnaAutoEnablementNotice from '..';
 import { dismissKlarnaAutoEnablementNotices } from '../hooks';
 import { saveOption } from 'wcpay/data/settings/actions';
 import { speak } from '@wordpress/a11y';
+import domReady from '@wordpress/dom-ready';
 
 jest.mock( '@wordpress/a11y', () => ( { speak: jest.fn() } ) );
+jest.mock( '@wordpress/dom-ready', () =>
+	jest.fn( ( callback: () => void ) => callback() )
+);
 jest.mock( 'wcpay/data/settings/actions', () => ( {
 	saveOption: jest.fn(),
 } ) );
@@ -88,10 +92,12 @@ describe( 'KlarnaAutoEnablementNotice', () => {
 		);
 	} );
 
-	it( 'links "Learn more" to the Klarna document in a new tab, in the actions row', () => {
+	it( 'links "Learn more" to the Klarna document in a new tab, telling screen readers, in the actions row', () => {
 		render( <KlarnaAutoEnablementNotice /> );
 
-		const learnMore = screen.getByRole( 'link', { name: /^Learn more/ } );
+		const learnMore = screen.getByRole( 'link', {
+			name: 'Learn more (opens in a new tab)',
+		} );
 		expect( learnMore ).toHaveAttribute(
 			'href',
 			'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/klarna-existing-stores-2027/'
@@ -106,16 +112,27 @@ describe( 'KlarnaAutoEnablementNotice', () => {
 	it( 'announces the notice to screen readers', () => {
 		render( <KlarnaAutoEnablementNotice /> );
 
+		expect( speak ).toHaveBeenCalledTimes( 1 );
 		expect( speak ).toHaveBeenCalledWith(
-			expect.stringContaining( 'Klarna was turned on automatically' ),
+			"Klarna was turned on automatically. Eligible customers can now choose Klarna at checkout, following your store's update to WooPayments 11.4.0. You can turn it off anytime.",
 			'polite'
 		);
-		expect( speak ).toHaveBeenCalledWith(
-			expect.stringContaining(
-				'Eligible customers can now choose Klarna at checkout'
-			),
-			'polite'
+	} );
+
+	it( 'waits for DOM ready to announce, when WordPress adds its live regions', () => {
+		let announce: () => void = () => undefined;
+		( domReady as jest.Mock ).mockImplementationOnce(
+			( callback: () => void ) => {
+				announce = callback;
+			}
 		);
+		render( <KlarnaAutoEnablementNotice /> );
+
+		expect( speak ).not.toHaveBeenCalled();
+
+		announce();
+
+		expect( speak ).toHaveBeenCalledTimes( 1 );
 	} );
 
 	it.each( [ [ null ], [ undefined ] ] )(
@@ -125,6 +142,7 @@ describe( 'KlarnaAutoEnablementNotice', () => {
 			const { container } = render( <KlarnaAutoEnablementNotice /> );
 
 			expect( container ).toBeEmptyDOMElement();
+			expect( speak ).not.toHaveBeenCalled();
 		}
 	);
 
