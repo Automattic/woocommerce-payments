@@ -141,6 +141,7 @@ describe( 'WooPaySettings', () => {
 		expect( updateIsWooPayEnabledHandler ).not.toHaveBeenCalled();
 
 		await userEvent.click( screen.getByLabelText( /Enable WooPay/ ) );
+
 		expect( updateIsWooPayEnabledHandler ).toHaveBeenCalledWith( false );
 	} );
 
@@ -167,7 +168,9 @@ describe( 'WooPaySettings', () => {
 
 		expect( updateWooPayCustomMessageHandler ).not.toHaveBeenCalled();
 
-		await userEvent.paste( screen.getByRole( 'textbox' ), 'test' );
+		await userEvent.click( screen.getByRole( 'textbox' ) );
+		await userEvent.paste( 'test' );
+
 		expect( updateWooPayCustomMessageHandler ).toHaveBeenCalledWith(
 			'test'
 		);
@@ -245,6 +248,7 @@ describe( 'WooPaySettings', () => {
 		).not.toBeInTheDocument();
 
 		await userEvent.click( enableCheckbox );
+
 		expect( updateIsWooPayEnabledHandler ).toHaveBeenCalledWith( false );
 	} );
 

@@ -12,14 +12,18 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
  */
 import { DisputesFilters } from '..';
 import { filters } from '../config';
-import { installScopedBrowserClock } from 'jest-utils/browser-state';
-import { userEvent as user } from 'jest-utils/user-event-timers';
+import {
+	setupUserWithFakeTimers,
+	cleanupUserWithFakeTimers,
+} from 'jest-utils/user-event-timers';
 import { formatCurrencyName } from 'multi-currency/interface/functions';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {
 	getSetting: jest.fn( ( key ) => ( key === 'wcVersion' ? 7.8 : '' ) ),
 } ) );
+
+let user: ReturnType< typeof setupUserWithFakeTimers >;
 
 async function addCurrencyFilter( filter: string ) {
 	await user.click(
@@ -29,13 +33,12 @@ async function addCurrencyFilter( filter: string ) {
 }
 
 describe( 'Dispute filters', () => {
-	let browserClock: ReturnType< typeof installScopedBrowserClock >;
 	let incomingPath: string;
 	let incomingState: ReturnType< typeof getHistory >[ 'location' ][ 'state' ];
 	let incomingCurrencyFilter: ( typeof filters )[ 0 ];
 
 	beforeEach( () => {
-		browserClock = installScopedBrowserClock();
+		user = setupUserWithFakeTimers();
 		incomingPath =
 			window.location.pathname +
 			window.location.search +
@@ -46,7 +49,7 @@ describe( 'Dispute filters', () => {
 	} );
 
 	afterEach( () =>
-		browserClock.finish( () => {
+		cleanupUserWithFakeTimers( () => {
 			Object.assign( filters[ 0 ], incomingCurrencyFilter );
 			getHistory().replace( incomingPath, incomingState );
 		} )
@@ -58,7 +61,7 @@ describe( 'Dispute filters', () => {
 		);
 		await user.click( screen.getByRole( 'button', { name: filter } ) );
 		// AdvancedFilters schedules focus on the new fieldset.
-		act( () => browserClock.advanceBy( 0 ) );
+		act( () => jest.advanceTimersByTime( 0 ) );
 		expect( screen.getByRole( 'group', { name: filter } ) ).toHaveFocus();
 	}
 

@@ -1123,12 +1123,6 @@ parameters:
 			path: includes/express-checkout/class-wc-payments-express-checkout-button-helper.php
 
 		-
-			rawMessage: 'Parameter #2 $callback of function array_filter expects (callable(mixed): bool)|null, ''strlen'' given.'
-			identifier: argument.type
-			count: 1
-			path: includes/fraud-prevention/class-buyer-fingerprinting-service.php
-
-		-
 			rawMessage: Negated boolean expression is always false.
 			identifier: booleanNot.alwaysFalse
 			count: 1

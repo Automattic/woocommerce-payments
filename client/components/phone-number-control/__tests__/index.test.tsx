@@ -62,7 +62,8 @@ describe( 'Phone Number Control', () => {
 		render( <PhoneNumberControl value="" onChange={ onChange } /> );
 
 		const input = screen.getByRole( 'textbox' );
-		await userEvent.paste( input, '1234567890' );
+		await userEvent.click( input );
+		await userEvent.paste( '1234567890' );
 
 		expect( onChange ).toHaveBeenCalledWith( '+11234567890', 'US' );
 	} );
@@ -71,6 +72,7 @@ describe( 'Phone Number Control', () => {
 		render( <PhoneNumberControl value="" onChange={ onChange } /> );
 		const select = screen.getByRole( 'combobox' );
 		await userEvent.selectOptions( select, 'ES' );
+
 		expect( onChange ).toHaveBeenCalledTimes( 1 );
 		expect( onChange ).toHaveBeenCalledWith( '+34', 'ES' );
 	} );

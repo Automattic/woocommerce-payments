@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve how built-in subscriptions handle payment and payment method change requests.

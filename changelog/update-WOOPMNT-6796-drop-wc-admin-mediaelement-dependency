@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Load three fewer scripts on WooCommerce admin pages: the WooPayments admin script no longer depends on MediaElement.

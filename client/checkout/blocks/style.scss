@@ -6,17 +6,23 @@
 	&.is-apm {
 		min-height: 100px;
 	}
+
+	// Overlay the skeleton on the Stripe mount point until it's ready.
+	> .wcpay-payment-element-skeleton {
+		position: absolute;
+		top: 0;
+		left: 0;
+		right: 0;
+		z-index: 1;
+	}
 }
 
 .wcpay-payment-element-skeleton {
-	position: absolute;
-	top: 0;
-	left: 0;
-	right: 0;
-	z-index: 1;
 	opacity: 1;
 	transition: opacity 300ms ease-out;
-	margin-bottom: 2rem;
+	// Only takes up space in normal flow (the editor placeholder), where it
+	// matches the 1rem gap the Stripe fields leave below them at checkout.
+	margin-bottom: 1rem;
 
 	&.is-hidden {
 		opacity: 0;
