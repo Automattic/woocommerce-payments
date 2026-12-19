@@ -71,7 +71,8 @@ class TranslationsLoader {
 				$merged_translations     = array_merge( isset( $transient->translations ) ? $transient->translations : [], $translations );
 				$transient->translations = $merged_translations;
 			}
-		} catch ( \Exception $ex ) {
+		} catch ( \Throwable $ex ) {
+			// \Throwable, not \Exception: a response of an unexpected shape can raise a TypeError on PHP 8, and nothing from the translations endpoint may break the update check.
 			$this->logger->error( 'Error with loading WooPayments translations from WordPress.com. Reason: ' . $ex->getMessage() );
 			return $transient;
 		}
@@ -136,7 +137,8 @@ class TranslationsLoader {
 
 		$response = json_decode( wp_remote_retrieve_body( $raw_response ), true );
 
-		if ( array_key_exists( 'success', $response ) && false === $response['success'] ) {
+		// A body that is not a JSON object (an HTML error page, an empty body) decodes to null or a scalar.
+		if ( ! is_array( $response ) || ( array_key_exists( 'success', $response ) && false === $response['success'] ) ) {
 			// The shape of response is not known, so more specific error message can't be provided in exception. Logging the response body for debuggin purposes.
 			$this->logger->debug(
 				sprintf( 'Unexpected response body: %s', var_export( $response, true ) ) // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_var_export -- That's debug message which will only be logged when debuging is enabled.
@@ -144,7 +146,7 @@ class TranslationsLoader {
 			throw new \Exception( 'Unexpected response body.' );
 		}
 
-		$language_packs = $response['data'][ $plugin_name ];
+		$language_packs = $response['data'][ $plugin_name ] ?? [];
 
 		$translations = [];
 
