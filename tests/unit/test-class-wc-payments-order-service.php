@@ -134,6 +134,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const EARLIER_ATTEMPT_INTENT_STATUS = 'requires_action';
 
 	/**
+	 * The charge whose payment method details that attempt stored.
+	 */
+	const EARLIER_ATTEMPT_CHARGE_ID = 'ch_test_earlier_attempt';
+
+	/**
 	 * The status a WooPayments attempt stores when its 3DS step failed.
 	 */
 	const FAILED_ATTEMPT_INTENT_STATUS = 'requires_payment_method';
@@ -360,6 +365,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		wcpay_get_test_container()->reset_all_replacements();
 		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes' );
 		as_unschedule_all_actions( 'wcpay_add_fee_breakdown_to_order_notes_fallback' );
+		WC_Payments::get_action_scheduler_service()->reset_scheduled_in_request();
 		parent::tear_down();
 	}
 
@@ -756,6 +762,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order = $this->create_order_with_payment_details( self::OTHER_GATEWAY_ID );
 		$this->order_service->set_intention_status_for_order( $order, self::EARLIER_ATTEMPT_INTENT_STATUS );
 		$this->order_service->store_payment_method_details( $order, self::LINK_PAYMENT_METHOD_DETAILS );
+		$order->update_meta_data( '_wcpay_payment_method_details_charge_id', self::EARLIER_ATTEMPT_CHARGE_ID );
+		$order->save_meta_data();
 
 		$this->order_service->maybe_remove_payment_details_for_other_gateway( $order );
 
@@ -763,6 +771,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $order->get_meta( '_stripe_customer_id' ) );
 		$this->assertSame( '', $order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
 		$this->assertSame( '', $order->get_meta( '_intent_id' ) );
 		$this->assertSame( '', $order->get_meta( '_intention_status' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_mode' ) );
@@ -2640,10 +2649,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->init_hooks();
 
 		foreach ( $email_ids as $email_id ) {
-			/** Filters the subject of a WooCommerce order email. */
-			$subject = apply_filters( "woocommerce_email_subject_{$email_id}", '[Apparel Clothing]: Order #1811', $this->order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
-			/** Filters the heading of a WooCommerce order email. */
-			$heading = apply_filters( "woocommerce_email_heading_{$email_id}", 'Order #1811', $this->order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+			$subject = apply_filters( "woocommerce_email_subject_{$email_id}", '[Apparel Clothing]: Order #1811', $this->order );
+			$heading = apply_filters( "woocommerce_email_heading_{$email_id}", 'Order #1811', $this->order );
 
 			$this->assertSame( '[Test] [Apparel Clothing]: Order #1811', $subject, "Subject for {$email_id}" );
 			$this->assertSame( '[Test] Order #1811', $heading, "Heading for {$email_id}" );
@@ -6114,7 +6121,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->order_service->attach_intent_info_to_order( $this->order, $card_retry_intent );
 
-		$this->assertSame( '', wc_get_order( $this->order->get_id() )->get_meta( '_wcpay_payment_method_details' ) );
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
 	}
 
 	public function test_attach_intent_without_charge_removes_payment_method_details_when_no_intent_is_stored() {
@@ -6168,6 +6177,33 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			],
 			$this->order_service->get_payment_method_details( wc_get_order( $this->order->get_id() ) )
 		);
+	}
+
+	public function test_attach_intent_with_charge_pairs_its_payment_method_details_with_the_charge() {
+		$this->attach_link_attempt();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( 'ch_mock', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
+		$this->assertSame(
+			[
+				'type' => 'link',
+				'link' => [ 'country' => 'US' ],
+			],
+			$this->order_service->get_payment_method_details_for_current_charge( $order )
+		);
+	}
+
+	/**
+	 * Details stored without their charge, such as by a payment method lookup, must not read as the current charge's.
+	 */
+	public function test_store_payment_method_details_unpairs_them_from_the_earlier_charge() {
+		$this->attach_link_attempt();
+
+		$this->order_service->store_payment_method_details( $this->order, [ 'type' => 'card' ] );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
+		$this->assertNull( $this->order_service->get_payment_method_details_for_current_charge( $order ) );
 	}
 
 	/**
@@ -7563,9 +7599,12 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Capturing an open authorization on an order moved to another payment method would charge the shopper twice,
 	 * so completing it only tells the merchant. Completing it again adds no second note.
+	 *
+	 * @dataProvider provider_open_authorization_on_other_payment_method
 	 */
-	public function test_capture_authorization_on_order_status_change_does_not_capture_for_other_payment_method() {
+	public function test_capture_authorization_on_order_status_change_does_not_capture_for_other_payment_method( string $transaction_id, string $expected_advice ) {
 		$this->order->set_payment_method( self::BANK_TRANSFER_GATEWAY_ID );
+		$this->order->set_transaction_id( $transaction_id );
 		$this->order->save();
 		$this->order_service->set_intent_id_for_order( $this->order, self::OPEN_AUTHORIZATION_INTENT_ID );
 		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
@@ -7594,7 +7633,19 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->capture_authorization_on_order_status_change( $this->order->get_id() );
 
 		$this->assertSame( 1, substr_count( $this->order_note_contents(), '%2Fpayments%2Ftransactions%2Fdetails&id=pi_test_open_authorization" target="_blank" rel="noopener noreferrer">pi_test_open_authorization</a>) is still open' ) );
+		$this->assertStringContainsString( $expected_advice, $this->order_note_contents() );
 		$this->assertSame( 'requires_capture', $this->order_service->get_intention_status_for_order( $this->order->get_id() ) );
+	}
+
+	/**
+	 * Uncaptured captures the order's transaction ID, so the note offers it only while that is the authorization.
+	 */
+	public function provider_open_authorization_on_other_payment_method(): array {
+		return [
+			'order still holds the authorization'       => [ self::OPEN_AUTHORIZATION_INTENT_ID, 'Capture it under Payments &gt; Transactions &gt; Uncaptured, or let it expire.' ],
+			'other payment method replaced the payment' => [ self::OTHER_GATEWAY_TRANSACTION_ID, 'It can no longer be captured from this order and will expire.' ],
+			'payment cleared'                           => [ '', 'It can no longer be captured from this order and will expire.' ],
+		];
 	}
 
 	/**
@@ -7954,7 +8005,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 * at authorization and refuses it.
 	 */
 	public function test_capture_authorization_on_order_status_change_sends_level3_data_from_the_order() {
-		$this->complete_order_with_open_authorization( self::REDUCED_ORDER_TOTAL );
+		$this->prepare_order_with_open_authorization( self::REDUCED_ORDER_TOTAL );
 		$this->replace_level3_service_with( self::ORDER_LEVEL3_DATA );
 		$this->mock_get_intention_with_open_authorization();
 		$capture_request = $this->mock_wcpay_request( Capture_Intention::class, 1, 'pi_mock' );
@@ -7968,31 +8019,49 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willReturn( WC_Helper_Intention::create_intention( [ 'amount' => self::AUTHORIZED_AMOUNT ] ) );
 
-		$this->order_service->capture_authorization_on_order_status_change( $this->order->get_id() );
+		$this->order->update_status( Order_Status::COMPLETED );
 
 		$order = wc_get_order( $this->order->get_id() );
+
 		$this->assertSame( 'completed', $order->get_status() );
 		$this->assertSame( 'succeeded', $this->order_service->get_intention_status_for_order( $order ) );
 		$this->assertStringContainsString( 'successfully captured', $this->order_note_contents( $order ) );
 	}
 
 	/**
-	 * Amazon Pay captures carry no Level 3 data, as in the Capture charge action.
+	 * Amazon Pay and Klarna captures carry no Level 3 data, as in the Capture charge action.
+	 *
+	 * @dataProvider non_level3_gateway_provider
 	 */
-	public function test_capture_authorization_on_order_status_change_skips_level3_data_for_amazon_pay() {
-		$this->order->set_payment_method( 'woocommerce_payments_amazon_pay' );
-		$this->complete_order_with_open_authorization( self::REDUCED_ORDER_TOTAL );
-		$this->replace_level3_service_with( self::ORDER_LEVEL3_DATA );
-		$this->mock_get_intention_with_open_authorization();
+	public function test_capture_authorization_on_order_status_change_skips_level3_data( string $gateway_id, string $payment_method ) {
+		$this->order->set_payment_method( $gateway_id );
+		$this->prepare_order_with_open_authorization( self::REDUCED_ORDER_TOTAL );
+		$this->mock_get_intention_with_open_authorization( $payment_method );
 		$capture_request = $this->mock_wcpay_request( Capture_Intention::class, 1, 'pi_mock' );
+		$capture_request->expects( $this->once() )->method( 'set_amount_to_capture' )->with( 1000 );
 		$capture_request->expects( $this->never() )->method( 'set_level3' );
 		$capture_request->expects( $this->once() )
 			->method( 'format_response' )
-			->willReturn( WC_Helper_Intention::create_intention( [ 'amount' => self::AUTHORIZED_AMOUNT ] ) );
+			->willReturn(
+				WC_Helper_Intention::create_intention(
+					[
+						'amount' => self::AUTHORIZED_AMOUNT,
+						'charge' => [ 'payment_method_details' => [ 'type' => $payment_method ] ],
+					]
+				)
+			);
 
-		$this->order_service->capture_authorization_on_order_status_change( $this->order->get_id() );
+		$this->order->update_status( Order_Status::COMPLETED );
 
 		$this->assertSame( 'succeeded', $this->order_service->get_intention_status_for_order( wc_get_order( $this->order->get_id() ) ) );
+	}
+
+	public function non_level3_gateway_provider(): array {
+		return [
+			'Amazon Pay'             => [ self::AMAZON_PAY_GATEWAY_ID, Payment_Method::AMAZON_PAY ],
+			'Klarna'                 => [ WC_Payment_Gateway_WCPay::GATEWAY_ID . '_' . Payment_Method::KLARNA, Payment_Method::KLARNA ],
+			'Klarna changed to card' => [ WC_Payment_Gateway_WCPay::GATEWAY_ID, Payment_Method::KLARNA ],
+		];
 	}
 
 	/**
@@ -8000,14 +8069,14 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	 */
 	public function test_capture_authorization_on_order_status_change_leaves_the_amazon_pay_fee_details_note_to_the_webhook() {
 		$this->order->set_payment_method( self::AMAZON_PAY_GATEWAY_ID );
-		$this->complete_order_with_open_authorization( self::REDUCED_ORDER_TOTAL );
-		$this->mock_get_intention_with_open_authorization();
+		$this->prepare_order_with_open_authorization( self::REDUCED_ORDER_TOTAL );
+		$this->mock_get_intention_with_open_authorization( Payment_Method::AMAZON_PAY );
 		$capture_request = $this->mock_wcpay_request( Capture_Intention::class, 1, 'pi_mock' );
 		$capture_request->expects( $this->once() )
 			->method( 'format_response' )
 			->willReturn( WC_Helper_Intention::create_intention( [ 'amount' => self::AUTHORIZED_AMOUNT ] ) );
 		$before = time();
-		$this->order_service->capture_authorization_on_order_status_change( $this->order->get_id() );
+		$this->order->update_status( Order_Status::COMPLETED );
 		$after = time();
 
 		$this->assertFalse( $this->get_fee_note_job_time( 'wcpay_add_fee_breakdown_to_order_notes', $this->order, 'pi_mock' ) );
@@ -8015,23 +8084,25 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Saves the test order as completed with a total, then records an open authorization on it. The status is saved
-	 * first, so the capture hook that the status change fires finds no intent yet.
+	 * Prepare an authorized order before the merchant marks it completed.
 	 *
 	 * @param float $total The order total after the merchant's edit.
 	 */
-	private function complete_order_with_open_authorization( float $total ): void {
+	private function prepare_order_with_open_authorization( float $total ): void {
 		$this->order->set_total( $total );
-		$this->order->set_status( Order_Status::COMPLETED );
-		$this->order->save();
+		$this->order->set_status( Order_Status::ON_HOLD );
+		$this->order->set_transaction_id( 'pi_mock' );
 		$this->order_service->set_intent_id_for_order( $this->order, 'pi_mock' );
 		$this->order_service->set_intention_status_for_order( $this->order, Intent_Status::REQUIRES_CAPTURE );
+		$this->order->save();
 	}
 
 	/**
 	 * Returns the open authorization when the status change fetches the intent.
+	 *
+	 * @param string $payment_method Authorized payment method.
 	 */
-	private function mock_get_intention_with_open_authorization(): void {
+	private function mock_get_intention_with_open_authorization( string $payment_method = Payment_Method::CARD ): void {
 		$request = $this->mock_wcpay_request( Get_Intention::class, 1, 'pi_mock' );
 		$request->expects( $this->once() )
 			->method( 'format_response' )
@@ -8040,7 +8111,10 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 					[
 						'amount' => self::AUTHORIZED_AMOUNT,
 						'status' => Intent_Status::REQUIRES_CAPTURE,
-						'charge' => [ 'captured' => false ],
+						'charge' => [
+							'captured'               => false,
+							'payment_method_details' => [ 'type' => $payment_method ],
+						],
 					]
 				)
 			);

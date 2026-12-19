@@ -128,14 +128,11 @@ class WooPay_Session {
 	 * @return string The session handler class name.
 	 */
 	public static function add_woopay_store_api_session_handler( $default_session_handler ) {
-		$cart_token = wc_clean( wp_unslash( $_SERVER['HTTP_CART_TOKEN'] ?? null ) );
-
+		// WooCommerce signs other tokens with the same secret, such as the link token in a shared checkout URL, so the issuer is checked too.
 		if (
-		$cart_token &&
 		self::is_request_from_woopay() &&
 		\WC_Payments_Utils::is_store_api_request() &&
-		class_exists( JsonWebToken::class ) &&
-		JsonWebToken::validate( $cart_token, '@' . wp_salt() )
+		self::is_valid_request_with_cart_token()
 		) {
 			return SessionHandler::class;
 		}
@@ -162,6 +159,11 @@ class WooPay_Session {
 		// Validate that the request is authenticated, by a valid Cart-Token or by the blog
 		// token signature a store still gets while WooPay is told to sign for it.
 		if ( ! self::is_valid_request_with_cart_token() && ! self::is_authenticated_by_blog_token_signature() ) {
+			// Settle the user as a guest before anything else on this path reads it. A read while
+			// WordPress is still determining the user runs this filter again and recurses until PHP
+			// runs out of stack: WordPress 6.3 to 6.7 do that when wp_die() sends its no-cache headers.
+			wp_set_current_user( 0 );
+
 			$error = self::get_unauthenticated_request_error();
 
 			$error_data = $error->get_error_data();
@@ -392,9 +394,9 @@ class WooPay_Session {
 	 *
 	 * @param bool      $needs_payment If the order needs payment.
 	 * @param \WC_Order $order The order.
-	 * @param array     $_unused_valid_order_statuses The valid order statuses.
+	 * @param array     $valid_order_statuses The valid order statuses.
 	 */
-	public static function woopay_trial_subscriptions_handler( $needs_payment, $order, $_unused_valid_order_statuses ) {
+	public static function woopay_trial_subscriptions_handler( $needs_payment, $order, $valid_order_statuses ) {
 		if ( ! self::is_request_from_woopay() || ! \WC_Payments_Utils::is_store_api_request() ) {
 			return $needs_payment;
 		}
@@ -404,6 +406,12 @@ class WooPay_Session {
 		}
 
 		if ( ! class_exists( 'WC_Subscriptions_Cart' ) || $order->get_total() > 0 ) {
+			return $needs_payment;
+		}
+
+		// Only an order still awaiting payment and placed from this cart may borrow the cart's answer.
+		$cart_hash = WC()->cart instanceof \WC_Cart ? WC()->cart->get_cart_hash() : '';
+		if ( ! $order->has_status( $valid_order_statuses ) || '' === $cart_hash || ! $order->has_cart_hash( $cart_hash ) ) {
 			return $needs_payment;
 		}
 
@@ -438,7 +446,7 @@ class WooPay_Session {
 			}
 
 			// Store API namespace is used as the token issuer.
-			if ( ! preg_match( self::STORE_API_NAMESPACE_PATTERN, $payload->iss ) ) {
+			if ( ! isset( $payload->iss ) || ! is_string( $payload->iss ) || ! preg_match( self::STORE_API_NAMESPACE_PATTERN, $payload->iss ) ) {
 				return null;
 			}
 

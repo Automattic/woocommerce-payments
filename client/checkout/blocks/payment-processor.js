@@ -24,6 +24,7 @@ import { getLinkEmail } from 'wcpay/checkout/utils/upe';
 import { CardSkeleton } from './components/card-skeleton';
 import { ApmSkeleton } from './components/apm-skeleton';
 import SkeletonContext from './components/skeleton-context';
+import { TestingInstructions } from './components/testing-instructions';
 
 const getBillingDetails = ( billingData ) => {
 	return {
@@ -138,7 +139,6 @@ const PaymentProcessor = ( {
 	}, [] );
 
 	const paymentMethodsConfig = getUPEConfig( 'paymentMethodsConfig' );
-	const isTestMode = getUPEConfig( 'testMode' );
 	const gatewayId = upeMethods[ paymentMethodId ].gatewayId;
 	const gatewayConfig = getPaymentMethods()[ gatewayId ];
 	const markCheckObserverRegistered = usePlaceOrderCheck( gatewayId );
@@ -326,16 +326,10 @@ const PaymentProcessor = ( {
 
 	return (
 		<SkeletonContext.Provider value={ CoreSkeleton }>
-			{ isTestMode && (
-				<p
-					className={ clsx( 'content', {
-						[ `theme--${ theme }` ]: theme,
-					} ) }
-					dangerouslySetInnerHTML={ {
-						__html: testingInstructions,
-					} }
-				/>
-			) }
+			<TestingInstructions
+				instructions={ testingInstructions }
+				theme={ theme }
+			/>
 			{ /* Skeleton overlay for Stripe PaymentElement loading state.
 				   Positioned absolutely over the iframe mount point and fades out
 				   when Stripe fires the `ready` event. */ }

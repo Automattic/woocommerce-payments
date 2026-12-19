@@ -26,7 +26,7 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 	public function init() {
 		// Add needed actions and filters if Product Add Ons is active.
 		if ( class_exists( 'WC_Product_Addons' ) ) {
-			if ( ! is_admin() && ! defined( 'DOING_CRON' ) ) {
+			if ( ! Utils::is_admin_request() && ! defined( 'DOING_CRON' ) ) {
 				add_filter( 'woocommerce_product_addons_option_price_raw', [ $this, 'get_addons_price' ], 50, 2 );
 				add_filter( 'woocommerce_product_addons_price_raw', [ $this, 'get_addons_price' ], 50, 2 );
 				add_filter( 'woocommerce_product_addons_params', [ $this, 'product_addons_params' ], 50, 1 );
@@ -193,16 +193,6 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 
 		// TODO: Check compat with Smart Coupons.
 		// Compatibility with Smart Coupons self declared gift amount purchase.
-		$credit_called = ! empty( $_POST['credit_called'] ) ? $_POST['credit_called'] : null;  // phpcs:ignore
-		if ( empty( $price ) && ! empty( $credit_called ) ) {
-			// Variable $_POST['credit_called'] is an array.
-			if ( isset( $credit_called[ $cart_item['data']->get_id() ] ) ) {
-				$price         = (float) $credit_called[ $cart_item['data']->get_id() ];
-				$regular_price = $price;
-				$sale_price    = $price;
-			}
-		}
-
 		if ( empty( $price ) && ! empty( $cart_item['credit_amount'] ) ) {
 			$price         = (float) $cart_item['credit_amount'];
 			$regular_price = $price;
