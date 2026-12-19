@@ -249,6 +249,11 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 	] )(
 		'reports initial readiness for %s',
 		async ( _, available, expectedTracking ) => {
+			const BUTTON_HEIGHT = '44';
+			global.wcpayExpressCheckoutParams.button = {
+				height: BUTTON_HEIGHT,
+			};
+
 			await initialize();
 			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
 			const frame = await within( slot ).findByTitle( 'Express payment' );
@@ -272,10 +277,13 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			} );
 
 			expect( recordUserEvent.mock.calls ).toEqual( expectedTracking );
+			// Only a row with a wallet takes the merchant's button height.
 			if ( available ) {
 				expect( frame ).toBeVisible();
+				expect( slot ).toHaveStyle( { minHeight: '44px' } );
 			} else {
 				expect( frame ).not.toBeVisible();
+				expect( slot ).not.toHaveStyle( { minHeight: '44px' } );
 			}
 		}
 	);
@@ -309,6 +317,34 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			.getByRole( 'button', { name: 'Add to cart' } )
 			.classList.add( 'disabled' );
 		doAction( 'wcpay.express-checkout.update-button-data' );
+		expect( slot ).not.toBeVisible();
+	} );
+
+	it( 'should keep the row closed after a product change when Stripe could not load the button', async () => {
+		apiFetch.mockResolvedValue( {
+			json: async () => cartWithItemsMock,
+			headers: new Map(),
+		} );
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
+		stripeElementMock.getRegisteredEvent( 'loaderror' )();
+		expect( slot ).not.toBeVisible();
+
+		// A quantity or variation change the cart accepts.
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		const group = stripeInstance.elements.mock.results[ 0 ].value;
+		await waitFor( () => expect( group.update ).toHaveBeenCalled() );
+		await act( async () => {
+			await Promise.resolve();
+		} );
+
 		expect( slot ).not.toBeVisible();
 	} );
 
