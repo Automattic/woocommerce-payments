@@ -7,7 +7,38 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { getFieldParts } from '../field-parts';
+import { expressCheckoutLocation, getFieldParts } from '../field-parts';
+
+describe( 'expressCheckoutLocation', () => {
+	const parts = expressCheckoutLocation( 'woopay', 'cart' );
+
+	it( 'is on when the method is in the location’s methods', () => {
+		expect(
+			parts.getValue?.( {
+				item: { express_checkout_cart_methods: [ 'woopay' ] },
+			} )
+		).toBe( true );
+		expect( parts.getValue?.( { item: {} } ) ).toBe( false );
+	} );
+
+	it( 'adds or removes the method and keeps the others', () => {
+		const item = {
+			express_checkout_cart_methods: [ 'payment_request', 'woopay' ],
+		};
+
+		expect( parts.setValue?.( { item, value: false } ) ).toEqual( {
+			express_checkout_cart_methods: [ 'payment_request' ],
+		} );
+		expect(
+			parts.setValue?.( {
+				item: { express_checkout_cart_methods: [ 'payment_request' ] },
+				value: true,
+			} )
+		).toEqual( {
+			express_checkout_cart_methods: [ 'payment_request', 'woopay' ],
+		} );
+	} );
+} );
 
 describe( 'payout schedule notice', () => {
 	const unlocked = {
@@ -202,5 +233,52 @@ describe( 'account status notice', () => {
 		expect(
 			screen.getByText( 'Your account has been rejected' )
 		).toBeInTheDocument();
+	} );
+} );
+describe( 'account_statement_descriptor validation', () => {
+	const validate = ( value: string ) =>
+		getFieldParts().account_statement_descriptor.isValid?.custom?.( {
+			account_statement_descriptor: value,
+		} );
+
+	it.each( [ 'AB', 'A'.repeat( 23 ), '123456', 'STORE *TEST' ] )(
+		'rejects invalid descriptor %p',
+		( value ) => {
+			expect( validate( value ) ).toContain(
+				'Customer bank statement is invalid.'
+			);
+		}
+	);
+
+	it( 'accepts a valid statement descriptor', () => {
+		expect( validate( 'WCPAY TEST STORE' ) ).toBeNull();
+	} );
+} );
+
+describe( 'payout_bank_account visibility', () => {
+	const originalSettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalSettings;
+	} );
+
+	it( 'shows the bank account block only when accountLink is present', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {},
+		};
+		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
+			false
+		);
+
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				accountLink: 'https://dashboard.stripe.com/express',
+			},
+		};
+		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
+			true
+		);
 	} );
 } );
