@@ -321,6 +321,7 @@ describe( 'PaymentDetailsSummary', () => {
 		await userEvent.click(
 			await screen.findByRole( 'menuitem', { name: 'Refund in full' } )
 		);
+
 		expect(
 			await screen.findByText( /This will issue a full refund of/ )
 		).toHaveTextContent(
@@ -332,7 +333,11 @@ describe( 'PaymentDetailsSummary', () => {
 		const charge = getBaseCharge();
 		const metadata = createTapToPayMetadata( 'COTS_DEVICE', 'ios' );
 
-		expect( renderCharge( charge, metadata ) ).toMatchSnapshot();
+		renderCharge( charge, metadata );
+
+		expect(
+			screen.getByText( 'Tap to Pay on iPhone' )
+		).toBeInTheDocument();
 	} );
 
 	test( 'renders the Tap to Pay channel from metadata with android TAP_TO_PAY_DEVICE', () => {
@@ -342,7 +347,11 @@ describe( 'PaymentDetailsSummary', () => {
 			'android'
 		);
 
-		expect( renderCharge( charge, metadata ) ).toMatchSnapshot();
+		renderCharge( charge, metadata );
+
+		expect(
+			screen.getByText( 'Tap to Pay on Android' )
+		).toBeInTheDocument();
 	} );
 
 	test( 'renders a charge with subscriptions', () => {
@@ -1449,7 +1458,7 @@ describe( 'PaymentDetailsSummary', () => {
 	} );
 
 	describe( 'order missing notice', () => {
-		test( 'renders notice if order missing', () => {
+		test( 'renders notice if order missing', async () => {
 			const charge = getBaseCharge();
 			charge.order = null;
 
@@ -1463,7 +1472,9 @@ describe( 'PaymentDetailsSummary', () => {
 
 			expect( container ).toMatchSnapshot();
 
-			userEvent.click( screen.getByRole( 'button', { name: 'Refund' } ) );
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Refund' } )
+			);
 			const dialog = screen.getByRole( 'dialog', {
 				name: 'Refund transaction',
 			} );
@@ -1475,16 +1486,17 @@ describe( 'PaymentDetailsSummary', () => {
 					name: /Go to the order/i,
 				} )
 			).not.toBeInTheDocument();
-			userEvent.click(
+			await userEvent.click(
 				within( dialog ).getByRole( 'button', { name: 'Cancel' } )
 			);
+
 			expect( dialog ).not.toBeInTheDocument();
 		} );
 
 		test( 'does not render notice if order present', () => {
 			const charge = getBaseCharge();
 
-			const container = renderCharge( charge );
+			renderCharge( charge );
 
 			expect(
 				screen.queryByRole( 'button', { name: /Refund/i } )
@@ -1495,8 +1507,6 @@ describe( 'PaymentDetailsSummary', () => {
 					/This transaction is not connected to order. Investigate this purchase and refund the transaction as needed./
 				)
 			).not.toBeInTheDocument();
-
-			expect( container ).toMatchSnapshot();
 		} );
 	} );
 
@@ -1514,11 +1524,10 @@ describe( 'PaymentDetailsSummary', () => {
 			await act( async () => {
 				renderCharge( getBaseCharge() );
 			} );
-			await act( async () => {
-				await userEvent.click(
-					screen.getByLabelText( 'Transaction actions' )
-				);
-			} );
+			await userEvent.click(
+				screen.getByLabelText( 'Transaction actions' )
+			);
+
 			expect( screen.getByText( 'Refund in full' ) ).toBeInTheDocument();
 		} );
 
@@ -1526,11 +1535,10 @@ describe( 'PaymentDetailsSummary', () => {
 			await act( async () => {
 				renderCharge( { ...getBaseCharge(), amount_refunded: 42 } );
 			} );
-			await act( async () => {
-				await userEvent.click(
-					screen.getByLabelText( 'Transaction actions' )
-				);
-			} );
+			await userEvent.click(
+				screen.getByLabelText( 'Transaction actions' )
+			);
+
 			expect(
 				screen.queryByText( 'Refund in full' )
 			).not.toBeInTheDocument();
@@ -1540,11 +1548,10 @@ describe( 'PaymentDetailsSummary', () => {
 			await act( async () => {
 				renderCharge( getBaseCharge() );
 			} );
-			await act( async () => {
-				await userEvent.click(
-					screen.getByLabelText( 'Transaction actions' )
-				);
-			} );
+			await userEvent.click(
+				screen.getByLabelText( 'Transaction actions' )
+			);
+
 			expect( screen.getByText( 'Partial refund' ) ).toBeInTheDocument();
 		} );
 

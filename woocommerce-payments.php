@@ -159,6 +159,7 @@ add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
 function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
+	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
 	WC_Payments::init();
 	/**
 	 * Needs to be loaded as soon as possible
@@ -168,11 +169,6 @@ function wcpay_init() {
 
 	// init() only acts on product-page express checkout requests: Store API calls with its session nonce header, and its marked receipt URL.
 	( new WC_Payments_Payment_Request_Session() )->init();
-
-	// @todo This is a temporary solution that will be replaced by a dedicated VAT settings section.
-	// Remove this initialization when the permanent solution is implemented.
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
-	( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
 }
 
 // Make sure this is run *after* WooCommerce has a chance to initialize its packages (wc-admin, etc). That is run with priority 10.
@@ -232,24 +228,14 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 				}
 			}
 
-			// Check if specified $plugin_name is active on a multisite installation via site wide plugins.
-			if ( is_multisite() ) {
-				$plugins = get_site_option( 'active_sitewide_plugins' );
-				if ( isset( $plugins[ $plugin_slug ] ) ) {
-					return true;
-				}
+			// Finally check if specified $plugin_name is active, on this site or network-wide. WooCommerce's
+			// PluginsHelper::is_plugin_active() gives the same answer for a plugin path, but only after get_plugins() has
+			// read the header of every plugin file.
+			if ( ! function_exists( 'is_plugin_active' ) ) {
+				include_once ABSPATH . 'wp-admin/includes/plugin.php';
 			}
 
-			// Finally check if specified $plugin_name is active.
-			if ( class_exists( 'Automattic\WooCommerce\Admin\PluginsHelper' ) ) {
-				return Automattic\WooCommerce\Admin\PluginsHelper::is_plugin_active( $plugin_slug );
-			} else {
-				if ( ! function_exists( 'is_plugin_active' ) ) {
-					include_once ABSPATH . 'wp-admin/includes/plugin.php';
-				}
-
-				return is_plugin_active( $plugin_slug );
-			}
+			return is_plugin_active( $plugin_slug );
 		};
 
 		$is_subscriptions_active = $is_plugin_active( 'woocommerce-subscriptions' );
@@ -271,6 +257,9 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 		$is_loaded = true;
 
 		add_filter( 'wc_subscriptions_object_data', 'wcpay_prepare_subscriptions_copied_data', PHP_INT_MAX );
+
+		require_once __DIR__ . '/includes/subscriptions/class-wc-payments-subscriptions-core-payment-guard.php';
+		( new WC_Payments_Subscriptions_Core_Payment_Guard() )->init_hooks();
 	}
 }
 // Run before WooCommerce fires `woocommerce_loaded` (`plugins_loaded` priority -1): subscriptions-core attaches some of its callbacks on that action.

@@ -1475,7 +1475,7 @@ class WC_Payment_Gateway_WCPay_Subscriptions_Test extends WCPAY_UnitTestCase {
 		wp_deregister_script( 'WCPAY_SUBSCRIPTION_EDIT_PAGE' );
 		wp_dequeue_script( 'WCPAY_SUBSCRIPTION_EDIT_PAGE' );
 
-		do_action( 'woocommerce_admin_order_data_after_billing_address', $subscription ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_admin_order_data_after_billing_address', $subscription );
 
 		$this->assertTrue( wp_script_is( 'WCPAY_SUBSCRIPTION_EDIT_PAGE', 'registered' ) );
 		$this->assertTrue( wp_script_is( 'WCPAY_SUBSCRIPTION_EDIT_PAGE', 'enqueued' ) );
