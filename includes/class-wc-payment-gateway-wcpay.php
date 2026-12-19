@@ -6094,6 +6094,17 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	}
 
 	/**
+	 * Finds the enabled gateways of other plugins that offer a payment method.
+	 *
+	 * @param string $payment_method_id Payment method ID, e.g. `klarna`.
+	 *
+	 * @return string[] Gateway IDs.
+	 */
+	public function find_other_plugin_gateways( string $payment_method_id ): array {
+		return $this->duplicate_payment_methods_detection_service->find_other_plugin_gateways( $payment_method_id );
+	}
+
+	/**
 	 * Get the recommended payment methods list.
 	 *
 	 * @param string $country_code Optional. The business location country code. Provide a 2-letter ISO country code.

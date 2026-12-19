@@ -40,6 +40,8 @@ import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
+import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
 
 interface PaymentMethodProps {
 	id: string;
@@ -174,6 +176,11 @@ const PaymentMethod = ( {
 		if ( newStatus ) {
 			return onCheckClick( id );
 		}
+		// Unticking Klarna shows the merchant has seen that it was turned on automatically, so it dismisses the
+		// notices for good, even if the form is never saved; whatever they choose next is their own decision.
+		if ( id === PAYMENT_METHOD_IDS.KLARNA ) {
+			dismissKlarnaAutoEnablementNotices();
+		}
 		return onUncheckClick( id );
 	};
 
@@ -257,6 +264,9 @@ const PaymentMethod = ( {
 						setDismissedDuplicateNotices
 					}
 				/>
+			) }
+			{ id === PAYMENT_METHOD_IDS.KLARNA && (
+				<KlarnaAutoEnablementMethodNotice />
 			) }
 		</PaymentMethodItem>
 	);
