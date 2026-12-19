@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Stop loading the WooPay save-user stylesheet with the WooPay button on product and cart pages, where nothing uses it.

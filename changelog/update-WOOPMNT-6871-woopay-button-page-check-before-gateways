@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Make store pages faster on stores with WooPay enabled: the WooPay button no longer works out the available payment methods on pages where it cannot show, which is every page other than product, cart and checkout.

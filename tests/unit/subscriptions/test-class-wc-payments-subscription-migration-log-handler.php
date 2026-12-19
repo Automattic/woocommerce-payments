@@ -118,7 +118,7 @@ class WC_Payments_Subscription_Migration_Log_Handler_Test extends WCPAY_UnitTest
 			if ( null === $previous_hook ) {
 				unset( $wp_filter[ $hook ] );
 			} else {
-				$wp_filter[ $hook ] = $previous_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$wp_filter[ $hook ] = $previous_hook;
 			}
 		}
 	}
