@@ -159,6 +159,11 @@ class WooPay_Session {
 		// Validate that the request is authenticated, by a valid Cart-Token or by the blog
 		// token signature a store still gets while WooPay is told to sign for it.
 		if ( ! self::is_valid_request_with_cart_token() && ! self::is_authenticated_by_blog_token_signature() ) {
+			// Settle the user as a guest before anything else on this path reads it. A read while
+			// WordPress is still determining the user runs this filter again and recurses until PHP
+			// runs out of stack: WordPress 6.3 to 6.7 do that when wp_die() sends its no-cache headers.
+			wp_set_current_user( 0 );
+
 			$error = self::get_unauthenticated_request_error();
 
 			$error_data = $error->get_error_data();

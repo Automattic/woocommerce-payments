@@ -217,7 +217,7 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 		).toBeInTheDocument();
 	} );
 
-	test( 'exports every displayed reader with the report columns in CSV', () => {
+	test( 'exports every displayed reader with the report columns in CSV', async () => {
 		const mockDownloadCSVFile = jest.fn();
 		const restoreDownload = overrideProperty(
 			csvExport,
@@ -235,7 +235,9 @@ describe( 'RenderPaymentCardReaderChargeDetails', () => {
 		} );
 		try {
 			renderReaderReport( [ activeReader, inactiveReader ] );
-			userEvent.click( screen.getByRole( 'button', { name: 'Export' } ) );
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Export' } )
+			);
 
 			expect( mockDownloadCSVFile ).toHaveBeenCalledTimes( 1 );
 			const [ filename, csv ] = mockDownloadCSVFile.mock.lastCall;
