@@ -60,6 +60,29 @@ const expressCheckoutButtonUi = {
 	// re-renders the classic cart totals.
 	getContainer: () => get$Container().get( 0 ) ?? null,
 
+	// One child per Stripe Element when the wallets are split over several.
+	// They stay in the layout while mounting, so Stripe can measure their width.
+	createGroupContainers: ( count ) => {
+		const container = expressCheckoutButtonUi.getContainer();
+
+		if ( ! container ) {
+			return [];
+		}
+
+		// Kept out of focus until shown, as `renderButton()` does.
+		if ( ! container.classList.contains( 'is-ready' ) ) {
+			container.setAttribute( 'inert', '' );
+		}
+
+		return Array.from( { length: count }, () => {
+			const groupContainer = document.createElement( 'div' );
+			groupContainer.className = 'wcpay-express-checkout-element__group';
+			container.appendChild( groupContainer );
+
+			return groupContainer;
+		} );
+	},
+
 	hideContainer: () => {
 		get$Container().removeClass( 'is-ready' ).hide();
 	},

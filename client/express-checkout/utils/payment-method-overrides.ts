@@ -38,6 +38,33 @@ export const getPaymentMethodsOverride = (
 	};
 };
 
+/**
+ * Splits the wallets of the classic Express Checkout Element into the groups
+ * that are each mounted as their own Element.
+ *
+ * Stripe gives the wallets of one Element equal columns, so a wallet that
+ * wraps onto its own row stays one column wide. Shown next to Apple Pay or
+ * Google Pay, Amazon Pay goes in a group of its own and fills its row.
+ * Any other combination stays in a single Element.
+ */
+export const splitAmazonPayFromWallets = (
+	paymentMethods: Record< string, PaymentMethodMode >
+): Record< string, PaymentMethodMode >[] => {
+	const hasAppleOrGooglePay =
+		paymentMethods.applePay !== 'never' ||
+		paymentMethods.googlePay !== 'never';
+	const hasAmazonPay = paymentMethods.amazonPay !== 'never';
+
+	if ( ! hasAppleOrGooglePay || ! hasAmazonPay ) {
+		return [ paymentMethods ];
+	}
+
+	return [
+		{ ...paymentMethods, amazonPay: 'never' },
+		{ ...paymentMethods, applePay: 'never', googlePay: 'never' },
+	];
+};
+
 interface ButtonOptions {
 	buttonHeight: number;
 	buttonTheme: Record< string, string >;
