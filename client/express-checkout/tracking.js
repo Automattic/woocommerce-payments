@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { debounce } from 'lodash';
+import debounce from 'lodash/debounce';
 import { recordUserEvent } from 'tracks';
 
 // Track the button click event.
