@@ -75,6 +75,80 @@ if ( ! $is_autoloading_ready ) {
 	return;
 }
 
+/**
+ * Loads the given options into the options cache with one query, so that reading them afterwards runs none.
+ *
+ * Reads return the same values with or without this call: a stored row is cached as get_option() caches it, and a
+ * name without a row is remembered as missing for the rest of the request, as it is after a first read.
+ *
+ * @param string[] $options Option names.
+ */
+function wcpay_prime_option_caches( array $options ) {
+	// The core function is WordPress 6.4+. With a persistent object cache these reads are cache hits already, and
+	// the bulk fill overwrites entries that get_option() only adds, so it could put back a value that an
+	// update_option() in a parallel request has just replaced.
+	if ( ! function_exists( 'wp_prime_option_caches' ) || wp_using_ext_object_cache() ) {
+		return;
+	}
+
+	// add_option() asks the pre_option, pre_option_{$name} and default_option_{$name} filters whether a name exists,
+	// but not once the name is remembered as missing. Leave the names such a filter can supply to their own reads,
+	// so that an add_option() the filter refuses today stays refused. A filter added after this point is not seen.
+	if ( has_filter( 'pre_option' ) ) {
+		return;
+	}
+
+	wp_prime_option_caches(
+		array_filter(
+			$options,
+			static function ( $option ) {
+				return ! has_filter( "pre_option_{$option}" ) && ! has_filter( "default_option_{$option}" );
+			}
+		)
+	);
+}
+
+/**
+ * Primes the options WooPayments reads on every request, or on every admin page, that WordPress does not autoload:
+ * the two caches are stored that way, and the others have no row until something changes their default.
+ *
+ * The list is a hint, not a contract: a name left out keeps its own query, and a name nothing reads any more costs
+ * no query. Keep it to names written out here: other plugins are still setting up when this runs, so building the
+ * list must not read an option or run a filter, and a constant added to a class in the same release is missing while
+ * a manual update leaves the old class file loaded. Multi-Currency primes its per-currency settings itself.
+ */
+function wcpay_prime_per_request_options() {
+	$options = [
+		'wcpay_check_subscriptions_eligibility_after_onboarding',
+		'wcpay_account_data',
+		'_wcpay_feature_amazon_pay',
+		'_wcpay_feature_dynamic_checkout_place_order_button',
+		'_wcpay_feature_woopay_direct_checkout',
+		'_wcpay_feature_woopay_express_checkout',
+		'_wcpay_feature_mc_cache_optimized',
+		'_wcpay_feature_stripe_js_dahlia',
+		'wcpay_multi_currency_rendering_mode',
+		'wcpay_multi_currency_enable_auto_currency',
+	];
+
+	// Admin AJAX requests do not read these. The constant rather than wp_doing_ajax(), whose filter must not run
+	// this early; admin-ajax.php defines it before plugins load.
+	if ( is_admin() && ! Automattic\Jetpack\Constants::is_true( 'DOING_AJAX' ) ) {
+		array_push(
+			$options,
+			'wcpay_should_redirect_to_onboarding',
+			'wcpay_fee_remediation_status',
+			'wcpay_active_dispute_cache',
+			'wcpay_multi_currency_show_store_currency_changed_notice'
+		);
+	}
+
+	wcpay_prime_option_caches( $options );
+}
+
+// Before the first reader: wcpay_init_subscriptions_core(), at priority -2.
+add_action( 'plugins_loaded', 'wcpay_prime_per_request_options', -3 );
+
 
 /**
  * Initialize the Jetpack functionalities: connection, identity crisis, etc.
