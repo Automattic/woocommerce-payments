@@ -246,7 +246,8 @@ function renderStripeJsSlowNotice( domElement ) {
 }
 
 /**
- * After a few seconds without Stripe.js, explains in each payment method's
+ * After a few seconds without Stripe.js, or at the page's load if an async
+ * Stripe.js is still downloading then, explains in each payment method's
  * box that hasn't mounted yet why its fields are missing, and stops that
  * method from being submitted until it mounts.
  *
@@ -255,7 +256,7 @@ function renderStripeJsSlowNotice( domElement ) {
  * @return {Function} Cancels the notice if everything mounts in time.
  */
 export function startStripeJsSlowNotice( domElements, getComponents ) {
-	const timeoutId = setTimeout( () => {
+	const showNotice = () => {
 		// Stripe.js is here, so the fields are only slow to mount. The ad
 		// blocker notice would mislead, and blocking the method could stop a
 		// payment that is about to work.
@@ -286,9 +287,24 @@ export function startStripeJsSlowNotice( domElements, getComponents ) {
 			isBlockageAnnounced = true;
 			speak( getStripeJsUnavailableMessage(), 'assertive' );
 		}
+	};
+	const timeoutId = setTimeout( () => {
+		// An async Stripe.js that is still downloading holds back the window's
+		// load event, so until then it is late, not blocked.
+		if (
+			document.getElementById( 'stripe-js' )?.async &&
+			document.readyState !== 'complete'
+		) {
+			window.addEventListener( 'load', showNotice, { once: true } );
+			return;
+		}
+		showNotice();
 	}, stripeJsSlowLoadMs );
 
-	return () => clearTimeout( timeoutId );
+	return () => {
+		clearTimeout( timeoutId );
+		window.removeEventListener( 'load', showNotice );
+	};
 }
 
 /**

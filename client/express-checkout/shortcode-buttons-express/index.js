@@ -10,6 +10,7 @@ import {
 	removeAction,
 	applyFilters,
 	doAction,
+	didAction,
 } from '@wordpress/hooks';
 
 /**
@@ -496,7 +497,31 @@ jQuery( ( $ ) => {
 					return;
 				}
 
+				// Computed first so its filters run on every tap, as before.
 				const options = getOnClickOptions();
+
+				// The prompt needs no cart data, so it also shows after a failed
+				// refetch left no click options.
+				if (
+					getExpressCheckoutData( 'button_context' ) === 'product' &&
+					isAddToCartBlocked()
+				) {
+					window.alert(
+						isVariationUnavailable()
+							? window?.wc_add_to_cart_variation_params
+									?.i18n_unavailable_text ||
+									__(
+										'Sorry, this product is unavailable. Please choose a different combination.',
+										'woocommerce-payments'
+									)
+							: __(
+									'Please select your product options before proceeding.',
+									'woocommerce-payments'
+								)
+					);
+					return;
+				}
+
 				if ( ! options ) {
 					event.reject();
 					return;
@@ -505,23 +530,6 @@ jQuery( ( $ ) => {
 				if (
 					getExpressCheckoutData( 'button_context' ) === 'product'
 				) {
-					if ( isAddToCartBlocked() ) {
-						window.alert(
-							isVariationUnavailable()
-								? window?.wc_add_to_cart_variation_params
-										?.i18n_unavailable_text ||
-										__(
-											'Sorry, this product is unavailable. Please choose a different combination.',
-											'woocommerce-payments'
-										)
-								: __(
-										'Please select your product options before proceeding.',
-										'woocommerce-payments'
-									)
-						);
-						return;
-					}
-
 					// on product pages, we need to interact with an anonymous cart to check out the product,
 					// so that we don't affect the products in the main cart.
 					// On cart, checkout, place order pages we instead use the cart itself.
@@ -717,7 +725,11 @@ jQuery( ( $ ) => {
 					).filter( Boolean ).length
 				);
 
-				showButtonIfReady( thisButton );
+				// After a failed refetch a tap would be rejected, so stay
+				// hidden until a later one succeeds and shows the button.
+				if ( getOnClickOptions() ) {
+					showButtonIfReady( thisButton );
+				}
 			} );
 		},
 
@@ -776,12 +788,18 @@ jQuery( ( $ ) => {
 		 */
 		init: async ( { refreshId = null } = {} ) => {
 			const isForcedRefresh = refreshId !== null;
-			const isSuperseded = () =>
-				isForcedRefresh && refreshId !== latestForcedRefreshId;
+			// A call with no number of its own, like the one on page load,
+			// yields to any refresh that starts after it.
+			const startRefreshId = refreshId ?? latestForcedRefreshId;
+			const isSuperseded = () => startRefreshId !== latestForcedRefreshId;
 
 			removeAction(
 				'wcpay.express-checkout.update-button-data',
 				'automattic/wcpay/express-checkout'
+			);
+			// Until the handler is added back below, a dispatch reaches nothing.
+			const updatesBeforeInit = didAction(
+				'wcpay.express-checkout.update-button-data'
 			);
 
 			const isProductContext =
@@ -1043,8 +1061,11 @@ jQuery( ( $ ) => {
 
 						// Nothing trustworthy is left, so hide the button and
 						// reject clicks until a later refetch succeeds, rather
-						// than keep the pre-refetch snapshot.
+						// than keep the pre-refetch snapshot. That includes the
+						// page's product data, which a first refetch may not
+						// have replaced yet.
 						cachedCartData = null;
+						wcpayExpressCheckoutParams.product = null;
 						expressCheckoutButtonUi.hideContainer();
 						// A lingering block would make `blockButton()` a no-op
 						// for the rest of the page life.
@@ -1053,12 +1074,16 @@ jQuery( ( $ ) => {
 				}
 			);
 
-			// A variation or quantity change during init blocked the button and
-			// dispatched to no handler, so replay it now that one is registered.
+			// A change during init dispatched to no handler, so replay it now
+			// that one is registered. The classic form and the quantity field
+			// block the button first; the Add to Cart with Options block and
+			// the deposit options only dispatch, so those are counted.
 			if (
 				isProductContext &&
 				! isForcedRefresh &&
-				expressCheckoutButtonUi.isBlocked()
+				( expressCheckoutButtonUi.isBlocked() ||
+					didAction( 'wcpay.express-checkout.update-button-data' ) >
+						updatesBeforeInit )
 			) {
 				doAction( 'wcpay.express-checkout.update-button-data' );
 			}
