@@ -122,6 +122,7 @@ export interface WCPayExpressCheckoutParams {
 	methods_enabled_at_location: Array< 'payment_request' | 'amazon_pay' >;
 	flags: {
 		isEceUsingConfirmationTokens: boolean;
+		isWalletAvailabilityRemembered?: boolean;
 	};
 }
 

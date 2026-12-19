@@ -278,7 +278,23 @@ class WC_Payments_Express_Checkout_Button_Handler {
 					'locale'         => WC_Payments_Utils::convert_to_stripe_locale( get_locale() ),
 				],
 				'flags'  => [
-					'isEceUsingConfirmationTokens' => WC_Payments_Features::is_ece_confirmation_tokens_enabled(),
+					'isEceUsingConfirmationTokens'   => WC_Payments_Features::is_ece_confirmation_tokens_enabled(),
+					/**
+					 * Filters whether the Cart and Checkout blocks remember, in the shopper's browser, which
+					 * express checkout wallets (Apple Pay, Google Pay, Amazon Pay) the device offered, so a later
+					 * page view can show them at once while the check runs again after the page has loaded.
+					 *
+					 * Return false to check the express buttons' availability on every page view, as before.
+					 * What is stored: which wallets the device offered and when, keyed by the store's Stripe
+					 * account and the settings the check depends on (currency, enabled methods, whether the
+					 * cart saves the payment method, whether the cart is empty or priced, capture and
+					 * confirmation settings). Nothing about the shopper.
+					 *
+					 * @since 11.4.0
+					 *
+					 * @param bool $remember Whether to remember wallet availability in the browser. Default true.
+					 */
+					'isWalletAvailabilityRemembered' => (bool) apply_filters( 'wcpay_express_checkout_remember_wallet_availability', true ),
 				],
 			]
 		);
