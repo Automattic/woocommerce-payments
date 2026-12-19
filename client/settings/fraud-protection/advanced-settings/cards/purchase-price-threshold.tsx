@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useContext, useMemo, SetStateAction, Dispatch } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { __ } from '@wordpress/i18n';
 import AmountInput from 'wcpay/components/amount-input';
 
@@ -14,15 +14,10 @@ import FraudProtectionRuleToggle from '../rule-toggle';
 import FraudProtectionRuleDescription from '../rule-description';
 import FraudProtectionRuleCardNotice from '../rule-card-notice';
 import FraudPreventionSettingsContext from '../context';
-import {
-	FraudPreventionPurchasePriceThresholdSetting,
-	FraudPreventionSettings,
-	isPurchasePriceThresholdSetting,
-} from '../../interfaces';
+import { getFloatValue, PurchasePriceThresholdValidation } from '../utils';
+import { FraudPreventionPurchasePriceThresholdSetting } from '../../interfaces';
 
-const getFloatValue = ( value: string ) => {
-	return value === '' || value === '0' ? 0 : parseFloat( value );
-};
+export { PurchasePriceThresholdValidation };
 
 const getCurrencySymbol = () => {
 	const fallbackCurrency = { symbol: '$' };
@@ -171,38 +166,5 @@ const PurchasePriceThresholdRuleCard: React.FC = () => (
 		</FraudProtectionRuleDescription>
 	</FraudProtectionRuleCard>
 );
-
-export const PurchasePriceThresholdValidation = (
-	setting: FraudPreventionSettings,
-	setValidationError: Dispatch< SetStateAction< string | null > >
-): boolean => {
-	if ( setting.enabled && isPurchasePriceThresholdSetting( setting ) ) {
-		const { min_amount: minAmount, max_amount: maxAmount } = setting;
-
-		const minAmountFloat = getFloatValue( minAmount + '' );
-		const maxAmountFloat = getFloatValue( maxAmount + '' );
-
-		if ( ! minAmountFloat && ! maxAmountFloat ) {
-			setValidationError(
-				__(
-					'A price range must be set for the "Purchase Price threshold" filter.',
-					'woocommerce-payments'
-				)
-			);
-			return false;
-		}
-
-		if ( minAmount && maxAmount && minAmountFloat > maxAmountFloat ) {
-			setValidationError(
-				__(
-					'Maximum purchase price must be greater than the minimum purchase price.',
-					'woocommerce-payments'
-				)
-			);
-			return false;
-		}
-	}
-	return true;
-};
 
 export default PurchasePriceThresholdRuleCard;

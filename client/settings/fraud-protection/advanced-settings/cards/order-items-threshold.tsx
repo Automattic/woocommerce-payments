@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useContext, useMemo, Dispatch, SetStateAction } from 'react';
+import React, { useContext, useMemo } from 'react';
 import { __ } from '@wordpress/i18n';
 import { TextControl } from '@wordpress/components';
 
@@ -13,11 +13,10 @@ import FraudProtectionRuleToggle from '../rule-toggle';
 import FraudProtectionRuleCardNotice from '../rule-card-notice';
 import FraudProtectionRuleDescription from '../rule-description';
 import FraudPreventionSettingsContext from '../context';
-import {
-	FraudPreventionOrderItemsThresholdSetting,
-	FraudPreventionSettings,
-	isOrderItemsThresholdSetting,
-} from '../../interfaces';
+import { OrderItemsThresholdValidation } from '../utils';
+import { FraudPreventionOrderItemsThresholdSetting } from '../../interfaces';
+
+export { OrderItemsThresholdValidation };
 
 interface OrderItemsThresholdCustomFormProps {
 	setting: string;
@@ -164,37 +163,5 @@ const OrderItemsThresholdRuleCard: React.FC = () => (
 		</FraudProtectionRuleDescription>
 	</FraudProtectionRuleCard>
 );
-
-export const OrderItemsThresholdValidation = (
-	setting: FraudPreventionSettings,
-	setValidationError: Dispatch< SetStateAction< string | null > >
-): boolean => {
-	if ( setting.enabled && isOrderItemsThresholdSetting( setting ) ) {
-		const { min_items: minItems, max_items: maxItems } = setting;
-
-		if (
-			! parseInt( minItems + '', 10 ) &&
-			! parseInt( maxItems + '', 10 )
-		) {
-			setValidationError(
-				__(
-					'An item range must be set for the "Order Item Threshold" filter.',
-					'woocommerce-payments'
-				)
-			);
-			return false;
-		}
-		if ( parseInt( minItems + '', 10 ) > parseInt( maxItems + '', 10 ) ) {
-			setValidationError(
-				__(
-					'Maximum item count must be greater than the minimum item count on the "Order Item Threshold" rule.',
-					'woocommerce-payments'
-				)
-			);
-			return false;
-		}
-	}
-	return true;
-};
 
 export default OrderItemsThresholdRuleCard;
