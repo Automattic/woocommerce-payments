@@ -71,7 +71,8 @@ class TranslationsLoader {
 				$merged_translations     = array_merge( isset( $transient->translations ) ? $transient->translations : [], $translations );
 				$transient->translations = $merged_translations;
 			}
-		} catch ( \Exception $ex ) {
+		} catch ( \Throwable $ex ) {
+			// \Throwable, not \Exception: a response of an unexpected shape can raise a TypeError on PHP 8, and nothing from the translations endpoint may break the update check.
 			$this->logger->error( 'Error with loading WooPayments translations from WordPress.com. Reason: ' . $ex->getMessage() );
 			return $transient;
 		}

@@ -95,6 +95,22 @@ class TranslationsLoaderTest extends WCPAY_UnitTestCase {
 		];
 	}
 
+	public function test_load_wcpay_translations_keeps_transient_when_language_pack_is_not_an_array() {
+		// Valid JSON of an unexpected shape: reading 'wp_locale' from the string "x" is a TypeError on PHP 8.
+		$this->response_body = wp_json_encode( [ 'data' => [ 'woocommerce-payments' => [ 'x' ] ] ] );
+		$transient           = (object) [ 'translations' => [ [ 'slug' => 'other-plugin' ] ] ];
+
+		$this->mock_logger
+			->expects( $this->once() )
+			->method( 'error' )
+			->with( $this->stringContains( 'Error with loading WooPayments translations' ) );
+
+		$result = $this->sut->load_wcpay_translations( $transient );
+
+		$this->assertSame( $transient, $result );
+		$this->assertSame( [ [ 'slug' => 'other-plugin' ] ], $result->translations );
+	}
+
 	public function test_get_translations_update_data_returns_no_translations_when_plugin_is_missing_from_response() {
 		$this->response_body = wp_json_encode( [ 'data' => [] ] );
 
