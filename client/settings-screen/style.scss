@@ -129,6 +129,11 @@
 			height: auto;
 			max-width: 100%;
 		}
+
+		// Match the 40x40 icons' baked rx=4 rounded corners.
+		img.payment-method__icon {
+			border-radius: 4px;
+		}
 	}
 
 	.payment-method__fees {
