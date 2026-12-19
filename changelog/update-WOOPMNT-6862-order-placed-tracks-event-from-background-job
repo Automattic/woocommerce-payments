@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Make checkout faster on stores that share usage data: the order-placed usage event is now sent by a background job after the order is placed, instead of while the shopper waits. For developers: the request runs in the wcpay_send_tracks_pixel Action Scheduler job.
