@@ -226,6 +226,43 @@ describe( 'Grouped Select Control', () => {
 		expect( select ).toHaveFocus();
 	} );
 
+	// Safari doesn't focus a button on click, so closing the menu from the
+	// field would otherwise leave focus on the page body. fireEvent.click
+	// clicks without moving focus, as Safari does.
+	it( 'returns focus to the field when the menu is closed by clicking the field', async () => {
+		renderControl( { searchable: true } );
+
+		const select = screen.getByRole( 'button' );
+		await userEvent.click( select );
+		fireEvent.click( select );
+
+		expect( screen.queryByRole( 'combobox' ) ).not.toBeInTheDocument();
+		expect( select ).toHaveFocus();
+	} );
+
+	it( 'leaves focus on the element clicked outside the open menu', async () => {
+		render(
+			<>
+				<GroupedSelectControl
+					label="Group select"
+					options={ options }
+					onChange={ onChange }
+					searchable
+				/>
+				<input aria-label="Other field" />
+			</>
+		);
+
+		await userEvent.click( screen.getByRole( 'button' ) );
+		const otherField = screen.getByRole( 'textbox', {
+			name: 'Other field',
+		} );
+		await userEvent.click( otherField );
+
+		expect( screen.queryByRole( 'combobox' ) ).not.toBeInTheDocument();
+		expect( otherField ).toHaveFocus();
+	} );
+
 	it( 'selects the clicked option among duplicate names in search results', async () => {
 		const duplicateOptions = [
 			{ key: 'g1', name: 'Group 1', items: [ 'g1__shared' ] },
