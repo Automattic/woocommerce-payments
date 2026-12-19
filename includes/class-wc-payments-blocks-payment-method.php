@@ -80,6 +80,25 @@ class WC_Payments_Blocks_Payment_Method extends AbstractPaymentMethodType {
 	}
 
 	/**
+	 * Use the same handle for the editor preview without loading Stripe.js.
+	 *
+	 * @return string[]
+	 */
+	public function get_payment_method_script_handles_for_admin() {
+		WC_Payments_Utils::enqueue_style(
+			'wc-blocks-checkout-style',
+			plugins_url( 'dist/blocks-checkout-editor.css', WCPAY_PLUGIN_FILE ),
+			[],
+			WC_Payments::get_file_version( 'dist/blocks-checkout-editor.css' ),
+			'all'
+		);
+
+		WC_Payments::register_script_with_dependencies( 'WCPAY_BLOCKS_CHECKOUT', 'dist/blocks-checkout-editor' );
+
+		return [ 'WCPAY_BLOCKS_CHECKOUT' ];
+	}
+
+	/**
 	 * Loads the data about the gateway, which will be exposed in JavaScript.
 	 *
 	 * @return array An associative array, containing all necessary values.
