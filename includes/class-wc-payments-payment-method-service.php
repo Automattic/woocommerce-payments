@@ -69,10 +69,39 @@ class WC_Payments_Payment_Method_Service {
 		}
 
 		$payment_method_details = $this->order_service->get_payment_method_details( $order );
-		if ( ! $payment_method_details ) {
-			$payment_method_id = $order->get_meta( '_payment_method_id' );
+		$payment_method_id      = $order->get_meta( WC_Payments_Order_Service::PAYMENT_METHOD_ID_META_KEY );
+		$cached_id              = $payment_method_details['id'] ?? null;
+
+		if ( ! is_string( $payment_method_id ) ) {
+			$payment_method_id = '';
+		}
+
+		$needs_refresh      = $cached_id && $payment_method_id && $cached_id !== $payment_method_id;
+		$has_charge_details = $payment_method_details && ! $cached_id;
+
+		// Before 11.3, a subscription could inherit its parent order's charge details without a payment method ID.
+		// A declined change can also leave the attempted ID on the subscription while the previous token is still active.
+		if ( ( $needs_refresh || $has_charge_details ) && 'shop_subscription' === $order->get_type() ) {
+			$token_ids = $order->get_payment_tokens();
+			$token_id  = end( $token_ids );
+			$token     = $token_id ? WC_Payment_Tokens::get( $token_id ) : null;
+			if ( $token && WC_Payment_Gateway_WCPay::GATEWAY_ID === $token->get_gateway_id() ) {
+				$payment_method_id = $token->get_token();
+				$needs_refresh     = $cached_id !== $payment_method_id;
+			}
+		}
+
+		if ( $needs_refresh || ! $payment_method_details ) {
 			if ( ! $payment_method_id ) {
 				return $card_info;
+			}
+
+			// An empty result lets WooCommerce fall back to its own copy of the old card.
+			if ( $needs_refresh && empty( $card_info ) ) {
+				$card_info = [
+					'brand' => '',
+					'last4' => '',
+				];
 			}
 
 			try {
@@ -89,7 +118,10 @@ class WC_Payments_Payment_Method_Service {
 				return $card_info;
 			}
 
-			// Cache payment method details.
+			if ( ! is_string( $payment_method_details['type'] ?? null ) ) {
+				return $card_info;
+			}
+
 			$this->order_service->store_payment_method_details( $order, $payment_method_details );
 		}
 
