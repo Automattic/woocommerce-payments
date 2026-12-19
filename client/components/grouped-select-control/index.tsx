@@ -104,7 +104,8 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 				! willOpen &&
 				( type === useSelect.stateChangeTypes.MenuKeyDownEnter ||
 					type === useSelect.stateChangeTypes.MenuKeyDownEscape ||
-					type === useSelect.stateChangeTypes.ItemClick );
+					type === useSelect.stateChangeTypes.ItemClick ||
+					type === useSelect.stateChangeTypes.ToggleButtonClick );
 		},
 		stateReducer: ( state, { changes, type } ) => {
 			if (
@@ -137,7 +138,8 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	} );
 
 	// Focus sits inside the menu, so closing it would leave focus on the page
-	// body; send it back to the field after a pick or Escape.
+	// body; send it back to the field after a pick, Escape or a click on the
+	// field, which Safari doesn't focus. A click elsewhere keeps its own focus.
 	useEffect( () => {
 		if ( ! isOpen && restoreFocusRef.current ) {
 			restoreFocusRef.current = false;
