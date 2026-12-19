@@ -338,6 +338,25 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 
 		await waitFor( () => expect( slot ).toBeVisible() );
 		expect( slot ).not.toHaveAttribute( 'aria-busy' );
+
+		// A tap asks for the options instead of failing silently.
+		const alert = jest
+			.spyOn( window, 'alert' )
+			.mockImplementation( () => undefined );
+		try {
+			const click = {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'google_pay',
+			};
+			stripeElementMock.getRegisteredEvent( 'click' )( click );
+			expect( alert ).toHaveBeenCalledWith(
+				'Please select your product options before proceeding.'
+			);
+			expect( click.reject ).not.toHaveBeenCalled();
+		} finally {
+			alert.mockRestore();
+		}
 	} );
 
 	it( 'should unmount and show an error message if a network issue happens after clicking the button', async () => {

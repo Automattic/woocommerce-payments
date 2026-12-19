@@ -497,7 +497,31 @@ jQuery( ( $ ) => {
 					return;
 				}
 
+				// Computed first so its filters run on every tap, as before.
 				const options = getOnClickOptions();
+
+				// The prompt needs no cart data, so it also shows after a failed
+				// refetch left no click options.
+				if (
+					getExpressCheckoutData( 'button_context' ) === 'product' &&
+					isAddToCartBlocked()
+				) {
+					window.alert(
+						isVariationUnavailable()
+							? window?.wc_add_to_cart_variation_params
+									?.i18n_unavailable_text ||
+									__(
+										'Sorry, this product is unavailable. Please choose a different combination.',
+										'woocommerce-payments'
+									)
+							: __(
+									'Please select your product options before proceeding.',
+									'woocommerce-payments'
+								)
+					);
+					return;
+				}
+
 				if ( ! options ) {
 					event.reject();
 					return;
@@ -506,23 +530,6 @@ jQuery( ( $ ) => {
 				if (
 					getExpressCheckoutData( 'button_context' ) === 'product'
 				) {
-					if ( isAddToCartBlocked() ) {
-						window.alert(
-							isVariationUnavailable()
-								? window?.wc_add_to_cart_variation_params
-										?.i18n_unavailable_text ||
-										__(
-											'Sorry, this product is unavailable. Please choose a different combination.',
-											'woocommerce-payments'
-										)
-								: __(
-										'Please select your product options before proceeding.',
-										'woocommerce-payments'
-									)
-						);
-						return;
-					}
-
 					// on product pages, we need to interact with an anonymous cart to check out the product,
 					// so that we don't affect the products in the main cart.
 					// On cart, checkout, place order pages we instead use the cart itself.

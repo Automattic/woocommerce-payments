@@ -650,6 +650,8 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				);
 				expect( stripeElementMock.mount ).toHaveBeenCalledTimes( 1 );
 				expect( stripeElementMock.destroy ).not.toHaveBeenCalled();
+				// Nor did A reuse B's button with its own amount.
+				expect( firstElements().update ).not.toHaveBeenCalled();
 			} finally {
 				try {
 					restoreStripe();
