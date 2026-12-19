@@ -122,131 +122,6 @@ export const getCurrentBaseFee = (
 		: accountFees.base;
 };
 
-export const formatMethodFeesTooltip = (
-	accountFees?: FeeStructure
-): JSX.Element => {
-	if ( ! accountFees ) return <></>;
-
-	const discountAdjustedFeeRate: number =
-		accountFees.discount.length && accountFees.discount[ 0 ].discount
-			? 1 - accountFees.discount[ 0 ].discount
-			: 1;
-
-	// Per https://woocommerce.com/terms-conditions/woopayments-promotion-2023/ we exclude FX fees from discounts.
-	const total = {
-		percentage_rate:
-			accountFees.base.percentage_rate * discountAdjustedFeeRate +
-			accountFees.additional.percentage_rate * discountAdjustedFeeRate +
-			accountFees.fx.percentage_rate,
-		fixed_rate:
-			accountFees.base.fixed_rate * discountAdjustedFeeRate +
-			accountFees.additional.fixed_rate * discountAdjustedFeeRate +
-			accountFees.fx.fixed_rate,
-		currency: accountFees.base.currency,
-	};
-
-	const hasFees = ( fee: BaseFee ): boolean => {
-		return fee.fixed_rate > 0.0 || fee.percentage_rate > 0.0;
-	};
-
-	// The fees above this link come from the Stripe account, so the link has to
-	// describe the account's country. Not `connect.country` — that namespace is
-	// the onboarding form's data (country, availableCountries, availableStates),
-	// where the store address is the only country signal available because no
-	// account exists yet.
-	const country = wcpaySettings?.accountStatus?.country;
-	const countryFeeDocsUrl = country
-		? getCountryFeeDocsUrl( country )
-		: undefined;
-	// Use the un-anchored fees page when the country has no documented section.
-	const feeDocsUrl = countryFeeDocsUrl || countryFeeDocsBaseLink;
-
-	return (
-		<div className={ 'wcpay-fees-tooltip' }>
-			<div>
-				<div>{ __( 'Base fee', 'woocommerce-payments' ) }</div>
-				<div>
-					{ getFeeDescriptionString(
-						accountFees.base,
-						discountAdjustedFeeRate
-					) }
-				</div>
-			</div>
-			{ hasFees( accountFees.additional ) ? (
-				<div>
-					<div>
-						{ __(
-							'International payment method fee',
-							'woocommerce-payments'
-						) }
-					</div>
-					<div>
-						{ getFeeDescriptionString(
-							accountFees.additional,
-							discountAdjustedFeeRate
-						) }
-					</div>
-				</div>
-			) : (
-				''
-			) }
-			{ hasFees( accountFees.fx ) ? (
-				<div>
-					<div>
-						{ __(
-							'Currency conversion fee',
-							'woocommerce-payments'
-						) }
-					</div>
-					<div>{ getFeeDescriptionString( accountFees.fx ) }</div>
-				</div>
-			) : (
-				''
-			) }
-			<div>
-				<div>
-					{ __( 'Total per transaction', 'woocommerce-payments' ) }
-				</div>
-				<div className={ 'wcpay-fees-tooltip__bold' }>
-					{ getFeeDescriptionString( total ) }
-				</div>
-			</div>
-			{ /* No country gate: an account whose country is unknown still gets
-			     the un-anchored fees page, the same as a country the page has
-			     no section for. Fees are on screen either way. */ }
-			<div className="wcpay-fees-tooltip__hint-text">
-				<span>
-					{ interpolateComponents( {
-						mixedString: countryFeeDocsUrl
-							? sprintf(
-									/* translators: %s: WooPayments */
-									__(
-										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees in your country',
-										'woocommerce-payments'
-									),
-									'WooPayments'
-								)
-							: sprintf(
-									/* translators: %s: WooPayments */
-									__(
-										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s Fees',
-										'woocommerce-payments'
-									),
-									'WooPayments'
-								),
-						components: {
-							linkToStripePage: (
-								// @ts-expect-error: children is provided when interpolating the component
-								<ExternalLink href={ feeDocsUrl } />
-							),
-						},
-					} ) }
-				</span>
-			</div>
-		</div>
-	);
-};
-
 export const formatAccountFeesDescription = (
 	accountFees: FeeStructure,
 	customFormats = {}
@@ -323,6 +198,13 @@ export const formatAccountFeesDescription = (
 	return feeDescription;
 };
 
+const formatMethodBaseFee = ( fees: FeeStructure, format: string ) =>
+	formatAccountFeesDescription( fees, {
+		fee: format,
+		discount: '',
+		displayBaseFeeIfDifferent: false,
+	} );
+
 export const formatMethodFeesDescription = (
 	methodFees: FeeStructure | undefined
 ): string | JSX.Element => {
@@ -333,11 +215,125 @@ export const formatMethodFeesDescription = (
 	/* translators: %1: Percentage part of the fee. %2: Fixed part of the fee */
 	const format = __( 'From %1$f%% + %2$s', 'woocommerce-payments' );
 
-	return formatAccountFeesDescription( methodFees, {
-		fee: format,
-		discount: '',
-		displayBaseFeeIfDifferent: false,
-	} );
+	return formatMethodBaseFee( methodFees, format );
+};
+
+export const formatMethodFeesTooltip = (
+	accountFees?: FeeStructure
+): JSX.Element => {
+	if ( ! accountFees ) return <></>;
+
+	const discountAdjustedFeeRate: number =
+		accountFees.discount.length && accountFees.discount[ 0 ].discount
+			? 1 - accountFees.discount[ 0 ].discount
+			: 1;
+
+	const hasFees = ( fee: BaseFee ): boolean =>
+		fee.fixed_rate > 0 || fee.percentage_rate > 0;
+	const hasInternationalFee = hasFees( accountFees.additional );
+	const hasConversionFee = hasFees( accountFees.fx );
+
+	// The fees above this link come from the Stripe account, so the link has to
+	// describe the account's country. Not `connect.country` — that namespace is
+	// the onboarding form's data (country, availableCountries, availableStates),
+	// where the store address is the only country signal available because no
+	// account exists yet.
+	const country = wcpaySettings?.accountStatus?.country;
+	const countryFeeDocsUrl = country
+		? getCountryFeeDocsUrl( country )
+		: undefined;
+	// Use the un-anchored fees page when the country has no documented section.
+	const feeDocsUrl = countryFeeDocsUrl || countryFeeDocsBaseLink;
+
+	return (
+		<div className="wcpay-fees-tooltip">
+			<strong>{ __( 'Fees details', 'woocommerce-payments' ) }</strong>
+			<div className="wcpay-fees-tooltip__group">
+				<div className="wcpay-fees-tooltip__row">
+					<span>{ __( 'Base fee', 'woocommerce-payments' ) }</span>
+					<span>
+						{ formatMethodBaseFee( accountFees, '%1$f%% + %2$s' ) }
+					</span>
+				</div>
+			</div>
+			{ ( hasInternationalFee || hasConversionFee ) && (
+				<>
+					<span>
+						{ __(
+							'Additional fees that may apply:',
+							'woocommerce-payments'
+						) }
+					</span>
+					<div className="wcpay-fees-tooltip__group">
+						{ hasInternationalFee && (
+							<div className="wcpay-fees-tooltip__row">
+								<span>
+									{ __(
+										'International payment method fee',
+										'woocommerce-payments'
+									) }
+								</span>
+								<span>
+									{ getFeeDescriptionString(
+										accountFees.additional,
+										discountAdjustedFeeRate
+									) }
+								</span>
+							</div>
+						) }
+						{ /* Currency conversion fees are excluded from promotions. */ }
+						{ hasConversionFee && (
+							<div className="wcpay-fees-tooltip__row">
+								<span>
+									{ __(
+										'Currency conversion fee',
+										'woocommerce-payments'
+									) }
+								</span>
+								<span>
+									{ getFeeDescriptionString(
+										accountFees.fx
+									) }
+								</span>
+							</div>
+						) }
+					</div>
+				</>
+			) }
+			{ /* No country gate: an account whose country is unknown still gets
+			     the un-anchored fees page, the same as a country the page has
+			     no section for. Fees are on screen either way. */ }
+			<div className="wcpay-fees-tooltip__hint-text">
+				<span>
+					{ interpolateComponents( {
+						mixedString: countryFeeDocsUrl
+							? sprintf(
+									/* translators: %s: WooPayments */
+									__(
+										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s fees in your country',
+										'woocommerce-payments'
+									),
+									'WooPayments'
+								)
+							: sprintf(
+									/* translators: %s: WooPayments */
+									__(
+										'{{linkToStripePage}}Learn more{{/linkToStripePage}} about %s fees',
+										'woocommerce-payments'
+									),
+									'WooPayments'
+								),
+						components: {
+							linkToStripePage: (
+								// @ts-expect-error: children is provided when interpolating the component
+								<ExternalLink href={ feeDocsUrl } />
+							),
+						},
+					} ) }
+				</span>
+			</div>
+		</div>
+	);
 };
 
 export const getTransactionsPaymentMethodName = (

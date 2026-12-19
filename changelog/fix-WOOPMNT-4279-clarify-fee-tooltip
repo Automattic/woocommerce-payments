@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show the base payment fee separately from possible international and currency conversion fees in Payments settings.

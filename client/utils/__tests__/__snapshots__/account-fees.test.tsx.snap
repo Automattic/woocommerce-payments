@@ -5,38 +5,48 @@ exports[`Account fees utility functions formatMethodFeesTooltip() displays base 
   <div
     class="wcpay-fees-tooltip"
   >
-    <div>
-      <div>
-        Base fee
-      </div>
-      <div>
-        9.84% + $3.65
-      </div>
-    </div>
-    <div>
-      <div>
-        International payment method fee
-      </div>
-      <div>
-        0.8%
-      </div>
-    </div>
-    <div>
-      <div>
-        Currency conversion fee
-      </div>
-      <div>
-        1%
+    <strong>
+      Fees details
+    </strong>
+    <div
+      class="wcpay-fees-tooltip__group"
+    >
+      <div
+        class="wcpay-fees-tooltip__row"
+      >
+        <span>
+          Base fee
+        </span>
+        <span>
+          9.84% + $3.65
+        </span>
       </div>
     </div>
-    <div>
-      <div>
-        Total per transaction
+    <span>
+      Additional fees that may apply:
+    </span>
+    <div
+      class="wcpay-fees-tooltip__group"
+    >
+      <div
+        class="wcpay-fees-tooltip__row"
+      >
+        <span>
+          International payment method fee
+        </span>
+        <span>
+          0.8%
+        </span>
       </div>
       <div
-        class="wcpay-fees-tooltip__bold"
+        class="wcpay-fees-tooltip__row"
       >
-        11.64% + $3.65
+        <span>
+          Currency conversion fee
+        </span>
+        <span>
+          1%
+        </span>
       </div>
     </div>
     <div
@@ -61,7 +71,7 @@ exports[`Account fees utility functions formatMethodFeesTooltip() displays base 
             ↗
           </span>
         </a>
-         about WooPayments Fees in your country
+         about WooPayments fees in your country
       </span>
     </div>
   </div>
@@ -73,38 +83,48 @@ exports[`Account fees utility functions formatMethodFeesTooltip() displays base 
   <div
     class="wcpay-fees-tooltip"
   >
-    <div>
-      <div>
-        Base fee
-      </div>
-      <div>
-        12.3% + $4.57
-      </div>
-    </div>
-    <div>
-      <div>
-        International payment method fee
-      </div>
-      <div>
-        1%
-      </div>
-    </div>
-    <div>
-      <div>
-        Currency conversion fee
-      </div>
-      <div>
-        1%
+    <strong>
+      Fees details
+    </strong>
+    <div
+      class="wcpay-fees-tooltip__group"
+    >
+      <div
+        class="wcpay-fees-tooltip__row"
+      >
+        <span>
+          Base fee
+        </span>
+        <span>
+          12.3% + $4.57
+        </span>
       </div>
     </div>
-    <div>
-      <div>
-        Total per transaction
+    <span>
+      Additional fees that may apply:
+    </span>
+    <div
+      class="wcpay-fees-tooltip__group"
+    >
+      <div
+        class="wcpay-fees-tooltip__row"
+      >
+        <span>
+          International payment method fee
+        </span>
+        <span>
+          1%
+        </span>
       </div>
       <div
-        class="wcpay-fees-tooltip__bold"
+        class="wcpay-fees-tooltip__row"
       >
-        14.3% + $4.57
+        <span>
+          Currency conversion fee
+        </span>
+        <span>
+          1%
+        </span>
       </div>
     </div>
     <div
@@ -129,7 +149,7 @@ exports[`Account fees utility functions formatMethodFeesTooltip() displays base 
             ↗
           </span>
         </a>
-         about WooPayments Fees in your country
+         about WooPayments fees in your country
       </span>
     </div>
   </div>
