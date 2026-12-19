@@ -1,4 +1,4 @@
 Significance: patch
 Type: update
 
-Load Stripe.js without blocking the page when only WooPayments checkout scripts depend on it. Pages that show buy now, pay later messages load it as before. Use the wcpay_stripe_js_async filter to turn this off.
+Load Stripe.js without blocking the page when only WooPayments checkout scripts depend on it. Use the wcpay_stripe_js_async filter to turn this off.
