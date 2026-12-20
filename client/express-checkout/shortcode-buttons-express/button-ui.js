@@ -9,6 +9,14 @@ let expressCheckoutElementId = null;
 
 const get$Container = () => jQuery( expressCheckoutElementId );
 
+// A row not shown yet is closed and transparent, but Stripe's iframes in it
+// would still take keyboard focus and appear to assistive technology.
+const keepClosedRowInert = ( $container ) => {
+	if ( ! $container.hasClass( 'is-ready' ) ) {
+		$container.attr( 'inert', '' );
+	}
+};
+
 const expressCheckoutButtonUi = {
 	init: ( { elementId, $separator } ) => {
 		expressCheckoutElementId = elementId;
@@ -47,11 +55,7 @@ const expressCheckoutButtonUi = {
 	renderButton: ( eceButton ) => {
 		const $container = get$Container();
 		if ( $container.length ) {
-			// A row not shown yet is closed and transparent, but Stripe's iframe in
-			// it would still take keyboard focus and appear to assistive technology.
-			if ( ! $container.hasClass( 'is-ready' ) ) {
-				$container.attr( 'inert', '' );
-			}
+			keepClosedRowInert( $container );
 			eceButton.mount( expressCheckoutElementId );
 		}
 	},
@@ -69,10 +73,7 @@ const expressCheckoutButtonUi = {
 			return [];
 		}
 
-		// Kept out of focus until shown, as `renderButton()` does.
-		if ( ! container.classList.contains( 'is-ready' ) ) {
-			container.setAttribute( 'inert', '' );
-		}
+		keepClosedRowInert( jQuery( container ) );
 
 		return Array.from( { length: count }, () => {
 			const groupContainer = document.createElement( 'div' );
