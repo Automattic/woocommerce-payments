@@ -140,11 +140,16 @@ export const getAllowedCountriesNoticeData = ( blocking: boolean ) => {
 	return { prefix, countryNames };
 };
 
-export const getGeneralSettingsUrl = () =>
+const getGeneralSettingsUrl = () =>
 	getAdminUrl( {
 		page: 'wc-settings',
 		tab: 'general',
 	} );
+
+const getThresholdCommonCopy = () => ( {
+	limitsLabel: __( 'Limits', 'woocommerce-payments' ),
+	blankHelp: __( 'Leave blank for no limit', 'woocommerce-payments' ),
+} );
 
 export const getAvsMismatchCopy = ( renderLink: LinkRenderer ) => ( {
 	id: 'avs-mismatch-card',
@@ -267,10 +272,9 @@ export const getPurchasePriceThresholdCopy = () => ( {
 			'can indicate potential fraudulent activity.',
 		'woocommerce-payments'
 	),
-	limitsLabel: __( 'Limits', 'woocommerce-payments' ),
+	...getThresholdCommonCopy(),
 	minLabel: __( 'Minimum purchase price', 'woocommerce-payments' ),
 	maxLabel: __( 'Maximum purchase price', 'woocommerce-payments' ),
-	blankHelp: __( 'Leave blank for no limit', 'woocommerce-payments' ),
 	emptyRangeNotice: __(
 		'A price range must be set for this filter to take effect.',
 		'woocommerce-payments'
@@ -297,10 +301,9 @@ export const getOrderItemsThresholdCopy = () => ( {
 		'An unusually high item count, compared to the average for your business, can indicate potential fraudulent activity.',
 		'woocommerce-payments'
 	),
-	limitsLabel: __( 'Limits', 'woocommerce-payments' ),
+	...getThresholdCommonCopy(),
 	minLabel: __( 'Minimum items per order', 'woocommerce-payments' ),
 	maxLabel: __( 'Maximum items per order', 'woocommerce-payments' ),
-	blankHelp: __( 'Leave blank for no limit', 'woocommerce-payments' ),
 	emptyRangeNotice: __(
 		'An item range must be set for this filter to take effect.',
 		'woocommerce-payments'

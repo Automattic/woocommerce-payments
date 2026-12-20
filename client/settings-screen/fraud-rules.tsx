@@ -58,6 +58,11 @@ import {
 import { EditProps, Settings } from './express-checkout-controls';
 
 type Ruleset = FraudProtectionRule[] | string;
+type RuleCardCopy = { id: string; title: string; howItProtects: string };
+type ToggleRuleCopy = RuleCardCopy & {
+	toggleLabel: string;
+	description: React.ReactNode;
+};
 
 const renderWpdsLink: LinkRenderer = ( href, external ) => (
 	<Link href={ href } openInNewTab={ external } />
@@ -140,23 +145,33 @@ export const getRulesError = ( item: Settings ): string | null => {
 	return error;
 };
 
-const RuleCard = ( {
-	id,
-	title,
-	howItProtects,
+const RuleNotice = ( {
+	intent = 'info',
+	spokenMessage,
 	children,
 }: {
-	id: string;
-	title: string;
-	howItProtects: string;
+	intent?: 'info' | 'error';
+	spokenMessage?: string;
 	children: React.ReactNode;
 } ) => (
-	<Card.Root id={ id }>
+	<Notice.Root intent={ intent } spokenMessage={ spokenMessage }>
+		<Notice.Description>{ children }</Notice.Description>
+	</Notice.Root>
+);
+
+const RuleCard = ( {
+	copy,
+	children,
+}: {
+	copy: RuleCardCopy;
+	children: React.ReactNode;
+} ) => (
+	<Card.Root id={ copy.id }>
 		<Card.Header>
 			<Card.Title
 				render={ ( props ) => <h2 { ...props }>{ props.children }</h2> }
 			>
-				{ title }
+				{ copy.title }
 			</Card.Title>
 		</Card.Header>
 		<Card.Content render={ <Stack direction="column" gap="lg" /> }>
@@ -177,7 +192,7 @@ const RuleCard = ( {
 					render={ <p /> }
 					className="wcpay-settings-screen__card-description"
 				>
-					{ howItProtects }
+					{ copy.howItProtects }
 				</Text>
 			</Stack>
 			{ children }
@@ -185,33 +200,35 @@ const RuleCard = ( {
 	</Card.Root>
 );
 
-const RuleToggle = ( {
+const ToggleableRuleCard = ( {
+	copy,
 	setting,
-	label,
-	description,
-	details,
 	onUpdate,
 	children,
+	footer,
 }: {
+	copy: ToggleRuleCopy;
 	setting: FraudPreventionSetting;
-	label: string;
-	description?: string;
-	details?: React.ReactNode;
 	onUpdate: ( patch: Partial< FraudPreventionSetting > ) => void;
 	children?: React.ReactNode;
+	footer?: React.ReactNode;
 } ) => {
 	const isReviewActive = Boolean(
 		wcpaySettings?.featureFlags?.isFRTReviewFeatureActive
 	);
 	const enabled = Boolean( setting?.enabled );
-	const filterAction = getFilterAction( setting, isReviewActive );
+	const hasPlainDescription = typeof copy.description === 'string';
 
 	return (
-		<>
+		<RuleCard copy={ copy }>
 			<CheckboxControl
-				label={ label }
-				description={ description }
-				details={ details }
+				label={ copy.toggleLabel }
+				description={
+					hasPlainDescription
+						? ( copy.description as string )
+						: undefined
+				}
+				details={ hasPlainDescription ? undefined : copy.description }
 				checked={ enabled }
 				onCheckedChange={ ( checked ) =>
 					onUpdate( { enabled: checked } )
@@ -221,14 +238,15 @@ const RuleToggle = ( {
 			{ enabled && isReviewActive && (
 				<RadioGroupControl
 					label={ __( 'Filter action', 'woocommerce-payments' ) }
-					value={ filterAction }
+					value={ getFilterAction( setting, isReviewActive ) }
 					onValueChange={ ( value ) =>
 						onUpdate( { block: value === filterActions.BLOCK } )
 					}
 					items={ getFilterActionOptions() }
 				/>
 			) }
-		</>
+			{ footer }
+		</RuleCard>
 	);
 };
 
@@ -295,31 +313,49 @@ const PriceInput = ( {
 	);
 };
 
-const ThresholdLimitsGroup = ( {
+const ThresholdSection = ( {
 	label,
+	isEmpty,
+	emptyNotice,
+	isMinGreaterThanMax,
+	minGreaterThanMaxNotice,
 	children,
 }: {
 	label: string;
+	isEmpty: boolean;
+	emptyNotice: string;
+	isMinGreaterThanMax: boolean;
+	minGreaterThanMaxNotice: string;
 	children: React.ReactNode;
 } ) => {
 	const headingId = useId();
 	return (
-		<Stack
-			direction="column"
-			gap="sm"
-			role="group"
-			aria-labelledby={ headingId }
-		>
-			<Text
-				id={ headingId }
-				variant="heading-md"
-				render={ ( props ) => <h3 { ...props }>{ props.children }</h3> }
+		<Stack direction="column" gap="md">
+			<Stack
+				direction="column"
+				gap="sm"
+				role="group"
+				aria-labelledby={ headingId }
 			>
-				{ label }
-			</Text>
-			<div className="wcpay-settings-screen__fraud-rule-limits">
-				{ children }
-			</div>
+				<Text
+					id={ headingId }
+					variant="heading-md"
+					render={ ( props ) => (
+						<h3 { ...props }>{ props.children }</h3>
+					) }
+				>
+					{ label }
+				</Text>
+				<div className="wcpay-settings-screen__fraud-rule-limits">
+					{ children }
+				</div>
+			</Stack>
+			{ isEmpty && <RuleNotice>{ emptyNotice }</RuleNotice> }
+			{ isMinGreaterThanMax && (
+				<RuleNotice intent="error">
+					{ minGreaterThanMaxNotice }
+				</RuleNotice>
+			) }
 		</Stack>
 	);
 };
@@ -339,41 +375,39 @@ const PurchasePriceThresholdForm = ( {
 	const copy = getPurchasePriceThresholdCopy();
 
 	return (
-		<Stack direction="column" gap="md">
-			<ThresholdLimitsGroup label={ copy.limitsLabel }>
-				<PriceInput
-					id="fraud-protection-purchase-price-minimum"
-					label={ copy.minLabel }
-					description={ copy.blankHelp }
-					prefix={ currencySymbol }
-					value={ setting.min_amount }
-					onChange={ ( min ) => onUpdate( { min_amount: min } ) }
-				/>
-				<PriceInput
-					id="fraud-protection-purchase-price-maximum"
-					label={ copy.maxLabel }
-					description={ copy.blankHelp }
-					prefix={ currencySymbol }
-					value={ setting.max_amount }
-					onChange={ ( max ) => onUpdate( { max_amount: max } ) }
-				/>
-			</ThresholdLimitsGroup>
-			{ areInputsEmpty && (
-				<Notice.Root intent="info">
-					<Notice.Description>
-						{ copy.emptyRangeNotice }
-					</Notice.Description>
-				</Notice.Root>
-			) }
-			{ isMinGreaterThanMax && (
-				<Notice.Root intent="error">
-					<Notice.Description>
-						{ copy.minGreaterThanMaxNotice }
-					</Notice.Description>
-				</Notice.Root>
-			) }
-		</Stack>
+		<ThresholdSection
+			label={ copy.limitsLabel }
+			isEmpty={ areInputsEmpty }
+			emptyNotice={ copy.emptyRangeNotice }
+			isMinGreaterThanMax={ isMinGreaterThanMax }
+			minGreaterThanMaxNotice={ copy.minGreaterThanMaxNotice }
+		>
+			<PriceInput
+				id="fraud-protection-purchase-price-minimum"
+				label={ copy.minLabel }
+				description={ copy.blankHelp }
+				prefix={ currencySymbol }
+				value={ setting.min_amount }
+				onChange={ ( min ) => onUpdate( { min_amount: min } ) }
+			/>
+			<PriceInput
+				id="fraud-protection-purchase-price-maximum"
+				label={ copy.maxLabel }
+				description={ copy.blankHelp }
+				prefix={ currencySymbol }
+				value={ setting.max_amount }
+				onChange={ ( max ) => onUpdate( { max_amount: max } ) }
+			/>
+		</ThresholdSection>
 	);
+};
+
+const preventNonIntegerKeys = (
+	event: React.KeyboardEvent< HTMLInputElement >
+) => {
+	if ( /^[+-.,e]$/m.test( event.key ) ) {
+		event.preventDefault();
+	}
 };
 
 const OrderItemsThresholdForm = ( {
@@ -393,85 +427,61 @@ const OrderItemsThresholdForm = ( {
 	} = getOrderItemsThresholdState( setting );
 	const copy = getOrderItemsThresholdCopy();
 
-	const preventNonIntegerKeys = (
-		event: React.KeyboardEvent< HTMLInputElement >
-	) => {
-		if ( /^[+-.,e]$/m.test( event.key ) ) {
-			event.preventDefault();
-		}
-	};
-
 	return (
-		<Stack direction="column" gap="md">
-			<ThresholdLimitsGroup label={ copy.limitsLabel }>
-				<InputControl
-					id="fraud-protection-order-items-minimum"
-					label={ copy.minLabel }
-					description={ copy.blankHelp }
-					placeholder="0"
-					type="number"
-					min={ 1 }
-					step={ 1 }
-					value={ String( minItemsCount ) }
-					onKeyDown={ preventNonIntegerKeys }
-					onValueChange={ ( val ) =>
-						onUpdate( {
-							min_items: val ? parseInt( val, 10 ) : '',
-						} )
-					}
-				/>
-				<InputControl
-					id="fraud-protection-order-items-maximum"
-					label={ copy.maxLabel }
-					description={ copy.blankHelp }
-					placeholder="0"
-					type="number"
-					min={ 1 }
-					step={ 1 }
-					value={ String( maxItemsCount ) }
-					onKeyDown={ preventNonIntegerKeys }
-					onValueChange={ ( val ) =>
-						onUpdate( {
-							max_items: val ? parseInt( val, 10 ) : '',
-						} )
-					}
-				/>
-			</ThresholdLimitsGroup>
-			{ isItemRangeEmpty && (
-				<Notice.Root intent="info">
-					<Notice.Description>
-						{ copy.emptyRangeNotice }
-					</Notice.Description>
-				</Notice.Root>
-			) }
-			{ isMinGreaterThanMax && (
-				<Notice.Root intent="error">
-					<Notice.Description>
-						{ copy.minGreaterThanMaxNotice }
-					</Notice.Description>
-				</Notice.Root>
-			) }
-		</Stack>
+		<ThresholdSection
+			label={ copy.limitsLabel }
+			isEmpty={ isItemRangeEmpty }
+			emptyNotice={ copy.emptyRangeNotice }
+			isMinGreaterThanMax={ isMinGreaterThanMax }
+			minGreaterThanMaxNotice={ copy.minGreaterThanMaxNotice }
+		>
+			<InputControl
+				id="fraud-protection-order-items-minimum"
+				label={ copy.minLabel }
+				description={ copy.blankHelp }
+				placeholder="0"
+				type="number"
+				min={ 1 }
+				step={ 1 }
+				value={ String( minItemsCount ) }
+				onKeyDown={ preventNonIntegerKeys }
+				onValueChange={ ( val ) =>
+					onUpdate( {
+						min_items: val ? parseInt( val, 10 ) : '',
+					} )
+				}
+			/>
+			<InputControl
+				id="fraud-protection-order-items-maximum"
+				label={ copy.maxLabel }
+				description={ copy.blankHelp }
+				placeholder="0"
+				type="number"
+				min={ 1 }
+				step={ 1 }
+				value={ String( maxItemsCount ) }
+				onKeyDown={ preventNonIntegerKeys }
+				onValueChange={ ( val ) =>
+					onUpdate( {
+						max_items: val ? parseInt( val, 10 ) : '',
+					} )
+				}
+			/>
+		</ThresholdSection>
 	);
 };
 
 const AllowedCountriesNotice = ( { blocking }: { blocking: boolean } ) => {
 	const { prefix, countryNames } = getAllowedCountriesNoticeData( blocking );
-
 	if ( ! prefix ) {
 		return null;
 	}
 
 	return (
-		<Notice.Root
-			intent="info"
-			spokenMessage={ `${ prefix }${ countryNames }` }
-		>
-			<Notice.Description>
-				{ prefix }
-				<strong>{ countryNames }</strong>
-			</Notice.Description>
-		</Notice.Root>
+		<RuleNotice spokenMessage={ `${ prefix }${ countryNames }` }>
+			{ prefix }
+			<strong>{ countryNames }</strong>
+		</RuleNotice>
 	);
 };
 
@@ -496,36 +506,29 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 
 	if ( ruleset === 'error' ) {
 		return (
-			<Notice.Root intent="error">
-				<Notice.Description>
-					{ __(
-						'There was an error retrieving your fraud protection settings.' +
-							' Please refresh the page to try again.',
-						'woocommerce-payments'
-					) }
-				</Notice.Description>
-			</Notice.Root>
+			<RuleNotice intent="error">
+				{ __(
+					'There was an error retrieving your fraud protection settings.' +
+						' Please refresh the page to try again.',
+					'woocommerce-payments'
+				) }
+			</RuleNotice>
 		);
 	}
 
-	const updateRule = (
-		ruleKey: string,
-		patch: Partial< FraudPreventionSetting >
-	) => {
-		const next: ProtectionSettingsUI = {
-			...settings,
-			[ ruleKey ]: {
-				...settings[ ruleKey ],
-				...patch,
-			},
+	const updateRule =
+		( ruleKey: string ) => ( patch: Partial< FraudPreventionSetting > ) => {
+			const next: ProtectionSettingsUI = {
+				...settings,
+				[ ruleKey ]: { ...settings[ ruleKey ], ...patch },
+			};
+			const edits = getRulesEdits( next );
+			setEmittedRuleset(
+				edits.advanced_fraud_protection_settings as Ruleset
+			);
+			setSettings( next );
+			onChange( edits );
 		};
-		const edits = getRulesEdits( next );
-		setEmittedRuleset(
-			edits.advanced_fraud_protection_settings as Ruleset
-		);
-		setSettings( next );
-		onChange( edits );
-	};
 
 	const supportsAllCountries = getSupportedCountriesType() === 'all';
 	const isSellingToAvsLocations = isSellingToAvsSupportedLocations();
@@ -535,10 +538,6 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 
 	const avsCopy = getAvsMismatchCopy( renderWpdsLink );
 	const internationalIpCopy = getInternationalIpAddressCopy( renderWpdsLink );
-	const ipMismatchCopy = getIpAddressMismatchCopy( renderWpdsLink );
-	const addressMismatchCopy = getAddressMismatchCopy();
-	const purchasePriceCopy = getPurchasePriceThresholdCopy();
-	const orderItemsCopy = getOrderItemsThresholdCopy();
 	const cvcCopy = getCvcVerificationCopy(
 		declineOnCVCFailure,
 		renderWpdsLink
@@ -547,58 +546,35 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 	return (
 		<Notice.List>
 			<Stack direction="column" gap="lg">
-				<RuleCard
-					id={ avsCopy.id }
-					title={ avsCopy.title }
-					howItProtects={ avsCopy.howItProtects }
-				>
-					<RuleToggle
-						setting={ settings[ Rules.RULE_AVS_VERIFICATION ] }
-						label={ avsCopy.toggleLabel }
-						description={ avsCopy.description }
-						onUpdate={ ( patch ) =>
-							updateRule( Rules.RULE_AVS_VERIFICATION, patch )
-						}
-					/>
-					{ ! isSellingToAvsLocations && (
-						<Notice.Root intent="info">
-							<Notice.Description>
+				<ToggleableRuleCard
+					copy={ avsCopy }
+					setting={ settings[ Rules.RULE_AVS_VERIFICATION ] }
+					onUpdate={ updateRule( Rules.RULE_AVS_VERIFICATION ) }
+					footer={
+						! isSellingToAvsLocations && (
+							<RuleNotice>
 								{ avsCopy.unsupportedLocationsNotice }
-							</Notice.Description>
-						</Notice.Root>
-					) }
-				</RuleCard>
+							</RuleNotice>
+						)
+					}
+				/>
 
-				<RuleCard
-					id={ internationalIpCopy.id }
-					title={ internationalIpCopy.title }
-					howItProtects={ internationalIpCopy.howItProtects }
-				>
-					{ supportsAllCountries ? (
-						<Notice.Root intent="info">
-							<Notice.Description>
-								{
-									internationalIpCopy.disabledAllCountriesNotice
-								}
-							</Notice.Description>
-						</Notice.Root>
-					) : (
-						<>
-							<RuleToggle
-								setting={
-									settings[
-										Rules.RULE_INTERNATIONAL_IP_ADDRESS
-									]
-								}
-								label={ internationalIpCopy.toggleLabel }
-								details={ internationalIpCopy.description }
-								onUpdate={ ( patch ) =>
-									updateRule(
-										Rules.RULE_INTERNATIONAL_IP_ADDRESS,
-										patch
-									)
-								}
-							/>
+				{ supportsAllCountries ? (
+					<RuleCard copy={ internationalIpCopy }>
+						<RuleNotice>
+							{ internationalIpCopy.disabledAllCountriesNotice }
+						</RuleNotice>
+					</RuleCard>
+				) : (
+					<ToggleableRuleCard
+						copy={ internationalIpCopy }
+						setting={
+							settings[ Rules.RULE_INTERNATIONAL_IP_ADDRESS ]
+						}
+						onUpdate={ updateRule(
+							Rules.RULE_INTERNATIONAL_IP_ADDRESS
+						) }
+						footer={
 							<AllowedCountriesNotice
 								blocking={ Boolean(
 									settings[
@@ -606,116 +582,60 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 									]?.block
 								) }
 							/>
-						</>
+						}
+					/>
+				) }
+
+				<ToggleableRuleCard
+					copy={ getIpAddressMismatchCopy( renderWpdsLink ) }
+					setting={ settings[ Rules.RULE_IP_ADDRESS_MISMATCH ] }
+					onUpdate={ updateRule( Rules.RULE_IP_ADDRESS_MISMATCH ) }
+				/>
+
+				<ToggleableRuleCard
+					copy={ getAddressMismatchCopy() }
+					setting={ settings[ Rules.RULE_ADDRESS_MISMATCH ] }
+					onUpdate={ updateRule( Rules.RULE_ADDRESS_MISMATCH ) }
+				/>
+
+				<ToggleableRuleCard
+					copy={ getPurchasePriceThresholdCopy() }
+					setting={ settings[ Rules.RULE_PURCHASE_PRICE_THRESHOLD ] }
+					onUpdate={ updateRule(
+						Rules.RULE_PURCHASE_PRICE_THRESHOLD
 					) }
-				</RuleCard>
-
-				<RuleCard
-					id={ ipMismatchCopy.id }
-					title={ ipMismatchCopy.title }
-					howItProtects={ ipMismatchCopy.howItProtects }
 				>
-					<RuleToggle
-						setting={ settings[ Rules.RULE_IP_ADDRESS_MISMATCH ] }
-						label={ ipMismatchCopy.toggleLabel }
-						details={ ipMismatchCopy.description }
-						onUpdate={ ( patch ) =>
-							updateRule( Rules.RULE_IP_ADDRESS_MISMATCH, patch )
-						}
-					/>
-				</RuleCard>
-
-				<RuleCard
-					id={ addressMismatchCopy.id }
-					title={ addressMismatchCopy.title }
-					howItProtects={ addressMismatchCopy.howItProtects }
-				>
-					<RuleToggle
-						setting={ settings[ Rules.RULE_ADDRESS_MISMATCH ] }
-						label={ addressMismatchCopy.toggleLabel }
-						description={ addressMismatchCopy.description }
-						onUpdate={ ( patch ) =>
-							updateRule( Rules.RULE_ADDRESS_MISMATCH, patch )
-						}
-					/>
-				</RuleCard>
-
-				<RuleCard
-					id={ purchasePriceCopy.id }
-					title={ purchasePriceCopy.title }
-					howItProtects={ purchasePriceCopy.howItProtects }
-				>
-					<RuleToggle
+					<PurchasePriceThresholdForm
 						setting={
-							settings[ Rules.RULE_PURCHASE_PRICE_THRESHOLD ]
+							settings[
+								Rules.RULE_PURCHASE_PRICE_THRESHOLD
+							] as FraudPreventionPurchasePriceThresholdSetting
 						}
-						label={ purchasePriceCopy.toggleLabel }
-						description={ purchasePriceCopy.description }
-						onUpdate={ ( patch ) =>
-							updateRule(
-								Rules.RULE_PURCHASE_PRICE_THRESHOLD,
-								patch
-							)
-						}
-					>
-						<PurchasePriceThresholdForm
-							setting={
-								settings[
-									Rules.RULE_PURCHASE_PRICE_THRESHOLD
-								] as FraudPreventionPurchasePriceThresholdSetting
-							}
-							onUpdate={ ( patch ) =>
-								updateRule(
-									Rules.RULE_PURCHASE_PRICE_THRESHOLD,
-									patch
-								)
-							}
-						/>
-					</RuleToggle>
-				</RuleCard>
+						onUpdate={ updateRule(
+							Rules.RULE_PURCHASE_PRICE_THRESHOLD
+						) }
+					/>
+				</ToggleableRuleCard>
 
-				<RuleCard
-					id={ orderItemsCopy.id }
-					title={ orderItemsCopy.title }
-					howItProtects={ orderItemsCopy.howItProtects }
+				<ToggleableRuleCard
+					copy={ getOrderItemsThresholdCopy() }
+					setting={ settings[ Rules.RULE_ORDER_ITEMS_THRESHOLD ] }
+					onUpdate={ updateRule( Rules.RULE_ORDER_ITEMS_THRESHOLD ) }
 				>
-					<RuleToggle
-						setting={ settings[ Rules.RULE_ORDER_ITEMS_THRESHOLD ] }
-						label={ orderItemsCopy.toggleLabel }
-						description={ orderItemsCopy.description }
-						onUpdate={ ( patch ) =>
-							updateRule(
-								Rules.RULE_ORDER_ITEMS_THRESHOLD,
-								patch
-							)
+					<OrderItemsThresholdForm
+						setting={
+							settings[
+								Rules.RULE_ORDER_ITEMS_THRESHOLD
+							] as FraudPreventionOrderItemsThresholdSetting
 						}
-					>
-						<OrderItemsThresholdForm
-							setting={
-								settings[
-									Rules.RULE_ORDER_ITEMS_THRESHOLD
-								] as FraudPreventionOrderItemsThresholdSetting
-							}
-							onUpdate={ ( patch ) =>
-								updateRule(
-									Rules.RULE_ORDER_ITEMS_THRESHOLD,
-									patch
-								)
-							}
-						/>
-					</RuleToggle>
-				</RuleCard>
+						onUpdate={ updateRule(
+							Rules.RULE_ORDER_ITEMS_THRESHOLD
+						) }
+					/>
+				</ToggleableRuleCard>
 
-				<RuleCard
-					id={ cvcCopy.id }
-					title={ cvcCopy.title }
-					howItProtects={ cvcCopy.howItProtects }
-				>
-					<Notice.Root intent="info">
-						<Notice.Description>
-							{ cvcCopy.notice }
-						</Notice.Description>
-					</Notice.Root>
+				<RuleCard copy={ cvcCopy }>
+					<RuleNotice>{ cvcCopy.notice }</RuleNotice>
 				</RuleCard>
 			</Stack>
 		</Notice.List>
