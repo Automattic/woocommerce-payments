@@ -1,6 +1,12 @@
 /**
  * External dependencies
  */
+import type { Dispatch, SetStateAction } from 'react';
+import { __ } from '@wordpress/i18n';
+
+/**
+ * Internal dependencies
+ */
 import {
 	avsSupportedCountries,
 	CheckOperators,
@@ -11,6 +17,7 @@ import {
 import {
 	ProtectionSettingsUI,
 	FraudPreventionSetting,
+	FraudPreventionSettings,
 	FraudProtectionRule,
 	FraudProtectionSettingsSingleCheck,
 	FraudProtectionSettingsCheck,
@@ -383,4 +390,73 @@ export const readRuleset = (
 	}
 
 	return Object.assign( {}, defaultUIConfig, parsedUIConfig );
+};
+
+export const getFloatValue = ( value: string ): number => {
+	return value === '' || value === '0' ? 0 : parseFloat( value );
+};
+
+export const PurchasePriceThresholdValidation = (
+	setting: FraudPreventionSettings,
+	setValidationError: Dispatch< SetStateAction< string | null > >
+): boolean => {
+	if ( setting.enabled && isPurchasePriceThresholdSetting( setting ) ) {
+		const { min_amount: minAmount, max_amount: maxAmount } = setting;
+
+		const minAmountFloat = getFloatValue( minAmount + '' );
+		const maxAmountFloat = getFloatValue( maxAmount + '' );
+
+		if ( ! minAmountFloat && ! maxAmountFloat ) {
+			setValidationError(
+				__(
+					'A price range must be set for the "Purchase Price threshold" filter.',
+					'woocommerce-payments'
+				)
+			);
+			return false;
+		}
+
+		if ( minAmount && maxAmount && minAmountFloat > maxAmountFloat ) {
+			setValidationError(
+				__(
+					'Maximum purchase price must be greater than the minimum purchase price.',
+					'woocommerce-payments'
+				)
+			);
+			return false;
+		}
+	}
+	return true;
+};
+
+export const OrderItemsThresholdValidation = (
+	setting: FraudPreventionSettings,
+	setValidationError: Dispatch< SetStateAction< string | null > >
+): boolean => {
+	if ( setting.enabled && isOrderItemsThresholdSetting( setting ) ) {
+		const { min_items: minItems, max_items: maxItems } = setting;
+
+		if (
+			! parseInt( minItems + '', 10 ) &&
+			! parseInt( maxItems + '', 10 )
+		) {
+			setValidationError(
+				__(
+					'An item range must be set for the "Order Item Threshold" filter.',
+					'woocommerce-payments'
+				)
+			);
+			return false;
+		}
+		if ( parseInt( minItems + '', 10 ) > parseInt( maxItems + '', 10 ) ) {
+			setValidationError(
+				__(
+					'Maximum item count must be greater than the minimum item count on the "Order Item Threshold" rule.',
+					'woocommerce-payments'
+				)
+			);
+			return false;
+		}
+	}
+	return true;
 };

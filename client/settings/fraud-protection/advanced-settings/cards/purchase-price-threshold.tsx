@@ -1,42 +1,26 @@
 /**
  * External dependencies
  */
-import React, { useContext, useMemo, SetStateAction, Dispatch } from 'react';
-import { __ } from '@wordpress/i18n';
+import React, { useContext, useMemo } from 'react';
 import AmountInput from 'wcpay/components/amount-input';
 
 /**
  * Internal dependencies
  */
-import { getCurrency } from 'multi-currency/interface/functions';
 import FraudProtectionRuleCard from '../rule-card';
 import FraudProtectionRuleToggle from '../rule-toggle';
 import FraudProtectionRuleDescription from '../rule-description';
 import FraudProtectionRuleCardNotice from '../rule-card-notice';
 import FraudPreventionSettingsContext from '../context';
+import { PurchasePriceThresholdValidation } from '../utils';
 import {
-	FraudPreventionPurchasePriceThresholdSetting,
-	FraudPreventionSettings,
-	isPurchasePriceThresholdSetting,
-} from '../../interfaces';
+	getFraudRuleCurrencySymbol,
+	getPurchasePriceThresholdCopy,
+	getPurchasePriceThresholdState,
+} from '../rule-data';
+import { FraudPreventionPurchasePriceThresholdSetting } from '../../interfaces';
 
-const getFloatValue = ( value: string ) => {
-	return value === '' || value === '0' ? 0 : parseFloat( value );
-};
-
-const getCurrencySymbol = () => {
-	const fallbackCurrency = { symbol: '$' };
-
-	if ( wcpaySettings.isMultiCurrencyEnabled !== '1' ) {
-		return fallbackCurrency.symbol;
-	}
-
-	const currency = getCurrency( wcpaySettings.storeCurrency );
-	const { symbol } =
-		( currency as any )?.getCurrencyConfig() || fallbackCurrency;
-
-	return symbol;
-};
+export { PurchasePriceThresholdValidation };
 
 interface PurchasePriceThresholdCustomFormProps {
 	setting: string;
@@ -56,17 +40,10 @@ const PurchasePriceThresholdCustomForm: React.FC<
 		[ protectionSettingsUI, setting ]
 	);
 
-	const minAmount = parseFloat( settingUI.min_amount + '' );
-	const maxAmount = parseFloat( settingUI.max_amount + '' );
-
-	const areInputsEmpty =
-		! getFloatValue( minAmount + '' ) && ! getFloatValue( maxAmount + '' );
-	const isMinGreaterThanMax =
-		minAmount &&
-		maxAmount &&
-		getFloatValue( minAmount + '' ) > getFloatValue( maxAmount + '' );
-
-	const currencySymbol = getCurrencySymbol();
+	const { minAmount, maxAmount, areInputsEmpty, isMinGreaterThanMax } =
+		getPurchasePriceThresholdState( settingUI );
+	const currencySymbol = getFraudRuleCurrencySymbol();
+	const copy = getPurchasePriceThresholdCopy();
 
 	const handleAmountInputChange = ( name: string ) => ( val: string ) => {
 		setProtectionSettingsUI( ( settings ) => ( {
@@ -81,60 +58,42 @@ const PurchasePriceThresholdCustomForm: React.FC<
 
 	return (
 		<div className="fraud-protection-rule-toggle-children-container">
-			<strong>{ __( 'Limits', 'woocommerce-payments' ) }</strong>
+			<strong>{ copy.limitsLabel }</strong>
 			<div className="fraud-protection-rule-toggle-children-horizontal-form">
 				<div className="fraud-protection-rule-toggle-children-vertical-form">
 					<AmountInput
 						id="fraud-protection-purchase-price-minimum"
-						label={ __(
-							'Minimum purchase price',
-							'woocommerce-payments'
-						) }
+						label={ copy.minLabel }
 						prefix={ currencySymbol }
 						placeholder="0.00"
 						value={ minAmount.toString() }
 						onChange={ handleAmountInputChange( 'min_amount' ) }
-						help={ __(
-							'Leave blank for no limit',
-							'woocommerce-payments'
-						) }
+						help={ copy.blankHelp }
 					/>
 				</div>
 				<div className="fraud-protection-rule-toggle-children-vertical-form">
 					<AmountInput
 						id="fraud-protection-purchase-price-maximum"
-						label={ __(
-							'Maximum purchase price',
-							'woocommerce-payments'
-						) }
+						label={ copy.maxLabel }
 						prefix={ currencySymbol }
 						placeholder="0.00"
 						value={ maxAmount.toString() }
 						onChange={ handleAmountInputChange( 'max_amount' ) }
-						help={ __(
-							'Leave blank for no limit',
-							'woocommerce-payments'
-						) }
+						help={ copy.blankHelp }
 					/>
 				</div>
 			</div>
 			{ areInputsEmpty && (
 				<div className="fraud-protection-rule-toggle-children-notice">
 					<FraudProtectionRuleCardNotice type="warning">
-						{ __(
-							'A price range must be set for this filter to take effect.',
-							'woocommerce-payments'
-						) }
+						{ copy.emptyRangeNotice }
 					</FraudProtectionRuleCardNotice>
 				</div>
 			) }
 			{ isMinGreaterThanMax ? (
 				<div className="fraud-protection-rule-toggle-children-notice">
 					<FraudProtectionRuleCardNotice type="error">
-						{ __(
-							'Maximum purchase price must be greater than the minimum purchase price.',
-							'woocommerce-payments'
-						) }
+						{ copy.minGreaterThanMaxNotice }
 					</FraudProtectionRuleCardNotice>
 				</div>
 			) : null }
@@ -142,67 +101,24 @@ const PurchasePriceThresholdCustomForm: React.FC<
 	);
 };
 
-const PurchasePriceThresholdRuleCard: React.FC = () => (
-	<FraudProtectionRuleCard
-		title={ __( 'Purchase Price Threshold', 'woocommerce-payments' ) }
-		id="purchase-price-threshold-card"
-	>
-		<FraudProtectionRuleToggle
-			setting="purchase_price_threshold"
-			label={ __(
-				'Enable Purchase Price Threshold filter',
-				'woocommerce-payments'
-			) }
-			description={ __(
-				'This filter compares the purchase price of an order to the minimum and maximum purchase amounts that you specify. ' +
-					'When enabled the payment will be blocked.',
-				'woocommerce-payments'
-			) }
-		>
-			<PurchasePriceThresholdCustomForm setting="purchase_price_threshold" />
-		</FraudProtectionRuleToggle>
+const PurchasePriceThresholdRuleCard: React.FC = () => {
+	const copy = getPurchasePriceThresholdCopy();
 
-		<FraudProtectionRuleDescription>
-			{ __(
-				'An unusually high purchase amount, compared to the average for your business, ' +
-					'can indicate potential fraudulent activity.',
-				'woocommerce-payments'
-			) }
-		</FraudProtectionRuleDescription>
-	</FraudProtectionRuleCard>
-);
+	return (
+		<FraudProtectionRuleCard title={ copy.title } id={ copy.id }>
+			<FraudProtectionRuleToggle
+				setting="purchase_price_threshold"
+				label={ copy.toggleLabel }
+				description={ copy.description }
+			>
+				<PurchasePriceThresholdCustomForm setting="purchase_price_threshold" />
+			</FraudProtectionRuleToggle>
 
-export const PurchasePriceThresholdValidation = (
-	setting: FraudPreventionSettings,
-	setValidationError: Dispatch< SetStateAction< string | null > >
-): boolean => {
-	if ( setting.enabled && isPurchasePriceThresholdSetting( setting ) ) {
-		const { min_amount: minAmount, max_amount: maxAmount } = setting;
-
-		const minAmountFloat = getFloatValue( minAmount + '' );
-		const maxAmountFloat = getFloatValue( maxAmount + '' );
-
-		if ( ! minAmountFloat && ! maxAmountFloat ) {
-			setValidationError(
-				__(
-					'A price range must be set for the "Purchase Price threshold" filter.',
-					'woocommerce-payments'
-				)
-			);
-			return false;
-		}
-
-		if ( minAmount && maxAmount && minAmountFloat > maxAmountFloat ) {
-			setValidationError(
-				__(
-					'Maximum purchase price must be greater than the minimum purchase price.',
-					'woocommerce-payments'
-				)
-			);
-			return false;
-		}
-	}
-	return true;
+			<FraudProtectionRuleDescription>
+				{ copy.howItProtects }
+			</FraudProtectionRuleDescription>
+		</FraudProtectionRuleCard>
+	);
 };
 
 export default PurchasePriceThresholdRuleCard;
