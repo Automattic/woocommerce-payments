@@ -81,6 +81,18 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		parent::tear_down();
 	}
 
+	public function test_entities_are_the_main_page_and_its_sub_pages(): void {
+		$this->assertSame(
+			[
+				'woopayments'                      => 'WooPayments settings',
+				'woopayments/woopay'               => 'WooPay',
+				'woopayments/apple-pay-google-pay' => 'Apple Pay / Google Pay',
+				'woopayments/amazon-pay'           => 'Amazon Pay',
+			],
+			array_column( $this->sut->get_entities(), 'label', 'name' )
+		);
+	}
+
 	public function test_read_returns_settings_as_the_shared_record(): void {
 		update_option( 'wcpay_settings_screen_test', true );
 
@@ -545,6 +557,19 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @testWith ["woopay"]
+	 *           ["payment_request"]
+	 *           ["amazon_pay"]
+	 */
+	public function test_sub_page_view_config_places_every_field_in_a_card( string $method ): void {
+		$in_cards  = $this->get_fields_in_cards( $this->sut->get_subpage_view_config( $this->create_config(), $method ) );
+		$field_ids = array_column( $this->sut->get_subpage_fields( $method ), 'id' );
+		sort( $in_cards );
+		sort( $field_ids );
+		$this->assertSame( $field_ids, $in_cards );
+	}
+
+	/**
 	 * @dataProvider provide_classic_redirect_cases
 	 */
 	public function test_resolve_classic_redirect_url( array $query_params, ?string $expected_suffix ): void {
@@ -563,14 +588,23 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				],
 				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
-			'method param not redirected'   => [
+			'WooPay customize'              => [
 				[
 					'page'    => 'wc-settings',
 					'tab'     => 'checkout',
 					'section' => 'woocommerce_payments',
 					'method'  => 'woopay',
 				],
-				null,
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			],
+			'unknown method falls back'     => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'other',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
 			'subscription disabled notice'  => [
 				[

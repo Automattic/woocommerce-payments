@@ -25,6 +25,7 @@ import {
 	createSettingsRegistry,
 	getCurrentEntityName,
 } from './settings-registry';
+import ExpressCheckoutButtonsPreview from '../settings/express-checkout-settings/express-checkout-buttons-preview';
 import { CardDescription, EditProps, Settings } from './shared';
 import { useMainPageNavigation } from './unsaved-changes-navigation';
 
@@ -172,3 +173,10 @@ export const PaymentMethods = ( { onChange }: EditProps ) => {
 		</ExistingSettings>
 	);
 };
+
+/** A preview of the express checkout buttons with the style being edited. */
+export const ButtonPreview = () => (
+	<ExistingSettings>
+		<ExpressCheckoutButtonsPreview />
+	</ExistingSettings>
+);
