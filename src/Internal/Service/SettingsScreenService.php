@@ -79,6 +79,11 @@ class SettingsScreenService {
 	private const EXPRESS_LOCATIONS = [ 'product', 'cart', 'checkout' ];
 
 	/**
+	 * Path of the advanced fraud protection sub-page, the entity `woopayments/fraud-protection`.
+	 */
+	const FRAUD_PROTECTION_SUBPAGE = 'fraud-protection';
+
+	/**
 	 * WooCommerce feature flag gating the experimental admin screens.
 	 */
 	const WC_FEATURE_FLAG = 'experimental-admin-screens';
@@ -153,6 +158,7 @@ class SettingsScreenService {
 				2
 			);
 		}
+		add_filter( 'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ), [ $this, 'get_fraud_protection_view_config' ] );
 		// wp-build fires this while it enqueues the screen's scripts, only on the screen.
 		add_action( self::PAGE_SLUG . '_init', [ $this, 'enqueue_scripts' ] );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_classic_settings' ], 15 );
@@ -223,8 +229,15 @@ class SettingsScreenService {
 	 */
 	public static function resolve_classic_redirect_url( array $query_params ): ?string {
 		$param = static fn( string $key ): string => isset( $query_params[ $key ] ) && is_string( $query_params[ $key ] ) ? $query_params[ $key ] : '';
+		$page  = $param( 'page' );
 
-		if ( 'wc-settings' !== $param( 'page' ) || 'checkout' !== $param( 'tab' ) ) {
+		if ( 'wc-admin' === $page ) {
+			return '/payments/fraud-protection' === $param( 'path' )
+				? self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) )
+				: null;
+		}
+
+		if ( 'wc-settings' !== $page || 'checkout' !== $param( 'tab' ) ) {
 			return null;
 		}
 
@@ -296,6 +309,11 @@ class SettingsScreenService {
 				'fields' => $this->get_subpage_fields( $method ),
 			];
 		}
+		$entities[] = [
+			'name'   => self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ),
+			'label'  => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+			'fields' => $this->get_fraud_protection_fields(),
+		];
 		return $entities;
 	}
 
@@ -564,7 +582,7 @@ class SettingsScreenService {
 					'baseURL'            => '/wc/v3' . self::REST_ROUTE,
 					'recordId'           => self::SCREEN_ID,
 					'entities'           => $entities,
-					'fraudRulesUrl'      => admin_url( 'admin.php?page=wc-admin&path=/payments/fraud-protection' ),
+					'fraudRulesUrl'      => self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) ),
 					'payoutsUrl'         => admin_url( 'admin.php?page=wc-admin&path=/payments/payouts' ),
 					'overviewUrl'        => WC_Payments_Account::get_overview_page_url(),
 					'logsUrl'            => admin_url( 'admin.php?page=wc-status&tab=logs' ),
@@ -733,6 +751,32 @@ class SettingsScreenService {
 		}
 
 		return $this->merge_form_config( $config, $cards );
+	}
+
+	/**
+	 * Gets the fields of the advanced fraud protection sub-page.
+	 *
+	 * The rules are one field: the script module renders the existing rule cards, which edit the ruleset together.
+	 *
+	 * @return array[]
+	 */
+	public function get_fraud_protection_fields(): array {
+		return [
+			[
+				'id'    => 'advanced_fraud_protection_settings',
+				'label' => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+			],
+		];
+	}
+
+	/**
+	 * Lays out the advanced fraud protection sub-page. The rule cards are the field's own cards.
+	 *
+	 * @param mixed $config The View Config container.
+	 * @return mixed
+	 */
+	public function get_fraud_protection_view_config( $config ) {
+		return $this->merge_form_config( $config, [ 'advanced_fraud_protection_settings' ], 'none' );
 	}
 
 	/**

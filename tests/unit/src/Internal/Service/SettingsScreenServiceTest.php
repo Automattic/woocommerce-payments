@@ -89,6 +89,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				'woopayments/woopay'               => 'WooPay',
 				'woopayments/apple-pay-google-pay' => 'Apple Pay / Google Pay',
 				'woopayments/amazon-pay'           => 'Amazon Pay',
+				'woopayments/fraud-protection'     => 'Advanced fraud protection',
 			],
 			array_column( $this->sut->get_entities(), 'label', 'name' )
 		);
@@ -832,6 +833,15 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		}
 	}
 
+	public function test_fraud_protection_view_config_places_every_field(): void {
+		$in_form   = $this->get_fields_in_cards( $this->sut->get_fraud_protection_view_config( $this->create_config() ) );
+		$field_ids = array_column( $this->sut->get_fraud_protection_fields(), 'id' );
+		$this->assertNotEmpty( $field_ids );
+		sort( $in_form );
+		sort( $field_ids );
+		$this->assertSame( $field_ids, $in_form );
+	}
+
 	/**
 	 * @dataProvider provide_classic_redirect_cases
 	 */
@@ -904,6 +914,13 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				],
 				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
+			'advanced fraud protection'     => [
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/fraud-protection',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/fraud-protection',
+			],
 			'payments list is not captured' => [
 				[
 					'page' => 'wc-settings',
@@ -916,6 +933,13 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					'page'    => 'wc-settings',
 					'tab'     => 'checkout',
 					'section' => 'bacs',
+				],
+				null,
+			],
+			'other wc-admin path ignored'   => [
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/overview',
 				],
 				null,
 			],
