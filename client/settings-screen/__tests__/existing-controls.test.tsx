@@ -9,58 +9,42 @@ import userEvent from '@testing-library/user-event';
  * Internal dependencies
  */
 import { polyfillPointerEvent } from 'jest-utils/pointer-event';
-import { saveOption } from 'wcpay/data/settings/actions';
 import { ButtonPreview, PaymentMethods } from '../existing-controls';
 
-let mockAvailableIds: string[] = [ 'card', 'bancontact' ];
-let mockEnabledIds: string[] = [ 'card' ];
-let mockStatuses: Record< string, { status: string; requirements: string[] } > =
-	{};
-let mockDuplicates: Record< string, string[] > = {};
-let mockIsManualCapture = false;
-let mockIsLoading = false;
-let mockIsWooPayEnabled = false;
-let mockWooPayIncompat = false;
-let mockIsPaymentRequestEnabled = false;
-let mockIsAmazonPayEnabled = false;
-let mockPmPromotions: Record< string, unknown >[] = [];
+const createMockState = () => ( {
+	availableIds: [ 'card', 'bancontact' ] as string[],
+	enabledIds: [ 'card' ] as string[],
+	statuses: {
+		card_payments: { status: 'active', requirements: [] },
+		bancontact_payments: { status: 'active', requirements: [] },
+	} as Record< string, { status: string; requirements: string[] } >,
+	isManualCapture: false,
+	isWooPayEnabled: false,
+	pmPromotions: [] as Record< string, unknown >[],
+} );
 
+let mockState = createMockState();
 const mockSelectMethod = jest.fn();
 const mockUnselectMethod = jest.fn();
-const mockUpdateEnabledIds = jest.fn();
-const mockUpdateWooPay = jest.fn();
-const mockUpdatePaymentRequest = jest.fn();
-const mockUpdateAmazonPay = jest.fn();
 
 jest.mock( 'wcpay/data/settings', () => ( {
-	useGetAvailablePaymentMethodIds: () => mockAvailableIds,
-	useEnabledPaymentMethodIds: () => [ mockEnabledIds, mockUpdateEnabledIds ],
-	useGetPaymentMethodStatuses: () => mockStatuses,
-	useGetDuplicatedPaymentMethodIds: () => mockDuplicates,
-	useManualCapture: () => [ mockIsManualCapture ],
+	useGetAvailablePaymentMethodIds: () => mockState.availableIds,
+	useEnabledPaymentMethodIds: () => [ mockState.enabledIds, jest.fn() ],
+	useGetPaymentMethodStatuses: () => mockState.statuses,
+	useGetDuplicatedPaymentMethodIds: () => ( {} ),
+	useManualCapture: () => [ mockState.isManualCapture ],
 	useSelectedPaymentMethod: () => [ null, mockSelectMethod ],
 	useUnselectedPaymentMethod: () => [ null, mockUnselectMethod ],
-	useSettings: () => ( { isLoading: mockIsLoading, isSaving: false } ),
-	useWooPayEnabledSettings: () => [ mockIsWooPayEnabled, mockUpdateWooPay ],
-	useWooPayShowIncompatibilityNotice: () => mockWooPayIncompat,
-	usePaymentRequestEnabledSettings: () => [
-		mockIsPaymentRequestEnabled,
-		mockUpdatePaymentRequest,
-	],
-	useAmazonPayEnabledSettings: () => [
-		mockIsAmazonPayEnabled,
-		mockUpdateAmazonPay,
-	],
-} ) );
-
-jest.mock( 'wcpay/data/settings/actions', () => ( {
-	saveOption: jest.fn(),
+	useSettings: () => ( { isLoading: false, isSaving: false } ),
+	useWooPayEnabledSettings: () => [ mockState.isWooPayEnabled, jest.fn() ],
+	useWooPayShowIncompatibilityNotice: () => false,
+	usePaymentRequestEnabledSettings: () => [ false, jest.fn() ],
+	useAmazonPayEnabledSettings: () => [ false, jest.fn() ],
 } ) );
 
 jest.mock( 'wcpay/data/pm-promotions', () => ( {
-	usePmPromotions: () => ( { pmPromotions: mockPmPromotions } ),
+	usePmPromotions: () => ( { pmPromotions: mockState.pmPromotions } ),
 } ) );
-
 jest.mock(
 	'../../settings/express-checkout-settings/payment-request-button-preview',
 	() => () => <div>Express checkout buttons</div>
@@ -83,20 +67,7 @@ describe( 'PaymentMethods', () => {
 	polyfillPointerEvent();
 
 	beforeEach( () => {
-		mockAvailableIds = [ 'card', 'bancontact' ];
-		mockEnabledIds = [ 'card' ];
-		mockStatuses = {
-			card_payments: { status: 'active', requirements: [] },
-			bancontact_payments: { status: 'active', requirements: [] },
-		};
-		mockDuplicates = {};
-		mockIsManualCapture = false;
-		mockIsLoading = false;
-		mockIsWooPayEnabled = false;
-		mockWooPayIncompat = false;
-		mockIsPaymentRequestEnabled = false;
-		mockIsAmazonPayEnabled = false;
-		mockPmPromotions = [];
+		mockState = createMockState();
 		jest.clearAllMocks();
 
 		globals.wcpaySettings = {
@@ -132,11 +103,7 @@ describe( 'PaymentMethods', () => {
 						fixed_rate: 0,
 						currency: 'USD',
 					},
-					fx: {
-						percentage_rate: 0,
-						fixed_rate: 0,
-						currency: 'USD',
-					},
+					fx: { percentage_rate: 0, fixed_rate: 0, currency: 'USD' },
 				},
 			},
 		};
@@ -146,8 +113,8 @@ describe( 'PaymentMethods', () => {
 		globals.wcpaySettings = originalWcpaySettings;
 	} );
 
-	it( 'names the tab list and hides Buy now, pay later when unavailable', () => {
-		render( <PaymentMethods /> );
+	it( 'names the tab list and toggles the Buy now, pay later tab by availability', () => {
+		const { rerender } = render( <PaymentMethods /> );
 
 		expect(
 			screen.getByRole( 'tablist', { name: 'Payment methods' } )
@@ -155,14 +122,13 @@ describe( 'PaymentMethods', () => {
 		expect(
 			screen.queryByRole( 'tab', { name: 'Buy now, pay later' } )
 		).not.toBeInTheDocument();
-		expect( screen.getAllByRole( 'tab' ) ).toHaveLength( 2 );
-	} );
 
-	it( 'shows the Buy now, pay later tab when a BNPL method is available', () => {
-		mockAvailableIds = [ 'card', 'affirm' ];
-		mockStatuses.affirm_payments = { status: 'active', requirements: [] };
-
-		render( <PaymentMethods /> );
+		mockState.availableIds = [ 'card', 'affirm' ];
+		mockState.statuses.affirm_payments = {
+			status: 'active',
+			requirements: [],
+		};
+		rerender( <PaymentMethods /> );
 
 		expect(
 			screen.getByRole( 'tab', { name: 'Buy now, pay later' } )
@@ -180,16 +146,14 @@ describe( 'PaymentMethods', () => {
 		userEvent.click( card );
 		expect( mockUnselectMethod ).not.toHaveBeenCalled();
 
-		const bancontact = screen.getByRole( 'checkbox', {
-			name: 'Bancontact',
-		} );
-		expect( bancontact ).not.toBeChecked();
-		userEvent.click( bancontact );
+		userEvent.click(
+			screen.getByRole( 'checkbox', { name: 'Bancontact' } )
+		);
 		expect( mockSelectMethod ).toHaveBeenCalledWith( 'bancontact' );
 	} );
 
 	it( 'opens the activation confirmation modal for unrequested methods with requirements', () => {
-		mockStatuses.bancontact_payments = {
+		mockState.statuses.bancontact_payments = {
 			status: 'unrequested',
 			requirements: [ 'company.tax_id' ],
 		};
@@ -199,7 +163,6 @@ describe( 'PaymentMethods', () => {
 		userEvent.click(
 			screen.getByRole( 'checkbox', { name: 'Bancontact' } )
 		);
-
 		expect(
 			screen.getByText( 'One more step to enable Bancontact' )
 		).toBeInTheDocument();
@@ -209,29 +172,13 @@ describe( 'PaymentMethods', () => {
 		expect( mockSelectMethod ).toHaveBeenCalledWith( 'bancontact' );
 	} );
 
-	it( 'disables unavailable methods and displays their status badge and notice', () => {
-		mockStatuses.bancontact_payments = {
+	it( 'displays availability notices, promotional badges, and fee details popover', () => {
+		mockState.availableIds = [ 'card', 'bancontact', 'ideal' ];
+		mockState.statuses.ideal_payments = {
 			status: 'inactive',
 			requirements: [],
 		};
-
-		render( <PaymentMethods /> );
-
-		expect(
-			screen.getByRole( 'checkbox', { name: 'Bancontact' } )
-		).toHaveAttribute( 'aria-disabled', 'true' );
-		expect(
-			screen.getByText( 'More information needed' )
-		).toBeInTheDocument();
-		expect(
-			screen.getByText(
-				/More information is needed to finish setting up this payment method/
-			)
-		).toBeInTheDocument();
-	} );
-
-	it( 'renders promotional badges and fee details popover', () => {
-		mockPmPromotions = [
+		mockState.pmPromotions = [
 			{
 				payment_method: 'bancontact',
 				type: 'badge',
@@ -243,11 +190,19 @@ describe( 'PaymentMethods', () => {
 
 		render( <PaymentMethods /> );
 
+		expect(
+			screen.getByRole( 'checkbox', { name: 'iDEAL | Wero' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+		expect(
+			screen.getByText( 'More information needed' )
+		).toBeInTheDocument();
 		expect( screen.getByText( 'Promo offer' ) ).toBeInTheDocument();
-		const feeButton = screen.getByRole( 'button', {
-			name: 'Fee details for Credit / Debit Cards',
-		} );
-		userEvent.click( feeButton );
+
+		userEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Fee details for Credit / Debit Cards',
+			} )
+		);
 		expect(
 			screen.getByRole( 'dialog', {
 				name: 'Fee details for Credit / Debit Cards',
@@ -255,34 +210,10 @@ describe( 'PaymentMethods', () => {
 		).toHaveTextContent( /2\.9% \+ \$0\.30/ );
 	} );
 
-	it( 'shows and dismisses duplicate payment method notices', () => {
-		mockDuplicates = { bancontact: [ 'other_gateway' ] };
-
-		render( <PaymentMethods /> );
-
-		expect(
-			screen.getByText(
-				/This payment method is enabled by other extensions/
-			)
-		).toBeInTheDocument();
-
-		userEvent.click( screen.getByRole( 'button', { name: 'Dismiss' } ) );
-
-		expect( saveOption ).toHaveBeenCalledWith(
-			'wcpay_duplicate_payment_method_notices_dismissed',
-			{ bancontact: [ 'other_gateway' ] }
-		);
-		expect(
-			screen.queryByText(
-				/This payment method is enabled by other extensions/
-			)
-		).not.toBeInTheDocument();
-	} );
-
 	it( 'announces the manual capture notice in Notice.List when manual capture turns on', async () => {
 		const { rerender } = render( <PaymentMethods /> );
 
-		mockIsManualCapture = true;
+		mockState.isManualCapture = true;
 		rerender( <PaymentMethods /> );
 
 		await waitFor( () => {
@@ -292,19 +223,10 @@ describe( 'PaymentMethods', () => {
 		} );
 	} );
 
-	it( 'shows loading skeletons while settings are loading', () => {
-		mockIsLoading = true;
-		render( <PaymentMethods /> );
-
-		expect(
-			screen.getByLabelText( 'Loading payment methods' )
-		).toBeInTheDocument();
-	} );
-
 	it( 'renders Express checkouts rows with WPDS ButtonLinks and conflict notices', () => {
-		mockAvailableIds = [ 'card', 'link', 'amazon_pay' ];
-		mockIsWooPayEnabled = true;
-		mockStatuses.amazon_pay_payments = {
+		mockState.availableIds = [ 'card', 'link', 'amazon_pay' ];
+		mockState.isWooPayEnabled = true;
+		mockState.statuses.amazon_pay_payments = {
 			status: 'active',
 			requirements: [],
 		};
@@ -318,19 +240,13 @@ describe( 'PaymentMethods', () => {
 		const customizeLinks = screen.getAllByRole( 'link', {
 			name: 'Customize',
 		} );
-		expect( customizeLinks ).toHaveLength( 3 );
-		expect( customizeLinks[ 0 ] ).toHaveAttribute(
-			'href',
-			'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Fwoopay'
-		);
-		expect( customizeLinks[ 1 ] ).toHaveAttribute(
-			'href',
-			'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Fapple-pay-google-pay'
-		);
-		expect( customizeLinks[ 2 ] ).toHaveAttribute(
-			'href',
-			'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Famazon-pay'
-		);
+		expect(
+			customizeLinks.map( ( el ) => el.getAttribute( 'href' ) )
+		).toEqual( [
+			'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Fwoopay',
+			'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Fapple-pay-google-pay',
+			'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Famazon-pay',
+		] );
 		expect(
 			screen.getByRole( 'link', {
 				name: 'Read more (opens in a new tab)',

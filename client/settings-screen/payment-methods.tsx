@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import {
 	Badge,
 	ButtonLink,
@@ -71,6 +71,33 @@ const renderWpdsExternalLink: ExternalLinkRenderer = ( href ) => (
 	<Link href={ href } openInNewTab />
 );
 
+type DuplicateNoticesState = {
+	duplicates: PaymentMethodToPluginsMap;
+	dismissedNotices: PaymentMethodToPluginsMap;
+	onDismiss: ( next: PaymentMethodToPluginsMap ) => void;
+};
+
+const DuplicateNoticesContext = createContext< DuplicateNoticesState >( {
+	duplicates: {},
+	dismissedNotices: {},
+	onDismiss: () => undefined,
+} );
+
+const StatusNotice = ( {
+	intent = 'warning',
+	onDismiss,
+	children,
+}: {
+	intent?: 'warning' | 'error';
+	onDismiss?: () => void;
+	children: React.ReactNode;
+} ) => (
+	<Notice.Root intent={ intent }>
+		<Notice.Description>{ children }</Notice.Description>
+		{ onDismiss && <Notice.CloseIconButton onClick={ onDismiss } /> }
+	</Notice.Root>
+);
+
 type RowSubItem = {
 	label: string;
 	badges?: React.ReactNode;
@@ -81,11 +108,12 @@ type RowSubItem = {
 
 type PaymentMethodRowProps = {
 	id: string;
-	checkboxLabel: string;
+	checkboxLabel?: string;
 	checked: boolean;
 	disabled?: boolean;
 	onChange: ( checked: boolean ) => void;
-	items: RowSubItem[];
+	item?: RowSubItem;
+	items?: RowSubItem[];
 	compactDescription?: boolean;
 	action?: React.ReactNode;
 	notices?: React.ReactNode;
@@ -98,82 +126,93 @@ const PaymentMethodRow = ( {
 	checked,
 	disabled = false,
 	onChange,
+	item,
 	items,
 	compactDescription = false,
 	action,
 	notices,
 	testId,
-}: PaymentMethodRowProps ) => (
-	<li id={ id } className="wcpay-settings-screen__payment-method-row">
-		<div className="wcpay-settings-screen__payment-method-grid">
-			<div className="wcpay-settings-screen__payment-method-checkbox">
-				<Checkbox
-					aria-label={ checkboxLabel }
-					checked={ checked }
-					disabled={ disabled }
-					onCheckedChange={ ( isChecked ) => onChange( isChecked ) }
-					data-testid={ testId }
-				/>
-			</div>
-			<Stack
-				direction="column"
-				gap="md"
-				className="wcpay-settings-screen__payment-method-main"
-			>
-				{ items.map( ( item ) => {
-					const Icon = item.icon;
-					return (
-						<div
-							key={ item.label }
-							className="wcpay-settings-screen__payment-method-item-grid"
-						>
-							<Stack
-								direction="row"
-								gap="sm"
-								align="center"
-								wrap="wrap"
-								className="wcpay-settings-screen__payment-method-title"
-							>
-								<Text variant="body-md">{ item.label }</Text>
-								{ item.badges }
-							</Stack>
-							{ item.fees && (
-								<div className="wcpay-settings-screen__payment-method-fees">
-									{ item.fees }
-								</div>
-							) }
-							<Text
-								variant={
-									compactDescription ? 'body-sm' : 'body-md'
-								}
-								render={ <p /> }
-								className="wcpay-settings-screen__payment-method-description wcpay-settings-screen__item-muted"
-							>
-								{ item.description }
-							</Text>
+}: PaymentMethodRowProps ) => {
+	const rowItems = items ?? ( item ? [ item ] : [] );
+
+	return (
+		<li id={ id } className="wcpay-settings-screen__payment-method-row">
+			<div className="wcpay-settings-screen__payment-method-grid">
+				<div className="wcpay-settings-screen__payment-method-checkbox">
+					<Checkbox
+						aria-label={ checkboxLabel ?? rowItems[ 0 ]?.label }
+						checked={ checked }
+						disabled={ disabled }
+						onCheckedChange={ ( isChecked ) =>
+							onChange( isChecked )
+						}
+						data-testid={ testId }
+					/>
+				</div>
+				<Stack
+					direction="column"
+					gap="md"
+					className="wcpay-settings-screen__payment-method-main"
+				>
+					{ rowItems.map( ( subItem ) => {
+						const Icon = subItem.icon;
+						return (
 							<div
-								aria-hidden="true"
-								className="wcpay-settings-screen__payment-method-icon"
+								key={ subItem.label }
+								className="wcpay-settings-screen__payment-method-item-grid"
 							>
-								<Icon />
+								<Stack
+									direction="row"
+									gap="sm"
+									align="center"
+									wrap="wrap"
+									className="wcpay-settings-screen__payment-method-title"
+								>
+									<Text variant="body-md">
+										{ subItem.label }
+									</Text>
+									{ subItem.badges }
+								</Stack>
+								{ subItem.fees && (
+									<div className="wcpay-settings-screen__payment-method-fees">
+										{ subItem.fees }
+									</div>
+								) }
+								<Text
+									variant={
+										compactDescription
+											? 'body-sm'
+											: 'body-md'
+									}
+									render={ <p /> }
+									className="wcpay-settings-screen__payment-method-description wcpay-settings-screen__item-muted"
+								>
+									{ subItem.description }
+								</Text>
+								<div
+									aria-hidden="true"
+									className="wcpay-settings-screen__payment-method-icon"
+								>
+									<Icon />
+								</div>
 							</div>
+						);
+					} ) }
+					{ action && (
+						<div className="wcpay-settings-screen__payment-method-action">
+							{ action }
 						</div>
-					);
-				} ) }
-				{ action && (
-					<div className="wcpay-settings-screen__payment-method-action">
-						{ action }
-					</div>
-				) }
-			</Stack>
-		</div>
-		{ notices && (
-			<div className="wcpay-settings-screen__payment-method-notices">
-				{ notices }
+					) }
+				</Stack>
 			</div>
-		) }
-	</li>
-);
+			{ notices && (
+				<div className="wcpay-settings-screen__payment-method-notices">
+					{ notices }
+				</div>
+			) }
+		</li>
+	);
+};
 
 const FeeDetailsTrigger = ( {
 	fee,
@@ -182,7 +221,6 @@ const FeeDetailsTrigger = ( {
 	fee: FeeStructure;
 	label: string;
 } ) => {
-	const feeSummary = formatMethodFeesDescription( fee );
 	const feeDetailsLabel = sprintf(
 		/* translators: %s: payment method name, e.g. "Card". */
 		__( 'Fee details for %s', 'woocommerce-payments' ),
@@ -195,7 +233,7 @@ const FeeDetailsTrigger = ( {
 				variant="body-md"
 				className="wcpay-settings-screen__item-muted"
 			>
-				{ feeSummary }
+				{ formatMethodFeesDescription( fee ) }
 			</Text>
 			<Popover.Root>
 				<Popover.Trigger
@@ -252,13 +290,13 @@ const PromotionBadge = ( {
 		return null;
 	}
 
-	const intent = badgeContent.isDiscount
-		? 'stable'
-		: getBadgeIntent( badgeContent.type );
-
 	return (
 		<Badge
-			intent={ intent }
+			intent={
+				badgeContent.isDiscount
+					? 'stable'
+					: getBadgeIntent( badgeContent.type )
+			}
 			infotip={ {
 				popover: Popover,
 				popup: (
@@ -293,35 +331,30 @@ const PromotionBadge = ( {
 
 const DuplicatePaymentMethodNotice = ( {
 	paymentMethod,
-	gatewaysEnablingPaymentMethod,
-	dismissedNotices,
-	onDismiss,
 }: {
 	paymentMethod: string;
-	gatewaysEnablingPaymentMethod: string[];
-	dismissedNotices: PaymentMethodToPluginsMap;
-	onDismiss: ( next: PaymentMethodToPluginsMap ) => void;
 } ) => {
+	const { duplicates, dismissedNotices, onDismiss } = useContext(
+		DuplicateNoticesContext
+	);
+	const gateways = duplicates[ paymentMethod ];
 	const { isDismissed, handleDismiss } = useDuplicateNotice(
 		paymentMethod,
-		gatewaysEnablingPaymentMethod,
+		gateways ?? [],
 		dismissedNotices,
 		onDismiss
 	);
 
-	if ( isDismissed ) {
+	if ( ! gateways || isDismissed ) {
 		return null;
 	}
 
 	return (
-		<Notice.Root intent="warning">
-			<Notice.Description>
-				{ getDuplicateNoticeMessage( ( href ) => (
-					<Link href={ href } />
-				) ) }
-			</Notice.Description>
-			<Notice.CloseIconButton onClick={ handleDismiss } />
-		</Notice.Root>
+		<StatusNotice onDismiss={ handleDismiss }>
+			{ getDuplicateNoticeMessage( ( href ) => (
+				<Link href={ href } />
+			) ) }
+		</StatusNotice>
 	);
 };
 
@@ -332,9 +365,6 @@ const StandardPaymentMethodRow = ( {
 	description,
 	locked,
 	compactDescription,
-	duplicates,
-	dismissedDuplicateNotices,
-	onDismissDuplicateNotice,
 	onCheckClick,
 	onUncheckClick,
 }: {
@@ -344,9 +374,6 @@ const StandardPaymentMethodRow = ( {
 	description: string;
 	locked: boolean;
 	compactDescription: boolean;
-	duplicates: PaymentMethodToPluginsMap;
-	dismissedDuplicateNotices: PaymentMethodToPluginsMap;
-	onDismissDuplicateNotice: ( next: PaymentMethodToPluginsMap ) => void;
 	onCheckClick: ( id: string ) => void;
 	onUncheckClick: ( id: string ) => void;
 } ) => {
@@ -364,7 +391,7 @@ const StandardPaymentMethodRow = ( {
 	);
 	const accountFees = wcpaySettings?.accountFees as
 		Record< string, FeeStructure > | undefined;
-	const isDuplicate = Object.keys( duplicates ).includes( id );
+	const { duplicates } = useContext( DuplicateNoticesContext );
 
 	const handleChange = ( isChecked: boolean ) => {
 		if ( locked ) {
@@ -377,94 +404,62 @@ const StandardPaymentMethodRow = ( {
 		}
 	};
 
-	const badges = (
-		<>
-			{ chip && (
-				<Badge intent={ getBadgeIntent( chipType ) }>{ chip }</Badge>
-			) }
-			<PromotionBadge
-				id={ id }
-				accountFees={ accountFees }
-				badgePromotion={ badgePromotion }
-			/>
-		</>
-	);
-
 	let rowNotices: React.ReactNode = null;
 	if ( notice ) {
 		rowNotices = (
-			<Notice.Root
+			<StatusNotice
 				intent={ noticeType === 'error' ? 'error' : 'warning' }
 			>
-				<Notice.Description>{ notice }</Notice.Description>
-			</Notice.Root>
+				{ notice }
+			</StatusNotice>
 		);
-	} else if ( isDuplicate ) {
-		rowNotices = (
-			<DuplicatePaymentMethodNotice
-				paymentMethod={ id }
-				gatewaysEnablingPaymentMethod={ duplicates[ id ] }
-				dismissedNotices={ dismissedDuplicateNotices }
-				onDismiss={ onDismissDuplicateNotice }
-			/>
-		);
+	} else if ( duplicates[ id ] ) {
+		rowNotices = <DuplicatePaymentMethodNotice paymentMethod={ id } />;
 	}
 
 	return (
 		<PaymentMethodRow
 			id={ `payment-method-${ id }` }
-			checkboxLabel={ label }
 			checked={ enabledMethodIds.includes( id ) }
 			disabled={ ! isActionable || locked }
 			onChange={ handleChange }
 			compactDescription={ compactDescription }
-			items={ [
-				{
-					label,
-					badges,
-					description,
-					icon,
-					fees: accountFees?.[ id ] ? (
-						<FeeDetailsTrigger
-							fee={ accountFees[ id ] }
-							label={ label }
+			item={ {
+				label,
+				badges: (
+					<>
+						{ chip && (
+							<Badge intent={ getBadgeIntent( chipType ) }>
+								{ chip }
+							</Badge>
+						) }
+						<PromotionBadge
+							id={ id }
+							accountFees={ accountFees }
+							badgePromotion={ badgePromotion }
 						/>
-					) : undefined,
-				},
-			] }
+					</>
+				),
+				description,
+				icon,
+				fees: accountFees?.[ id ] ? (
+					<FeeDetailsTrigger
+						fee={ accountFees[ id ] }
+						label={ label }
+					/>
+				) : undefined,
+			} }
 			notices={ rowNotices }
 		/>
 	);
 };
 
-const RowsLoadingSkeleton = ( { count }: { count: number } ) => (
-	<Stack
-		direction="column"
-		gap="lg"
-		aria-busy="true"
-		aria-label={ __( 'Loading payment methods', 'woocommerce-payments' ) }
-	>
-		{ Array.from( { length: count }, ( unused, index ) => (
-			<Skeleton
-				key={ index }
-				className="wcpay-settings-screen__payment-method-skeleton"
-			/>
-		) ) }
-	</Stack>
-);
-
 const PaymentMethodsRows = ( {
 	methodIds,
 	compactDescription = false,
-	duplicates,
-	dismissedDuplicateNotices,
-	onDismissDuplicateNotice,
 }: {
 	methodIds: string[];
 	compactDescription?: boolean;
-	duplicates: PaymentMethodToPluginsMap;
-	dismissedDuplicateNotices: PaymentMethodToPluginsMap;
-	onDismissDuplicateNotice: ( next: PaymentMethodToPluginsMap ) => void;
 } ) => {
 	const { isLoading } = useSettings();
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
@@ -478,9 +473,25 @@ const PaymentMethodsRows = ( {
 
 	if ( isLoading ) {
 		return (
-			<RowsLoadingSkeleton
-				count={ Math.min( methodIds.length || 3, 5 ) }
-			/>
+			<Stack
+				direction="column"
+				gap="lg"
+				aria-busy="true"
+				aria-label={ __(
+					'Loading payment methods',
+					'woocommerce-payments'
+				) }
+			>
+				{ Array.from(
+					{ length: Math.min( methodIds.length || 3, 5 ) },
+					( unused, index ) => (
+						<Skeleton
+							key={ index }
+							className="wcpay-settings-screen__payment-method-skeleton"
+						/>
+					)
+				) }
+			</Stack>
 		);
 	}
 
@@ -508,13 +519,6 @@ const PaymentMethodsRows = ( {
 								enabledMethodIds
 							) }
 							compactDescription={ compactDescription }
-							duplicates={ duplicates }
-							dismissedDuplicateNotices={
-								dismissedDuplicateNotices
-							}
-							onDismissDuplicateNotice={
-								onDismissDuplicateNotice
-							}
 							onCheckClick={ handleCheckClick }
 							onUncheckClick={ handleUncheckClick }
 						/>
@@ -534,14 +538,6 @@ const PaymentMethodsRows = ( {
 		</>
 	);
 };
-
-const LinkWooPayConflictAlert = () => (
-	<Notice.Root intent="warning">
-		<Notice.Description>
-			{ getLinkWooPayConflictMessage() }
-		</Notice.Description>
-	</Notice.Root>
-);
 
 const WooPayRow = () => {
 	const {
@@ -565,21 +561,19 @@ const WooPayRow = () => {
 	const notices =
 		isConflicting || isStripeLinkEnabled || showIncompatibilityNotice ? (
 			<Stack direction="column" gap="sm">
-				{ isConflicting && <LinkWooPayConflictAlert /> }
+				{ isConflicting && (
+					<StatusNotice>
+						{ getLinkWooPayConflictMessage() }
+					</StatusNotice>
+				) }
 				{ isStripeLinkEnabled && ! isConflicting && (
-					<Notice.Root intent="warning">
-						<Notice.Description>
-							{ copy.disableLinkNotice }
-						</Notice.Description>
-					</Notice.Root>
+					<StatusNotice>{ copy.disableLinkNotice }</StatusNotice>
 				) }
 				{ showIncompatibilityNotice && (
-					<Notice.Root intent="warning">
-						<Notice.Description>
-							{ incompatibilityCopy.message }{ ' ' }
-							{ incompatibilityCopy.learnMoreLink }
-						</Notice.Description>
-					</Notice.Root>
+					<StatusNotice>
+						{ incompatibilityCopy.message }{ ' ' }
+						{ incompatibilityCopy.learnMoreLink }
+					</StatusNotice>
 				) }
 			</Stack>
 		) : undefined;
@@ -587,18 +581,15 @@ const WooPayRow = () => {
 	return (
 		<PaymentMethodRow
 			id="express-checkouts-woopay"
-			checkboxLabel={ copy.label }
 			checked={ isWooPayEnabled }
 			disabled={ isCheckboxDisabled }
 			onChange={ updateIsWooPayEnabled }
 			testId="woopay-toggle"
-			items={ [
-				{
-					label: copy.label,
-					description: copy.description,
-					icon: WooIcon,
-				},
-			] }
+			item={ {
+				label: copy.label,
+				description: copy.description,
+				icon: WooIcon,
+			} }
 			action={
 				<ButtonLink variant="outline" href={ copy.settingsUrl }>
 					{ copy.customizeLabel }
@@ -609,19 +600,11 @@ const WooPayRow = () => {
 	);
 };
 
-const AppleGooglePayRow = ( {
-	duplicates,
-	dismissedDuplicateNotices,
-	onDismissDuplicateNotice,
-}: {
-	duplicates: PaymentMethodToPluginsMap;
-	dismissedDuplicateNotices: PaymentMethodToPluginsMap;
-	onDismissDuplicateNotice: ( next: PaymentMethodToPluginsMap ) => void;
-} ) => {
+const AppleGooglePayRow = () => {
 	const id = 'apple_pay_google_pay';
 	const [ isPaymentRequestEnabled, updateIsPaymentRequestEnabled ] =
 		usePaymentRequestEnabledSettings();
-	const isDuplicate = Object.keys( duplicates ).includes( id );
+	const { duplicates } = useContext( DuplicateNoticesContext );
 	const copy = getAppleGooglePayCopy(
 		isPaymentRequestEnabled,
 		renderWpdsExternalLink
@@ -651,13 +634,8 @@ const AppleGooglePayRow = ( {
 				</ButtonLink>
 			}
 			notices={
-				isDuplicate ? (
-					<DuplicatePaymentMethodNotice
-						paymentMethod={ id }
-						gatewaysEnablingPaymentMethod={ duplicates[ id ] }
-						dismissedNotices={ dismissedDuplicateNotices }
-						onDismiss={ onDismissDuplicateNotice }
-					/>
+				duplicates[ id ] ? (
+					<DuplicatePaymentMethodNotice paymentMethod={ id } />
 				) : undefined
 			}
 		/>
@@ -681,32 +659,24 @@ const LinkRow = () => {
 	const copy = getLinkCopy( isStripeLinkEnabled, renderWpdsExternalLink );
 	const notices =
 		isConflicting || isWooPayEnabled ? (
-			<>
-				{ isConflicting && <LinkWooPayConflictAlert /> }
-				{ isWooPayEnabled && ! isConflicting && (
-					<Notice.Root intent="warning">
-						<Notice.Description>
-							{ copy.disableWooPayNotice }
-						</Notice.Description>
-					</Notice.Root>
-				) }
-			</>
+			<StatusNotice>
+				{ isConflicting
+					? getLinkWooPayConflictMessage()
+					: copy.disableWooPayNotice }
+			</StatusNotice>
 		) : undefined;
 
 	return (
 		<PaymentMethodRow
 			id="express-checkouts-link"
-			checkboxLabel={ methodsConfiguration.link.label }
 			checked={ isStripeLinkEnabled }
 			disabled={ isCheckboxDisabled }
 			onChange={ updateStripeLinkCheckout }
-			items={ [
-				{
-					label: methodsConfiguration.link.label,
-					icon: methodsConfiguration.link.icon,
-					description: copy.description,
-				},
-			] }
+			item={ {
+				label: methodsConfiguration.link.label,
+				icon: methodsConfiguration.link.icon,
+				description: copy.description,
+			} }
 			action={
 				<ButtonLink
 					variant="outline"
@@ -735,17 +705,14 @@ const AmazonPayRow = () => {
 	return (
 		<PaymentMethodRow
 			id="express-checkouts-amazon-pay"
-			checkboxLabel={ label }
 			checked={ isAmazonPayEnabled }
 			disabled={ ! isActionable }
 			onChange={ updateIsAmazonPayEnabled }
-			items={ [
-				{
-					label,
-					icon: AmazonPayIcon,
-					description: copy.description,
-				},
-			] }
+			item={ {
+				label,
+				icon: AmazonPayIcon,
+				description: copy.description,
+			} }
 			action={
 				<ButtonLink variant="outline" href={ copy.settingsUrl }>
 					{ copy.customizeLabel }
@@ -753,11 +720,11 @@ const AmazonPayRow = () => {
 			}
 			notices={
 				notice ? (
-					<Notice.Root
+					<StatusNotice
 						intent={ noticeType === 'error' ? 'error' : 'warning' }
 					>
-						<Notice.Description>{ notice }</Notice.Description>
-					</Notice.Root>
+						{ notice }
+					</StatusNotice>
 				) : undefined
 			}
 		/>
@@ -770,7 +737,7 @@ export const PaymentMethodsTabs = () => {
 	const [ isManualCaptureEnabled ] = useManualCapture();
 	const [ isManualCaptureNoticeDismissed, setManualCaptureNoticeDismissed ] =
 		useState( false );
-	const [ dismissedDuplicateNotices, setDismissedDuplicateNotices ] =
+	const [ dismissedNotices, setDismissedNotices ] =
 		useState< PaymentMethodToPluginsMap >(
 			() => wcpaySettings?.dismissedDuplicateNotices || {}
 		);
@@ -805,117 +772,103 @@ export const PaymentMethodsTabs = () => {
 	];
 
 	return (
-		<Tabs.Root
-			defaultValue="checkout"
-			render={ <Stack direction="column" gap="lg" /> }
+		<DuplicateNoticesContext.Provider
+			value={ {
+				duplicates,
+				dismissedNotices,
+				onDismiss: setDismissedNotices,
+			} }
 		>
-			<Tabs.List
-				aria-label={ __( 'Payment methods', 'woocommerce-payments' ) }
+			<Tabs.Root
+				defaultValue="checkout"
+				render={ <Stack direction="column" gap="lg" /> }
 			>
-				{ tabs.map( ( tab ) => (
-					<Tabs.Tab key={ tab.name } value={ tab.name }>
-						{ tab.title }
-					</Tabs.Tab>
-				) ) }
-			</Tabs.List>
-			<Tabs.Panel value="checkout">
-				<Notice.List>
-					<Stack direction="column" gap="md">
-						<CardDescription
-							text={ sectionCopy.checkoutDescription }
-							link={ {
-								href: 'https://woocommerce.com/document/woopayments/fees/',
-								label: __(
-									'Learn about WooPayments fees in your country',
-									'woocommerce-payments'
-								),
-							} }
-						/>
-						{ isManualCaptureEnabled &&
-							! isManualCaptureNoticeDismissed && (
-								<Notice.Root intent="warning">
-									<Notice.Description>
-										{ sectionCopy.manualCaptureNotice }
-									</Notice.Description>
-									<Notice.CloseIconButton
-										onClick={ () =>
+				<Tabs.List
+					aria-label={ __(
+						'Payment methods',
+						'woocommerce-payments'
+					) }
+				>
+					{ tabs.map( ( tab ) => (
+						<Tabs.Tab key={ tab.name } value={ tab.name }>
+							{ tab.title }
+						</Tabs.Tab>
+					) ) }
+				</Tabs.List>
+				<Tabs.Panel value="checkout">
+					<Notice.List>
+						<Stack direction="column" gap="md">
+							<CardDescription
+								text={ sectionCopy.checkoutDescription }
+								link={ {
+									href: 'https://woocommerce.com/document/woopayments/fees/',
+									label: __(
+										'Learn about WooPayments fees in your country',
+										'woocommerce-payments'
+									),
+								} }
+							/>
+							{ isManualCaptureEnabled &&
+								! isManualCaptureNoticeDismissed && (
+									<StatusNotice
+										onDismiss={ () =>
 											setManualCaptureNoticeDismissed(
 												true
 											)
 										}
-									/>
-								</Notice.Root>
-							) }
-						<PaymentMethodsRows
-							methodIds={ checkoutMethodIds }
-							compactDescription
-							duplicates={ duplicates }
-							dismissedDuplicateNotices={
-								dismissedDuplicateNotices
-							}
-							onDismissDuplicateNotice={
-								setDismissedDuplicateNotices
-							}
-						/>
-					</Stack>
-				</Notice.List>
-			</Tabs.Panel>
-			{ hasBuyNowPayLater && (
-				<Tabs.Panel value="buy-now-pay-later">
+									>
+										{ sectionCopy.manualCaptureNotice }
+									</StatusNotice>
+								) }
+							<PaymentMethodsRows
+								methodIds={ checkoutMethodIds }
+								compactDescription
+							/>
+						</Stack>
+					</Notice.List>
+				</Tabs.Panel>
+				{ hasBuyNowPayLater && (
+					<Tabs.Panel value="buy-now-pay-later">
+						<Stack direction="column" gap="md">
+							<CardDescription
+								text={ sectionCopy.buyNowPayLaterDescription }
+								link={ {
+									href: sectionCopy.buyNowPayLaterDocsUrl,
+									label: sectionCopy.learnMoreLabel,
+								} }
+							/>
+							<PaymentMethodsRows
+								methodIds={ buyNowPayLaterMethodIds }
+							/>
+						</Stack>
+					</Tabs.Panel>
+				) }
+				<Tabs.Panel value="express-checkouts">
 					<Stack direction="column" gap="md">
 						<CardDescription
-							text={ sectionCopy.buyNowPayLaterDescription }
+							text={ __(
+								'Let your customers use their favorite express payment methods and digital wallets ' +
+									'for faster, more secure checkouts across different parts of your store.',
+								'woocommerce-payments'
+							) }
 							link={ {
-								href: sectionCopy.buyNowPayLaterDocsUrl,
+								href: 'https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts',
 								label: sectionCopy.learnMoreLabel,
 							} }
 						/>
-						<PaymentMethodsRows
-							methodIds={ buyNowPayLaterMethodIds }
-							duplicates={ duplicates }
-							dismissedDuplicateNotices={
-								dismissedDuplicateNotices
-							}
-							onDismissDuplicateNotice={
-								setDismissedDuplicateNotices
-							}
-						/>
+						{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles -- Safari removes list semantics when list-style is none. */ }
+						<ul
+							role="list"
+							className="wcpay-settings-screen__payment-methods-list"
+						>
+							<WooPayRow />
+							<AppleGooglePayRow />
+							<LinkRow />
+							{ showAmazonPay && <AmazonPayRow /> }
+						</ul>
 					</Stack>
 				</Tabs.Panel>
-			) }
-			<Tabs.Panel value="express-checkouts">
-				<Stack direction="column" gap="md">
-					<CardDescription
-						text={ __(
-							'Let your customers use their favorite express payment methods and digital wallets ' +
-								'for faster, more secure checkouts across different parts of your store.',
-							'woocommerce-payments'
-						) }
-						link={ {
-							href: 'https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts',
-							label: sectionCopy.learnMoreLabel,
-						} }
-					/>
-					{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles -- Safari removes list semantics when list-style is none. */ }
-					<ul
-						role="list"
-						className="wcpay-settings-screen__payment-methods-list"
-					>
-						<WooPayRow />
-						<AppleGooglePayRow
-							duplicates={ duplicates }
-							dismissedDuplicateNotices={
-								dismissedDuplicateNotices
-							}
-							onDismissDuplicateNotice={
-								setDismissedDuplicateNotices
-							}
-						/>
-						<LinkRow />
-						{ showAmazonPay && <AmazonPayRow /> }
-					</ul>
-				</Stack>
-			</Tabs.Panel>
-		</Tabs.Root>
+			</Tabs.Root>
+		</DuplicateNoticesContext.Provider>
 	);
 };
