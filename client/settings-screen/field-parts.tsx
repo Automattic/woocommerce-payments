@@ -33,6 +33,7 @@ import {
 } from './shared';
 import TestAccountNotice from './test-account-notice';
 import InlineNotice from 'wcpay/components/inline-notice';
+import { FraudRulesLink } from './unsaved-changes-navigation';
 
 /** The parts of a field that PHP can't describe. They're merged into the field registered with the Fields API. */
 export type FieldParts = {
@@ -58,6 +59,20 @@ export type FieldParts = {
 const isDevMode = ( { item }: { item: Settings } ) =>
 	item.is_dev_mode_enabled === true;
 
+const getStatementDescriptorError = ( item: Settings ): string | null => {
+	const value = String( item.account_statement_descriptor ?? '' ).trim();
+	if (
+		! /^.{5,22}$/.test( value ) ||
+		! /[a-zA-Z]/.test( value ) ||
+		! /^[^*"'<>]*$/.test( value )
+	) {
+		return __(
+			'Customer bank statement is invalid. Statement should be between 5 and 22 characters long, contain at least single Latin character and does not contain special characters: \' " * < >',
+			'woocommerce-payments'
+		);
+	}
+	return null;
+};
 const isJapaneseAccount = ( item: Settings ) => item.account_country === 'JP';
 
 const isPayoutScheduleLocked = ( { item }: { item: Settings } ) =>
@@ -336,6 +351,7 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 		),
 	},
 	payout_bank_account: {
+		isVisible: () => Boolean( wcpaySettings.accountStatus?.accountLink ),
 		render: PayoutBankAccount,
 	},
 	transactions_description: {
@@ -422,19 +438,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			item.advanced_fraud_protection_settings === 'error',
 	},
 	fraud_rules_link: {
-		render: () => (
-			<Button
-				variant="secondary"
-				className="wcpay-settings-screen__fraud-rules-link"
-				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
-				aria-label={ __(
-					'Configure advanced fraud protection rules',
-					'woocommerce-payments'
-				) }
-			>
-				{ __( 'Configure', 'woocommerce-payments' ) }
-			</Button>
-		),
+		render: () => <FraudRulesLink />,
 		isVisible: ( item ) =>
 			item.current_protection_level === 'advanced' &&
 			item.advanced_fraud_protection_settings !== 'error',
@@ -447,6 +451,9 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		isDisabled: ( { item } ) =>
 			item.is_manual_capture_enabled !== true &&
 			item.is_stripe_billing_enabled === true,
+	},
+	account_statement_descriptor: {
+		isValid: { custom: getStatementDescriptorError },
 	},
 	account_statement_descriptor_kanji: {
 		isVisible: isJapaneseAccount,

@@ -24,7 +24,10 @@ declare global {
 		accountCountryName: string;
 	};
 	interface Window {
-		wcpaySettingsScreen?: { fieldParts: Record< string, FieldParts > };
+		wcpaySettingsScreen?: {
+			fieldParts: Record< string, FieldParts >;
+			useNavigate?: () => ( options: { to: string } ) => void;
+		};
 	}
 }
 
