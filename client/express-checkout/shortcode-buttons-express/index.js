@@ -1042,18 +1042,22 @@ jQuery( ( $ ) => {
 				enabledMethodsOverride.length === 0;
 
 			// A button kept in the hidden row waits for eligible cart data again,
-			// so a wallet Stripe reports late can't show it. Not on product
-			// pages: a variation or quantity change shows their row again
-			// without going through `updateMountedButton()`.
+			// so a wallet Stripe reports late (Amazon Pay often loads after the
+			// other wallets) can't show it, or open a sheet, with the amount
+			// it had. On product pages a variation or quantity change clears
+			// that once a refresh brought eligible cart data, elsewhere
+			// `updateMountedButton()` does.
+			const awaitCartData = () => {
+				// The button in the row, even when a refresh may no longer
+				// reuse it: Stripe can still report its wallet.
+				if ( latestButton ) {
+					latestButton.awaitsCartData = true;
+				}
+			};
 			const hideButton = () => {
 				expressCheckoutButtonUi.hideContainer();
 				expressCheckoutButtonUi.getButtonSeparator().hide();
-
-				// The button in the row, even when a refresh may no longer
-				// reuse it: Stripe can still report its wallet.
-				if ( latestButton && ! isProductContext ) {
-					latestButton.awaitsCartData = true;
-				}
+				awaitCartData();
 			};
 
 			if ( ! isCartEligible || cannotDetermineMethods ) {
@@ -1104,6 +1108,11 @@ jQuery( ( $ ) => {
 						isAddToCartBlocked()
 					) {
 						expressCheckoutButtonUi.unblock();
+						// A click on a blocked product only asks for a valid
+						// selection, so no amount needs cart data behind it.
+						if ( latestButton ) {
+							latestButton.awaitsCartData = false;
+						}
 						showButtonIfReady( latestButton );
 						return;
 					}
@@ -1173,8 +1182,15 @@ jQuery( ( $ ) => {
 						);
 
 						if ( ! isNewCartEligible ) {
+							// Stripe keeps the previous amount for a free cart.
 							hideButton();
 						} else {
+							// Every group carries the fetched cart's amount now.
+							// Elsewhere only the order review refresh confirms
+							// the amount, through `updateMountedButton()`.
+							if ( latestButton && isProductContext ) {
+								latestButton.awaitsCartData = false;
+							}
 							showButtonIfReady( latestButton );
 						}
 					} catch ( e ) {
@@ -1187,6 +1203,9 @@ jQuery( ( $ ) => {
 						// than keep the pre-refetch snapshot.
 						cachedCartData = null;
 						expressCheckoutButtonUi.hideContainer();
+						// The product data still holds the previous amount, so
+						// a group that reports `ready` now can't reopen the row.
+						awaitCartData();
 						// A lingering block would make `blockButton()` a no-op
 						// for the rest of the page life.
 						expressCheckoutButtonUi.unblock();

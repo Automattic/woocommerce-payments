@@ -482,6 +482,113 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			);
 		} );
 
+		it( 'keeps the row closed when Amazon Pay reports ready after a failed refresh, until a refresh brings the new total', async () => {
+			let isStoreApiDown = true;
+			apiFetch.mockImplementation( async () => {
+				if ( isStoreApiDown ) {
+					throw new Error( 'Store API is unavailable' );
+				}
+
+				return cartResponse( {
+					...cartWithItemsMock,
+					totals: {
+						...cartWithItemsMock.totals,
+						total_price: '5000',
+					},
+				} );
+			} );
+			let doAction;
+			await initialize( async () => {
+				( { doAction } = await import( '@wordpress/hooks' ) );
+			} );
+			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+			await waitFor( () => expect( walletElements ).toHaveLength( 2 ) );
+			const [ walletsElement, amazonPayElement ] = walletElements;
+			walletsElement.reportReady( {
+				applePay: false,
+				googlePay: true,
+				amazonPay: false,
+			} );
+			expect( slot ).toBeVisible();
+
+			// A quantity change whose refresh fails while Amazon Pay still loads.
+			doAction( 'wcpay.express-checkout.update-button-data' );
+			await waitFor( () => expect( slot ).not.toBeVisible() );
+			amazonPayElement.reportReady( {
+				applePay: false,
+				googlePay: false,
+				amazonPay: true,
+			} );
+
+			expect( slot ).not.toBeVisible();
+			const staleClick = {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'amazon_pay',
+			};
+			amazonPayElement.trigger( 'click', staleClick );
+			expect( staleClick.reject ).toHaveBeenCalled();
+			expect( staleClick.resolve ).not.toHaveBeenCalled();
+
+			// The next change brings the cart, and its total, to both Elements.
+			isStoreApiDown = false;
+			doAction( 'wcpay.express-checkout.update-button-data' );
+			await waitFor( () => expect( slot ).toBeVisible() );
+			expect( elementsInstance( 0 ).update ).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 5000 } )
+			);
+			expect( elementsInstance( 1 ).update ).toHaveBeenCalledWith(
+				expect.objectContaining( { amount: 5000 } )
+			);
+			const click = {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'amazon_pay',
+			};
+			amazonPayElement.trigger( 'click', click );
+			expect( click.reject ).not.toHaveBeenCalled();
+			expect( click.resolve ).toHaveBeenCalledWith(
+				expect.objectContaining( {
+					lineItems: expect.not.arrayContaining( [
+						expect.objectContaining( {
+							name: 'Beanie server-side',
+						} ),
+					] ),
+				} )
+			);
+		} );
+
+		it( 'keeps the row closed when Amazon Pay reports ready after a refresh to a free variation', async () => {
+			apiFetch.mockImplementation( async () =>
+				cartResponse( {
+					...cartWithItemsMock,
+					totals: { ...cartWithItemsMock.totals, total_price: '0' },
+				} )
+			);
+			let doAction;
+			await initialize( async () => {
+				( { doAction } = await import( '@wordpress/hooks' ) );
+			} );
+			const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+			await waitFor( () => expect( walletElements ).toHaveLength( 2 ) );
+			const [ walletsElement, amazonPayElement ] = walletElements;
+			walletsElement.reportReady( { googlePay: true } );
+
+			doAction( 'wcpay.express-checkout.update-button-data' );
+			await waitFor( () => expect( slot ).not.toBeVisible() );
+			amazonPayElement.reportReady( { amazonPay: true } );
+
+			expect( slot ).not.toBeVisible();
+			const click = {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType: 'amazon_pay',
+			};
+			amazonPayElement.trigger( 'click', click );
+			expect( click.reject ).toHaveBeenCalled();
+			expect( click.resolve ).not.toHaveBeenCalled();
+		} );
+
 		it( 'unmounts only the clicked Element when adding to the cart fails, then replaces both', async () => {
 			apiFetch.mockImplementation( async ( { path, method } ) => {
 				if (
