@@ -261,10 +261,8 @@ const showButtonIfReady = ( button ) => {
 
 	// The button load is recorded when the shopper first sees the button, so
 	// never for one an ineligible cart or a failed cart fetch keeps hidden.
-	if ( button.readyParams ) {
-		onReadyHandler( button.readyParams );
-		button.readyParams = null;
-	}
+	// One event per Elements group, each with its own wallets.
+	button.pendingReadyParams.splice( 0 ).forEach( onReadyHandler );
 };
 
 /**
@@ -490,8 +488,8 @@ jQuery( ( $ ) => {
 				pendingUpdate: null,
 				// Unknown until a group's `ready` reports the wallets this browser can use.
 				hasPaymentMethods: null,
-				// What `ready` reported, until the button load is recorded.
-				readyParams: null,
+				// What each group's `ready` reported, until its load is recorded.
+				pendingReadyParams: [],
 				// Built from the page's cart total, or hidden by a refresh: not
 				// shown, and closed to clicks, until eligible cart data stands
 				// behind its amount.
@@ -820,16 +818,10 @@ jQuery( ( $ ) => {
 							onReadyParams.availablePaymentMethods
 						).filter( Boolean ).length
 					) {
-						// Recorded once the row is shown, with the wallets of
-						// every group that reported by then.
-						thisButton.readyParams = {
-							...onReadyParams,
-							availablePaymentMethods: {
-								...thisButton.readyParams
-									?.availablePaymentMethods,
-								...onReadyParams.availablePaymentMethods,
-							},
-						};
+						// Recorded once the row is shown. Kept apart from the
+						// other group's: each map lists the other group's
+						// wallets as unavailable.
+						thisButton.pendingReadyParams.push( onReadyParams );
 						thisGroup.hasPaymentMethods = true;
 						thisButton.hasPaymentMethods = true;
 						groupContainer?.classList.add( 'is-ready' );

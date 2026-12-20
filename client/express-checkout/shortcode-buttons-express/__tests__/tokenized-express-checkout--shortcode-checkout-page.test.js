@@ -1957,4 +1957,97 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			} )
 		);
 	} );
+
+	describe( 'with Amazon Pay as its own Element', () => {
+		// Each Element's map lists the other Element's wallets as unavailable.
+		const CARD_WALLETS = {
+			applePay: true,
+			googlePay: true,
+			amazonPay: false,
+			link: false,
+			paypal: false,
+		};
+		const AMAZON_PAY_ONLY = {
+			applePay: false,
+			googlePay: false,
+			amazonPay: true,
+			link: false,
+			paypal: false,
+		};
+		let walletElements;
+
+		beforeEach( () => {
+			walletElements = [];
+			global.wcpayExpressCheckoutParams.enabled_methods = [
+				'payment_request',
+				'amazon_pay',
+			];
+			// Each Element gets its own event callbacks.
+			const createStripe = global.Stripe.getMockImplementation();
+			global.Stripe.mockImplementation( () => {
+				const stripe = createStripe();
+				const createGroup = stripe.elements.getMockImplementation();
+				stripe.elements.mockImplementation( ( ...args ) => {
+					const group = createGroup( ...args );
+					group.create.mockImplementation( ( type, options ) => {
+						const callbacks = new Map();
+						const walletElement = {
+							...classicWalletMount(),
+							options,
+							on: ( event, callback ) =>
+								callbacks.set( event, callback ),
+							trigger: ( event, payload ) =>
+								callbacks.get( event )( payload ),
+							reportReady: ( wallets ) =>
+								callbacks.get( 'ready' )( {
+									availablePaymentMethods: wallets,
+								} ),
+						};
+						walletElements.push( walletElement );
+						return walletElement;
+					} );
+					return group;
+				} );
+				return stripe;
+			} );
+		} );
+
+		it.each( [
+			[ 'Apple Pay and Google Pay first', [ 0, 1 ] ],
+			[ 'Amazon Pay first', [ 1, 0 ] ],
+		] )(
+			'should record the load of every wallet once the cart data arrives, with %s',
+			async ( _, readyOrder ) => {
+				global.wcpayExpressCheckoutParams.cart_total = '3697';
+				await initialize();
+				await waitFor( () =>
+					expect( walletElements ).toHaveLength( 2 )
+				);
+				const wallets = [ CARD_WALLETS, AMAZON_PAY_ONLY ];
+				readyOrder.forEach( ( index ) =>
+					walletElements[ index ].reportReady( wallets[ index ] )
+				);
+				expect( recordUserEvent ).not.toHaveBeenCalled();
+
+				serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
+				await refreshAndSettle();
+
+				expect(
+					screen.getByTestId( 'wcpay-express-checkout-element' )
+				).toBeVisible();
+				expect( recordUserEvent.mock.calls ).toEqual(
+					expect.arrayContaining( [
+						[
+							'gpay_button_load',
+							expect.objectContaining( { source: 'checkout' } ),
+						],
+						[
+							'applepay_button_load',
+							expect.objectContaining( { source: 'checkout' } ),
+						],
+					] )
+				);
+			}
+		);
+	} );
 } );
