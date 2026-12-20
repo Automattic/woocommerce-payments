@@ -12,9 +12,19 @@ import type {
 /**
  * Internal dependencies
  */
+import { recordUserEvent } from 'tracks';
 import type WCPayAPI from 'wcpay/checkout/api';
-import { getExpressCheckoutData, type SetupFutureUsage } from '.';
+import type { SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
+import {
+	WALLETS,
+	forgetAvailability,
+	getCheckSettings,
+	getRememberedAvailabilityContext,
+	readRememberedAvailability,
+	rememberAvailability,
+	type WalletAvailability,
+} from './remembered-wallet-availability';
 import { transformPrice } from '../transformers/wc-to-stripe';
 import {
 	settleTimeout,
@@ -91,10 +101,7 @@ function checkAvailablePaymentMethods(
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
 ): AvailabilityProbe {
-	const useConfirmationToken =
-		getExpressCheckoutData( 'flags' )?.isEceUsingConfirmationTokens ?? true;
-	const isManualCaptureEnabled =
-		getExpressCheckoutData( 'is_manual_capture' ) ?? false;
+	const { useConfirmationToken, isManualCaptureEnabled } = getCheckSettings();
 
 	let container: HTMLDivElement | null = null;
 	let eceButton: StripeExpressCheckoutElement | null = null;
@@ -113,6 +120,8 @@ function checkAvailablePaymentMethods(
 				container.style.top = '-9999px';
 				document.body.appendChild( container );
 
+				// A page setting used here belongs in getCheckSettings(), so
+				// the stored answer's key changes with it.
 				const elements = stripe.elements( {
 					mode: mode as 'payment' | 'subscription',
 					amount: Math.max( amount, 1 ),
@@ -330,21 +339,18 @@ function abandonTimedOutProbeUnless( currentProbe?: AvailabilityProbe ) {
  * frames can't load (a `frame-src` CSP, or the frame pages failing). Stop
  * waiting for the same reason as for Stripe.js; the checks for one cart
  * share the wait.
+ *
+ * Resolves `null` when the element failed to load or ran out of time: that
+ * says nothing about the device.
  */
 async function awaitProbeWithinDeadline(
 	stripe: Stripe,
+	probeKey: string,
 	amount: number,
 	currency: string,
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
-): Promise< Partial< AvailablePaymentMethods > > {
-	const probeKey = getProbeKey(
-		amount,
-		currency,
-		'payment',
-		setupFutureUsage,
-		paymentMethodTypes
-	);
+): Promise< Partial< AvailablePaymentMethods > | null > {
 	let entry = probes.get( probeKey );
 	// An element that failed to load or ran out of time says nothing about
 	// the device, so a new total tries again. The other express methods
@@ -399,7 +405,7 @@ async function awaitProbeWithinDeadline(
 			recheckWhenProbeSettles( probe );
 		}
 		timedOutProbe.amounts.add( amount );
-		return {};
+		return null;
 	}
 
 	// The replaced element may have answered the express methods checked
@@ -413,19 +419,22 @@ async function awaitProbeWithinDeadline(
 		requestAvailabilityRecheck();
 	}
 
-	return availablePaymentMethods;
+	return probe.hasFailedToLoad() ? null : availablePaymentMethods;
 }
 
 /**
- * Checks which express payment methods are available on the current device/browser.
+ * Checks which express payment methods are available on the current
+ * device/browser. Resolves `null` when Stripe.js or the hidden element gave
+ * no answer.
  */
-async function checkAllExpressMethodsAvailability(
+async function runAvailabilityCheck(
 	api: WCPayAPI,
+	probeKey: string,
 	amount: number,
 	currency: string,
 	setupFutureUsage: SetupFutureUsage,
 	paymentMethodTypes: string[]
-): Promise< Partial< AvailablePaymentMethods > > {
+): Promise< Partial< AvailablePaymentMethods > | null > {
 	if ( ! cachedStripePromise ) {
 		cachedStripePromise = api.loadStripeForExpressCheckout();
 		stripeWaitDeadline = Date.now() + stripeJsSlowLoadMs;
@@ -444,7 +453,7 @@ async function checkAllExpressMethodsAvailability(
 	} catch {
 		cachedStripePromise = null;
 		probes = new Map();
-		return {};
+		return null;
 	}
 
 	// Block checkout lists no payment method at all until every express
@@ -453,17 +462,18 @@ async function checkAllExpressMethodsAvailability(
 	// has arrived since.
 	if ( stripe === settleTimeout ) {
 		recheckWhenStripeArrives( stripePromise );
-		return {};
+		return null;
 	}
 
 	if ( ( stripe as unknown as { error: unknown } )?.error ) {
 		cachedStripePromise = null;
 		probes = new Map();
-		return {};
+		return null;
 	}
 
 	return awaitProbeWithinDeadline(
 		stripe,
+		probeKey,
 		amount,
 		currency,
 		setupFutureUsage,
@@ -471,9 +481,143 @@ async function checkAllExpressMethodsAvailability(
 	);
 }
 
+type AvailabilityCheck =
+	() => Promise< Partial< AvailablePaymentMethods > | null >;
+
+// The contexts whose real check has answered or given up on this page view.
+const realCheckRanFor = new Set< string >();
+// The contexts whose real check is already waiting for the page to load.
+const verificationScheduledFor = new Set< string >();
+
+// A slow image or third-party script can hold `load` back. A wrong stored
+// answer stays on the page no longer than this.
+const verifyAtLatestMs = 4000;
+
+function whenPageHasLoadedAndIdle( callback: () => void ) {
+	let hasRun = false;
+	const runOnce = () => {
+		if ( ! hasRun ) {
+			hasRun = true;
+			callback();
+		}
+	};
+	setTimeout( runOnce, verifyAtLatestMs );
+	const afterIdle = () => {
+		if ( typeof window.requestIdleCallback === 'function' ) {
+			window.requestIdleCallback( runOnce, { timeout: 2000 } );
+		} else {
+			setTimeout( runOnce, 1 );
+		}
+	};
+	if ( document.readyState === 'complete' ) {
+		afterIdle();
+	} else {
+		window.addEventListener( 'load', afterIdle, { once: true } );
+	}
+}
+
+/**
+ * Runs the real check for a context answered from storage, once per page
+ * view, after `load` or 4 s at the latest. After `load` the visible buttons'
+ * Stripe frames are in the HTTP cache, so the check costs nothing on the way
+ * to the payment form. When its answer differs, Blocks asks again and gets it.
+ */
+/**
+ * Records the real check's answer for this page view: stored when there is
+ * one, dropped when the check gave none (Stripe may be blocked on this device).
+ */
+function settleRealAnswer(
+	context: string,
+	answer: Partial< AvailablePaymentMethods > | null
+) {
+	realCheckRanFor.add( context );
+	if ( answer ) {
+		rememberAvailability( context, answer );
+	} else {
+		forgetAvailability( context );
+	}
+}
+
+function verifyAfterPageLoad(
+	context: string,
+	remembered: WalletAvailability,
+	run: AvailabilityCheck
+) {
+	if ( verificationScheduledFor.has( context ) ) {
+		return;
+	}
+	verificationScheduledFor.add( context );
+
+	whenPageHasLoadedAndIdle( async () => {
+		const answer = await run().catch( () => null );
+		settleRealAnswer( context, answer );
+		const current = answer ?? {};
+		if (
+			WALLETS.some(
+				( wallet ) =>
+					Boolean( current[ wallet ] ) !== remembered[ wallet ]
+			)
+		) {
+			// Tells how often a stored answer is wrong once it ships.
+			recordUserEvent( 'express_remembered_wallets_mismatch', {
+				reason: answer ? 'different' : 'no_answer',
+			} );
+			requestAvailabilityRecheck();
+		}
+	} );
+}
+
+/**
+ * Answers from the answer an earlier page view stored, when there is a fresh
+ * one for this context, and checks again after the page has loaded.
+ *
+ * Invariant: once the real check has answered or given up on this page view,
+ * every later answer comes from `runAvailabilityCheck()`, unchanged. The
+ * stored answer only changes what happens before that.
+ */
+async function checkAllExpressMethodsAvailability(
+	api: WCPayAPI,
+	amount: number,
+	currency: string,
+	setupFutureUsage: SetupFutureUsage,
+	paymentMethodTypes: string[]
+): Promise< Partial< AvailablePaymentMethods > > {
+	const probeKey = getProbeKey(
+		amount,
+		currency,
+		'payment',
+		setupFutureUsage,
+		paymentMethodTypes
+	);
+	const run: AvailabilityCheck = () =>
+		runAvailabilityCheck(
+			api,
+			probeKey,
+			amount,
+			currency,
+			setupFutureUsage,
+			paymentMethodTypes
+		);
+	const context = getRememberedAvailabilityContext( probeKey );
+	if ( ! context ) {
+		return ( await run() ) ?? {};
+	}
+
+	if ( ! realCheckRanFor.has( context ) ) {
+		const remembered = readRememberedAvailability( context );
+		if ( remembered ) {
+			verifyAfterPageLoad( context, remembered, run );
+			return remembered;
+		}
+	}
+
+	const answer = await run();
+	settleRealAnswer( context, answer );
+	return answer ?? {};
+}
+
 /**
  * Checks if a specific express payment method is available.
- * Delegates to checkAllExpressMethodsAvailability for the actual Stripe probe.
  *
  * `enabledMethods` must come from the live cart, same as the button: the
  * page-load list can still hold a method the cart's current currency doesn't
