@@ -1,18 +1,20 @@
 /**
  * External dependencies
  */
-import React, { useCallback } from 'react';
+import React from 'react';
 import InlineNotice from '../inline-notice';
-import interpolateComponents from '@automattic/interpolate-components';
-import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
-import { getAdminUrl } from 'wcpay/utils';
-import { saveOption } from 'wcpay/data/settings/actions';
+import {
+	getDuplicateNoticeMessage,
+	PaymentMethodToPluginsMap,
+	useDuplicateNotice,
+} from 'wcpay/settings/payment-methods-list/payment-method-data';
 
-export type PaymentMethodToPluginsMap = { [ key: string ]: string[] };
+export type { PaymentMethodToPluginsMap };
+
 interface DuplicateNoticeProps {
 	paymentMethod: string;
 	gatewaysEnablingPaymentMethod: string[];
@@ -28,42 +30,15 @@ function DuplicateNotice( {
 	dismissedNotices,
 	setDismissedDuplicateNotices,
 }: DuplicateNoticeProps ): JSX.Element | null {
-	const handleDismiss = useCallback( () => {
-		const updatedNotices = { ...dismissedNotices };
-		if ( Array.isArray( updatedNotices[ paymentMethod ] ) ) {
-			// If there are existing dismissed notices for the payment method, append to the current array.
-			updatedNotices[ paymentMethod ] = [
-				...new Set( [
-					...updatedNotices[ paymentMethod ],
-					...gatewaysEnablingPaymentMethod,
-				] ),
-			];
-		} else {
-			updatedNotices[ paymentMethod ] = gatewaysEnablingPaymentMethod;
-		}
-
-		setDismissedDuplicateNotices( updatedNotices );
-		saveOption(
-			'wcpay_duplicate_payment_method_notices_dismissed',
-			updatedNotices
-		);
-		wcpaySettings.dismissedDuplicateNotices = updatedNotices;
-	}, [
+	const { isDismissed, handleDismiss } = useDuplicateNotice(
 		paymentMethod,
 		gatewaysEnablingPaymentMethod,
 		dismissedNotices,
-		setDismissedDuplicateNotices,
-	] );
+		setDismissedDuplicateNotices
+	);
 
-	if ( Array.isArray( dismissedNotices?.[ paymentMethod ] ) ) {
-		const isNoticeDismissedForEveryGateway =
-			gatewaysEnablingPaymentMethod.every( ( value ) =>
-				dismissedNotices[ paymentMethod ].includes( value )
-			);
-
-		if ( isNoticeDismissedForEveryGateway ) {
-			return null;
-		}
+	if ( isDismissed ) {
+		return null;
 	}
 
 	return (
@@ -73,24 +48,10 @@ function DuplicateNotice( {
 			isDismissible={ true }
 			onRemove={ handleDismiss }
 		>
-			{ interpolateComponents( {
-				mixedString: __(
-					'This payment method is enabled by other extensions. {{reviewExtensions}}Review extensions{{/reviewExtensions}} to improve the shopper experience.',
-					'woocommerce-payments'
-				),
-				components: {
-					reviewExtensions: (
-						<a
-							href={ getAdminUrl( {
-								page: 'wc-settings',
-								tab: 'checkout',
-							} ) }
-						>
-							Review extensions
-						</a>
-					),
-				},
-			} ) }
+			{ getDuplicateNoticeMessage( ( href ) => (
+				// eslint-disable-next-line jsx-a11y/anchor-has-content
+				<a href={ href } />
+			) ) }
 		</InlineNotice>
 	);
 }

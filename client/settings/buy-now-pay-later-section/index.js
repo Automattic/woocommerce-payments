@@ -4,41 +4,40 @@
  */
 import React from 'react';
 import { ExternalLink } from '@wordpress/components';
-import { __ } from '@wordpress/i18n';
 
 /**
  * Internal dependencies
  */
 import { Card } from 'wcpay/components/card';
 import PaymentMethodsList from '../payment-methods-list';
+import {
+	filterBuyNowPayLaterMethodIds,
+	getPaymentMethodsSectionCopy,
+} from '../payment-methods-list/payment-method-data';
 import SettingsSection from '../settings-section';
 import LoadableSettingsSection from '../loadable-settings-section';
 import ErrorBoundary from '../../components/error-boundary';
 import { useGetAvailablePaymentMethodIds } from 'wcpay/data/settings';
-import methodsConfiguration from 'wcpay/payment-methods-map';
 import CardBody from 'wcpay/settings/card-body';
 
-export const BuyNowPayLaterMethodsDescription = () => (
-	<>
-		<h2>{ __( 'Buy now, pay later', 'woocommerce-payments' ) }</h2>
-		<p>
-			{ __(
-				'Boost sales by offering customers additional buying power and flexible payment options.',
-				'woocommerce-payments'
-			) }
-		</p>
+export const BuyNowPayLaterMethodsDescription = () => {
+	const copy = getPaymentMethodsSectionCopy();
 
-		<ExternalLink href="https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/">
-			{ __( 'Learn more', 'woocommerce-payments' ) }
-		</ExternalLink>
-	</>
-);
+	return (
+		<>
+			<h2>{ copy.buyNowPayLaterTitle }</h2>
+			<p>{ copy.buyNowPayLaterDescription }</p>
+
+			<ExternalLink href={ copy.buyNowPayLaterDocsUrl }>
+				{ copy.learnMoreLabel }
+			</ExternalLink>
+		</>
+	);
+};
 
 /** The IDs of the available buy now, pay later payment methods. */
 export const useBuyNowPayLaterMethodIds = () =>
-	useGetAvailablePaymentMethodIds().filter(
-		( id ) => methodsConfiguration[ id ]?.allows_pay_later
-	);
+	filterBuyNowPayLaterMethodIds( useGetAvailablePaymentMethodIds() );
 
 /** The list of buy now, pay later methods. Callers render it only when there are methods. */
 export const BuyNowPayLaterControl = ( { methodIds } ) => {
