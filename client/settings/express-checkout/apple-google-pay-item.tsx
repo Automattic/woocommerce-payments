@@ -1,20 +1,21 @@
 /**
  * External dependencies
  */
-import { __ } from '@wordpress/i18n';
-import interpolateComponents from '@automattic/interpolate-components';
 import React, { useContext } from 'react';
 import { Button } from '@wordpress/components';
 
 /**
  * Internal dependencies
  */
-import { getPaymentMethodSettingsUrl } from '../../utils';
 import { usePaymentRequestEnabledSettings } from 'wcpay/data/settings';
 import DuplicateNotice from 'wcpay/components/duplicate-notice';
 import DuplicatedPaymentMethodsContext from '../settings-manager/duplicated-payment-methods-context';
 import methodsConfiguration from '../../payment-methods-map';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import {
+	getAppleGooglePayCopy,
+	renderClassicExternalLink,
+} from './express-checkout-data';
 
 const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 	const id = 'apple_pay_google_pay';
@@ -31,6 +32,10 @@ const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 
 	const { icon: ApplePayIcon } = methodsConfiguration.apple_pay;
 	const { icon: GooglePayIcon } = methodsConfiguration.google_pay;
+	const copy = getAppleGooglePayCopy(
+		isPaymentRequestEnabled,
+		renderClassicExternalLink
+	);
 
 	return (
 		<PaymentMethodItem
@@ -38,7 +43,7 @@ const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 			id="express-checkouts-apple-google-pay"
 		>
 			<PaymentMethodItem.Checkbox
-				label={ __( 'Apple Pay / Google Pay', 'woocommerce-payments' ) }
+				label={ copy.checkboxLabel }
 				checked={ isPaymentRequestEnabled }
 				onChange={ updateIsPaymentRequestEnabled }
 			/>
@@ -48,86 +53,18 @@ const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 						Icon={ ApplePayIcon }
 						label={ methodsConfiguration.apple_pay.label }
 					>
-						{ methodsConfiguration.apple_pay.description }
-						{ ! isPaymentRequestEnabled && ' ' }
-						{
-							/* eslint-disable jsx-a11y/anchor-has-content */
-							! isPaymentRequestEnabled &&
-								interpolateComponents( {
-									mixedString: __(
-										/* eslint-disable-next-line max-len */
-										'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}} and' +
-											"{{appleLink}} Apple{{/appleLink}}'s terms of use.",
-										'woocommerce-payments'
-									),
-									components: {
-										stripeLink: (
-											<a
-												target="_blank"
-												rel="noreferrer"
-												href="https://stripe.com/apple-pay/legal"
-											/>
-										),
-										appleLink: (
-											<a
-												target="_blank"
-												rel="noreferrer"
-												/* eslint-disable-next-line max-len */
-												href="https://developer.apple.com/apple-pay/acceptable-use-guidelines-for-websites/"
-											/>
-										),
-										br: <br />,
-									},
-								} )
-							/* eslint-enable jsx-a11y/anchor-has-content */
-						}
+						{ copy.applePayDescription }
 					</PaymentMethodItem.Subgroup>
 					<PaymentMethodItem.Subgroup
 						Icon={ GooglePayIcon }
 						label={ methodsConfiguration.google_pay.label }
 					>
-						{ methodsConfiguration.google_pay.description }
-						{ ! isPaymentRequestEnabled && ' ' }
-						{
-							/* eslint-disable jsx-a11y/anchor-has-content */
-							! isPaymentRequestEnabled &&
-								interpolateComponents( {
-									mixedString: __(
-										/* eslint-disable-next-line max-len */
-										'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}}, ' +
-											"and {{googleLink}}Google{{/googleLink}}'s terms of use.",
-										'woocommerce-payments'
-									),
-									components: {
-										stripeLink: (
-											<a
-												target="_blank"
-												rel="noreferrer"
-												href="https://stripe.com/apple-pay/legal"
-											/>
-										),
-										googleLink: (
-											<a
-												target="_blank"
-												rel="noreferrer"
-												href="https://androidpay.developers.google.com/terms/sellertos"
-											/>
-										),
-										br: <br />,
-									},
-								} )
-							/* eslint-enable jsx-a11y/anchor-has-content */
-						}
+						{ copy.googlePayDescription }
 					</PaymentMethodItem.Subgroup>
 				</div>
 				<PaymentMethodItem.Action>
-					<Button
-						href={ getPaymentMethodSettingsUrl(
-							'payment_request'
-						) }
-						isSecondary
-					>
-						{ __( 'Customize', 'woocommerce-payments' ) }
+					<Button href={ copy.settingsUrl } isSecondary>
+						{ copy.customizeLabel }
 					</Button>
 				</PaymentMethodItem.Action>
 			</PaymentMethodItem.Body>

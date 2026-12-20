@@ -18,7 +18,6 @@ import {
 } from '@wordpress/ui';
 import { info } from '@wordpress/icons';
 import { __, sprintf } from '@wordpress/i18n';
-import interpolateComponents from '@automattic/interpolate-components';
 
 /**
  * Internal dependencies
@@ -28,34 +27,49 @@ import {
 	useEnabledPaymentMethodIds,
 	useGetAvailablePaymentMethodIds,
 	useGetDuplicatedPaymentMethodIds,
-	useGetPaymentMethodStatuses,
 	useManualCapture,
 	usePaymentRequestEnabledSettings,
-	useSelectedPaymentMethod,
 	useSettings,
-	useUnselectedPaymentMethod,
-	useWooPayEnabledSettings,
-	useWooPayShowIncompatibilityNotice,
 } from 'wcpay/data/settings';
-import { saveOption } from 'wcpay/data/settings/actions';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import type { PmPromotion } from 'wcpay/data/pm-promotions/types';
 import type { FeeStructure } from 'wcpay/types/fees';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import { WooIcon } from 'wcpay/payment-methods-icons';
 import {
 	formatMethodFeesDescription,
 	formatMethodFeesTooltip,
-	getDiscountBadgeText,
-	getDiscountTooltipText,
 } from 'wcpay/utils/account-fees';
-import { getAdminUrl, getPaymentMethodSettingsUrl } from 'wcpay/utils';
 import usePaymentMethodAvailability from 'wcpay/settings/payment-methods-list/use-payment-method-availability';
 import ConfirmPaymentMethodActivationModal from 'wcpay/settings/payment-methods-list/activation-modal';
-import type { PaymentMethodToPluginsMap } from 'wcpay/components/duplicate-notice';
+import {
+	filterBuyNowPayLaterMethodIds,
+	filterCheckoutMethodIds,
+	getDuplicateNoticeMessage,
+	getPaymentMethodBadgeContent,
+	getPaymentMethodsSectionCopy,
+	isPaymentMethodLocked,
+	PaymentMethodToPluginsMap,
+	useDuplicateNotice,
+	usePaymentMethodActivation,
+} from 'wcpay/settings/payment-methods-list/payment-method-data';
+import {
+	ExternalLinkRenderer,
+	getAmazonPayCopy,
+	getAppleGooglePayCopy,
+	getLinkCopy,
+	getLinkWooPayConflictMessage,
+	getWooPayCopy,
+	getWooPayIncompatibilityCopy,
+	useLinkExpressCheckout,
+	useWooPayExpressCheckout,
+} from 'wcpay/settings/express-checkout/express-checkout-data';
 import { CardDescription } from './card-description';
+
+const renderWpdsExternalLink: ExternalLinkRenderer = ( href ) => (
+	<Link href={ href } openInNewTab />
+);
 
 type RowSubItem = {
 	label: string;
@@ -229,25 +243,18 @@ const PromotionBadge = ( {
 	id: string;
 	badgePromotion?: PmPromotion;
 } ) => {
-	const discountFee = accountFees?.[ id ]?.discount?.[ 0 ];
-	const activeDiscount = discountFee?.discount ? discountFee : null;
-
-	if ( ! activeDiscount && ! badgePromotion ) {
+	const badgeContent = getPaymentMethodBadgeContent(
+		id,
+		accountFees,
+		badgePromotion
+	);
+	if ( ! badgeContent ) {
 		return null;
 	}
 
-	const message = activeDiscount
-		? getDiscountBadgeText( activeDiscount )
-		: ( badgePromotion?.title ?? '' );
-	const tooltip = activeDiscount
-		? getDiscountTooltipText( activeDiscount )
-		: ( badgePromotion?.description ?? '' );
-	const tooltipLabel = activeDiscount
-		? __( 'Discount details', 'woocommerce-payments' )
-		: __( 'Promotion details', 'woocommerce-payments' );
-	const intent = activeDiscount
+	const intent = badgeContent.isDiscount
 		? 'stable'
-		: getBadgeIntent( badgePromotion?.badge_type );
+		: getBadgeIntent( badgeContent.type );
 
 	return (
 		<Badge
@@ -257,18 +264,17 @@ const PromotionBadge = ( {
 				popup: (
 					<Popover.Popup className="wcpay-settings-screen__fee-popover">
 						<VisuallyHidden>
-							<Popover.Title>{ tooltipLabel }</Popover.Title>
+							<Popover.Title>
+								{ badgeContent.tooltipLabel }
+							</Popover.Title>
 						</VisuallyHidden>
 						<Stack direction="column" gap="xs">
 							<Popover.Description>
-								{ tooltip }
+								{ badgeContent.tooltip }
 							</Popover.Description>
-							{ ! activeDiscount && badgePromotion?.tc_url && (
-								<Link
-									href={ badgePromotion.tc_url }
-									openInNewTab
-								>
-									{ badgePromotion.tc_label ||
+							{ badgeContent.tcUrl && (
+								<Link href={ badgeContent.tcUrl } openInNewTab>
+									{ badgeContent.tcLabel ||
 										__(
 											'See terms',
 											'woocommerce-payments'
@@ -280,7 +286,7 @@ const PromotionBadge = ( {
 				),
 			} }
 		>
-			{ message }
+			{ badgeContent.message }
 		</Badge>
 	);
 };
@@ -296,55 +302,23 @@ const DuplicatePaymentMethodNotice = ( {
 	dismissedNotices: PaymentMethodToPluginsMap;
 	onDismiss: ( next: PaymentMethodToPluginsMap ) => void;
 } ) => {
-	const existing = dismissedNotices?.[ paymentMethod ];
-	if (
-		Array.isArray( existing ) &&
-		gatewaysEnablingPaymentMethod.every( ( gateway ) =>
-			existing.includes( gateway )
-		)
-	) {
+	const { isDismissed, handleDismiss } = useDuplicateNotice(
+		paymentMethod,
+		gatewaysEnablingPaymentMethod,
+		dismissedNotices,
+		onDismiss
+	);
+
+	if ( isDismissed ) {
 		return null;
 	}
-
-	const handleDismiss = () => {
-		const updatedNotices: PaymentMethodToPluginsMap = {
-			...dismissedNotices,
-			[ paymentMethod ]: Array.isArray( existing )
-				? [
-						...new Set( [
-							...existing,
-							...gatewaysEnablingPaymentMethod,
-						] ),
-					]
-				: gatewaysEnablingPaymentMethod,
-		};
-		onDismiss( updatedNotices );
-		saveOption(
-			'wcpay_duplicate_payment_method_notices_dismissed',
-			updatedNotices
-		);
-		wcpaySettings.dismissedDuplicateNotices = updatedNotices;
-	};
 
 	return (
 		<Notice.Root intent="warning">
 			<Notice.Description>
-				{ interpolateComponents( {
-					mixedString: __(
-						'This payment method is enabled by other extensions. {{reviewExtensions}}Review extensions{{/reviewExtensions}} to improve the shopper experience.',
-						'woocommerce-payments'
-					),
-					components: {
-						reviewExtensions: (
-							<Link
-								href={ getAdminUrl( {
-									page: 'wc-settings',
-									tab: 'checkout',
-								} ) }
-							/>
-						),
-					},
-				} ) }
+				{ getDuplicateNoticeMessage( ( href ) => (
+					<Link href={ href } />
+				) ) }
 			</Notice.Description>
 			<Notice.CloseIconButton onClick={ handleDismiss } />
 		</Notice.Root>
@@ -494,17 +468,13 @@ const PaymentMethodsRows = ( {
 } ) => {
 	const { isLoading } = useSettings();
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
-	const paymentMethodStatuses = useGetPaymentMethodStatuses();
-	const [ , updateSelectedPaymentMethod ] = useSelectedPaymentMethod() as [
-		string[],
-		( id: string ) => void,
-	];
-	const [ , updateUnselectedPaymentMethod ] =
-		useUnselectedPaymentMethod() as [ string[], ( id: string ) => void ];
-	const [ activationModalParams, setActivationModalParams ] = useState< {
-		id: string;
-		requirements: string[];
-	} | null >( null );
+	const {
+		activationModalParams,
+		closeActivationModal,
+		completeActivation,
+		handleCheckClick,
+		handleUncheckClick,
+	} = usePaymentMethodActivation();
 
 	if ( isLoading ) {
 		return (
@@ -517,27 +487,6 @@ const PaymentMethodsRows = ( {
 	const availableMethods = methodIds
 		.map( ( methodId ) => methodsConfiguration[ methodId ] )
 		.filter( Boolean );
-
-	const completeActivation = ( itemId: string ) => {
-		updateSelectedPaymentMethod( itemId );
-		setActivationModalParams( null );
-	};
-
-	const handleCheckClick = ( itemId: string ) => {
-		const stripeKey = methodsConfiguration[ itemId ]?.stripe_key;
-		const statusEntry = paymentMethodStatuses?.[ stripeKey ];
-		const status = statusEntry?.status ?? upeCapabilityStatuses.UNREQUESTED;
-		const requirements = statusEntry?.requirements ?? [];
-
-		if (
-			status === upeCapabilityStatuses.UNREQUESTED &&
-			requirements.length > 0
-		) {
-			setActivationModalParams( { id: itemId, requirements } );
-		} else {
-			completeActivation( itemId );
-		}
-	};
 
 	return (
 		<>
@@ -554,12 +503,10 @@ const PaymentMethodsRows = ( {
 							label={ label }
 							icon={ icon }
 							description={ description }
-							locked={
-								PAYMENT_METHOD_IDS.CARD === id &&
-								enabledMethodIds.includes(
-									PAYMENT_METHOD_IDS.CARD
-								)
-							}
+							locked={ isPaymentMethodLocked(
+								id,
+								enabledMethodIds
+							) }
 							compactDescription={ compactDescription }
 							duplicates={ duplicates }
 							dismissedDuplicateNotices={
@@ -569,14 +516,14 @@ const PaymentMethodsRows = ( {
 								onDismissDuplicateNotice
 							}
 							onCheckClick={ handleCheckClick }
-							onUncheckClick={ updateUnselectedPaymentMethod }
+							onUncheckClick={ handleUncheckClick }
 						/>
 					)
 				) }
 			</ul>
 			{ activationModalParams && (
 				<ConfirmPaymentMethodActivationModal
-					onClose={ () => setActivationModalParams( null ) }
+					onClose={ closeActivationModal }
 					onConfirmClose={ () =>
 						completeActivation( activationModalParams.id )
 					}
@@ -591,75 +538,29 @@ const PaymentMethodsRows = ( {
 const LinkWooPayConflictAlert = () => (
 	<Notice.Root intent="warning">
 		<Notice.Description>
-			{ sprintf(
-				/* translators: %s: Payment method name, e.g. "Link" or "Onelink". */
-				__(
-					"%s and WooPay can't be enabled at the same time. Disable one of them.",
-					'woocommerce-payments'
-				),
-				methodsConfiguration.link.label
-			) }
+			{ getLinkWooPayConflictMessage() }
 		</Notice.Description>
 	</Notice.Root>
 );
 
 const WooPayRow = () => {
-	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
-	const [ isWooPayEnabled, updateIsWooPayEnabled ] =
-		useWooPayEnabledSettings();
-	const isStripeLinkEnabled =
-		enabledMethodIds.includes( 'link' ) &&
-		enabledMethodIds.includes( 'card' );
-	const isConflicting = isWooPayEnabled && isStripeLinkEnabled;
-	const showIncompatibilityNotice =
-		useWooPayShowIncompatibilityNotice() && ! isStripeLinkEnabled;
+	const {
+		isWooPayEnabled,
+		updateIsWooPayEnabled,
+		isStripeLinkEnabled,
+		isConflicting,
+		isCheckboxDisabled,
+		showIncompatibilityNotice,
+	} = useWooPayExpressCheckout();
 
 	if ( ! wcpaySettings?.featureFlags?.woopay ) {
 		return null;
 	}
 
-	const description = isWooPayEnabled
-		? __(
-				'Boost conversion and customer loyalty by' +
-					' offering a single click, secure way to pay.',
-				'woocommerce-payments'
-			)
-		: interpolateComponents( {
-				mixedString: __(
-					/* eslint-disable-next-line max-len */
-					'Boost conversion and customer loyalty by offering a single click, secure way to pay. ' +
-						'In order to use {{wooPayLink}}WooPay{{/wooPayLink}},' +
-						' you must agree to our ' +
-						'{{tosLink}}WooCommerce Terms of Service{{/tosLink}} ' +
-						'and {{privacyLink}}Privacy Policy{{/privacyLink}}. ' +
-						'{{trackingLink}}Click here{{/trackingLink}} to learn more about the ' +
-						'data you will be sharing and opt-out options.',
-					'woocommerce-payments'
-				),
-				components: {
-					wooPayLink: (
-						<Link
-							href="https://woocommerce.com/document/woopay-merchant-documentation/"
-							openInNewTab
-						/>
-					),
-					tosLink: (
-						<Link href="https://wordpress.com/tos/" openInNewTab />
-					),
-					privacyLink: (
-						<Link
-							href="https://automattic.com/privacy/"
-							openInNewTab
-						/>
-					),
-					trackingLink: (
-						<Link
-							href="https://woocommerce.com/usage-tracking/"
-							openInNewTab
-						/>
-					),
-				},
-			} );
+	const copy = getWooPayCopy( isWooPayEnabled, renderWpdsExternalLink );
+	const incompatibilityCopy = getWooPayIncompatibilityCopy(
+		renderWpdsExternalLink
+	);
 
 	const notices =
 		isConflicting || isStripeLinkEnabled || showIncompatibilityNotice ? (
@@ -668,30 +569,15 @@ const WooPayRow = () => {
 				{ isStripeLinkEnabled && ! isConflicting && (
 					<Notice.Root intent="warning">
 						<Notice.Description>
-							{ sprintf(
-								/* translators: %s: Payment method name, e.g. "Link" or "Onelink". */
-								__(
-									'To enable WooPay, you must first disable %s.',
-									'woocommerce-payments'
-								),
-								methodsConfiguration.link.label
-							) }
+							{ copy.disableLinkNotice }
 						</Notice.Description>
 					</Notice.Root>
 				) }
 				{ showIncompatibilityNotice && (
 					<Notice.Root intent="warning">
 						<Notice.Description>
-							{ __(
-								'One or more of your extensions are incompatible with WooPay.',
-								'woocommerce-payments'
-							) }{ ' ' }
-							<Link
-								href="https://woocommerce.com/document/woopay-merchant-documentation/#compatibility"
-								openInNewTab
-							>
-								{ __( 'Learn More', 'woocommerce-payments' ) }
-							</Link>
+							{ incompatibilityCopy.message }{ ' ' }
+							{ incompatibilityCopy.learnMoreLink }
 						</Notice.Description>
 					</Notice.Root>
 				) }
@@ -701,24 +587,21 @@ const WooPayRow = () => {
 	return (
 		<PaymentMethodRow
 			id="express-checkouts-woopay"
-			checkboxLabel={ __( 'WooPay', 'woocommerce-payments' ) }
+			checkboxLabel={ copy.label }
 			checked={ isWooPayEnabled }
-			disabled={ isStripeLinkEnabled && ! isWooPayEnabled }
+			disabled={ isCheckboxDisabled }
 			onChange={ updateIsWooPayEnabled }
 			testId="woopay-toggle"
 			items={ [
 				{
-					label: __( 'WooPay', 'woocommerce-payments' ),
-					description,
+					label: copy.label,
+					description: copy.description,
 					icon: WooIcon,
 				},
 			] }
 			action={
-				<ButtonLink
-					variant="outline"
-					href={ getPaymentMethodSettingsUrl( 'woopay' ) }
-				>
-					{ __( 'Customize', 'woocommerce-payments' ) }
+				<ButtonLink variant="outline" href={ copy.settingsUrl }>
+					{ copy.customizeLabel }
 				</ButtonLink>
 			}
 			notices={ notices }
@@ -739,90 +622,32 @@ const AppleGooglePayRow = ( {
 	const [ isPaymentRequestEnabled, updateIsPaymentRequestEnabled ] =
 		usePaymentRequestEnabledSettings();
 	const isDuplicate = Object.keys( duplicates ).includes( id );
+	const copy = getAppleGooglePayCopy(
+		isPaymentRequestEnabled,
+		renderWpdsExternalLink
+	);
 
 	return (
 		<PaymentMethodRow
 			id="express-checkouts-apple-google-pay"
-			checkboxLabel={ __(
-				'Apple Pay / Google Pay',
-				'woocommerce-payments'
-			) }
+			checkboxLabel={ copy.checkboxLabel }
 			checked={ isPaymentRequestEnabled }
 			onChange={ updateIsPaymentRequestEnabled }
 			items={ [
 				{
 					label: methodsConfiguration.apple_pay.label,
 					icon: methodsConfiguration.apple_pay.icon,
-					description: (
-						<>
-							{ methodsConfiguration.apple_pay.description }
-							{ ! isPaymentRequestEnabled && ' ' }
-							{ ! isPaymentRequestEnabled &&
-								interpolateComponents( {
-									mixedString: __(
-										/* eslint-disable-next-line max-len */
-										'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}} and' +
-											"{{appleLink}} Apple{{/appleLink}}'s terms of use.",
-										'woocommerce-payments'
-									),
-									components: {
-										stripeLink: (
-											<Link
-												href="https://stripe.com/apple-pay/legal"
-												openInNewTab
-											/>
-										),
-										appleLink: (
-											<Link
-												href="https://developer.apple.com/apple-pay/acceptable-use-guidelines-for-websites/"
-												openInNewTab
-											/>
-										),
-									},
-								} ) }
-						</>
-					),
+					description: copy.applePayDescription,
 				},
 				{
 					label: methodsConfiguration.google_pay.label,
 					icon: methodsConfiguration.google_pay.icon,
-					description: (
-						<>
-							{ methodsConfiguration.google_pay.description }
-							{ ! isPaymentRequestEnabled && ' ' }
-							{ ! isPaymentRequestEnabled &&
-								interpolateComponents( {
-									mixedString: __(
-										/* eslint-disable-next-line max-len */
-										'By enabling this feature, you agree to {{stripeLink}}Stripe{{/stripeLink}}, ' +
-											"and {{googleLink}}Google{{/googleLink}}'s terms of use.",
-										'woocommerce-payments'
-									),
-									components: {
-										stripeLink: (
-											<Link
-												href="https://stripe.com/apple-pay/legal"
-												openInNewTab
-											/>
-										),
-										googleLink: (
-											<Link
-												href="https://androidpay.developers.google.com/terms/sellertos"
-												openInNewTab
-											/>
-										),
-									},
-								} ) }
-						</>
-					),
+					description: copy.googlePayDescription,
 				},
 			] }
 			action={
-				<ButtonLink
-					variant="outline"
-					href={ getPaymentMethodSettingsUrl( 'payment_request' ) }
-				>
-					{ __( 'Customize', 'woocommerce-payments' ) }
+				<ButtonLink variant="outline" href={ copy.settingsUrl }>
+					{ copy.customizeLabel }
 				</ButtonLink>
 			}
 			notices={
@@ -840,33 +665,20 @@ const AppleGooglePayRow = ( {
 };
 
 const LinkRow = () => {
-	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
-	const [ isWooPayEnabled ] = useWooPayEnabledSettings();
-	const [ enabledMethodIds, updateEnabledMethodIds ] =
-		useEnabledPaymentMethodIds();
+	const {
+		displayLinkPaymentMethod,
+		isWooPayEnabled,
+		isStripeLinkEnabled,
+		isConflicting,
+		isCheckboxDisabled,
+		updateStripeLinkCheckout,
+	} = useLinkExpressCheckout();
 
-	const displayLinkPaymentMethod =
-		enabledMethodIds.includes( 'card' ) &&
-		availablePaymentMethodIds.includes( 'link' );
 	if ( ! displayLinkPaymentMethod ) {
 		return null;
 	}
 
-	const isStripeLinkEnabled = enabledMethodIds.includes( 'link' );
-	const isConflicting = isWooPayEnabled && isStripeLinkEnabled;
-
-	const updateStripeLinkCheckout = ( isEnabled: boolean ) => {
-		if ( isEnabled ) {
-			updateEnabledMethodIds( [
-				...new Set( [ ...enabledMethodIds, 'link' ] ),
-			] );
-		} else {
-			updateEnabledMethodIds(
-				enabledMethodIds.filter( ( id ) => id !== 'link' )
-			);
-		}
-	};
-
+	const copy = getLinkCopy( isStripeLinkEnabled, renderWpdsExternalLink );
 	const notices =
 		isConflicting || isWooPayEnabled ? (
 			<>
@@ -874,14 +686,7 @@ const LinkRow = () => {
 				{ isWooPayEnabled && ! isConflicting && (
 					<Notice.Root intent="warning">
 						<Notice.Description>
-							{ sprintf(
-								/* translators: %s: Payment method name, e.g. "Link" or "Onelink". */
-								__(
-									'To enable %s, you must first disable WooPay.',
-									'woocommerce-payments'
-								),
-								methodsConfiguration.link.label
-							) }
+							{ copy.disableWooPayNotice }
 						</Notice.Description>
 					</Notice.Root>
 				) }
@@ -893,54 +698,22 @@ const LinkRow = () => {
 			id="express-checkouts-link"
 			checkboxLabel={ methodsConfiguration.link.label }
 			checked={ isStripeLinkEnabled }
-			disabled={ isWooPayEnabled && ! isStripeLinkEnabled }
+			disabled={ isCheckboxDisabled }
 			onChange={ updateStripeLinkCheckout }
 			items={ [
 				{
 					label: methodsConfiguration.link.label,
 					icon: methodsConfiguration.link.icon,
-					description: (
-						<>
-							{ methodsConfiguration.link.description }
-							{ ! isStripeLinkEnabled && ' ' }
-							{ ! isStripeLinkEnabled &&
-								interpolateComponents( {
-									mixedString: sprintf(
-										/* translators: %s: Payment method name, e.g. "Link" or "Onelink". */
-										__(
-											'By enabling this feature, you agree to the ' +
-												'{{stripeLinkTerms}}%s terms{{/stripeLinkTerms}}, ' +
-												'and {{privacyPolicy}}Privacy Policy{{/privacyPolicy}}.',
-											'woocommerce-payments'
-										),
-										methodsConfiguration.link.label
-									),
-									components: {
-										stripeLinkTerms: (
-											<Link
-												href="https://link.com/terms"
-												openInNewTab
-											/>
-										),
-										privacyPolicy: (
-											<Link
-												href="https://link.com/privacy"
-												openInNewTab
-											/>
-										),
-									},
-								} ) }
-						</>
-					),
+					description: copy.description,
 				},
 			] }
 			action={
 				<ButtonLink
 					variant="outline"
-					href="https://woocommerce.com/document/woopayments/payment-methods/link-by-stripe/"
+					href={ copy.readMoreUrl }
 					openInNewTab
 				>
-					{ __( 'Read more', 'woocommerce-payments' ) }
+					{ copy.readMoreLabel }
 				</ButtonLink>
 			}
 			notices={ notices }
@@ -951,16 +724,13 @@ const LinkRow = () => {
 const AmazonPayRow = () => {
 	const [ isAmazonPayEnabled, updateIsAmazonPayEnabled ] =
 		useAmazonPayEnabledSettings();
-	const {
-		icon: AmazonPayIcon,
-		label,
-		description,
-	} = methodsConfiguration.amazon_pay;
+	const { icon: AmazonPayIcon, label } = methodsConfiguration.amazon_pay;
 	const {
 		isActionable,
 		notice,
 		noticeType = 'warning',
 	} = usePaymentMethodAvailability( 'amazon_pay' );
+	const copy = getAmazonPayCopy( renderWpdsExternalLink );
 
 	return (
 		<PaymentMethodRow
@@ -973,42 +743,12 @@ const AmazonPayRow = () => {
 				{
 					label,
 					icon: AmazonPayIcon,
-					description: (
-						<>
-							{ description + ' ' }
-							{ interpolateComponents( {
-								mixedString: __(
-									/* eslint-disable-next-line max-len */
-									'By activating this feature, you accept ' +
-										'{{stripeLink}}Stripe{{/stripeLink}} and ' +
-										"{{amazonLink}}Amazon{{/amazonLink}}'s terms of use.",
-									'woocommerce-payments'
-								),
-								components: {
-									stripeLink: (
-										<Link
-											href="https://stripe.com/legal/ssa"
-											openInNewTab
-										/>
-									),
-									amazonLink: (
-										<Link
-											href="https://stripe.com/legal/amazon-pay"
-											openInNewTab
-										/>
-									),
-								},
-							} ) }
-						</>
-					),
+					description: copy.description,
 				},
 			] }
 			action={
-				<ButtonLink
-					variant="outline"
-					href={ getPaymentMethodSettingsUrl( 'amazon_pay' ) }
-				>
-					{ __( 'Customize', 'woocommerce-payments' ) }
+				<ButtonLink variant="outline" href={ copy.settingsUrl }>
+					{ copy.customizeLabel }
 				</ButtonLink>
 			}
 			notices={
@@ -1024,27 +764,6 @@ const AmazonPayRow = () => {
 	);
 };
 
-const getMethodTabs = ( hasBuyNowPayLater: boolean ) => [
-	{
-		name: 'checkout',
-		title: __( 'Payments accepted on checkout', 'woocommerce-payments' ),
-	},
-	...( hasBuyNowPayLater
-		? [
-				{
-					name: 'buy-now-pay-later',
-					title: __( 'Buy now, pay later', 'woocommerce-payments' ),
-				},
-			]
-		: [] ),
-	{
-		name: 'express-checkouts',
-		title: __( 'Express checkouts', 'woocommerce-payments' ),
-	},
-];
-
-const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
-
 /** The payment method, buy now pay later and express checkout lists, built with @wordpress/ui. */
 export const PaymentMethodsTabs = () => {
 	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
@@ -1056,31 +775,34 @@ export const PaymentMethodsTabs = () => {
 			() => wcpaySettings?.dismissedDuplicateNotices || {}
 		);
 	const duplicates = useGetDuplicatedPaymentMethodIds();
+	const sectionCopy = getPaymentMethodsSectionCopy();
 
-	const checkoutMethodIds = availablePaymentMethodIds
-		.filter(
-			( id ) =>
-				methodsConfiguration[ id ] &&
-				! methodsConfiguration[ id ].allows_pay_later &&
-				PAYMENT_METHOD_IDS.AMAZON_PAY !== id &&
-				PAYMENT_METHOD_IDS.LINK !== id &&
-				PAYMENT_METHOD_IDS.APPLE_PAY !== id &&
-				PAYMENT_METHOD_IDS.GOOGLE_PAY !== id
-		)
-		.reduce< string[] >( ( acc, methodId ) => {
-			if ( methodId === PAYMENT_METHOD_IDS.CARD ) {
-				return [ methodId, ...acc ];
-			}
-			return [ ...acc, methodId ];
-		}, [] );
-
-	const buyNowPayLaterMethodIds = availablePaymentMethodIds.filter(
-		( id ) => methodsConfiguration[ id ]?.allows_pay_later
+	const checkoutMethodIds = filterCheckoutMethodIds(
+		availablePaymentMethodIds
+	);
+	const buyNowPayLaterMethodIds = filterBuyNowPayLaterMethodIds(
+		availablePaymentMethodIds
 	);
 	const hasBuyNowPayLater = buyNowPayLaterMethodIds.length > 0;
 	const showAmazonPay =
 		Boolean( wcpaySettings?.featureFlags?.amazonPay ) &&
 		availablePaymentMethodIds.includes( PAYMENT_METHOD_IDS.AMAZON_PAY );
+
+	const tabs = [
+		{ name: 'checkout', title: sectionCopy.checkoutTitle },
+		...( hasBuyNowPayLater
+			? [
+					{
+						name: 'buy-now-pay-later',
+						title: sectionCopy.buyNowPayLaterTitle,
+					},
+				]
+			: [] ),
+		{
+			name: 'express-checkouts',
+			title: __( 'Express checkouts', 'woocommerce-payments' ),
+		},
+	];
 
 	return (
 		<Tabs.Root
@@ -1090,7 +812,7 @@ export const PaymentMethodsTabs = () => {
 			<Tabs.List
 				aria-label={ __( 'Payment methods', 'woocommerce-payments' ) }
 			>
-				{ getMethodTabs( hasBuyNowPayLater ).map( ( tab ) => (
+				{ tabs.map( ( tab ) => (
 					<Tabs.Tab key={ tab.name } value={ tab.name }>
 						{ tab.title }
 					</Tabs.Tab>
@@ -1100,12 +822,7 @@ export const PaymentMethodsTabs = () => {
 				<Notice.List>
 					<Stack direction="column" gap="md">
 						<CardDescription
-							text={ __(
-								'Add and edit payments available to customers at checkout. ' +
-									'Based on their device type, location, and purchase history, ' +
-									'your customers will only see the most relevant payment methods.',
-								'woocommerce-payments'
-							) }
+							text={ sectionCopy.checkoutDescription }
 							link={ {
 								href: 'https://woocommerce.com/document/woopayments/fees/',
 								label: __(
@@ -1118,11 +835,7 @@ export const PaymentMethodsTabs = () => {
 							! isManualCaptureNoticeDismissed && (
 								<Notice.Root intent="warning">
 									<Notice.Description>
-										{ __(
-											'Manual capture is enabled, so any payment methods that ' +
-												"don't support it have been automatically disabled.",
-											'woocommerce-payments'
-										) }
+										{ sectionCopy.manualCaptureNotice }
 									</Notice.Description>
 									<Notice.CloseIconButton
 										onClick={ () =>
@@ -1151,13 +864,10 @@ export const PaymentMethodsTabs = () => {
 				<Tabs.Panel value="buy-now-pay-later">
 					<Stack direction="column" gap="md">
 						<CardDescription
-							text={ __(
-								'Boost sales by offering customers additional buying power and flexible payment options.',
-								'woocommerce-payments'
-							) }
+							text={ sectionCopy.buyNowPayLaterDescription }
 							link={ {
-								href: 'https://woocommerce.com/document/woopayments/payment-methods/buy-now-pay-later/',
-								label: learnMore(),
+								href: sectionCopy.buyNowPayLaterDocsUrl,
+								label: sectionCopy.learnMoreLabel,
 							} }
 						/>
 						<PaymentMethodsRows
@@ -1183,7 +893,7 @@ export const PaymentMethodsTabs = () => {
 						) }
 						link={ {
 							href: 'https://woocommerce.com/document/woopayments/settings-guide/#express-checkouts',
-							label: learnMore(),
+							label: sectionCopy.learnMoreLabel,
 						} }
 					/>
 					{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles -- Safari removes list semantics when list-style is none. */ }

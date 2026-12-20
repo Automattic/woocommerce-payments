@@ -14,8 +14,6 @@ import { FeeStructure } from 'wcpay/types/fees';
 import {
 	formatMethodFeesDescription,
 	formatMethodFeesTooltip,
-	getDiscountBadgeText,
-	getDiscountTooltipText,
 } from 'wcpay/utils/account-fees';
 import WCPaySettingsContext from '../wcpay-settings-context';
 import { PmPromotion } from 'wcpay/data/pm-promotions/types';
@@ -36,6 +34,7 @@ import Cartebancaire from 'assets/images/cards/cartes_bancaires.svg?asset';
 import UnionPay from 'assets/images/cards/unionpay.svg?asset';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import usePaymentMethodAvailability from './use-payment-method-availability';
+import { getPaymentMethodBadgeContent } from './payment-method-data';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
@@ -65,36 +64,11 @@ const PaymentMethodLabel = ( {
 	badgePromotion?: PmPromotion;
 } ): React.ReactElement => {
 	const { chip, chipType = 'warning' } = usePaymentMethodAvailability( id );
-
-	const discountFee = accountFees?.[ id ]?.discount?.[ 0 ];
-	const hasDiscount = discountFee?.discount;
-
-	// Show badge for either: active discount fee OR badge-type promotion.
-	const showPromotionalBadge = hasDiscount || badgePromotion;
-
-	// Determine badge content based on source.
-	const getBadgeContent = () => {
-		if ( hasDiscount ) {
-			return {
-				message: getDiscountBadgeText( discountFee ),
-				tooltip: getDiscountTooltipText( discountFee ),
-				tooltipLabel: __( 'Discount details', 'woocommerce-payments' ),
-			};
-		}
-		if ( badgePromotion ) {
-			return {
-				message: badgePromotion.title,
-				tooltip: badgePromotion.description,
-				tooltipLabel: __( 'Promotion details', 'woocommerce-payments' ),
-				tcUrl: badgePromotion.tc_url,
-				tcLabel: badgePromotion.tc_label,
-				type: badgePromotion.badge_type,
-			};
-		}
-		return null;
-	};
-
-	const badgeContent = getBadgeContent();
+	const badgeContent = getPaymentMethodBadgeContent(
+		id,
+		accountFees,
+		badgePromotion
+	);
 
 	return (
 		<>
@@ -105,7 +79,7 @@ const PaymentMethodLabel = ( {
 				</span>
 			) }
 			{ chip && <Chip message={ chip } type={ chipType } /> }
-			{ showPromotionalBadge && badgeContent && (
+			{ badgeContent && (
 				<PromotionalBadge
 					message={ badgeContent.message }
 					tooltip={ badgeContent.tooltip }

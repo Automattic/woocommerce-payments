@@ -2,29 +2,27 @@
  * External dependencies
  */
 import React from 'react';
-import { __ } from '@wordpress/i18n';
-import { getPaymentMethodSettingsUrl } from '../../utils';
 
 /**
  * Internal dependencies
  */
 import { Button } from '@wordpress/components';
-import interpolateComponents from '@automattic/interpolate-components';
 import methodsConfiguration from '../../payment-methods-map';
 import { useAmazonPayEnabledSettings } from 'wcpay/data/settings';
 import usePaymentMethodAvailability from 'wcpay/settings/payment-methods-list/use-payment-method-availability';
 import InlineNotice from 'wcpay/components/inline-notice';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import {
+	getAmazonPayCopy,
+	renderClassicExternalLink,
+} from './express-checkout-data';
 
 const AmazonPayExpressCheckoutItem = (): React.ReactElement => {
 	const [ isAmazonPayEnabled, updateIsAmazonPayEnabled ] =
 		useAmazonPayEnabledSettings();
 
-	const {
-		icon: AmazonPayIcon,
-		label,
-		description,
-	} = methodsConfiguration.amazon_pay;
+	const { icon: AmazonPayIcon, label } = methodsConfiguration.amazon_pay;
+	const copy = getAmazonPayCopy( renderClassicExternalLink );
 
 	const {
 		isActionable,
@@ -49,42 +47,12 @@ const AmazonPayExpressCheckoutItem = (): React.ReactElement => {
 						Icon={ AmazonPayIcon }
 						label={ label }
 					>
-						{ description + ' ' }
-						{ interpolateComponents( {
-							mixedString: __(
-								/* eslint-disable-next-line max-len */
-								'By activating this feature, you accept ' +
-									'{{stripeLink}}Stripe{{/stripeLink}} and ' +
-									"{{amazonLink}}Amazon{{/amazonLink}}'s terms of use.",
-								'woocommerce-payments'
-							),
-							/* eslint-disable jsx-a11y/anchor-has-content */
-							components: {
-								stripeLink: (
-									<a
-										target="_blank"
-										rel="noreferrer"
-										href="https://stripe.com/legal/ssa"
-									/>
-								),
-								amazonLink: (
-									<a
-										target="_blank"
-										rel="noreferrer"
-										href="https://stripe.com/legal/amazon-pay"
-									/>
-								),
-							},
-							/* eslint-enable jsx-a11y/anchor-has-content */
-						} ) }
+						{ copy.description }
 					</PaymentMethodItem.Subgroup>
 				</div>
 				<PaymentMethodItem.Action>
-					<Button
-						href={ getPaymentMethodSettingsUrl( 'amazon_pay' ) }
-						isSecondary
-					>
-						{ __( 'Customize', 'woocommerce-payments' ) }
+					<Button href={ copy.settingsUrl } isSecondary>
+						{ copy.customizeLabel }
 					</Button>
 				</PaymentMethodItem.Action>
 			</PaymentMethodItem.Body>
