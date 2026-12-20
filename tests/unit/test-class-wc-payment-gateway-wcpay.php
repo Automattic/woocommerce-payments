@@ -1483,11 +1483,12 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 	/**
 	 * @dataProvider provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods
 	 *
-	 * @param bool     $in_admin               Whether the list is built in an admin context, which skips the currency check.
+	 * @param bool     $in_admin               Whether the list is built in an admin context.
+	 * @param array    $args                   Arguments for get_payment_method_ids_enabled_at_checkout(). An empty array exercises the defaults.
 	 * @param int      $expected_country_reads How many times the account's country is read.
 	 * @param string[] $expected_ids           The enabled payment method IDs.
 	 */
-	public function test_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods( bool $in_admin, int $expected_country_reads, array $expected_ids ) {
+	public function test_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods( bool $in_admin, array $args, int $expected_country_reads, array $expected_ids ) {
 		WC_Helper_Site_Currency::$mock_site_currency = Currency_Code::UNITED_STATES_DOLLAR;
 		if ( $in_admin ) {
 			// The WordPress test case's tear_down resets the screen.
@@ -1511,15 +1512,17 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->card_gateway->settings['upe_enabled_payment_method_ids'] = [ Payment_Method::AFFIRM, Payment_Method::BANCONTACT, Payment_Method::CARD ];
 		$this->set_checkout_cart_total( 10 );
 
-		$this->assertSame( $expected_ids, array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout() ) );
+		$this->assertSame( $expected_ids, array_values( $this->card_gateway->get_payment_method_ids_enabled_at_checkout( ...$args ) ) );
 	}
 
 	public function provider_payment_method_ids_enabled_at_checkout_read_the_account_country_once_for_all_methods(): array {
 		return [
 			// Once for the country each method is checked against, once to work out the domestic currency.
-			'checkout' => [ false, 2, [ 'card' ] ],
+			'checkout'                => [ false, [], 2, [ 'card' ] ],
 			// The amount limits and the currency check are skipped, so the domestic currency is not worked out.
-			'admin'    => [ true, 1, [ 'affirm', 'bancontact', 'card' ] ],
+			'admin'                   => [ true, [], 1, [ 'affirm', 'bancontact', 'card' ] ],
+			// Payment intents force the currency check, even in admin.
+			'admin, currency checked' => [ true, [ null, true ], 2, [ 'card' ] ],
 		];
 	}
 
@@ -5856,13 +5859,34 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_gateway_enabled_when_payment_method_is_enabled() {
+	/**
+	 * @dataProvider provider_afterpay_capabilities
+	 *
+	 * @param array $capabilities       Account capability statuses.
+	 * @param bool  $expected_available Whether Afterpay should be available.
+	 */
+	public function test_afterpay_availability_depends_on_capability_status( array $capabilities, bool $expected_available ) {
 		$this->card_gateway->update_option( 'enabled', 'yes' );
 		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
-		$afterpay->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::AFTERPAY, Payment_Method::CARD, Payment_Method::P24, Payment_Method::BANCONTACT ] );
-		$this->prepare_gateway_for_availability_testing( $afterpay );
+		$afterpay->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::AFTERPAY, Payment_Method::CARD ] );
+		$this->prepare_gateway_for_availability_testing( $afterpay, $capabilities );
 
-		$this->assertTrue( $afterpay->is_available() );
+		if ( ! $expected_available ) {
+			// The checkout list also rejects inactive methods, so the result alone cannot prove we returned early.
+			$this->mock_wcpay_account->expects( $this->never() )->method( 'get_account_customer_supported_currencies' );
+		}
+
+		$this->assertSame( $expected_available, $afterpay->is_available() );
+	}
+
+	public function provider_afterpay_capabilities(): array {
+		$card = [ 'card_payments' => 'active' ];
+
+		return [
+			'active'   => [ $card + [ 'afterpay_clearpay_payments' => 'active' ], true ],
+			'inactive' => [ $card + [ 'afterpay_clearpay_payments' => 'inactive' ], false ],
+			'missing'  => [ $card, false ],
+		];
 	}
 
 	public function test_gateway_disabled_when_payment_method_is_disabled() {
@@ -5883,6 +5907,19 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		// Each per-method check reads the account: its country, capabilities, supported currencies or status.
 		$this->mock_wcpay_account->expects( $this->never() )->method( $this->anything() );
 
+		$this->assertFalse( $afterpay->is_available() );
+	}
+
+	public function test_split_gateway_missing_from_the_method_list_is_unavailable_without_reading_the_account() {
+		$this->card_gateway->update_option( 'enabled', 'yes' );
+		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
+		$afterpay->update_option( 'enabled', 'yes' );
+		$afterpay->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD ] );
+		$afterpay->init_settings();
+		$this->mock_wcpay_account->expects( $this->never() )->method( $this->anything() );
+
+		$this->assertTrue( $afterpay->is_enabled(), 'The saved setting is still yes.' );
+		$this->assertSame( 'no', $afterpay->enabled, 'init_settings() turns the gateway off, since Afterpay is not in the list.' );
 		$this->assertFalse( $afterpay->is_available() );
 	}
 
@@ -5913,54 +5950,6 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
 		$afterpay->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::AFTERPAY, Payment_Method::CARD, Payment_Method::P24, Payment_Method::BANCONTACT ] );
 		$this->prepare_gateway_for_availability_testing( $afterpay );
-
-		$this->assertFalse( $afterpay->is_available() );
-	}
-
-	public function test_gateway_disabled_when_payment_method_capability_not_active() {
-		$this->card_gateway->update_option( 'enabled', 'yes' );
-		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
-		$afterpay->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::AFTERPAY, Payment_Method::CARD, Payment_Method::P24, Payment_Method::BANCONTACT ] );
-
-		// Simulate capability status is not 'active'.
-		$this->mock_wcpay_account
-			->expects( $this->any() )
-			->method( 'get_cached_account_data' )
-			->willReturn(
-				[
-					'capabilities'            => [
-						'afterpay_clearpay_payments' => 'inactive',
-						'card_payments'              => 'active',
-					],
-					'capability_requirements' => [
-						'afterpay_clearpay_payments' => [],
-						'card_payments'              => [],
-					],
-				]
-			);
-
-		$this->assertFalse( $afterpay->is_available() );
-	}
-
-	public function test_gateway_disabled_when_payment_method_capability_missing() {
-		$this->card_gateway->update_option( 'enabled', 'yes' );
-		$afterpay = $this->get_gateway( Payment_Method::AFTERPAY );
-		$afterpay->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::AFTERPAY, Payment_Method::CARD, Payment_Method::P24, Payment_Method::BANCONTACT ] );
-
-		// Simulate capability key is missing.
-		$this->mock_wcpay_account
-			->expects( $this->any() )
-			->method( 'get_cached_account_data' )
-			->willReturn(
-				[
-					'capabilities'            => [
-						'card_payments' => 'active',
-					],
-					'capability_requirements' => [
-						'card_payments' => [],
-					],
-				]
-			);
 
 		$this->assertFalse( $afterpay->is_available() );
 	}
@@ -8178,7 +8167,14 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		return [ $response, $session_was_loaded ];
 	}
 
-	private function prepare_gateway_for_availability_testing( $gateway ) {
+	private function prepare_gateway_for_availability_testing(
+		$gateway,
+		array $capabilities = [
+			'afterpay_clearpay_payments' => 'active',
+			'affirm_payments'            => 'active',
+			'card_payments'              => 'active',
+		]
+	) {
 		WC_Payments::mode()->test();
 		$current_currency = strtolower( get_woocommerce_currency() );
 		$this->mock_wcpay_account->expects( $this->any() )->method( 'get_account_customer_supported_currencies' )->will(
@@ -8192,20 +8188,7 @@ class WC_Payment_Gateway_WCPay_Test extends WCPAY_UnitTestCase {
 		$this->mock_wcpay_account
 			->expects( $this->any() )
 			->method( 'get_cached_account_data' )
-			->willReturn(
-				[
-					'capabilities'            => [
-						'afterpay_clearpay_payments' => 'active',
-						'affirm_payments'            => 'active',
-						'card_payments'              => 'active',
-					],
-					'capability_requirements' => [
-						'afterpay_clearpay_payments' => [],
-						'affirm_payments'            => [],
-						'card_payments'              => [],
-					],
-				]
-			);
+			->willReturn( [ 'capabilities' => $capabilities ] );
 
 		$this->mock_wcpay_account
 			->expects( $this->any() )
