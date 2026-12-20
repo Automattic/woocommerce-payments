@@ -1975,6 +1975,17 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 			paypal: false,
 		};
 		let walletElements;
+		const elementsGroup = ( index ) =>
+			stripeInstance.elements.mock.results[ index ].value;
+		const clickOn = ( walletElement, expressPaymentType ) => {
+			const event = {
+				resolve: jest.fn(),
+				reject: jest.fn(),
+				expressPaymentType,
+			};
+			walletElement.trigger( 'click', event );
+			return event;
+		};
 
 		beforeEach( () => {
 			walletElements = [];
@@ -2049,5 +2060,43 @@ describe( 'Tokenized Express Checkout Element - Shortcode checkout page logic', 
 				);
 			}
 		);
+
+		it( 'should send a new amount to both Elements and reject clicks until both applied it', async () => {
+			await initialize();
+			await refreshAndSettle();
+			walletElements[ 0 ].reportReady( CARD_WALLETS );
+			walletElements[ 1 ].reportReady( AMAZON_PAY_ONLY );
+			// Stripe.js v3: `update()` returns nothing, and each group reports
+			// `update-end` once its amount is applied.
+			elementsGroup( 0 ).update.mockImplementation( () => undefined );
+			elementsGroup( 1 ).update.mockImplementation( () => undefined );
+
+			serveCart( cartWith( { totals: { total_price: NEW_TOTAL } } ) );
+			$.fn.unblock.mockClear();
+			$( document.body ).trigger( 'updated_checkout' );
+			await waitFor( () =>
+				expect( elementsGroup( 1 ).update ).toHaveBeenCalledWith( {
+					amount: 5000,
+				} )
+			);
+			expect( elementsGroup( 0 ).update ).toHaveBeenCalledWith( {
+				amount: 5000,
+			} );
+
+			// Google Pay's group applied it, Amazon Pay's not yet.
+			elementsGroup( 0 ).__emit( 'update-end' );
+			await flushPromises();
+			const earlyClick = clickOn( walletElements[ 1 ], 'amazon_pay' );
+			expect( earlyClick.reject ).toHaveBeenCalledTimes( 1 );
+			expect( earlyClick.resolve ).not.toHaveBeenCalled();
+			expect( $.fn.unblock ).not.toHaveBeenCalled();
+
+			elementsGroup( 1 ).__emit( 'update-end' );
+			await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );
+			expect( stripeInstance.elements ).toHaveBeenCalledTimes( 2 );
+			expect(
+				clickOn( walletElements[ 1 ], 'amazon_pay' ).resolve
+			).toHaveBeenCalled();
+		} );
 	} );
 } );
