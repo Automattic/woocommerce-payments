@@ -1496,6 +1496,41 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $config['enabledBillingFields']['billing_city']['required'] );
 	}
 
+	public function test_add_payment_methods_config_to_fragments_builds_the_billing_fields_for_the_shopper_country_when_an_extension_returns_another() {
+		$this->stub_enabled_payment_methods();
+		$this->set_customer_billing_country( Country_Code::DENMARK );
+		// As WooCommerce Subscriptions does with a renewal order in the cart.
+		$return_renewal_order_country = static function ( $value, $input ) {
+			return 'billing_country' === $input ? Country_Code::HONG_KONG : $value;
+		};
+		add_filter( 'woocommerce_checkout_get_value', $return_renewal_order_country, 10, 2 );
+
+		try {
+			$fragments = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ] );
+		} finally {
+			remove_filter( 'woocommerce_checkout_get_value', $return_renewal_order_country, 10 );
+		}
+
+		$config = $this->get_billing_fields_config_from_fragments( $fragments );
+		$this->assertSame( 'DK', $config['enabledBillingFieldsCountry'] );
+		$this->assertTrue( $config['enabledBillingFields']['billing_postcode']['required'] );
+	}
+
+	public function test_add_payment_methods_config_to_fragments_builds_the_billing_fields_for_the_shopper_country_when_woocommerce_cached_them_earlier() {
+		$this->stub_enabled_payment_methods();
+		$this->set_customer_billing_country( Country_Code::HONG_KONG );
+		// As an extension reading the fields on woocommerce_checkout_update_order_review does, before the session update.
+		WC()->checkout()->get_checkout_fields();
+		WC()->customer->set_billing_country( Country_Code::DENMARK );
+
+		$fragments = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ] );
+
+		$config = $this->get_billing_fields_config_from_fragments( $fragments );
+		$this->assertSame( 'DK', $config['enabledBillingFieldsCountry'] );
+		$this->assertTrue( $config['enabledBillingFields']['billing_postcode']['required'] );
+		$this->assertFalse( WC()->checkout()->get_checkout_fields( 'billing' )['billing_postcode']['required'] );
+	}
+
 	/**
 	 * Reads the billing field settings from the fragment that carries them.
 	 *

@@ -219,19 +219,58 @@ class WC_Payments_Checkout {
 	}
 
 	/**
-	 * Gets the country whose address locale WooCommerce applied to the checkout's billing fields,
-	 * so the client can tell a field the store made optional from one that country leaves optional.
+	 * Gets the enabled billing fields with whether each is required, and the country whose address locale
+	 * WooCommerce applied to them, so the client can tell a field the store made optional from one that country
+	 * leaves optional.
 	 *
-	 * Mirrors WC_Checkout::initialize_checkout_fields(), which does not expose the country it used.
+	 * The country mirrors WC_Checkout::initialize_checkout_fields(), which does not expose the one it used.
 	 *
-	 * @return string Country code.
+	 * @param WC_Checkout $checkout The checkout that builds the fields.
+	 * @return array Values for the enabledBillingFields and enabledBillingFieldsCountry config keys.
 	 */
-	private function get_billing_fields_country(): string {
-		$country = WC()->checkout()->get_value( 'billing_country' );
+	private function get_billing_fields_config( WC_Checkout $checkout ): array {
+		$enabled_billing_fields = [];
+		foreach ( $checkout->get_checkout_fields( 'billing' ) as $billing_field => $billing_field_options ) {
+			if ( ! isset( $billing_field_options['enabled'] ) || $billing_field_options['enabled'] ) {
+				$enabled_billing_fields[ $billing_field ] = [
+					// As WooCommerce validates it: a store's '0' makes the field optional.
+					'required' => ! empty( $billing_field_options['required'] ),
+				];
+			}
+		}
+
+		$country = $checkout->get_value( 'billing_country' );
 		$country = empty( $country ) ? WC()->countries->get_base_country() : $country;
 		$allowed = WC()->countries->get_allowed_countries();
 
-		return array_key_exists( $country, $allowed ) ? $country : (string) key( $allowed );
+		return [
+			'enabledBillingFields'        => $enabled_billing_fields,
+			'enabledBillingFieldsCountry' => array_key_exists( $country, $allowed ) ? $country : (string) key( $allowed ),
+		];
+	}
+
+	/**
+	 * Gets the billing fields config for the country the shopper picked, as WooCommerce builds the fields when the
+	 * order is placed, where the posted country wins.
+	 *
+	 * During a checkout update, WC_Checkout can hold fields for another country: built before the session took the
+	 * new one, or for the renewal order's country that WooCommerce Subscriptions returns from get_value().
+	 *
+	 * @return array Values for the enabledBillingFields and enabledBillingFieldsCountry config keys.
+	 */
+	private function get_billing_fields_config_for_session_country(): array {
+		$country             = WC()->customer->get_billing_country();
+		$use_session_country = static function ( $value, $input ) use ( $country ) {
+			return 'billing_country' === $input ? $country : $value;
+		};
+
+		add_filter( 'woocommerce_checkout_get_value', $use_session_country, PHP_INT_MAX, 2 );
+		try {
+			// A checkout of its own, so the fields WC_Checkout cached for this request stay as they are.
+			return $this->get_billing_fields_config( new WC_Checkout() );
+		} finally {
+			remove_filter( 'woocommerce_checkout_get_value', $use_session_country, PHP_INT_MAX );
+		}
 	}
 
 	/**
@@ -309,17 +348,7 @@ class WC_Payments_Checkout {
 		$cart_total                                 = ( WC()->cart ? WC()->cart->get_total( '' ) : 0 );
 		$payment_fields['cartTotal']                = WC_Payments_Utils::prepare_amount( $cart_total, get_woocommerce_currency() );
 
-		$enabled_billing_fields = [];
-		foreach ( WC()->checkout()->get_checkout_fields( 'billing' ) as $billing_field => $billing_field_options ) {
-			if ( ! isset( $billing_field_options['enabled'] ) || $billing_field_options['enabled'] ) {
-				$enabled_billing_fields[ $billing_field ] = [
-					// As WooCommerce validates it: a store's '0' makes the field optional.
-					'required' => ! empty( $billing_field_options['required'] ),
-				];
-			}
-		}
-		$payment_fields['enabledBillingFields']        = $enabled_billing_fields;
-		$payment_fields['enabledBillingFieldsCountry'] = $this->get_billing_fields_country();
+		$payment_fields = array_merge( $payment_fields, $this->get_billing_fields_config( WC()->checkout() ) );
 
 		if ( is_wc_endpoint_url( 'order-pay' ) ) {
 			if ( $this->gateway->is_subscriptions_enabled() && $this->gateway->is_changing_payment_method_for_subscription() ) {
@@ -449,12 +478,7 @@ class WC_Payments_Checkout {
 		$fragments[ '#' . self::BILLING_FIELDS_CONFIG_ID ] = sprintf(
 			'<script id="%s">window.wcpay_upe_config && Object.assign( window.wcpay_upe_config, %s );</script>',
 			self::BILLING_FIELDS_CONFIG_ID,
-			wp_json_encode(
-				[
-					'enabledBillingFields'        => $js_config['enabledBillingFields'],
-					'enabledBillingFieldsCountry' => $js_config['enabledBillingFieldsCountry'],
-				]
-			)
+			wp_json_encode( $this->get_billing_fields_config_for_session_country() )
 		);
 
 		return $fragments;
