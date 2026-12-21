@@ -1,4 +1,4 @@
 Significance: patch
 Type: fix
 
-Avoid a fatal error in the plugin update check when the translations service answers with a body that is not a JSON object or has an unexpected shape.
+Keep the plugin update check working when the translations service returns an unexpected response.
