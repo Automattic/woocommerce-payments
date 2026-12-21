@@ -47,6 +47,17 @@ describe( 'OrderIdLink', () => {
 		expect( screen.queryByText( 'custom-123' ) ).not.toBeInTheDocument();
 	} );
 
+	test( 'renders the fallback ID as text when there is no order', () => {
+		const fallbackId = 945;
+
+		const { container } = render(
+			<OrderIdLink order={ null } fallbackId={ fallbackId } />
+		);
+
+		expect( container ).toHaveTextContent( /^945$/ );
+		expect( screen.queryByRole( 'link' ) ).not.toBeInTheDocument();
+	} );
+
 	test( 'renders a dash when there is no order', () => {
 		const { container } = render( <OrderIdLink order={ null } /> );
 

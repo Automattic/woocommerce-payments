@@ -307,8 +307,14 @@ export const DisputesList = (): JSX.Element => {
 				display: <OrderLink order={ dispute.order } />,
 			},
 			orderId: {
-				value: dispute.order?.id ?? '',
-				display: <OrderIdLink order={ dispute.order } />,
+				// The cache's `order_number` holds the order ID saved at payment time.
+				value: dispute.order?.id || dispute.order_number || '',
+				display: (
+					<OrderIdLink
+						order={ dispute.order }
+						fallbackId={ dispute.order_number }
+					/>
+				),
 			},
 			customerName: {
 				value: dispute.customer_name ?? '',

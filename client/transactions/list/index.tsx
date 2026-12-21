@@ -523,12 +523,16 @@ export const TransactionsList = (
 				display: orderUrl,
 			},
 			order_id: {
-				value: txn.order?.id ?? '',
-				display: txn.order ? (
-					<OrderIdLink order={ txn.order } />
-				) : (
-					__( 'N/A', 'woocommerce-payments' )
-				),
+				value: txn.order?.id || txn.order_id || '',
+				display:
+					txn.order?.id || txn.order_id ? (
+						<OrderIdLink
+							order={ txn.order }
+							fallbackId={ txn.order_id }
+						/>
+					) : (
+						__( 'N/A', 'woocommerce-payments' )
+					),
 			},
 			subscriptions: {
 				value: subscriptionsValue,

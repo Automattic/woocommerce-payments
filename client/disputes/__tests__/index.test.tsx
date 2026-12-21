@@ -392,13 +392,32 @@ describe( 'Disputes list', () => {
 			).toBeInTheDocument();
 		} );
 
-		test( 'shows a dash in the Order ID column for disputes without an order', () => {
-			mockHiddenColumns( [] );
+		test.each( [
+			[ 'the exported order ID', 945, /^945$/ ],
+			[ 'a dash', null, /^–$/ ],
+		] )(
+			'shows %s in the Order ID column when the order is not found on the store',
+			( description, exportedOrderId, expectedText ) => {
+				mockHiddenColumns( [] );
+				mockUseDisputes.mockReturnValue( {
+					isLoading: false,
+					disputes: [
+						{
+							...mockDisputes[ 1 ],
+							order_number: exportedOrderId as number,
+						},
+					],
+				} );
 
-			render( <DisputesList /> );
+				render( <DisputesList /> );
 
-			expect( getOrderIdCell( 2 ) ).toHaveTextContent( /^–$/ );
-		} );
+				const orderIdCell = getOrderIdCell( 1 );
+				expect( orderIdCell ).toHaveTextContent( expectedText );
+				expect(
+					within( orderIdCell ).queryByRole( 'link' )
+				).not.toBeInTheDocument();
+			}
+		);
 	} );
 
 	describe( 'Download button', () => {

@@ -940,38 +940,47 @@ describe( 'Transactions list', () => {
 			).toBeInTheDocument();
 		} );
 
-		test( 'shows N/A in the Order ID column for rows without an order', () => {
-			mockHiddenColumns( [] );
-			mockUseTransactions.mockReturnValue( {
-				transactions: [
-					{
-						...getMockTransactions()[ 2 ],
-						order: null as unknown as OrderDetails,
-					},
-				],
-				isLoading: false,
-				transactionsError: undefined,
-			} );
+		test.each( [
+			[ 'the exported order ID', 945, /^945$/ ],
+			[ 'N/A', null, /^N\/A$/ ],
+		] )(
+			'shows %s in the Order ID column when the order is not found on the store',
+			( description, exportedOrderId, expectedText ) => {
+				mockHiddenColumns( [] );
+				mockUseTransactions.mockReturnValue( {
+					transactions: [
+						{
+							...getMockTransactions()[ 2 ],
+							order: null as unknown as OrderDetails,
+							order_id: exportedOrderId,
+						},
+					],
+					isLoading: false,
+					transactionsError: undefined,
+				} );
 
-			render( <TransactionsList /> );
+				render( <TransactionsList /> );
 
-			const transactionsTable = screen.getByRole( 'table', {
-				name: 'Transactions',
-			} );
-			const row = within(
-				transactionsTable
-			).getByRole< HTMLTableRowElement >( 'row', {
-				name: /Best customer/,
-			} );
-			const orderIdHeader = within(
-				transactionsTable
-			).getByRole< HTMLTableCellElement >( 'columnheader', {
-				name: /^Order ID$/,
-			} );
-			expect( row.cells[ orderIdHeader.cellIndex ] ).toHaveTextContent(
-				/^N\/A$/
-			);
-		} );
+				const transactionsTable = screen.getByRole( 'table', {
+					name: 'Transactions',
+				} );
+				const row = within(
+					transactionsTable
+				).getByRole< HTMLTableRowElement >( 'row', {
+					name: /Best customer/,
+				} );
+				const orderIdHeader = within(
+					transactionsTable
+				).getByRole< HTMLTableCellElement >( 'columnheader', {
+					name: /^Order ID$/,
+				} );
+				const orderIdCell = row.cells[ orderIdHeader.cellIndex ];
+				expect( orderIdCell ).toHaveTextContent( expectedText );
+				expect(
+					within( orderIdCell ).queryByRole( 'link' )
+				).not.toBeInTheDocument();
+			}
+		);
 	} );
 
 	describe( 'CSV download', () => {
