@@ -24,11 +24,20 @@ function getCacheKey( location ) {
  * root and background doesn't inherit. Text color already inherits from
  * `<html>`.
  *
- * @return {string} The colors as `background|text`.
+ * In the editor the appearance comes from the theme inside the iframe, while
+ * these colors come from the wp-admin page around it. Admin colors are
+ * marked so an editor entry never matches a storefront with the same body
+ * colors.
+ *
+ * @return {string} The colors as `background|text`, prefixed `admin|` in wp-admin.
  */
 function getPageColors() {
+	const background = getBackgroundColor( [ 'body', 'html' ] );
 	const { color } = window.getComputedStyle( document.body );
-	return `${ getBackgroundColor( [ 'body', 'html' ] ) }|${ color }`;
+	const colors = `${ background }|${ color }`;
+	return document.body.classList.contains( 'wp-admin' )
+		? `admin|${ colors }`
+		: colors;
 }
 
 /**
