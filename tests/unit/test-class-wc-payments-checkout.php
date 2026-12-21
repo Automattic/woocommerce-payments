@@ -1472,17 +1472,40 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( $fragments, $result );
 	}
 
-	public function test_add_payment_methods_config_to_fragments_refreshes_the_billing_fields_for_the_current_country() {
+	public function test_update_order_review_fragments_refresh_the_billing_fields_the_store_set_for_the_shopper_country() {
 		$this->stub_enabled_payment_methods();
-		$this->set_customer_billing_country( Country_Code::HONG_KONG );
-		$fragments = [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ];
+		$this->set_customer_billing_country( Country_Code::DENMARK );
+		$make_postcode_optional = static function ( $fields ) {
+			$fields['billing']['billing_postcode']['required'] = false;
+			return $fields;
+		};
+		add_filter( 'woocommerce_checkout_fields', $make_postcode_optional );
+		$this->system_under_test->init_hooks();
 
-		$result = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( $fragments );
+		try {
+			/** This filter is documented in WooCommerce's WC_AJAX::update_order_review(). */
+			$fragments = apply_filters( 'woocommerce_update_order_review_fragments', [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ] );
+		} finally {
+			$this->remove_checkout_hooks();
+			remove_filter( 'woocommerce_checkout_fields', $make_postcode_optional );
+		}
 
-		$this->assertSame( 1, preg_match( '~^<script id="wcpay-billing-fields-config">.*Object\.assign\(\s*window\.wcpay_upe_config,\s*(\{.*\})\s*\);</script>$~s', $result['#wcpay-billing-fields-config'], $match ) );
-		$config = json_decode( $match[1], true );
-		$this->assertSame( 'HK', $config['enabledBillingFieldsCountry'] );
+		$config = $this->get_billing_fields_config_from_fragments( $fragments );
+		$this->assertSame( 'DK', $config['enabledBillingFieldsCountry'] );
 		$this->assertFalse( $config['enabledBillingFields']['billing_postcode']['required'] );
+		$this->assertTrue( $config['enabledBillingFields']['billing_city']['required'] );
+	}
+
+	/**
+	 * Reads the billing field settings from the fragment that carries them.
+	 *
+	 * @param array $fragments The update_order_review fragments.
+	 * @return array The settings the fragment assigns to wcpay_upe_config.
+	 */
+	private function get_billing_fields_config_from_fragments( array $fragments ): array {
+		$this->assertSame( 1, preg_match( '~^<script id="wcpay-billing-fields-config">.*Object\.assign\(\s*window\.wcpay_upe_config,\s*(\{.*\})\s*\);</script>$~s', $fragments['#wcpay-billing-fields-config'], $match ) );
+
+		return json_decode( $match[1], true );
 	}
 
 	public function test_add_payment_methods_config_to_fragments_keeps_the_billing_fields_out_of_the_payment_section() {
