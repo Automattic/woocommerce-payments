@@ -49,8 +49,17 @@ const PaymentMethodIcon = memo( function PaymentMethodIcon( {
 	} );
 
 	useEffect( () => {
-		const handler = () =>
-			setTheme( getCachedTheme( 'blocks_checkout', stylesCacheVersion ) );
+		// A miss here (nothing was cached, or the page colors moved since the
+		// write) keeps the current theme rather than resetting to light.
+		const handler = () => {
+			const cached = getCachedTheme(
+				'blocks_checkout',
+				stylesCacheVersion
+			);
+			if ( cached ) {
+				setTheme( cached );
+			}
+		};
 		window.addEventListener( 'wcpay-appearance-cached', handler );
 		return () =>
 			window.removeEventListener( 'wcpay-appearance-cached', handler );

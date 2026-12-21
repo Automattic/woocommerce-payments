@@ -137,4 +137,21 @@ describe( 'PaymentMethodLabel', () => {
 			new URL( '/dark-icon.svg', document.baseURI ).href
 		);
 	} );
+
+	test( 'keeps the dark icon when the appearance-cached event finds no entry', () => {
+		document.body.style.backgroundColor = DARK_BACKGROUND;
+		cacheNightTheme();
+		render( <PaymentMethodLabel { ...defaultProps } /> );
+
+		// The page colors move between the write and the deferred event,
+		// e.g. mid CSS transition, so the read is a miss.
+		document.body.style.backgroundColor = LIGHT_BACKGROUND;
+		act( () => {
+			window.dispatchEvent( new Event( 'wcpay-appearance-cached' ) );
+		} );
+
+		expect( getPaymentIcon().src ).toBe(
+			new URL( '/dark-icon.svg', document.baseURI ).href
+		);
+	} );
 } );
