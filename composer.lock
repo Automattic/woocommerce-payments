@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "14ef630ac2c2f02beaec27af5044c66e",
+    "content-hash": "386d248dd6c3f0af281ce696c09c7ccf",
     "packages": [
         {
             "name": "automattic/jetpack-a8c-mc-stats",
@@ -1956,16 +1956,16 @@
         },
         {
             "name": "php-stubs/wordpress-stubs",
-            "version": "v7.1.2",
+            "version": "v7.2.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/php-stubs/wordpress-stubs.git",
-                "reference": "6926c5156431a3ff909d43faa16a92a0bc0c2428"
+                "reference": "7fce0b4809fc0e286064a9c6cb995dcd6817fdaa"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/php-stubs/wordpress-stubs/zipball/6926c5156431a3ff909d43faa16a92a0bc0c2428",
-                "reference": "6926c5156431a3ff909d43faa16a92a0bc0c2428",
+                "url": "https://api.github.com/repos/php-stubs/wordpress-stubs/zipball/7fce0b4809fc0e286064a9c6cb995dcd6817fdaa",
+                "reference": "7fce0b4809fc0e286064a9c6cb995dcd6817fdaa",
                 "shasum": ""
             },
             "conflict": {
@@ -1977,6 +1977,7 @@
                 "php": "^7.4 || ^8.0",
                 "php-stubs/generator": "^0.9",
                 "phpdocumentor/reflection-docblock": "^6.0",
+                "phpstan/phpdoc-parser": "^2.3",
                 "phpstan/phpstan": "^2.2",
                 "phpunit/phpunit": "^9.5",
                 "symfony/polyfill-php80": "*",
@@ -2002,9 +2003,9 @@
             ],
             "support": {
                 "issues": "https://github.com/php-stubs/wordpress-stubs/issues",
-                "source": "https://github.com/php-stubs/wordpress-stubs/tree/v7.1.2"
+                "source": "https://github.com/php-stubs/wordpress-stubs/tree/v7.2.0"
             },
-            "time": "2026-10-06T06:59:21+00:00"
+            "time": "2026-12-08T18:51:28+00:00"
         },
         {
             "name": "phpcompatibility/php-compatibility",
@@ -2396,27 +2397,27 @@
         },
         {
             "name": "phpstan/extension-installer",
-            "version": "1.4.3",
+            "version": "1.4.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpstan/extension-installer.git",
-                "reference": "85e90b3942d06b2326fba0403ec24fe912372936"
+                "reference": "1aec9086aac13599d04b541e0c2d807dfdc480d6"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpstan/extension-installer/zipball/85e90b3942d06b2326fba0403ec24fe912372936",
-                "reference": "85e90b3942d06b2326fba0403ec24fe912372936",
+                "url": "https://api.github.com/repos/phpstan/extension-installer/zipball/1aec9086aac13599d04b541e0c2d807dfdc480d6",
+                "reference": "1aec9086aac13599d04b541e0c2d807dfdc480d6",
                 "shasum": ""
             },
             "require": {
                 "composer-plugin-api": "^2.0",
-                "php": "^7.2 || ^8.0",
-                "phpstan/phpstan": "^1.9.0 || ^2.0"
+                "php": "^7.4 || ^8.0",
+                "phpstan/phpstan": "^2.0"
             },
             "require-dev": {
                 "composer/composer": "^2.0",
                 "php-parallel-lint/php-parallel-lint": "^1.2.0",
-                "phpstan/phpstan-strict-rules": "^0.11 || ^0.12 || ^1.0"
+                "phpstan/phpstan-strict-rules": "^2.0"
             },
             "type": "composer-plugin",
             "extra": {
@@ -2438,9 +2439,9 @@
             ],
             "support": {
                 "issues": "https://github.com/phpstan/extension-installer/issues",
-                "source": "https://github.com/phpstan/extension-installer/tree/1.4.3"
+                "source": "https://github.com/phpstan/extension-installer/tree/1.4.4"
             },
-            "time": "2024-09-04T20:21:43+00:00"
+            "time": "2026-12-03T16:55:02+00:00"
         },
         {
             "name": "phpstan/phpdoc-parser",
@@ -5711,16 +5712,16 @@
         },
         {
             "name": "woocommerce/php-stubs",
-            "version": "v2026.11.19",
+            "version": "v2026.12.10",
             "source": {
                 "type": "git",
                 "url": "https://github.com/woocommerce/php-stubs.git",
-                "reference": "4d46852a3678f7f7a738ef2b0f9b54728901d4c3"
+                "reference": "547693b70c81d48b0e7d01fe0df6a497e1fe8a51"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/woocommerce/php-stubs/zipball/4d46852a3678f7f7a738ef2b0f9b54728901d4c3",
-                "reference": "4d46852a3678f7f7a738ef2b0f9b54728901d4c3",
+                "url": "https://api.github.com/repos/woocommerce/php-stubs/zipball/547693b70c81d48b0e7d01fe0df6a497e1fe8a51",
+                "reference": "547693b70c81d48b0e7d01fe0df6a497e1fe8a51",
                 "shasum": ""
             },
             "type": "library",
@@ -5739,9 +5740,9 @@
             ],
             "support": {
                 "issues": "https://github.com/woocommerce/php-stubs/issues",
-                "source": "https://github.com/woocommerce/php-stubs/tree/v2026.11.19"
+                "source": "https://github.com/woocommerce/php-stubs/tree/v2026.12.10"
             },
-            "time": "2026-11-19T03:05:39+00:00"
+            "time": "2026-12-10T03:07:17+00:00"
         },
         {
             "name": "woocommerce/qit-cli",

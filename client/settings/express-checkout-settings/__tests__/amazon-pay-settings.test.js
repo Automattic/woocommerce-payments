@@ -16,6 +16,10 @@ import {
 } from 'wcpay/data/settings';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
 
+jest.mock( '../express-checkout-buttons-preview', () => () => (
+	<div>Express checkout buttons preview</div>
+) );
+
 jest.mock( 'wcpay/data/settings', () => ( {
 	useAmazonPayEnabledSettings: jest.fn(),
 	useAmazonPayLocations: jest.fn(),
@@ -223,5 +227,21 @@ describe( 'AmazonPaySettings', () => {
 		expect(
 			screen.getByRole( 'radio', { name: 'Large (55 px)' } )
 		).not.toBeChecked();
+	} );
+
+	it( 'renders the express checkout buttons preview in the general settings section', () => {
+		renderWithSettingsProvider( <AmazonPaySettings section="general" /> );
+
+		expect(
+			screen.getByText( 'Express checkout buttons preview' )
+		).toBeInTheDocument();
+	} );
+
+	it( 'does not render the preview in the enable section', () => {
+		renderWithSettingsProvider( <AmazonPaySettings section="enable" /> );
+
+		expect(
+			screen.queryByText( 'Express checkout buttons preview' )
+		).not.toBeInTheDocument();
 	} );
 } );

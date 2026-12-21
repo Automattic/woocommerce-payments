@@ -5,12 +5,13 @@
  */
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
-import { userEvent as user } from 'jest-utils/user-event-timers';
+import userEvent from '@testing-library/user-event';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import PaymentMethodsSection from '..';
 import { store } from 'wcpay/data/settings';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
@@ -193,7 +194,7 @@ describe( 'PaymentMethodsSection', () => {
 		} );
 		expect( bancontactCheckbox ).not.toBeChecked();
 
-		jest.useFakeTimers();
+		const user = setupUserWithFakeTimers();
 
 		try {
 			await user.click( bancontactCheckbox );
@@ -243,7 +244,7 @@ describe( 'PaymentMethodsSection', () => {
 		const bancontactCheckbox = screen.getByLabelText( 'Bancontact' );
 		expect( bancontactCheckbox ).toBeChecked();
 
-		await user.click( bancontactCheckbox );
+		await userEvent.click( bancontactCheckbox );
 
 		expect( bancontactCheckbox ).not.toBeChecked();
 		expect(

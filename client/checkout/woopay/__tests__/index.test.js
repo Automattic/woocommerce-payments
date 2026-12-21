@@ -16,6 +16,13 @@ jest.mock(
 	() => () => null
 );
 
+// A stand-in for the block checkout section, so a test can tell the entry rendered it.
+const mockBlocksCheckoutSection = () => null;
+jest.mock(
+	'wcpay/components/woopay/save-user/blocks-checkout-page-save-user',
+	() => mockBlocksCheckoutSection
+);
+
 // Capture this entry's load registration so it can be removed after the case.
 const loadListeners = [];
 const loadCheckoutEntry = () => {
@@ -94,6 +101,9 @@ describe( 'renderSaveUserSection - Blocks checkout', () => {
 		const root = mockCreateRoot.mock.results[ 0 ].value;
 
 		expect( root.render ).toHaveBeenCalledTimes( 2 );
+		expect( root.render.mock.lastCall[ 0 ].type ).toBe(
+			mockBlocksCheckoutSection
+		);
 	} );
 
 	it( 'unmounts the previous root and mounts a fresh one when the container is recreated', () => {

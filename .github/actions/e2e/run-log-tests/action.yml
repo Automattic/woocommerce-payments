@@ -62,6 +62,17 @@ runs:
           | select( any(.tests[]?; .status == "unexpected") )
           | .file ] | unique | .[]' "$RESULTS_JSON" )
 
+        # Keep attachment paths relative to the root of the downloaded artifact.
+        results_dir=tests/e2e/test-results
+        first_run_dir=tests/e2e/test-results-first-run
+        jq --arg from "$PWD/$results_dir/" --arg to "$first_run_dir/" '
+          (.. | objects | .attachments[]?.path | strings | select(startswith($from)))
+            |= ($to + ltrimstr($from))
+        ' "$RESULTS_JSON" > tests/e2e/results-first-run.json
+        if [[ -d "$results_dir" ]]; then
+          mv "$results_dir" "$first_run_dir"
+        fi
+
         if [[ ${#FAILED_SPECS[@]} -eq 0 ]]; then
           echo "::notice::No failed specs found in results file. Re-running full suite instead."
           if [[ -n "${E2E_SHARD_INDEX:-}" && -n "${E2E_SHARD_TOTAL:-}" ]]; then
@@ -94,6 +105,8 @@ runs:
           path: |
             playwright-report/
             tests/e2e/test-results
+            tests/e2e/test-results-first-run
+            tests/e2e/results-first-run.json
             ${{ env.E2E_RESULT_FILEPATH }}
             ${{ steps.first_run_e2e_tests.outputs.RESULTS_JSON }}
           if-no-files-found: ignore
