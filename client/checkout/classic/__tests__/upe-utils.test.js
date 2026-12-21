@@ -1,4 +1,9 @@
 /**
+ * External dependencies
+ */
+import $ from 'jquery';
+
+/**
  * Internal dependencies
  */
 import {
@@ -10,6 +15,7 @@ import {
 	dispatchChangeEventFor,
 	togglePaymentMethodForCountry,
 	isBillingInformationMissing,
+	removePaymentMethodFromForm,
 } from '../upe-utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 
@@ -660,6 +666,27 @@ describe( 'Classic checkout UPE utils', () => {
 
 				expect( upeSettings.defaultValues ).toBeUndefined();
 			} );
+		} );
+	} );
+
+	describe( 'removePaymentMethodFromForm', () => {
+		it( 'removes the payment method and its error data, and keeps the other fields', () => {
+			const checkoutForm = document.createElement( 'form' );
+			checkoutForm.innerHTML = `
+				<input type="hidden" name="wcpay-payment-method" value="pm_first" />
+				<input type="hidden" name="wcpay-payment-method" value="pm_second" />
+				<input type="hidden" name="wcpay-payment-method-error-code" value="card_declined" />
+				<input type="hidden" name="wcpay-payment-method-error-decline-code" value="generic_decline" />
+				<input type="hidden" name="wcpay-payment-method-error-message" value="Declined" />
+				<input type="hidden" name="wcpay-payment-method-error-type" value="card_error" />
+				<input type="hidden" name="wcpay-fraud-prevention-token" value="token" />
+				<input type="text" name="billing_postcode" value="8000" />`;
+
+			removePaymentMethodFromForm( $( checkoutForm ) );
+
+			expect(
+				[ ...checkoutForm.elements ].map( ( input ) => input.name )
+			).toEqual( [ 'wcpay-fraud-prevention-token', 'billing_postcode' ] );
 		} );
 	} );
 

@@ -12,6 +12,7 @@ import {
 	hasPaymentMethodCountryRestrictions,
 	togglePaymentMethodForCountry,
 	isBillingInformationMissing,
+	removePaymentMethodFromForm,
 } from './upe-utils';
 import {
 	processPayment,
@@ -74,6 +75,10 @@ jQuery( function ( $ ) {
 	} );
 
 	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
+	// A later attempt that skips the card step would otherwise submit, and charge, the card from the failed one.
+	$( document.body ).on( 'checkout_error', () =>
+		removePaymentMethodFromForm( $forms )
+	);
 
 	$( document.body ).on( 'updated_checkout', () => {
 		swapDarkIcons();

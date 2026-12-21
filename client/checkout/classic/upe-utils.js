@@ -187,6 +187,27 @@ export const appendPaymentMethodIdToForm = ( $form, paymentMethodId ) => {
 };
 
 /**
+ * Removes the payment method and its error data from the form.
+ *
+ * @param {Object} $form jQuery form object
+ */
+export const removePaymentMethodFromForm = ( $form ) => {
+	$form
+		.find(
+			[
+				'wcpay-payment-method',
+				'wcpay-payment-method-error-code',
+				'wcpay-payment-method-error-decline-code',
+				'wcpay-payment-method-error-message',
+				'wcpay-payment-method-error-type',
+			]
+				.map( ( name ) => `input[name="${ name }"]` )
+				.join( ', ' )
+		)
+		.remove();
+};
+
+/**
  * Appends payment method error data to the form.
  *
  * @param {Object} $form              jQuery form object
