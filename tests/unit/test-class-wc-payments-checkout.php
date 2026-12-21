@@ -160,8 +160,19 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 	 */
 	private $original_billing_country;
 
+	/**
+	 * WooCommerce's country locale cache before the test.
+	 *
+	 * @var array
+	 */
+	private $original_country_locale;
+
 	public function set_up() {
 		parent::set_up();
+
+		// WooCommerce caches the locale for the allowed countries of the request that built it; start empty, as a new request would.
+		$this->original_country_locale = WC()->countries->locale;
+		WC()->countries->locale        = [];
 
 		$this->original_script_registry = array_intersect_key( $GLOBALS, [ 'wp_scripts' => true ] );
 		foreach ( $this->original_script_registry as $name => $scripts ) {
@@ -246,6 +257,7 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$_POST = array_replace( array_diff_key( $_POST, self::ORDER_PAY_POST_FIELDS ), $this->original_post );
 		remove_filter( 'woocommerce_is_checkout', '__return_true' );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
+		WC()->countries->locale = $this->original_country_locale;
 		if ( null !== $this->original_billing_country ) {
 			WC()->customer->set_billing_country( $this->original_billing_country );
 			$this->reset_checkout_fields_cache();
