@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useContext } from 'react';
+import React from 'react';
 import { __ } from '@wordpress/i18n';
 import { getPaymentMethodSettingsUrl } from '../../utils';
 
@@ -14,18 +14,18 @@ import methodsConfiguration from '../../payment-methods-map';
 import { useAmazonPayEnabledSettings } from 'wcpay/data/settings';
 import usePaymentMethodAvailability from 'wcpay/settings/payment-methods-list/use-payment-method-availability';
 import InlineNotice from 'wcpay/components/inline-notice';
-import PaymentMethodItem, {
-	PaymentMethodItemToggleContext,
-} from 'wcpay/components/payment-method-item';
+import PaymentMethodItem from 'wcpay/components/payment-method-item';
 
 const AmazonPayExpressCheckoutItem = (): React.ReactElement => {
 	const [ isAmazonPayEnabled, updateIsAmazonPayEnabled ] =
 		useAmazonPayEnabledSettings();
 
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
-	const { icon, squareIcon, label, description } =
-		methodsConfiguration.amazon_pay;
-	const AmazonPayIcon = ( isSettingsScreen && squareIcon ) || icon;
+	const {
+		icon: AmazonPayIcon,
+		squareIcon: AmazonPaySquareIcon,
+		label,
+		description,
+	} = methodsConfiguration.amazon_pay;
 
 	const {
 		isActionable,
@@ -48,6 +48,7 @@ const AmazonPayExpressCheckoutItem = (): React.ReactElement => {
 				<div>
 					<PaymentMethodItem.Subgroup
 						Icon={ AmazonPayIcon }
+						SquareIcon={ AmazonPaySquareIcon }
 						label={ label }
 					>
 						{ description + ' ' }

@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useContext } from 'react';
+import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 
@@ -17,12 +17,9 @@ import {
 import InlineNotice from 'wcpay/components/inline-notice';
 import { LinkWooPayConflictNotice } from '../settings-warnings/incompatibility-notice';
 import methodsConfiguration from 'wcpay/payment-methods-map';
-import PaymentMethodItem, {
-	PaymentMethodItemToggleContext,
-} from 'wcpay/components/payment-method-item';
+import PaymentMethodItem from 'wcpay/components/payment-method-item';
 
 const LinkExpressCheckoutItem = (): React.ReactElement | null => {
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
 	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();
 
 	const [ isWooPayEnabled ] = useWooPayEnabledSettings();
@@ -52,9 +49,8 @@ const LinkExpressCheckoutItem = (): React.ReactElement | null => {
 		return null;
 	}
 
-	const LinkIcon =
-		( isSettingsScreen && methodsConfiguration.link.squareIcon ) ||
-		methodsConfiguration.link.icon;
+	const { icon: LinkIcon, squareIcon: LinkSquareIcon } =
+		methodsConfiguration.link;
 
 	return (
 		<PaymentMethodItem
@@ -72,6 +68,7 @@ const LinkExpressCheckoutItem = (): React.ReactElement | null => {
 				<div>
 					<PaymentMethodItem.Subgroup
 						Icon={ LinkIcon }
+						SquareIcon={ LinkSquareIcon }
 						label={ methodsConfiguration.link.label }
 					>
 						{ methodsConfiguration.link.description }

@@ -18,6 +18,16 @@ if ( typeof wooPaymentsPaymentMethodDefinitions === 'undefined' ) {
 	throw new Error( 'wooPaymentsPaymentMethodDefinitions is undefined' );
 }
 
+const createPaymentMethodIcon =
+	( src: string, alt: string ) =>
+	( { className }: { className?: string } ) => (
+		<img
+			src={ src }
+			alt={ alt }
+			className={ clsx( 'payment-method__icon', className ) }
+		/>
+	);
+
 const PaymentMethodInformationObject: Record< string, PaymentMethodMapEntry > =
 	Object.keys( wooPaymentsPaymentMethodDefinitions ).reduce(
 		( acc: Record< string, PaymentMethodMapEntry >, key: string ) => {
@@ -28,23 +38,14 @@ const PaymentMethodInformationObject: Record< string, PaymentMethodMapEntry > =
 			);
 			acc[ key ] = {
 				...definition,
-				icon: ( { className }: { className?: string } ) => (
-					<img
-						src={ definition.settings_icon_url }
-						alt={ definition.label }
-						className={ clsx( 'payment-method__icon', className ) }
-					/>
+				icon: createPaymentMethodIcon(
+					definition.settings_icon_url,
+					definition.label
 				),
 				...( squareAsset && {
-					squareIcon: ( { className }: { className?: string } ) => (
-						<img
-							src={ squareAsset }
-							alt={ definition.label }
-							className={ clsx(
-								'payment-method__icon',
-								className
-							) }
-						/>
+					squareIcon: createPaymentMethodIcon(
+						squareAsset,
+						definition.label
 					),
 				} ),
 			};

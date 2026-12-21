@@ -12,27 +12,32 @@ describe( 'getSquarePaymentMethodIconAsset', () => {
 	const auAfterpayIconUrl =
 		'https://example.com/assets/images/payment-methods/afterpay-logo.svg';
 
-	it( 'returns the Cash App Afterpay square icon when US Afterpay is configured', () => {
-		expect(
-			getSquarePaymentMethodIconAsset(
-				PAYMENT_METHOD_IDS.AFTERPAY_CLEARPAY,
-				usAfterpayIconUrl
-			)
-		).toBe( 'assets/images/payment-methods-square/afterpay-cashapp.svg' );
-	} );
-
-	it( 'returns the standard Afterpay square icon for Clearpay and non-US Afterpay', () => {
-		expect(
-			getSquarePaymentMethodIconAsset(
-				PAYMENT_METHOD_IDS.AFTERPAY_CLEARPAY,
-				ukClearpayIconUrl
-			)
-		).toBe( 'assets/images/payment-methods-square/afterpay.svg' );
-		expect(
-			getSquarePaymentMethodIconAsset(
-				PAYMENT_METHOD_IDS.AFTERPAY_CLEARPAY,
-				auAfterpayIconUrl
-			)
-		).toBe( 'assets/images/payment-methods-square/afterpay.svg' );
-	} );
+	it.each( [
+		{
+			label: 'US Cash App Afterpay',
+			iconUrl: usAfterpayIconUrl,
+			expectedAsset:
+				'assets/images/payment-methods-square/afterpay-cashapp.svg',
+		},
+		{
+			label: 'UK Clearpay',
+			iconUrl: ukClearpayIconUrl,
+			expectedAsset: 'assets/images/payment-methods-square/afterpay.svg',
+		},
+		{
+			label: 'AU Afterpay',
+			iconUrl: auAfterpayIconUrl,
+			expectedAsset: 'assets/images/payment-methods-square/afterpay.svg',
+		},
+	] )(
+		'returns the expected square icon for $label',
+		( { iconUrl, expectedAsset } ) => {
+			expect(
+				getSquarePaymentMethodIconAsset(
+					PAYMENT_METHOD_IDS.AFTERPAY_CLEARPAY,
+					iconUrl
+				)
+			).toBe( expectedAsset );
+		}
+	);
 } );

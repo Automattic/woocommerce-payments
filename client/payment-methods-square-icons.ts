@@ -14,7 +14,6 @@ import EpsSquareAsset from 'assets/images/payment-methods-square/eps.svg?asset';
 import GooglePaySquareAsset from 'assets/images/payment-methods-square/google-pay.svg?asset';
 import GrabPaySquareAsset from 'assets/images/payment-methods-square/grabpay.svg?asset';
 import IdealSquareAsset from 'assets/images/payment-methods-square/ideal.svg?asset';
-import JcbSquareAsset from 'assets/images/payment-methods-square/jcb.svg?asset';
 import KlarnaSquareAsset from 'assets/images/payment-methods-square/klarna.svg?asset';
 import LinkSquareAsset from 'assets/images/payment-methods-square/link.svg?asset';
 import MultibancoSquareAsset from 'assets/images/payment-methods-square/multibanco.svg?asset';
@@ -36,7 +35,6 @@ const squareIconAssets: Record< string, string > = {
 	[ PAYMENT_METHOD_IDS.GOOGLE_PAY ]: GooglePaySquareAsset,
 	[ PAYMENT_METHOD_IDS.GRABPAY ]: GrabPaySquareAsset,
 	[ PAYMENT_METHOD_IDS.IDEAL ]: IdealSquareAsset,
-	jcb: JcbSquareAsset,
 	[ PAYMENT_METHOD_IDS.KLARNA ]: KlarnaSquareAsset,
 	[ PAYMENT_METHOD_IDS.LINK ]: LinkSquareAsset,
 	[ PAYMENT_METHOD_IDS.MULTIBANCO ]: MultibancoSquareAsset,

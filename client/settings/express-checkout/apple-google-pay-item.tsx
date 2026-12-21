@@ -14,9 +14,7 @@ import { usePaymentRequestEnabledSettings } from 'wcpay/data/settings';
 import DuplicateNotice from 'wcpay/components/duplicate-notice';
 import DuplicatedPaymentMethodsContext from '../settings-manager/duplicated-payment-methods-context';
 import methodsConfiguration from '../../payment-methods-map';
-import PaymentMethodItem, {
-	PaymentMethodItemToggleContext,
-} from 'wcpay/components/payment-method-item';
+import PaymentMethodItem from 'wcpay/components/payment-method-item';
 
 const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 	const id = 'apple_pay_google_pay';
@@ -31,14 +29,6 @@ const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 	} = useContext( DuplicatedPaymentMethodsContext );
 	const isDuplicate = Object.keys( duplicates ).includes( id );
 
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
-	const ApplePayIcon =
-		( isSettingsScreen && methodsConfiguration.apple_pay.squareIcon ) ||
-		methodsConfiguration.apple_pay.icon;
-	const GooglePayIcon =
-		( isSettingsScreen && methodsConfiguration.google_pay.squareIcon ) ||
-		methodsConfiguration.google_pay.icon;
-
 	return (
 		<PaymentMethodItem
 			className="express-checkout"
@@ -52,7 +42,8 @@ const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 			<PaymentMethodItem.Body>
 				<div>
 					<PaymentMethodItem.Subgroup
-						Icon={ ApplePayIcon }
+						Icon={ methodsConfiguration.apple_pay.icon }
+						SquareIcon={ methodsConfiguration.apple_pay.squareIcon }
 						label={ methodsConfiguration.apple_pay.label }
 					>
 						{ methodsConfiguration.apple_pay.description }
@@ -90,7 +81,10 @@ const AppleGooglePayExpressCheckoutItem = (): React.ReactElement => {
 						}
 					</PaymentMethodItem.Subgroup>
 					<PaymentMethodItem.Subgroup
-						Icon={ GooglePayIcon }
+						Icon={ methodsConfiguration.google_pay.icon }
+						SquareIcon={
+							methodsConfiguration.google_pay.squareIcon
+						}
 						label={ methodsConfiguration.google_pay.label }
 					>
 						{ methodsConfiguration.google_pay.description }

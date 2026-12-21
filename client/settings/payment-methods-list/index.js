@@ -3,7 +3,7 @@
 /**
  * External dependencies
  */
-import React, { useContext, useState } from 'react';
+import React, { useState } from 'react';
 
 /**
  * Internal dependencies
@@ -20,10 +20,8 @@ import PaymentMethod from './payment-method';
 import methodsConfiguration from '../../payment-methods-map';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import ConfirmPaymentMethodActivationModal from './activation-modal';
-import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
 
 const PaymentMethodsList = ( { methodIds } ) => {
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
 
 	const paymentMethodStatuses = useGetPaymentMethodStatuses();
@@ -99,11 +97,8 @@ const PaymentMethodsList = ( { methodIds } ) => {
 									PAYMENT_METHOD_IDS.CARD
 								)
 							}
-							Icon={
-								isSettingsScreen && squareIcon
-									? squareIcon
-									: Icon
-							}
+							Icon={ Icon }
+							SquareIcon={ squareIcon }
 							onUncheckClick={ () => {
 								handleUncheckClick( id );
 							} }

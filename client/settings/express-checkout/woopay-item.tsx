@@ -24,9 +24,7 @@ import {
 import { WooIcon, WooSquareIcon } from 'wcpay/payment-methods-icons';
 import InlineNotice from 'wcpay/components/inline-notice';
 import methodsConfiguration from 'wcpay/payment-methods-map';
-import PaymentMethodItem, {
-	PaymentMethodItemToggleContext,
-} from 'wcpay/components/payment-method-item';
+import PaymentMethodItem from 'wcpay/components/payment-method-item';
 
 const WooPayExpressCheckoutItem = (): React.ReactElement | null => {
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();
@@ -46,7 +44,6 @@ const WooPayExpressCheckoutItem = (): React.ReactElement | null => {
 	const {
 		featureFlags: { woopay: isWooPayFeatureFlagEnabled },
 	} = useContext( WCPaySettingsContext );
-	const isSettingsScreen = useContext( PaymentMethodItemToggleContext );
 
 	if ( ! isWooPayFeatureFlagEnabled ) {
 		return null;
@@ -68,7 +65,8 @@ const WooPayExpressCheckoutItem = (): React.ReactElement | null => {
 			<PaymentMethodItem.Body>
 				<div>
 					<PaymentMethodItem.Subgroup
-						Icon={ isSettingsScreen ? WooSquareIcon : WooIcon }
+						Icon={ WooIcon }
+						SquareIcon={ WooSquareIcon }
 						label={ __( 'WooPay', 'woocommerce-payments' ) }
 					>
 						{
