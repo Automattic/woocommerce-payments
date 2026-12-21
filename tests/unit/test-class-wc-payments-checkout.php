@@ -407,6 +407,25 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
 	}
 
+	public function test_get_payment_fields_js_config_reads_a_required_flag_as_woocommerce_validates_it() {
+		$this->stub_enabled_payment_methods();
+		$this->set_customer_billing_country( Country_Code::DENMARK );
+		$make_postcode_optional_with_a_string = static function ( $fields ) {
+			$fields['billing']['billing_postcode']['required'] = '0';
+			return $fields;
+		};
+		add_filter( 'woocommerce_checkout_fields', $make_postcode_optional_with_a_string );
+
+		try {
+			$payment_fields = $this->system_under_test->get_payment_fields_js_config();
+		} finally {
+			remove_filter( 'woocommerce_checkout_fields', $make_postcode_optional_with_a_string );
+		}
+
+		$this->assertFalse( $payment_fields['enabledBillingFields']['billing_postcode']['required'] );
+		$this->assertTrue( $payment_fields['enabledBillingFields']['billing_city']['required'] );
+	}
+
 	/**
 	 * Sets the session customer's billing country and drops WC_Checkout's cached fields, as a new request would;
 	 * tear_down restores both.

@@ -313,7 +313,8 @@ class WC_Payments_Checkout {
 		foreach ( WC()->checkout()->get_checkout_fields( 'billing' ) as $billing_field => $billing_field_options ) {
 			if ( ! isset( $billing_field_options['enabled'] ) || $billing_field_options['enabled'] ) {
 				$enabled_billing_fields[ $billing_field ] = [
-					'required' => $billing_field_options['required'] ?? false,
+					// As WooCommerce validates it: a store's '0' makes the field optional.
+					'required' => ! empty( $billing_field_options['required'] ),
 				];
 			}
 		}
