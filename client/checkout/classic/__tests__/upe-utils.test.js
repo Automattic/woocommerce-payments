@@ -270,6 +270,38 @@ describe( 'Classic checkout UPE utils', () => {
 			expect( isBillingInformationMissing() ).toBe( true );
 		} );
 
+		it( 'should return true when the store requires an empty field that the country leaves optional', () => {
+			mockFieldsBuiltFor( 'HK', {
+				billing_postcode: { required: true },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'HK' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should follow the shopper country when the config does not say which country its fields were built for', () => {
+			mockFieldsBuiltFor( undefined, {
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
 		it( 'should return false when the shopper switches country and the store made the empty field optional', () => {
 			mockFieldsBuiltFor( 'DK', {
 				billing_address_1: { required: false },
