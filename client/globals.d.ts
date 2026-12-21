@@ -129,6 +129,9 @@ declare global {
 		storeName: string;
 		isNextDepositNoticeDismissed: boolean;
 		isInstantDepositNoticeDismissed: boolean;
+		klarnaAutoEnablementNotice?: {
+			pluginVersion: string;
+		} | null;
 		instantDepositsPreviouslyEligible: boolean;
 		isConnectionSuccessModalDismissed: boolean;
 		trackingInfo?: {

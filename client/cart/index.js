@@ -3,7 +3,7 @@
  */
 import { recordUserEvent } from 'tracks';
 import { getConfig } from 'wcpay/utils/checkout';
-import WooPayDirectCheckout from 'wcpay/checkout/woopay/direct-checkout/woopay-direct-checkout';
+import { DIRECT_CHECKOUT_REDIRECT_ELEMENTS } from 'wcpay/checkout/woopay/direct-checkout/redirect-elements';
 import { shouldSkipWooPay } from 'wcpay/checkout/woopay/utils';
 
 const recordProceedToCheckoutButtonClick = () => {
@@ -15,7 +15,7 @@ const recordProceedToCheckoutButtonClick = () => {
 };
 
 const addProceedToCheckoutTracking = () => {
-	Object.values( WooPayDirectCheckout.redirectElements ).forEach(
+	Object.values( DIRECT_CHECKOUT_REDIRECT_ELEMENTS ).forEach(
 		( className ) => {
 			const proceedButton = document.querySelector( className );
 
@@ -48,7 +48,7 @@ const registerClassicCartCollateralsObserver = () => {
 
 	const observer = new MutationObserver( () => {
 		const proceedButton = document.querySelector(
-			WooPayDirectCheckout.redirectElements.CLASSIC_CART_PROCEED_BUTTON
+			DIRECT_CHECKOUT_REDIRECT_ELEMENTS.CLASSIC_CART_PROCEED_BUTTON
 		);
 
 		if ( ! proceedButton ) {

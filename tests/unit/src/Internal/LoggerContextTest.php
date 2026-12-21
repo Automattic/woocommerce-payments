@@ -61,7 +61,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 		$had_original_hook = array_key_exists( $hook, $GLOBALS['wp_filter'] );
 		$original_hook     = $GLOBALS['wp_filter'][ $hook ] ?? null;
 		if ( $original_hook ) {
-			$GLOBALS['wp_filter'][ $hook ] = clone $original_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+			$GLOBALS['wp_filter'][ $hook ] = clone $original_hook;
 		}
 
 		$container             = null;
@@ -153,7 +153,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 			}
 
 			if ( $had_original_hook ) {
-				$GLOBALS['wp_filter'][ $hook ] = $original_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$GLOBALS['wp_filter'][ $hook ] = $original_hook;
 			} else {
 				unset( $GLOBALS['wp_filter'][ $hook ] );
 			}
@@ -213,7 +213,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 
 		$this->sut->set_value( 'foo', 'bar' );
 
-		$filtered_entry = apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$filtered_entry = apply_filters(
 			'woocommerce_format_log_entry',
 			$message,
 			[
@@ -226,7 +226,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 
 		$this->assertSame( $message, $filtered_entry, 'Filtered entry is the same as the original message' );
 
-		$filtered_entry = apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$filtered_entry = apply_filters(
 			'woocommerce_format_log_entry',
 			$message,
 			[
@@ -295,7 +295,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 		};
 		add_filter( 'determine_current_user', $detect_user_and_log, 100 );
 		// Forget the current user so WordPress runs `determine_current_user` again; tear_down() resets it.
-		$GLOBALS['current_user'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['current_user'] = null;
 
 		wp_get_current_user();
 		remove_filter( 'determine_current_user', $detect_user_and_log, 100 );

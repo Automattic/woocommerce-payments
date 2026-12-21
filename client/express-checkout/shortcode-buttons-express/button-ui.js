@@ -1,4 +1,8 @@
 /* global jQuery */
+/**
+ * Internal dependencies
+ */
+import { getExpressCheckoutButtonHeight } from '../utils/button-style-settings';
 
 let $expressCheckoutSeparator = null;
 let expressCheckoutElementId = null;
@@ -15,7 +19,7 @@ const expressCheckoutButtonUi = {
 		return $expressCheckoutSeparator;
 	},
 
-	// blockUI clears this on `unblock()`, before the overlay finishes fading.
+	// blockUI clears this on `unblock()`.
 	isBlocked: () => !! get$Container().data( 'blockUI.isBlocked' ),
 
 	blockButton: () => {
@@ -33,28 +37,41 @@ const expressCheckoutButtonUi = {
 			} );
 	},
 
-	// Lifts the overlay without touching visibility, unlike `unblockButton()`.
+	// Lifts the overlay without touching visibility.
+	// Without a fade: blockUI's default 400 ms fade-out keeps the overlay over
+	// the button, intercepting taps, after the button is ready again.
 	unblock: () => {
-		get$Container().removeAttr( 'aria-busy' ).unblock();
-	},
-
-	unblockButton: () => {
-		expressCheckoutButtonUi.showContainer();
-		expressCheckoutButtonUi.unblock();
+		get$Container().removeAttr( 'aria-busy' ).unblock( { fadeOut: 0 } );
 	},
 
 	renderButton: ( eceButton ) => {
-		if ( get$Container()?.length ) {
+		const $container = get$Container();
+		if ( $container.length ) {
+			// A row not shown yet is closed and transparent, but Stripe's iframe in
+			// it would still take keyboard focus and appear to assistive technology.
+			if ( ! $container.hasClass( 'is-ready' ) ) {
+				$container.attr( 'inert', '' );
+			}
 			eceButton.mount( expressCheckoutElementId );
 		}
 	},
+
+	// The node the button is mounted in. WooCommerce replaces it when it
+	// re-renders the classic cart totals.
+	getContainer: () => get$Container().get( 0 ) ?? null,
 
 	hideContainer: () => {
 		get$Container().removeClass( 'is-ready' ).hide();
 	},
 
+	// The row stays closed until now, then takes the button's height at once:
+	// one layout shift, instead of one for each step Stripe's iframe grows by.
 	showContainer: () => {
-		get$Container().addClass( 'is-ready' ).show();
+		get$Container()
+			.css( 'min-height', `${ getExpressCheckoutButtonHeight() }px` )
+			.removeAttr( 'inert' )
+			.addClass( 'is-ready' )
+			.show();
 	},
 };
 
