@@ -25,4 +25,19 @@ const OrderLink = ( props: {
 	return <span>&ndash;</span>;
 };
 
+export const OrderIdLink = ( props: {
+	order: null | undefined | OrderDetails;
+} ): JSX.Element => {
+	const order = props.order;
+	if ( order?.id ) {
+		return (
+			<Link href={ order.url } type="external">
+				{ order.id }
+			</Link>
+		);
+	}
+
+	return <span>&ndash;</span>;
+};
+
 export default OrderLink;

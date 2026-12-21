@@ -27,7 +27,7 @@ import {
 	useTransactionsSummary,
 } from 'wcpay/data/transactions';
 import { Transaction, TransactionType } from 'wcpay/data/transactions/hooks';
-import OrderLink from 'wcpay/components/order-link';
+import OrderLink, { OrderIdLink } from 'wcpay/components/order-link';
 import EarlyFraudWarningPill from 'wcpay/components/early-fraud-warning-pill';
 import RiskLevel, { calculateRiskMapping } from 'wcpay/components/risk-level';
 import ClickableCell from 'wcpay/components/clickable-cell';
@@ -78,6 +78,7 @@ interface Column extends TableCardColumn {
 		| 'fees'
 		| 'net'
 		| 'order'
+		| 'order_id'
 		| 'subscriptions'
 		| 'source'
 		| 'customer_name'
@@ -232,6 +233,12 @@ const getColumns = (
 			label: __( 'Order #', 'woocommerce-payments' ),
 			screenReaderLabel: __( 'Order number', 'woocommerce-payments' ),
 			required: true,
+		},
+		{
+			key: 'order_id',
+			label: __( 'Order ID', 'woocommerce-payments' ),
+			screenReaderLabel: __( 'Order ID', 'woocommerce-payments' ),
+			visible: false,
 		},
 		includeSubscription && {
 			key: 'subscriptions',
@@ -514,6 +521,14 @@ export const TransactionsList = (
 			order: {
 				value: txn.order && txn.order.number,
 				display: orderUrl,
+			},
+			order_id: {
+				value: txn.order?.id ?? '',
+				display: txn.order ? (
+					<OrderIdLink order={ txn.order } />
+				) : (
+					__( 'N/A', 'woocommerce-payments' )
+				),
 			},
 			subscriptions: {
 				value: subscriptionsValue,

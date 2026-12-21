@@ -880,6 +880,100 @@ describe( 'Transactions list', () => {
 		).toBeInTheDocument();
 	} );
 
+	describe( 'Order ID column', () => {
+		function mockHiddenColumns( hiddenColumns: string | string[] ) {
+			mockUseUserPreferences.mockReturnValue( {
+				updateUserPreferences: jest.fn(),
+				isRequesting: false,
+				wc_payments_transactions_hidden_columns: hiddenColumns,
+			} as any );
+		}
+
+		test( 'hides the Order ID column by default', () => {
+			mockHiddenColumns( '' );
+
+			render( <TransactionsList /> );
+
+			expect(
+				screen.queryByRole( 'columnheader', { name: /Order ID/i } )
+			).not.toBeInTheDocument();
+		} );
+
+		test( 'shows the order ID when the Order ID column is turned on', () => {
+			mockHiddenColumns( [] );
+
+			render( <TransactionsList /> );
+
+			const transactionsTable = screen.getByRole( 'table', {
+				name: 'Transactions',
+			} );
+			const refundRow = within(
+				transactionsTable
+			).getByRole< HTMLTableRowElement >( 'row', {
+				name: /custom-123/,
+			} );
+			const orderIdCell = expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Order ID$/,
+				'123'
+			);
+			expect( within( orderIdCell ).getByRole( 'link' ) ).toHaveAttribute(
+				'href',
+				'https://example.com/order/123'
+			);
+			expectTransactionCell(
+				transactionsTable,
+				refundRow,
+				/^Order number$/,
+				'custom-123'
+			);
+		} );
+
+		test( 'shows the Order ID column for merchants with saved preferences', () => {
+			mockHiddenColumns( [ 'fees' ] );
+
+			render( <TransactionsList /> );
+
+			expect(
+				screen.getByRole( 'columnheader', { name: /Order ID/i } )
+			).toBeInTheDocument();
+		} );
+
+		test( 'shows N/A in the Order ID column for rows without an order', () => {
+			mockHiddenColumns( [] );
+			mockUseTransactions.mockReturnValue( {
+				transactions: [
+					{
+						...getMockTransactions()[ 2 ],
+						order: null as unknown as OrderDetails,
+					},
+				],
+				isLoading: false,
+				transactionsError: undefined,
+			} );
+
+			render( <TransactionsList /> );
+
+			const transactionsTable = screen.getByRole( 'table', {
+				name: 'Transactions',
+			} );
+			const row = within(
+				transactionsTable
+			).getByRole< HTMLTableRowElement >( 'row', {
+				name: /Best customer/,
+			} );
+			const orderIdHeader = within(
+				transactionsTable
+			).getByRole< HTMLTableCellElement >( 'columnheader', {
+				name: /^Order ID$/,
+			} );
+			expect( row.cells[ orderIdHeader.cellIndex ] ).toHaveTextContent(
+				/^N\/A$/
+			);
+		} );
+	} );
+
 	describe( 'CSV download', () => {
 		let confirmExport: jest.MockedFunction< typeof window.confirm >;
 		let restoreConfirm: () => void;
