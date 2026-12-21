@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import apiFetch from '@wordpress/api-fetch';
 
@@ -117,13 +117,11 @@ describe( 'EmbeddedKyc Component', () => {
 		] );
 		expect( redirectTo ).not.toHaveBeenCalled();
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', {
-					name: 'Finish Stripe onboarding',
-				} )
-			);
-		} );
+		await userEvent.click(
+			screen.getByRole( 'button', {
+				name: 'Finish Stripe onboarding',
+			} )
+		);
 
 		expect( api ).toHaveBeenCalledTimes( 2 );
 		expect( api.mock.calls[ 1 ] ).toStrictEqual( [

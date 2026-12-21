@@ -2,10 +2,8 @@
 /**
  * External dependencies
  */
-import React, { useMemo } from 'react';
+import React from 'react';
 import { __ } from '@wordpress/i18n';
-import { Elements } from '@stripe/react-stripe-js';
-import { loadStripe } from '@stripe/stripe-js/pure';
 
 /**
  * Internal dependencies
@@ -19,10 +17,8 @@ import {
 	__experimentalNumberControl as NumberControl,
 } from '@wordpress/components';
 import CardBody from '../card-body';
-import PaymentRequestButtonPreview from './payment-request-button-preview';
+import ExpressCheckoutButtonsPreview from './express-checkout-buttons-preview';
 import interpolateComponents from '@automattic/interpolate-components';
-import { getExpressCheckoutConfig } from 'utils/express-checkout';
-import { ensureStripeJsScript } from 'wcpay/utils/stripe-js';
 import ExpressCheckoutSettingsNotices from './express-checkout-settings-notices';
 import {
 	usePaymentRequestButtonType,
@@ -123,18 +119,6 @@ const GeneralPaymentRequestButtonSettings = ( { type } ) => {
 	const [ theme, setTheme ] = usePaymentRequestButtonTheme();
 	const [ radius, setRadius ] = usePaymentRequestButtonBorderRadius();
 
-	const stripePromise = useMemo( () => {
-		const stripeSettings = getExpressCheckoutConfig( 'stripe' );
-		// Add the flag's Stripe.js tag first, so `loadStripe()` reuses it
-		// instead of adding the release `@stripe/stripe-js` is pinned to.
-		ensureStripeJsScript();
-		return loadStripe( stripeSettings.publishableKey, {
-			stripeAccount: stripeSettings.accountId,
-			locale: stripeSettings.locale,
-			developerTools: { assistant: { enabled: false } },
-		} );
-	}, [] );
-
 	return (
 		<CardBody className="wcpay-card-body">
 			<ExpressCheckoutSettingsNotices currentMethod={ type } />
@@ -219,22 +203,7 @@ const GeneralPaymentRequestButtonSettings = ( { type } ) => {
 					/>
 				</div>
 			</BaseControl>
-			{ /* eslint-disable-next-line @wordpress/no-base-control-with-label-without-id */ }
-			<BaseControl
-				label={ __( 'Preview', 'woocommerce-payments' ) }
-				__next40pxDefaultSize
-				__nextHasNoMarginBottom
-			>
-				<div className="payment-method-settings__option-help-text">
-					{ __(
-						'See the preview of enabled express payment buttons.',
-						'woocommerce-payments'
-					) }
-				</div>
-				<Elements stripe={ stripePromise }>
-					<PaymentRequestButtonPreview />
-				</Elements>
-			</BaseControl>
+			<ExpressCheckoutButtonsPreview />
 		</CardBody>
 	);
 };

@@ -7,10 +7,14 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 
+require_once __DIR__ . '/../helpers/trait-wcpay-checkout-endpoint-fixture.php';
+
 /**
  * WC_Payments_Express_Checkout_Button_Handler unit tests.
  */
 class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCase {
+	use WCPay_Checkout_Endpoint_Fixture;
+
 	/**
 	 * System under test.
 	 *
@@ -64,6 +68,92 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 			$this->mock_ece_button_helper,
 			$this->mock_express_checkout_ajax_handler
 		);
+	}
+
+	/**
+	 * Post-test teardown.
+	 */
+	public function tear_down() {
+		$this->tear_down_checkout_endpoint_fixture();
+
+		parent::tear_down();
+	}
+
+	public function test_scripts_register_express_checkout_but_do_not_load_it_on_the_order_received_page() {
+		$this->use_empty_cart();
+		$this->view_checkout_endpoint( [ 'order-received' => '7725' ] );
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertNotFalse( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'registered' ) );
+		$this->assertFalse( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertNotEmpty( $scripts->get_data( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'data' ) );
+		$this->assertNotFalse( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'registered' ) );
+		$this->assertFalse( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_express_checkout_on_the_order_pay_page_with_an_empty_order_received_argument() {
+		$this->use_empty_cart();
+		// With both endpoints in the request the assets still load: the shortcode checkout gives order-pay priority and can show the payment form.
+		$this->view_checkout_endpoint(
+			[
+				'order-pay'      => '7727',
+				'order-received' => '',
+			]
+		);
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_express_checkout_on_the_checkout_page() {
+		$this->use_empty_cart();
+		$this->view_checkout_endpoint( [] );
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+	}
+
+	public function test_scripts_load_express_checkout_for_a_product_shortcode_on_the_order_received_page() {
+		$this->use_empty_cart();
+		$product_id = $this->create_offer_product();
+		$this->view_checkout_endpoint( [ 'order-received' => '7725' ], '[product_page id="' . $product_id . '"]' . self::checkout_block_content() );
+		$handler = $this->make_express_checkout_button_handler();
+
+		[ $scripts, $styles ] = $this->run_in_fresh_registries( [ $handler, 'scripts' ] );
+
+		$this->assertTrue( $scripts->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertTrue( $styles->query( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'enqueued' ) );
+		$this->assertStringContainsString( '"button_context":"product"', $scripts->get_data( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'data' ) );
+	}
+
+	/**
+	 * The express checkout button handler as WooPayments builds it, with Google Pay on at checkout and on product pages:
+	 * the real gateway, express checkout helper and account service, with the account in a seeded cache.
+	 *
+	 * @return WC_Payments_Express_Checkout_Button_Handler
+	 */
+	private function make_express_checkout_button_handler() {
+		$account = $this->connect_test_mode_account();
+		$gateway = WC_Payments::get_gateway();
+		$this->preserve_gateway_settings( $gateway );
+		$gateway->update_option( 'express_checkout_checkout_methods', [ 'payment_request' ] );
+		$gateway->update_option( 'express_checkout_product_methods', [ 'payment_request' ] );
+		// Google Pay on, the way the merchant turns it on.
+		$google_pay = WC_Payments::get_payment_gateway_by_id( \WCPay\PaymentMethods\Configs\Definitions\GooglePayDefinition::get_id() );
+		$this->preserve_gateway_settings( $google_pay );
+		$google_pay->update_option( 'enabled', 'yes' );
+
+		$helper = new WC_Payments_Express_Checkout_Button_Helper( $gateway, $account );
+
+		return new WC_Payments_Express_Checkout_Button_Handler( $account, $gateway, $helper, new WC_Payments_Express_Checkout_Ajax_Handler( $helper ) );
 	}
 
 	public function test_filter_cart_needs_shipping_address_regular_products() {
@@ -141,6 +231,42 @@ class WC_Payments_Express_Checkout_Button_Handler_Test extends WCPAY_UnitTestCas
 		$this->assertEquals( get_bloginfo( 'name' ), $params['store_name'] );
 		// The product page has no Store API cart to carry this, so it ships localized.
 		$this->assertSame( 'off_session', $params['setup_future_usage'] );
+	}
+
+	public function test_get_express_checkout_params_remembers_wallet_availability_by_default() {
+		$this->mock_ece_button_helper->method( 'get_common_button_settings' )->willReturn( [] );
+		$this->mock_ece_button_helper->method( 'get_button_context' )->willReturn( 'checkout' );
+
+		$params = $this->system_under_test->get_express_checkout_params();
+
+		$this->assertTrue( $params['flags']['isWalletAvailabilityRemembered'] );
+	}
+
+	public function test_get_express_checkout_params_lets_the_store_turn_off_remembering_wallet_availability() {
+		$this->mock_ece_button_helper->method( 'get_common_button_settings' )->willReturn( [] );
+		$this->mock_ece_button_helper->method( 'get_button_context' )->willReturn( 'checkout' );
+		add_filter( 'wcpay_express_checkout_remember_wallet_availability', '__return_false' );
+
+		$params = $this->system_under_test->get_express_checkout_params();
+
+		$this->assertFalse( $params['flags']['isWalletAvailabilityRemembered'] );
+	}
+
+	public function test_express_checkout_params_carry_the_cart_total_for_the_button_context() {
+		$this->mock_ece_button_helper
+			->method( 'get_common_button_settings' )
+			->willReturn( [] );
+		$this->mock_ece_button_helper
+			->method( 'get_button_context' )
+			->willReturn( 'checkout' );
+		$this->mock_ece_button_helper
+			->method( 'get_cart_total_in_stripe_minor_units' )
+			->with( 'checkout' )
+			->willReturn( 3697 );
+
+		$params = $this->system_under_test->get_express_checkout_params();
+
+		$this->assertSame( 3697, $params['cart_total'] );
 	}
 
 	public function test_payment_fields_js_config_on_cart_page_with_cart_disabled() {

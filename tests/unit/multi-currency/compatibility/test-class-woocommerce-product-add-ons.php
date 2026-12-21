@@ -416,6 +416,28 @@ class WCPay_Multi_Currency_WooCommerceProductAddOns_Tests extends WCPAY_UnitTest
 		$this->assertEquals( 1, $cart_item['data']->get_meta( '_wcpay_multi_currency_addons_converted' ) );
 	}
 
+	public function test_update_product_price_takes_store_credit_from_cart_item_not_request() {
+		$product   = WC_Helper_Product::create_simple_product();
+		$cart_item = [
+			'addons'        => [],
+			'data'          => $product,
+			'quantity'      => 1,
+			'credit_amount' => '25',
+		];
+		$prices    = [
+			'price'         => 0,
+			'regular_price' => 0,
+			'sale_price'    => 0,
+		];
+		$this->mock_multi_currency->method( 'get_price' )->willReturn( 0.0 );
+		$_POST['credit_called'] = [ $product->get_id() => '-40' ];
+
+		$result = $this->woocommerce_product_add_ons->update_product_price( [], $cart_item, $prices );
+		unset( $_POST['credit_called'] );
+
+		$this->assertSame( 25.0, $result['price'] );
+	}
+
 	public function test_get_item_data_returns_zero_price_data_correctly() {
 		$addon     = [
 			'name'       => 'checkbox',

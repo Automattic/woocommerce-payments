@@ -257,6 +257,8 @@ class WC_Payments_Express_Checkout_Button_Handler {
 					'has_subscription'            => $this->express_checkout_helper->has_subscription_product(),
 					// Product page (no cart yet) and pay-for-order (order API has no cart extension).
 					'setup_future_usage'          => $this->express_checkout_helper->get_setup_future_usage( $button_context ),
+					// Lets the classic cart and checkout buttons mount before the Store API cart arrives.
+					'cart_total'                  => $this->express_checkout_helper->get_cart_total_in_stripe_minor_units( $button_context ),
 					'is_manual_capture'           => 'yes' === $this->gateway->get_option( 'manual_capture' ),
 					'button'                      => $this->get_button_settings(),
 					'login_confirmation'          => $this->get_login_confirmation_settings(),
@@ -276,7 +278,23 @@ class WC_Payments_Express_Checkout_Button_Handler {
 					'locale'         => WC_Payments_Utils::convert_to_stripe_locale( get_locale() ),
 				],
 				'flags'  => [
-					'isEceUsingConfirmationTokens' => WC_Payments_Features::is_ece_confirmation_tokens_enabled(),
+					'isEceUsingConfirmationTokens'   => WC_Payments_Features::is_ece_confirmation_tokens_enabled(),
+					/**
+					 * Filters whether the Cart and Checkout blocks remember, in the shopper's browser, which
+					 * express checkout wallets (Apple Pay, Google Pay, Amazon Pay) the device offered, so a later
+					 * page view can show them at once while the check runs again after the page has loaded.
+					 *
+					 * Return false to check the express buttons' availability on every page view, as before.
+					 * What is stored: which wallets the device offered and when, keyed by the store's Stripe
+					 * account and the settings the check depends on (currency, enabled methods, whether the
+					 * cart saves the payment method, whether the cart is empty or priced, capture and
+					 * confirmation settings). Nothing about the shopper.
+					 *
+					 * @since 11.4.0
+					 *
+					 * @param bool $remember Whether to remember wallet availability in the browser. Default true.
+					 */
+					'isWalletAvailabilityRemembered' => (bool) apply_filters( 'wcpay_express_checkout_remember_wallet_availability', true ),
 				],
 			]
 		);
@@ -302,7 +320,7 @@ class WC_Payments_Express_Checkout_Button_Handler {
 			]
 		);
 
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_EXPRESS_CHECKOUT_ECE',
 			plugins_url( 'dist/express-checkout.css', WCPAY_PLUGIN_FILE ),
 			[],
@@ -314,7 +332,14 @@ class WC_Payments_Express_Checkout_Button_Handler {
 
 		wp_set_script_translations( 'WCPAY_EXPRESS_CHECKOUT_ECE', 'woocommerce-payments' );
 
-		wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		// The order-received page is a checkout endpoint with no checkout form, so no button renders there, and the
+		// script would only load Stripe.js. The assets stay registered, as before, for code that depends on them. A
+		// product shortcode on the checkout page still gets its button. A product offer rendered later, from a thank-you
+		// hook, gets none: unlike the WooPay button, it never had a working product button on the receipt.
+		if ( ! WC_Payments_Utils::is_order_receipt_page() || $this->express_checkout_helper->is_product() ) {
+			wp_enqueue_style( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+			wp_enqueue_script( 'WCPAY_EXPRESS_CHECKOUT_ECE' );
+		}
 
 		Fraud_Prevention_Service::maybe_append_fraud_prevention_token();
 

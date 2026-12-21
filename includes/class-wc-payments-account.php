@@ -2240,11 +2240,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 		$is_test_mode           = in_array( $setup_mode, [ 'test', 'test_drive' ], true );
 		$account_already_exists = isset( $onboarding_data['url'] ) && false === $onboarding_data['url'];
 
-		// Only store the 'woopay_enabled_by_default' flag in a transient, to be enabled later, if
-		// it should be enabled and the account doesn't already exist, or we are in test mode.
-		if ( $should_enable_woopay && ( ! $account_already_exists || $is_test_mode ) ) {
-			set_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, $should_enable_woopay, DAY_IN_SECONDS );
-		}
+		// Only keep the 'woopay_enabled_by_default' flag, to be enabled later, if it should be enabled and
+		// the account doesn't already exist, or we are in test mode.
+		$keep_woopay_default = $should_enable_woopay && ( ! $account_already_exists || $is_test_mode );
 
 		// If an account already exists for this site and/or there is no need for KYC verifications, we're done.
 		// Our platform will respond with a `false` URL in this case.
@@ -2269,6 +2267,9 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 				$this->onboarding_service->update_enabled_payment_methods_ids( $gateway, $capabilities );
 			}
 
+			// After the selection, which may turn WooPay off and clear the flag.
+			$this->store_woopay_enabled_by_default( $keep_woopay_default );
+
 			// Store a state after completing KYC for tracks. This is stored temporarily in option because
 			// user might not have agreed to TOS yet.
 			update_option( '_wcpay_onboarding_stripe_connected', [ 'is_existing_stripe_account' => true ] );
@@ -2284,6 +2285,8 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 			);
 		}
 
+		$this->store_woopay_enabled_by_default( $keep_woopay_default );
+
 		// Save the onboarding state for a day.
 		// This is used to verify the state when finalizing the onboarding and connecting the account.
 		// On finalizing the onboarding, the transient gets deleted.
@@ -2293,9 +2296,28 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	}
 
 	/**
+	 * Stores the WooPay default flag for the success page, or drops one an earlier onboarding session left.
+	 *
+	 * @param bool $enabled Whether WooPay should be enabled when the merchant lands on the success page.
+	 */
+	private function store_woopay_enabled_by_default( bool $enabled ): void {
+		if ( $enabled ) {
+			set_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+		} else {
+			delete_transient( self::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
+		}
+	}
+
+	/**
 	 * Activates WooPay when visiting the KYC success page and woopay_enabled_by_default transient is set to true.
+	 *
+	 * Applies only when a store manager loads the success page in wp-admin, not on AJAX requests.
 	 */
 	public function maybe_activate_woopay() {
+		if ( wp_doing_ajax() || ! current_user_can( 'manage_woocommerce' ) ) {
+			return;
+		}
+
 		if ( ! isset( $_GET['wcpay-connection-success'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
 			return;
 		}
