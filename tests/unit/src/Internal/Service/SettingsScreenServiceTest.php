@@ -836,9 +836,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	public function test_fraud_protection_view_config_places_every_field(): void {
 		$in_form   = $this->get_fields_in_cards( $this->sut->get_fraud_protection_view_config( $this->create_config() ) );
 		$field_ids = array_column( $this->sut->get_fraud_protection_fields(), 'id' );
-		$this->assertNotEmpty( $field_ids );
-		sort( $in_form );
-		sort( $field_ids );
+		$this->assertSame( [ 'fraud_prevention_proxy_support', 'advanced_fraud_protection_settings' ], $field_ids );
 		$this->assertSame( $field_ids, $in_form );
 	}
 

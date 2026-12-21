@@ -756,12 +756,18 @@ class SettingsScreenService {
 	/**
 	 * Gets the fields of the advanced fraud protection sub-page.
 	 *
-	 * The rules are one field: the script module renders the existing rule cards, which edit the ruleset together.
+	 * Shopper IP source and the rules are separate fields so changing proxy support saves
+	 * independently without re-sending the ruleset.
 	 *
 	 * @return array[]
 	 */
 	public function get_fraud_protection_fields(): array {
 		return [
+			[
+				'id'    => 'fraud_prevention_proxy_support',
+				'type'  => 'boolean',
+				'label' => __( 'Shopper IP source', 'woocommerce-payments' ),
+			],
 			[
 				'id'    => 'advanced_fraud_protection_settings',
 				'label' => __( 'Advanced fraud protection', 'woocommerce-payments' ),
@@ -770,13 +776,13 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Lays out the advanced fraud protection sub-page. The rule cards are the field's own cards.
+	 * Lays out the advanced fraud protection sub-page. The rule cards are the fields' own cards.
 	 *
 	 * @param mixed $config The View Config container.
 	 * @return mixed
 	 */
 	public function get_fraud_protection_view_config( $config ) {
-		return $this->merge_form_config( $config, [ 'advanced_fraud_protection_settings' ], 'none' );
+		return $this->merge_form_config( $config, [ 'fraud_prevention_proxy_support', 'advanced_fraud_protection_settings' ], 'none' );
 	}
 
 	/**
@@ -861,6 +867,10 @@ class SettingsScreenService {
 				'label' => $definition['title'],
 			];
 		}
+		$entities[] = [
+			'name'  => self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ),
+			'label' => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+		];
 		return $entities;
 	}
 

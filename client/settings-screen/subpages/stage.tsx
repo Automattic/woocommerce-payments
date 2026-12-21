@@ -180,6 +180,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		setNotice( undefined );
 		try {
 			await save();
+			window.wcpaySettingsScreen?.afterSave?.[ name ]?.( data ?? {} );
 			invalidateResolution( 'getEntityRecord', [
 				kind,
 				recordId,

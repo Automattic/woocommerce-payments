@@ -9,6 +9,8 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { getFieldParts, FieldParts } from './field-parts';
+import { afterSaveFraudRules } from './fraud-rules';
+import type { Settings } from './shared';
 import './style.scss';
 
 declare global {
@@ -27,13 +29,19 @@ declare global {
 		wcpaySettingsScreen?: {
 			fieldParts: Record< string, FieldParts >;
 			useNavigate?: () => ( options: { to: string } ) => void;
+			afterSave?: Record< string, ( data: Settings ) => void >;
 		};
 	}
 }
 
-const { kind, baseURL, entities } = wcpaySettingsScreenConfig;
+const { kind, baseURL, recordId, entities } = wcpaySettingsScreenConfig;
 const fieldParts = getFieldParts();
-window.wcpaySettingsScreen = { fieldParts };
+window.wcpaySettingsScreen = {
+	fieldParts,
+	afterSave: {
+		[ `${ recordId }/fraud-protection` ]: afterSaveFraudRules,
+	},
+};
 
 // WooCommerce shows the main page's entity, so the entities are registered before the screen loads.
 // Sub-pages are named after their path below the main page and shown by WooPayments' own route

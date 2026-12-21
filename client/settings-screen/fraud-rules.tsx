@@ -10,6 +10,7 @@ import { __ } from '@wordpress/i18n';
 import InlineNotice from 'wcpay/components/inline-notice';
 import RuleCardInfoNoticesContext from '../settings/fraud-protection/advanced-settings/rule-card-notice-context';
 import FraudPreventionSettingsContext from '../settings/fraud-protection/advanced-settings/context';
+import ShopperIPSourceSection from '../settings/fraud-protection/advanced-settings/sections/shopper-ip-source';
 import AVSMismatchRuleCard from '../settings/fraud-protection/advanced-settings/cards/avs-mismatch';
 import CVCVerificationRuleCard from '../settings/fraud-protection/advanced-settings/cards/cvc-verification';
 import InternationalIPAddressRuleCard from '../settings/fraud-protection/advanced-settings/cards/international-ip-address';
@@ -28,6 +29,7 @@ import {
 } from '../settings/fraud-protection/advanced-settings/constants';
 import {
 	readRuleset,
+	syncAvsFailureFlag,
 	writeRuleset,
 } from '../settings/fraud-protection/advanced-settings/utils';
 import {
@@ -40,6 +42,11 @@ type Ruleset = FraudProtectionRule[] | string;
 
 const getRuleset = ( item: Settings ) =>
 	item.advanced_fraud_protection_settings as Ruleset;
+
+// Tracks pre-conversion validation errors by edited ruleset array identity so
+// `writeRuleset()` rounding/omission (e.g. $2.01 vs $2.00, or max items = 0)
+// cannot mask an invalid draft from `DataForm`'s `useFormValidity`.
+const draftValidationErrors = new WeakMap< object, string | null >();
 
 /**
  * Reads the rules being edited, which can include a threshold rule without limits yet.
@@ -66,28 +73,10 @@ export const readEditedRuleset = ( ruleset: Ruleset ): ProtectionSettingsUI => {
 	return settings;
 };
 
-/** Turns the edited rules into settings edits, setting the protection level the way the existing page saves it. */
-export const getRulesEdits = ( settings: ProtectionSettingsUI ): Settings => {
-	const ruleset = writeRuleset( settings );
-
-	return {
-		advanced_fraud_protection_settings: ruleset,
-		current_protection_level:
-			ruleset.length > 0
-				? ProtectionLevel.ADVANCED
-				: ProtectionLevel.BASIC,
-	};
-};
-
-/** The first validation error of the edited rules, using the existing page's validators. */
-export const getRulesError = ( item: Settings ): string | null => {
-	if ( getRuleset( item ) === 'error' ) {
-		return __(
-			'There was an error retrieving your fraud protection settings.',
-			'woocommerce-payments'
-		);
-	}
-	const settings = readEditedRuleset( getRuleset( item ) );
+/** Validates the live UI draft before `writeRuleset()` converts or truncates values. */
+export const validateProtectionSettingsUI = (
+	settings: ProtectionSettingsUI
+): string | null => {
 	let error: string | null = null;
 	const setError = ( message: React.SetStateAction< string | null > ) => {
 		error = typeof message === 'function' ? message( error ) : message;
@@ -107,18 +96,101 @@ export const getRulesError = ( item: Settings ): string | null => {
 	return error;
 };
 
+/** Turns the edited rules into settings edits, setting the protection level the way the existing page saves it. */
+export const getRulesEdits = ( settings: ProtectionSettingsUI ): Settings => {
+	const ruleset = writeRuleset( settings );
+
+	return {
+		advanced_fraud_protection_settings: ruleset,
+		current_protection_level:
+			ruleset.length > 0
+				? ProtectionLevel.ADVANCED
+				: ProtectionLevel.BASIC,
+	};
+};
+
+/** The first validation error of the edited rules, using the existing page's validators. */
+export const getRulesError = ( item: Settings ): string | null => {
+	const ruleset = getRuleset( item );
+	if ( ruleset === 'error' ) {
+		return __(
+			'There was an error retrieving your fraud protection settings.',
+			'woocommerce-payments'
+		);
+	}
+	if ( Array.isArray( ruleset ) && draftValidationErrors.has( ruleset ) ) {
+		return draftValidationErrors.get( ruleset ) ?? null;
+	}
+	return validateProtectionSettingsUI( readEditedRuleset( ruleset ) );
+};
+
+/** Keeps the cached AVS failure flag in sync after saving the fraud protection sub-page. */
+export const afterSaveFraudRules = ( data: Settings ): void => {
+	const savedRules = data.advanced_fraud_protection_settings;
+	if ( Array.isArray( savedRules ) ) {
+		syncAvsFailureFlag( savedRules as FraudProtectionRule[] );
+	}
+};
+
+/** The existing Shopper IP source section, editing `fraud_prevention_proxy_support` independently of the ruleset. */
+export const ShopperIPSource = ( { data, onChange }: EditProps ) => {
+	const proxySupportUI = data.fraud_prevention_proxy_support !== false;
+	const proxySupportDisabled =
+		data.advanced_fraud_protection_settings === 'error';
+
+	return (
+		<FraudPreventionSettingsContext.Provider
+			value={ {
+				protectionSettingsUI: {},
+				setProtectionSettingsUI: () => null,
+				proxySupportUI,
+				setProxySupportUI: ( action ) => {
+					const next =
+						typeof action === 'function'
+							? action( proxySupportUI )
+							: action;
+					onChange( { fraud_prevention_proxy_support: next } );
+				},
+				proxySupportDisabled,
+				setIsDirty: () => null,
+			} }
+		>
+			<div className="wcpay-settings-screen__fraud-rules">
+				<ShopperIPSourceSection />
+			</div>
+		</FraudPreventionSettingsContext.Provider>
+	);
+};
+
 /** The existing rule cards, editing the ruleset in the settings entity. */
 export const FraudRules = ( { data, onChange }: EditProps ) => {
 	const ruleset = getRuleset( data );
 	const [ settings, setSettings ] = useState( () =>
 		readEditedRuleset( ruleset )
 	);
+	const [ savedBaseline, setSavedBaseline ] = useState( () => ( {
+		ruleset,
+		serialized: JSON.stringify( ruleset ),
+		level: data.current_protection_level,
+	} ) );
+	const [ resetCount, setResetCount ] = useState( 0 );
 
-	// Keeps the edits as typed, and starts again from the ruleset when it changes elsewhere, such as on discard.
-	const [ ownRuleset, setOwnRuleset ] = useState( ruleset );
-	if ( ownRuleset !== ruleset ) {
-		setOwnRuleset( ruleset );
-		setSettings( readEditedRuleset( ruleset ) );
+	// Keeps the edits as typed while our own `onChange` propagates, and resets only when the
+	// incoming `ruleset` prop changes to a value we didn't just emit (such as on Discard or Save).
+	const [ prevPropRuleset, setPrevPropRuleset ] = useState( ruleset );
+	const [ emittedRuleset, setEmittedRuleset ] = useState( ruleset );
+	if ( ruleset !== prevPropRuleset ) {
+		setPrevPropRuleset( ruleset );
+		if ( ruleset !== emittedRuleset ) {
+			setEmittedRuleset( ruleset );
+			setSettings( readEditedRuleset( ruleset ) );
+			setSavedBaseline( {
+				ruleset,
+				serialized: JSON.stringify( ruleset ),
+				level: data.current_protection_level,
+			} );
+			setResetCount( ( count ) => count + 1 );
+		}
 	}
 
 	if ( ruleset === 'error' ) {
@@ -137,8 +209,28 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 		action: React.SetStateAction< ProtectionSettingsUI >
 	) => {
 		const next = typeof action === 'function' ? action( settings ) : action;
-		const edits = getRulesEdits( next );
-		setOwnRuleset( edits.advanced_fraud_protection_settings as Ruleset );
+		const draftError = validateProtectionSettingsUI( next );
+		let edits = getRulesEdits( next );
+		const nextRuleset = edits.advanced_fraud_protection_settings as Ruleset;
+
+		// Preserve the saved ruleset reference and protection level when a valid edit returns
+		// to the saved rules (e.g. toggling AVS on then off on an empty Advanced store).
+		if (
+			draftError === null &&
+			Array.isArray( savedBaseline.ruleset ) &&
+			JSON.stringify( nextRuleset ) === savedBaseline.serialized
+		) {
+			edits = {
+				advanced_fraud_protection_settings: savedBaseline.ruleset,
+				current_protection_level: savedBaseline.level,
+			};
+		} else if ( Array.isArray( nextRuleset ) ) {
+			draftValidationErrors.set( nextRuleset, draftError );
+		}
+
+		setEmittedRuleset(
+			edits.advanced_fraud_protection_settings as Ruleset
+		);
 		setSettings( next );
 		onChange( edits );
 	};
@@ -148,14 +240,17 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 			value={ {
 				protectionSettingsUI: settings,
 				setProtectionSettingsUI,
-				proxySupportUI: true,
+				proxySupportUI: data.fraud_prevention_proxy_support !== false,
 				setProxySupportUI: () => null,
 				proxySupportDisabled: false,
 				setIsDirty: () => null,
 			} }
 		>
 			<RuleCardInfoNoticesContext.Provider value={ true }>
-				<div className="wcpay-settings-screen__fraud-rules">
+				<div
+					key={ resetCount }
+					className="wcpay-settings-screen__fraud-rules"
+				>
 					<AVSMismatchRuleCard />
 					<InternationalIPAddressRuleCard />
 					<IPAddressMismatchRuleCard />

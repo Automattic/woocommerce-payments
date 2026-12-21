@@ -2,13 +2,18 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
-import { FraudRules, getRulesError } from '../fraud-rules';
+import {
+	afterSaveFraudRules,
+	FraudRules,
+	getRulesError,
+	ShopperIPSource,
+} from '../fraud-rules';
 
 const avsRule = {
 	key: 'avs_verification',
@@ -123,7 +128,9 @@ describe( 'FraudRules', () => {
 		// Simulate Discard changes restoring the saved empty ruleset.
 		rerender( <FraudRules data={ initialData } onChange={ onChange } /> );
 
-		expect( avsToggle ).not.toBeChecked();
+		expect(
+			screen.getByLabelText( 'Enable AVS Mismatch filter' )
+		).not.toBeChecked();
 	} );
 
 	it( 'shows the load error instead of the rules', () => {
@@ -142,6 +149,222 @@ describe( 'FraudRules', () => {
 		expect(
 			screen.queryByLabelText( 'Enable AVS Mismatch filter' )
 		).not.toBeInTheDocument();
+	} );
+
+	const getPriceInput = ( label: string ) =>
+		within(
+			screen.getByText( label, { selector: 'label' } )
+				.parentElement as HTMLElement
+		).getByRole( 'textbox' );
+
+	it( 'keeps Save invalid for reversed purchase price ($2.01/$2.00) and order items (2/0) until corrected or discarded', async () => {
+		const initialData: Record< string, unknown > = {
+			advanced_fraud_protection_settings: [],
+			current_protection_level: 'basic',
+		};
+		let latestData: Record< string, unknown > = initialData;
+		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
+			latestData = { ...latestData, ...edits };
+		} );
+		const { rerender } = render(
+			<FraudRules data={ latestData } onChange={ onChange } />
+		);
+
+		// Enable Purchase Price Threshold and enter $2.01 min / $2.00 max.
+		await userEvent.click(
+			screen.getByLabelText( 'Enable Purchase Price Threshold filter' )
+		);
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+
+		await userEvent.type(
+			getPriceInput( 'Minimum purchase price' ),
+			'2.01'
+		);
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await userEvent.type(
+			getPriceInput( 'Maximum purchase price' ),
+			'2.00'
+		);
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+
+		expect( getRulesError( latestData ) ).toBe(
+			'Maximum purchase price must be greater than the minimum purchase price.'
+		);
+
+		// Correct the price range so validation passes again.
+		const maxPriceInput = getPriceInput( 'Maximum purchase price' );
+		await userEvent.clear( maxPriceInput );
+		await userEvent.type( maxPriceInput, '5.00' );
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		expect( getRulesError( latestData ) ).toBeNull();
+
+		// Enable Order Items Threshold and verify blank-both-fields a11y + reversed 2/0 range.
+		await userEvent.click(
+			screen.getByLabelText( 'Enable Order Items Threshold filter' )
+		);
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+
+		const minItemsInput = screen.getByLabelText(
+			'Minimum items per order'
+		);
+		const maxItemsInput = screen.getByLabelText(
+			'Maximum items per order'
+		);
+		expect( minItemsInput ).toHaveAccessibleDescription(
+			expect.stringContaining(
+				'An item range must be set for this filter to take effect.'
+			)
+		);
+		expect( maxItemsInput ).toHaveAccessibleDescription(
+			expect.stringContaining(
+				'An item range must be set for this filter to take effect.'
+			)
+		);
+
+		await userEvent.type( minItemsInput, '2' );
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await userEvent.type( maxItemsInput, '0' );
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+
+		expect( getRulesError( latestData ) ).toBe(
+			'Maximum item count must be greater than the minimum item count on the "Order Item Threshold" rule.'
+		);
+
+		// Discarding restores the saved record and clears validation errors.
+		latestData = initialData;
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		expect( getRulesError( latestData ) ).toBeNull();
+	} );
+
+	it( 'resets Purchase Price Threshold input values when discarded', async () => {
+		const savedPriceRule = {
+			key: 'purchase_price_threshold',
+			outcome: 'block',
+			check: {
+				key: 'order_total',
+				operator: 'less_than',
+				value: '1200|usd',
+			},
+		};
+		const savedData: Record< string, unknown > = {
+			advanced_fraud_protection_settings: [ savedPriceRule ],
+			current_protection_level: 'advanced',
+		};
+		let latestData: Record< string, unknown > = savedData;
+		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
+			latestData = { ...latestData, ...edits };
+		} );
+		const { rerender } = render(
+			<FraudRules data={ latestData } onChange={ onChange } />
+		);
+
+		const minInput = getPriceInput( 'Minimum purchase price' );
+		expect( minInput ).toHaveValue( '12' );
+
+		await userEvent.clear( minInput );
+		await userEvent.type( minInput, '20' );
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		expect( getPriceInput( 'Minimum purchase price' ) ).toHaveValue( '20' );
+
+		// Simulate Discard restoring the saved record.
+		rerender( <FraudRules data={ savedData } onChange={ onChange } /> );
+		expect( getPriceInput( 'Minimum purchase price' ) ).toHaveValue( '12' );
+	} );
+
+	it( 'preserves Advanced protection level when toggling AVS on then off on an empty Advanced store', async () => {
+		const initialRules: unknown[] = [];
+		const initialData: Record< string, unknown > = {
+			advanced_fraud_protection_settings: initialRules,
+			current_protection_level: 'advanced',
+		};
+		let latestData: Record< string, unknown > = initialData;
+		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
+			latestData = { ...latestData, ...edits };
+		} );
+		const { rerender } = render(
+			<FraudRules data={ latestData } onChange={ onChange } />
+		);
+
+		const avsToggle = screen.getByLabelText( 'Enable AVS Mismatch filter' );
+		await userEvent.click( avsToggle );
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await userEvent.click( avsToggle );
+
+		expect( onChange ).toHaveBeenLastCalledWith( {
+			advanced_fraud_protection_settings: initialRules,
+			current_protection_level: 'advanced',
+		} );
+	} );
+} );
+
+describe( 'ShopperIPSource', () => {
+	it( 'edits fraud_prevention_proxy_support independently and disables on load error', async () => {
+		const onChange = jest.fn();
+		const { rerender } = render(
+			<ShopperIPSource
+				data={ {
+					fraud_prevention_proxy_support: true,
+					advanced_fraud_protection_settings: [],
+				} }
+				onChange={ onChange }
+			/>
+		);
+
+		const strictRadio = screen.getByRole( 'radio', {
+			name: /Use the direct connection IP only/,
+		} );
+		expect( strictRadio ).toBeEnabled();
+		await userEvent.click( strictRadio );
+
+		expect( onChange ).toHaveBeenCalledWith( {
+			fraud_prevention_proxy_support: false,
+		} );
+
+		rerender(
+			<ShopperIPSource
+				data={ {
+					fraud_prevention_proxy_support: true,
+					advanced_fraud_protection_settings: 'error',
+				} }
+				onChange={ onChange }
+			/>
+		);
+		expect( strictRadio ).toBeDisabled();
+	} );
+} );
+
+describe( 'afterSaveFraudRules', () => {
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
+	} );
+
+	it( 'only updates declineOnAVSFailure when it was already true', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				fraudProtection: { declineOnAVSFailure: false },
+			},
+		};
+		afterSaveFraudRules( {
+			advanced_fraud_protection_settings: [ avsRule ],
+		} );
+		expect(
+			wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
+		).toBe( false );
+
+		wcpaySettings.accountStatus.fraudProtection = {
+			declineOnAVSFailure: true,
+			declineOnCVCFailure: false,
+		};
+		afterSaveFraudRules( {
+			advanced_fraud_protection_settings: [],
+		} );
+		expect(
+			wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
+		).toBe( false );
 	} );
 } );
 
