@@ -20,15 +20,12 @@ import WooPayFileUpload from '../settings/express-checkout-settings/file-upload'
 import WooPayPreview from '../settings/express-checkout-settings/woopay-preview';
 import type { EditProps, Settings } from './shared';
 
-// Set for the existing WooPay settings, but not typed in the globals.
-const woopayConfig = wcpaySettings as typeof wcpaySettings & {
-	woopayAppearance?: unknown;
-	woopayFontRules?: unknown;
-	isWooPayGlobalThemeSupportEligible?: boolean | string;
-};
-
 export const isWooPayGlobalThemeSupportEligible = () =>
-	Boolean( woopayConfig.isWooPayGlobalThemeSupportEligible );
+	Boolean( wcpaySettings.isWooPayGlobalThemeSupportEligible );
+
+const globalThemeCheckboxId =
+	'wcpay-settings-screen-woopay-global-theme-support';
+const globalThemeBetaBadgeId = `${ globalThemeCheckboxId }-beta`;
 
 /**
  * Checkbox with an inline `Beta` badge. DataForm field labels are plain strings, so a custom Edit
@@ -40,9 +37,11 @@ export const WooPayGlobalThemeSupportControl = ( {
 }: EditProps ) => (
 	<Stack direction="row" align="start" gap="xs">
 		<CheckboxControl
+			id={ globalThemeCheckboxId }
 			className="wcpay-settings-screen__beta-checkbox"
 			checked={ data.is_woopay_global_theme_support_enabled === true }
 			disabled={ data.is_woopay_enabled !== true }
+			aria-describedby={ `${ globalThemeCheckboxId }__help ${ globalThemeBetaBadgeId }` }
 			onChange={ ( value: boolean ) =>
 				onChange( { is_woopay_global_theme_support_enabled: value } )
 			}
@@ -63,13 +62,15 @@ export const WooPayGlobalThemeSupportControl = ( {
 			}
 			__nextHasNoMarginBottom
 		/>
-		<Badge intent="informational">
+		<Badge id={ globalThemeBetaBadgeId } intent="informational">
 			{ __( 'Beta', 'woocommerce-payments' ) }
 		</Badge>
 	</Stack>
 );
 
 const maxRadius = 30;
+const borderRadiusControlId = 'wcpay-settings-screen-border-radius';
+const borderRadiusHelpId = `${ borderRadiusControlId }__help`;
 
 /** The corner radius of the express checkout buttons, as a slider with a number input. */
 export const BorderRadiusControl = ( { data, onChange }: EditProps ) => {
@@ -84,7 +85,7 @@ export const BorderRadiusControl = ( { data, onChange }: EditProps ) => {
 	};
 	return (
 		<BaseControl
-			id="wcpay-settings-screen-border-radius"
+			id={ borderRadiusControlId }
 			label={ __( 'Corner radius', 'woocommerce-payments' ) }
 			help={ __(
 				'Controls the corner roundness of express payment buttons.',
@@ -92,11 +93,16 @@ export const BorderRadiusControl = ( { data, onChange }: EditProps ) => {
 			) }
 			__nextHasNoMarginBottom
 		>
-			<div className="wcpay-settings-screen__border-radius">
+			<div
+				className="wcpay-settings-screen__border-radius"
+				role="group"
+				aria-label={ __( 'Corner radius', 'woocommerce-payments' ) }
+				aria-describedby={ borderRadiusHelpId }
+			>
 				<RangeControl
 					label={ __(
 						/* translators: Label for an input slider, hidden from view. Intended for accessibility. */
-						'Border radius, slider',
+						'Corner radius, slider',
 						'woocommerce-payments'
 					) }
 					hideLabelFromVision
@@ -109,13 +115,14 @@ export const BorderRadiusControl = ( { data, onChange }: EditProps ) => {
 					__next40pxDefaultSize
 				/>
 				<NumberControl
-					id="wcpay-settings-screen-border-radius"
+					id={ borderRadiusControlId }
 					label={ __(
 						/* translators: Label for a number input, hidden from view. Intended for accessibility. */
-						'Border radius, number input',
+						'Corner radius, number input',
 						'woocommerce-payments'
 					) }
 					hideLabelFromVision
+					aria-describedby={ borderRadiusHelpId }
 					value={ radius }
 					min={ 0 }
 					max={ maxRadius }
@@ -165,8 +172,8 @@ export const WooPayCheckoutPreview = ( { item }: { item: Settings } ) => {
 				storeName={ wcSettings.siteTitle }
 				storeLogo={ item.woopay_store_logo }
 				customMessage={ item.woopay_custom_message }
-				appearance={ isThemed ? woopayConfig.woopayAppearance : null }
-				fontRules={ isThemed ? woopayConfig.woopayFontRules : null }
+				appearance={ isThemed ? wcpaySettings.woopayAppearance : null }
+				fontRules={ isThemed ? wcpaySettings.woopayFontRules : null }
 			/>
 		</BaseControl>
 	);

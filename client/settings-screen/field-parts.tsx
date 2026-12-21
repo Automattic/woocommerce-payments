@@ -39,7 +39,6 @@ import {
 	isTestModeLocked,
 } from './shared';
 import TestAccountNotice from './test-account-notice';
-import { getCurrentEntityName } from './settings-registry';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRulesLink } from './unsaved-changes-navigation';
 
@@ -64,6 +63,37 @@ export type FieldParts = {
 	setValue?: ( args: { item: Settings; value: unknown } ) => Settings;
 };
 
+const expressCheckoutMethods = [
+	'woopay',
+	'payment_request',
+	'amazon_pay',
+] as const;
+
+type ExpressCheckoutMethod = ( typeof expressCheckoutMethods )[ number ];
+
+const isExpressMethodEnabled = ( method: string, item: Settings ): boolean => {
+	if ( method === 'woopay' ) {
+		return item.is_woopay_enabled === true;
+	}
+	if ( method === 'payment_request' ) {
+		return item.is_payment_request_enabled === true;
+	}
+	if ( method === 'amazon_pay' ) {
+		return (
+			Array.isArray( item.enabled_payment_method_ids ) &&
+			item.enabled_payment_method_ids.includes( 'amazon_pay' )
+		);
+	}
+	return false;
+};
+
+const isLockedInPaymentMethodsList = (
+	method: string,
+	item: Settings
+): boolean =>
+	( method === 'payment_request' || method === 'amazon_pay' ) &&
+	item.is_express_checkout_in_payment_methods_enabled === true;
+
 /** Shows an express checkout at one location, stored as the method's ID in that location's list of methods. */
 export const expressCheckoutLocation = (
 	method: string,
@@ -73,7 +103,18 @@ export const expressCheckoutLocation = (
 	const methods = ( item: Settings ) =>
 		Array.isArray( item[ key ] ) ? ( item[ key ] as string[] ) : [];
 	return {
-		getValue: ( { item } ) => methods( item ).includes( method ),
+		isDisabled: ( { item } ) =>
+			! isExpressMethodEnabled( method, item ) ||
+			isLockedInPaymentMethodsList( method, item ),
+		getValue: ( { item } ) => {
+			if ( isLockedInPaymentMethodsList( method, item ) ) {
+				return location === 'checkout';
+			}
+			return (
+				isExpressMethodEnabled( method, item ) &&
+				methods( item ).includes( method )
+			);
+		},
 		setValue: ( { item, value } ) => ( {
 			[ key ]: [
 				...methods( item ).filter( ( entry ) => entry !== method ),
@@ -85,7 +126,7 @@ export const expressCheckoutLocation = (
 
 const getExpressCheckoutLocations = (): Record< string, FieldParts > =>
 	Object.fromEntries(
-		[ 'woopay', 'payment_request', 'amazon_pay' ].flatMap( ( method ) =>
+		expressCheckoutMethods.flatMap( ( method ) =>
 			[ 'product', 'cart', 'checkout' ].map( ( location ) => [
 				`${ method }_on_${ location }`,
 				expressCheckoutLocation( method, location ),
@@ -425,65 +466,55 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 } );
 
 const getExpressCheckoutParts = (): Record< string, FieldParts > => {
-	const methodNames: Record< string, string > = {
+	const methodNames: Record< ExpressCheckoutMethod, string > = {
 		woopay: __( 'WooPay', 'woocommerce-payments' ),
-		payment_request: __(
-			'Apple Pay and Google Pay',
-			'woocommerce-payments'
-		),
+		payment_request: __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
 		amazon_pay: __( 'Amazon Pay', 'woocommerce-payments' ),
 	};
-	const placementDescriptions = Object.fromEntries(
-		Object.entries( methodNames ).map( ( [ method, name ] ) => [
-			`${ method }_placement_description`,
-			{
-				render: () => (
-					<CardDescription
-						text={ sprintf(
-							/* translators: %s: express checkout name, such as WooPay. */
-							__(
-								'Choose where %s buttons appear in your store.',
-								'woocommerce-payments'
-							),
-							name
-						) }
-					/>
-				),
-			},
+	const cardDescriptions = Object.fromEntries(
+		expressCheckoutMethods.flatMap( ( method ) => [
+			[
+				`${ method }_placement_description`,
+				{
+					render: () => (
+						<CardDescription
+							text={ sprintf(
+								/* translators: %s: express checkout name, such as WooPay. */
+								__(
+									'Choose where %s buttons appear in your store.',
+									'woocommerce-payments'
+								),
+								methodNames[ method ]
+							) }
+						/>
+					),
+				},
+			],
+			[
+				`${ method }_button_style_description`,
+				{
+					render: () => (
+						<CardDescription
+							text={ sprintf(
+								/* translators: %s: express checkout name, such as WooPay. */
+								__(
+									'Configure the display of %s buttons on your store.',
+									'woocommerce-payments'
+								),
+								methodNames[ method ]
+							) }
+						/>
+					),
+				},
+			],
 		] )
 	);
 
-	const storePages = (
-		window.wcSettings as unknown as
-			| {
-					storePages?: {
-						privacy?: { permalink?: string };
-						terms?: { permalink?: string };
-					};
-			  }
-			| undefined
-	 )?.storePages;
+	const storePages =
+		typeof wcSettings !== 'undefined' ? wcSettings.storePages : undefined;
 
 	return {
-		...placementDescriptions,
-		button_style_description: {
-			render: () => (
-				<CardDescription
-					text={ sprintf(
-						/* translators: %s: express checkout name, such as WooPay. */
-						__(
-							'Configure the display of %s buttons on your store.',
-							'woocommerce-payments'
-						),
-						methodNames[
-							getCurrentEntityName() === 'woopayments/woopay'
-								? 'woopay'
-								: 'payment_request'
-						]
-					) }
-				/>
-			),
-		},
+		...cardDescriptions,
 		payment_request_button_type: {
 			description: __(
 				'Select a button label that fits best with the flow of purchase or payment experience on your store.',

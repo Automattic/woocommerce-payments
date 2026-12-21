@@ -346,6 +346,9 @@ class WC_Payments_Admin_Settings {
 	/**
 	 * Returns the URL of the configuration screen for this gateway, for use in internal links.
 	 *
+	 * When the experimental settings screen is available, a `method` query arg resolves to that
+	 * method's express checkout sub-page (or the main settings page for unknown methods).
+	 *
 	 * @param array $query_args Optional additional query args to append to the URL.
 	 *
 	 * @return string URL of the configuration screen for this gateway

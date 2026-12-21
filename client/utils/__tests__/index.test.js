@@ -34,11 +34,19 @@ describe( 'Utilities', () => {
 
 	describe( 'when the new settings screen is enabled', () => {
 		const originalWcpaySettings = global.wcpaySettings;
+		const paymentMethodSettingsUrls = {
+			woopay: 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			payment_request:
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
+			amazon_pay:
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
+		};
 
 		beforeEach( () => {
 			global.wcpaySettings = {
 				...originalWcpaySettings,
 				isSettingsScreenEnabled: true,
+				paymentMethodSettingsUrls,
 			};
 		} );
 		afterEach( () => {
@@ -52,12 +60,12 @@ describe( 'Utilities', () => {
 			);
 		} );
 
-		test( 'opens express checkout customisation on its sub-page', () => {
+		test( 'opens express checkout customisation on its server-provided sub-page URL', () => {
 			expect( getPaymentMethodSettingsUrl( 'payment_request' ) ).toEqual(
-				'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Fapple-pay-google-pay'
+				paymentMethodSettingsUrls.payment_request
 			);
 			expect( getPaymentMethodSettingsUrl( 'woopay' ) ).toEqual(
-				'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Fwoopay'
+				paymentMethodSettingsUrls.woopay
 			);
 		} );
 
@@ -68,11 +76,14 @@ describe( 'Utilities', () => {
 		} );
 
 		test( 'also detects the screen when wcpaySettingsScreen is set on window', () => {
-			global.wcpaySettings = originalWcpaySettings;
+			global.wcpaySettings = {
+				...originalWcpaySettings,
+				paymentMethodSettingsUrls,
+			};
 			window.wcpaySettingsScreen = { fieldParts: {} };
 
 			expect( getPaymentMethodSettingsUrl( 'amazon_pay' ) ).toEqual(
-				'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Famazon-pay'
+				paymentMethodSettingsUrls.amazon_pay
 			);
 		} );
 	} );

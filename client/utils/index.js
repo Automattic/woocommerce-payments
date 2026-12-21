@@ -230,21 +230,13 @@ export const getPaymentSettingsUrl = () => {
  *
  * @return {string} URL to the payment method's settings page.
  */
-const settingsScreenSubPages = {
-	woopay: 'woopay',
-	payment_request: 'apple-pay-google-pay',
-	amazon_pay: 'amazon-pay',
-};
-
 export const getPaymentMethodSettingsUrl = ( method ) => {
 	if ( isSettingsScreenEnabled() ) {
-		if ( settingsScreenSubPages[ method ] ) {
-			return getAdminUrl( {
-				page: 'wc-settings-screen-wp-admin',
-				p: `/settings/payments/woopayments/${ settingsScreenSubPages[ method ] }`,
-			} );
-		}
-		return getPaymentSettingsUrl();
+		const url =
+			typeof wcpaySettings !== 'undefined'
+				? wcpaySettings?.paymentMethodSettingsUrls?.[ method ]
+				: undefined;
+		return url || getPaymentSettingsUrl();
 	}
 	return getAdminUrl( {
 		page: 'wc-settings',

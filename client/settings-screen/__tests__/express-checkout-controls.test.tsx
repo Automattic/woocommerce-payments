@@ -2,7 +2,9 @@
  * External dependencies
  */
 import React from 'react';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -10,8 +12,50 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import {
 	BorderRadiusControl,
 	isWooPayGlobalThemeSupportEligible,
+	StoreLogoControl,
+	WooPayCheckoutPreview,
 	WooPayGlobalThemeSupportControl,
 } from '../express-checkout-controls';
+import { ButtonPreview } from '../existing-controls';
+
+const mockFileUpload = jest.fn();
+const mockWooPayPreview = jest.fn();
+const mockExpressButtonsPreview = jest.fn();
+
+jest.mock(
+	'../../settings/express-checkout-settings/file-upload',
+	() => ( props: Record< string, unknown > ) => {
+		mockFileUpload( props );
+		return (
+			<button
+				type="button"
+				onClick={ () =>
+					( props.updateFileID as ( id: string ) => void )(
+						'file_uploaded'
+					)
+				}
+			>
+				Upload logo
+			</button>
+		);
+	}
+);
+
+jest.mock(
+	'../../settings/express-checkout-settings/woopay-preview',
+	() => ( props: Record< string, unknown > ) => {
+		mockWooPayPreview( props );
+		return <div data-testid="woopay-preview" />;
+	}
+);
+
+jest.mock(
+	'../../settings/express-checkout-settings/express-checkout-buttons-preview',
+	() => () => {
+		mockExpressButtonsPreview();
+		return <div data-testid="express-buttons-preview" />;
+	}
+);
 
 describe( 'BorderRadiusControl', () => {
 	const renderControl = ( onChange = jest.fn() ) => {
@@ -24,13 +68,23 @@ describe( 'BorderRadiusControl', () => {
 		return onChange;
 	};
 
-	it( 'saves the radius typed in the number input', () => {
+	it( 'saves the radius typed in the number input and links help text', () => {
 		const onChange = renderControl();
-
-		fireEvent.change(
-			screen.getByLabelText( 'Border radius, number input' ),
-			{ target: { value: '12' } }
+		const numberInput = screen.getByLabelText(
+			'Corner radius, number input'
 		);
+		const slider = screen.getByLabelText( 'Corner radius, slider' );
+		const group = screen.getByRole( 'group', { name: 'Corner radius' } );
+
+		expect( numberInput ).toHaveAccessibleDescription(
+			'Controls the corner roundness of express payment buttons.'
+		);
+		expect( group ).toHaveAccessibleDescription(
+			'Controls the corner roundness of express payment buttons.'
+		);
+		expect( group ).toContainElement( slider );
+
+		fireEvent.change( numberInput, { target: { value: '12' } } );
 
 		expect( onChange ).toHaveBeenLastCalledWith( {
 			payment_request_button_border_radius: 12,
@@ -39,7 +93,7 @@ describe( 'BorderRadiusControl', () => {
 
 	it( 'keeps the radius between 0 and 30', () => {
 		const onChange = renderControl();
-		const input = screen.getByLabelText( 'Border radius, number input' );
+		const input = screen.getByLabelText( 'Corner radius, number input' );
 
 		fireEvent.change( input, { target: { value: '45' } } );
 		expect( onChange ).toHaveBeenLastCalledWith( {
@@ -59,20 +113,21 @@ describe( 'BorderRadiusControl', () => {
 } );
 
 describe( 'WooPayGlobalThemeSupportControl', () => {
-	const wcpayConfig = wcpaySettings as typeof wcpaySettings & {
-		isWooPayGlobalThemeSupportEligible?: boolean | string;
-	};
-	const originalEligible = wcpayConfig.isWooPayGlobalThemeSupportEligible;
+	const originalEligible = wcpaySettings.isWooPayGlobalThemeSupportEligible;
 
 	afterEach( () => {
-		wcpayConfig.isWooPayGlobalThemeSupportEligible = originalEligible;
+		wcpaySettings.isWooPayGlobalThemeSupportEligible = originalEligible;
 	} );
 
-	it( 'recognizes string "1" from wp_localize_script as eligible', () => {
-		wcpayConfig.isWooPayGlobalThemeSupportEligible = '1';
-		expect( isWooPayGlobalThemeSupportEligible() ).toBe( true );
-		wcpayConfig.isWooPayGlobalThemeSupportEligible = '';
-		expect( isWooPayGlobalThemeSupportEligible() ).toBe( false );
+	it.each( [
+		[ '1', true ],
+		[ true, true ],
+		[ '', false ],
+		[ false, false ],
+		[ undefined, false ],
+	] )( 'treats eligibility %p as %p', ( value, expected ) => {
+		wcpaySettings.isWooPayGlobalThemeSupportEligible = value;
+		expect( isWooPayGlobalThemeSupportEligible() ).toBe( expected );
 	} );
 
 	it( 'disables the checkbox when WooPay is off', () => {
@@ -90,5 +145,162 @@ describe( 'WooPayGlobalThemeSupportControl', () => {
 				name: 'Enable global theme support',
 			} )
 		).toBeDisabled();
+	} );
+
+	it( 'toggles global theme support when WooPay is enabled and links the Beta badge', async () => {
+		const onChange = jest.fn();
+		render(
+			<WooPayGlobalThemeSupportControl
+				data={ {
+					is_woopay_enabled: true,
+					is_woopay_global_theme_support_enabled: false,
+				} }
+				onChange={ onChange }
+			/>
+		);
+
+		const checkbox = screen.getByRole( 'checkbox', {
+			name: 'Enable global theme support',
+		} );
+		expect( checkbox ).toBeEnabled();
+		expect( checkbox ).toHaveAccessibleDescription(
+			expect.stringContaining( 'Beta' )
+		);
+
+		await userEvent.click( checkbox );
+
+		expect( onChange ).toHaveBeenCalledWith( {
+			is_woopay_global_theme_support_enabled: true,
+		} );
+	} );
+} );
+
+describe( 'StoreLogoControl', () => {
+	beforeEach( () => {
+		mockFileUpload.mockReset();
+	} );
+
+	it( 'passes the stored logo file ID and updates on upload', async () => {
+		const onChange = jest.fn();
+		render(
+			<StoreLogoControl
+				data={ { woopay_store_logo: 'file_existing' } }
+				onChange={ onChange }
+			/>
+		);
+
+		expect( mockFileUpload ).toHaveBeenCalledWith(
+			expect.objectContaining( {
+				fieldKey: 'woopay-store-logo',
+				fileID: 'file_existing',
+				purpose: 'business_logo',
+			} )
+		);
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Upload logo' } )
+		);
+		expect( onChange ).toHaveBeenCalledWith( {
+			woopay_store_logo: 'file_uploaded',
+		} );
+	} );
+} );
+
+describe( 'WooPayCheckoutPreview', () => {
+	const originalAppearance = wcpaySettings.woopayAppearance;
+	const originalFontRules = wcpaySettings.woopayFontRules;
+	const originalSiteTitle = wcSettings.siteTitle;
+
+	beforeEach( () => {
+		mockWooPayPreview.mockReset();
+		wcpaySettings.woopayAppearance = { theme: 'night' };
+		wcpaySettings.woopayFontRules = [ { family: 'Inter' } ];
+		wcSettings.siteTitle = 'Demo Store';
+	} );
+
+	afterEach( () => {
+		wcpaySettings.woopayAppearance = originalAppearance;
+		wcpaySettings.woopayFontRules = originalFontRules;
+		wcSettings.siteTitle = originalSiteTitle;
+	} );
+
+	it( 'passes theme appearance and font rules only when global theme support is on', () => {
+		const { rerender } = render(
+			<WooPayCheckoutPreview
+				item={ {
+					woopay_store_logo: 'file_1',
+					woopay_custom_message: 'Policy text',
+					is_woopay_global_theme_support_enabled: false,
+				} }
+			/>
+		);
+
+		expect( mockWooPayPreview ).toHaveBeenLastCalledWith( {
+			storeName: 'Demo Store',
+			storeLogo: 'file_1',
+			customMessage: 'Policy text',
+			appearance: null,
+			fontRules: null,
+		} );
+
+		rerender(
+			<WooPayCheckoutPreview
+				item={ {
+					woopay_store_logo: 'file_1',
+					woopay_custom_message: 'Policy text',
+					is_woopay_global_theme_support_enabled: true,
+				} }
+			/>
+		);
+
+		expect( mockWooPayPreview ).toHaveBeenLastCalledWith( {
+			storeName: 'Demo Store',
+			storeLogo: 'file_1',
+			customMessage: 'Policy text',
+			appearance: { theme: 'night' },
+			fontRules: [ { family: 'Inter' } ],
+		} );
+	} );
+} );
+
+describe( 'ButtonPreview', () => {
+	const originalConfig = ( global as Record< string, unknown > )
+		.wcpaySettingsScreenConfig;
+
+	beforeEach( () => {
+		mockExpressButtonsPreview.mockReset();
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+		};
+	} );
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+			originalConfig;
+	} );
+
+	it( 'renders the express checkout buttons preview inside the settings registry', () => {
+		const parent = createRegistry();
+		parent.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEditedEntityRecord: () => ( { id: 'woopayments' } ),
+				hasEditsForEntityRecord: () => false,
+				isSavingEntityRecord: () => false,
+				getLastEntitySaveError: () => undefined,
+			},
+		} );
+
+		render(
+			<RegistryProvider value={ parent }>
+				<ButtonPreview />
+			</RegistryProvider>
+		);
+
+		expect(
+			screen.getByTestId( 'express-buttons-preview' )
+		).toBeInTheDocument();
+		expect( mockExpressButtonsPreview ).toHaveBeenCalledTimes( 1 );
 	} );
 } );

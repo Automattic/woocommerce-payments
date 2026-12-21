@@ -777,25 +777,40 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 
 	public function provider_get_settings_url(): array {
 		return [
-			'flag off returns classic URL'            => [
+			'flag off returns classic URL'                 => [
 				false,
 				[],
 				'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments',
 			],
-			'flag on with no args returns new URL'    => [
+			'flag on with no args returns new URL'         => [
 				true,
 				[],
 				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
-			'flag on with args preserves args'        => [
+			'flag on with args preserves args'             => [
 				true,
 				[ 'from' => 'overview' ],
 				'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments&from=overview',
 			],
-			'flag on with method returns classic URL' => [
+			'flag on with woopay method returns woopay sub-page' => [
 				true,
 				[ 'method' => 'woopay' ],
-				'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments&method=woopay',
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			],
+			'flag on with payment_request method returns apple/google sub-page' => [
+				true,
+				[ 'method' => 'payment_request' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
+			],
+			'flag on with amazon_pay method returns amazon pay sub-page' => [
+				true,
+				[ 'method' => 'amazon_pay' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
+			],
+			'flag on with unknown method returns main URL' => [
+				true,
+				[ 'method' => 'other' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
 		];
 	}

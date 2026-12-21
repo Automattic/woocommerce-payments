@@ -48,32 +48,126 @@ jest.mock(
 );
 
 describe( 'expressCheckoutLocation', () => {
-	const parts = expressCheckoutLocation( 'woopay', 'cart' );
+	const woopayCart = expressCheckoutLocation( 'woopay', 'cart' );
 
-	it( 'is on when the method is in the location’s methods', () => {
+	it( 'mirrors enabled state and stored location list for WooPay', () => {
 		expect(
-			parts.getValue?.( {
-				item: { express_checkout_cart_methods: [ 'woopay' ] },
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					express_checkout_cart_methods: [ 'woopay' ],
+				},
 			} )
 		).toBe( true );
-		expect( parts.getValue?.( { item: {} } ) ).toBe( false );
+		expect(
+			woopayCart.isDisabled?.( {
+				item: { is_woopay_enabled: true },
+			} )
+		).toBe( false );
+
+		// Disabled and shown off when WooPay itself is off, even if stored in the list.
+		expect(
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: false,
+					express_checkout_cart_methods: [ 'woopay' ],
+				},
+			} )
+		).toBe( false );
+		expect(
+			woopayCart.isDisabled?.( {
+				item: { is_woopay_enabled: false },
+			} )
+		).toBe( true );
+		expect( woopayCart.getValue?.( { item: {} } ) ).toBe( false );
 	} );
 
-	it( 'adds or removes the method and keeps the others', () => {
+	it.each( [
+		[
+			'payment_request',
+			{ is_payment_request_enabled: true },
+			{ is_payment_request_enabled: false },
+		],
+		[
+			'amazon_pay',
+			{ enabled_payment_method_ids: [ 'card', 'amazon_pay' ] },
+			{ enabled_payment_method_ids: [ 'card' ] },
+		],
+	] )(
+		'locks %s locations when disabled or when express checkout in payment methods is on',
+		( method, enabledItem, disabledItem ) => {
+			const product = expressCheckoutLocation( method, 'product' );
+			const cart = expressCheckoutLocation( method, 'cart' );
+			const checkout = expressCheckoutLocation( method, 'checkout' );
+			const allStored = {
+				express_checkout_product_methods: [ method ],
+				express_checkout_cart_methods: [ method ],
+				express_checkout_checkout_methods: [],
+			};
+
+			expect(
+				product.isDisabled?.( {
+					item: { ...disabledItem, ...allStored },
+				} )
+			).toBe( true );
+			expect(
+				product.getValue?.( {
+					item: { ...disabledItem, ...allStored },
+				} )
+			).toBe( false );
+
+			const inPaymentMethods = {
+				...enabledItem,
+				...allStored,
+				is_express_checkout_in_payment_methods_enabled: true,
+			};
+			expect( product.isDisabled?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+			expect( product.getValue?.( { item: inPaymentMethods } ) ).toBe(
+				false
+			);
+			expect( cart.isDisabled?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+			expect( cart.getValue?.( { item: inPaymentMethods } ) ).toBe(
+				false
+			);
+			expect( checkout.isDisabled?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+			expect( checkout.getValue?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+		}
+	);
+
+	it( 'adds, deduplicates, or removes the method and handles missing or non-array lists', () => {
 		const item = {
 			express_checkout_cart_methods: [ 'payment_request', 'woopay' ],
 		};
 
-		expect( parts.setValue?.( { item, value: false } ) ).toEqual( {
+		expect( woopayCart.setValue?.( { item, value: false } ) ).toEqual( {
 			express_checkout_cart_methods: [ 'payment_request' ],
 		} );
+		expect( woopayCart.setValue?.( { item, value: true } ) ).toEqual( {
+			express_checkout_cart_methods: [ 'payment_request', 'woopay' ],
+		} );
 		expect(
-			parts.setValue?.( {
-				item: { express_checkout_cart_methods: [ 'payment_request' ] },
+			woopayCart.setValue?.( {
+				item: { express_checkout_cart_methods: 'invalid' },
 				value: true,
 			} )
 		).toEqual( {
-			express_checkout_cart_methods: [ 'payment_request', 'woopay' ],
+			express_checkout_cart_methods: [ 'woopay' ],
+		} );
+		expect(
+			woopayCart.setValue?.( {
+				item: {},
+				value: false,
+			} )
+		).toEqual( {
+			express_checkout_cart_methods: [],
 		} );
 	} );
 } );

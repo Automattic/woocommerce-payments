@@ -52,6 +52,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 						[
 							'is_debug_log_enabled' => (bool) get_option( 'wcpay_settings_screen_test', false ),
 							'deposit_schedule_monthly_anchor' => '15',
+							'payment_request_button_border_radius' => '8',
 						]
 					),
 				],
@@ -103,9 +104,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
 			[
-				'is_debug_log_enabled'            => true,
-				'deposit_schedule_monthly_anchor' => 15,
-				'id'                              => 'woopayments',
+				'is_debug_log_enabled'                 => true,
+				'deposit_schedule_monthly_anchor'      => 15,
+				'payment_request_button_border_radius' => 8,
+				'id'                                   => 'woopayments',
 			],
 			$response->get_data()
 		);
@@ -360,8 +362,16 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'wcpay_test_error', $save_response->get_data()['code'] );
 	}
 
-	public function test_view_config_places_every_field_in_expected_top_level_or_card_slot(): void {
-		$config = $this->sut->get_view_config( $this->create_config() );
+	/**
+	 * @testWith [null]
+	 *           ["woopay"]
+	 *           ["payment_request"]
+	 *           ["amazon_pay"]
+	 */
+	public function test_view_config_places_every_field_in_expected_top_level_or_card_slot( ?string $method ): void {
+		$config = null === $method
+			? $this->sut->get_view_config( $this->create_config() )
+			: $this->sut->get_subpage_view_config( $this->create_config(), $method );
 		$top    = [];
 		$cards  = [];
 		foreach ( $config->merged['form']['fields'] as $entry ) {
@@ -372,12 +382,33 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			}
 		}
 
-		$this->assertSame( [ 'test_account_notice', 'account_status_notice' ], $top );
+		$this->assertSame( null === $method ? [ 'test_account_notice', 'account_status_notice' ] : [], $top );
 		$all       = array_merge( $top, $cards );
-		$field_ids = array_column( $this->sut->get_fields(), 'id' );
+		$field_ids = array_column(
+			null === $method ? $this->sut->get_fields() : $this->sut->get_subpage_fields( $method ),
+			'id'
+		);
+
+		$this->assertNotEmpty( $field_ids );
 		sort( $all );
 		sort( $field_ids );
 		$this->assertSame( $field_ids, $all );
+	}
+
+	public function test_subpage_helpers_ignore_unknown_methods_and_filters(): void {
+		$this->assertSame( [], $this->sut->get_subpage_fields( 'unknown' ) );
+		$config = $this->create_config();
+		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config, 'unknown' ) );
+		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config ) );
+
+		$filter = 'get_entity_view_config_woo_settings_payments_woopayments/unknown';
+		add_filter( $filter, [ $this->sut, 'get_subpage_view_config' ] );
+		try {
+			$result = apply_filters( $filter, $this->create_config() );
+			$this->assertSame( [], $result->merged );
+		} finally {
+			remove_filter( $filter, [ $this->sut, 'get_subpage_view_config' ] );
+		}
 	}
 
 	public function test_view_config_makes_every_card_collapsible(): void {
@@ -451,6 +482,14 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertNotFalse( has_action( 'wc-settings-screen-wp-admin_init', [ $service_enabled, 'enqueue_scripts' ] ) );
 		$this->assertSame( 15, has_action( 'admin_init', [ $service_enabled, 'maybe_redirect_classic_settings' ] ) );
 		$this->assertNotFalse( has_filter( 'wcpay_js_settings', [ $service_enabled, 'add_js_settings' ] ) );
+
+		foreach ( SettingsScreenService::EXPRESS_SUBPAGES as $method => $path ) {
+			$hook = 'get_entity_view_config_woo_settings_payments_woopayments/' . $path;
+			$this->assertNotFalse( has_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] ) );
+			$filtered = apply_filters( $hook, $this->create_config() );
+			$this->assertNotEmpty( $this->get_fields_in_cards( $filtered ), "Filter {$hook} should populate cards for {$method}." );
+			remove_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] );
+		}
 	}
 
 	public function test_register_entity_fields_registers_with_and_without_built_module(): void {
@@ -557,19 +596,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * @testWith ["woopay"]
-	 *           ["payment_request"]
-	 *           ["amazon_pay"]
-	 */
-	public function test_sub_page_view_config_places_every_field_in_a_card( string $method ): void {
-		$in_cards  = $this->get_fields_in_cards( $this->sut->get_subpage_view_config( $this->create_config(), $method ) );
-		$field_ids = array_column( $this->sut->get_subpage_fields( $method ), 'id' );
-		sort( $in_cards );
-		sort( $field_ids );
-		$this->assertSame( $field_ids, $in_cards );
-	}
-
-	/**
 	 * @dataProvider provide_classic_redirect_cases
 	 */
 	public function test_resolve_classic_redirect_url( array $query_params, ?string $expected_suffix ): void {
@@ -596,6 +622,24 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					'method'  => 'woopay',
 				],
 				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			],
+			'Apple Pay / Google Pay'        => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'payment_request',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
+			],
+			'Amazon Pay customize'          => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'amazon_pay',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
 			],
 			'unknown method falls back'     => [
 				[
@@ -729,7 +773,17 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		try {
 			set_current_screen( 'front' );
 			$this->assertTrue( SettingsScreenService::is_screen_available() );
-			$this->assertSame( [ 'isSettingsScreenEnabled' => true ], $this->sut->add_js_settings( [] ) );
+			$this->assertSame(
+				[
+					'isSettingsScreenEnabled'   => true,
+					'paymentMethodSettingsUrls' => [
+						'woopay'          => admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay' ),
+						'payment_request' => admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay' ),
+						'amazon_pay'      => admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay' ),
+					],
+				],
+				$this->sut->add_js_settings( [] )
+			);
 
 			set_current_screen( 'dashboard' );
 			if ( ! function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ) ) {
