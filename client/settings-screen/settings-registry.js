@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { createRegistry } from '@wordpress/data';
+import { store as coreStore } from '@wordpress/core-data';
 
 /**
  * Internal dependencies
@@ -17,25 +18,44 @@ import {
 } from '../data/settings/actions';
 import reducer from '../data/settings/reducer';
 
+const getScreenConfig = () =>
+	( typeof window !== 'undefined' && window.wcpaySettingsScreenConfig ) || {};
+
+/** Returns the `[ kind, name, recordId ]` tuple for the given settings entity. */
+export const getEntityTuple = ( entityName ) => {
+	const { kind = 'woo_settings_payments', recordId = 'woopayments' } =
+		getScreenConfig();
+	return [ kind, entityName ?? recordId, recordId ];
+};
+
 /** The entity of the settings page being shown, such as `woopayments` or `woopayments/woopay`. */
-export const getCurrentEntityName = () =>
-	new URLSearchParams( window.location.search )
-		.get( 'p' )
-		?.match( /^\/settings\/payments\/(.+?)\/?$/ )?.[ 1 ] ?? 'woopayments';
+export const getCurrentEntityName = () => {
+	const { recordId = 'woopayments' } = getScreenConfig();
+	return (
+		new URLSearchParams( window.location.search )
+			.get( 'p' )
+			?.match( /^\/settings\/payments\/(.+?)\/?$/ )?.[ 1 ] ?? recordId
+	);
+};
 
 /** Adapt the existing hooks without copying settings into a second store. */
-export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
+export function createSettingsRegistry( parent, entityName ) {
 	// Every page edits the same settings record.
-	const entity = [ 'woo_settings_payments', entityName, 'woopayments' ];
+	const entity = getEntityTuple( entityName );
 	const registry = createRegistry( {}, parent );
-	const getState = () => ( {
-		data: parent.select( 'core' ).getEditedEntityRecord( ...entity ),
-		isDirty: parent.select( 'core' ).hasEditsForEntityRecord( ...entity ),
-		isSaving: parent.select( 'core' ).isSavingEntityRecord( ...entity ),
-		savingError: parent
-			.select( 'core' )
-			.getLastEntitySaveError( ...entity ),
-	} );
+	const getState = () => {
+		const core = parent.select( coreStore );
+		return {
+			data: core.getEditedEntityRecord( ...entity ),
+			isDirty: core.hasEditsForEntityRecord( ...entity ),
+			isSaving: core.isSavingEntityRecord( ...entity ),
+			savingError: core.getLastEntitySaveError( ...entity ),
+		};
+	};
+	const hasFinishedResolution = () =>
+		parent
+			.select( coreStore )
+			.hasFinishedResolution( 'getEntityRecord', entity );
 	const setters = {
 		updateEnabledPaymentMethodIds,
 		updateSelectedPaymentMethod,
@@ -54,14 +74,8 @@ export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
 							selector( { settings: getState() }, ...args ),
 					] )
 				),
-				isResolving: () =>
-					! parent
-						.select( 'core' )
-						.hasFinishedResolution( 'getEntityRecord', entity ),
-				hasFinishedResolution: () =>
-					parent
-						.select( 'core' )
-						.hasFinishedResolution( 'getEntityRecord', entity ),
+				isResolving: () => ! hasFinishedResolution(),
+				hasFinishedResolution,
 			} ),
 			getActions: () =>
 				Object.fromEntries(
@@ -83,12 +97,12 @@ export function createSettingsRegistry( parent, entityName = 'woopayments' ) {
 								)
 							);
 							return parent
-								.dispatch( 'core' )
+								.dispatch( coreStore )
 								.editEntityRecord( ...entity, edits );
 						},
 					] )
 				),
-			subscribe: ( listener ) => parent.subscribe( listener, 'core' ),
+			subscribe: ( listener ) => parent.subscribe( listener, coreStore ),
 		} ),
 	} );
 	return registry;

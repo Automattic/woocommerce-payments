@@ -12,6 +12,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import {
 	createSettingsRegistry,
 	getCurrentEntityName,
+	getEntityTuple,
 } from '../settings-registry';
 import { SETTINGS_STORE_NAME } from '../../data/store-names';
 import AppleGooglePayExpressCheckoutItem from '../../settings/express-checkout/apple-google-pay-item';
@@ -24,21 +25,26 @@ const saved = {
 	is_woopay_enabled: true,
 };
 
-const setup = () => {
+const setup = ( entityName = 'woopayments', record = saved ) => {
+	const target = [ 'woo_settings_payments', entityName, 'woopayments' ];
 	const parent = createRegistry();
 	parent.register( coreStore );
 	parent.dispatch( coreStore ).addEntities( [
 		{
-			kind: entity[ 0 ],
-			name: entity[ 1 ],
+			kind: target[ 0 ],
+			name: target[ 1 ],
 			key: 'id',
 			baseURL: '/test/settings',
 		},
 	] );
 	parent
 		.dispatch( coreStore )
-		.receiveEntityRecords( entity[ 0 ], entity[ 1 ], saved );
-	return { parent, registry: createSettingsRegistry( parent ) };
+		.receiveEntityRecords( target[ 0 ], target[ 1 ], record );
+	return {
+		parent,
+		target,
+		registry: createSettingsRegistry( parent, entityName ),
+	};
 };
 
 it( 'writes existing payment-method actions into the entity without changing the saved record', () => {
@@ -57,6 +63,109 @@ it( 'writes existing payment-method actions into the entity without changing the
 	).toEqual( [ 'card', 'klarna' ] );
 	parent.dispatch( coreStore ).editEntityRecord( ...entity, saved );
 	expect( registry.select( SETTINGS_STORE_NAME ).isDirty() ).toBe( false );
+} );
+
+it.each( [
+	[
+		'updateEnabledPaymentMethodIds',
+		[ [ 'card' ] ],
+		{ enabled_payment_method_ids: [ 'card' ] },
+	],
+	[
+		'updateSelectedPaymentMethod',
+		[ 'bancontact' ],
+		{
+			enabled_payment_method_ids: [
+				'card',
+				'ideal',
+				'klarna',
+				'bancontact',
+			],
+		},
+	],
+	[
+		'updateIsPaymentRequestEnabled',
+		[ false ],
+		{ is_payment_request_enabled: false },
+	],
+	[ 'updateIsWooPayEnabled', [ false ], { is_woopay_enabled: false } ],
+] )(
+	'forwards %s to the core entity record',
+	( actionName, args, expected ) => {
+		const { parent, registry } = setup();
+		registry.dispatch( SETTINGS_STORE_NAME )[ actionName ]( ...args );
+		expect(
+			parent.select( coreStore ).getEntityRecordEdits( ...entity )
+		).toEqual( expected );
+	}
+);
+
+it( 'ignores setters while the entity record is saving and exposes save and resolution state', () => {
+	const { parent, registry } = setup();
+	const originalSelect = parent.select.bind( parent );
+	const saveError = new Error( 'Save failed' );
+	let saving = true;
+
+	jest.spyOn( parent, 'select' ).mockImplementation( ( storeName ) => {
+		const selectors = originalSelect( storeName );
+		if ( storeName !== coreStore ) {
+			return selectors;
+		}
+		return {
+			...selectors,
+			isSavingEntityRecord: () => saving,
+			getLastEntitySaveError: () => saveError,
+		};
+	} );
+
+	expect( registry.select( SETTINGS_STORE_NAME ).isSavingSettings() ).toBe(
+		true
+	);
+	expect( registry.select( SETTINGS_STORE_NAME ).getSavingError() ).toBe(
+		saveError
+	);
+	expect( registry.select( SETTINGS_STORE_NAME ).isResolving() ).toBe( true );
+
+	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
+	expect(
+		parent.select( coreStore ).getEntityRecordEdits( ...entity )
+	).toBeUndefined();
+
+	saving = false;
+	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
+	expect(
+		parent.select( coreStore ).getEntityRecordEdits( ...entity )
+	).toEqual( { is_woopay_enabled: false } );
+} );
+
+it( 'edits a non-default sub-page entity name against the shared record', () => {
+	const { parent, target, registry } = setup( 'woopayments/woopay' );
+	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
+	expect(
+		parent.select( coreStore ).getEntityRecordEdits( ...target )
+	).toEqual( { is_woopay_enabled: false } );
+} );
+
+it( 'reads kind and recordId from wcpaySettingsScreenConfig', () => {
+	const originalConfig = global.wcpaySettingsScreenConfig;
+	try {
+		global.wcpaySettingsScreenConfig = {
+			kind: 'custom_kind',
+			recordId: 'custom_id',
+		};
+		expect( getEntityTuple() ).toEqual( [
+			'custom_kind',
+			'custom_id',
+			'custom_id',
+		] );
+		expect( getEntityTuple( 'custom_id/subpage' ) ).toEqual( [
+			'custom_kind',
+			'custom_id/subpage',
+			'custom_id',
+		] );
+	} finally {
+		global.wcpaySettingsScreenConfig = originalConfig;
+	}
 } );
 
 it( 'reuses the real express component and reacts to the shared Discard operation', () => {

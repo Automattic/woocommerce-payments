@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { speak } from '@wordpress/a11y';
 import { ExternalLink } from '@wordpress/components';
 import { useCopyToClipboard } from '@wordpress/compose';
 import { IconButton, Stack, Text } from '@wordpress/ui';
@@ -42,6 +43,7 @@ const DetailRow = ( {
  */
 export const AccountDetails = () => {
 	const [ copied, setCopied ] = useState( false );
+	const resetTimerRef = useRef< number | null >( null );
 	const accountStatus = wcpaySettings.accountStatus as
 		| ( typeof wcpaySettings.accountStatus & {
 				accountId?: string;
@@ -61,9 +63,25 @@ export const AccountDetails = () => {
 			? accountStatus.accountLink
 			: undefined;
 
+	useEffect(
+		() => () => {
+			if ( resetTimerRef.current !== null ) {
+				window.clearTimeout( resetTimerRef.current );
+			}
+		},
+		[]
+	);
+
 	const copyRef = useCopyToClipboard< HTMLButtonElement >( accountId, () => {
 		setCopied( true );
-		window.setTimeout( () => setCopied( false ), 2000 );
+		speak( __( 'Account ID copied', 'woocommerce-payments' ) );
+		if ( resetTimerRef.current !== null ) {
+			window.clearTimeout( resetTimerRef.current );
+		}
+		resetTimerRef.current = window.setTimeout( () => {
+			setCopied( false );
+			resetTimerRef.current = null;
+		}, 2000 );
 	} );
 
 	if ( ! accountId && ! businessName && ! country ) {

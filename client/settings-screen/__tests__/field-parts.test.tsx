@@ -2,12 +2,29 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import { getFieldParts } from '../field-parts';
+import TestAccountNotice from '../test-account-notice';
+import { recordEvent } from 'wcpay/tracks';
+
+jest.mock( 'wcpay/tracks', () => ( {
+	recordEvent: jest.fn(),
+} ) );
+
+jest.mock(
+	'wcpay/components/sandbox-mode-switch-to-live-notice/modal',
+	() =>
+		( { source, onClose }: { source: string; onClose: () => void } ) => (
+			<div data-testid="setup-live-payments-modal" data-source={ source }>
+				<button onClick={ onClose }>Close modal</button>
+			</div>
+		)
+);
 
 describe( 'payout schedule notice', () => {
 	const unlocked = {
@@ -52,12 +69,10 @@ describe( 'payout schedule notice', () => {
 			.render as React.ComponentType< {
 			item: Record< string, unknown >;
 		} >;
-		render( <Notice item={ { ...unlocked, ...override } } /> );
-		expect(
-			screen.getByText( expected, {
-				selector: '.wcpay-inline-notice__content',
-			} )
-		).toBeInTheDocument();
+		const { container } = render(
+			<Notice item={ { ...unlocked, ...override } } />
+		);
+		expect( within( container ).getByText( expected ) ).toBeInTheDocument();
 	} );
 } );
 
@@ -164,43 +179,176 @@ describe( 'account status notice', () => {
 			originalConfig;
 	} );
 
-	it( 'shows for restricted and rejected accounts and stays hidden for complete or test accounts', () => {
-		const { account_status_notice: notice } = getFieldParts();
-		const Notice = notice.render as React.ComponentType< {
+	it.each( [
+		[ 'complete', false, false ],
+		[ 'restricted', true, false ],
+		[ 'restricted', false, true ],
+		[ 'restricted_soon', false, true ],
+		[ 'under_review', false, true ],
+		[ 'rejected.fraud', false, true ],
+	] )(
+		'controls visibility for status=%s (testAccount=%s -> %s)',
+		( status, isTestAccount, expected ) => {
+			( global as Record< string, unknown > ).wcpaySettings = {
+				accountStatus: { status },
+			};
+			const { account_status_notice: notice } = getFieldParts();
+			expect(
+				notice.isVisible?.( { is_test_mode_onboarding: isTestAccount } )
+			).toBe( expected );
+		}
+	);
+
+	it.each( [
+		[ 'restricted', 'Your account is restricted' ],
+		[ 'restricted_soon', 'Action required to keep your account active' ],
+		[ 'under_review', 'Your account is under review' ],
+		[ 'rejected.fraud', 'Your account has been rejected' ],
+	] )( 'renders %s account status notice', ( status, expectedTitle ) => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { status },
+		};
+		const Notice = getFieldParts().account_status_notice
+			.render as React.ComponentType< {
 			item: Record< string, unknown >;
 		} >;
 
-		( global as Record< string, unknown > ).wcpaySettings = {
-			accountStatus: { status: 'complete' },
-		};
-		expect( notice.isVisible?.( { is_test_mode_onboarding: false } ) ).toBe(
-			false
-		);
-
-		( global as Record< string, unknown > ).wcpaySettings = {
-			accountStatus: { status: 'restricted' },
-		};
-		expect( notice.isVisible?.( { is_test_mode_onboarding: true } ) ).toBe(
-			false
-		);
-		expect( notice.isVisible?.( { is_test_mode_onboarding: false } ) ).toBe(
-			true
-		);
-
-		const { rerender } = render( <Notice item={ {} } /> );
-		expect(
-			screen.getByText( 'Your account is restricted' )
-		).toBeInTheDocument();
+		render( <Notice item={ {} } /> );
+		expect( screen.getByText( expectedTitle ) ).toBeInTheDocument();
 		expect(
 			screen.getByRole( 'link', { name: 'View payments overview' } )
 		).toHaveAttribute( 'href', 'https://example.com/overview' );
+	} );
+} );
+
+describe( 'field visibility and disabled predicates', () => {
+	const originalWcpaySettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalWcpaySettings;
+	} );
+
+	it.each( [
+		[
+			'fraud_rules_link',
+			'isVisible',
+			{ current_protection_level: 'advanced' },
+			true,
+		],
+		[
+			'fraud_rules_link',
+			'isVisible',
+			{ current_protection_level: 'basic' },
+			false,
+		],
+		[
+			'account_statement_descriptor_kanji',
+			'isVisible',
+			{ account_country: 'JP' },
+			true,
+		],
+		[
+			'account_statement_descriptor_kanji',
+			'isVisible',
+			{ account_country: 'US' },
+			false,
+		],
+		[
+			'account_statement_descriptor_kana',
+			'isVisible',
+			{ account_country: 'JP' },
+			true,
+		],
+		[
+			'deposit_schedule_interval',
+			'isVisible',
+			{ deposit_schedule_interval: 'daily' },
+			true,
+		],
+		[
+			'deposit_schedule_interval',
+			'isVisible',
+			{ deposit_schedule_interval: '' },
+			false,
+		],
+		[
+			'deposit_schedule_weekly_anchor',
+			'isVisible',
+			{ deposit_schedule_interval: 'weekly' },
+			true,
+		],
+		[
+			'deposit_schedule_monthly_anchor',
+			'isVisible',
+			{ deposit_schedule_interval: 'monthly' },
+			true,
+		],
+	] )( '%s.%s returns %s', ( fieldId, predicate, item, expected ) => {
+		const field = getFieldParts()[ fieldId ];
+		expect( field[ predicate as 'isVisible' ]?.( item ) ).toBe( expected );
+	} );
+
+	it.each( [
+		[
+			'current_protection_level',
+			{ advanced_fraud_protection_settings: 'error' },
+			true,
+		],
+		[
+			'current_protection_level',
+			{ advanced_fraud_protection_settings: [] },
+			false,
+		],
+		[
+			'is_manual_capture_enabled',
+			{ is_stripe_billing_enabled: true },
+			true,
+		],
+		[
+			'is_manual_capture_enabled',
+			{ is_stripe_billing_enabled: false },
+			false,
+		],
+		[ 'is_debug_log_enabled', { is_dev_mode_enabled: true }, true ],
+		[ 'is_debug_log_enabled', { is_dev_mode_enabled: false }, false ],
+	] )( '%s.isDisabled returns %s', ( fieldId, item, expected ) => {
+		const field = getFieldParts()[ fieldId ];
+		expect( field.isDisabled?.( { item } ) ).toBe( expected );
+	} );
+
+	it( 'shows is_stripe_billing_enabled only when eligible', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			isStripeBillingEligible: true,
+		};
+		expect(
+			getFieldParts().is_stripe_billing_enabled.isVisible?.( {} )
+		).toBe( true );
 
 		( global as Record< string, unknown > ).wcpaySettings = {
-			accountStatus: { status: 'rejected.fraud' },
+			isStripeBillingEligible: false,
 		};
-		rerender( <Notice item={ {} } /> );
 		expect(
-			screen.getByText( 'Your account has been rejected' )
-		).toBeInTheDocument();
+			getFieldParts().is_stripe_billing_enabled.isVisible?.( {} )
+		).toBe( false );
+	} );
+} );
+
+describe( 'TestAccountNotice', () => {
+	it( 'records the click event and opens the live payments modal with the settings-page source', async () => {
+		render( <TestAccountNotice /> );
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Activate payments' } )
+		);
+
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'wcpay_settings_setup_live_payments_click',
+			{ source: 'wcadmin-settings-screen' }
+		);
+		expect(
+			screen.getByTestId( 'setup-live-payments-modal' )
+		).toHaveAttribute( 'data-source', 'wcadmin-settings-page' );
 	} );
 } );

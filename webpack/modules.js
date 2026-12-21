@@ -1,6 +1,6 @@
 /* eslint-disable */
 const path = require( 'path' );
-const { createHash } = require( 'crypto' );
+const ModuleAssetsPlugin = require( './module-assets-plugin' );
 
 /**
  * Builds the script modules for WooCommerce's experimental settings screen, which loads a route's
@@ -20,7 +20,6 @@ const BUNDLED = [
 	'@wordpress/icons',
 	'@wordpress/ui',
 	'@wordpress/views',
-	'dataviews-settings-screen',
 ];
 
 const CLASSIC_GLOBALS = {
@@ -49,87 +48,6 @@ const getClassicScript = ( request ) => {
 		return [ [ 'wp', camelCase( name ) ], `wp-${ name }` ];
 	}
 };
-
-/**
- * Writes `{entry}.asset.php` next to each module, with the script modules and WordPress scripts it
- * imports and a version that changes with its content.
- */
-class ModuleAssetsPlugin {
-	apply( compiler ) {
-		compiler.hooks.thisCompilation.tap(
-			'ModuleAssetsPlugin',
-			( compilation ) => {
-				compilation.hooks.processAssets.tap(
-					{
-						name: 'ModuleAssetsPlugin',
-						stage: compiler.webpack.Compilation
-							.PROCESS_ASSETS_STAGE_ANALYSE,
-					},
-					() => {
-						for ( const [
-							name,
-							entrypoint,
-						] of compilation.entrypoints ) {
-							const modules = new Set();
-							const scripts = new Set();
-							const hash = createHash( 'md5' );
-							for ( const chunk of entrypoint.chunks ) {
-								for ( const chunkModule of compilation.chunkGraph.getChunkModulesIterable(
-									chunk
-								) ) {
-									// Externals can be concatenated into the entry module.
-									for ( const module of [
-										chunkModule,
-										...( chunkModule.modules ?? [] ),
-									] ) {
-										if (
-											module.externalType === 'module'
-										) {
-											modules.add( module.userRequest );
-										} else if (
-											module.externalType === 'window'
-										) {
-											scripts.add(
-												getClassicScript(
-													module.userRequest
-												)[ 1 ]
-											);
-										}
-									}
-								}
-								for ( const file of chunk.files ) {
-									hash.update(
-										compilation
-											.getAsset( file )
-											.source.buffer()
-									);
-								}
-							}
-							const toPhp = ( values ) =>
-								[ ...values ]
-									.sort()
-									.map( ( value ) => `'${ value }'` )
-									.join( ', ' );
-							const moduleDependencies = [ ...modules ]
-								.sort()
-								.map(
-									( id ) =>
-										`array( 'id' => '${ id }', 'import' => 'static' )`
-								)
-								.join( ', ' );
-							compilation.emitAsset(
-								`${ name }.asset.php`,
-								new compiler.webpack.sources.RawSource(
-									`<?php return array( 'dependencies' => array( ${ toPhp( scripts ) } ), 'module_dependencies' => array( ${ moduleDependencies } ), 'version' => '${ hash.digest( 'hex' ).slice( 0, 20 ) }' );\n`
-								)
-							);
-						}
-					}
-				);
-			}
-		);
-	}
-}
 
 module.exports = ( mode ) => ( {
 	name: 'modules',
@@ -181,7 +99,8 @@ module.exports = ( mode ) => ( {
 			wcpay: path.resolve( process.cwd(), 'client' ),
 		},
 	},
-	plugins: [ new ModuleAssetsPlugin() ],
+	plugins: [ new ModuleAssetsPlugin( { getClassicScript } ) ],
 } );
 
 module.exports.OUTPUT_DIR = OUTPUT_DIR;
+module.exports.getClassicScript = getClassicScript;

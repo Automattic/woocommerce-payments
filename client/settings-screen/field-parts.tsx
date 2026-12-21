@@ -25,8 +25,6 @@ import {
 import TestAccountNotice from './test-account-notice';
 import InlineNotice from 'wcpay/components/inline-notice';
 
-export type { Settings };
-
 /** The parts of a field that PHP can't describe. They're merged into the field registered with the Fields API. */
 export type FieldParts = {
 	description?: React.ReactNode;
@@ -85,14 +83,26 @@ type AccountStatusNoticeConfig = {
 	message: string;
 };
 
-const getAccountStatusNotice = (): AccountStatusNoticeConfig | null => {
+const accountStatusNoticeKeys = new Set( [
+	'rejected',
+	'under_review',
+	'restricted',
+	'restricted_soon',
+] );
+
+const getAccountStatusKey = (): string | null => {
 	const accountStatus = wcpaySettings.accountStatus?.status;
 	if ( typeof accountStatus !== 'string' ) {
 		return null;
 	}
-	const key = accountStatus.startsWith( 'rejected' )
-		? 'rejected'
-		: accountStatus;
+	return accountStatus.startsWith( 'rejected' ) ? 'rejected' : accountStatus;
+};
+
+const getAccountStatusNotice = (): AccountStatusNoticeConfig | null => {
+	const key = getAccountStatusKey();
+	if ( ! key ) {
+		return null;
+	}
 	const notices: Record< string, AccountStatusNoticeConfig > = {
 		rejected: {
 			status: 'error',
@@ -346,8 +356,14 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	},
 	account_status_notice: {
 		render: AccountStatusNotice,
-		isVisible: ( item ) =>
-			! isTestAccount( item ) && getAccountStatusNotice() !== null,
+		isVisible: ( item ) => {
+			const key = getAccountStatusKey();
+			return (
+				! isTestAccount( item ) &&
+				key !== null &&
+				accountStatusNoticeKeys.has( key )
+			);
+		},
 	},
 	fraud_protection_error: {
 		render: () => (
@@ -393,6 +409,10 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 				variant="secondary"
 				className="wcpay-settings-screen__fraud-rules-link"
 				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
+				aria-label={ __(
+					'Configure advanced fraud protection rules',
+					'woocommerce-payments'
+				) }
 			>
 				{ __( 'Configure', 'woocommerce-payments' ) }
 			</Button>

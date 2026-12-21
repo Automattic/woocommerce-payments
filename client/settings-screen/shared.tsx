@@ -2,6 +2,7 @@
  * External dependencies
  */
 import React from 'react';
+import clsx from 'clsx';
 import { ExternalLink } from '@wordpress/components';
 
 export type Settings = Record< string, unknown >;
@@ -31,11 +32,10 @@ export const CardDescription = ( {
 	className?: string;
 } ) => (
 	<p
-		className={
+		className={ clsx(
+			'wcpay-settings-screen__card-description',
 			className
-				? `wcpay-settings-screen__card-description ${ className }`
-				: 'wcpay-settings-screen__card-description'
-		}
+		) }
 	>
 		{ text }
 		{ link && (

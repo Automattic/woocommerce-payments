@@ -92,7 +92,9 @@ const StatusRow = ( {
 export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const [ isTestModeModalOpen, setTestModeModalOpen ] = useState( false );
 	const isTest = isTestModeActive( data );
+	const isDevMode = data.is_dev_mode_enabled === true;
 	const isLocked = isTestModeLocked( data );
+	const devModeHintId = 'wcpay-settings-screen-dev-mode-hint';
 	const accountStatus = wcpaySettings.accountStatus;
 	const paymentsEnabled = accountStatus?.paymentsEnabled === true;
 	const depositsStatus =
@@ -114,15 +116,30 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 					label={ __( 'Connection status', 'woocommerce-payments' ) }
 					badge={ <ConnectionStatusBadge item={ data } /> }
 					description={
-						isTest
-							? __(
+						isTest ? (
+							<>
+								{ __(
 									'WooPayments is in test mode. Orders are simulated and customers won’t be charged.',
 									'woocommerce-payments'
-								)
-							: __(
-									'WooPayments is accepting real payments.',
-									'woocommerce-payments'
-								)
+								) }
+								{ isDevMode && (
+									<>
+										{ ' ' }
+										<span id={ devModeHintId }>
+											{ __(
+												'Dev mode is active, so test mode cannot be disabled.',
+												'woocommerce-payments'
+											) }
+										</span>
+									</>
+								) }
+							</>
+						) : (
+							__(
+								'WooPayments is accepting real payments.',
+								'woocommerce-payments'
+							)
+						)
 					}
 					action={
 						<Button
@@ -130,8 +147,14 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 							variant="outline"
 							size="compact"
 							disabled={ isLocked }
+							aria-describedby={
+								isDevMode ? devModeHintId : undefined
+							}
 							onClick={ () => {
 								if ( isTest ) {
+									recordEvent( 'wcpay_test_mode_disabled', {
+										source: 'wcadmin-settings-screen',
+									} );
 									onChange( { is_test_mode_enabled: false } );
 								} else {
 									setTestModeModalOpen( true );

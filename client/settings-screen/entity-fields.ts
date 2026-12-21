@@ -5,6 +5,13 @@
  * The classic settings-screen script populates `window.wcpaySettingsScreen.fieldParts` before
  * `@wordpress/editor` fetches `/wp/v2/entity-fields` and imports this module.
  */
+if ( ! window.wcpaySettingsScreen ) {
+	// eslint-disable-next-line no-console -- Surfaces a script load-order mismatch instead of rendering an empty screen.
+	console.error(
+		'wcpaySettingsScreen is not defined; settings screen field parts will be unavailable.'
+	);
+}
+
 const fields = window.wcpaySettingsScreen?.fieldParts ?? {};
 
 export default fields;

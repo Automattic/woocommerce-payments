@@ -49,7 +49,7 @@ const TestAccountNotice = () => {
 			{ isModalOpen && (
 				<SetupLivePaymentsModal
 					from="WCPAY_SETTINGS_SCREEN"
-					source="wcadmin-settings-screen"
+					source="wcadmin-settings-page"
 					onClose={ () => setModalOpen( false ) }
 				/>
 			) }

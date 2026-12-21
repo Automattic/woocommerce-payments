@@ -70,6 +70,10 @@
 		display: none;
 	}
 
+	.payment-method-item__label--desktop {
+		display: inline-block;
+	}
+
 	.payment-method-item__label-container {
 		grid-column: 2;
 	}
@@ -150,6 +154,25 @@
 			svg {
 				fill: currentColor;
 			}
+		}
+	}
+
+	@media ( max-width: 600px ) {
+		.payment-method-item__row {
+			grid-template-columns: auto minmax( 0, 1fr ) auto;
+		}
+
+		.payment-method-item__icon {
+			grid-column: 3;
+		}
+
+		.payment-method__fees {
+			grid-column: 2;
+			grid-row: 2;
+		}
+
+		.payment-method__list-item .payment-method-item__description {
+			grid-column: 2 / 4;
 		}
 	}
 

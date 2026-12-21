@@ -2,7 +2,8 @@
  * External dependencies
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
@@ -11,6 +12,11 @@ import {
 	ConnectionDetails,
 	ConnectionStatusBadge,
 } from '../connection-details';
+import { recordEvent } from 'wcpay/tracks';
+
+jest.mock( 'wcpay/tracks', () => ( {
+	recordEvent: jest.fn(),
+} ) );
 
 describe( 'ConnectionDetails', () => {
 	const originalWcpaySettings = ( global as Record< string, unknown > )
@@ -32,13 +38,14 @@ describe( 'ConnectionDetails', () => {
 	} );
 
 	afterEach( () => {
+		jest.clearAllMocks();
 		( global as Record< string, unknown > ).wcpaySettings =
 			originalWcpaySettings;
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
 			originalConfig;
 	} );
 
-	it( 'shows Live status and confirms before switching to test mode', () => {
+	it( 'shows Live status and confirms before switching to test mode', async () => {
 		const onChange = jest.fn();
 		render(
 			<ConnectionDetails
@@ -58,7 +65,7 @@ describe( 'ConnectionDetails', () => {
 			screen.getByRole( 'link', { name: 'View payouts' } )
 		).toHaveAttribute( 'href', 'https://example.com/payouts' );
 
-		fireEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Switch to test mode' } )
 		);
 		expect( onChange ).not.toHaveBeenCalled();
@@ -66,19 +73,30 @@ describe( 'ConnectionDetails', () => {
 			screen.getByText( 'Are you sure you want to enable test mode?' )
 		).toBeInTheDocument();
 
-		fireEvent.click( screen.getByRole( 'button', { name: 'Cancel' } ) );
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Cancel' } )
+		);
 		expect( onChange ).not.toHaveBeenCalled();
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'wcpay_test_mode_modal_exit',
+			{ source: 'wcadmin-settings-screen' }
+		);
 
-		fireEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Switch to test mode' } )
 		);
-		fireEvent.click( screen.getByRole( 'button', { name: 'Enable' } ) );
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Enable' } )
+		);
+		expect( recordEvent ).toHaveBeenCalledWith( 'wcpay_test_mode_enabled', {
+			source: 'wcadmin-settings-screen',
+		} );
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_test_mode_enabled: true,
 		} );
 	} );
 
-	it( 'switches from test mode to live mode directly', () => {
+	it( 'switches from test mode to live mode directly and records the event', async () => {
 		const onChange = jest.fn();
 		render(
 			<ConnectionDetails
@@ -92,8 +110,12 @@ describe( 'ConnectionDetails', () => {
 			/>
 		);
 
-		fireEvent.click(
+		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Switch to live mode' } )
+		);
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'wcpay_test_mode_disabled',
+			{ source: 'wcadmin-settings-screen' }
 		);
 		expect( onChange ).toHaveBeenCalledWith( {
 			is_test_mode_enabled: false,
@@ -104,24 +126,46 @@ describe( 'ConnectionDetails', () => {
 		[
 			'test accounts',
 			{ is_test_mode_onboarding: true, is_test_mode_enabled: false },
+			false,
 		],
 		[
 			'development mode',
 			{ is_dev_mode_enabled: true, is_test_mode_enabled: false },
+			true,
 		],
-	] )( 'locks switching for %s and renders Test badge', ( unused, item ) => {
-		const { rerender } = render( <ConnectionStatusBadge item={ item } /> );
-		expect( screen.getByText( 'Test' ) ).toBeInTheDocument();
+	] )(
+		'locks switching for %s and renders Test badge',
+		async ( unused, item, expectDevModeHint ) => {
+			const { rerender } = render(
+				<ConnectionStatusBadge item={ item } />
+			);
+			expect( screen.getByText( 'Test' ) ).toBeInTheDocument();
 
-		const onChange = jest.fn();
-		rerender( <ConnectionDetails data={ item } onChange={ onChange } /> );
-		const button = screen.getByRole( 'button', {
-			name: 'Switch to live mode',
-		} );
-		expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
-		fireEvent.click( button );
-		expect( onChange ).not.toHaveBeenCalled();
-	} );
+			const onChange = jest.fn();
+			rerender(
+				<ConnectionDetails data={ item } onChange={ onChange } />
+			);
+			const button = screen.getByRole( 'button', {
+				name: 'Switch to live mode',
+			} );
+			expect( button ).toHaveAttribute( 'aria-disabled', 'true' );
+			if ( expectDevModeHint ) {
+				expect( button ).toHaveAttribute(
+					'aria-describedby',
+					'wcpay-settings-screen-dev-mode-hint'
+				);
+				expect(
+					screen.getByText(
+						'Dev mode is active, so test mode cannot be disabled.'
+					)
+				).toBeInTheDocument();
+			} else {
+				expect( button ).not.toHaveAttribute( 'aria-describedby' );
+			}
+			await userEvent.click( button );
+			expect( onChange ).not.toHaveBeenCalled();
+		}
+	);
 
 	it( 'shows Restricted status with overview links when payments and payouts are disabled', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {

@@ -2,6 +2,7 @@
  * External dependencies
  */
 import { dispatch } from '@wordpress/data';
+import { store as coreStore } from '@wordpress/core-data';
 import { __ } from '@wordpress/i18n';
 
 /**
@@ -36,7 +37,7 @@ window.wcpaySettingsScreen = { fieldParts };
 // (`subpages/`). Every page edits the same settings record; their fields come from PHP via the
 // Entity Fields API (`wp_entity_fields_api_init`), merged with `fieldParts` through the fields
 // script module.
-dispatch( 'core' ).addEntities(
+dispatch( coreStore.name ).addEntities(
 	entities.map( ( { name, label } ) => ( {
 		kind,
 		name,
