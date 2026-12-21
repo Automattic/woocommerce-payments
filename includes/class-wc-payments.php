@@ -651,6 +651,8 @@ class WC_Payments {
 		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
 		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
 
+		wcpay_get_container()->get( \WCPay\Internal\Service\KlarnaAutoEnablementService::class )->init_hooks();
+
 		self::$apple_pay_registration = new WC_Payments_Apple_Pay_Registration( self::$api_client, self::$account, self::get_gateway() );
 		self::$apple_pay_registration->init_hooks();
 
@@ -1666,6 +1668,9 @@ class WC_Payments {
 
 			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-canceled-auth-remediation.php';
 			WC_Payments_Notes_Canceled_Auth_Remediation::possibly_delete_note();
+
+			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-klarna-auto-enabled.php';
+			WC_Payments_Notes_Klarna_Auto_Enabled::possibly_delete_note();
 		}
 	}
 
