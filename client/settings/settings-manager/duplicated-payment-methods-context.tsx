@@ -11,8 +11,8 @@ const DuplicatedPaymentMethodsContext = createContext< {
 		SetStateAction< PaymentMethodToPluginsMap >
 	>;
 } >( {
-	duplicates: {} as PaymentMethodToPluginsMap,
-	dismissedDuplicateNotices: {} as PaymentMethodToPluginsMap,
+	duplicates: {},
+	dismissedDuplicateNotices: {},
 	setDismissedDuplicateNotices: () => null,
 } );
 

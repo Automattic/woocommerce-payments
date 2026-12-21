@@ -14,19 +14,35 @@ describe( 'Fraud protection rule card notice tests', () => {
 	test.each( [
 		[
 			'info',
+			false,
 			'Information notice',
 			'polite',
 			'Check the selling locations.',
 		],
-		[ 'warning', 'Warning notice', 'polite', 'Set a price limit.' ],
-		[ 'error', 'Error notice', 'assertive', 'Settings were not saved.' ],
+		[ 'warning', false, 'Warning notice', 'polite', 'Set a price limit.' ],
+		[
+			'warning',
+			true,
+			'Information notice',
+			'polite',
+			'Set a price limit.',
+		],
+		[
+			'error',
+			false,
+			'Error notice',
+			'assertive',
+			'Settings were not saved.',
+		],
 	] )(
-		'renders a non-dismissible %s notice',
-		( type, severity, politeness, message ) => {
+		'renders a non-dismissible %s notice (warningsAsInfo=%s)',
+		( type, warningsAsInfo, severity, politeness, message ) => {
 			const { container } = render(
-				<FraudProtectionRuleCardNotice type={ type }>
-					{ message }
-				</FraudProtectionRuleCardNotice>
+				<RuleCardInfoNoticesContext.Provider value={ warningsAsInfo }>
+					<FraudProtectionRuleCardNotice type={ type }>
+						{ message }
+					</FraudProtectionRuleCardNotice>
+				</RuleCardInfoNoticesContext.Provider>
 			);
 			const notice = within( container );
 
@@ -50,19 +66,6 @@ describe( 'Fraud protection rule card notice tests', () => {
 
 		expect(
 			within( container ).queryByText( 'This is the test content' )
-		).not.toBeInTheDocument();
-	} );
-	test( 'renders a warning as info on the payment settings screen', () => {
-		const { container } = render(
-			<RuleCardInfoNoticesContext.Provider value={ true }>
-				<FraudProtectionRuleCardNotice type="warning">
-					This is the test content
-				</FraudProtectionRuleCardNotice>
-			</RuleCardInfoNoticesContext.Provider>
-		);
-		expect( container.querySelector( '.is-info' ) ).toBeInTheDocument();
-		expect(
-			container.querySelector( '.is-warning' )
 		).not.toBeInTheDocument();
 	} );
 } );

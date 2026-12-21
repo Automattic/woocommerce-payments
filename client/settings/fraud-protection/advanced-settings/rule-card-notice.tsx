@@ -27,23 +27,18 @@ const FraudProtectionRuleCardNotice: React.FC<
 		return null;
 	}
 
-	if ( showWarningsAsInfo && type === 'warning' ) {
-		return (
-			<InlineNotice
-				status="info"
-				icon
-				children={ children }
-				isDismissible={ false }
-			/>
-		);
+	const isConvertedWarning = showWarningsAsInfo && type === 'warning';
+	const status = isConvertedWarning ? 'info' : type;
+	let icon: React.ReactNode | boolean = <NoticeOutlineIcon />;
+	if ( isConvertedWarning ) {
+		icon = true;
+	} else if ( type === 'info' ) {
+		icon = <TipIcon />;
 	}
-
-	// If the type is info, we want to use the info icon, otherwise, the default icon for these notices is the (!) icon.
-	const icon = type === 'info' ? <TipIcon /> : <NoticeOutlineIcon />;
 
 	return (
 		<InlineNotice
-			status={ type }
+			status={ status }
 			icon={ icon }
 			children={ children }
 			isDismissible={ false }

@@ -276,15 +276,51 @@ describe( 'PaymentMethodItem', () => {
 		).not.toBeInTheDocument();
 	} );
 
-	it( 'renders a toggle instead of a checkbox inside the toggle context', async () => {
+	test.each( [
+		[ false, true ],
+		[ true, false ],
+	] )(
+		'renders a toggle instead of a checkbox inside the toggle context (%s -> %s)',
+		async ( initialChecked, expectedNext ) => {
+			const onChange = jest.fn();
+
+			const { container } = render(
+				<PaymentMethodItemToggleContext.Provider value={ true }>
+					<PaymentMethodItem>
+						<PaymentMethodItem.Checkbox
+							label="Test Method"
+							checked={ initialChecked }
+							onChange={ onChange }
+						/>
+						<PaymentMethodItem.Body>
+							<PaymentMethodItem.Subgroup label="Test Method" />
+						</PaymentMethodItem.Body>
+					</PaymentMethodItem>
+				</PaymentMethodItemToggleContext.Provider>
+			);
+
+			expect(
+				container.querySelector( '.components-form-toggle' )
+			).toBeInTheDocument();
+			expect(
+				container.querySelector( '.components-checkbox-control' )
+			).not.toBeInTheDocument();
+
+			await userEvent.click( screen.getByLabelText( 'Test Method' ) );
+			expect( onChange ).toHaveBeenCalledWith( expectedNext );
+		}
+	);
+
+	it( 'does not emit onChange when a disabled toggle is clicked', async () => {
 		const onChange = jest.fn();
 
-		const { container } = render(
+		render(
 			<PaymentMethodItemToggleContext.Provider value={ true }>
 				<PaymentMethodItem>
 					<PaymentMethodItem.Checkbox
 						label="Test Method"
 						checked={ false }
+						disabled={ true }
 						onChange={ onChange }
 					/>
 					<PaymentMethodItem.Body>
@@ -294,14 +330,7 @@ describe( 'PaymentMethodItem', () => {
 			</PaymentMethodItemToggleContext.Provider>
 		);
 
-		expect(
-			container.querySelector( '.components-form-toggle' )
-		).toBeInTheDocument();
-		expect(
-			container.querySelector( '.components-checkbox-control' )
-		).not.toBeInTheDocument();
-
 		await userEvent.click( screen.getByLabelText( 'Test Method' ) );
-		expect( onChange ).toHaveBeenCalledWith( true );
+		expect( onChange ).not.toHaveBeenCalled();
 	} );
 } );
