@@ -27,15 +27,13 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 	 * Frame lists that `should_convert_product_price()` looks for in the backtrace, keyed by the data provider's names.
 	 */
 	const PRODUCT_PRICE_BACKTRACES = [
-		'renewal_cart_setup'  => [ 'WCS_Cart_Renewal->setup_cart' ],
-		'cart_totals'         => [
+		'renewal_cart_setup' => [ 'WCS_Cart_Renewal->setup_cart' ],
+		'cart_totals'        => [
 			'WC_Cart_Totals->calculate_item_totals',
 			'WC_Cart->get_product_subtotal',
 			'wc_get_price_excluding_tax',
 			'wc_get_price_including_tax',
 		],
-		'recurring_item_data' => [ 'WC_Payments_Subscription_Service->get_recurring_item_data_for_subscription' ],
-		'product_get_price'   => [ 'WC_Product->get_price' ],
 	];
 
 	/**
@@ -115,6 +113,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		WC()->session->set( 'wcs_renewal_coupons', null );
 		WC()->session->set( 'wcpay_multi_currency_unconverted_session_coupons', null );
 		unset( $_GET['switch-subscription'], $_GET['_wcsnonce'] );
+		WC_Subscriptions::set_wcs_get_subscription( null );
 
 		parent::tear_down();
 	}
@@ -157,20 +156,6 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 
 		// Assert: Confirm the result value is null.
 		$this->assertNull( $result );
-	}
-
-	/**
-	 * Will not convert the sub price due to the is_call_in_backtrace calls in should_convert_product_price return true, which
-	 * causes should_convert_product_price to return false to not convert the price.
-	 */
-	public function test_get_subscription_product_price_does_not_convert_price() {
-		// Arrange: Set our mock return values.
-		$this->mock_utils
-			->method( 'is_call_in_backtrace' )
-			->willReturn( true );
-
-		// Act/Assert: Confirm the result value is not converted.
-		$this->assertSame( 10.0, $this->woocommerce_subscriptions->get_subscription_product_price( 10.0, $this->mock_product ) );
 	}
 
 	// Will not convert the sub signup fee due null is passed as the fee.
@@ -372,6 +357,34 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		$this->assertSame( 'yes', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
 	}
 
+	public function test_maybe_disable_mixed_cart_keeps_the_setting_for_a_store_currency_switch_on_a_single_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 401 ) ] );
+
+		$this->assertSame( 'yes', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
+	public function test_maybe_disable_mixed_cart_returns_no_for_a_switch_in_a_disabled_currency_on_a_single_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 402 ) ] );
+
+		$this->assertSame( 'no', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
+	public function test_maybe_disable_mixed_cart_checks_every_switch_on_a_single_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 401 ), $this->switch_cart_item( 402 ) ] );
+
+		$this->assertSame( 'no', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
+	public function test_maybe_disable_mixed_cart_returns_no_for_a_store_currency_switch_on_a_multi_currency_store() {
+		$this->mock_enabled_currencies( Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::POUND_STERLING );
+		WC()->cart->set_cart_contents( [ $this->switch_cart_item( 401 ) ] );
+
+		$this->assertSame( 'no', $this->woocommerce_subscriptions->maybe_disable_mixed_cart( 'yes' ) );
+	}
+
 	// Returns currency code due to code was passed.
 	public function test_override_selected_currency_return_currency_code_when_code_passed() {
 		// Arrange: Create a subscription and cart_items to be used.
@@ -417,6 +430,31 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 
 		// Act/Assert: Confirm the currency is what we set.
 		$this->assertSame( 'EUR', $this->woocommerce_subscriptions->override_selected_currency( false ) );
+	}
+
+	public function test_override_selected_currency_uses_the_first_cart_item_before_the_session_cart() {
+		$currencies = [
+			401 => Currency_Code::JAPANESE_YEN,
+			402 => Currency_Code::POUND_STERLING,
+			403 => Currency_Code::CANADIAN_DOLLAR,
+		];
+		WC_Subscriptions::set_wcs_get_subscription(
+			function ( $id ) use ( $currencies ) {
+				$subscription = new WC_Subscription( $id );
+				$subscription->set_currency( $currencies[ $id ] );
+				return $subscription;
+			}
+		);
+		$renewal = function ( $id ) {
+			return [
+				'subscription_renewal' => [ 'subscription_id' => $id ],
+				'product_id'           => $this->mock_product->get_id(),
+			];
+		};
+		WC()->session->set( 'cart', [ $renewal( 403 ) ] );
+		WC()->cart->set_cart_contents( [ $renewal( 401 ), $renewal( 402 ) ] );
+
+		$this->assertSame( 'JPY', $this->woocommerce_subscriptions->override_selected_currency( false ) );
 	}
 
 	/**
@@ -573,6 +611,17 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		$this->assertFalse( $this->woocommerce_subscriptions->override_selected_currency( false ) );
 	}
 
+	// Return false if the switching subscription no longer exists.
+	public function test_override_selected_currency_return_false_for_switch_request_when_subscription_missing() {
+		// Arrange: Point the switch request at a subscription id that does not exist.
+		$missing_subscription_id     = 999999;
+		$_GET['switch-subscription'] = $missing_subscription_id;
+		$_GET['_wcsnonce']           = wp_create_nonce( 'wcs_switch_request' );
+
+		// Act/Assert: Confirm that false is returned instead of an error.
+		$this->assertFalse( $this->woocommerce_subscriptions->override_selected_currency( false ) );
+	}
+
 	/**
 	 * This test covers the testing of 3 methods.
 	 *
@@ -607,13 +656,13 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 			->willReturn( true );
 
 		// Arrange/Assert: Apply the woocommerce_subscription_price_string_details filter and confirm the filter does not change the passed array.
-		$this->assertSame( [ 1, 2, 3 ], apply_filters( 'woocommerce_subscription_price_string_details', [ 1, 2, 3 ], $mock_subscription ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		$this->assertSame( [ 1, 2, 3 ], apply_filters( 'woocommerce_subscription_price_string_details', [ 1, 2, 3 ], $mock_subscription ) );
 
 		// Act/Assert: Confirm the currency is what we set.
 		$this->assertSame( 'EUR', $this->woocommerce_subscriptions->override_selected_currency( false ) );
 
 		// Arrange/Assert: Apply the woocommerce_get_formatted_subscription_total filter and confirm the filter does not change the passed string.
-		$this->assertSame( 'expected_string', apply_filters( 'woocommerce_get_formatted_subscription_total', 'expected_string', $mock_subscription ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		$this->assertSame( 'expected_string', apply_filters( 'woocommerce_get_formatted_subscription_total', 'expected_string', $mock_subscription ) );
 
 		// Assert: Confirm override_selected_currency returns false again.
 		$this->assertFalse( $this->woocommerce_subscriptions->override_selected_currency( false ) );
@@ -673,20 +722,30 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		return [
 			'no subscription in cart, no backtrace matches' => [ null, [], true ],
 			'no subscription in cart, cart totals in backtrace' => [ null, [ 'cart_totals' ], true ],
-			'no subscription in cart, only recurring item data' => [ null, [ 'recurring_item_data' ], true ],
-			'no subscription in cart, only product get_price' => [ null, [ 'product_get_price' ], true ],
-			'no subscription in cart, recurring item data price' => [ null, [ 'recurring_item_data', 'product_get_price' ], false ],
-			'renewal in cart, no backtrace matches'      => [ 'renewal', [], true ],
-			'renewal in cart, cart totals in backtrace'  => [ 'renewal', [ 'cart_totals' ], false ],
-			'renewal in cart, cart being set up'         => [ 'renewal', [ 'renewal_cart_setup', 'cart_totals' ], true ],
-			'renewal in cart, only recurring item data'  => [ 'renewal', [ 'recurring_item_data' ], true ],
-			'renewal in cart, recurring item data price' => [ 'renewal', [ 'recurring_item_data', 'product_get_price' ], false ],
-			'resubscribe in cart, no backtrace matches'  => [ 'resubscribe', [], true ],
+			'renewal in cart, no backtrace matches'     => [ 'renewal', [], true ],
+			'renewal in cart, cart totals in backtrace' => [ 'renewal', [ 'cart_totals' ], false ],
+			'renewal in cart, cart being set up'        => [ 'renewal', [ 'renewal_cart_setup', 'cart_totals' ], true ],
+			'resubscribe in cart, no backtrace matches' => [ 'resubscribe', [], true ],
 			'resubscribe in cart, cart totals in backtrace' => [ 'resubscribe', [ 'cart_totals' ], false ],
 			'resubscribe in cart, renewal cart setup does not apply' => [ 'resubscribe', [ 'renewal_cart_setup', 'cart_totals' ], false ],
-			'resubscribe in cart, only recurring item data' => [ 'resubscribe', [ 'recurring_item_data' ], true ],
-			'resubscribe in cart, recurring item data price' => [ 'resubscribe', [ 'recurring_item_data', 'product_get_price' ], false ],
 		];
+	}
+
+	/**
+	 * With no renewal or resubscribe in the cart, a product price is converted without walking the stack, even on
+	 * stores that load subscriptions code. Only the backtrace lookup is stubbed, so any other Utils check runs as is.
+	 */
+	public function test_should_convert_product_price_checks_no_backtrace_without_subscription_in_cart() {
+		$utils = $this->getMockBuilder( Utils::class )
+			->onlyMethods( [ 'is_call_in_backtrace' ] )
+			->getMock();
+		$utils
+			->expects( $this->never() )
+			->method( 'is_call_in_backtrace' );
+		$woocommerce_subscriptions = new WooCommerceSubscriptions( $this->mock_multi_currency, $utils );
+
+		$this->assertTrue( class_exists( 'WC_Subscription', false ) );
+		$this->assertTrue( $woocommerce_subscriptions->should_convert_product_price( true, $this->mock_product ) );
 	}
 
 	/**
@@ -1062,7 +1121,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		add_action( $cart_setup_action, $store_copy );
 
 		// Act: Set up the cart, which reads the coupon while storing it.
-		do_action( $cart_setup_action ); // phpcs:ignore WooCommerce.Commenting.CommentHooks
+		do_action( $cart_setup_action );
 		remove_action( $cart_setup_action, $store_copy );
 
 		// Assert: The copy's amount is converted when it's read, during and after the setup.
@@ -1079,7 +1138,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 			$this->arrange_session_copy_of_mock_coupon( 'renewal_fee' );
 		};
 		add_action( $cart_setup_action, $store_copy );
-		do_action( $cart_setup_action ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( $cart_setup_action );
 		remove_action( $cart_setup_action, $store_copy );
 
 		// Arrange: Rewrite the copy with a converted amount, without marking it.
@@ -1308,7 +1367,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 			->willReturn( true );
 
 		// Arrange/Assert: Apply the woocommerce_subscription_price_string_details filter and confirm the filter does not change the passed array.
-		$this->assertSame( [ 1, 2, 3 ], apply_filters( 'woocommerce_subscription_price_string_details', [ 1, 2, 3 ], $mock_subscription ) ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.HookCommentWrongStyle
+		$this->assertSame( [ 1, 2, 3 ], apply_filters( 'woocommerce_subscription_price_string_details', [ 1, 2, 3 ], $mock_subscription ) );
 
 		// Assert: Confirm the price returned is what is expected.
 		$this->assertSame( $expected, $this->woocommerce_subscriptions->maybe_get_explicit_format_for_subscription_total( $price, '14.00', [], 14.00, 14.00 ) );
@@ -1491,7 +1550,7 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		};
 
 		add_action( $action, $listener );
-		do_action( $action ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( $action );
 		remove_action( $action, $listener );
 
 		return $result;
@@ -1555,6 +1614,48 @@ class WCPay_Multi_Currency_WooCommerceSubscriptions_Tests extends WCPAY_UnitTest
 		return [
 			$mock_subscription,
 			$cart_items,
+		];
+	}
+
+	/**
+	 * Enables the given currencies, the first being the store currency. Subscription 401 is in USD, and 402 in GBP.
+	 *
+	 * @param string ...$codes The enabled currency codes.
+	 */
+	private function mock_enabled_currencies( string ...$codes ) {
+		$mock_localization = $this->createMock( MultiCurrencyLocalizationInterface::class );
+		$mock_localization->method( 'get_currency_format' )->willReturn( [ 'num_decimals' => 2 ] );
+		$enabled = [];
+		foreach ( $codes as $code ) {
+			$enabled[ $code ] = new Currency( $mock_localization, $code );
+		}
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( $enabled );
+		$this->mock_multi_currency->method( 'get_default_currency' )->willReturn( reset( $enabled ) );
+
+		$currencies = [
+			401 => Currency_Code::UNITED_STATES_DOLLAR,
+			402 => Currency_Code::POUND_STERLING,
+		];
+		WC_Subscriptions::set_wcs_get_subscription(
+			function ( $id ) use ( $currencies ) {
+				$subscription = new WC_Subscription( $id );
+				$subscription->set_currency( $currencies[ $id ] );
+				return $subscription;
+			}
+		);
+	}
+
+	/**
+	 * Returns a cart item switching the subscription.
+	 *
+	 * @param int $subscription_id The subscription id.
+	 *
+	 * @return array
+	 */
+	private function switch_cart_item( int $subscription_id ): array {
+		return [
+			'subscription_switch' => [ 'subscription_id' => $subscription_id ],
+			'product_id'          => $this->mock_product->get_id(),
 		];
 	}
 }

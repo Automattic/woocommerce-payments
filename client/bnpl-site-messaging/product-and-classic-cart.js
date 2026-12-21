@@ -141,6 +141,12 @@ jQuery( async function ( $ ) {
 
 	// Update BNPL message based on the quantity change
 	quantityInput.on( 'change', async ( event ) => {
+		// The cart's quantity inputs match the selector too, but there is no product amount to work with there.
+		// The cart updates its message on `updated_cart_totals`.
+		if ( isCart ) {
+			return;
+		}
+
 		let amount = baseProductAmount;
 		const variationId = $( VARIATION_ID_SELECTOR ).val();
 
@@ -171,20 +177,30 @@ jQuery( async function ( $ ) {
 		}
 	} );
 
-	$( document.body ).on( 'updated_cart_totals', () => {
+	// WooCommerce re-renders the message container with the cart totals, and the server puts the total on it.
+	// The same container as last time means the totals were not re-rendered, so its total may be out of date.
+	let cartTotalContainer = document.getElementById(
+		'payment-method-message'
+	);
+
+	$( document.body ).on( 'updated_cart_totals', async () => {
+		const container = document.getElementById( 'payment-method-message' );
+		const isRerendered = container !== cartTotalContainer;
+		cartTotalContainer = container;
+		const renderedCartTotal = isRerendered && container?.dataset.cartTotal;
+
 		$( '#payment-method-message' ).before(
 			'<div class="pmme-loading"></div>'
 		);
 		$( '#payment-method-message' ).hide();
-		bnplGetCartTotal().then( ( response ) => {
-			window.wcpayStripeSiteMessaging.cartTotal = response.total;
-			initializeBnplSiteMessaging().then( () => {
-				setTimeout( () => {
-					$( '.pmme-loading' ).remove();
-					$( '#payment-method-message' ).show();
-					$( '#payment-method-message' ).addClass( 'pmme-updated' );
-				}, 1000 );
-			} );
+		window.wcpayStripeSiteMessaging.cartTotal =
+			renderedCartTotal || ( await bnplGetCartTotal() ).total;
+		initializeBnplSiteMessaging().then( () => {
+			setTimeout( () => {
+				$( '.pmme-loading' ).remove();
+				$( '#payment-method-message' ).show();
+				$( '#payment-method-message' ).addClass( 'pmme-updated' );
+			}, 1000 );
 		} );
 	} );
 
