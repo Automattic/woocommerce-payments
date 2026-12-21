@@ -111,25 +111,25 @@ describe( 'Appearance cache', () => {
 			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
 		} );
 
-		test( 'returns null when only the root background changed behind a transparent body', () => {
-			setPageColors( TRANSPARENT_BACKGROUND, LIGHT_TEXT );
-			document.documentElement.style.backgroundColor = DARK_BACKGROUND;
-			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
+		test.each( [
+			[ 'transparent', TRANSPARENT_BACKGROUND ],
+			[ 'semi-transparent', SEMI_TRANSPARENT_BACKGROUND ],
+		] )(
+			'returns null when only the root background changed behind a %s body',
+			( _, bodyBackground ) => {
+				setPageColors( bodyBackground, LIGHT_TEXT );
+				document.documentElement.style.backgroundColor =
+					DARK_BACKGROUND;
+				setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
 
-			document.documentElement.style.backgroundColor = LIGHT_BACKGROUND;
+				document.documentElement.style.backgroundColor =
+					LIGHT_BACKGROUND;
 
-			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
-		} );
-
-		test( 'returns null when only the root background changed behind a semi-transparent body', () => {
-			setPageColors( SEMI_TRANSPARENT_BACKGROUND, LIGHT_TEXT );
-			document.documentElement.style.backgroundColor = DARK_BACKGROUND;
-			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
-
-			document.documentElement.style.backgroundColor = LIGHT_BACKGROUND;
-
-			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
-		} );
+				expect(
+					getCachedAppearance( 'blocks_checkout', 'v1' )
+				).toBeNull();
+			}
+		);
 
 		test( 'ignores the root background behind an opaque body', () => {
 			setPageColors( DARK_BACKGROUND, LIGHT_TEXT );
