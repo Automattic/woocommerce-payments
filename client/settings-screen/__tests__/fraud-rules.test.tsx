@@ -1,9 +1,10 @@
 /**
  * External dependencies
  */
-import React from 'react';
-import { render, screen, within } from '@testing-library/react';
+import React, { useMemo, useState } from 'react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useFormValidity } from '@wordpress/dataviews';
 
 /**
  * Internal dependencies
@@ -157,52 +158,82 @@ describe( 'FraudRules', () => {
 				.parentElement as HTMLElement
 		).getByRole( 'textbox' );
 
-	it( 'keeps Save invalid for reversed purchase price ($2.01/$2.00) and order items (2/0) until corrected or discarded', async () => {
+	it( 'keeps Save invalid via useFormValidity for reversed purchase price ($2.01/$2.00) and order items (2/0) until corrected or discarded', async () => {
 		const initialData: Record< string, unknown > = {
 			advanced_fraud_protection_settings: [],
 			current_protection_level: 'basic',
 		};
-		let latestData: Record< string, unknown > = initialData;
-		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
-			latestData = { ...latestData, ...edits };
+		const ValidityHarness = () => {
+			const [ data, setData ] = useState( initialData );
+			const fields = useMemo(
+				() => [
+					{
+						id: 'advanced_fraud_protection_settings',
+						isValid: { custom: getRulesError },
+					},
+				],
+				[]
+			);
+			const form = useMemo(
+				() => ( { fields: [ 'advanced_fraud_protection_settings' ] } ),
+				[]
+			);
+			const { isValid } = useFormValidity( data, fields, form );
+			return (
+				<>
+					<button type="button" disabled={ ! isValid }>
+						Save changes
+					</button>
+					<button
+						type="button"
+						onClick={ () => setData( initialData ) }
+					>
+						Discard changes
+					</button>
+					<FraudRules
+						data={ data }
+						onChange={ ( edits ) =>
+							setData( ( prev ) => ( { ...prev, ...edits } ) )
+						}
+					/>
+				</>
+			);
+		};
+
+		render( <ValidityHarness /> );
+		const saveButton = screen.getByRole( 'button', {
+			name: 'Save changes',
 		} );
-		const { rerender } = render(
-			<FraudRules data={ latestData } onChange={ onChange } />
-		);
 
 		// Enable Purchase Price Threshold and enter $2.01 min / $2.00 max.
 		await userEvent.click(
 			screen.getByLabelText( 'Enable Purchase Price Threshold filter' )
 		);
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await waitFor( () => expect( saveButton ).toBeDisabled() );
 
 		await userEvent.type(
 			getPriceInput( 'Minimum purchase price' ),
 			'2.01'
 		);
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await waitFor( () => expect( saveButton ).toBeEnabled() );
+
 		await userEvent.type(
 			getPriceInput( 'Maximum purchase price' ),
 			'2.00'
 		);
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
-
-		expect( getRulesError( latestData ) ).toBe(
-			'Maximum purchase price must be greater than the minimum purchase price.'
-		);
+		await waitFor( () => expect( saveButton ).toBeDisabled() );
 
 		// Correct the price range so validation passes again.
 		const maxPriceInput = getPriceInput( 'Maximum purchase price' );
 		await userEvent.clear( maxPriceInput );
 		await userEvent.type( maxPriceInput, '5.00' );
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
-		expect( getRulesError( latestData ) ).toBeNull();
+		await waitFor( () => expect( saveButton ).toBeEnabled() );
 
 		// Enable Order Items Threshold and verify blank-both-fields a11y + reversed 2/0 range.
 		await userEvent.click(
 			screen.getByLabelText( 'Enable Order Items Threshold filter' )
 		);
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await waitFor( () => expect( saveButton ).toBeDisabled() );
 
 		const minItemsInput = screen.getByLabelText(
 			'Minimum items per order'
@@ -222,18 +253,16 @@ describe( 'FraudRules', () => {
 		);
 
 		await userEvent.type( minItemsInput, '2' );
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
-		await userEvent.type( maxItemsInput, '0' );
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await waitFor( () => expect( saveButton ).toBeEnabled() );
 
-		expect( getRulesError( latestData ) ).toBe(
-			'Maximum item count must be greater than the minimum item count on the "Order Item Threshold" rule.'
-		);
+		await userEvent.type( maxItemsInput, '0' );
+		await waitFor( () => expect( saveButton ).toBeDisabled() );
 
 		// Discarding restores the saved record and clears validation errors.
-		latestData = initialData;
-		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
-		expect( getRulesError( latestData ) ).toBeNull();
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		);
+		await waitFor( () => expect( saveButton ).toBeEnabled() );
 	} );
 
 	it( 'resets Purchase Price Threshold input values when discarded', async () => {

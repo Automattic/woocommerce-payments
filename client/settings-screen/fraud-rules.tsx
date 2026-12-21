@@ -38,15 +38,22 @@ import {
 } from '../settings/fraud-protection/interfaces';
 import { EditProps, Settings } from './shared';
 
-type Ruleset = FraudProtectionRule[] | string;
+const invalidDraftRuleKey = '__wcpay_invalid_draft__';
+
+type InvalidDraftRule = {
+	key: typeof invalidDraftRuleKey;
+	outcome: string;
+	check: null;
+};
+
+type RulesetEntry = FraudProtectionRule | InvalidDraftRule;
+type Ruleset = RulesetEntry[] | string;
+
+const isInvalidDraftRule = ( rule: RulesetEntry ): rule is InvalidDraftRule =>
+	rule.key === invalidDraftRuleKey;
 
 const getRuleset = ( item: Settings ) =>
 	item.advanced_fraud_protection_settings as Ruleset;
-
-// Tracks pre-conversion validation errors by edited ruleset array identity so
-// `writeRuleset()` rounding/omission (e.g. $2.01 vs $2.00, or max items = 0)
-// cannot mask an invalid draft from `DataForm`'s `useFormValidity`.
-const draftValidationErrors = new WeakMap< object, string | null >();
 
 /**
  * Reads the rules being edited, which can include a threshold rule without limits yet.
@@ -56,10 +63,13 @@ export const readEditedRuleset = ( ruleset: Ruleset ): ProtectionSettingsUI => {
 	if ( ! Array.isArray( ruleset ) ) {
 		return readRuleset( ruleset );
 	}
-	const settings = readRuleset(
-		ruleset.filter( ( rule ) => rule.check !== null )
+	const rules = ruleset.filter(
+		( rule ): rule is FraudProtectionRule => ! isInvalidDraftRule( rule )
 	);
-	ruleset
+	const settings = readRuleset(
+		rules.filter( ( rule ) => rule.check !== null )
+	);
+	rules
 		.filter( ( rule ) => rule.check === null )
 		.forEach( ( rule ) => {
 			settings[ rule.key ] = {
@@ -118,8 +128,11 @@ export const getRulesError = ( item: Settings ): string | null => {
 			'woocommerce-payments'
 		);
 	}
-	if ( Array.isArray( ruleset ) && draftValidationErrors.has( ruleset ) ) {
-		return draftValidationErrors.get( ruleset ) ?? null;
+	if ( Array.isArray( ruleset ) ) {
+		const invalidDraft = ruleset.find( isInvalidDraftRule );
+		if ( invalidDraft ) {
+			return invalidDraft.outcome;
+		}
 	}
 	return validateProtectionSettingsUI( readEditedRuleset( ruleset ) );
 };
@@ -224,8 +237,20 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 				advanced_fraud_protection_settings: savedBaseline.ruleset,
 				current_protection_level: savedBaseline.level,
 			};
-		} else if ( Array.isArray( nextRuleset ) ) {
-			draftValidationErrors.set( nextRuleset, draftError );
+		} else if ( draftError !== null && Array.isArray( nextRuleset ) ) {
+			// Embed the pre-conversion error in the un-saveable draft so `useFormValidity`'s
+			// `deepmerge` cloning and `fastDeepEqual` skip check still see the invalid state.
+			edits = {
+				...edits,
+				advanced_fraud_protection_settings: [
+					...nextRuleset,
+					{
+						key: invalidDraftRuleKey,
+						outcome: draftError,
+						check: null,
+					},
+				],
+			};
 		}
 
 		setEmittedRuleset(
@@ -247,15 +272,12 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 			} }
 		>
 			<RuleCardInfoNoticesContext.Provider value={ true }>
-				<div
-					key={ resetCount }
-					className="wcpay-settings-screen__fraud-rules"
-				>
+				<div className="wcpay-settings-screen__fraud-rules">
 					<AVSMismatchRuleCard />
 					<InternationalIPAddressRuleCard />
 					<IPAddressMismatchRuleCard />
 					<AddressMismatchRuleCard />
-					<PurchasePriceThresholdRuleCard />
+					<PurchasePriceThresholdRuleCard key={ resetCount } />
 					<OrderItemsThresholdRuleCard />
 					<CVCVerificationRuleCard />
 				</div>
