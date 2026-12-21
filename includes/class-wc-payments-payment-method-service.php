@@ -97,7 +97,7 @@ class WC_Payments_Payment_Method_Service {
 				return $card_info;
 			}
 
-			// An empty result lets WooCommerce fall back to its own copy of the old card.
+			// Return non-empty blanks so WooCommerce doesn't swap in its own cached copy of the old card.
 			if ( $needs_refresh && empty( $card_info ) ) {
 				$card_info = [
 					'brand' => '',
