@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Classic checkout: retrying after a failed checkout attempt charges the card the shopper entered, not the card from the failed attempt.
