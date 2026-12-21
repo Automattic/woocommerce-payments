@@ -370,11 +370,13 @@ export const WoopayExpressCheckoutButton = ( {
 	useEffect( () => {
 		if ( getConfig( 'isWoopayFirstPartyAuthEnabled' ) ) {
 			onClickCallbackRef.current = onClickFirstPartyAuthFlow;
-			WooPayFirstPartyAuth.init();
+			if ( ! isPreview ) {
+				WooPayFirstPartyAuth.init();
+			}
 		} else {
 			onClickCallbackRef.current = onClickOtpFlow;
 		}
-	}, [ onClickFirstPartyAuthFlow, onClickOtpFlow ] );
+	}, [ isPreview, onClickFirstPartyAuthFlow, onClickOtpFlow ] );
 
 	useEffect( () => {
 		const handlePageShow = ( event ) => {
