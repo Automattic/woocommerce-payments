@@ -11,6 +11,7 @@ describe( 'Onboarding Prototype Utils', () => {
 	it( 'fromDotNotation converts dot notation keys to nested objects', () => {
 		const input = {
 			'foo.bar': 42,
+			'foo.removed': undefined,
 			bar: 'foo',
 		};
 		const expectedOutput = {
@@ -20,14 +21,14 @@ describe( 'Onboarding Prototype Utils', () => {
 			bar: 'foo',
 		};
 		const output = fromDotNotation( input );
-		expect( output ).toEqual( expectedOutput );
+		expect( output ).toStrictEqual( expectedOutput );
 	} );
 
 	it( 'fromDotNotation handles empty input', () => {
 		const input = {};
 		const expectedOutput = {};
 		const output = fromDotNotation( input );
-		expect( output ).toEqual( expectedOutput );
+		expect( output ).toStrictEqual( expectedOutput );
 	} );
 
 	it( 'fromDotNotation ignores null and undefined values', () => {
@@ -37,6 +38,6 @@ describe( 'Onboarding Prototype Utils', () => {
 		};
 		const expectedOutput = {};
 		const output = fromDotNotation( input );
-		expect( output ).toEqual( expectedOutput );
+		expect( output ).toStrictEqual( expectedOutput );
 	} );
 } );

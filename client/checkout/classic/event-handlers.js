@@ -6,7 +6,6 @@
 import './style.scss';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { isLinkEnabled } from '../utils/upe';
-import { getIconTheme } from 'wcpay/checkout/utils/icon-theme';
 import {
 	generateCheckoutEventNames,
 	getSelectedUPEGatewayPaymentMethod,
@@ -17,7 +16,8 @@ import {
 import {
 	processPayment,
 	processPaymentIfNotUsingSavedMethod,
-	mountStripePaymentElement,
+	mountStripePaymentElements,
+	restoreStripeJsSlowNotices,
 	renderTerms,
 	updateLinkEmail,
 	createAndConfirmSetupIntent,
@@ -35,6 +35,7 @@ import { recordUserEvent } from 'tracks';
 import '../utils/copy-test-number';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import { getCardBrands } from 'wcpay/utils/card-brands';
+import { swapDarkIcons } from './swap-dark-icons';
 
 jQuery( function ( $ ) {
 	enqueueFraudScripts( getUPEConfig( 'fraudServices' ) );
@@ -67,14 +68,27 @@ jQuery( function ( $ ) {
 		apiRequest
 	);
 
-	blockUI( $forms );
-	showAuthenticationModalIfRequired( api ).finally( () => {
-		unblockUI( $forms );
-	} );
+	// The forms are blocked only while a payment is confirmed: blockUI's overlay takes the shopper's clicks, and
+	// it fades out slowly.
+	const confirmPaymentIfRequired = () => {
+		if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
+			blockUI( $forms );
+			showAuthenticationModalIfRequired( api ).finally( () => {
+				unblockUI( $forms );
+			} );
+		}
+	};
+	confirmPaymentIfRequired();
+
+	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
 
 	$( document.body ).on( 'updated_checkout', () => {
 		swapDarkIcons();
 		maybeMountStripePaymentElement( 'shortcode_checkout' );
+		// Only after the mount check above, which runs synchronously: it
+		// mounts only into empty boxes, so a notice put back first would
+		// stop a replaced payment fragment from ever getting its fields.
+		restoreStripeJsSlowNotices();
 		injectPaymentMethodLogos();
 	} );
 
@@ -111,14 +125,7 @@ jQuery( function ( $ ) {
 		recordUserEvent( 'checkout_place_order_button_click' );
 	} );
 
-	window.addEventListener( 'hashchange', () => {
-		if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
-			blockUI( $forms );
-			showAuthenticationModalIfRequired( api, $forms ).finally( () => {
-				unblockUI( $forms );
-			} );
-		}
-	} );
+	window.addEventListener( 'hashchange', confirmPaymentIfRequired );
 
 	document.addEventListener( 'change', function ( event ) {
 		if (
@@ -183,6 +190,8 @@ jQuery( function ( $ ) {
 	window.addEventListener( 'load', () => {
 		maybePersistAdminWoopayAppearance();
 	} );
+
+	let logosResizeListener = null;
 
 	async function injectPaymentMethodLogos() {
 		const cardLabel = document.querySelector(
@@ -387,28 +396,11 @@ jQuery( function ( $ ) {
 		target.replaceWith( logosContainer );
 		updateLogos();
 
-		// Update on window resize
+		// Update on window resize. Logos are only injected into a newly rendered label,
+		// so the listener added for the previous label (now replaced) is removed.
+		window.removeEventListener( 'resize', logosResizeListener );
 		window.addEventListener( 'resize', updateLogos );
-	}
-
-	function swapDarkIcons() {
-		const useDark = getIconTheme( 'classic' ) === 'night';
-
-		document.querySelectorAll( '.wcpay-upe-element' ).forEach( ( el ) => {
-			const type = el.dataset.paymentMethodType;
-			if ( type === 'card' ) {
-				return;
-			}
-			const config = getUPEConfig( 'paymentMethodsConfig' )?.[ type ];
-			const targetIcon = useDark ? config?.darkIcon : config?.icon;
-			if ( targetIcon ) {
-				el.closest( '.wc_payment_method' )
-					?.querySelectorAll( 'label img' )
-					.forEach( ( img ) => {
-						img.src = targetIcon;
-					} );
-			}
-		} );
+		logosResizeListener = updateLogos;
 	}
 
 	async function maybeMountStripePaymentElement( elementsLocation ) {
@@ -416,14 +408,12 @@ jQuery( function ( $ ) {
 		const $upeElements = $upeForms.find( '.wcpay-upe-element' );
 
 		if ( $upeElements.length && ! $upeElements.children().length ) {
-			for ( const upeElement of $upeElements.toArray() ) {
-				await mountStripePaymentElement(
-					api,
-					upeElement,
-					elementsLocation
-				);
-				restrictPaymentMethodToLocation( upeElement );
-			}
+			await mountStripePaymentElements(
+				api,
+				$upeElements.toArray(),
+				elementsLocation,
+				restrictPaymentMethodToLocation
+			);
 		}
 	}
 

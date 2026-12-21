@@ -7,7 +7,14 @@
 
 namespace WCPay\Tests\Internal\Abilities\Domain;
 
+use PHPUnit\Framework\MockObject\MockObject;
+use WC_Payments;
+use WC_Payments_API_Client;
+use WC_Payments_DB;
+use WC_Payments_Http;
 use WCPAY_UnitTestCase;
+use WCPay\Container;
+use WCPay\Database_Cache;
 use WCPay\Internal\Abilities\Domain\SubmitDisputeEvidence;
 
 /**
@@ -70,26 +77,93 @@ class SubmitDisputeEvidenceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'wcpay_too_many_metadata_keys', $result->get_error_code() );
 	}
 
-	public function test_execute_delegates_to_dispute_service(): void {
-		$evidence     = [ 'customer_communication' => 'file_1' ];
-		$metadata     = [ 'k' => 'v' ];
-		$mock_service = $this->createMock( \WCPay\Internal\Service\DisputeService::class );
-		$mock_service->expects( $this->once() )->method( 'submit_evidence' )
-			->with( 'du_1', $evidence, true, $metadata )
-			->willReturn( [ 'id' => 'du_1' ] );
-		wcpay_get_test_container()->replace( \WCPay\Internal\Service\DisputeService::class, $mock_service );
+	/**
+	 * @dataProvider dispute_evidence_submission_provider
+	 */
+	public function test_execute_saves_dispute_evidence( array $submission, array $expected_evidence, bool $expected_submit, string $expected_status ): void {
+		$dispute_id = 'dp_ability_evidence';
+		$metadata   = [ 'k' => 'v' ];
+		$requests   = [];
+		$posted     = [];
+
+		/** @var WC_Payments_Http&MockObject $http */
+		$http = $this->createMock( WC_Payments_Http::class );
+		$http->method( 'remote_request' )->willReturnCallback(
+			static function ( $request, $body ) use ( $dispute_id, $expected_status, &$requests, &$posted ): array {
+				$requests[] = [ $request['method'], explode( '?', $request['url'], 2 )[0] ];
+				$dispute    = [
+					'id'       => $dispute_id,
+					'charge'   => 'ch_ability_evidence',
+					'reason'   => 'fraudulent',
+					'status'   => 'needs_response',
+					'evidence' => [ 'product_description' => 'Annual service subscription' ],
+				];
+				if ( 'POST' === $request['method'] ) {
+					$posted              = json_decode( $body, true );
+					$dispute['status']   = $expected_status;
+					$dispute['evidence'] = array_merge( $dispute['evidence'], $posted['evidence'] ?? [] );
+				}
+				return [
+					'response' => [ 'code' => 200 ],
+					'body'     => wp_json_encode( $dispute ),
+				];
+			}
+		);
+
+		// Use a fresh container and cache so the caller's services and in-memory cache entries survive.
+		$original_globals = array_intersect_key( $GLOBALS, array_flip( [ 'wcpay_container', 'wcpay_test_container' ] ) );
+		$original_cache   = WC_Payments::get_database_cache();
 		try {
+			$GLOBALS['wcpay_container']      = new Container();
+			$GLOBALS['wcpay_test_container'] = null;
+			wcpay_get_test_container()->replace( WC_Payments_API_Client::class, new WC_Payments_API_Client( 'test', $http, new WC_Payments_DB() ) );
+			WC_Payments::set_database_cache( new Database_Cache() );
+
 			$result = SubmitDisputeEvidence::execute(
-				[
-					'dispute_id' => 'du_1',
-					'evidence'   => $evidence,
-					'submit'     => true,
+				$submission + [
+					'dispute_id' => $dispute_id,
 					'metadata'   => $metadata,
 				]
 			);
 		} finally {
-			wcpay_get_test_container()->reset_all_replacements();
+			WC_Payments::set_database_cache( $original_cache );
+			unset( $GLOBALS['wcpay_container'], $GLOBALS['wcpay_test_container'] );
+			foreach ( $original_globals as $key => $value ) {
+				$GLOBALS[ $key ] = $value;
+			}
 		}
-		$this->assertSame( [ 'id' => 'du_1' ], $result );
+
+		$endpoint = 'https://public-api.wordpress.com/wpcom/v2/sites/%s/wcpay/disputes/dp_ability_evidence';
+		$this->assertSame( [ [ 'GET', $endpoint ], [ 'POST', $endpoint ] ], $requests );
+		$this->assertSame( $expected_evidence, $posted['evidence'] ?? null );
+		$this->assertSame( $expected_submit, $posted['submit'] ?? null );
+		$this->assertSame( [ 'k' => 'v' ], $posted['metadata'] ?? null );
+		$this->assertIsArray( $result );
+		$this->assertSame( 'dp_ability_evidence', $result['id'] ?? null );
+		$this->assertSame( $expected_status, $result['status'] ?? null );
+		$this->assertSame(
+			[ 'product_description' => 'Annual service subscription' ] + $expected_evidence,
+			$result['evidence'] ?? null
+		);
+	}
+
+	public function dispute_evidence_submission_provider(): array {
+		return [
+			'draft when submit is omitted' => [
+				[ 'evidence' => [ 'receipt' => 'file_receipt' ] ],
+				[ 'receipt' => 'file_receipt' ],
+				false,
+				'needs_response',
+			],
+			'explicit submission'          => [
+				[
+					'evidence' => [ 'customer_communication' => 'file_1' ],
+					'submit'   => true,
+				],
+				[ 'customer_communication' => 'file_1' ],
+				true,
+				'warning_under_review',
+			],
+		];
 	}
 }

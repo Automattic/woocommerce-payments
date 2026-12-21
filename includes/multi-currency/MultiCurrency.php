@@ -41,13 +41,25 @@ class MultiCurrency {
 	const RENDERING_MODE_OPTION = 'wcpay_multi_currency_rendering_mode';
 
 	/**
-	 * Session key that stores the currency the saved cart totals were calculated in.
+	 * Session key of the cart totals stamp: the currency the saved cart totals were calculated in (`currency`) and a hash
+	 * of those totals (`totals_hash`). Totals saved while Multi-Currency didn't run (e.g. while the merchant had it
+	 * switched off) no longer match the hash. Both live in one key because WooCommerce 11.4 and later save only the
+	 * session keys a request changed: in two keys, a currency switch and an overlapping cart change could each supply
+	 * one, and the stamp would vouch for totals in another currency.
+	 */
+	const CART_TOTALS_STAMP_SESSION_KEY = 'wcpay_cart_totals_stamp';
+
+	/**
+	 * Legacy session key of the stamp's currency, written by 11.3.0. Cleared whenever the stamp is written or cleared.
+	 *
+	 * @deprecated 11.4.0 The stamp is one session key now, see CART_TOTALS_STAMP_SESSION_KEY.
 	 */
 	const CART_TOTALS_CURRENCY_SESSION_KEY = 'wcpay_cart_totals_currency';
 
 	/**
-	 * Session key of a hash of the saved cart totals the currency stamp was recorded for. Totals saved while
-	 * Multi-Currency didn't run (e.g. while the merchant had it switched off) no longer match it.
+	 * Legacy session key of the stamp's totals hash, written by 11.3.0. Cleared whenever the stamp is written or cleared.
+	 *
+	 * @deprecated 11.4.0 The stamp is one session key now, see CART_TOTALS_STAMP_SESSION_KEY.
 	 */
 	const CART_TOTALS_HASH_SESSION_KEY = 'wcpay_cart_totals_hash';
 
@@ -56,6 +68,12 @@ class MultiCurrency {
 	 * once per stale state rather than on every load.
 	 */
 	private const STALE_TOTALS_RATES_DROPPED_SESSION_KEY = 'wcpay_stale_totals_rates_dropped';
+
+	/**
+	 * Session key of the stale cart totals state the classic mini-cart refresh last recalculated, so it recalculates
+	 * once per stale state rather than on every page view.
+	 */
+	private const STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY = 'wcpay_stale_totals_fragments_recalculated';
 
 	/**
 	 * Option flag marking that the one-time caching auto-detection has already run.
@@ -157,6 +175,15 @@ class MultiCurrency {
 	 * @var Currency[]|null
 	 */
 	protected $enabled_currencies;
+
+	/**
+	 * Codes of currencies with no known exchange rate: no positive fetched rate, and not in manual
+	 * mode with a positive stored manual rate. They stay available and enabled, so the merchant's
+	 * settings are unchanged, but a shopper's selection of one is not used until a rate is known.
+	 *
+	 * @var array<string, true>
+	 */
+	private $currencies_without_rate = [];
 
 	/**
 	 * Instance of MultiCurrencySettingsInterface.
@@ -313,6 +340,8 @@ class MultiCurrency {
 		if ( function_exists( 'WC_Payments_Multi_Currency' ) ) {
 			return WC_Payments_Multi_Currency();
 		}
+
+		return null;
 	}
 
 	/**
@@ -582,6 +611,8 @@ class MultiCurrency {
 		$admin_notices->init_hooks();
 		$user_settings->init_hooks();
 		$analytics->init_hooks();
+		// In every context, the storefront included, and before the storefront price hooks below.
+		$this->frontend_currencies->init_order_hooks();
 
 		// Use async (client-side) rendering only when should_use_async_rendering()
 		// is true: cache-optimized mode, no active session, and not a Store API
@@ -1046,13 +1077,16 @@ class MultiCurrency {
 	 * filter should be left alone.
 	 *
 	 * A compatibility override always counts while its currency is enabled. The Subscriptions compatibility's own
-	 * override also counts after the merchant disables that currency, as long as it is still available: a cart
-	 * rebuilt from a subscription or order keeps that order's amounts, so it keeps the order's currency too.
+	 * override also counts after the merchant disables that currency, as long as it is still available and has a known
+	 * exchange rate: a cart rebuilt from a subscription or order keeps that order's amounts, so it keeps the order's
+	 * currency too.
 	 *
 	 * A stored session or user-meta code only counts when more than one currency is enabled: with a
 	 * single currency nothing could have been selected, so a stored code is stale state (an old
 	 * `?currency=` link, meta from a time the store had more currencies), not a choice to assert over
 	 * other plugins' filters.
+	 *
+	 * A stored code for a currency with no known exchange rate doesn't count either, until a rate is known.
 	 *
 	 * @return Currency|null
 	 */
@@ -1074,6 +1108,10 @@ class MultiCurrency {
 			return null;
 		}
 
+		if ( isset( $this->currencies_without_rate[ $stored_code ] ) ) {
+			return null;
+		}
+
 		return $enabled_currencies[ $stored_code ] ?? null;
 	}
 
@@ -1089,13 +1127,20 @@ class MultiCurrency {
 	/**
 	 * Gets the available currency for an override code the Subscriptions compatibility supplied, enabled or not.
 	 *
+	 * A disabled currency has no manual rate, so without a fetched rate the cart's other prices would be converted
+	 * at the 1.0 placeholder. Such a currency doesn't count, as for a stored selection.
+	 *
 	 * @param mixed $code The override code, which is not an enabled currency.
 	 *
-	 * @return Currency|null Null if another source supplied the code, or the currency isn't available.
+	 * @return Currency|null Null if another source supplied the code, or the currency isn't available or has no rate.
 	 */
 	private function get_disabled_subscription_currency( $code ): ?Currency {
 		foreach ( $this->compatibility->get_compatibility_classes() as $compatibility_class ) {
 			if ( $compatibility_class instanceof WooCommerceSubscriptions && $compatibility_class->is_overridden_currency( $code ) ) {
+				if ( isset( $this->currencies_without_rate[ $code ] ) ) {
+					return null;
+				}
+
 				return $this->get_available_currencies()[ $code ] ?? null;
 			}
 		}
@@ -1365,9 +1410,15 @@ class MultiCurrency {
 			return;
 		}
 
-		WC()->session->set( self::CART_TOTALS_CURRENCY_SESSION_KEY, get_woocommerce_currency() );
-		WC()->session->set( self::CART_TOTALS_HASH_SESSION_KEY, $this->get_cart_totals_hash( $saved_totals ) );
-		WC()->session->__unset( self::STALE_TOTALS_RATES_DROPPED_SESSION_KEY );
+		WC()->session->set(
+			self::CART_TOTALS_STAMP_SESSION_KEY,
+			[
+				'currency'    => get_woocommerce_currency(),
+				'totals_hash' => $this->get_cart_totals_hash( $saved_totals ),
+			]
+		);
+		$this->clear_legacy_cart_totals_stamp();
+		$this->clear_stale_totals_markers();
 	}
 
 	/**
@@ -1405,16 +1456,41 @@ class MultiCurrency {
 	}
 
 	/**
-	 * Clears the cart totals currency stamp and totals hash: when the cart is emptied, so they don't keep an
-	 * otherwise empty session alive, and whenever the saved totals are not the ones just calculated.
+	 * Clears the cart totals stamp: when the cart is emptied, so it doesn't keep an otherwise empty session alive, and
+	 * whenever the saved totals are not the ones just calculated.
 	 *
 	 * @return void
 	 */
 	public function clear_cart_totals_currency() {
 		if ( isset( WC()->session ) ) {
-			WC()->session->__unset( self::CART_TOTALS_CURRENCY_SESSION_KEY );
-			WC()->session->__unset( self::CART_TOTALS_HASH_SESSION_KEY );
+			WC()->session->__unset( self::CART_TOTALS_STAMP_SESSION_KEY );
+			$this->clear_legacy_cart_totals_stamp();
 		}
+	}
+
+	/**
+	 * Clears the two stamp keys 11.3.0 wrote. A session that still has them but no stamp in the current format counts as
+	 * unstamped, so its next load that can recalculate does, and stamps it in the current format.
+	 *
+	 * @return void
+	 */
+	private function clear_legacy_cart_totals_stamp() {
+		WC()->session->__unset( self::CART_TOTALS_CURRENCY_SESSION_KEY );
+		WC()->session->__unset( self::CART_TOTALS_HASH_SESSION_KEY );
+	}
+
+	/**
+	 * Whether the stamp says the saved cart totals were calculated in the currency now in effect, and the session still
+	 * holds exactly those totals.
+	 *
+	 * @param mixed $stamp The cart totals stamp from the session.
+	 *
+	 * @return bool
+	 */
+	private function is_cart_totals_stamp_current( $stamp ): bool {
+		return is_array( $stamp )
+			&& get_woocommerce_currency() === ( $stamp['currency'] ?? null )
+			&& $this->get_cart_totals_hash( WC()->session->get( 'cart_totals' ) ) === ( $stamp['totals_hash'] ?? null );
 	}
 
 	/**
@@ -1439,7 +1515,7 @@ class MultiCurrency {
 		// last item doesn't empty_cart(), so drop the stamp here too.
 		if ( WC()->cart->is_empty() ) {
 			$this->clear_cart_totals_currency();
-			WC()->session->__unset( self::STALE_TOTALS_RATES_DROPPED_SESSION_KEY );
+			$this->clear_stale_totals_markers();
 			return;
 		}
 
@@ -1450,8 +1526,8 @@ class MultiCurrency {
 
 		// Nothing stamps or clears the totals on requests where Multi-Currency doesn't run, so totals saved there (e.g.
 		// in the store currency while the merchant had it switched off) keep an older stamp. The hash tells them apart.
-		if ( get_woocommerce_currency() === WC()->session->get( self::CART_TOTALS_CURRENCY_SESSION_KEY )
-			&& $this->get_cart_totals_hash( WC()->session->get( 'cart_totals' ) ) === WC()->session->get( self::CART_TOTALS_HASH_SESSION_KEY ) ) {
+		$stamp = WC()->session->get( self::CART_TOTALS_STAMP_SESSION_KEY );
+		if ( $this->is_cart_totals_stamp_current( $stamp ) ) {
 			return;
 		}
 
@@ -1464,8 +1540,7 @@ class MultiCurrency {
 		$stale_state = $this->get_cart_totals_hash(
 			[
 				get_woocommerce_currency(),
-				WC()->session->get( self::CART_TOTALS_CURRENCY_SESSION_KEY ),
-				WC()->session->get( self::CART_TOTALS_HASH_SESSION_KEY ),
+				$stamp,
 				WC()->session->get( 'cart_totals' ),
 			]
 		);
@@ -1474,13 +1549,47 @@ class MultiCurrency {
 			WC()->session->set( self::STALE_TOTALS_RATES_DROPPED_SESSION_KEY, $stale_state );
 		}
 
-		// Only REST requests can use saved totals without calculating them. Elsewhere a throwing third-party calculation
-		// here would fail every page view, so only a request that selected the currency before the cart loaded recalculates.
 		if ( ! $this->currency_changed_before_cart_load && ! $this->is_rest_request() ) {
-			return;
+			// Page views only display the saved totals, and a throwing third-party calculation here would fail every one of
+			// them. AJAX requests can use the totals without calculating them (payment buttons read them over `wc-ajax` to
+			// create the payment), so they recalculate, failing rather than letting a payment use the stale totals.
+			if ( ! wp_doing_ajax() ) {
+				return;
+			}
+
+			// The classic mini-cart refresh runs on page views and only displays the totals, so it recalculates once per
+			// stale state: a calculation that keeps failing fails one refresh, not every page. Its own key, because page
+			// views note the stale state for the shipping rates too.
+			if ( $this->is_cart_fragments_request() ) {
+				if ( WC()->session->get( self::STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY ) === $stale_state ) {
+					return;
+				}
+				WC()->session->set( self::STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY, $stale_state );
+			}
 		}
 
 		$this->recalculate_cart();
+	}
+
+	/**
+	 * Forgets the stale totals states noted for dropping shipping rates and for the mini-cart refresh.
+	 *
+	 * @return void
+	 */
+	private function clear_stale_totals_markers() {
+		WC()->session->__unset( self::STALE_TOTALS_RATES_DROPPED_SESSION_KEY );
+		WC()->session->__unset( self::STALE_TOTALS_FRAGMENTS_RECALCULATED_SESSION_KEY );
+	}
+
+	/**
+	 * Whether the cart is loading for the classic mini-cart refresh (`?wc-ajax=get_refreshed_fragments`).
+	 *
+	 * @return bool
+	 */
+	private function is_cart_fragments_request(): bool {
+		// The cart loads on `wp_loaded`, before WordPress parses the `wc-ajax` query var, so read the request the way
+		// WC_AJAX::define_ajax() does.
+		return isset( $_GET['wc-ajax'] ) && 'get_refreshed_fragments' === sanitize_text_field( wp_unslash( $_GET['wc-ajax'] ) ); // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 	}
 
 	/**
@@ -1854,7 +1963,7 @@ class MultiCurrency {
 	 * @return array The public config data including currencies, rates, and formatting.
 	 */
 	public function get_public_config(): array {
-		$enabled_currencies = $this->get_enabled_currencies();
+		$enabled_currencies = array_diff_key( $this->get_enabled_currencies(), $this->currencies_without_rate );
 		$default_currency   = $this->get_default_currency();
 
 		// Determine selected currency WITHOUT initializing a WC session.
@@ -2299,6 +2408,7 @@ class MultiCurrency {
 		// Add default store currency with a rate of 1.0.
 		$woocommerce_currency                                = $this->get_store_currency_code();
 		$this->available_currencies[ $woocommerce_currency ] = new Currency( $this->localization_service, $woocommerce_currency, 1.0 );
+		$this->currencies_without_rate                       = [];
 
 		$available_currencies = [];
 
@@ -2307,7 +2417,11 @@ class MultiCurrency {
 			$cache_data = $this->get_cached_currencies();
 
 			foreach ( $currencies as $currency_code ) {
-				$currency_rate = $cache_data['currencies'][ $currency_code ] ?? 1.0;
+				$fetched_rate = $cache_data['currencies'][ $currency_code ] ?? null;
+				if ( ( ! is_numeric( $fetched_rate ) || 0 >= $fetched_rate ) && $currency_code !== $woocommerce_currency ) {
+					$this->currencies_without_rate[ $currency_code ] = true;
+				}
+				$currency_rate = $fetched_rate ?? 1.0;
 				$update_time   = $cache_data['updated'] ?? null;
 				$new_currency  = new Currency( $this->localization_service, $currency_code, $currency_rate, $update_time );
 
@@ -2357,8 +2471,11 @@ class MultiCurrency {
 			// If the currency is set to be manual, set the rate to the stored manual rate.
 			$type = get_option( $this->id . '_exchange_rate_' . $currency->get_id(), 'automatic' );
 			if ( 'manual' === $type ) {
-				$manual_rate = get_option( $this->id . '_manual_rate_' . $currency->get_id(), $currency->get_rate() );
-				$currency->set_rate( $manual_rate );
+				$manual_rate = get_option( $this->id . '_manual_rate_' . $currency->get_id(), null );
+				$currency->set_rate( $manual_rate ?? $currency->get_rate() );
+				if ( is_numeric( $manual_rate ) && 0 < $manual_rate ) {
+					unset( $this->currencies_without_rate[ $currency->get_code() ] );
+				}
 			}
 
 			$this->enabled_currencies[ $currency->get_code() ] = $currency;

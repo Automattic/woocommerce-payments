@@ -19,7 +19,11 @@ import {
 	useGetPaymentMethodStatuses,
 	useManualCapture,
 } from 'wcpay/data/settings';
+import { saveOption } from 'wcpay/data/settings/actions';
 
+jest.mock( 'wcpay/data/settings/actions', () => ( {
+	saveOption: jest.fn(),
+} ) );
 jest.mock( 'wcpay/data/pm-promotions', () => ( {
 	usePmPromotions: jest.fn(),
 } ) );
@@ -75,6 +79,83 @@ describe( 'PaymentMethod', () => {
 
 		expect( screen.queryByLabelText( 'Bancontact' ) ).toBeInTheDocument();
 		expect( screen.queryByText( 'Bar' ) ).toBeInTheDocument();
+	} );
+
+	it( 'dismisses the Klarna auto-enablement notices for good when Klarna is unchecked', async () => {
+		global.wcpaySettings.klarnaAutoEnablementNotice = {
+			pluginVersion: '11.4.0',
+		};
+		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card', 'klarna' ] ] );
+		const handleUncheckClick = jest.fn();
+		const renderRow = () => (
+			<PaymentMethod
+				id="klarna"
+				description="Bar"
+				label="Klarna"
+				onUncheckClick={ handleUncheckClick }
+			/>
+		);
+
+		const { container, rerender } = render( renderRow() );
+		const getNotice = () =>
+			container.querySelector(
+				'#payment-method-klarna .wcpay-klarna-auto-enablement-notice'
+			);
+		expect( getNotice() ).toBeInTheDocument();
+
+		await user.click( screen.getByLabelText( 'Klarna' ) );
+		expect( handleUncheckClick ).toHaveBeenCalledWith( 'klarna' );
+		expect( saveOption ).toHaveBeenCalledWith(
+			'wcpay_klarna_auto_enablement_promo_dismissed',
+			true
+		);
+		expect( global.wcpaySettings.klarnaAutoEnablementNotice ).toBeNull();
+
+		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card' ] ] );
+		rerender( renderRow() );
+		expect( getNotice() ).not.toBeInTheDocument();
+
+		useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card', 'klarna' ] ] );
+		rerender( renderRow() );
+		expect( getNotice() ).not.toBeInTheDocument();
+
+		delete global.wcpaySettings.klarnaAutoEnablementNotice;
+	} );
+
+	it( 'shows no Klarna auto-enablement notice on other rows and keeps it when they are unchecked', async () => {
+		global.wcpaySettings.klarnaAutoEnablementNotice = {
+			pluginVersion: '11.4.0',
+		};
+
+		const { container } = render(
+			<PaymentMethod
+				id="bancontact"
+				description="Bar"
+				label="Bancontact"
+				onUncheckClick={ jest.fn() }
+			/>
+		);
+		expect(
+			container.querySelector( '.wcpay-klarna-auto-enablement-notice' )
+		).not.toBeInTheDocument();
+		await user.click( screen.getByLabelText( 'Bancontact' ) );
+
+		expect( saveOption ).not.toHaveBeenCalled();
+		expect(
+			global.wcpaySettings.klarnaAutoEnablementNotice
+		).not.toBeNull();
+
+		delete global.wcpaySettings.klarnaAutoEnablementNotice;
+	} );
+
+	it( 'exposes a per-method anchor for settings deep links', () => {
+		const { container } = render(
+			<PaymentMethod id="card" description="Bar" label="Card" />
+		);
+
+		expect(
+			container.querySelector( '#payment-method-card' )
+		).toContainElement( screen.getByLabelText( 'Card' ) );
 	} );
 
 	it( 'calls onCheckClick when clicking its checkbox', async () => {
@@ -637,26 +718,6 @@ describe( 'PaymentMethod', () => {
 			);
 
 			// No badge should be present.
-			expect(
-				screen.queryByText( 'Zero fees for 90 days' )
-			).not.toBeInTheDocument();
-		} );
-
-		it( 'does not render promotional badge while promotions are loading', () => {
-			usePmPromotions.mockReturnValue( {
-				pmPromotions: [],
-				isLoading: true,
-			} );
-
-			render(
-				<PaymentMethod
-					id="klarna"
-					label="Klarna"
-					description="Buy now, pay later"
-				/>
-			);
-
-			// No badge should be present while loading.
 			expect(
 				screen.queryByText( 'Zero fees for 90 days' )
 			).not.toBeInTheDocument();

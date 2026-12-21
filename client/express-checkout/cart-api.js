@@ -48,10 +48,6 @@ const rememberNonces = ( headers ) => {
 	apiFetch.setNonce?.( headers );
 };
 
-export const __resetRefreshedNoncesForTests = () => {
-	refreshedNonces = {};
-};
-
 const isInvalidNonceError = async ( error ) => {
 	if ( error?.status !== 403 || typeof error.clone !== 'function' ) {
 		return false;

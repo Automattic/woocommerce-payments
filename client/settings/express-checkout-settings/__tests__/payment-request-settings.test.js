@@ -10,7 +10,7 @@ import userEvent from '@testing-library/user-event';
  * Internal dependencies
  */
 import PaymentRequestSettings from '../payment-request-settings';
-import PaymentRequestButtonPreview from '../payment-request-button-preview';
+import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
 import {
 	usePaymentRequestEnabledSettings,
 	usePaymentRequestLocations,
@@ -39,16 +39,8 @@ jest.mock( 'wcpay/data/settings', () => ( {
 		.mockReturnValue( [ false, jest.fn() ] ),
 } ) );
 
-jest.mock( '../payment-request-button-preview' );
-PaymentRequestButtonPreview.mockImplementation( () => '<></>' );
-
-jest.mock( 'utils/express-checkout', () => ( {
-	getExpressCheckoutConfig: jest.fn().mockReturnValue( {
-		publishableKey: '123',
-		accountId: '0001',
-		locale: 'en',
-	} ),
-} ) );
+jest.mock( '../express-checkout-buttons-preview' );
+ExpressCheckoutButtonsPreview.mockImplementation( () => 'Preview' );
 
 const getMockPaymentRequestEnabledSettings = (
 	isEnabled,
@@ -112,6 +104,8 @@ const renderWithSettingsProvider = ( ui ) =>
 	);
 
 describe( 'PaymentRequestSettings', () => {
+	const originalSettings = global.wcpaySettings;
+
 	beforeEach( () => {
 		// Mock the global wcpaySettings
 		global.wcpaySettings = {
@@ -142,15 +136,33 @@ describe( 'PaymentRequestSettings', () => {
 		);
 	} );
 
+	afterEach( () => {
+		global.wcpaySettings = originalSettings;
+	} );
+
 	it( 'renders enable settings with defaults', () => {
 		renderWithSettingsProvider(
 			<PaymentRequestSettings section="enable" />
 		);
 
-		// confirm checkbox groups displayed
-		const checkboxes = screen.queryAllByRole( 'checkbox' );
-
-		expect( checkboxes ).toHaveLength( 5 ); // Apple/Google Pay in payment methods, express buttons, and 3 location checkboxes
+		expect( screen.getAllByRole( 'checkbox' ) ).toHaveLength( 5 );
+		expect(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable Apple Pay / Google Pay as express payment buttons',
+			} )
+		).toBeChecked();
+		expect(
+			screen.getByRole( 'checkbox', {
+				name: 'Enable express checkout methods as options in the payment methods list',
+			} )
+		).not.toBeChecked();
+		for ( const name of [
+			'Show on checkout page',
+			'Show on product page',
+			'Show on cart page',
+		] ) {
+			expect( screen.getByRole( 'checkbox', { name } ) ).toBeChecked();
+		}
 	} );
 
 	it( 'renders express checkout in payment methods checkbox when feature flag is enabled', () => {

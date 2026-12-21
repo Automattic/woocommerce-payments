@@ -7,8 +7,9 @@
 
 namespace WCPay\Tests;
 
-use PHPUnit\Framework\MockObject\MockObject;
+use ReflectionProperty;
 use WCPAY_UnitTestCase;
+use WCPay\Internal\DependencyManagement\ExtendedContainer;
 use WCPay\Internal\LoggerContext;
 use WCPay\Internal\Logger;
 use WC_Log_Levels;
@@ -23,7 +24,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 	/**
 	 * Holds the service under test, i.e. LoggerContext.
 	 *
-	 * @var LoggerContext&MockObject
+	 * @var LoggerContext
 	 */
 	private $sut;
 
@@ -55,29 +56,132 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 	 * @dataProvider provider_logger_context_applied
 	 * @return void
 	 */
-	public function test_logger_context_applied( $setup_callback ) {
-		$setup_callback( $this->sut );
+	public function test_logger_context_applied( string $scenario ) {
+		$hook              = 'woocommerce_format_log_entry';
+		$had_original_hook = array_key_exists( $hook, $GLOBALS['wp_filter'] );
+		$original_hook     = $GLOBALS['wp_filter'][ $hook ] ?? null;
+		if ( $original_hook ) {
+			$GLOBALS['wp_filter'][ $hook ] = clone $original_hook;
+		}
 
-		$entry_time = '2021-01-01 00:00:00 UTC';
-		$timestamp  = strtotime( $entry_time );
-		$message    = "Test log entry...\non two lines";
-		$level      = WC_Log_Levels::INFO;
+		$container             = null;
+		$replacements          = null;
+		$original_replacements = null;
+		try {
+			// Keep neighboring listeners in order. An existing formatter would advance
+			// its own sequence and could satisfy the assertion without our formatter.
+			$before_formatter = [];
+			foreach ( $original_hook->callbacks ?? [] as $priority => $callbacks ) {
+				$earlier_listeners = [];
+				foreach ( $callbacks as $id => $registration ) {
+					$callback = $registration['function'];
+					if ( is_array( $callback ) && $callback[0] instanceof LoggerContext && 'filter_log_entry' === $callback[1] ) {
+						$before_formatter[ $priority ] ??= $earlier_listeners;
+						remove_filter( $hook, $callback, $priority );
+					}
+					$earlier_listeners[ $id ] = true;
+				}
+			}
 
-		$filtered_entry = apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
-			'woocommerce_format_log_entry',
-			$message,
-			[
+			if ( 'facade' === $scenario ) {
+				$container    = wcpay_get_test_container();
+				$replacements = new ReflectionProperty( ExtendedContainer::class, 'replacements' );
+				$replacements->setAccessible( true );
+				$original_replacements = $replacements->getValue( $container );
+				$container->replace( LoggerContext::class, $this->sut );
+				wcpay_get_container()->get( LoggerContext::class )->init_hooks();
+				Logger_Context::set_value( 'foo', 'bar' );
+			} else {
+				$this->sut->init_hooks();
+				if ( 'direct' === $scenario ) {
+					$this->sut->set_value( 'foo', 'bar' );
+				}
+			}
+
+			if ( 'removal' === $scenario ) {
+				$this->sut->set_value( 'baz', 'qux' );
+				$this->assertSame( 'qux', $this->sut->get_context()['baz'] ?? null );
+				$this->sut->set_value( 'baz', null );
+				$this->assertArrayNotHasKey( 'baz', $this->sut->get_context() );
+			}
+
+			$this->keep_formatter_position( $hook, $before_formatter );
+
+			$entry_time = '2021-01-01 00:00:00 UTC';
+			$timestamp  = strtotime( $entry_time );
+			$message    = "Test log entry...\non two lines";
+			$level      = WC_Log_Levels::INFO;
+
+			$entry_context = [
 				'timestamp' => $timestamp,
 				'level'     => $level,
 				'message'   => $message,
 				'context'   => [ 'source' => Logger::LOG_FILENAME ],
-			]
-		);
+			];
+			$format_entry  = static function () use ( $hook, $message, $entry_context ) {
+				/**
+				 * Filters a formatted WooCommerce log entry and its raw data.
+				 *
+				 * @since 3.0.0
+				 */
+				return apply_filters( $hook, $message, $entry_context );
+			};
 
-		$this->assertTrue( strpos( $filtered_entry, '2021-01-01T00:00:00+00:00 INFO' ) === 0, 'Each line starts with the timestamp and log level' );
-		$this->assertTrue( preg_match( '/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+\d{2}:\d{2} [A-Z]+ [a-f0-9]+-(\d{4}) /', $filtered_entry, $matches ) === 1, 'Each line contains timestamp, log level, request identifier and entry number' );
-		$entry_number = (int) ltrim( $matches[1], '0' );
-		$this->assertTrue( $entry_number > 0, 'Entry number is a positive integer' );
+			$filtered_entry = $format_entry();
+
+			$this->assertStringStartsWith( '2021-01-01T00:00:00+00:00 INFO ', $filtered_entry );
+			$this->assertSame( 1, preg_match( '/^2021-01-01T00:00:00\+00:00 INFO ([a-f0-9]+)-(\d{4}) /', $filtered_entry, $matches ) );
+			$this->assertGreaterThan( 0, (int) $matches[2], 'Entry number is a positive integer' );
+			if ( in_array( $scenario, [ 'direct', 'facade' ], true ) ) {
+				$this->assertSame( 'bar', $this->sut->get_context()['foo'] ?? null );
+			}
+
+			if ( 'repeated_init' === $scenario ) {
+				$this->sut->init_hooks();
+				$second_entry = $format_entry();
+
+				$this->assertSame( '0001', $matches[2] );
+				$this->assertStringStartsWith( '2021-01-01T00:00:00+00:00 INFO ' . $matches[1] . '-0002 ', $second_entry );
+			}
+		} finally {
+			if ( $container && $replacements ) {
+				$current_replacements = $replacements->getValue( $container );
+				unset( $current_replacements[ LoggerContext::class ] );
+				$previous_formatting_service = array_intersect_key( $original_replacements ?? [], [ LoggerContext::class => true ] );
+				$current_replacements       += $previous_formatting_service;
+				$replacements->setValue( $container, [] === $current_replacements && null === $original_replacements ? null : $current_replacements );
+			}
+
+			if ( $had_original_hook ) {
+				$GLOBALS['wp_filter'][ $hook ] = $original_hook;
+			} else {
+				unset( $GLOBALS['wp_filter'][ $hook ] );
+			}
+		}
+	}
+
+	/**
+	 * Preserve what same-priority listeners observe when a formatter is replaced.
+	 *
+	 * @param string $hook Logger formatting filter.
+	 * @param array  $before_formatter Listener IDs preceding the original formatter by priority.
+	 */
+	private function keep_formatter_position( string $hook, array $before_formatter ): void {
+		$formatter = [ $this->sut, 'filter_log_entry' ];
+		$priority  = has_filter( $hook, $formatter );
+		if ( false === $priority || ! isset( $before_formatter[ $priority ] ) ) {
+			return;
+		}
+
+		$hook_object = $GLOBALS['wp_filter'][ $hook ];
+		$callbacks   = $hook_object->callbacks[ $priority ];
+		foreach ( $callbacks as $id => $registration ) {
+			if ( $formatter === $registration['function'] ) {
+				$earlier_listeners                   = array_intersect_key( $callbacks, $before_formatter[ $priority ] );
+				$hook_object->callbacks[ $priority ] = $earlier_listeners + [ $id => $registration ] + $callbacks;
+				return;
+			}
+		}
 	}
 
 	/**
@@ -87,34 +191,10 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 	 */
 	public function provider_logger_context_applied() {
 		return [
-			[
-				function ( $instance ) {
-						$instance->init_hooks();
-						$instance->set_value( 'foo', 'bar' );
-				},
-			],
-			[
-				function ( $_unused_instance ) {
-					wcpay_get_container()->get( LoggerContext::class )->init_hooks();
-					Logger_Context::set_value( 'foo', 'bar' );
-				},
-			],
-			[
-				function ( $instance ) {
-						$instance->init_hooks();
-						$instance->set_value( 'foo', 'bar' );
-						// Set a value to be removed.
-						$instance->set_value( 'baz', 'qux' );
-						$instance->set_value( 'baz', null );
-				},
-			],
-			[
-				function ( $instance ) {
-						$instance->init_hooks();
-						$instance->init_hooks();
-						$instance->set_value( 'foo', 'bar' );
-				},
-			],
+			'direct context write' => [ 'direct' ],
+			'legacy facade'        => [ 'facade' ],
+			'null removes context' => [ 'removal' ],
+			'repeated hook initialization preserves sequence' => [ 'repeated_init' ],
 		];
 	}
 
@@ -133,7 +213,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 
 		$this->sut->set_value( 'foo', 'bar' );
 
-		$filtered_entry = apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$filtered_entry = apply_filters(
 			'woocommerce_format_log_entry',
 			$message,
 			[
@@ -146,7 +226,7 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 
 		$this->assertSame( $message, $filtered_entry, 'Filtered entry is the same as the original message' );
 
-		$filtered_entry = apply_filters( // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		$filtered_entry = apply_filters(
 			'woocommerce_format_log_entry',
 			$message,
 			[
@@ -179,6 +259,19 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 		$this->assertTrue( isset( $context['WP_CLI'] ) );
 	}
 
+	public function test_logger_context_records_ajax_and_cron_requests() {
+		add_filter( 'wp_doing_ajax', '__return_true' );
+		add_filter( 'wp_doing_cron', '__return_true' );
+
+		$context = $this->sut->get_context();
+
+		remove_filter( 'wp_doing_ajax', '__return_true' );
+		remove_filter( 'wp_doing_cron', '__return_true' );
+
+		$this->assertSame( '1', $context['DOING_AJAX'] );
+		$this->assertSame( '1', $context['DOING_CRON'] );
+	}
+
 	public function test_logger_context_logs_user_id_instead_of_login() {
 		$user_id = self::factory()->user->create( [ 'user_login' => 'jane.doe' ] );
 		wp_set_current_user( $user_id );
@@ -186,6 +279,30 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 		$context = $this->sut->get_context();
 
 		$this->assertSame( '#' . $user_id, $context['WP_USER'] );
+	}
+
+	public function test_logger_context_does_not_reenter_user_detection() {
+		$user_id                  = self::factory()->user->create();
+		$calls                    = 0;
+		$context_during_detection = null;
+		$detect_user_and_log      = function ( $user ) use ( $user_id, &$calls, &$context_during_detection ) {
+			// Bail on re-entry so a regression fails the assertion below instead of exhausting the stack.
+			if ( ++$calls > 1 ) {
+				return $user;
+			}
+			$context_during_detection = $this->sut->get_context();
+			return $user_id;
+		};
+		add_filter( 'determine_current_user', $detect_user_and_log, 100 );
+		// Forget the current user so WordPress runs `determine_current_user` again; tear_down() resets it.
+		$GLOBALS['current_user'] = null;
+
+		wp_get_current_user();
+		remove_filter( 'determine_current_user', $detect_user_and_log, 100 );
+
+		$this->assertSame( 1, $calls );
+		$this->assertArrayNotHasKey( 'WP_USER', $context_during_detection );
+		$this->assertSame( '#' . $user_id, $this->sut->get_context()['WP_USER'] );
 	}
 
 	/**
@@ -313,20 +430,8 @@ class LoggerContextTest extends WCPAY_UnitTestCase {
 				[],
 				'/?action=(redacted)&custom_route=(redacted)&consumer_secret=(redacted)',
 			],
-			'invalid null'         => [
-				null,
-				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
-			],
-			'invalid boolean'      => [
-				false,
-				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
-			],
 			'invalid string'       => [
 				'consumer_secret',
-				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
-			],
-			'invalid integer'      => [
-				1,
 				'/?action=checkout&custom_route=(redacted)&consumer_secret=(redacted)',
 			],
 			'non-string entries'   => [

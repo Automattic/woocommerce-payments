@@ -5,6 +5,7 @@
  * @package WooCommerce\Payments
  */
 
+use Automattic\WooCommerce\Internal\DataStores\Orders\DataSynchronizer;
 use WCPay\Container;
 use WCPay\Internal\DependencyManagement\ExtendedContainer;
 
@@ -15,7 +16,7 @@ if ( ! $_tests_dir ) {
 }
 
 if ( ! file_exists( $_tests_dir . '/includes/functions.php' ) ) {
-	echo "Could not find $_tests_dir/includes/functions.php, have you run bin/install-wp-tests.sh ?" . PHP_EOL; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
+	echo "Could not find $_tests_dir/includes/functions.php, have you run bin/install-wp-tests.sh ?" . PHP_EOL;
 	exit( 1 );
 }
 
@@ -67,6 +68,10 @@ function _manually_load_plugin() {
 
 	require $_plugin_dir . 'woocommerce-payments.php';
 
+	// Keep wcpay_init_subscriptions_core() from starting the subscriptions-core package while WordPress loads.
+	add_filter( 'wcpay_is_wcpay_subscriptions_enabled', '__return_false' );
+	add_action( 'plugins_loaded', 'wcpay_tests_load_subscriptions_mocks', 1 );
+
 	require_once $_plugin_dir . 'includes/class-wc-payments-db.php';
 	require_once $_plugin_dir . 'includes/wc-payment-api/models/class-wc-payments-api-charge.php';
 	require_once $_plugin_dir . 'includes/wc-payment-api/models/class-wc-payments-api-abstract-intention.php';
@@ -114,6 +119,7 @@ function _manually_load_plugin() {
 
 	// Load currency helper class early to ensure its implementation is used over the one resolved during further test initialization.
 	require_once __DIR__ . '/helpers/class-wc-helper-site-currency.php';
+	require_once __DIR__ . '/helpers/class-wc-helper-persistent-object-cache.php';
 
 	// Assist testing methods and classes with keyword `final`.
 	// Woo Core uses the similar approach from this package, and implements it as class `CodeHacker`.
@@ -134,7 +140,7 @@ function wcpay_install_woocommerce_roles() {
 	WC_Install::create_roles();
 
 	// Reload the role objects after adding capabilities. See WordPress Trac #28374.
-	$GLOBALS['wp_roles'] = null; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+	$GLOBALS['wp_roles'] = null;
 	wp_roles();
 }
 
@@ -152,9 +158,16 @@ if ( ! defined( 'UPLOADS' ) ) {
 require $_tests_dir . '/includes/bootstrap.php';
 require __DIR__ . '/../WCPAY_UnitTestCase.php';
 
+// WooCommerce 7.6 omits HPOS tables on install. Inside a test transaction WordPress would create
+// temporary tables, which MySQL cannot join twice when loading an order's billing and shipping addresses.
+$data_synchronizer = wc_get_container()->get( DataSynchronizer::class );
+if ( ! $data_synchronizer->check_orders_table_exists() ) {
+	$data_synchronizer->create_database_tables();
+}
+
 // We use outdated PHPUnit version, which emits deprecation errors in PHP 7.4 (deprecated reflection APIs).
 if ( defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70400 ) {
-	error_reporting( error_reporting() ^ E_DEPRECATED ); // phpcs:ignore
+	error_reporting( error_reporting() ^ E_DEPRECATED ); // phpcs:ignore WordPress.PHP.DevelopmentFunctions.prevent_path_disclosure_error_reporting, WordPress.PHP.DiscouragedPHPFunctions.runtime_configuration_error_reporting
 }
 
 /**
@@ -163,9 +176,12 @@ if ( defined( 'PHP_VERSION_ID' ) && PHP_VERSION_ID >= 70400 ) {
  * Init'ing the subscriptions-core loads all subscriptions class and hooks, which breaks existing WCPAY unit tests.
  * WCPAY already mocks the WC Subscriptions classes/functions it needs so there's no need to load them anyway.
  *
- * This function should only be used to load any mocked Subscriptions Core classes that need to be loaded before the PHPUnit FileLoader.
+ * This function runs right after wcpay_init_subscriptions_core(), which saw the feature as off and did nothing. It
+ * should only be used to load any mocked Subscriptions Core classes that need to be loaded before the PHPUnit FileLoader.
  */
-function wcpay_init_subscriptions_core() {
+function wcpay_tests_load_subscriptions_mocks() {
+	remove_filter( 'wcpay_is_wcpay_subscriptions_enabled', '__return_false' );
+
 	require_once __DIR__ . '/helpers/class-wcs-helper-background-repairer.php';
 	require_once __DIR__ . '/helpers/class-wc-helper-subscriptions.php';
 	require_once __DIR__ . '/helpers/class-wc-subscriptions-change-payment-gateway.php';

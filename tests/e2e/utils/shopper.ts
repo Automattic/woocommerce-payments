@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import { Page, expect } from 'playwright/test';
+import { Page, expect } from '@playwright/test';
 /**
  * Internal dependencies
  */
@@ -244,6 +244,8 @@ export const placeOrderWCB = async (
 		page.locator( '.wcpay-payment-element-skeleton:not(.is-hidden)' )
 	).toHaveCount( 0 );
 
+	// Saving a card expands the Stripe form and moves the button.
+	await placeOrderButton.scrollIntoViewIfNeeded();
 	await placeOrderButton.click();
 
 	if ( confirmOrderReceived ) {

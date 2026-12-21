@@ -193,16 +193,6 @@ class WooCommerceProductAddOns extends BaseCompatibility {
 
 		// TODO: Check compat with Smart Coupons.
 		// Compatibility with Smart Coupons self declared gift amount purchase.
-		$credit_called = ! empty( $_POST['credit_called'] ) ? $_POST['credit_called'] : null;  // phpcs:ignore
-		if ( empty( $price ) && ! empty( $credit_called ) ) {
-			// Variable $_POST['credit_called'] is an array.
-			if ( isset( $credit_called[ $cart_item['data']->get_id() ] ) ) {
-				$price         = (float) $credit_called[ $cart_item['data']->get_id() ];
-				$regular_price = $price;
-				$sale_price    = $price;
-			}
-		}
-
 		if ( empty( $price ) && ! empty( $cart_item['credit_amount'] ) ) {
 			$price         = (float) $cart_item['credit_amount'];
 			$regular_price = $price;

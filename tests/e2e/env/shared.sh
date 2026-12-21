@@ -25,8 +25,11 @@ redirect_output() {
     fi
 }
 
-# --user 33:33 forces the wordpress:cli container to use a user with the same ID as the main wordpress container. See:
-# https://hub.docker.com/_/wordpress#running-as-an-arbitrary-user
+# Runs inside the already-running WordPress container, which ships WP-CLI (see
+# wordpress-xdebug/Dockerfile), the MariaDB client and the DB credentials from
+# default.env. Setup makes ~60 WP-CLI calls; starting a fresh wordpress:cli
+# container for each one cost a container start plus a cold PHP boot every time.
+# --user 33:33 runs as www-data, the owner of the WordPress files.
 #
 # WP-CLI 3 runs `wp` with PHP's 128M memory_limit, which loading WooCommerce and WooPayments exceeds,
 # and in the admin context, where WooCommerce's first-activation redirect exits the next command with
@@ -37,7 +40,10 @@ wordpress_cli()
 		shift
 		set -- php -d memory_limit=-1 /usr/local/bin/wp --context=cli "$@"
 	fi
-	docker run -i --rm --user 33:33 --env-file ${E2E_ROOT}/env/default.env --volumes-from "$CLIENT_CONTAINER" --network container:"$CLIENT_CONTAINER" wordpress:cli "$@"
+	# WORDPRESS_CONFIG_EXTRA is for web requests: it derives WP_SITEURL/WP_HOME from the
+	# request's host. WP-CLI has no host, so it would get http://localhost, without the
+	# port, in URLs and GUIDs it writes. Clear it, as the separate wordpress:cli container did.
+	docker exec -i --user 33:33 -e WORDPRESS_CONFIG_EXTRA= "$CLIENT_CONTAINER" "$@"
 }
 
 cli()
@@ -50,4 +56,11 @@ cli()
 cli_debug()
 {
 	wordpress_cli "$@"
+}
+
+# version_gte <version> <minimum>: true when version >= minimum. Compares on the
+# host with `sort -V`, so it costs no WordPress boot.
+version_gte()
+{
+	[[ "$(printf '%s\n' "$2" "$1" | sort -V | head -1)" == "$2" ]]
 }

@@ -177,6 +177,11 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 			return false;
 		}
 
+		// Tracks rejects names that don't match its rule, so don't send them.
+		if ( ! Jetpack_Tracks_Event::event_name_is_valid( self::$user_prefix . '_' . $event ) ) {
+			return false;
+		}
+
 		// Shopper events the server queues for the browser carry `track_on_all_stores`, so that one stays.
 		// None is an admin event, which would skip the checks that keep admins and WooPay-off stores out.
 		if ( isset( $properties['record_event_data'] ) ) {
@@ -547,6 +552,15 @@ class WooPay_Tracker extends Jetpack_Tracks_Client {
 	 * Record a Tracks event that the blocks checkout page has loaded.
 	 */
 	public function blocks_checkout_start() {
+		// The Checkout block fires this on the receipt and pay pages too, then shows the classic page instead.
+		if ( is_wc_endpoint_url( 'order-received' ) ) {
+			return;
+		}
+
+		if ( is_wc_endpoint_url( 'order-pay' ) ) {
+			return;
+		}
+
 		$is_woopay_enabled = WC_Payments_Features::is_woopay_enabled();
 		$this->maybe_record_wcpay_shopper_event(
 			'checkout_page_view',

@@ -4,7 +4,7 @@ Tags: woocommerce payments, apple pay, credit card, google pay, payment gateway
 Requires at least: 6.0
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 11.3.1
+Stable tag: 11.4.0
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -60,7 +60,7 @@ Install and activate the WooCommerce and WooPayments plugins, if you haven't alr
 
 If you are an individual or business based in [one of these countries](https://woocommerce.com/document/woopayments/compatibility/countries/#supported-countries), you can sign-up with WooPayments. After completing sign up, you can accept payments from customers anywhere in the world, as long as they are paying with [a supported currency](https://woocommerce.com/document/woopayments/currencies/available-currencies/).
 
-We are actively planning to expand into additional countries based on your interest. Let us know where you would like to [see WooPayments launch next](https://woocommerce.com/payments/#request-invite).
+We are actively planning to expand into additional countries based on your interest. Let us know where you would like to see WooPayments launch next by [submitting a feature request](https://woocommerce.com/feature-requests/woopayments/).
 
 = Can I take payments in person? =
 
@@ -94,6 +94,266 @@ You can read our Terms of Service and other policies [here](https://woocommerce.
 4. Manage Disputes
 
 == Changelog ==
+
+= 11.4.0 - 2026-12-23 =
+* Add - Add a "Shopper IP source" setting on the Advanced fraud protection page.
+* Add - Add a stable link to the WooPayments settings page that can scroll to a payment method and pass flags to the page.
+* Add - Allow merchants to authorize Klarna payments at checkout and capture them later.
+* Add - Allow remote inbox note actions to link to woo.com and woocommerce.com (including subdomains), wordpress.com and public-api.wordpress.com.
+* Add - Enable Klarna automatically for live accounts the server includes in the Klarna auto-enablement promotion.
+* Add - Enable WooPayments read-only agent abilities (Abilities API) by default. The woocommerce_payments_abilities_enabled filter now controls only the read-only abilities, and write abilities need the new woocommerce_payments_write_abilities_enabled filter.
+* Add - Multi-Currency: in cache-optimized mode, let scripts that calculate prices in the browser convert and format them in the customer's currency with window.wcpayAsyncCurrency.convert(), format() and getCurrency().
+* Add - Record whether WooPayments charged an order in test or live mode with WooCommerce's order payment mode, so the WooCommerce Tracker reports test orders separately.
+* Add - Show whether a Link payment was funded by a bank or a card on order pages, emails and transaction details.
+* Add - Verify that Stripe.js was served from Stripe before starting a payment. The wcpay_enforce_stripe_js_origin filter turns the check off.
+* Fix - Add a WooCommerce > Status > Tools option to clear WooPayments cached data, which works before a WooPayments account exists.
+* Fix - Add migration fixing the transaction fee and net on past Amazon Pay orders
+* Fix - Ask shoppers to reopen Apple Pay when the cart or checkout updates while its sheet is open, instead of updating the cart from that sheet.
+* Fix - Ask subscribers to update their payment details, instead of paying another way, when a WooPayments subscription renewal payment has failed.
+* Fix - Avoid loading BNPL messaging when no selected method is active
+* Fix - Cancel an unfinished WooPayments payment when the shopper starts a new one for the same order, so only one of them can be charged.
+* Fix - Cancel a WooPayments payment that is still open when its order is cancelled, so the order can no longer be paid afterwards.
+* Fix - Charge renewal, resubscribe and merchant-created orders instead of treating them as duplicates of an earlier paid order.
+* Fix - Checkout: show card field errors once, under the field, in the store's own error style, without the card fields changing height.
+* Fix - Count declined card attempts on the order being paid, as well as in the session.
+* Fix - Create card checkout payments for the payment method of the gateway processing them. The public `get_payment_method_types()` and `get_payment_method_to_use_for_intent()` gateway methods now follow the gateway processing the request, and read the posted `payment_method` only to tell whether one was posted.
+* Fix - Date filters on the transactions, payouts, disputes and documents lists and on reports now cover whole days in the store's timezone, including days on the other side of a daylight saving change.
+* Fix - Don't capture an open WooPayments authorization when completing an order that now uses another payment method; add an order note instead.
+* Fix - Don't charge a subscription renewal or resubscribe in a different currency than the subscription; ask the customer to contact the store instead. The `wcpay_refuse_subscription_payment_in_another_currency` filter can allow these payments.
+* Fix - Explain how to shorten dispute evidence that exceeds the card network’s page limit and keep unsaved edits accessible.
+* Fix - Explain missing card fields on block checkout when Stripe.js can't load, and stop Place Order from creating a failed order.
+* Fix - Explain missing payment fields on classic checkout when Stripe.js can't load.
+* Fix - Explain why a refund from the Transactions page failed, including when the order already has a refund recorded in WooCommerce, instead of asking to try again later.
+* Fix - Express checkout: send a '-' shipping last name for one-word Apple Pay and Google Pay contact names, including when paying for an existing order, so WooCommerce no longer rejects the order with "Last name is required".
+* Fix - Fail manual capture orders when their authorization expires, even if the order is missing its charge ID, and add a note when completing an order captures nothing.
+* Fix - Fix a declined subscription payment method change being reported as successful after an earlier change succeeded
+* Fix - Fix a fatal error on Store API requests that WooPay rejects, on WordPress 6.3 to 6.7 or while WooPayments logging is on.
+* Fix - Fix a fatal error that stopped the block editor from opening pages that contain a Cart or Checkout block and an Add to Cart with Options block.
+* Fix - Fix Google Pay and Apple Pay orders that await 3D Secure being saved as Amazon Pay when Amazon Pay is enabled.
+* Fix - Fix missing WooPayments translations on the order screen, at classic checkout, and during WooPay sign-up.
+* Fix - Fix subscription renewal handling when WooPayments can't record a subscription's invoice payment.
+* Fix - Fix the broken link in the readme FAQ about where WooPayments should launch next.
+* Fix - Fix the buy now, pay later message overlapping the Add to cart button on product pages when the message is taller than usual, such as Klarna's Swedish credit warning.
+* Fix - Fix WooPay checkout appearance not applying on classic themes (e.g. Storefront)
+* Fix - Harden checkout error handling and CI workflow permissions.
+* Fix - Hide Apple Pay, Google Pay, Amazon Pay and WooPay on payment links when the order's address would make the payment fail.
+* Fix - Hide Klarna at checkout when the order total is over the limit for the customer's billing country, not the store's country.
+* Fix - Hide the store's save card checkbox at checkout when Stripe Link is shown, so shoppers only see Link's save prompt. The wc_payments_display_save_payment_method_checkbox filter can no longer show it for cards then; use the new wcpay_link_replaces_card_save_prompt filter to keep it.
+* Fix - Ignore a malformed WooPay intent ID at checkout instead of failing the order.
+* Fix - Improve how built-in subscriptions handle payment and payment method change requests.
+* Fix - Improve how incoming webhook requests are handled.
+* Fix - Improve how repeated payment confirmations are handled for orders.
+* Fix - Improve how the WooPay sign-in hands the shopper over to WooPay checkout.
+* Fix - Improve how WooPayments handles the WooPay flag on orders and the order confirmation page.
+* Fix - Improve validation of authorization captures and cancellations.
+* Fix - Keep an order's payment details when an earlier WooPayments payment for it completes after the order was paid.
+* Fix - Keep an order on hold when the failure of an earlier payment attempt for it arrives late.
+* Fix - Keep an unpaid order from being cancelled as unpaid when a WooPayments payment from before it was switched to another payment method succeeds anyway.
+* Fix - Keep a subscription active when a payment method change is refused before the card is checked, for example after too many failed attempts.
+* Fix - Keep a WooPayments payment that goes through while the pay for order page is paying the order with another payment method, and take no second payment.
+* Fix - Keep cancelled and refunded orders as they are when a payment failure arrives late, so customers are no longer emailed about a failed payment for an order that was already closed.
+* Fix - Keep other payment methods available at block checkout when Stripe.js can't load, for example because of an ad blocker.
+* Fix - Keep shoppers' saved SEPA, Link and Amazon Pay methods when the merchant turns those methods off.
+* Fix - Keep subscription renewals in the subscription's currency when the checkout is submitted through an AJAX endpoint, or after that currency is disabled in Multi-Currency.
+* Fix - Keep the Affirm, Klarna and Afterpay logos at icon size on the classic checkout when the theme's CSS would stretch them.
+* Fix - Keep the buy now, pay later message on the classic cart while a quantity is edited, and update it after a cart change without extra requests.
+* Fix - Keep the manual refund button available, and stop offering an automatic refund on status change, for orders WooCommerce cannot resolve to a payment gateway
+* Fix - Keep the plugin update check working when the translations service returns an unexpected response.
+* Fix - Keep the prefetched WooPay session and checkout buttons current after cart changes from the Interactivity API cart, classic add-to-cart buttons and the mini-cart, and skip checkout clicks WooCommerce blocks while the cart is updating.
+* Fix - Keep the refund and duplicate status chosen on the dispute challenge form after saving or submitting, so the form and the submitted evidence show the right documents.
+* Fix - Keep the shopper's cart after product-page express checkout on stores with a renamed order-received endpoint.
+* Fix - Keep the WooPay button from briefly disappearing, and the page below it from jumping, when the classic checkout updates.
+* Fix - Keep WooPay off after onboarding when the merchant turned it off.
+* Fix - Load the card form on My account > Add payment method when the cart total is over the payment method's amount limit.
+* Fix - Load the subscriptions engine bundled with WooPayments before WooCommerce finishes loading, so renewal checkouts keep the renewal order's quantities and prices. Trashing a subscription's parent order now also cancels and trashes the subscription, and permanently deleting the parent order, including when the Trash is emptied, deletes the subscription.
+* Fix - Log a shorter entry when a WooPay checkout session starts.
+* Fix - Make the industry picker in onboarding easier to use with a keyboard and screen readers: the search field is announced with its question, and focus returns to the field after picking an option.
+* Fix - Multi-Currency: detect and recalculate cart totals left in the previous currency when a currency switch overlaps a cart change on WooCommerce 11.4 and later.
+* Fix - Multi-Currency: keep the cents of orders and converted shipping rates in currencies with more decimals than the store currency, so wp-admin captures charge the full authorized amount.
+* Fix - Multi-Currency: price filters now show and filter by amounts in the shopper's selected currency in the Product Filters price block, Product Collection, Products (Beta), the shop page and the classic Filter Products by Price widget.
+* Fix - Multi-Currency: recalculate cart totals left in another currency before payment buttons and the mini-cart read them over wc-ajax.
+* Fix - Multi-Currency uses the store currency for a shopper's selected currency while it has no exchange rate, and the Product Add-Ons compatibility prices a Smart Coupons store credit from the cart item.
+* Fix - Only accept express checkout session tokens that WooPayments issued.
+* Fix - Only auto-start test-drive onboarding when resuming a setup already in progress.
+* Fix - Only keep the cart on the order received page of express checkout orders placed from a product page.
+* Fix - Only resume a WooPay direct checkout draft order when it matches the cart.
+* Fix - Only treat a free WooPay order as needing payment while it awaits payment and matches the cart.
+* Fix - Only use the WooPay session for requests that carry a Store API cart token.
+* Fix - Payments no longer fail when the order's billing phone is longer than 20 characters.
+* Fix - Prefill an order's billing details, and send its total, only on its pay page, following WooCommerce's guest email verification.
+* Fix - Preserve the shopper’s cart when a product-page express payment requires authentication.
+* Fix - Prevent integer overflow when preparing very large order totals.
+* Fix - Protect orders paid through another gateway from test-order deletion after a failed WooPayments attempt.
+* Fix - Record tax, shipping and fees on the refund created for a lost dispute or a full refund made outside the order screen.
+* Fix - Remove an earlier WooPayments payment attempt from an order paid with another payment method on the pay for order page.
+* Fix - Renew Stripe Billing subscriptions whose payment method changes after a renewal payment was due.
+* Fix - REST date filters that send user_timezone on the transactions and reports endpoints now resolve to the store's day bounds on every date, including around the store's daylight saving changes.
+* Fix - Retry a failed Stripe Billing renewal when the customer updates their payment details with a new card.
+* Fix - Return a 400 error instead of a fatal error when settings REST requests send a parameter of the wrong type.
+* Fix - Say what the site's upload limit is when a dispute evidence file is too large for it.
+* Fix - Show "Update payment details" on the change payment method page only to the signed-in subscriber who can update them.
+* Fix - Show amount-limited payment methods such as Klarna on the block and shortcode checkouts when a billing country or total change brings the order within their limits.
+* Fix - Show an Amazon Pay button in the express checkout settings preview when Amazon Pay is enabled, and add the preview to the Amazon Pay settings page.
+* Fix - Show a static placeholder for the payment fields in the page and Site editors instead of an endless loading animation.
+* Fix - Show business categories as headings in the industry search results during onboarding, so they no longer look like disabled options.
+* Fix - Show classic checkout payment errors on the first Place order click on WooCommerce 11.3+ and on themes that wrap notices, and keep them shown after the next order review refresh.
+* Fix - Show express checkout buttons and let WooPay open on a guest order's payment page when WooCommerce doesn't ask the shopper to confirm their email. WooPay now shows an error if it can't load the order.
+* Fix - Show Link instead of Card in the order edit page's "Payment via" line for Link payments.
+* Fix - Show other payment methods at block checkout when Stripe's frames don't load.
+* Fix - Show partially captured payments as paid at the captured amount instead of as partially refunded, and refund only what is left when refunding a payment in full.
+* Fix - Show the "enabled by other extensions" notice for Apple Pay / Google Pay only when another plugin offers them, including wallets enabled through the Stripe, Square and Braintree plugins.
+* Fix - Show the amount actually authorized in the payment authorized and held for review order notes, and warn when the order total is higher than that amount.
+* Fix - Show the fee after WooPayments' refund in the Fee details note of Amazon Pay orders.
+* Fix - Show the payment failure reason on the block checkout when paying with a saved card.
+* Fix - Show the WooPay button on the Cart and Checkout blocks in block themes when the page is slow to load.
+* Fix - Show the WooPayments transaction fee on the order screen in the currency it was charged in, with its currency code when it differs from the order's.
+* Fix - Skip shopper Tracks events with invalid names.
+* Fix - Skip the WooPay account lookup for emails with invalid dots or domain hyphens.
+* Fix - Stop adding a new window resize listener for the card brand logos each time the classic checkout's payment section is replaced.
+* Fix - Stop a late or repeated failed renewal attempt from marking a paid WooPayments Subscriptions renewal order as failed and putting its subscription on hold.
+* Fix - Stop an order showing the payment method of an earlier attempt, such as Link, after a retry with another method or gateway.
+* Fix - Stop a Place Order press made as block checkout finishes loading from submitting a WooPayments method before its payment details are attached.
+* Fix - Stop a subscription showing a card the customer replaced or deleted.
+* Fix - Stop covering the classic checkout, pay for order and add payment method forms with a fading overlay on every page load, so the first clicks on the form are not lost.
+* Fix - Stop recording a checkout page view when a Checkout block page shows an order receipt or payment page.
+* Fix - Stop requesting fee details for $0 orders completed from a SetupIntent, such as a WooCommerce Subscriptions resubscribe, which logged a 400 Bad Request.
+* Fix - Stop showing a later payment as held for review when only an earlier attempt on the order was reviewed.
+* Fix - Stop showing an order as blocked by fraud protection once a later payment for it succeeds.
+* Fix - Stop showing stale fraud review warnings after a later payment is authorized or succeeds.
+* Fix - Stop showing the manual-edit warning on an untouched dispute cover letter, so the letter keeps updating with the evidence.
+* Fix - Stop the authorizations summary ability from reporting one total when uncaptured payments span several currencies.
+* Fix - Stop the declined-card rate limiter from letting more attempts through when a session sends several checkouts at once.
+* Fix - Stop the product page Express Checkout price lookup from setting WooCommerce cart cookies, so the page cache keeps serving the shopper.
+* Fix - Sync the Stripe customer ID from the successful renewal back to the subscription when updating the failing payment method, keeping the subscription's token owner in sync.
+* Fix - Turn Link off on stores that also have WooPay on, since Link payments fail there.
+* Fix - Updated the transitive handlebars dev dependency from 4.7.9 to 4.7.10 via a pnpm override, addressing critical Dependabot security alert #571 (GHSA-8r5x-fm3f-whwj / GHSA-p8wg-vrv2-v86f).
+* Fix - Update the permission check on the file endpoint.
+* Fix - Update validation of WooPay session requests for existing orders.
+* Fix - Use the store's configured admin and login URLs for WooPayments email links, including when WordPress is in a subdirectory.
+* Fix - Wait up to two and a half minutes for a new test account outside the US to finish verification before leaving the setup screen.
+* Fix - With Stripe Billing, schedule the first renewal for the end of the prepaid term when a customer resubscribes during that term.
+* Fix - WooPayments could be missing from the Checkout block when another payment method registered without a name.
+* Update - Check which express checkout wallets are available once per cart, instead of again after every cart total change on the cart and checkout blocks.
+* Update - chore: Update JavaScript dependencies.
+* Update - Do less work on shop, cart and checkout pages to find out which payment methods are available. For developers: a disabled WooPayments gateway now answers is_available() before its payment method checks run, so overrides of those checks and filters that fire inside them, such as woocommerce_currency, run fewer times per request. When listing the enabled payment methods, the gateway reads the account country and domestic currency at most once per list, and UPE_Payment_Method::is_enabled_at_checkout() asks about manual renewals and reusability only in a subscription context.
+* Update - Keep the express checkout buttons in place on classic checkout when the order review refreshes, instead of reloading them after every address or shipping change.
+* Update - Load fewer scripts and styles on the order-received page: the WooPay and express checkout assets are no longer loaded there.
+* Update - Load the WooPay save-my-info script on the classic checkout without the WooCommerce Blocks checkout scripts, which it only needs on the block checkout. On the classic checkout and pay for order pages, WooPayments no longer loads the Blocks checkout packages, `wp-components`, `wp-notices` or the `wc/store/*` data stores, so extensions that use them there must declare them as dependencies.
+* Update - Load three fewer scripts on WooCommerce admin pages: the WooPayments admin script no longer depends on MediaElement.
+* Update - Load WooPay Direct Checkout without React, wp-data and lodash, so pages with a Mini-Cart stop loading those scripts for it.
+* Update - Make checkout faster for orders paid in another currency: the exchange rate is read from the payment already in hand instead of a second request.
+* Update - Make checkout faster for returning customers: their payment profile is now updated by a background job after the order is placed, instead of while the shopper waits. For developers: outside WooPay, checkout no longer calls WC_Payment_Gateway_WCPay::update_customer_with_order_data(); the update runs in the wcpay_update_customer_from_order job.
+* Update - Make refunds from the order screen faster: an online card payment's refund no longer fetches the payment method first.
+* Update - Make shop and product pages slightly faster on stores with more than one currency enabled: a subscriptions check no longer runs on every product price read.
+* Update - Make store pages faster on stores with WooPay enabled: the WooPay button no longer works out the available payment methods on pages where it cannot show, which is every page other than product, cart and checkout.
+* Update - Show payment methods sooner on the cart and checkout blocks for returning shoppers, by remembering in the browser which express checkout wallets are available and checking again in the background.
+* Update - Show the express checkout buttons row in one step at the button's height, once a wallet is ready, instead of letting it grow while the buttons load.
+* Update - Show the express checkout buttons sooner on the classic cart and checkout pages, by preparing them while the cart details load.
+* Update - Stop bundling WooPay Direct Checkout into the cart page's tracking script, which only needs the checkout button selectors.
+* Update - Stop loading a color library on every order-received and view-order page for the Multibanco payment instructions.
+* Update - Stop loading the WooPay save-user stylesheet with the WooPay button on product and cart pages, where nothing uses it.
+* Update - Stop making the order-received page's script depend on the translation scripts, which it does not use.
+* Update - Update the Klarna logo shown at checkout.
+* Update - WooPayments now checks whether WooCommerce Subscriptions is active without scanning installed plugin headers, on stores that use the subscriptions built into WooPayments.
+* Dev - Add @wordpress/ui 0.28.0 as a dependency.
+* Dev - Align the playwright dev dependency with @playwright/test so one Playwright version loads.
+* Dev - Bump `archiver` from 7.0.1 to 8.0.0.
+* Dev - Bump `automattic/jetpack-connection` from 9.16.2 to 9.17.2.
+* Dev - Bump `core-js` from 3.49.0 to 3.51.0.
+* Dev - Bump `dompurify` from 3.4.17 to 3.4.18.
+* Dev - Bump `dompurify` from 3.5.0 to 3.5.1.
+* Dev - Bump `sass-loader` to 17.1.0 and `sass` to 1.107.1, and switch the build to Sass `loadPaths`.
+* Dev - Bump `stylelint-config-prettier` from 8.0.2 to 9.0.5.
+* Dev - Catch unmatched HTTP requests in the owning Jest test.
+* Dev - Check Classic checkout confirmation and consent in Jest.
+* Dev - Check express cart and order requests with scoped fixtures in Jest.
+* Dev - Check express wallet availability across cart updates in Jest.
+* Dev - Check fraud settings through merchant actions in Jest.
+* Dev - Check merchant overview tasks and inbox readiness in Jest.
+* Dev - Check payment settings activation and capture controls in Jest.
+* Dev - Check payment store requests and cancellation state in Jest.
+* Dev - Check payout navigation, balances and document rows in Jest.
+* Dev - Check reader exports, timeline dates and fee rows in Jest.
+* Dev - Check report readiness and CSV export outcomes in Jest.
+* Dev - Check WooPay connection and direct checkout handoffs in Jest.
+* Dev - chore: Refresh JavaScript dependencies.
+* Dev - chore: Update JavaScript tooling dependencies.
+* Dev - Distinguish WooPay express handoff paths in Jest.
+* Dev - Document how drifted per-gateway payment method lists drop a method from the shortcode checkout, and how to keep them in sync in tests
+* Dev - Enable loopback requests so background jobs start automatically on local Docker stores.
+* Dev - Exercise checkout method presentation and processing in Jest.
+* Dev - Exercise currency setup, removal and storefront updates in Jest.
+* Dev - Exercise input controls and tooltip coordination in Jest.
+* Dev - Exercise order-pay and shortcode wallet recovery in Jest.
+* Dev - Exercise site-local dates and client utility results in Jest.
+* Dev - Explain in the release PR description why it must be merged locally, and list what the merge needs.
+* Dev - Guard editable dispute evidence after a failed submission in Jest.
+* Dev - Install only the E2E test dependencies in CI jobs that use a prebuilt client, by moving them into a tests/e2e workspace package.
+* Dev - Isolate shared Jest packages and viewport fixtures.
+* Dev - Load Stripe.js Dahlia behind a feature flag, and stop loading Stripe.js twice on the settings page.
+* Dev - Load the order safely when cancelling an authorization after an order is cancelled.
+* Dev - Log a console warning when the express checkout availability check stops waiting for Stripe.js or the hidden Express Checkout Element, and tidy the check's caching.
+* Dev - Make JS unit tests fail when the behaviour they cover breaks, and remove duplicated ones.
+* Dev - Match transaction amounts to their table columns in Jest.
+* Dev - Notice: BNPL script handles changed from WCPAY_PRODUCT_DETAILS to WCPAY_BNPL_SITE_MESSAGING and from WCPAY_CART_BLOCK (script) to WCPAY_BNPL_CART_BLOCK. The wcpay-product-details style handle changed to wcpay-bnpl-site-messaging. Update custom enqueues.
+* Dev - PHPUnit tests: Check VAT request forwarding and the refreshed account status.
+* Dev - PHPUnit tests: Exercise checkout payment attempts with real intent decoding.
+* Dev - PHPUnit tests: Exercise typed payment and refund request serialization.
+* Dev - PHPUnit tests: Guard converted prices and product extension integrations.
+* Dev - PHPUnit tests: Guard fee-remediation candidate selection.
+* Dev - PHPUnit tests: Guard gateway eligibility, redirects and refusal paths.
+* Dev - PHPUnit tests: Guard invoice matching and subscription payment processing.
+* Dev - PHPUnit tests: Guard order payment ownership, persistence and lookup.
+* Dev - PHPUnit tests: Guard outgoing processor requests and retry identity.
+* Dev - PHPUnit tests: Guard submitted and draft dispute evidence.
+* Dev - PHPUnit tests: Guard subscription migration logs and saved state.
+* Dev - PHPUnit tests: Isolate merchant onboarding state and experiment assignment.
+* Dev - PHPUnit tests: Make the extension-presence probes independent of WordPress bootstrap.
+* Dev - PHPUnit tests: Preserve incoming gateway, option-cache and subscription fixture state.
+* Dev - PHPUnit tests: Protect currency settings, inventory and real shipping totals.
+* Dev - PHPUnit tests: Prove promotion eligibility and permissions with cheaper actors.
+* Dev - PHPUnit tests: Restore admin screen state and verify merchant notices and notes.
+* Dev - PHPUnit tests: Restore logger context and verify service registration.
+* Dev - PHPUnit tests: Restore WooPay session, attestation and cache state between requests.
+* Dev - PHPUnit tests: Reuse initialized locale data in PHPUnit currency fixtures.
+* Dev - PHPUnit tests: Run Apple Pay registration and routed checkout cases in process.
+* Dev - PHPUnit tests: Scope shipping setup to orders and carts that need it.
+* Dev - PHPUnit tests: Use lean persisted orders in REST Orders and Order Service.
+* Dev - PHPUnit tests: Verify abilities registration, capability and response mappings.
+* Dev - PHPUnit tests: Verify analytics rates and release storefront currency objects.
+* Dev - PHPUnit tests: Verify checkout handoff, WooPay tracking and button state.
+* Dev - PHPUnit tests: Verify fraud outcomes, signals and merchant explanations.
+* Dev - PHPUnit tests: Verify merchant REST reports, deposits and payout requests.
+* Dev - PHPUnit tests: Verify real order-backed refunds and gateway refusal reasons.
+* Dev - PHPUnit tests: Verify renewal recovery, token repair and subscription registration.
+* Dev - PHPUnit tests: Verify service-level transaction and order data contracts.
+* Dev - PHPUnit tests: Verify shopper payment-method selection and stored token ownership.
+* Dev - PHPUnit tests: Verify terminal reader, order, intent and receipt behavior.
+* Dev - PHPUnit tests: Verify the capture amount including shipping and the saved order status.
+* Dev - PHPUnit tests: Verify webhook reconciliation, retries and deferred job ownership.
+* Dev - Pin Playground preview downloads to exact GitHub Actions artifact IDs.
+* Dev - Pin Plugin Check to 2.2.0 in CI and run the latest release weekly, posting to Slack when it fails.
+* Dev - Point the local WCPay Dev Tools clone and docs at the GHES remote following the github.com to GHES migration.
+* Dev - Remove react-transition-group from the Overview inbox so the bundle no longer ships ReactDOM.findDOMNode, which React 19 removes.
+* Dev - Replace snapshot-only JS tests with focused assertions.
+* Dev - Retry wordpress.org theme and plugin installs in the QIT E2E bootstrap.
+* Dev - Run local E2E tests in the Playwright Docker image that matches the installed Playwright version.
+* Dev - Run PHP unit tests on PHP 8.3 and 8.4 while retaining minimum-version coverage.
+* Dev - Run WP-CLI in the cli context with enough memory in the Plugin Check workflow and the E2E setup, so they work with WP-CLI 3.
+* Dev - Send payment method capability requests through a typed server request that accepts a request source, and add a background job that requests a capability and reports the outcome.
+* Dev - Send WooPay the store's current checkout phone setting, so WooPay knows when a phone is required.
+* Dev - Speed up the E2E environment setup in CI: run WP-CLI inside the WordPress container, set the WooCommerce settings in one WP-CLI call, and skip the Xdebug build.
+* Dev - Turn off the PHPCS sniffs that tests trip on purpose and remove the ignores they needed.
+* Dev - Upgrade pnpm to v12.
+* Dev - Verify Classic product wallet selection and cancellation in Jest.
+* Dev - Verify dispute and refund controls on payment details in Jest.
+* Dev - Verify lazy RTL styles against emitted assets in Jest.
+* Dev - Verify Playground preview artifacts against the pull request's latest commit.
+* Dev - Verify saved fraud limits and country restrictions in Jest.
+* Dev - Verify saved tokens in the subscription editor in Jest.
+* Dev - Verify settings validation and persisted saves in Jest.
+* Dev - Verify Stripe script reuse and the checkout timeout in Jest.
+* Dev - Verify test-drive onboarding and Stripe session selection in Jest.
 
 = 11.3.1 - 2026-12-10 =
 * Fix - Fix compatibility of multi-currency tests with WooCommerce 11.3.1 and later.

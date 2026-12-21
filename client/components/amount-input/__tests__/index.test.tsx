@@ -1,89 +1,75 @@
 /**
  * External dependencies
  */
-import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react';
+import React, { useState } from 'react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import AmountInput from '..';
 
+const ControlledAmount = () => {
+	const [ value, setValue ] = useState( '' );
+	return (
+		<>
+			<AmountInput value={ value } onChange={ setValue } />
+			<output aria-label="Accepted amount">{ value }</output>
+		</>
+	);
+};
+
 describe( 'Amount input', () => {
-	let mockValue: string;
-	const mockOnChangeEvent = jest.fn();
-
-	beforeEach( () => {
-		jest.clearAllMocks();
-		mockOnChangeEvent.mockImplementation( ( value ) => {
-			mockValue = value;
-		} );
-		mockValue = '';
-	} );
-
-	const writeKeyByKey = ( input: HTMLInputElement, text: string ) => {
-		const characters = text.split( '' );
-
-		characters.forEach( ( character: string ) => {
-			fireEvent.change( input, {
-				target: { value: ( mockValue ? mockValue : '' ) + character },
-			} );
-		} );
-	};
-
-	test( 'renders correctly', () => {
-		const { container } = render(
-			<AmountInput
-				id={ 'test_id' }
-				prefix={ 'test_prefix' }
-				value={ mockValue }
-				placeholder={ 'test_placeholder' }
-				help="this is a helptext"
-				onChange={ jest.fn() }
-			/>
+	test( 'shows the currency prefix and describes the amount input', () => {
+		render(
+			<AmountInput prefix="$" value="" help="Enter an amount in USD." />
 		);
-		expect( container ).toMatchSnapshot();
+		expect( screen.getByText( '$' ) ).toBeVisible();
+		expect( screen.getByText( 'Enter an amount in USD.' ) ).toBeVisible();
+		expect( screen.getByRole( 'textbox' ) ).toHaveAccessibleDescription(
+			'Enter an amount in USD. $'
+		);
 	} );
-	test( 'sets the id of the input', async () => {
-		render( <AmountInput value={ mockValue } id="test_id" /> );
-		const testInput = await screen.findByTestId( 'amount-input' );
-		expect( testInput ).toBeInTheDocument();
-		expect( testInput.id ).toBe( 'test_id' );
+
+	test( 'sets the id of the input', () => {
+		render( <AmountInput value="" id="test_id" /> );
+		expect( screen.getByRole( 'textbox' ) ).toHaveAttribute(
+			'id',
+			'test_id'
+		);
 	} );
-	test( 'sets the placeholder of the input', async () => {
-		render( <AmountInput value={ mockValue } placeholder="test_id" /> );
-		const testInput = ( await screen.findByTestId(
-			'amount-input'
-		) ) as HTMLInputElement;
-		expect( testInput ).toBeInTheDocument();
-		expect( testInput.placeholder ).toBe( 'test_id' );
+
+	test( 'sets the placeholder of the input', () => {
+		render( <AmountInput value="" placeholder="Enter an amount" /> );
+		expect( screen.getByRole( 'textbox' ) ).toHaveAttribute(
+			'placeholder',
+			'Enter an amount'
+		);
 	} );
-	test( 'sets the value of the input', async () => {
+
+	test( 'sets the value of the input', () => {
 		render( <AmountInput value="1234" /> );
-		const testInput = await screen.findByTestId( 'amount-input' );
-		expect( testInput ).toBeInTheDocument();
-		expect( testInput ).toHaveValue( '1234' );
+		expect( screen.getByRole( 'textbox' ) ).toHaveValue( '1234' );
 	} );
+
 	test( 'sets a float value to the input', async () => {
-		render(
-			<AmountInput value={ mockValue } onChange={ mockOnChangeEvent } />
-		);
-		const testInput = ( await screen.findByTestId(
-			'amount-input'
-		) ) as HTMLInputElement;
-		const testContent = '123.45';
-		writeKeyByKey( testInput, testContent );
-		expect( mockValue ).toBe( '123.45' );
+		render( <ControlledAmount /> );
+		const input = screen.getByRole( 'textbox' );
+		await userEvent.type( input, '123.45' );
+		expect( input ).toHaveValue( '123.45' );
+		expect(
+			screen.getByRole( 'status', { name: 'Accepted amount' } )
+		).toHaveTextContent( /^123\.45$/ );
 	} );
-	test( 'doesn`t set a non-float value to the input', async () => {
-		render(
-			<AmountInput value={ mockValue } onChange={ mockOnChangeEvent } />
-		);
-		const testInput = ( await screen.findByTestId(
-			'amount-input'
-		) ) as HTMLInputElement;
-		const testContent = 'a.123.123.323.v+';
-		writeKeyByKey( testInput, testContent );
-		expect( mockValue ).toBe( '123.123323' );
+
+	test( 'rejects letters and extra decimal separators as the amount is typed', async () => {
+		render( <ControlledAmount /> );
+		const input = screen.getByRole( 'textbox' );
+		await userEvent.type( input, 'a.123.123.323.v+' );
+		expect( input ).toHaveValue( '123.123323' );
+		expect(
+			screen.getByRole( 'status', { name: 'Accepted amount' } )
+		).toHaveTextContent( /^123\.123323$/ );
 	} );
 } );

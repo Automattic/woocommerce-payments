@@ -31,9 +31,10 @@ import { encodePathSegment } from 'utils/path-segment';
 import {
 	generateCoverLetter,
 	getBusinessDetails,
+	isSameCoverLetterIgnoringDate,
 } from './cover-letter-generator';
 import { useDisputeEvidence } from 'wcpay/data/disputes';
-import { useGetSettings } from 'wcpay/data/settings';
+import { useGetSettings, useSettings } from 'wcpay/data/settings';
 // The only dispatch made through this store handle invalidates getPaymentIntent,
 // which now lives in the payment-intents store.
 import { store as paymentIntentsStore } from 'wcpay/data/payment-intents';
@@ -46,7 +47,13 @@ import ShippingDetails from './shipping-details';
 import CoverLetter from './cover-letter';
 import { resolveProductType } from './resolve-product-type';
 import {
+	resolveEvidenceStatuses,
+	refundStatuses,
+	duplicateStatuses,
+} from './resolve-evidence-status';
+import {
 	Button,
+	ExternalLink,
 	HorizontalRule,
 	Spinner,
 	Flex,
@@ -97,8 +104,15 @@ const steps = [
 	},
 ];
 
+const ownUploadErrorCodes = [
+	'wcpay_evidence_file_max_size',
+	'wcpay_evidence_file_php_upload_error',
+];
+
 const getDisputePath = ( id: string ) =>
 	`/wc/v3/payments/disputes/${ encodePathSegment( id ) }`;
+
+type SaveResult = 'saved' | 'unsaved' | 'over_page_limit';
 
 // --- Main Component ---
 export default ( { query }: { query: { id: string } } ) => {
@@ -108,6 +122,10 @@ export default ( { query }: { query: { id: string } } ) => {
 	const [ productType, setProductType ] = useState< string >( '' );
 	const [ isInitialLoading, setIsInitialLoading ] = useState( true );
 	const [ currentStep, setCurrentStep ] = useState( 0 );
+	const [ pageLimitError, setPageLimitError ] = useState< {
+		message?: string;
+	} >();
+	const pageLimitNoticeRef = useRef< HTMLElement >( null );
 	const [ isAccordionOpen, setIsAccordionOpen ] = useState( true );
 	const [ productDescription, setProductDescription ] = useState( '' );
 	const [ coverLetter, setCoverLetter ] = useState( '' );
@@ -135,11 +153,14 @@ export default ( { query }: { query: { id: string } } ) => {
 	};
 	const { updateDispute: updateDisputeInStore } = useDisputeEvidence();
 	const settings = useGetSettings();
+	const { isLoading: isLoadingSettings } = useSettings();
 	const bankName = dispute?.charge ? getBankName( dispute.charge ) : null;
-	const [ refundStatus, setRefundStatus ] = useState(
-		'refund_has_been_issued'
+	const [ refundStatus, setRefundStatus ] = useState< string >(
+		refundStatuses[ 0 ]
 	);
-	const [ duplicateStatus, setDuplicateStatus ] = useState( 'is_duplicate' );
+	const [ duplicateStatus, setDuplicateStatus ] = useState< string >(
+		duplicateStatuses[ 0 ]
+	);
 
 	// Refs for heading elements to focus on step navigation
 	const stepHeadingRef = useRef< HTMLHeadingElement >( null );
@@ -157,6 +178,13 @@ export default ( { query }: { query: { id: string } } ) => {
 
 	// --- Data loading ---
 	useEffect( () => {
+		// A saved letter counts as hand-edited when it differs from one generated now, and the
+		// generated letter includes the support email and phone from settings. Comparing before
+		// settings load would flag an untouched letter. A failed settings fetch still finishes
+		// resolving, so the form loads with empty settings instead of waiting forever.
+		if ( isLoadingSettings ) {
+			return;
+		}
 		const fetchDispute = async () => {
 			try {
 				setIsInitialLoading( true );
@@ -177,6 +205,12 @@ export default ( { query }: { query: { id: string } } ) => {
 					isFeatureFlagEnabled
 				);
 				setProductType( suggestedProductType );
+				const savedStatuses = resolveEvidenceStatuses(
+					d,
+					suggestedProductType
+				);
+				setRefundStatus( savedStatuses.refundStatus );
+				setDuplicateStatus( savedStatuses.duplicateStatus );
 				// Load saved product description from evidence or level3 line items
 				const level3ProductNames = d.charge?.level3?.line_items
 					?.map( ( item: any ) => item.product_description )
@@ -267,12 +301,15 @@ export default ( { query }: { query: { id: string } } ) => {
 							getBusinessDetails(),
 							settings,
 							fetchedBankName,
-							refundStatus,
-							duplicateStatus,
+							savedStatuses.refundStatus,
+							savedStatuses.duplicateStatus,
 							suggestedProductType
 						);
 						setIsCoverLetterManuallyEdited(
-							savedCoverLetter !== generatedContent
+							! isSameCoverLetterIgnoringDate(
+								savedCoverLetter,
+								generatedContent
+							)
 						);
 					}
 				} else if (
@@ -289,8 +326,8 @@ export default ( { query }: { query: { id: string } } ) => {
 						getBusinessDetails(),
 						settings,
 						fetchedBankName,
-						refundStatus,
-						duplicateStatus,
+						savedStatuses.refundStatus,
+						savedStatuses.duplicateStatus,
 						suggestedProductType
 					);
 					setCoverLetter( generatedCoverLetter );
@@ -306,8 +343,9 @@ export default ( { query }: { query: { id: string } } ) => {
 		// Load once per dispute: each run resets the form to the saved evidence, so re-running when
 		// settings or the status selections change would wipe what the merchant has typed. The
 		// evidence update effect regenerates the cover letter when those values change.
+		// isLoadingSettings flips to false once per page load, as nothing invalidates getSettings.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [ disputeId ] );
+	}, [ disputeId, isLoadingSettings ] );
 
 	// --- File name display logic ---
 	useEffect( () => {
@@ -371,9 +409,19 @@ export default ( { query }: { query: { id: string } } ) => {
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- We only want to fetch the file details when uploadedFiles changes.
 	}, [ dispute?.evidence ] );
 
+	// --- Read-only logic ---
+	const readOnly =
+		dispute &&
+		dispute.status !== 'needs_response' &&
+		dispute.status !== 'warning_needs_response';
+
 	// Update cover letter when evidence changes
 	useEffect( () => {
 		if ( ! dispute || ! settings ) return;
+		// Show a submitted letter as the bank got it, not rebuilt with today's date.
+		if ( readOnly ) {
+			return;
+		}
 
 		// Get the document fields that are applicable for the current reason + product type
 		// This ensures we only include evidence for fields shown in the current UI
@@ -481,6 +529,7 @@ export default ( { query }: { query: { id: string } } ) => {
 		duplicateStatus,
 		coverLetter,
 		productType,
+		readOnly,
 	] );
 
 	// --- Step logic ---
@@ -542,21 +591,34 @@ export default ( { query }: { query: { id: string } } ) => {
 		}
 	};
 
-	const handleSaveError = ( err: any, submit: boolean ) => {
+	const handleSaveError = ( err: unknown, submit: boolean ): SaveResult => {
+		const error = err as { code?: string; message?: string } | null;
 		recordEvent(
 			submit
 				? 'wcpay_dispute_submit_evidence_failed'
 				: 'wcpay_dispute_save_evidence_failed',
-			getDisputeTracksProperties()
+			{
+				...getDisputeTracksProperties(),
+				error_code: error?.code,
+			}
 		);
+
+		if ( error?.code === 'dispute_evidence_page_limit_exceeded' ) {
+			setPageLimitError( error );
+			return 'over_page_limit';
+		}
 
 		const message = submit
 			? __( 'Failed to submit evidence. (%s)', 'woocommerce-payments' )
 			: __( 'Failed to save evidence. (%s)', 'woocommerce-payments' );
 		createErrorNotice( sprintf( message, getErrorMessage( err ) ) );
+		return 'unsaved';
 	};
 
-	const doSave = async ( submit: boolean, notify = true ) => {
+	const doSave = async (
+		submit: boolean,
+		notify = true
+	): Promise< SaveResult > => {
 		// Prevent submit if upload is in progress
 		if ( isUploadingEvidence() ) {
 			createInfoNotice(
@@ -565,7 +627,7 @@ export default ( { query }: { query: { id: string } } ) => {
 					'woocommerce-payments'
 				)
 			);
-			return;
+			return 'unsaved';
 		}
 
 		try {
@@ -660,10 +722,16 @@ export default ( { query }: { query: { id: string } } ) => {
 				} )
 			);
 
-			// Update metadata with the current productType
+			// Save the choices that pick the document layout, so it shows the same slots on reload.
 			const updatedMetadata = {
 				...dispute.metadata,
 				__product_type: productType,
+				...( dispute.reason === 'credit_not_processed' && {
+					__refund_status: refundStatus,
+				} ),
+				...( dispute.reason === 'duplicate' && {
+					__duplicate_status: duplicateStatus,
+				} ),
 			};
 
 			// Save to the dispute the server returned, not the ID from the page URL.
@@ -677,6 +745,7 @@ export default ( { query }: { query: { id: string } } ) => {
 				},
 			} );
 
+			setPageLimitError( undefined );
 			setDispute( updatedDispute );
 			if ( notify ) {
 				handleSaveSuccess( submit );
@@ -693,16 +762,11 @@ export default ( { query }: { query: { id: string } } ) => {
 			if ( submit ) {
 				setEvidence( {} );
 			}
+			return 'saved';
 		} catch ( err ) {
-			handleSaveError( err, submit );
+			return handleSaveError( err, submit );
 		}
 	};
-
-	// --- Read-only logic ---
-	const readOnly =
-		dispute &&
-		dispute.status !== 'needs_response' &&
-		dispute.status !== 'warning_needs_response';
 
 	// --- Accordion summary content (must be before any early returns) ---
 	const summaryItems = useMemo( () => {
@@ -782,13 +846,12 @@ export default ( { query }: { query: { id: string } } ) => {
 
 	// Focus on heading when step changes (must be before any early returns)
 	useEffect( () => {
-		// Use setTimeout to ensure the DOM has updated with the new step content
-		const timeoutId = setTimeout( () => {
-			stepHeadingRef.current?.focus();
-		}, 100 );
+		stepHeadingRef.current?.focus();
+	}, [ currentStep, isInitialLoading ] );
 
-		return () => clearTimeout( timeoutId );
-	}, [ currentStep ] );
+	useEffect( () => {
+		pageLimitNoticeRef.current?.focus();
+	}, [ pageLimitError ] );
 
 	// --- Initial loading state ---
 	if ( isInitialLoading ) {
@@ -822,22 +885,27 @@ export default ( { query }: { query: { id: string } } ) => {
 	}
 
 	// --- Handle step changes ---
-	const handleStepChange = async ( newStep: number ) => {
-		// Only save if not in readOnly mode
-		if ( ! readOnly ) {
-			await doSave( false, false );
-		}
-		// Update step
-		setCurrentStep( newStep );
-		// Scroll to top of page
+	const goToStep = ( step: number ) => {
+		setCurrentStep( step );
 		window.scrollTo( { top: 0, behavior: 'smooth' } );
 	};
 
-	const handleStepBack = ( step: number ) => {
-		setCurrentStep( step );
-		// Scroll to top of page
-		window.scrollTo( { top: 0, behavior: 'smooth' } );
+	const handleStepChange = async ( newStep: number ) => {
+		if ( ! readOnly ) {
+			const result = await doSave( false, false );
+			// Even going back would move focus and the announcement off the notice.
+			if ( result === 'over_page_limit' ) {
+				return;
+			}
+			if ( result === 'unsaved' && newStep > currentStep ) {
+				return;
+			}
+		}
+		goToStep( newStep );
 	};
+
+	// Each draft includes every step, even the evidence the merchant is trying to reach.
+	const canEditWithoutSaving = pageLimitError && ! isUploadingEvidence();
 
 	const updateProductType = ( newType: string ) => {
 		recordEvent( 'wcpay_dispute_product_selected', {
@@ -981,12 +1049,20 @@ export default ( { query }: { query: { id: string } } ) => {
 				message: getErrorMessage( err ),
 			} );
 
-			// Display error as WordPress admin notice
+			// The plugin's own upload messages already say what went wrong. Others,
+			// from Stripe or apiFetch, get a prefix saying the upload failed.
+			const errorCode = ( err as { code?: unknown } | null )?.code;
 			createErrorNotice(
-				sprintf(
-					__( 'Failed to upload file. (%s)', 'woocommerce-payments' ),
-					getErrorMessage( err )
-				)
+				typeof errorCode === 'string' &&
+					ownUploadErrorCodes.includes( errorCode )
+					? getErrorMessage( err )
+					: sprintf(
+							__(
+								'Failed to upload file. (%s)',
+								'woocommerce-payments'
+							),
+							getErrorMessage( err )
+						)
 			);
 
 			// Force reload evidence components.
@@ -1471,7 +1547,7 @@ export default ( { query }: { query: { id: string } } ) => {
 				<div className="wcpay-dispute-evidence-new__button-row">
 					<Button
 						variant="secondary"
-						onClick={ () => handleStepBack( currentStep - 1 ) }
+						onClick={ () => goToStep( currentStep - 1 ) }
 						icon={ chevronLeft }
 						iconPosition="left"
 						__next40pxDefaultSize
@@ -1513,7 +1589,7 @@ export default ( { query }: { query: { id: string } } ) => {
 					variant="secondary"
 					icon={ chevronLeft }
 					iconPosition="left"
-					onClick={ () => handleStepBack( currentStep - 1 ) }
+					onClick={ () => goToStep( currentStep - 1 ) }
 					__next40pxDefaultSize
 				>
 					{ __( 'Back', 'woocommerce-payments' ) }
@@ -1610,11 +1686,50 @@ export default ( { query }: { query: { id: string } } ) => {
 							<StepperPanel
 								steps={ panelHeadings }
 								currentStep={ currentStep }
-								onStepClick={ ( stepIndex ) => {
-									handleStepChange( stepIndex );
-								} }
+								onStepClick={
+									canEditWithoutSaving
+										? goToStep
+										: handleStepChange
+								}
 							/>
 							<HorizontalRule className="wcpay-dispute-evidence-new__stepper-divider" />
+							{ pageLimitError && (
+								<InlineNotice
+									status="error"
+									icon
+									isDismissible={ false }
+								>
+									<strong
+										ref={ pageLimitNoticeRef }
+										tabIndex={ -1 }
+									>
+										{ __(
+											"Your evidence is over the card network's page limit. Your changes haven't been saved.",
+											'woocommerce-payments'
+										) }
+									</strong>
+									{ pageLimitError.message && (
+										<p>{ pageLimitError.message }</p>
+									) }
+									<p>
+										{ panelHeadings.length === 1
+											? __(
+													'Shorten your explanation or remove pages from your files, then try again.',
+													'woocommerce-payments'
+												)
+											: __(
+													'Select a step above to shorten your cover letter or remove pages from your files, then try again.',
+													'woocommerce-payments'
+												) }
+									</p>
+									<ExternalLink href="https://woocommerce.com/document/woopayments/fraud-and-disputes/managing-disputes/evidence-suggestions/#format-size-limits">
+										{ __(
+											'Learn more about dispute evidence',
+											'woocommerce-payments'
+										) }
+									</ExternalLink>
+								</InlineNotice>
+							) }
 							<div className="wcpay-dispute-evidence-new__stepper-content">
 								{ renderStepContent() }
 								{ renderButtons() }
