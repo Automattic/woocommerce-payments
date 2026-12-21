@@ -22,6 +22,7 @@ use WCPay\Constants\Payment_Type;
 use WCPay\Constants\Payment_Method;
 use WCPay\Constants\Refund_Status;
 use WCPay\Exceptions\{Add_Payment_Method_Exception,
+	Amount_Too_Large_Exception,
 	Amount_Too_Small_Exception,
 	API_Merchant_Exception,
 	Blocked_By_Fraud_Rules_Exception,
@@ -2299,6 +2300,10 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 			if ( $minimum_amount > $converted_amount ) {
 				$e = new Amount_Too_Small_Exception( 'Amount too small', $minimum_amount, $currency, 400 );
 				throw new Exception( WC_Payments_Utils::get_filtered_error_message( $e ) );
+			}
+
+			if ( PHP_INT_MAX === $converted_amount ) {
+				throw new Amount_Too_Large_Exception( __( 'The order total is too large to be processed.', 'woocommerce-payments' ), 400 );
 			}
 
 			$woopay_intent_id = $this->get_posted_woopay_intent_id();
@@ -6091,6 +6096,17 @@ class WC_Payment_Gateway_WCPay extends WC_Payment_Gateway_CC {
 	 */
 	public function find_duplicates() {
 		return $this->duplicate_payment_methods_detection_service->find_duplicates();
+	}
+
+	/**
+	 * Finds the enabled gateways of other plugins that offer a payment method.
+	 *
+	 * @param string $payment_method_id Payment method ID, e.g. `klarna`.
+	 *
+	 * @return string[] Gateway IDs.
+	 */
+	public function find_other_plugin_gateways( string $payment_method_id ): array {
+		return $this->duplicate_payment_methods_detection_service->find_other_plugin_gateways( $payment_method_id );
 	}
 
 	/**
