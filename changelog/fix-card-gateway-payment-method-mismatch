@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Create card checkout payments for the payment method of the gateway processing them. The public `get_payment_method_types()` and `get_payment_method_to_use_for_intent()` gateway methods now follow the gateway processing the request, and read the posted `payment_method` only to tell whether one was posted.

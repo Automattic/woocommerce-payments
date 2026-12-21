@@ -103,8 +103,8 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 		$onboarding_service = new WC_Payments_Onboarding_Service( $this->mock_api_client, $cache, $this->mock_session_service );
 		$onboarding_service->init_hooks();
 
-		/** This action is fired when WooPayments runs its version upgrade tasks. */
-		do_action( 'woocommerce_woocommerce_payments_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+		// This action is fired when WooPayments runs its version upgrade tasks.
+		do_action( 'woocommerce_woocommerce_payments_updated' );
 
 		$this->assertNull( $cache->get( 'wcpay_onboarding_fields_data', true ) );
 		$this->assertNull( $cache->get( 'wcpay_business_types_data', true ) );
@@ -137,25 +137,7 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 
 	public function test_create_embedded_kyc_session() {
 		// Arrange.
-		$this->mock_api_client
-			->method( 'is_server_connected' )
-			->willReturn( true );
-
-		$expected_account_session = [
-			'client_secret'             => 'secret',
-			'expires_at'                => time() + 3600,
-			'account_id'                => 'acc_123',
-			'is_live'                   => true,
-			'account_created'           => true,
-			'publishable_key'           => 'pk_test_123',
-			'woopay_enabled_by_default' => true,
-		];
-
-		$this->mock_api_client
-			->method( 'initialize_onboarding_embedded_kyc' )
-			->willReturn( $expected_account_session );
-
-		$this->onboarding_service->clear_embedded_kyc_in_progress();
+		$expected_account_session = $this->mock_embedded_kyc_session();
 
 		delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
 
@@ -172,6 +154,136 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->assertTrue( $this->onboarding_service->is_embedded_kyc_in_progress() );
 		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_drops_stale_woopay_default_when_platform_default_is_off() {
+		// Arrange: a WooPay default left by an earlier session, then a session where the platform does not ask for it.
+		$this->mock_embedded_kyc_session( false );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$this->onboarding_service->create_embedded_kyc_session( [] );
+
+		// Assert.
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_does_not_store_woopay_default_for_existing_account() {
+		// Resuming onboarding for a connected store (e.g. the "Continue onboarding" fallback) sends no selection.
+		$this->mock_embedded_kyc_session( true, false );
+		delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
+
+		$this->onboarding_service->create_embedded_kyc_session( [] );
+
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_keeps_woopay_default_for_existing_account() {
+		// A default stored when the account was created survives the session being recreated, e.g. on reload.
+		$this->mock_embedded_kyc_session( false, false );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		$this->onboarding_service->create_embedded_kyc_session( [] );
+
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	/**
+	 * @dataProvider provider_explicit_woopay_selection
+	 */
+	public function test_create_embedded_kyc_session_does_not_store_woopay_default_with_explicit_selection( bool $woopay_selected ) {
+		// Arrange.
+		$this->mock_embedded_kyc_session();
+		// A stale flag from an earlier session must not survive an explicit selection either.
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+		$capabilities = [
+			'card'         => true,
+			'apple_google' => true,
+			'woopay'       => $woopay_selected,
+		];
+
+		// Act.
+		$this->onboarding_service->create_embedded_kyc_session( [], $capabilities );
+
+		// Assert.
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+		$this->assertSame( $woopay_selected, WC_Payments::get_gateway()->get_option( 'platform_checkout' ) === 'yes' );
+	}
+
+	public function test_create_embedded_kyc_session_drops_stale_woopay_default_when_session_request_fails() {
+		// Arrange: a WooPay default left by an earlier session, then a session request that fails.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client
+			->method( 'initialize_onboarding_embedded_kyc' )
+			->willThrowException( new API_Exception( 'test exception', 'server_error', 500 ) );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$result = $this->onboarding_service->create_embedded_kyc_session(
+			[],
+			[
+				'card'   => true,
+				'woopay' => false,
+			]
+		);
+
+		// Assert.
+		$this->assertSame( [], $result );
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_create_embedded_kyc_session_keeps_woopay_default_when_session_request_fails_without_selection() {
+		// Arrange: a WooPay default from an earlier session, then the plugin's own wizard (no selection) hits a failure.
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client
+			->method( 'initialize_onboarding_embedded_kyc' )
+			->willThrowException( new API_Exception( 'test exception', 'server_error', 500 ) );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$result = $this->onboarding_service->create_embedded_kyc_session( [] );
+
+		// Assert: nothing decided WooPay, so the earlier default stays for the retry.
+		$this->assertSame( [], $result );
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function provider_explicit_woopay_selection(): array {
+		return [
+			'WooPay deselected' => [ false ],
+			'WooPay selected'   => [ true ],
+		];
+	}
+
+	/**
+	 * Stubs a successful embedded KYC session.
+	 *
+	 * @param bool $woopay_enabled_by_default Whether the platform asks for WooPay to be enabled by default.
+	 * @param bool $account_created           Whether the session created the account.
+	 *
+	 * @return array The account session the API client returns.
+	 */
+	private function mock_embedded_kyc_session( bool $woopay_enabled_by_default = true, bool $account_created = true ): array {
+		$account_session = [
+			'client_secret'             => 'secret',
+			'expires_at'                => time() + 3600,
+			'account_id'                => 'acc_123',
+			'is_live'                   => true,
+			'account_created'           => $account_created,
+			'publishable_key'           => 'pk_test_123',
+			'woopay_enabled_by_default' => $woopay_enabled_by_default,
+		];
+
+		$this->mock_api_client
+			->method( 'is_server_connected' )
+			->willReturn( true );
+		$this->mock_api_client
+			->method( 'initialize_onboarding_embedded_kyc' )
+			->willReturn( $account_session );
+
+		$this->onboarding_service->clear_embedded_kyc_in_progress();
+
+		return $account_session;
 	}
 
 	public function test_create_embedded_kyc_session_no_wpcom_connection() {
@@ -909,6 +1021,90 @@ class WC_Payments_Onboarding_Service_Test extends WCPAY_UnitTestCase {
 
 		// Assert.
 		$this->assertNotEmpty( $result );
+	}
+
+	public function test_init_test_drive_account_drops_stale_woopay_default_with_explicit_selection() {
+		// Arrange: a WooPay default left by an earlier session.
+		$this->mock_test_drive_account_created();
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account(
+			'US',
+			[
+				'card'   => true,
+				'woopay' => false,
+			]
+		);
+
+		// Assert.
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_init_test_drive_account_stores_woopay_default_without_selection() {
+		// Arrange.
+		$this->mock_test_drive_account_created();
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account( 'US', [] );
+
+		// Assert.
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_init_test_drive_account_stores_woopay_default_when_selection_includes_woopay() {
+		// Arrange.
+		$this->mock_test_drive_account_created();
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account(
+			'US',
+			[
+				'card'   => true,
+				'woopay' => true,
+			]
+		);
+
+		// Assert.
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+		$this->assertSame( 'yes', WC_Payments::get_gateway()->get_option( 'platform_checkout' ) );
+	}
+
+	public function test_init_test_drive_account_decides_woopay_default_after_applying_selection() {
+		// Arrange: WooPay is on and the selection picks both WooPay and Link. Link wins, so applying the
+		// selection turns WooPay off, which clears the flag.
+		WC_Payments::get_gateway()->update_option( 'platform_checkout', 'yes' );
+		$this->mock_test_drive_account_created();
+
+		// Act.
+		$this->onboarding_service->init_test_drive_account(
+			'US',
+			[
+				'card'   => true,
+				'link'   => true,
+				'woopay' => true,
+			]
+		);
+
+		// Assert: the flag is decided after the selection, so turning WooPay off did not drop it.
+		// The success page still keeps WooPay off while Link is enabled.
+		$this->assertSame( 'no', WC_Payments::get_gateway()->get_option( 'platform_checkout' ) );
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	/**
+	 * Stubs a test-drive account that the platform creates right away, asking for WooPay to be enabled by default.
+	 */
+	private function mock_test_drive_account_created(): void {
+		$this->mock_api_client->method( 'is_server_connected' )->willReturn( true );
+		$this->mock_api_client
+			->method( 'get_onboarding_data' )
+			->willReturn(
+				[
+					'url'                       => false,
+					'woopay_enabled_by_default' => true,
+				]
+			);
 	}
 
 	public function test_init_test_drive_account_merges_additional_account_data() {

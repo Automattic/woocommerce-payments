@@ -192,7 +192,7 @@ class WC_Payments_Utils {
 	 * @param float  $amount   The base amount.
 	 * @param string $currency The currency for the amount.
 	 *
-	 * @return int The amount in cents.
+	 * @return int The amount in cents, or ±PHP_INT_MAX when it does not fit in an int.
 	 */
 	public static function prepare_amount( $amount, $currency = Currency_Code::UNITED_STATES_DOLLAR ): int {
 		$conversion_rate = 100;
@@ -201,7 +201,14 @@ class WC_Payments_Utils {
 			$conversion_rate = 1;
 		}
 
-		return (int) round( (float) $amount * $conversion_rate );
+		$converted_amount = round( (float) $amount * $conversion_rate );
+
+		// Casting a float outside the int range yields an arbitrary int. (float) PHP_INT_MAX is 2^63, hence >=.
+		if ( abs( $converted_amount ) >= PHP_INT_MAX ) {
+			return $converted_amount > 0 ? PHP_INT_MAX : -PHP_INT_MAX;
+		}
+
+		return (int) $converted_amount;
 	}
 
 	/**
@@ -1658,6 +1665,26 @@ class WC_Payments_Utils {
 	 */
 	public static function is_cart_block(): bool {
 		return has_block( 'woocommerce/cart' );
+	}
+
+	/**
+	 * Whether WooPayments may hold back the checkout scripts and styles that only serve a payment form: true on the
+	 * order-received endpoint, unless order-pay is also in the request. Then the assets still load, as before: the
+	 * shortcode checkout gives order-pay priority and can show the payment form, while a block theme shows the order confirmation.
+	 *
+	 * Internal to WooPayments: not a page-type check for other code, and it may change with the assets it gates.
+	 * (Not tagged `@internal`: for a class in the global namespace, PHPStan then rejects every caller outside it.)
+	 *
+	 * @return bool
+	 */
+	public static function is_order_receipt_page(): bool {
+		global $wp;
+
+		// WooCommerce's own test, without its `woocommerce_is_order_received_page` filter: plugins that show the
+		// checkout form elsewhere return true from it on that form, which needs these assets.
+		$checkout_page_id = wc_get_page_id( 'checkout' );
+
+		return $checkout_page_id > 0 && is_page( $checkout_page_id ) && isset( $wp->query_vars['order-received'] ) && ! is_checkout_pay_page();
 	}
 
 	/**

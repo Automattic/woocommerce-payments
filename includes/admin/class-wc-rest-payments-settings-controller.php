@@ -347,6 +347,11 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 						],
 						'validate_callback' => 'rest_validate_request_arg',
 					],
+					'fraud_prevention_proxy_support'       => [
+						'description'       => __( 'Whether to trust forwarded proxy headers when deriving the shopper IP and country for fraud filters.', 'woocommerce-payments' ),
+						'type'              => 'boolean',
+						'validate_callback' => 'rest_validate_request_arg',
+					],
 				],
 			]
 		);
@@ -392,12 +397,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the business support email.
 	 *
-	 * @param string          $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_business_support_email_address( string $value, WP_REST_Request $request, string $param ) {
+	public function validate_business_support_email_address( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -416,12 +421,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the business support phone.
 	 *
-	 * @param string          $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_business_support_phone( string $value, WP_REST_Request $request, string $param ) {
+	public function validate_business_support_phone( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -450,12 +455,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the business support address.
 	 *
-	 * @param array           $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_business_support_address( array $value, WP_REST_Request $request, string $param ) {
+	public function validate_business_support_address( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -478,12 +483,12 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	/**
 	 * Validate the account communications email.
 	 *
-	 * @param string          $value The value being validated.
+	 * @param mixed           $value The value being validated.
 	 * @param WP_REST_Request $request The request made.
 	 * @param string          $param The parameter name, used in error messages.
 	 * @return true|WP_Error
 	 */
-	public function validate_account_communications_email( string $value, WP_REST_Request $request, string $param ) {
+	public function validate_account_communications_email( $value, WP_REST_Request $request, string $param ) {
 		$string_validation_result = rest_validate_request_arg( $value, $request, $param );
 		if ( true !== $string_validation_result ) {
 			return $string_validation_result;
@@ -596,6 +601,7 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 				'deposit_completed_waiting_period'       => $this->wcpay_gateway->get_option( 'deposit_completed_waiting_period' ),
 				'current_protection_level'               => $this->wcpay_gateway->get_option( 'current_protection_level' ),
 				'advanced_fraud_protection_settings'     => $this->wcpay_gateway->get_option( 'advanced_fraud_protection_settings' ),
+				'fraud_prevention_proxy_support'         => 'yes' === $this->wcpay_gateway->get_option( 'fraud_prevention_proxy_support', 'yes' ),
 				'is_migrating_stripe_billing'            => $is_migrating_stripe_billing ?? false,
 				'stripe_billing_subscription_count'      => $stripe_billing_subscription_count ?? 0,
 				'stripe_billing_migrated_count'          => $stripe_billing_migrated_count ?? 0,
@@ -632,6 +638,7 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 		// Note: Both "current_protection_level" and "advanced_fraud_protection_settings"
 		// are handled in the below method.
 		$this->update_fraud_protection_settings( $request );
+		$this->update_fraud_prevention_proxy_support( $request );
 		$this->update_is_stripe_billing_enabled( $request );
 
 		$update_account_result = $this->update_account( $request );
@@ -1310,6 +1317,22 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 
 		// Update the option only when server update succeeds.
 		update_option( 'current_protection_level', $protection_level );
+	}
+
+	/**
+	 * Persists the "Shopper IP source" setting.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 */
+	private function update_fraud_prevention_proxy_support( WP_REST_Request $request ) {
+		if ( ! $request->has_param( 'fraud_prevention_proxy_support' ) ) {
+			return;
+		}
+
+		$this->wcpay_gateway->update_option(
+			'fraud_prevention_proxy_support',
+			$request->get_param( 'fraud_prevention_proxy_support' ) ? 'yes' : 'no'
+		);
 	}
 
 	/**

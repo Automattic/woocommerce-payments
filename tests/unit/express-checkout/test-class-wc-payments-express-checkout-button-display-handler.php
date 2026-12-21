@@ -315,7 +315,7 @@ class WC_Payments_Express_Checkout_Button_Display_Handler_Test extends WCPAY_Uni
 			$helper
 		);
 		WC_Payments::mode()->dev();
-		$GLOBALS['post'] = $this->factory->post->create_and_get( [ 'post_content' => '<!-- wp:woocommerce/cart /-->' ] ); // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+		$GLOBALS['post'] = $this->factory->post->create_and_get( [ 'post_content' => '<!-- wp:woocommerce/cart /-->' ] );
 
 		ob_start();
 		try {
@@ -491,6 +491,26 @@ class WC_Payments_Express_Checkout_Button_Display_Handler_Test extends WCPAY_Uni
 	}
 
 	/**
+	 * Express checkout shopper events count on stores with WooPay off, as the
+	 * Apple Pay and Google Pay events do; other events keep WooPay's checks.
+	 *
+	 * @dataProvider provide_ece_tracks_events
+	 */
+	public function test_record_all_ece_tracks_events_tracks_express_events_on_all_stores( string $event_name, bool $expected ) {
+		$properties = $this->express_checkout_button_display_handler->record_all_ece_tracks_events( [], $event_name );
+
+		$this->assertSame( $expected, $properties['record_event_data']['track_on_all_stores'] ?? false );
+	}
+
+	public function provide_ece_tracks_events(): array {
+		return [
+			'Google Pay button click'     => [ 'wcpay_gpay_button_click', true ],
+			'remembered wallets mismatch' => [ 'wcpay_express_remembered_wallets_mismatch', true ],
+			'WooPay event'                => [ 'wcpay_woopay_button_click', false ],
+		];
+	}
+
+	/**
 	 * Creates a pending guest order with a billing email.
 	 *
 	 * @param int $age_in_seconds How long ago the order was created.
@@ -549,7 +569,7 @@ class WC_Payments_Express_Checkout_Button_Display_Handler_Test extends WCPAY_Uni
 			if ( null === $original_hook ) {
 				unset( $wp_filter['wcpay_payment_fields_js_config'] );
 			} else {
-				$wp_filter['wcpay_payment_fields_js_config'] = $original_hook; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+				$wp_filter['wcpay_payment_fields_js_config'] = $original_hook;
 			}
 			$_GET = $original_get;
 			if ( null === $original_query_var ) {
