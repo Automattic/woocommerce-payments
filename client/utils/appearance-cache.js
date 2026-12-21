@@ -27,9 +27,6 @@ function getCacheKey( location ) {
  * @return {string} The colors as `background|text`.
  */
 function getPageColors() {
-	if ( ! document.body ) {
-		return '';
-	}
 	const { color } = window.getComputedStyle( document.body );
 	return `${ getBackgroundColor( [ 'body', 'html' ] ) }|${ color }`;
 }
