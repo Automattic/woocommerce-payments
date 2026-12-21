@@ -36,7 +36,7 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 	public static function get_registration_args(): array {
 		return [
 			'label'               => __( 'Get authorizations summary', 'woocommerce-payments' ),
-			'description'         => __( 'Return the number of uncaptured authorizations and their total when available. For two or more holds, total and currency are null unless the cached list contains only the reported currency. The list can miss new holds or include failed payments and closed holds.', 'woocommerce-payments' ),
+			'description'         => __( 'Return the number of uncaptured authorizations and their total when available. For two or more holds, total and currency are null unless WooPayments can confirm that all holds use the same currency.', 'woocommerce-payments' ),
 			'category'            => AbilitiesRegistrar::CATEGORY_SLUG,
 			'input_schema'        => [
 				'type'                 => 'object',
@@ -75,8 +75,6 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 			return $result;
 		}
 
-		// The count is current, but the currency list can stay empty or stale for a day.
-		// Failed payments can add currencies to the list for seven days.
 		if ( ( $result['count'] ?? 0 ) < 2 ) {
 			return $result;
 		}
@@ -98,7 +96,7 @@ class GetAuthorizationsSummary implements AbilityDefinition {
 		$result['currency'] = null;
 		$result['note']     = sprintf(
 			/* translators: 1: Ability name, 2: Number of uncaptured authorizations. */
-			__( 'The cached currency list may not reflect the open holds. Fetch pages from %1$s until you have %2$d distinct authorizations or reach an empty page. Sum amounts by currency only if the list is complete.', 'woocommerce-payments' ),
+			__( 'A single total is unavailable because the currencies differ or WooPayments could not verify them. Fetch pages from %1$s until you have %2$d distinct authorizations or reach an empty page. Sum amounts by currency only if the list is complete.', 'woocommerce-payments' ),
 			GetAuthorizations::get_name(),
 			$result['count']
 		);
