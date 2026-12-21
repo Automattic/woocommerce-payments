@@ -104,6 +104,85 @@ class WC_Payments_Remote_Note_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertTrue( $result );
 	}
 
+	/**
+	 * @dataProvider provider_allowed_external_urls
+	 */
+	public function test_puts_note_with_allowed_external_action_url( string $url, string $expected_url ) {
+		$this->mock_data_store
+			->method( 'get_notes_with_name' )
+			->willReturn( [] );
+
+		$created_note = null;
+		$this->mock_data_store
+			->expects( $this->once() )
+			->method( 'create' )
+			->willReturnCallback(
+				function ( $note ) use ( &$created_note ) {
+					$created_note = $note;
+				}
+			);
+
+		$result = $this->note_service->put_note( $this->get_note_data_with_action_url( $url ) );
+
+		$this->assertTrue( $result );
+		$this->assertSame( $expected_url, $created_note->get_actions()[0]->query );
+	}
+
+	public function provider_allowed_external_urls(): array {
+		return [
+			'woo.com'                  => [ 'https://woo.com/security', 'https://woo.com/security' ],
+			'woocommerce.com'          => [ 'https://woocommerce.com/posts/security-update/', 'https://woocommerce.com/posts/security-update/' ],
+			'wordpress.com'            => [ 'https://wordpress.com', 'https://wordpress.com' ],
+			'subdomain'                => [ 'https://developer.woocommerce.com/2026/12/09/security/?utm_source=wcpay#details', 'https://developer.woocommerce.com/2026/12/09/security/?utm_source=wcpay#details' ],
+			'nested subdomain'         => [ 'https://a.b.woocommerce.com/path', 'https://a.b.woocommerce.com/path' ],
+			'public-api.wordpress.com' => [ 'https://public-api.wordpress.com/wpcom/v2/unsubscribe', 'https://public-api.wordpress.com/wpcom/v2/unsubscribe' ],
+			'uppercase host'           => [ 'https://WooCommerce.COM/security', 'https://WooCommerce.COM/security' ],
+			'uppercase scheme'         => [ 'HTTPS://woocommerce.com/security', 'https://woocommerce.com/security' ],
+			'percent-encoded query'    => [ 'https://woocommerce.com/p?x=%41&y=caf%C3%A9', 'https://woocommerce.com/p?x=%41&y=caf%C3%A9' ],
+			'array query'              => [ 'https://woocommerce.com/?a[]=1', 'https://woocommerce.com/?a%5B%5D=1' ],
+			'space in query'           => [ 'https://woocommerce.com/search?q=a b', 'https://woocommerce.com/search?q=a%20b' ],
+			'trailing newline'         => [ "https://woocommerce.com/security\n", 'https://woocommerce.com/security' ],
+			'backslash in host'        => [ 'https://evil.com\\.woocommerce.com/', 'https://evil.com.woocommerce.com/' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_disallowed_external_urls
+	 */
+	public function test_throws_on_disallowed_external_action_url( $url ) {
+		$this->mock_data_store
+			->expects( $this->never() )
+			->method( 'create' );
+
+		$this->expectException( Rest_Request_Exception::class );
+		$this->note_service->put_note( $this->get_note_data_with_action_url( $url ) );
+	}
+
+	public function provider_disallowed_external_urls(): array {
+		return [
+			'not allowed domain'                 => [ 'https://example.com/security' ],
+			'http scheme'                        => [ 'http://woocommerce.com/security' ],
+			'protocol-relative'                  => [ '//woocommerce.com/security' ],
+			'missing scheme'                     => [ 'woocommerce.com/security' ],
+			'javascript scheme'                  => [ 'javascript:alert(1)//woocommerce.com' ],
+			'domain as prefix'                   => [ 'https://woocommerce.com.example.com/security' ],
+			'wordpress.com subdomain'            => [ 'https://example.wordpress.com/security' ],
+			'public-api.wordpress.com subdomain' => [ 'https://a.public-api.wordpress.com/' ],
+			'domain as suffix of name'           => [ 'https://evilwoocommerce.com/security' ],
+			'domain in path'                     => [ 'https://example.com/woocommerce.com' ],
+			'domain in user info'                => [ 'https://woocommerce.com@example.com/security' ],
+			'credentials'                        => [ 'https://user:pass@woocommerce.com/security' ],
+			'username only'                      => [ 'https://user@woocommerce.com/security' ],
+			'backslash before user info'         => [ 'https://evil.com\\@woocommerce.com/security' ],
+			'trailing dot host'                  => [ 'https://woocommerce.com./security' ],
+			'percent in host'                    => [ 'https://evil.com%2f.woocommerce.com/' ],
+			'pipe in host'                       => [ 'https://evil.com|.woocommerce.com/' ],
+			'relative admin path'                => [ 'admin.php?page=wc-settings' ],
+			'empty'                              => [ '' ],
+			'not a string'                       => [ [ 'https://woocommerce.com' ] ],
+		];
+	}
+
 	public function test_does_not_put_duplicate_notes() {
 		$note_data = [
 			'title'   => 'test',
@@ -171,5 +250,19 @@ class WC_Payments_Remote_Note_Service_Test extends WCPAY_UnitTestCase {
 			)
 		);
 		$this->assertEquals( 0, $notes_after );
+	}
+
+	private function get_note_data_with_action_url( $url ): array {
+		return [
+			'name'    => 'test_name',
+			'title'   => 'test',
+			'content' => 'hello_world',
+			'actions' => [
+				[
+					'label' => 'Read more',
+					'url'   => $url,
+				],
+			],
+		];
 	}
 }

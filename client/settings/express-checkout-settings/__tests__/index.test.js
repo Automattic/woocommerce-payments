@@ -9,7 +9,7 @@ import { render, screen } from '@testing-library/react';
  * Internal dependencies
  */
 import ExpressCheckoutSettings from '..';
-import PaymentRequestButtonPreview from '../payment-request-button-preview';
+import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import { useGetPaymentMethodStatuses } from 'wcpay/data/settings';
@@ -54,23 +54,8 @@ jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn( () => ( { createErrorNotice: jest.fn() } ) ),
 } ) );
 
-jest.mock( '../payment-request-button-preview' );
-PaymentRequestButtonPreview.mockImplementation( () => '<></>' );
-
-jest.mock( '@stripe/react-stripe-js', () => ( {
-	Elements: jest.fn().mockReturnValue( null ),
-} ) );
-jest.mock( '@stripe/stripe-js/pure', () => ( {
-	loadStripe: jest.fn().mockReturnValue( null ),
-} ) );
-
-jest.mock( 'utils/express-checkout', () => ( {
-	getExpressCheckoutConfig: jest.fn().mockReturnValue( {
-		publishableKey: '123',
-		accountId: '0001',
-		locale: 'en',
-	} ),
-} ) );
+jest.mock( '../express-checkout-buttons-preview' );
+ExpressCheckoutButtonsPreview.mockImplementation( () => '<></>' );
 
 jest.mock( '@woocommerce/components', () => ( {
 	Link: jest

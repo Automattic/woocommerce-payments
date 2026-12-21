@@ -25,6 +25,7 @@ import {
 import { Card, CardBody } from 'wcpay/components/card';
 import {
 	canUseFeeBreakdownData,
+	getCaptureDeadline,
 	getChargeAmounts,
 	isChargeDisputed,
 	getChargeDisputes,
@@ -311,6 +312,13 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 	);
 
 	const isFraudOutcomeReview = isOnHoldByFraudTools( charge, paymentIntent );
+	const captureDeadline =
+		authorization && ! authorization.captured
+			? getCaptureDeadline(
+					authorization.created,
+					charge.payment_method_details?.type
+				)
+			: null;
 
 	const disputes = getChargeDisputes( charge );
 
@@ -923,7 +931,7 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 					onButtonClick={ () => setRefundTarget( {} ) }
 				/>
 			) }
-			{ authorization && ! authorization.captured && (
+			{ captureDeadline && (
 				<Loadable isLoading={ isLoading } placeholder="">
 					<CardNotice
 						actions={
@@ -964,19 +972,17 @@ const PaymentDetailsSummary: React.FC< PaymentDetailsSummaryProps > = ( {
 						) }{ ' ' }
 						<abbr
 							title={ formatDateTimeFromString(
-								// TODO: is this string?
-								moment
-									.utc( authorization.created )
-									.add( 7, 'days' )
-									.toISOString(),
+								captureDeadline.toISOString(),
 								{ includeTime: true }
 							) }
 						>
 							<b>
 								{ moment
-									.utc( authorization.created )
-									.add( 7, 'days' )
-									.fromNow( true ) }
+									.duration(
+										captureDeadline.diff( moment() )
+									)
+									// moment calls 26+ days "a month" by default.
+									.humanize( false, { d: 29 } ) }
 							</b>
 						</abbr>
 						{ isFraudOutcomeReview &&

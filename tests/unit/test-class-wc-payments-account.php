@@ -270,7 +270,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 			->method( 'format_response' )
 			->willThrowException( new API_Exception( 'Too many requests', 'wcpay_too_many_requests', 429 ) );
 
-		do_action( 'woocommerce_woocommerce_payments_updated' ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+		do_action( 'woocommerce_woocommerce_payments_updated' );
 
 		$this->assertSame(
 			[
@@ -1197,6 +1197,13 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
+		$this->mock_onboarding_service
+			->method( 'should_enable_woopay' )
+			->willReturn( true );
+
+		// A flag left by an earlier onboarding session must not survive either.
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
 		// Act.
 		$this->wcpay_account->maybe_handle_onboarding();
 
@@ -1204,7 +1211,70 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
 	}
 
+	public function test_ensure_stale_woopay_default_dropped_when_new_account_onboarding_starts() {
+		// Arrange: a WooPay default left by an earlier session, then a live onboarding for a new account
+		// where the default does not apply.
+		$this->set_is_admin( true );
+		wp_set_current_user( 1 );
+		$_GET['wcpay-connect'] = 'connect-from';
+		$_REQUEST['_wpnonce']  = wp_create_nonce( 'wcpay-connect' );
+		$_GET['from']          = WC_Payments_Onboarding_Service::FROM_ONBOARDING_WIZARD;
+		$this->mock_jetpack_connection();
+		$this->mock_api_client
+			->method( 'get_onboarding_data' )
+			->willReturn(
+				[
+					'url'                       => 'https://connect.stripe.com/something',
+					'woopay_enabled_by_default' => false,
+				]
+			);
+		$this->mock_onboarding_service->method( 'should_enable_woopay' )->willReturn( false );
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		// Act.
+		$this->wcpay_account->maybe_handle_onboarding();
+
+		// Assert.
+		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_ensure_woopay_enabled_by_default_kept_after_payment_methods_selection_in_sandbox_mode() {
+		// Arrange.
+		$this->set_is_admin( true );
+		wp_set_current_user( 1 );
+		$_GET['wcpay-connect'] = 'connect-from';
+		$_REQUEST['_wpnonce']  = wp_create_nonce( 'wcpay-connect' );
+		$_GET['test_mode']     = 'true';
+		$_GET['from']          = WC_Payments_Onboarding_Service::FROM_ONBOARDING_WIZARD;
+		$this->mock_jetpack_connection();
+		$this->mock_api_client
+			->method( 'get_onboarding_data' )
+			->willReturn(
+				[
+					'url'                       => false,
+					'woopay_enabled_by_default' => true,
+				]
+			);
+		$this->mock_onboarding_service->method( 'should_enable_woopay' )->willReturn( true );
+		$this->mock_onboarding_service->method( 'get_capabilities_from_request' )->willReturn( [ 'card' => true ] );
+		// Applying the selection turns WooPay off, which clears the flag.
+		$this->mock_onboarding_service
+			->method( 'update_enabled_payment_methods_ids' )
+			->willReturnCallback(
+				function () {
+					delete_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT );
+				}
+			);
+
+		// Act.
+		$this->wcpay_account->maybe_handle_onboarding();
+
+		// Assert: the flag is decided after the selection, so it survives.
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
 	public function test_maybe_activate_woopay_does_not_enable_when_link_is_enabled() {
+		wp_set_current_user( 1 );
 		$_GET['wcpay-connection-success'] = '1';
 		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
 
@@ -1219,6 +1289,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_maybe_activate_woopay_enables_when_link_not_enabled() {
+		wp_set_current_user( 1 );
 		$_GET['wcpay-connection-success'] = '1';
 		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
 
@@ -1230,6 +1301,42 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 'yes', $gateway->get_option( 'platform_checkout' ) );
 		$this->assertFalse( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
+	}
+
+	public function test_maybe_activate_woopay_does_not_enable_for_logged_out_request() {
+		wp_set_current_user( 0 );
+
+		$this->assert_maybe_activate_woopay_leaves_woopay_off();
+	}
+
+	public function test_maybe_activate_woopay_does_not_enable_for_user_without_manage_woocommerce() {
+		wp_set_current_user( self::factory()->user->create( [ 'role' => 'subscriber' ] ) );
+
+		$this->assert_maybe_activate_woopay_leaves_woopay_off();
+	}
+
+	public function test_maybe_activate_woopay_does_not_enable_during_ajax_request() {
+		wp_set_current_user( 1 );
+		add_filter( 'wp_doing_ajax', '__return_true' );
+
+		$this->assert_maybe_activate_woopay_leaves_woopay_off();
+	}
+
+	/**
+	 * Runs maybe_activate_woopay() with the success param and transient set, and asserts it changed nothing.
+	 */
+	private function assert_maybe_activate_woopay_leaves_woopay_off(): void {
+		$_GET['wcpay-connection-success'] = '1';
+		set_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT, true, DAY_IN_SECONDS );
+
+		$gateway = WC_Payments::get_gateway();
+		$gateway->update_option( 'platform_checkout', 'no' );
+		$gateway->update_option( 'upe_enabled_payment_method_ids', [ 'card' ] );
+
+		$this->wcpay_account->maybe_activate_woopay();
+
+		$this->assertSame( 'no', $gateway->get_option( 'platform_checkout' ) );
+		$this->assertTrue( get_transient( WC_Payments_Account::WOOPAY_ENABLED_BY_DEFAULT_TRANSIENT ) );
 	}
 
 	public function test_restore_test_drive_enabled_payment_methods_restores_link_and_forces_woopay_off() {
@@ -4028,12 +4135,11 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		global $current_screen;
 
 		if ( ! $is_admin ) {
-			$current_screen = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
+			$current_screen = null;
 
 			return;
 		}
 
-		// phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
 		$current_screen = $this->getMockBuilder( \stdClass::class )
 			->setMethods( [ 'in_admin' ] )
 			->getMock();
