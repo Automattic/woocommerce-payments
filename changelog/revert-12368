@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Revert the Apple Pay / Google Pay billing address fallback for payment link orders without a billing address (#12368).

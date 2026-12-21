@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Load the order safely when cancelling an authorization after an order is cancelled.

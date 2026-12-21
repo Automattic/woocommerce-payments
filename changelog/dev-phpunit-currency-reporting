@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-PHPUnit tests: Verify analytics rates and release storefront currency objects.

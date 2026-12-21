@@ -1,3 +1,0 @@
-Significance: patch
-Type: fix
-Comment: fix: Keep keyboard focus on the page limit notice when a dispute draft fails to save.

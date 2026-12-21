@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Add migration fixing the transaction fee and net on past Amazon Pay orders

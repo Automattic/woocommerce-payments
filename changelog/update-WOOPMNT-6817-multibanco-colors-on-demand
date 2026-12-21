@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-Stop loading a color library on every order-received and view-order page for the Multibanco payment instructions.
