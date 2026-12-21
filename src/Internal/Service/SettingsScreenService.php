@@ -149,37 +149,22 @@ class SettingsScreenService {
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public function handle_settings_request( WP_REST_Request $request ) {
-		$id = (string) $request->get_param( 'id' );
-		if ( 'GET' === $request->get_method() ) {
-			return $this->get_record( $id );
+		if ( ! in_array( $request->get_method(), [ 'POST', 'PUT', 'PATCH' ], true ) ) {
+			$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings' ) );
+		} else {
+			$params = $request->get_params();
+			unset( $params['id'] );
+
+			$save = new WP_REST_Request( 'POST', '/wc/v3/payments/settings' );
+			$save->set_body_params( $params );
+			$response = rest_do_request( $save );
 		}
 
-		$params = $request->get_params();
-		unset( $params['id'] );
-
-		// The existing route saves the advanced rules and the protection level only together, but core-data only sends changed values.
-		$has_level = isset( $params['current_protection_level'] );
-		$has_rules = array_key_exists( 'advanced_fraud_protection_settings', $params );
-		if ( $has_level !== $has_rules ) {
-			$current = $this->get_settings();
-			if ( is_wp_error( $current ) ) {
-				return $current;
-			}
-			if ( $has_level ) {
-				$params['advanced_fraud_protection_settings'] = $current->get_data()['advanced_fraud_protection_settings'] ?? [];
-			} else {
-				$params['current_protection_level'] = $current->get_data()['current_protection_level'] ?? '';
-			}
-		}
-
-		$save = new WP_REST_Request( 'POST', '/wc/v3/payments/settings' );
-		$save->set_body_params( $params );
-		$response = rest_do_request( $save );
 		if ( $response->is_error() ) {
-			return $response->as_error();
+			return $this->response_to_error( $response );
 		}
 
-		return $this->get_record( $id );
+		return $this->format_record( $response );
 	}
 
 	/**
@@ -406,53 +391,58 @@ class SettingsScreenService {
 			return;
 		}
 
-		$entities = array_map(
-			static fn( array $entity ): array => [
-				'name'  => $entity['name'],
-				'label' => $entity['label'],
-			],
-			$this->get_entities()
-		);
+		if ( file_exists( WCPAY_ABSPATH . 'dist/settings-screen.js' ) ) {
+			$entities = array_map(
+				static fn( array $entity ): array => [
+					'name'  => $entity['name'],
+					'label' => $entity['label'],
+				],
+				$this->get_entities()
+			);
 
-		$account_country      = $this->get_account_country();
-		$countries            = WC()->countries->get_countries();
-		$account_country_name = $countries[ $account_country ] ?? $account_country;
+			$account_country      = $this->get_account_country();
+			$countries            = WC()->countries->get_countries();
+			$account_country_name = $countries[ $account_country ] ?? $account_country;
 
-		WC_Payments::register_script_with_dependencies( self::SCRIPT_HANDLE, 'dist/settings-screen' );
-		wp_localize_script(
-			self::SCRIPT_HANDLE,
-			'wcpaySettingsScreenConfig',
-			[
-				'kind'               => self::ENTITY_KIND,
-				'baseURL'            => '/wc/v3' . self::REST_ROUTE,
-				'recordId'           => self::SCREEN_ID,
-				'entities'           => $entities,
-				'fraudRulesUrl'      => admin_url( 'admin.php?page=wc-admin&path=/payments/fraud-protection' ),
-				'payoutsUrl'         => admin_url( 'admin.php?page=wc-admin&path=/payments/deposits' ),
-				'overviewUrl'        => admin_url( 'admin.php?page=wc-admin&path=/payments/overview' ),
-				'logsUrl'            => admin_url( 'admin.php?page=wc-status&tab=logs' ),
-				'accountCountryName' => $account_country_name,
-			]
-		);
-		wp_enqueue_script( self::SCRIPT_HANDLE );
-		wp_set_script_translations( self::SCRIPT_HANDLE, 'woocommerce-payments' );
-		WC_Payments_Utils::register_style(
-			self::SCRIPT_HANDLE,
-			plugins_url( 'dist/settings-screen.css', WCPAY_PLUGIN_FILE ),
-			[ 'WCPAY_ADMIN_SETTINGS' ],
-			WC_Payments::get_file_version( 'dist/settings-screen.css' ),
-			'all'
-		);
-		wp_enqueue_style( self::SCRIPT_HANDLE );
+			WC_Payments::register_script_with_dependencies( self::SCRIPT_HANDLE, 'dist/settings-screen' );
+			wp_localize_script(
+				self::SCRIPT_HANDLE,
+				'wcpaySettingsScreenConfig',
+				[
+					'kind'               => self::ENTITY_KIND,
+					'baseURL'            => '/wc/v3' . self::REST_ROUTE,
+					'recordId'           => self::SCREEN_ID,
+					'entities'           => $entities,
+					'fraudRulesUrl'      => admin_url( 'admin.php?page=wc-admin&path=/payments/fraud-protection' ),
+					'payoutsUrl'         => admin_url( 'admin.php?page=wc-admin&path=/payments/deposits' ),
+					'overviewUrl'        => admin_url( 'admin.php?page=wc-admin&path=/payments/overview' ),
+					'logsUrl'            => admin_url( 'admin.php?page=wc-status&tab=logs' ),
+					'accountCountryName' => $account_country_name,
+				]
+			);
+			wp_enqueue_script( self::SCRIPT_HANDLE );
+			wp_set_script_translations( self::SCRIPT_HANDLE, 'woocommerce-payments' );
 
-		/**
-		 * Adds the account data and styles the existing settings controls need.
-		 *
-		 * @since 11.2.0
-		 *
-		 * @param string $handle The screen's script handle.
-		 */
-		do_action( 'wcpay_settings_screen_register_scripts', self::SCRIPT_HANDLE );
+			/**
+			 * Adds the account data and styles the existing settings controls need.
+			 *
+			 * @since 11.2.0
+			 *
+			 * @param string $handle The screen's script handle.
+			 */
+			do_action( 'wcpay_settings_screen_register_scripts', self::SCRIPT_HANDLE );
+		}
+
+		if ( file_exists( WCPAY_ABSPATH . 'dist/settings-screen.css' ) ) {
+			WC_Payments_Utils::register_style(
+				self::SCRIPT_HANDLE,
+				plugins_url( 'dist/settings-screen.css', WCPAY_PLUGIN_FILE ),
+				[ 'WCPAY_ADMIN_SETTINGS' ],
+				WC_Payments::get_file_version( 'dist/settings-screen.css' ),
+				'all'
+			);
+			wp_enqueue_style( self::SCRIPT_HANDLE );
+		}
 	}
 
 	/**
@@ -478,34 +468,42 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Reads the current settings through the existing settings route.
+	 * Converts an error REST response to a WP_Error, preserving plain `{ server_error }` payloads
+	 * that `WP_REST_Response::as_error()` would otherwise flatten into an empty 500.
 	 *
-	 * @return WP_REST_Response|WP_Error
+	 * @param WP_REST_Response $response Error response from the delegated route.
+	 * @return WP_Error|null
 	 */
-	private function get_settings() {
-		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings' ) );
-		return $response->is_error() ? $response->as_error() : $response;
+	private function response_to_error( WP_REST_Response $response ): ?WP_Error {
+		$data = $response->get_data();
+		if ( is_array( $data ) && isset( $data['server_error'] ) && ! isset( $data['code'] ) ) {
+			return new WP_Error(
+				'wcpay_server_error',
+				(string) $data['server_error'],
+				[ 'status' => $response->get_status() ]
+			);
+		}
+		return $response->as_error();
 	}
 
 	/**
-	 * Reads the current settings as the pages' record.
+	 * Formats a settings response as the pages' record, unwrapping nested REST responses from saves.
 	 *
-	 * @param string $id The record ID.
-	 * @return WP_REST_Response|WP_Error
+	 * @param WP_REST_Response $response Response from the delegated settings route.
+	 * @return WP_REST_Response
 	 */
-	private function get_record( string $id ) {
-		$response = $this->get_settings();
-		if ( is_wp_error( $response ) ) {
-			return $response;
-		}
+	private function format_record( WP_REST_Response $response ): WP_REST_Response {
 		$data = $response->get_data();
+		if ( $data instanceof WP_REST_Response ) {
+			$data = $data->get_data();
+		}
 		$data = is_array( $data ) ? $data : [];
 		foreach ( self::INTEGER_FIELDS as $field ) {
 			if ( isset( $data[ $field ] ) && rest_is_integer( $data[ $field ] ) ) {
 				$data[ $field ] = (int) $data[ $field ];
 			}
 		}
-		return new WP_REST_Response( array_merge( $data, [ 'id' => $id ] ) );
+		return new WP_REST_Response( array_merge( $data, [ 'id' => self::SCREEN_ID ] ) );
 	}
 
 	/**

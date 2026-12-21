@@ -618,6 +618,16 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	 * @param WP_REST_Request $request Full data about the request.
 	 */
 	public function update_settings( WP_REST_Request $request ) {
+		$paired_validation = $this->validate_manual_capture_and_stripe_billing( $request );
+		if ( is_wp_error( $paired_validation ) ) {
+			return $paired_validation;
+		}
+
+		$fraud_protection_update = $this->resolve_fraud_protection_update( $request );
+		if ( is_wp_error( $fraud_protection_update ) ) {
+			return $fraud_protection_update;
+		}
+
 		$this->update_is_wcpay_enabled( $request );
 		$this->update_enabled_payment_methods( $request );
 		$this->update_is_manual_capture_enabled( $request );
@@ -636,8 +646,10 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 		$this->track_woopay_enabled_locations( $request );
 		$this->update_express_checkout_location_methods( $request );
 		// Note: Both "current_protection_level" and "advanced_fraud_protection_settings"
-		// are handled in the below method.
-		$this->update_fraud_protection_settings( $request );
+		// are validated above and saved together here.
+		if ( null !== $fraud_protection_update ) {
+			$this->update_fraud_protection_settings( $fraud_protection_update['level'], $fraud_protection_update['ruleset'] );
+		}
 		$this->update_fraud_prevention_proxy_support( $request );
 		$this->update_is_stripe_billing_enabled( $request );
 
@@ -703,33 +715,28 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	 * @param WP_REST_Request $request Request object.
 	 */
 	private function update_enabled_payment_methods( WP_REST_Request $request ) {
-		if ( ! $request->has_param( 'enabled_payment_method_ids' ) ) {
-			return;
+		$has_enabled_methods      = $request->has_param( 'enabled_payment_method_ids' );
+		$is_manual_capture_active = $request->has_param( 'is_manual_capture_enabled' )
+			? (bool) $request->get_param( 'is_manual_capture_enabled' )
+			: 'yes' === $this->wcpay_gateway->get_option( 'manual_capture' );
+
+		if ( ! $has_enabled_methods ) {
+			if ( ! $request->has_param( 'is_manual_capture_enabled' ) || ! $is_manual_capture_active ) {
+				return;
+			}
+			$active_payment_methods       = $this->wcpay_gateway->get_upe_enabled_payment_method_ids();
+			$payment_method_ids_to_enable = $this->filter_manual_capture_payment_methods( $active_payment_methods );
+			if ( $payment_method_ids_to_enable === $active_payment_methods ) {
+				return;
+			}
+		} else {
+			$payment_method_ids_to_enable = $request->get_param( 'enabled_payment_method_ids' );
+			if ( $is_manual_capture_active ) {
+				$payment_method_ids_to_enable = $this->filter_manual_capture_payment_methods( $payment_method_ids_to_enable );
+			}
 		}
 
-		$payment_method_ids_to_enable = $request->get_param( 'enabled_payment_method_ids' );
-		$available_payment_methods    = $this->wcpay_gateway->get_upe_available_payment_methods();
-
-		// Filter out payment methods that don't support manual capture when it's enabled.
-		if ( $request->has_param( 'is_manual_capture_enabled' ) && $request->get_param( 'is_manual_capture_enabled' ) ) {
-			$registry                     = PaymentMethodDefinitionRegistry::instance();
-			$all_definitions              = $registry->get_all_payment_method_definitions();
-			$payment_method_ids_to_enable = array_values(
-				array_filter(
-					$payment_method_ids_to_enable,
-					function ( $payment_method_id ) use ( $all_definitions ) {
-						// Always allow Link since it follows the card's capture behavior.
-						if ( Payment_Method::LINK === $payment_method_id ) {
-							return true;
-						}
-						if ( isset( $all_definitions[ $payment_method_id ] ) ) {
-							return PaymentMethodUtils::allows_manual_capture( $all_definitions[ $payment_method_id ] );
-						}
-						return false;
-					}
-				)
-			);
-		}
+		$available_payment_methods = $this->wcpay_gateway->get_upe_available_payment_methods();
 
 		$payment_method_ids_to_enable = array_values(
 			array_filter(
@@ -1262,48 +1269,156 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	}
 
 	/**
-	 * Updates the settings of fraud protection rules (both settings and level in one function, because they are connected).
+	 * Filters a list of payment method IDs down to those that support manual capture.
+	 *
+	 * @param array $payment_method_ids Payment method IDs to filter.
+	 * @return array
+	 */
+	private function filter_manual_capture_payment_methods( array $payment_method_ids ): array {
+		$registry        = PaymentMethodDefinitionRegistry::instance();
+		$all_definitions = $registry->get_all_payment_method_definitions();
+
+		return array_values(
+			array_filter(
+				$payment_method_ids,
+				static function ( $payment_method_id ) use ( $all_definitions ) {
+					// Always allow Link since it follows the card's capture behavior.
+					if ( Payment_Method::LINK === $payment_method_id ) {
+						return true;
+					}
+					if ( isset( $all_definitions[ $payment_method_id ] ) ) {
+						return PaymentMethodUtils::allows_manual_capture( $all_definitions[ $payment_method_id ] );
+					}
+					return false;
+				}
+			)
+		);
+	}
+
+	/**
+	 * Rejects enabling manual capture and Stripe Billing together, evaluated on the resulting state.
+	 *
+	 * Only blocks when a changed value creates the conflict so stores already in that state can still
+	 * save unrelated settings or turn either option off.
 	 *
 	 * @param WP_REST_Request $request Request object.
-	 * @throws InvalidArgumentException If the ruleset configuration is invalid.
+	 * @return true|WP_Error
 	 */
-	private function update_fraud_protection_settings( WP_REST_Request $request ) {
-		if ( ! $request->has_param( 'current_protection_level' ) || ! $request->has_param( 'advanced_fraud_protection_settings' ) ) {
-			return;
+	private function validate_manual_capture_and_stripe_billing( WP_REST_Request $request ) {
+		$stored_manual_capture = 'yes' === $this->wcpay_gateway->get_option( 'manual_capture' );
+		$stored_stripe_billing = WC_Payments_Features::is_stripe_billing_enabled();
+		$manual_capture        = $request->has_param( 'is_manual_capture_enabled' ) ? (bool) $request->get_param( 'is_manual_capture_enabled' ) : $stored_manual_capture;
+		$stripe_billing        = $request->has_param( 'is_stripe_billing_enabled' ) ? (bool) $request->get_param( 'is_stripe_billing_enabled' ) : $stored_stripe_billing;
+
+		$enabling_manual_capture = $request->has_param( 'is_manual_capture_enabled' ) && $manual_capture && ! $stored_manual_capture;
+		$enabling_stripe_billing = $request->has_param( 'is_stripe_billing_enabled' ) && $stripe_billing && ! $stored_stripe_billing;
+
+		if ( $manual_capture && $stripe_billing && ( $enabling_manual_capture || $enabling_stripe_billing ) ) {
+			return new WP_Error(
+				'wcpay_manual_capture_stripe_billing_conflict',
+				__( 'Manual capture cannot be enabled while Stripe Billing is enabled.', 'woocommerce-payments' ),
+				[ 'status' => 400 ]
+			);
 		}
 
-		$protection_level = $request->get_param( 'current_protection_level' );
+		return true;
+	}
 
-		// Check validity of the protection level.
+	/**
+	 * Resolves and validates a fraud protection update before any setting is written.
+	 *
+	 * Handles both full-settings saves and partial updates that send only the protection level or
+	 * only the advanced ruleset.
+	 *
+	 * @param WP_REST_Request $request Request object.
+	 * @return array{level: string, ruleset: array}|WP_Error|null Null when no fraud update is needed.
+	 */
+	private function resolve_fraud_protection_update( WP_REST_Request $request ) {
+		$has_level = $request->has_param( 'current_protection_level' );
+		$has_rules = $request->has_param( 'advanced_fraud_protection_settings' );
+		if ( ! $has_level && ! $has_rules ) {
+			return null;
+		}
+
+		$stored_level     = (string) $this->wcpay_gateway->get_option( 'current_protection_level' );
+		$protection_level = $has_level ? $request->get_param( 'current_protection_level' ) : $stored_level;
+
 		if ( ! in_array( $protection_level, [ 'basic', 'standard', 'high', 'advanced' ], true ) ) {
-			return;
+			if ( $has_level ) {
+				return new WP_Error(
+					'rest_invalid_param',
+					__( 'Invalid fraud protection level.', 'woocommerce-payments' ),
+					[ 'status' => 400 ]
+				);
+			}
+			return null;
 		}
 
-		// Get rulesets per protection level.
-		switch ( $protection_level ) {
-			case 'basic':
-				$ruleset_config = Fraud_Risk_Tools::get_basic_protection_settings();
-				break;
-			case 'standard':
-				$ruleset_config = Fraud_Risk_Tools::get_standard_protection_settings();
-				break;
-			case 'high':
-				$ruleset_config = Fraud_Risk_Tools::get_high_protection_settings();
-				break;
-			case 'advanced':
-				$received_ruleset = $request->get_param( 'advanced_fraud_protection_settings' );
-				if ( ! is_array( $received_ruleset ) ) {
-					throw new InvalidArgumentException( 'Invalid ruleset configuration' );
-				}
-				foreach ( $received_ruleset as $rule ) {
-					if ( ! Rule::validate_array( $rule ) ) {
-						throw new InvalidArgumentException( 'Invalid ruleset configuration' );
-					}
-				}
-				$ruleset_config = $received_ruleset;
-				break;
+		if ( 'advanced' !== $protection_level ) {
+			if ( ! $has_level ) {
+				return new WP_Error(
+					'wcpay_invalid_fraud_protection_update',
+					__( 'Advanced fraud protection rules require the advanced protection level.', 'woocommerce-payments' ),
+					[ 'status' => 400 ]
+				);
+			}
+
+			switch ( $protection_level ) {
+				case 'basic':
+					$ruleset_config = Fraud_Risk_Tools::get_basic_protection_settings();
+					break;
+				case 'standard':
+					$ruleset_config = Fraud_Risk_Tools::get_standard_protection_settings();
+					break;
+				case 'high':
+					$ruleset_config = Fraud_Risk_Tools::get_high_protection_settings();
+					break;
+			}
+
+			return [
+				'level'   => $protection_level,
+				'ruleset' => $ruleset_config,
+			];
 		}
 
+		if ( ! $has_rules ) {
+			if ( 'advanced' === $stored_level ) {
+				return null;
+			}
+
+			return new WP_Error(
+				'wcpay_invalid_fraud_protection_update',
+				__( 'At least one risk filter needs to be enabled for advanced protection.', 'woocommerce-payments' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		$received_ruleset = $request->get_param( 'advanced_fraud_protection_settings' );
+		if ( 'advanced' === $stored_level && $received_ruleset === $this->wcpay_gateway->get_option( 'advanced_fraud_protection_settings' ) ) {
+			return null;
+		}
+
+		if ( ! is_array( $received_ruleset ) || empty( $received_ruleset ) || ! Fraud_Risk_Tools::is_valid_ruleset_array( $received_ruleset ) ) {
+			return new WP_Error(
+				'wcpay_invalid_fraud_ruleset',
+				__( 'Invalid ruleset configuration.', 'woocommerce-payments' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		return [
+			'level'   => 'advanced',
+			'ruleset' => $received_ruleset,
+		];
+	}
+
+	/**
+	 * Updates the settings of fraud protection rules (both settings and level in one function, because they are connected).
+	 *
+	 * @param string $protection_level Validated protection level.
+	 * @param array  $ruleset_config   Validated ruleset configuration.
+	 */
+	private function update_fraud_protection_settings( string $protection_level, array $ruleset_config ) {
 		// Save ruleset to the server.
 		$this->api_client->save_fraud_ruleset( $ruleset_config );
 

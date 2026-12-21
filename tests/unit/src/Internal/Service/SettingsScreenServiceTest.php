@@ -58,16 +58,17 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				[
 					'methods'             => 'POST',
 					'permission_callback' => '__return_true',
-					'args'                => [
-						'is_debug_log_enabled' => [
-							'type'              => 'boolean',
-							'validate_callback' => 'rest_validate_request_arg',
-						],
-					],
 					'callback'            => static function ( $request ) {
 						update_option( 'wcpay_settings_screen_test', $request['is_debug_log_enabled'] );
 						// The existing route wraps the record in a second response.
-						return new WP_REST_Response( new WP_REST_Response( [ 'is_debug_log_enabled' => $request['is_debug_log_enabled'] ] ) );
+						return new WP_REST_Response(
+							new WP_REST_Response(
+								[
+									'is_debug_log_enabled' => (bool) $request['is_debug_log_enabled'],
+									'deposit_schedule_monthly_anchor' => '15',
+								]
+							)
+						);
 					},
 				],
 			],
@@ -83,7 +84,9 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	public function test_read_returns_settings_as_the_shared_record(): void {
 		update_option( 'wcpay_settings_screen_test', true );
 
-		$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+		$request = new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' );
+		$request->set_query_params( [ 'id' => 'cheque' ] );
+		$response = rest_do_request( $request );
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
@@ -96,7 +99,42 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		);
 	}
 
-	public function test_save_returns_saved_record(): void {
+	public function test_head_request_reads_without_writing(): void {
+		$methods = [];
+		$this->stub_settings_route(
+			static function ( $request ) use ( &$methods ) {
+				$methods[] = $request->get_method();
+				return new WP_REST_Response( [ 'is_debug_log_enabled' => false ] );
+			},
+			[ 'GET', 'POST' ]
+		);
+
+		$request = new WP_REST_Request( 'HEAD', '/wc/v3/payments/settings-dataform/woopayments' );
+		$request->set_query_params( [ 'is_debug_log_enabled' => true ] );
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( [ 'GET' ], $methods );
+	}
+
+	public function test_save_returns_post_response_without_follow_up_get(): void {
+		$methods = [];
+		$this->stub_settings_route(
+			static function ( $request ) use ( &$methods ) {
+				$methods[] = $request->get_method();
+				update_option( 'wcpay_settings_screen_test', $request['is_debug_log_enabled'] );
+				return new WP_REST_Response(
+					new WP_REST_Response(
+						[
+							'is_debug_log_enabled' => (bool) $request['is_debug_log_enabled'],
+							'deposit_schedule_monthly_anchor' => '15',
+						]
+					)
+				);
+			},
+			[ 'GET', 'POST' ]
+		);
+
 		update_option( 'wcpay_settings_screen_test', true );
 		$request = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
 		$request->set_header( 'Content-Type', 'application/json' );
@@ -112,6 +150,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$response = rest_do_request( $request );
 
 		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( [ 'POST' ], $methods );
 		$this->assertSame(
 			[
 				'is_debug_log_enabled'            => false,
@@ -123,15 +162,22 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertFalse( (bool) get_option( 'wcpay_settings_screen_test' ) );
 	}
 
-	public function test_save_returns_validation_errors_without_saving(): void {
+	public function test_save_returns_real_controller_validation_errors_without_saving(): void {
+		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
+		do_action( 'rest_api_init' );
+		$this->sut->register_routes();
+
+		$gateway = WC_Payments::get_gateway();
+		$before  = $gateway->get_option( 'manual_capture' );
+
 		$request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
-		$request->set_body_params( [ 'is_debug_log_enabled' => [ 'invalid' ] ] );
+		$request->set_body_params( [ 'is_manual_capture_enabled' => [ 'invalid' ] ] );
 
 		$response = rest_do_request( $request );
 
 		$this->assertSame( 400, $response->get_status() );
 		$this->assertSame( 'rest_invalid_param', $response->get_data()['code'] );
-		$this->assertFalse( get_option( 'wcpay_settings_screen_test' ) );
+		$this->assertSame( $before, $gateway->get_option( 'manual_capture' ) );
 	}
 
 	public function test_denies_customers(): void {
@@ -142,61 +188,34 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 403, $response->get_status() );
 	}
 
-	/**
-	 * @dataProvider provide_partial_fraud_saves
-	 */
-	public function test_save_preserves_paired_fraud_protection_field( array $current, array $body, array $expected ): void {
-		$payload = null;
+	public function test_save_preserves_plain_server_error_status_and_message(): void {
 		$this->stub_settings_route(
-			static function ( $request ) use ( &$payload, $current ) {
-				if ( 'POST' === $request->get_method() ) {
-					$payload = $request->get_params();
-				}
-				return new WP_REST_Response( $current );
-			},
-			[ 'GET', 'POST' ]
+			static fn() => new WP_REST_Response( [ 'server_error' => 'Account update rejected' ], 400 ),
+			'POST'
 		);
 
 		$request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
-		$request->set_body_params( $body );
+		$request->set_body_params( [ 'account_business_support_phone' => 'invalid' ] );
+
 		$response = rest_do_request( $request );
 
-		$this->assertSame( 200, $response->get_status() );
-		foreach ( $expected as $key => $value ) {
-			$this->assertSame( $value, $payload[ $key ] );
-		}
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( 'wcpay_server_error', $response->get_data()['code'] );
+		$this->assertSame( 'Account update rejected', $response->get_data()['message'] );
 	}
 
-	public function provide_partial_fraud_saves(): array {
-		return [
-			'only protection level changes' => [
-				[ 'advanced_fraud_protection_settings' => [ [ 'key' => 'existing-rule' ] ] ],
-				[ 'current_protection_level' => 'advanced' ],
-				[
-					'current_protection_level'           => 'advanced',
-					'advanced_fraud_protection_settings' => [ [ 'key' => 'existing-rule' ] ],
-				],
-			],
-			'only fraud rules change'       => [
-				[ 'current_protection_level' => 'advanced' ],
-				[ 'advanced_fraud_protection_settings' => [ [ 'key' => 'new-rule' ] ] ],
-				[
-					'current_protection_level'           => 'advanced',
-					'advanced_fraud_protection_settings' => [ [ 'key' => 'new-rule' ] ],
-				],
-			],
-		];
-	}
-
-	public function test_get_record_returns_error_when_settings_route_fails(): void {
-		$this->stub_settings_route( static fn() => new WP_Error( 'wcpay_test_error', 'Boom', [ 'status' => 500 ] ) );
+	public function test_returns_error_when_settings_route_fails(): void {
+		$this->stub_settings_route(
+			static fn() => new WP_Error( 'wcpay_test_error', 'Boom', [ 'status' => 500 ] ),
+			[ 'GET', 'POST' ]
+		);
 
 		$get_response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
 		$this->assertSame( 500, $get_response->get_status() );
 		$this->assertSame( 'wcpay_test_error', $get_response->get_data()['code'] );
 
 		$save_request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
-		$save_request->set_body_params( [ 'current_protection_level' => 'advanced' ] );
+		$save_request->set_body_params( [ 'is_debug_log_enabled' => true ] );
 		$save_response = rest_do_request( $save_request );
 		$this->assertSame( 500, $save_response->get_status() );
 		$this->assertSame( 'wcpay_test_error', $save_response->get_data()['code'] );
@@ -309,7 +328,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_enqueue_scripts_checks_capability_and_enqueues_assets(): void {
+	public function test_enqueue_scripts_checks_capability_and_built_assets(): void {
 		$action_handle = null;
 		add_action(
 			'wcpay_settings_screen_register_scripts',
@@ -318,16 +337,43 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			}
 		);
 
-		try {
-			wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
-			$this->sut->enqueue_scripts();
-			$this->assertNull( $action_handle );
+		$js_path    = WCPAY_ABSPATH . 'dist/settings-screen.js';
+		$asset_path = WCPAY_ABSPATH . 'dist/settings-screen.asset.php';
+		$css_path   = WCPAY_ABSPATH . 'dist/settings-screen.css';
 
-			wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
-			$this->sut->enqueue_scripts();
-			$this->assertSame( 'wcpay-settings-screen', $action_handle );
-			$this->assertTrue( wp_script_is( 'wcpay-settings-screen', 'enqueued' ) );
-			$this->assertTrue( wp_style_is( 'wcpay-settings-screen', 'enqueued' ) );
+		try {
+			$this->with_module_assets(
+				[ $js_path, $asset_path, $css_path ],
+				function () use ( &$action_handle, $js_path, $asset_path, $css_path ): void {
+					foreach ( [ $js_path, $asset_path, $css_path ] as $path ) {
+						if ( file_exists( $path ) ) {
+							unlink( $path );
+						}
+					}
+
+					// Without built assets, nothing is enqueued even for administrators.
+					wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+					$this->sut->enqueue_scripts();
+					$this->assertNull( $action_handle );
+					$this->assertFalse( wp_script_is( 'wcpay-settings-screen', 'enqueued' ) );
+					$this->assertFalse( wp_style_is( 'wcpay-settings-screen', 'enqueued' ) );
+
+					// Create built assets and verify capability gating.
+					file_put_contents( $js_path, '' );
+					file_put_contents( $asset_path, "<?php return [ 'dependencies' => [], 'version' => 'test' ];\n" );
+					file_put_contents( $css_path, '' );
+
+					wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
+					$this->sut->enqueue_scripts();
+					$this->assertNull( $action_handle );
+
+					wp_set_current_user( self::factory()->user->create( [ 'role' => 'administrator' ] ) );
+					$this->sut->enqueue_scripts();
+					$this->assertSame( 'wcpay-settings-screen', $action_handle );
+					$this->assertTrue( wp_script_is( 'wcpay-settings-screen', 'enqueued' ) );
+					$this->assertTrue( wp_style_is( 'wcpay-settings-screen', 'enqueued' ) );
+				}
+			);
 		} finally {
 			wp_dequeue_script( 'wcpay-settings-screen' );
 			wp_deregister_script( 'wcpay-settings-screen' );
