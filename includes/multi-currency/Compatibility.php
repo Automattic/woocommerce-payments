@@ -55,7 +55,8 @@ class Compatibility extends BaseCompatibility {
 	public function init_compatibility_classes() {
 		// A cart rebuilt from a subscription keeps the subscription's amounts, so it keeps its currency too, even when
 		// only the store currency is enabled. A Name Your Price cart item entered in a currency that was then disabled
-		// must still leave the cart. No currency is enabled while Multi-Currency is off, so nothing loads then.
+		// must still leave the cart, and one entered in the store currency must keep the amount the shopper entered.
+		// No currency is enabled while Multi-Currency is off, so nothing loads then.
 		if ( 1 === count( $this->multi_currency->get_enabled_currencies() ) ) {
 			$this->compatibility_classes[] = new WooCommerceSubscriptions( $this->multi_currency, $this->utils );
 			$this->compatibility_classes[] = new WooCommerceNameYourPrice( $this->multi_currency, $this->utils );

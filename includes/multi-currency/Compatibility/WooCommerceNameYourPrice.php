@@ -40,15 +40,8 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 				}
 			}
 
-			// Cart items keep these with any number of enabled currencies: an amount entered or converted while another
-			// currency was enabled must not be read in the store currency, nor converted a second time.
+			// Drop a cart item whose amount was entered in a currency that is no longer enabled.
 			add_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $this, 'maybe_remove_cart_item' ], 10, 4 );
-			add_filter( 'woocommerce_get_cart_item_from_session', [ $this, 'convert_cart_currency' ], 20, 2 );
-			add_filter( MultiCurrency::FILTER_PREFIX . 'should_convert_product_price', [ $this, 'should_convert_product_price' ], 50, 2 );
-
-			if ( 2 > count( $this->multi_currency->get_enabled_currencies() ) ) {
-				return;
-			}
 
 			// Convert meta prices.
 			add_filter( 'wc_nyp_raw_minimum_price', [ $this, 'get_nyp_prices' ] );
@@ -57,6 +50,8 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 
 			// Maybe translate cart prices.
 			add_filter( 'woocommerce_add_cart_item_data', [ $this, 'add_initial_currency' ], 20, 3 );
+			add_filter( 'woocommerce_get_cart_item_from_session', [ $this, 'convert_cart_currency' ], 20, 2 );
+			add_filter( MultiCurrency::FILTER_PREFIX . 'should_convert_product_price', [ $this, 'should_convert_product_price' ], 50, 2 );
 
 			// Convert cart editing price.
 			add_filter( 'wc_nyp_edit_in_cart_args', [ $this, 'edit_in_cart_args' ], 10, 2 );
