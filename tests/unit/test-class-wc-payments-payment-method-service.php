@@ -362,9 +362,15 @@ class WC_Payments_Payment_Method_Service_Test extends WCPAY_UnitTestCase {
 
 	public function provider_failed_card_refresh(): array {
 		return [
-			'API error'     => [ new API_Exception( 'API Error', 'api_error', 503 ) ],
-			'HTML response' => [ '<html>Service unavailable</html>' ],
-			'missing type'  => [ [ 'id' => 'pm_new_card' ] ],
+			'API error'             => [ new API_Exception( 'API Error', 'api_error', 503 ) ],
+			'HTML response'         => [ '<html>Service unavailable</html>' ],
+			'missing type'          => [ [ 'id' => 'pm_new_card' ] ],
+			'typed without payload' => [
+				[
+					'id'   => 'pm_new_card',
+					'type' => 'card',
+				],
+			],
 		];
 	}
 

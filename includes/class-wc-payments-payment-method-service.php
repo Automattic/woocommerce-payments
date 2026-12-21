@@ -119,7 +119,8 @@ class WC_Payments_Payment_Method_Service {
 				return $card_info;
 			}
 
-			if ( ! is_string( $payment_method_details['type'] ?? null ) ) {
+			$type = $payment_method_details['type'] ?? null;
+			if ( ! is_string( $type ) || ! is_array( $payment_method_details[ $type ] ?? null ) ) {
 				return $card_info;
 			}
 
