@@ -16,7 +16,7 @@ import clsx from 'clsx';
  * Internal dependencies.
  */
 import { useDisputes, useDisputesSummary } from 'wcpay/data/disputes';
-import OrderLink from 'components/order-link';
+import OrderLink, { OrderIdLink } from 'components/order-link';
 import Chip from 'components/chip';
 import DisputeStatusChip from 'components/dispute-status-chip';
 import ClickableCell from 'components/clickable-cell';
@@ -97,6 +97,12 @@ const getHeaders = ( sortColumn?: string ): DisputesTableHeader[] => [
 		label: __( 'Order #', 'woocommerce-payments' ),
 		screenReaderLabel: __( 'Order #', 'woocommerce-payments' ),
 		required: true,
+	},
+	{
+		key: 'orderId',
+		label: __( 'Order ID', 'woocommerce-payments' ),
+		screenReaderLabel: __( 'Order ID', 'woocommerce-payments' ),
+		visible: false,
 	},
 	{
 		key: 'customerName',
@@ -299,6 +305,10 @@ export const DisputesList = (): JSX.Element => {
 			order: {
 				value: dispute.order_number ?? '',
 				display: <OrderLink order={ dispute.order } />,
+			},
+			orderId: {
+				value: dispute.order?.id ?? '',
+				display: <OrderIdLink order={ dispute.order } />,
 			},
 			customerName: {
 				value: dispute.customer_name ?? '',
