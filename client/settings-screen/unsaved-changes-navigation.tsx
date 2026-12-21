@@ -1,11 +1,14 @@
 /**
  * External dependencies
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@wordpress/components';
 import { dispatch, select } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
 import { AlertDialog } from '@wordpress/ui';
+
+type PendingNavigation =
+	{ type: 'route'; to: string } | { type: 'external'; href: string };
 
 /**
  * Returns the in-app router path when `href` points to the WooPayments settings screen or one of
@@ -43,10 +46,9 @@ const isModifiedClick = ( event: React.MouseEvent ): boolean =>
 	event.altKey ||
 	event.button !== 0;
 
-const getClickedSettingsPath = (
-	event: React.MouseEvent,
-	recordId: string
-): string | null => {
+const getClickedAnchor = (
+	event: React.MouseEvent
+): HTMLAnchorElement | null => {
 	if ( isModifiedClick( event ) ) {
 		return null;
 	}
@@ -56,11 +58,11 @@ const getClickedSettingsPath = (
 	if ( ! anchor || anchor.target === '_blank' ) {
 		return null;
 	}
-	return getInAppSettingsPath( anchor.href, recordId );
+	return anchor;
 };
 
 /**
- * Prompts before in-app settings navigation when the current page has unsaved edits, following
+ * Prompts before navigation or tab close when the current page has unsaved edits, following
  * Gutenberg's Save & Submit "Unsaved changes on exit" pattern.
  */
 export const useUnsavedChangesNavigation = ( {
@@ -68,47 +70,84 @@ export const useUnsavedChangesNavigation = ( {
 	onDiscard,
 	navigate,
 	interceptClean = false,
+	guardExternalLinks = false,
+	navigateExternal = ( href: string ) => window.location.assign( href ),
 }: {
 	hasEdits: () => boolean;
 	onDiscard: () => void;
 	navigate: ( options: { to: string } ) => void;
 	interceptClean?: boolean;
+	guardExternalLinks?: boolean;
+	navigateExternal?: ( href: string ) => void;
 } ) => {
-	const [ pendingPath, setPendingPath ] = useState< string | null >( null );
+	const [ pendingNavigation, setPendingNavigation ] =
+		useState< PendingNavigation | null >( null );
+	const hasEditsRef = useRef( hasEdits );
+	const isConfirmedLeaveRef = useRef( false );
+
+	useEffect( () => {
+		hasEditsRef.current = hasEdits;
+	} );
+
+	useEffect( () => {
+		const handleBeforeUnload = ( event: BeforeUnloadEvent ) => {
+			if ( isConfirmedLeaveRef.current || ! hasEditsRef.current() ) {
+				return;
+			}
+			event.preventDefault();
+			event.returnValue = '';
+		};
+		window.addEventListener( 'beforeunload', handleBeforeUnload );
+		return () => {
+			window.removeEventListener( 'beforeunload', handleBeforeUnload );
+		};
+	}, [] );
 
 	const handleLinkClick = ( event: React.MouseEvent ) => {
 		const dirty = hasEdits();
 		if ( ! dirty && ! interceptClean ) {
 			return;
 		}
-		const path = getClickedSettingsPath(
-			event,
-			wcpaySettingsScreenConfig.recordId
-		);
-		if ( ! path ) {
+		const anchor = getClickedAnchor( event );
+		if ( ! anchor ) {
 			return;
 		}
-		event.preventDefault();
-		if ( dirty ) {
+		const path = getInAppSettingsPath(
+			anchor.href,
+			wcpaySettingsScreenConfig.recordId
+		);
+		if ( path ) {
+			event.preventDefault();
+			if ( dirty ) {
+				event.stopPropagation();
+				setPendingNavigation( { type: 'route', to: path } );
+			} else {
+				navigate( { to: path } );
+			}
+			return;
+		}
+		if ( dirty && guardExternalLinks ) {
+			event.preventDefault();
 			event.stopPropagation();
-			setPendingPath( path );
-		} else {
-			navigate( { to: path } );
+			setPendingNavigation( { type: 'external', href: anchor.href } );
 		}
 	};
 
 	const dialog = (
 		<AlertDialog.Root
-			open={ pendingPath !== null }
+			open={ pendingNavigation !== null }
 			onOpenChange={ ( open ) => {
 				if ( ! open ) {
-					setPendingPath( null );
+					setPendingNavigation( null );
 				}
 			} }
 			onConfirm={ () => {
 				onDiscard();
-				if ( pendingPath ) {
-					navigate( { to: pendingPath } );
+				if ( pendingNavigation?.type === 'route' ) {
+					navigate( { to: pendingNavigation.to } );
+				} else if ( pendingNavigation?.type === 'external' ) {
+					isConfirmedLeaveRef.current = true;
+					navigateExternal( pendingNavigation.href );
 				}
 			} }
 		>

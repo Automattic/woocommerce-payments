@@ -608,85 +608,173 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		];
 	}
 
+	/**
+	 * @dataProvider provider_is_settings_screen_request
+	 */
+	public function test_is_settings_screen_request( array $query_params, bool $expected ): void {
+		$this->assertSame( $expected, SettingsScreenService::is_settings_screen_request( $query_params ) );
+	}
+
+	public function provider_is_settings_screen_request(): array {
+		return [
+			'main page'              => [
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments',
+				],
+				true,
+			],
+			'sub-page'               => [
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments/fraud-protection',
+				],
+				true,
+			],
+			'other gateway'          => [
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/cheque',
+				],
+				false,
+			],
+			'similar prefix gateway' => [
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => '/settings/payments/woopayments-other',
+				],
+				false,
+			],
+			'different admin page'   => [
+				[
+					'page' => 'wc-settings',
+					'p'    => '/settings/payments/woopayments',
+				],
+				false,
+			],
+			'missing path param'     => [
+				[ 'page' => 'wc-settings-screen-wp-admin' ],
+				false,
+			],
+			'non-string path param'  => [
+				[
+					'page' => 'wc-settings-screen-wp-admin',
+					'p'    => [ '/settings/payments/woopayments' ],
+				],
+				false,
+			],
+		];
+	}
+
 	public function test_is_screen_available_and_add_js_settings(): void {
 		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
-			class_alias( self::class, \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class );
-		}
+		$this->load_settings_screen_stub();
 
 		$disable_filter = static fn() => [];
 		add_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
 		$this->assertFalse( SettingsScreenService::is_screen_available() );
 		$this->assertSame( [ 'isSettingsScreenEnabled' => false ], $this->sut->add_js_settings( [] ) );
+		$this->assertSame( 'not-an-array', $this->sut->add_js_settings( 'not-an-array' ) );
 		remove_filter( 'woocommerce_admin_features', $disable_filter, PHP_INT_MAX );
 
-		add_filter( 'woocommerce_admin_features', static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] ), PHP_INT_MAX );
-		set_current_screen( 'front' );
-		$this->assertTrue( SettingsScreenService::is_screen_available() );
-		$this->assertSame( [ 'isSettingsScreenEnabled' => true ], $this->sut->add_js_settings( [] ) );
+		$enable_filter = $this->enable_settings_screen_feature();
+		try {
+			set_current_screen( 'front' );
+			$this->assertTrue( SettingsScreenService::is_screen_available() );
+			$this->assertSame( [ 'isSettingsScreenEnabled' => true ], $this->sut->add_js_settings( [] ) );
 
-		set_current_screen( 'dashboard' );
-		$this->assertSame(
-			function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ),
-			SettingsScreenService::is_screen_available()
-		);
+			set_current_screen( 'dashboard' );
+			if ( ! function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ) ) {
+				$this->assertFalse( SettingsScreenService::is_screen_available() );
+				require_once __DIR__ . '/fixtures/settings-screen-render-stub.php';
+			}
+			$this->assertTrue( SettingsScreenService::is_screen_available() );
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $enable_filter, PHP_INT_MAX );
+		}
 	}
 
-	public function test_maybe_redirect_classic_settings(): void {
+	/**
+	 * @dataProvider provider_maybe_redirect_classic_settings
+	 */
+	public function test_maybe_redirect_classic_settings(
+		string $role,
+		bool $feature_enabled,
+		bool $doing_ajax,
+		array $get,
+		array $post,
+		?string $expected_path
+	): void {
 		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		if ( ! class_exists( \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class ) ) {
-			class_alias( self::class, \Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen::class );
+		$this->load_settings_screen_stub();
+
+		$redirected_to  = null;
+		$feature_filter = $feature_enabled
+			? $this->enable_settings_screen_feature()
+			: static fn() => [];
+		if ( ! $feature_enabled ) {
+			add_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
 		}
 
-		$redirected_to = null;
-		add_filter( 'woocommerce_admin_features', static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] ), PHP_INT_MAX );
-		add_filter(
-			'wp_redirect',
-			static function ( string $location ) use ( &$redirected_to ) {
-				$redirected_to = $location;
-				return false;
-			}
-		);
-		set_current_screen( 'front' );
+		$ajax_filter = static fn() => $doing_ajax;
+		add_filter( 'wp_doing_ajax', $ajax_filter, PHP_INT_MAX );
 
-		$admin_id   = get_current_user_id();
+		$redirect_filter = static function ( string $location ) use ( &$redirected_to ) {
+			$redirected_to = $location;
+			return false;
+		};
+		add_filter( 'wp_redirect', $redirect_filter );
+
+		try {
+			set_current_screen( 'front' );
+			if ( 'administrator' !== $role ) {
+				wp_set_current_user( self::factory()->user->create( [ 'role' => $role ] ) );
+			}
+			$_GET  = $get;
+			$_POST = $post;
+
+			$this->sut->maybe_redirect_classic_settings();
+
+			$expected = null === $expected_path ? null : admin_url( $expected_path );
+			$this->assertSame( $expected, $redirected_to );
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
+			remove_filter( 'wp_doing_ajax', $ajax_filter, PHP_INT_MAX );
+			remove_filter( 'wp_redirect', $redirect_filter );
+		}
+	}
+
+	public function provider_maybe_redirect_classic_settings(): array {
 		$main_query = [
 			'page'    => 'wc-settings',
 			'tab'     => 'checkout',
 			'section' => 'woocommerce_payments',
 		];
 
-		// Customer lacks capability -> no redirect.
-		wp_set_current_user( self::factory()->user->create( [ 'role' => 'customer' ] ) );
-		$_GET = $main_query;
-		$this->sut->maybe_redirect_classic_settings();
-		$this->assertNull( $redirected_to );
+		return [
+			'customer lacks capability' => [ 'customer', true, false, $main_query, [], null ],
+			'ajax request ignored'      => [ 'administrator', true, true, $main_query, [], null ],
+			'feature flag disabled'     => [ 'administrator', false, false, $main_query, [], null ],
+			'post submission ignored'   => [ 'administrator', true, false, $main_query, [ 'save' => '1' ], null ],
+			'non-matching get ignored'  => [ 'administrator', true, false, [ 'page' => 'other' ], [], null ],
+			'matching get redirects'    => [ 'administrator', true, false, $main_query, [], 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments' ],
+		];
+	}
 
-		// Admin with non-empty POST -> no redirect.
-		wp_set_current_user( $admin_id );
-		$_POST = [ 'save' => '1' ];
-		$this->sut->maybe_redirect_classic_settings();
-		$this->assertNull( $redirected_to );
-		$_POST = [];
+	private function load_settings_screen_stub(): void {
+		require_once __DIR__ . '/fixtures/settings-screen-stub.php';
+	}
 
-		// Admin with non-matching GET -> no redirect.
-		$_GET = [ 'page' => 'other' ];
-		$this->sut->maybe_redirect_classic_settings();
-		$this->assertNull( $redirected_to );
-
-		// Admin with matching GET -> redirects to modernized settings screen.
-		$_GET = $main_query;
-		$this->sut->maybe_redirect_classic_settings();
-		$this->assertSame(
-			admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments' ),
-			$redirected_to
-		);
+	private function enable_settings_screen_feature(): callable {
+		$filter = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
+		add_filter( 'woocommerce_admin_features', $filter, PHP_INT_MAX );
+		return $filter;
 	}
 
 	public function test_enqueue_scripts_registers_subpage_route_when_available(): void {

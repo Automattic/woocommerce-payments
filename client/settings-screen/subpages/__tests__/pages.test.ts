@@ -58,7 +58,7 @@ describe( 'route', () => {
 		} catch ( error ) {
 			thrown = error;
 		}
-		expect( thrown ).toEqual( { isNotFound: true } );
+		expect( thrown ).toMatchObject( { isNotFound: true } );
 	} );
 } );
 

@@ -22,29 +22,21 @@ interface EntityFieldSelectors {
 }
 
 /**
- * Read an entity's server-registered fields (merged with their script module parts) from the editor store.
+ * Read an entity's server-registered fields (merged with their script module parts) and their
+ * resolution state from the editor store.
  */
-export function getEntityFields(
+export function getEntityFieldsState(
 	editorSelectors: unknown,
 	kind: string,
 	name: string
-): Field< Settings >[] {
-	return unlock< EntityFieldSelectors >( editorSelectors ).getEntityFields(
-		kind,
-		name
-	);
-}
-
-/**
- * Whether the editor has finished loading an entity's fields, and any resolution error.
- */
-export function getEntityFieldsStatus(
-	editorSelectors: unknown,
-	kind: string,
-	name: string
-): { hasLoaded: boolean; error: unknown } {
-	const selectors = editorSelectors as EntityFieldSelectors;
+): {
+	fields: Field< Settings >[];
+	hasLoaded: boolean;
+	error: unknown;
+} {
+	const selectors = unlock< EntityFieldSelectors >( editorSelectors );
 	return {
+		fields: selectors.getEntityFields( kind, name ),
 		hasLoaded: selectors.hasFinishedResolution( 'getEntityFields', [
 			kind,
 			name,

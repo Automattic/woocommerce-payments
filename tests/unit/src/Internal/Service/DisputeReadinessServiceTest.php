@@ -265,6 +265,27 @@ class DisputeReadinessServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'complete', $signal['status'] );
 	}
 
+	public function test_settings_signals_use_new_settings_screen_url_when_enabled() {
+		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
+		require_once __DIR__ . '/fixtures/settings-screen-stub.php';
+		$feature_filter = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
+		add_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
+
+		try {
+			set_current_screen( 'front' );
+			$overview = $this->service->get_overview_payload()['overview'];
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
+		}
+
+		$expected_url = admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments' );
+		$this->assertSame( $expected_url, $this->get_signal( $overview, 'statement_descriptor' )['actionUrl'] );
+		$this->assertSame( $expected_url, $this->get_signal( $overview, 'support_contact' )['actionUrl'] );
+	}
+
 	public function test_dismissed_card_stays_dismissed_when_state_is_unchanged() {
 		$overview = $this->service->dismiss_overview_card()['overview'];
 

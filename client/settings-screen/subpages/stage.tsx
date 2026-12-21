@@ -1,9 +1,10 @@
 /**
  * External dependencies
  */
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { speak } from '@wordpress/a11y';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
-import { Spinner } from '@wordpress/components';
+import { Spinner, VisuallyHidden } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
 import { useEntityRecord } from '@wordpress/core-data';
 import { useDispatch, useSelect } from '@wordpress/data';
@@ -20,7 +21,7 @@ import type { Field, Form } from 'dataviews-settings-screen';
  */
 import type { Settings } from '../shared';
 import { useUnsavedChangesNavigation } from '../unsaved-changes-navigation';
-import { getEntityFields, getEntityFieldsStatus } from './entity-fields';
+import { getEntityFieldsState } from './entity-fields';
 import { getCrumbs, getSubPage, SubPage } from './pages';
 
 const emptyForm: Form = { fields: [] };
@@ -81,17 +82,17 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		( select ) => {
 			const core = select( 'core' );
 			const editor = select( editorStore );
-			const fieldsStatus = getEntityFieldsStatus( editor, kind, name );
+			const fieldsState = getEntityFieldsState( editor, kind, name );
 			return {
-				fields: getEntityFields( editor, kind, name ),
-				hasFields: fieldsStatus.hasLoaded,
+				fields: fieldsState.fields,
+				hasFields: fieldsState.hasLoaded,
 				isSaving: core.isSavingEntityRecord( kind, name, recordId ),
 				loadError:
 					core.getResolutionError( 'getEntityRecord', [
 						kind,
 						name,
 						recordId,
-					] ) ?? fieldsStatus.error,
+					] ) ?? fieldsState.error,
 			};
 		},
 		[ kind, name, recordId ]
@@ -103,6 +104,12 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		data ? fields : emptyFields,
 		form ?? emptyForm
 	);
+	const discardChanges = () => {
+		if ( record ) {
+			edit( record );
+			setNotice( undefined );
+		}
+	};
 	const saveSettings = async () => {
 		if ( isSaving || ! hasEdits || ! isValid ) {
 			return;
@@ -110,16 +117,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		setNotice( undefined );
 		try {
 			await save();
-			// Keep the cached AVS flag in sync after a fraud rules save until the account cache refreshes.
-			const savedRules = data?.advanced_fraud_protection_settings;
-			const fraudProtection =
-				window.wcpaySettings?.accountStatus?.fraudProtection;
-			if ( Array.isArray( savedRules ) && fraudProtection ) {
-				fraudProtection.declineOnAVSFailure = savedRules.some(
-					( rule: { key?: string } ) =>
-						rule?.key === 'avs_verification'
-				);
-			}
 			invalidateResolution( 'getEntityRecord', [
 				kind,
 				recordId,
@@ -144,12 +141,9 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		dialog: unsavedChangesDialog,
 	} = useUnsavedChangesNavigation( {
 		hasEdits: () => hasEdits,
-		onDiscard: () => {
-			if ( record ) {
-				edit( record );
-			}
-		},
+		onDiscard: discardChanges,
 		navigate,
+		guardExternalLinks: true,
 	} );
 	const hasLoadError = !! loadError;
 	const isReady = ! hasLoadError && !! data && !! form && hasFields;
@@ -159,6 +153,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const noticeListRef = useCallback( ( list: HTMLDivElement | null ) => {
 		setHasNoticeList( !! list );
 	}, [] );
+	const contentRef = useRef< HTMLDivElement >( null );
 	const showLoadError = hasNoticeList && hasLoadError;
 	const showNotice = hasNoticeList && !! notice;
 	const formActions = (
@@ -168,10 +163,11 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				size="compact"
 				disabled={ isSaving || ! hasEdits }
 				onClick={ () => {
-					if ( record ) {
-						edit( record );
-						setNotice( undefined );
-					}
+					discardChanges();
+					speak(
+						__( 'Changes discarded.', 'woocommerce-payments' ),
+						'polite'
+					);
 				} }
 			>
 				{ __( 'Discard changes', 'woocommerce-payments' ) }
@@ -204,6 +200,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				actions={ isReady && ! isNarrow ? formActions : undefined }
 			>
 				<Stack
+					ref={ contentRef }
+					tabIndex={ -1 }
 					direction="column"
 					// The list stays mounted to announce notices, so the gap only applies while one shows.
 					gap={ showLoadError || showNotice ? 'lg' : undefined }
@@ -238,6 +236,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 								<Notice.CloseIconButton
 									onClick={ () => {
 										setNotice( undefined );
+										contentRef.current?.focus();
 									} }
 								/>
 							</Notice.Root>
@@ -246,8 +245,18 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					{ ! hasLoadError && (
 						<Stack direction="column" gap="lg">
 							{ ! isReady && (
-								<Stack direction="row" justify="center">
+								<Stack
+									direction="row"
+									justify="center"
+									role="status"
+								>
 									<Spinner />
+									<VisuallyHidden>
+										{ __(
+											'Loading settings…',
+											'woocommerce-payments'
+										) }
+									</VisuallyHidden>
 								</Stack>
 							) }
 							{ isReady && (

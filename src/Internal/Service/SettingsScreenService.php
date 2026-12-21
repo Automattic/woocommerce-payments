@@ -137,12 +137,34 @@ class SettingsScreenService {
 	/**
 	 * Exposes settings screen availability to WooPayments admin scripts.
 	 *
-	 * @param array $settings Localized `wcpaySettings` array.
-	 * @return array
+	 * @param mixed $settings Localized `wcpaySettings` value.
+	 * @return mixed
 	 */
-	public function add_js_settings( array $settings ): array {
+	public function add_js_settings( $settings ) {
+		if ( ! is_array( $settings ) ) {
+			return $settings;
+		}
+
 		$settings['isSettingsScreenEnabled'] = self::is_screen_available();
 		return $settings;
+	}
+
+	/**
+	 * Whether a request targets WooPayments on the experimental settings screen (main page or a sub-page).
+	 *
+	 * @param array $query_params Unslashed query parameters (`$_GET`).
+	 * @return bool
+	 */
+	public static function is_settings_screen_request( array $query_params ): bool {
+		$page = isset( $query_params['page'] ) && is_string( $query_params['page'] ) ? $query_params['page'] : '';
+		if ( self::PAGE_SLUG !== $page ) {
+			return false;
+		}
+
+		$path = isset( $query_params['p'] ) && is_string( $query_params['p'] ) ? $query_params['p'] : '';
+		$base = '/settings/payments/' . self::SCREEN_ID;
+
+		return $base === $path || 0 === strpos( $path, $base . '/' );
 	}
 
 	/**
@@ -153,9 +175,8 @@ class SettingsScreenService {
 	 */
 	public static function resolve_classic_redirect_url( array $query_params ): ?string {
 		$param = static fn( string $key ): string => isset( $query_params[ $key ] ) && is_string( $query_params[ $key ] ) ? $query_params[ $key ] : '';
-		$page  = $param( 'page' );
 
-		if ( 'wc-settings' !== $page || 'checkout' !== $param( 'tab' ) ) {
+		if ( 'wc-settings' !== $param( 'page' ) || 'checkout' !== $param( 'tab' ) ) {
 			return null;
 		}
 

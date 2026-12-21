@@ -605,18 +605,28 @@ describe( 'account_statement_descriptor validation', () => {
 			account_statement_descriptor: value,
 		} );
 
-	it.each( [ 'AB', 'A'.repeat( 23 ), '123456', 'STORE *TEST' ] )(
-		'rejects invalid descriptor %p',
+	it.each( [
+		'ABCD',
+		'   ABCD   ',
+		'A'.repeat( 23 ),
+		'123456',
+		'STORE *TEST',
+		'STORE "TEST"',
+		"STORE 'TEST'",
+		'STORE <TEST',
+		'STORE >TEST',
+	] )( 'rejects invalid descriptor %p', ( value ) => {
+		expect( validate( value ) ).toContain(
+			'Customer bank statement is invalid.'
+		);
+	} );
+
+	it.each( [ 'ABCDE', '   ABCDE   ', 'A'.repeat( 22 ), 'WCPAY TEST STORE' ] )(
+		'accepts valid descriptor %p',
 		( value ) => {
-			expect( validate( value ) ).toContain(
-				'Customer bank statement is invalid.'
-			);
+			expect( validate( value ) ).toBeNull();
 		}
 	);
-
-	it( 'accepts a valid statement descriptor', () => {
-		expect( validate( 'WCPAY TEST STORE' ) ).toBeNull();
-	} );
 } );
 
 describe( 'payout_bank_account visibility', () => {

@@ -91,10 +91,12 @@ class WC_Payments_Remote_Note_Service_Test extends WCPAY_UnitTestCase {
 			->with(
 				$this->callback(
 					function ( $note ) use ( $note_data ) {
+						$actions = $note->get_actions();
 						return $note->get_name() === 'wc-payments-remote-notes-' . $note_data['name']
 							&& $note->get_title() === $note_data['title']
 							&& $note->get_content() === $note_data['content']
-							&& 1 === count( $note->get_actions() );
+							&& 1 === count( $actions )
+							&& admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments' ) === $actions[0]->query;
 					}
 				)
 			);
@@ -102,6 +104,52 @@ class WC_Payments_Remote_Note_Service_Test extends WCPAY_UnitTestCase {
 		$result = $this->note_service->put_note( $note_data );
 
 		$this->assertTrue( $result );
+	}
+
+	public function test_puts_note_stores_classic_settings_url_when_settings_screen_enabled() {
+		if ( ! function_exists( 'wp_register_entity_fields' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
+		require_once __DIR__ . '/../src/Internal/Service/fixtures/settings-screen-stub.php';
+		$feature_filter = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
+		add_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
+
+		$created_note = null;
+		$this->mock_data_store->method( 'get_notes_with_name' )->willReturn( [] );
+		$this->mock_data_store
+			->expects( $this->once() )
+			->method( 'create' )
+			->willReturnCallback(
+				static function ( $note ) use ( &$created_note ) {
+					$created_note = $note;
+				}
+			);
+
+		try {
+			set_current_screen( 'front' );
+			$this->note_service->put_note(
+				[
+					'name'    => 'test_name',
+					'title'   => 'test',
+					'content' => 'hello_world',
+					'actions' => [
+						[
+							'label' => 'Settings',
+							'url'   => 'wcpay_settings',
+						],
+					],
+				]
+			);
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
+		}
+
+		$this->assertNotNull( $created_note );
+		$this->assertSame(
+			admin_url( 'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments' ),
+			$created_note->get_actions()[0]->query
+		);
 	}
 
 	/**

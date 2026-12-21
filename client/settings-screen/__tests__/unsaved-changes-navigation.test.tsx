@@ -101,7 +101,9 @@ describe( 'FraudRulesLink', () => {
 		render( <FraudRulesLink /> );
 
 		await userEvent.click(
-			screen.getByRole( 'link', { name: 'Configure advanced fraud protection rules' } )
+			screen.getByRole( 'link', {
+				name: 'Configure advanced fraud protection rules',
+			} )
 		);
 
 		expect( mockNavigate ).toHaveBeenCalledWith( {
@@ -115,7 +117,9 @@ describe( 'FraudRulesLink', () => {
 		render( <FraudRulesLink /> );
 
 		await userEvent.click(
-			screen.getByRole( 'link', { name: 'Configure advanced fraud protection rules' } )
+			screen.getByRole( 'link', {
+				name: 'Configure advanced fraud protection rules',
+			} )
 		);
 
 		expect(
@@ -148,7 +152,9 @@ describe( 'FraudRulesLink', () => {
 		render( <FraudRulesLink /> );
 
 		await userEvent.click(
-			screen.getByRole( 'link', { name: 'Configure advanced fraud protection rules' } )
+			screen.getByRole( 'link', {
+				name: 'Configure advanced fraud protection rules',
+			} )
 		);
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Discard changes' } )
@@ -174,11 +180,29 @@ describe( 'FraudRulesLink', () => {
 		hasEdits = true;
 		render( <FraudRulesLink /> );
 
-		fireEvent.click( screen.getByRole( 'link', { name: 'Configure advanced fraud protection rules' } ), {
-			metaKey: true,
-		} );
+		fireEvent.click(
+			screen.getByRole( 'link', {
+				name: 'Configure advanced fraud protection rules',
+			} ),
+			{
+				metaKey: true,
+			}
+		);
 
 		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
 		expect( mockNavigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'prompts via beforeunload only when there are unsaved edits', () => {
+		render( <FraudRulesLink /> );
+
+		const cleanEvent = new Event( 'beforeunload', { cancelable: true } );
+		window.dispatchEvent( cleanEvent );
+		expect( cleanEvent.defaultPrevented ).toBe( false );
+
+		hasEdits = true;
+		const dirtyEvent = new Event( 'beforeunload', { cancelable: true } );
+		window.dispatchEvent( dirtyEvent );
+		expect( dirtyEvent.defaultPrevented ).toBe( true );
 	} );
 } );
