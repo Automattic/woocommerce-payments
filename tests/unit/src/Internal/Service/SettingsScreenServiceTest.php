@@ -782,9 +782,15 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'Requires WordPress Script Modules API.' );
 		}
 
-		$GLOBALS['wcpay_test_registered_routes'] = [];
+		$routes_key      = 'woocommerce_routes_wc_settings_screen_wp_admin_routes';
+		$had_routes      = array_key_exists( $routes_key, $GLOBALS );
+		$original_routes = $GLOBALS[ $routes_key ] ?? null;
+		// Matches WooCommerce Core's global used by woocommerce_routes_register_wc_settings_screen_wp_admin_route().
+		$GLOBALS[ $routes_key ] = [];
 		require_once __DIR__ . '/fixtures/settings-screen-route-stub.php';
 
+		$js_path      = WCPAY_ABSPATH . 'dist/settings-screen.js';
+		$asset_path   = WCPAY_ABSPATH . 'dist/settings-screen.asset.php';
 		$module_paths = [
 			WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-route.asset.php',
 			WCPAY_ABSPATH . 'dist/settings-screen-modules/settings-screen-stage.asset.php',
@@ -792,15 +798,17 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 
 		try {
 			$this->with_module_assets(
-				$module_paths,
-				function () use ( $module_paths ): void {
+				array_merge( [ $js_path, $asset_path ], $module_paths ),
+				function () use ( $js_path, $asset_path, $module_paths, $routes_key ): void {
+					file_put_contents( $js_path, '' );
+					file_put_contents( $asset_path, "<?php return [ 'dependencies' => [], 'version' => 'test' ];\n" );
 					foreach ( $module_paths as $path ) {
 						if ( file_exists( $path ) ) {
 							unlink( $path );
 						}
 					}
 					$this->sut->enqueue_scripts();
-					$this->assertSame( [], $GLOBALS['wcpay_test_registered_routes'] );
+					$this->assertSame( [], $GLOBALS[ $routes_key ] );
 
 					foreach ( $module_paths as $path ) {
 						file_put_contents( $path, "<?php return [ 'dependencies' => [ 'wp-element' ], 'module_dependencies' => [], 'version' => 'test' ];\n" );
@@ -809,17 +817,21 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					$this->assertSame(
 						[
 							[
-								'/settings/payments/woopayments/$subpage',
-								'wcpay-settings-screen/stage',
-								'wcpay-settings-screen/route',
+								'path'           => '/settings/payments/woopayments/$subpage',
+								'content_module' => 'wcpay-settings-screen/stage',
+								'route_module'   => 'wcpay-settings-screen/route',
 							],
 						],
-						$GLOBALS['wcpay_test_registered_routes']
+						$GLOBALS[ $routes_key ]
 					);
 				}
 			);
 		} finally {
-			unset( $GLOBALS['wcpay_test_registered_routes'] );
+			if ( $had_routes ) {
+				$GLOBALS[ $routes_key ] = $original_routes;
+			} else {
+				unset( $GLOBALS[ $routes_key ] );
+			}
 			wp_dequeue_script( 'wcpay-settings-screen' );
 			wp_deregister_script( 'wcpay-settings-screen' );
 			wp_dequeue_style( 'wcpay-settings-screen' );
@@ -841,16 +853,16 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	private function with_module_assets( array $paths, callable $callback ): void {
-		$backups     = [];
-		$created_dir = false;
-		$dir         = dirname( $paths[0] );
+		$backups      = [];
+		$created_dirs = [];
 
 		try {
-			if ( ! is_dir( $dir ) ) {
-				mkdir( $dir, 0777, true );
-				$created_dir = true;
-			}
 			foreach ( $paths as $path ) {
+				$dir = dirname( $path );
+				if ( ! is_dir( $dir ) ) {
+					mkdir( $dir, 0777, true );
+					$created_dirs[] = $dir;
+				}
 				if ( file_exists( $path ) ) {
 					$backups[ $path ] = file_get_contents( $path );
 				}
@@ -865,8 +877,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					unlink( $path );
 				}
 			}
-			if ( $created_dir && is_dir( $dir ) && [] === array_diff( scandir( $dir ), [ '.', '..' ] ) ) {
-				rmdir( $dir );
+			foreach ( array_reverse( $created_dirs ) as $dir ) {
+				if ( is_dir( $dir ) && [] === array_diff( scandir( $dir ), [ '.', '..' ] ) ) {
+					rmdir( $dir );
+				}
 			}
 		}
 	}
