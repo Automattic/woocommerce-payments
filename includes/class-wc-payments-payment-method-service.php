@@ -80,8 +80,9 @@ class WC_Payments_Payment_Method_Service {
 		$has_charge_details = $payment_method_details && ! $cached_id;
 
 		// Before 11.3, a subscription could inherit its parent order's charge details without a payment method ID.
-		// A declined change can also leave the attempted ID on the subscription while the previous token is still active.
-		if ( ( $needs_refresh || $has_charge_details ) && 'shop_subscription' === $order->get_type() ) {
+		// A declined change can also leave the attempted ID on the subscription while the previous token is still active,
+		// including before any details have been cached.
+		if ( ( $needs_refresh || $has_charge_details || ! $payment_method_details ) && 'shop_subscription' === $order->get_type() ) {
 			$token_ids = $order->get_payment_tokens();
 			$token_id  = end( $token_ids );
 			$token     = $token_id ? WC_Payment_Tokens::get( $token_id ) : null;

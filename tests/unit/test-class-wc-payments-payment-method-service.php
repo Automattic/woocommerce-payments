@@ -396,6 +396,26 @@ class WC_Payments_Payment_Method_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '4242', $result['last4'] );
 	}
 
+	public function test_subscription_consults_the_active_token_when_the_cache_is_empty() {
+		$order = $this->subscription_with_active_card( 'pm_declined' );
+		$this->mock_order_service->method( 'get_payment_method_details' )->willReturn( null );
+		$this->mock_api_client->expects( $this->once() )->method( 'get_payment_method' )->with( 'pm_active' )->willReturn(
+			[
+				'id'   => 'pm_active',
+				'type' => Payment_Method::CARD,
+				'card' => [
+					'brand' => 'visa',
+					'last4' => '4242',
+				],
+			]
+		);
+
+		$result = $this->payment_method_service->get_card_info( [], $order );
+
+		$this->assertSame( 'visa', $result['brand'] );
+		$this->assertSame( '4242', $result['last4'] );
+	}
+
 	public function test_declined_subscription_change_keeps_the_active_card() {
 		$order = $this->subscription_with_active_card( 'pm_declined' );
 		$this->mock_order_service->method( 'get_payment_method_details' )->willReturn(
