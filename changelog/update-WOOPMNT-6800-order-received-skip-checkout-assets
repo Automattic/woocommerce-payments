@@ -1,4 +1,0 @@
-Significance: patch
-Type: update
-
-Load fewer scripts and styles on the order-received page: the WooPay and express checkout assets are no longer loaded there.

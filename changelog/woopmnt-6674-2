@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Hide Apple Pay, Google Pay, Amazon Pay and WooPay on payment links when the order's address would make the payment fail.

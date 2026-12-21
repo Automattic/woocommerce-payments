@@ -1,3 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Remove the test-only subscription token cache reset.

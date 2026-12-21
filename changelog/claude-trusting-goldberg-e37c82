@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Use the store's configured admin and login URLs for WooPayments email links, including when WordPress is in a subdirectory.

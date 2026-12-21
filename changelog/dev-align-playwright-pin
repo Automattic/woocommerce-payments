@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Align the playwright dev dependency with @playwright/test so one Playwright version loads.

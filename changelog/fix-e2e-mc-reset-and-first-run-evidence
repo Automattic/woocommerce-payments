@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-Comment: Reset multi-currency E2E currencies reliably and keep first-run E2E failure evidence; tests and CI only.
-

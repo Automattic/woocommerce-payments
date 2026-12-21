@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Retry a failed Stripe Billing renewal when the customer updates their payment details with a new card.

@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Only keep the cart on the order received page of express checkout orders placed from a product page.

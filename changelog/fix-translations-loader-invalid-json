@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Keep the plugin update check working when the translations service returns an unexpected response.

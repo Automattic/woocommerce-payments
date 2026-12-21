@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Check express cart and order requests with scoped fixtures in Jest.

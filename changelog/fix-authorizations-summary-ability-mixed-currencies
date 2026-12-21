@@ -1,4 +1,0 @@
-Significance: patch
-Type: fix
-
-Stop the authorizations summary ability from reporting one total when uncaptured payments span several currencies.

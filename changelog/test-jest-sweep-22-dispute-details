@@ -1,4 +1,0 @@
-Significance: patch
-Type: dev
-
-Verify dispute and refund controls on payment details in Jest.
