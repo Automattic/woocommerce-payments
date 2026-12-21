@@ -555,39 +555,30 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		expect( expressCheckoutIframe ).not.toHaveBeenCalled();
 	} );
 
-	test( 'does not initialize first-party auth when `isPreview` is true', () => {
-		const initSpy = jest.spyOn( WooPayFirstPartyAuth, 'init' );
+	test.each( [
+		[ 'does not initialize', true, 0, false ],
+		[ 'initializes', false, 1, true ],
+	] )(
+		'%s first-party auth when `isPreview` is %s',
+		( _action, isPreview, expectedInitCalls, hasSessionConnect ) => {
+			const initSpy = jest.spyOn( WooPayFirstPartyAuth, 'init' );
 
-		render(
-			<WoopayExpressCheckoutButton
-				isPreview={ true }
-				buttonSettings={ buttonSettings }
-				api={ api }
-				isProductPage={ false }
-				emailSelector="#email"
-			/>
-		);
+			render(
+				<WoopayExpressCheckoutButton
+					isPreview={ isPreview }
+					buttonSettings={ buttonSettings }
+					api={ api }
+					isProductPage={ false }
+					emailSelector="#email"
+				/>
+			);
 
-		expect( initSpy ).not.toHaveBeenCalled();
-		expect( WooPayFirstPartyAuth.sessionConnect ).toBeUndefined();
-	} );
-
-	test( 'initializes first-party auth when `isPreview` is false', () => {
-		const initSpy = jest.spyOn( WooPayFirstPartyAuth, 'init' );
-
-		render(
-			<WoopayExpressCheckoutButton
-				isPreview={ false }
-				buttonSettings={ buttonSettings }
-				api={ api }
-				isProductPage={ false }
-				emailSelector="#email"
-			/>
-		);
-
-		expect( initSpy ).toHaveBeenCalledTimes( 1 );
-		expect( WooPayFirstPartyAuth.sessionConnect ).toBeDefined();
-	} );
+			expect( initSpy ).toHaveBeenCalledTimes( expectedInitCalls );
+			expect( Boolean( WooPayFirstPartyAuth.sessionConnect ) ).toBe(
+				hasSessionConnect
+			);
+		}
+	);
 
 	describe( 'Preferred Card Display', () => {
 		let getBoundingClientRectSpy;
