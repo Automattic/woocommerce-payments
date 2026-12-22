@@ -53,7 +53,7 @@ class Compatibility extends BaseCompatibility {
 	 * @return void
 	 */
 	public function init_compatibility_classes() {
-		// Not in WooCommerceNameYourPrice, because Name Your Price 4.0+ removes every hook of that class.
+		// Name Your Price 4.0+ unhooks everything in WooCommerceNameYourPrice, so this filter is added here instead.
 		if ( $this->is_converting_name_your_price_items() ) {
 			add_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $this, 'maybe_remove_name_your_price_cart_item' ], 10, 4 );
 		}
