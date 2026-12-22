@@ -8,7 +8,7 @@ import { setImmediate } from 'node:timers/promises';
  */
 import WCPayAPI from '..';
 import request from 'wcpay/checkout/utils/request';
-import { getConfig } from 'wcpay/utils/checkout';
+import { getConfig, getUPEConfig } from 'wcpay/utils/checkout';
 import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
 
 jest.mock( 'wcpay/checkout/utils/request', () =>
@@ -20,6 +20,7 @@ jest.mock( 'wcpay/utils/express-checkout', () => ( {
 } ) );
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
+	getUPEConfig: jest.fn(),
 } ) );
 
 const STRIPE_PENDING = Symbol( 'pending Stripe result' );
@@ -240,6 +241,25 @@ describe( 'WCPayAPI', () => {
 			window.Stripe = function Stripe() {};
 			const stripeInstance = await api.getStripe();
 			expect( stripeInstance ).toBeInstanceOf( window.Stripe );
+		} );
+
+		test( 'gives each payment method its own account when asked for back to back', async () => {
+			getUPEConfig.mockReturnValue( {
+				card: { forceNetworkSavedCards: true },
+				ideal: { forceNetworkSavedCards: false },
+			} );
+			window.Stripe = jest.fn( ( key, { stripeAccount } ) => ( {
+				account: stripeAccount ?? 'platform',
+			} ) );
+			const api = new WCPayAPI( { accountId: 'acct_merchant' }, request );
+
+			const [ card, ideal ] = await Promise.all( [
+				api.getStripeForUPE( 'card' ),
+				api.getStripeForUPE( 'ideal' ),
+			] );
+
+			expect( card.account ).toBe( 'platform' );
+			expect( ideal.account ).toBe( 'acct_merchant' );
 		} );
 	} );
 

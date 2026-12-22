@@ -374,8 +374,25 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 
 		await waitFor( () => expect( slot ).toBeVisible() );
 		expect( slot ).not.toHaveAttribute( 'aria-busy' );
+	} );
 
-		// A tap asks for the options instead of failing silently.
+	it( 'should ask for product options on a tap when a failed refresh left no cart data', async () => {
+		apiFetch.mockRejectedValue( new Error( 'Store API is unavailable' ) );
+		let doAction;
+		await initialize( async () => {
+			( { doAction } = await import( '@wordpress/hooks' ) );
+		} );
+		const slot = screen.getByTestId( 'wcpay-express-checkout-element' );
+		await waitFor( () =>
+			expect( stripeElementMock.mount ).toHaveBeenCalled()
+		);
+		reportReady( { googlePay: true } );
+		doAction( 'wcpay.express-checkout.update-button-data' );
+		await waitFor( () => expect( slot ).not.toBeVisible() );
+		screen
+			.getByRole( 'button', { name: 'Add to cart' } )
+			.classList.add( 'disabled' );
+
 		const alert = jest
 			.spyOn( window, 'alert' )
 			.mockImplementation( () => undefined );
@@ -1078,8 +1095,8 @@ describe( 'Tokenized Express Checkout Element - Product page logic', () => {
 			expect( stripeElementMock.mount ).toHaveBeenCalled()
 		);
 
-		// A selection made while Stripe.js loaded is replayed right after
-		// mount, before Stripe has reported the wallets.
+		// Stands in for any refetch that fails between the mount and Stripe
+		// reporting the wallets, such as a replayed early selection.
 		$.fn.unblock.mockClear();
 		doAction( 'wcpay.express-checkout.update-button-data' );
 		await waitFor( () => expect( $.fn.unblock ).toHaveBeenCalled() );

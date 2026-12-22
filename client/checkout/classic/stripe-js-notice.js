@@ -10,6 +10,7 @@ import { speak } from '@wordpress/a11y';
 import {
 	getPaymentFormLoadedMessage,
 	getStripeJsUnavailableMessage,
+	getTimeLeftSincePageLoad,
 	stripeJsSlowLoadMs,
 } from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
@@ -246,10 +247,10 @@ function renderStripeJsSlowNotice( domElement ) {
 }
 
 /**
- * After a few seconds without Stripe.js, or at the page's load if an async
- * Stripe.js is still downloading then, explains in each payment method's
+ * After a few seconds without Stripe.js, explains in each payment method's
  * box that hasn't mounted yet why its fields are missing, and stops that
- * method from being submitted until it mounts.
+ * method from being submitted until it mounts. An async Stripe.js that may
+ * still be downloading gets until the page's load, within a limit.
  *
  * @param {HTMLElement[]} domElements   The UPE elements waiting to mount.
  * @param {Function}      getComponents Returns a UPE element's components entry.
@@ -288,14 +289,19 @@ export function startStripeJsSlowNotice( domElements, getComponents ) {
 			speak( getStripeJsUnavailableMessage(), 'assertive' );
 		}
 	};
-	const timeoutId = setTimeout( () => {
+	let timeoutId = setTimeout( () => {
 		// An async Stripe.js that is still downloading holds back the window's
-		// load event, so until then it is late, not blocked.
+		// load event, so until then it is late, not blocked. A slow image or
+		// third-party script holds it back too, so don't wait for it forever.
 		if (
-			document.getElementById( 'stripe-js' )?.async &&
+			document.querySelector( 'script#stripe-js' )?.async &&
 			document.readyState !== 'complete'
 		) {
 			window.addEventListener( 'load', showNotice, { once: true } );
+			timeoutId = setTimeout(
+				showNotice,
+				getTimeLeftSincePageLoad( stripeJsSlowLoadMs * 2 )
+			);
 			return;
 		}
 		showNotice();

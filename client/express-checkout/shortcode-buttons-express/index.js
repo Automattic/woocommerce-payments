@@ -122,7 +122,18 @@ const getTotalAmount = () => {
 	}
 };
 
+const hasOnClickOptions = () =>
+	Boolean(
+		cachedCartData ||
+		( getExpressCheckoutData( 'button_context' ) === 'product' &&
+			getExpressCheckoutData( 'product' ) )
+	);
+
 const getOnClickOptions = () => {
+	if ( ! hasOnClickOptions() ) {
+		return;
+	}
+
 	if ( cachedCartData ) {
 		return {
 			// pay-for-order should never display the shipping selection.
@@ -137,24 +148,18 @@ const getOnClickOptions = () => {
 		};
 	}
 
-	if (
-		getExpressCheckoutData( 'button_context' ) === 'product' &&
-		getExpressCheckoutData( 'product' )
-	) {
-		return {
-			shippingAddressRequired:
-				getExpressCheckoutData( 'product' )?.needs_shipping ?? false,
-			phoneNumberRequired:
-				getExpressCheckoutData( 'checkout' )?.needs_payer_phone ??
-				false,
-			lineItems: (
-				getExpressCheckoutData( 'product' )?.displayItems ?? []
-			).map( ( { label, amount } ) => ( {
+	const product = getExpressCheckoutData( 'product' );
+	return {
+		shippingAddressRequired: product.needs_shipping ?? false,
+		phoneNumberRequired:
+			getExpressCheckoutData( 'checkout' )?.needs_payer_phone ?? false,
+		lineItems: ( product.displayItems ?? [] ).map(
+			( { label, amount } ) => ( {
 				name: label,
 				amount,
-			} ) ),
-		};
-	}
+			} )
+		),
+	};
 };
 
 let elements;
@@ -747,7 +752,7 @@ jQuery( ( $ ) => {
 
 				if ( ! thisButton.hasPaymentMethods ) {
 					closeRowWithoutWallet( thisButton );
-				} else if ( getOnClickOptions() ) {
+				} else if ( hasOnClickOptions() ) {
 					// After a failed refetch a tap would be rejected, so stay
 					// hidden until a later one succeeds and shows the button.
 					showButtonIfReady( thisButton );
