@@ -290,11 +290,8 @@ describe( 'WCPayAPI', () => {
 		test.each( [
 			[ 'another account', { accountId: 'acct_2' } ],
 			[ 'another locale', { locale: 'fr' } ],
-			[ 'the Link beta', { isStripeLinkEnabled: true } ],
 			[ 'the platform', { forceNetworkSavedCards: true } ],
 		] )( 'gives %s its own instance', async ( _, differentOption ) => {
-			// Only v3 gets the Link beta.
-			window.Stripe.version = 3;
 			const options = {
 				publishableKey: PUBLISHABLE_KEY,
 				accountId: ACCOUNT_ID,
@@ -308,6 +305,18 @@ describe( 'WCPayAPI', () => {
 			).getStripe();
 
 			expect( second ).not.toBe( first );
+		} );
+
+		test( 'gives other betas their own instance', () => {
+			const api = new WCPayAPI( {}, request );
+
+			expect(
+				api.getSharedStripe( PUBLISHABLE_KEY, 'en', ACCOUNT_ID, [
+					'another_beta_1',
+				] )
+			).not.toBe(
+				api.getSharedStripe( PUBLISHABLE_KEY, 'en', ACCOUNT_ID, [] )
+			);
 		} );
 
 		test( 'checks the Stripe.js origin again before sharing an instance', () => {
@@ -341,28 +350,10 @@ describe( 'WCPayAPI', () => {
 			expect( second ).not.toBe( first );
 			expect( second ).toBeInstanceOf( window.Stripe );
 		} );
-	} );
 
-	describe( '__getStripe betas', () => {
-		const PUBLISHABLE_KEY = 'pk_test_123';
-
-		beforeEach( () => {
-			addStripeJsTag( 'https://js.stripe.com/v3/' );
-			window.Stripe = jest.fn();
-			window.Stripe.version = 3;
-		} );
-
-		afterEach( () => {
-			window.Stripe = undefined;
-			document.getElementById( 'stripe-js' )?.remove();
-		} );
-
-		test( 'adds the Link autofill beta on v3', () => {
+		test( 'asks for the card country beta only', () => {
 			const api = new WCPayAPI(
-				{
-					publishableKey: PUBLISHABLE_KEY,
-					isStripeLinkEnabled: true,
-				},
+				{ publishableKey: PUBLISHABLE_KEY },
 				request
 			);
 
@@ -371,34 +362,9 @@ describe( 'WCPayAPI', () => {
 			expect( window.Stripe ).toHaveBeenCalledWith( 'pk_test_123', {
 				locale: undefined,
 				developerTools: { assistant: { enabled: false } },
-				betas: [
-					'card_country_event_beta_1',
-					'link_autofill_modal_beta_1',
-				],
+				betas: [ 'card_country_event_beta_1' ],
 			} );
 		} );
-
-		test.each( [ 'dahlia', 'clover' ] )(
-			'leaves out the Link autofill beta on %s',
-			( release ) => {
-				window.Stripe.version = release;
-				const api = new WCPayAPI(
-					{
-						publishableKey: PUBLISHABLE_KEY,
-						isStripeLinkEnabled: true,
-					},
-					request
-				);
-
-				api.__getStripe();
-
-				expect( window.Stripe ).toHaveBeenCalledWith( 'pk_test_123', {
-					locale: undefined,
-					developerTools: { assistant: { enabled: false } },
-					betas: [ 'card_country_event_beta_1' ],
-				} );
-			}
-		);
 	} );
 
 	describe( 'confirmIntent', () => {
