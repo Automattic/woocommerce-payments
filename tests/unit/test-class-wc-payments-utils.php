@@ -1754,24 +1754,28 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'defer' ], $loading_attributes[1] );
 	}
 
-	/**
-	 * @dataProvider three_d_secure_return_page_provider
-	 */
-	public function test_stripe_js_stays_blocking_on_pages_a_3ds_payment_returns_to( string $page_option, string $endpoint ) {
-		$page_id = self::factory()->post->create( [ 'post_type' => 'page' ] );
-		update_option( $page_option, $page_id );
-		$this->go_to( get_permalink( $page_id ) );
+	public function test_stripe_js_stays_blocking_on_the_pay_for_order_page() {
 		$this->register_stripe_js_with_dependents( [ 'wcpay-upe-checkout' => [ 'stripe' ] ] );
-		$GLOBALS['wp']->query_vars[ $endpoint ] = '1';
+		$GLOBALS['wp']->query_vars['order-pay'] = '1';
 
-		$this->assert_printed_stripe_js_tag_is_blocking();
+		// WooCommerce remembers whether the request is a checkout page, so visiting one here would affect other tests.
+		$tag = $this->with_checkout_request_context(
+			function () {
+				return $this->get_printed_stripe_js_tag();
+			}
+		);
+
+		$this->assert_script_tag_is_blocking( $tag );
 	}
 
-	public function three_d_secure_return_page_provider(): array {
-		return [
-			'pay for order'      => [ 'woocommerce_checkout_page_id', 'order-pay' ],
-			'add payment method' => [ 'woocommerce_myaccount_page_id', 'add-payment-method' ],
-		];
+	public function test_stripe_js_stays_blocking_on_the_add_payment_method_page() {
+		$page_id = self::factory()->post->create( [ 'post_type' => 'page' ] );
+		update_option( 'woocommerce_myaccount_page_id', $page_id );
+		$this->go_to( get_permalink( $page_id ) );
+		$this->register_stripe_js_with_dependents( [ 'wcpay-upe-checkout' => [ 'stripe' ] ] );
+		$GLOBALS['wp']->query_vars['add-payment-method'] = '';
+
+		$this->assert_printed_stripe_js_tag_is_blocking();
 	}
 
 	/**
