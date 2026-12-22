@@ -43,6 +43,10 @@ export function createSettingsRegistry( parent, entityName ) {
 	// Every page edits the same settings record.
 	const entity = getEntityTuple( entityName );
 	const registry = createRegistry( {}, parent );
+	let onChangeHandler;
+	registry.setOnChange = ( nextOnChange ) => {
+		onChangeHandler = nextOnChange;
+	};
 	const getState = () => {
 		const core = parent.select( coreStore );
 		return {
@@ -96,6 +100,9 @@ export function createSettingsRegistry( parent, entityName ) {
 										value !== state.data[ key ]
 								)
 							);
+							if ( onChangeHandler ) {
+								return onChangeHandler( edits );
+							}
 							return parent
 								.dispatch( coreStore )
 								.editEntityRecord( ...entity, edits );

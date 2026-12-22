@@ -240,6 +240,15 @@ describe( 'field visibility and disabled predicates', () => {
 		[
 			'fraud_rules_link',
 			'isVisible',
+			{
+				current_protection_level: 'advanced',
+				advanced_fraud_protection_settings: 'error',
+			},
+			false,
+		],
+		[
+			'fraud_rules_link',
+			'isVisible',
 			{ current_protection_level: 'basic' },
 			false,
 		],
@@ -303,12 +312,44 @@ describe( 'field visibility and disabled predicates', () => {
 		],
 		[
 			'is_manual_capture_enabled',
-			{ is_stripe_billing_enabled: true },
+			{
+				is_manual_capture_enabled: false,
+				is_stripe_billing_enabled: true,
+			},
 			true,
 		],
 		[
 			'is_manual_capture_enabled',
+			{
+				is_manual_capture_enabled: true,
+				is_stripe_billing_enabled: true,
+			},
+			false,
+		],
+		[
+			'is_manual_capture_enabled',
 			{ is_stripe_billing_enabled: false },
+			false,
+		],
+		[
+			'is_stripe_billing_enabled',
+			{
+				is_stripe_billing_enabled: false,
+				is_manual_capture_enabled: true,
+			},
+			true,
+		],
+		[
+			'is_stripe_billing_enabled',
+			{
+				is_stripe_billing_enabled: true,
+				is_manual_capture_enabled: true,
+			},
+			false,
+		],
+		[
+			'is_stripe_billing_enabled',
+			{ is_manual_capture_enabled: false },
 			false,
 		],
 		[ 'is_debug_log_enabled', { is_dev_mode_enabled: true }, true ],
@@ -318,21 +359,28 @@ describe( 'field visibility and disabled predicates', () => {
 		expect( field.isDisabled?.( { item } ) ).toBe( expected );
 	} );
 
-	it( 'shows is_stripe_billing_enabled only when eligible', () => {
-		( global as Record< string, unknown > ).wcpaySettings = {
-			isStripeBillingEligible: true,
-		};
-		expect(
-			getFieldParts().is_stripe_billing_enabled.isVisible?.( {} )
-		).toBe( true );
-
-		( global as Record< string, unknown > ).wcpaySettings = {
-			isStripeBillingEligible: false,
-		};
-		expect(
-			getFieldParts().is_stripe_billing_enabled.isVisible?.( {} )
-		).toBe( false );
-	} );
+	it.each( [
+		[ 'boolean flags enabled', true, true, true ],
+		[ 'WordPress localized "1" strings', '1', '1', true ],
+		[ 'Subscriptions inactive', '', '1', false ],
+		[ 'Stripe Billing ineligible', '1', '', false ],
+	] )(
+		'controls is_stripe_billing_enabled visibility for %s',
+		(
+			unused,
+			isSubscriptionsActive,
+			isStripeBillingEligible,
+			expected
+		) => {
+			( global as Record< string, unknown > ).wcpaySettings = {
+				isSubscriptionsActive,
+				isStripeBillingEligible,
+			};
+			expect(
+				getFieldParts().is_stripe_billing_enabled.isVisible?.( {} )
+			).toBe( expected );
+		}
+	);
 } );
 
 describe( 'TestAccountNotice', () => {

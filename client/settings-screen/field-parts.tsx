@@ -15,6 +15,12 @@ import { AccountDetails } from './account-details';
 import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
 import { PaymentMethods } from './existing-controls';
 import {
+	AccountCommunicationsEmailField,
+	getAccountCommunicationsEmailError,
+	ManualCaptureField,
+	ProtectionLevelField,
+} from './main-page-controls';
+import {
 	CardDescription,
 	EditProps,
 	Settings,
@@ -334,20 +340,8 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		render: AccountDetails,
 	},
 	account_communications_email: {
-		description: (
-			<>
-				{ `${ __(
-					'Receive important notifications about your WooPayments account.',
-					'woocommerce-payments'
-				) } ${ __(
-					'Anyone with access to this email address will be treated as the account owner. Please verify the address carefully.',
-					'woocommerce-payments'
-				) }` }{ ' ' }
-				<ExternalLink href="https://woocommerce.com/document/woopayments/settings-guide/#account-notifications">
-					{ __( 'Learn more', 'woocommerce-payments' ) }
-				</ExternalLink>
-			</>
-		),
+		Edit: AccountCommunicationsEmailField,
+		isValid: { custom: getAccountCommunicationsEmailError },
 	},
 	test_account_notice: {
 		render: TestAccountNotice,
@@ -382,24 +376,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		isVisible: ( item ) => isPayoutScheduleLocked( { item } ),
 	},
 	current_protection_level: {
-		elements: [
-			{
-				value: 'basic',
-				label: __( 'Basic', 'woocommerce-payments' ),
-				description: __(
-					"Provides basic anti-fraud protection only. Payments will be blocked if the card's issuing bank cannot verify the CVV.",
-					'woocommerce-payments'
-				),
-			},
-			{
-				value: 'advanced',
-				label: __( 'Advanced', 'woocommerce-payments' ),
-				description: __(
-					'Allows you to fine-tune the level of filtering according to your business needs.',
-					'woocommerce-payments'
-				),
-			},
-		],
+		Edit: ProtectionLevelField,
 		isDisabled: ( { item } ) =>
 			item.advanced_fraud_protection_settings === 'error',
 	},
@@ -417,20 +394,18 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 				{ __( 'Configure', 'woocommerce-payments' ) }
 			</Button>
 		),
-		isVisible: ( item ) => item.current_protection_level === 'advanced',
+		isVisible: ( item ) =>
+			item.current_protection_level === 'advanced' &&
+			item.advanced_fraud_protection_settings !== 'error',
 	},
 	enabled_payment_method_ids: {
 		Edit: PaymentMethods,
 	},
 	is_manual_capture_enabled: {
-		description: withLearnMoreLink(
-			__(
-				'Issue an authorization on checkout and capture later. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
-				'woocommerce-payments'
-			),
-			'https://woocommerce.com/document/woopayments/settings-guide/authorize-and-capture/'
-		),
-		isDisabled: ( { item } ) => item.is_stripe_billing_enabled === true,
+		Edit: ManualCaptureField,
+		isDisabled: ( { item } ) =>
+			item.is_manual_capture_enabled !== true &&
+			item.is_stripe_billing_enabled === true,
 	},
 	account_statement_descriptor_kanji: {
 		isVisible: isJapaneseAccount,
@@ -500,7 +475,14 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 			),
 			'https://woocommerce.com/document/woopayments/fees/'
 		),
-		isVisible: () => wcpaySettings.isStripeBillingEligible === true,
+		isVisible: () =>
+			Boolean(
+				wcpaySettings.isSubscriptionsActive &&
+				wcpaySettings.isStripeBillingEligible
+			),
+		isDisabled: ( { item } ) =>
+			item.is_stripe_billing_enabled !== true &&
+			item.is_manual_capture_enabled === true,
 	},
 	is_debug_log_enabled: {
 		...( typeof wcpaySettingsScreenConfig !== 'undefined' &&

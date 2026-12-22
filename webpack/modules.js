@@ -52,6 +52,8 @@ const getClassicScript = ( request ) => {
 module.exports = ( mode ) => ( {
 	name: 'modules',
 	mode,
+	// Keep webpack-dev-server from injecting the HMR client into ESM script modules.
+	devServer: false,
 	devtool: mode === 'production' ? 'hidden-source-map' : 'source-map',
 	// The POT strings come from a Babel plugin, which skips modules webpack restores from cache.
 	cache: mode === 'production' ? false : { type: 'filesystem' },

@@ -21,9 +21,20 @@ const DetailRow = ( {
 	action?: React.ReactNode;
 } ) => (
 	<li className="wcpay-settings-screen__item-group-row">
-		<Stack direction="row" justify="space-between" align="center" gap="md">
+		<Stack
+			direction="row"
+			justify="space-between"
+			align="center"
+			gap="md"
+			className="wcpay-settings-screen__item-group-row-content"
+		>
 			<Text className="wcpay-settings-screen__item-label">{ label }</Text>
-			<Stack direction="row" align="center" gap={ gap }>
+			<Stack
+				direction="row"
+				align="center"
+				gap={ gap }
+				className="wcpay-settings-screen__item-group-value"
+			>
 				<Text
 					variant="body-sm"
 					className="wcpay-settings-screen__item-muted"

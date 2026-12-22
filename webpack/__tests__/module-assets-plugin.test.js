@@ -109,3 +109,29 @@ describe( 'ModuleAssetsPlugin', () => {
 		expect( secondVersion ).not.toBe( firstVersion );
 	} );
 } );
+
+describe( 'webpack.config.js', () => {
+	const originalNodeEnv = process.env.NODE_ENV;
+
+	afterEach( () => {
+		process.env.NODE_ENV = originalNodeEnv;
+		jest.resetModules();
+	} );
+
+	it.each( [
+		[ 'development with HMR', 'development', { WEBPACK_SERVE: true } ],
+		[ 'development', 'development', {} ],
+		[ 'production', 'production', {} ],
+	] )(
+		'includes the script modules compiler in %s',
+		( unused, env, argv ) => {
+			process.env.NODE_ENV = env;
+			const config = require( '../../webpack.config' )( argv );
+
+			expect( Array.isArray( config ) ).toBe( true );
+			expect( config ).toHaveLength( 2 );
+			expect( config[ 1 ].name ).toBe( 'modules' );
+			expect( config[ 1 ].devServer ).toBe( false );
+		}
+	);
+} );

@@ -294,9 +294,39 @@
 	}
 }
 
+.wcpay-settings-screen__item-group-row-content {
+	flex-wrap: wrap;
+}
+
+.wcpay-settings-screen__item-group-text {
+	flex: 1 1 180px;
+	min-width: 0;
+}
+
+.wcpay-settings-screen__item-group-value {
+	flex-wrap: wrap;
+	max-width: 100%;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
 .wcpay-settings-screen__connection-action {
 	flex-shrink: 0;
-	white-space: nowrap;
+	white-space: normal;
+}
+
+.wcpay-settings-screen__email-confirm,
+.wcpay-settings-screen__email-error {
+	margin-block-start: 12px;
+}
+
+.wcpay-settings-screen__manual-capture-notice,
+.wcpay-settings-screen__protection-level-notice {
+	margin-block-start: 12px;
+}
+
+.wcpay-settings-screen__protection-level-configure {
+	margin-block-start: 12px;
 }
 
 .wcpay-settings-screen__item-label {

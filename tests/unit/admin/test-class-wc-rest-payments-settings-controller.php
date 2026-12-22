@@ -674,14 +674,28 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_settings_saves_test_mode() {
+		WC_Payments::mode()->live();
 		$this->assertEquals( 'no', $this->gateway->get_option( 'test_mode' ) );
 
-		$request = new WP_REST_Request();
-		$request->set_param( 'is_test_mode_enabled', true );
+		try {
+			$enable_request = new WP_REST_Request();
+			$enable_request->set_param( 'is_test_mode_enabled', true );
 
-		$this->controller->update_settings( $request );
+			$enable_response = $this->controller->update_settings( $enable_request );
 
-		$this->assertEquals( 'yes', $this->gateway->get_option( 'test_mode' ) );
+			$this->assertEquals( 'yes', $this->gateway->get_option( 'test_mode' ) );
+			$this->assertTrue( $enable_response->get_data()->get_data()['is_test_mode_enabled'] );
+
+			$disable_request = new WP_REST_Request();
+			$disable_request->set_param( 'is_test_mode_enabled', false );
+
+			$disable_response = $this->controller->update_settings( $disable_request );
+
+			$this->assertEquals( 'no', $this->gateway->get_option( 'test_mode' ) );
+			$this->assertFalse( $disable_response->get_data()->get_data()['is_test_mode_enabled'] );
+		} finally {
+			WC_Payments::mode()->live();
+		}
 	}
 
 	public function test_update_settings_does_not_save_test_mode_when_dev_mode_enabled() {
@@ -698,6 +712,46 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( true, WC_Payments::mode()->is_test() );
 
 		WC_Payments::mode()->live();
+	}
+
+	public function test_update_settings_does_not_save_test_mode_when_test_mode_onboarding_enabled() {
+		WC_Payments::mode()->test_mode_onboarding();
+		$this->assertEquals( 'no', $this->gateway->get_option( 'test_mode' ) );
+
+		try {
+			$request = new WP_REST_Request();
+			$request->set_param( 'is_test_mode_enabled', false );
+
+			$response = $this->controller->update_settings( $request );
+
+			$this->assertEquals( 'no', $this->gateway->get_option( 'test_mode' ) );
+			$this->assertTrue( $response->get_data()->get_data()['is_test_mode_enabled'] );
+			$this->assertTrue( WC_Payments::mode()->is_test_mode_onboarding() );
+		} finally {
+			WC_Payments::mode()->live();
+		}
+	}
+
+	public function test_update_settings_respects_wcpay_test_mode_filter_in_response() {
+		WC_Payments::mode()->live();
+		$force_test_mode = static function () {
+			return true;
+		};
+		add_filter( 'wcpay_test_mode', $force_test_mode );
+
+		try {
+			$request = new WP_REST_Request();
+			$request->set_param( 'is_test_mode_enabled', false );
+
+			$response = $this->controller->update_settings( $request );
+
+			$this->assertEquals( 'no', $this->gateway->get_option( 'test_mode' ) );
+			$this->assertTrue( $response->get_data()->get_data()['is_test_mode_enabled'] );
+			$this->assertTrue( WC_Payments::mode()->is_test() );
+		} finally {
+			remove_filter( 'wcpay_test_mode', $force_test_mode );
+			WC_Payments::mode()->live();
+		}
 	}
 
 	public function test_update_settings_saves_account() {

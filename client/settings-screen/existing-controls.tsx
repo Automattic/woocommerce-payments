@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { SlotFillProvider } from '@wordpress/components';
 import { Tabs } from '@wordpress/ui';
 import { __ } from '@wordpress/i18n';
@@ -26,7 +26,7 @@ import {
 	getCurrentEntityName,
 } from './settings-registry';
 import ExpressCheckoutButtonsPreview from '../settings/express-checkout-settings/express-checkout-buttons-preview';
-import { CardDescription } from './shared';
+import { CardDescription, EditProps, Settings } from './shared';
 
 const AccountContext = ( { children }: React.PropsWithChildren ) => {
 	const [ dismissedDuplicateNotices, setDismissedDuplicateNotices ] =
@@ -48,13 +48,25 @@ const AccountContext = ( { children }: React.PropsWithChildren ) => {
 	);
 };
 
-const ExistingSettings = ( { children }: React.PropsWithChildren ) => {
+const ExistingSettings = ( {
+	children,
+	onChange,
+}: React.PropsWithChildren< { onChange?: ( edits: Settings ) => void } > ) => {
 	const parent = useRegistry();
 	const name = getCurrentEntityName();
 	const registry = useMemo(
-		() => createSettingsRegistry( parent, name ),
+		() =>
+			createSettingsRegistry( parent, name ) as ReturnType<
+				typeof createSettingsRegistry
+			> & {
+				setOnChange: ( fn?: ( edits: Settings ) => void ) => void;
+			},
 		[ parent, name ]
 	);
+	useEffect( () => {
+		registry.setOnChange( onChange );
+		return () => registry.setOnChange( undefined );
+	}, [ registry, onChange ] );
 	return (
 		<RegistryProvider value={ registry }>
 			<SlotFillProvider>
@@ -86,8 +98,8 @@ const getMethodTabs = () => [
 const learnMore = () => __( 'Learn more', 'woocommerce-payments' );
 
 /** The payment method, buy now pay later and express checkout lists, in tabs inside the Payment methods card. */
-export const PaymentMethods = () => (
-	<ExistingSettings>
+export const PaymentMethods = ( { onChange }: EditProps ) => (
+	<ExistingSettings onChange={ onChange }>
 		<Tabs.Root
 			defaultValue="checkout"
 			className="wcpay-settings-screen__method-tabs"

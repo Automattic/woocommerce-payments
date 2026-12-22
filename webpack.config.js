@@ -32,8 +32,7 @@ module.exports = ( { WEBPACK_SERVE } ) => {
 			!! WEBPACK_SERVE && hmr,
 			keepModules
 		);
-		// The dev server serves one build, so it only runs the main one.
-		return WEBPACK_SERVE ? main : [ main, modules( mode ) ];
+		return [ main, modules( mode ) ];
 	}
 
 	return [

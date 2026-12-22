@@ -146,6 +146,19 @@ it( 'edits a non-default sub-page entity name against the shared record', () => 
 	).toEqual( { is_woopay_enabled: false } );
 } );
 
+it( 'routes edits through setOnChange when provided so DataForm can clear saved notices', () => {
+	const { parent, registry } = setup();
+	const onChange = jest.fn();
+	registry.setOnChange( onChange );
+
+	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
+
+	expect( onChange ).toHaveBeenCalledWith( { is_woopay_enabled: false } );
+	expect(
+		parent.select( coreStore ).getEntityRecordEdits( ...entity )
+	).toBeUndefined();
+} );
+
 it( 'reads kind and recordId from wcpaySettingsScreenConfig', () => {
 	const originalConfig = global.wcpaySettingsScreenConfig;
 	try {

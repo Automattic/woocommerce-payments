@@ -2,7 +2,8 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -189,5 +190,164 @@ describe( 'ConnectionDetails', () => {
 		expect(
 			screen.getAllByRole( 'link', { name: 'View payments overview' } )
 		).toHaveLength( 2 );
+	} );
+
+	it.each( [
+		[
+			'Live to Test',
+			false,
+			true,
+			'Live',
+			'Test',
+			'WooPayments is still accepting real payments. Save changes to switch to test mode.',
+		],
+		[
+			'Test to Live',
+			true,
+			false,
+			'Test',
+			'Live',
+			'WooPayments is still in test mode. Save changes to switch to live mode.',
+		],
+	] )(
+		'keeps the saved status while a %s switch is unsaved and allows cancelling',
+		async (
+			unused,
+			savedIsTest,
+			draftIsTest,
+			savedBadge,
+			hiddenBadge,
+			expectedCopy
+		) => {
+			const registry = createRegistry();
+			const saved = {
+				id: 'woopayments',
+				is_test_mode_enabled: savedIsTest,
+				deposit_status: 'enabled',
+			};
+			registry.registerStore( 'core', {
+				reducer: () => ( {} ),
+				selectors: {
+					getEntityRecord: () => saved,
+					isSavingEntityRecord: () => false,
+					getLastEntitySaveError: () => null,
+				},
+			} );
+
+			const onChange = jest.fn();
+			render(
+				<RegistryProvider value={ registry }>
+					<ConnectionDetails
+						data={ {
+							is_test_mode_enabled: draftIsTest,
+							deposit_status: 'enabled',
+						} }
+						onChange={ onChange }
+					/>
+				</RegistryProvider>
+			);
+
+			expect( screen.getByText( savedBadge ) ).toBeInTheDocument();
+			expect( screen.queryByText( hiddenBadge ) ).not.toBeInTheDocument();
+			expect( screen.getByText( expectedCopy ) ).toBeInTheDocument();
+
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Cancel switch' } )
+			);
+			expect( onChange ).toHaveBeenCalledWith( {
+				is_test_mode_enabled: savedIsTest,
+			} );
+		}
+	);
+
+	it( 're-fetches the entity record when a save settles with an error', () => {
+		const registry = createRegistry();
+		const invalidateResolution = jest.fn( () => ( {
+			type: 'INVALIDATE_RESOLUTION',
+		} ) );
+		const saved = {
+			id: 'woopayments',
+			is_test_mode_enabled: false,
+			deposit_status: 'enabled',
+		};
+		type MockSaveState = { isSaving: boolean; savingError: unknown };
+		registry.registerStore( 'core', {
+			reducer: (
+				state: MockSaveState = { isSaving: true, savingError: null },
+				action: {
+					type: string;
+					isSaving?: boolean;
+					savingError?: unknown;
+				}
+			): MockSaveState =>
+				action.type === 'SET_SAVE_STATE'
+					? {
+							isSaving: Boolean( action.isSaving ),
+							savingError: action.savingError ?? null,
+						}
+					: state,
+			selectors: {
+				getEntityRecord: () => saved,
+				isSavingEntityRecord: ( state: MockSaveState ) =>
+					state.isSaving,
+				getLastEntitySaveError: ( state: MockSaveState ) =>
+					state.savingError,
+			},
+			actions: {
+				invalidateResolution,
+				setSaveState: ( isSaving: boolean, savingError: unknown ) => ( {
+					type: 'SET_SAVE_STATE',
+					isSaving,
+					savingError,
+				} ),
+			},
+		} );
+
+		render(
+			<RegistryProvider value={ registry }>
+				<ConnectionDetails data={ saved } onChange={ jest.fn() } />
+			</RegistryProvider>
+		);
+		expect( invalidateResolution ).not.toHaveBeenCalled();
+
+		act( () => {
+			(
+				registry.dispatch( 'core' ) as {
+					setSaveState: (
+						isSaving: boolean,
+						savingError: unknown
+					) => void;
+				}
+			 ).setSaveState( false, new Error( 'Account update failed' ) );
+		} );
+
+		expect( invalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecord',
+			[ 'woo_settings_payments', 'woopayments', 'woopayments' ]
+		);
+	} );
+
+	it( 'shows Disabled when the gateway is disabled and Unknown when account status lookup fails', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: { error: 'lookup_failed' },
+		};
+
+		render(
+			<ConnectionDetails
+				data={ {
+					is_wcpay_enabled: false,
+					is_test_mode_enabled: false,
+				} }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getByText( 'Disabled' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'WooPayments is disabled at checkout.' )
+		).toBeInTheDocument();
+		expect( screen.getByText( 'Unknown' ) ).toBeInTheDocument();
+		expect( screen.queryByText( 'Active' ) ).not.toBeInTheDocument();
+		expect( screen.queryByText( 'Restricted' ) ).not.toBeInTheDocument();
 	} );
 } );
