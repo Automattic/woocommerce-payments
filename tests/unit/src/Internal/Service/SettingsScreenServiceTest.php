@@ -708,6 +708,15 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$this->assertSame( $expected, $this->collect_field_ids( $filtered->merged['form']['fields'] ), "Filter {$hook} should populate cards for {$method}." );
 			remove_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] );
 		}
+
+		$fraud_hook = 'get_entity_view_config_woo_settings_payments_woopayments/fraud-protection';
+		$this->assertNotFalse( has_filter( $fraud_hook, [ $service_enabled, 'get_fraud_protection_view_config' ] ) );
+		$fraud_filtered = apply_filters( $fraud_hook, $this->create_config() );
+		$this->assertSame(
+			[ 'fraud_prevention_proxy_support', 'advanced_fraud_protection_settings' ],
+			$this->collect_field_ids( $fraud_filtered->merged['form']['fields'] )
+		);
+		remove_filter( $fraud_hook, [ $service_enabled, 'get_fraud_protection_view_config' ] );
 	}
 
 	public function test_register_entity_fields_registers_with_and_without_built_module(): void {
@@ -820,6 +829,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 								'name'  => 'woopayments/amazon-pay',
 								'label' => 'Amazon Pay',
 							],
+							[
+								'name'  => 'woopayments/fraud-protection',
+								'label' => 'Advanced fraud protection',
+							],
 						],
 						$config['entities'] ?? null
 					);
@@ -834,7 +847,8 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_fraud_protection_view_config_places_every_field(): void {
-		$in_form   = $this->get_fields_in_cards( $this->sut->get_fraud_protection_view_config( $this->create_config() ) );
+		$config    = $this->sut->get_fraud_protection_view_config( $this->create_config() );
+		$in_form   = $this->collect_field_ids( $config->merged['form']['fields'] );
 		$field_ids = array_column( $this->sut->get_fraud_protection_fields(), 'id' );
 		$this->assertSame( [ 'fraud_prevention_proxy_support', 'advanced_fraud_protection_settings' ], $field_ids );
 		$this->assertSame( $field_ids, $in_form );

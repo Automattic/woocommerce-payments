@@ -534,4 +534,58 @@ describe( 'StripeBillingField', () => {
 			)
 		).toBeDisabled();
 	} );
+
+	it( 'clears declineOnAVSFailure when saved level transitions to Basic, but not on initial load', () => {
+		const originalWcpaySettings = ( global as Record< string, unknown > )
+			.wcpaySettings;
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				fraudProtection: { declineOnAVSFailure: true },
+			},
+		};
+		const registry = createMockCoreRegistry( {} );
+
+		try {
+			render(
+				<RegistryProvider value={ registry }>
+					<ProtectionLevelField
+						data={ {
+							current_protection_level: 'basic',
+							advanced_fraud_protection_settings: [],
+						} }
+						onChange={ jest.fn() }
+					/>
+				</RegistryProvider>
+			);
+
+			// Initial resolution to Basic must not clear declineOnAVSFailure.
+			act( () => {
+				registry.dispatch( 'core' ).setSaved( {
+					current_protection_level: 'basic',
+				} );
+			} );
+			expect(
+				wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
+			).toBe( true );
+
+			// Transitioning from Advanced to Basic after a save clears the flag.
+			act( () => {
+				registry.dispatch( 'core' ).setSaved( {
+					current_protection_level: 'advanced',
+				} );
+			} );
+			act( () => {
+				registry.dispatch( 'core' ).setSaved( {
+					current_protection_level: 'basic',
+				} );
+			} );
+
+			expect(
+				wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
+			).toBe( false );
+		} finally {
+			( global as Record< string, unknown > ).wcpaySettings =
+				originalWcpaySettings;
+		}
+	} );
 } );

@@ -14,7 +14,7 @@ import { useNavigate, useParams } from '@wordpress/route';
 import { Button, Notice, Stack } from '@wordpress/ui';
 import { useViewConfig } from '@wordpress/views';
 import { DataForm, useFormValidity } from 'dataviews-settings-screen';
-import type { Field, Form } from 'dataviews-settings-screen';
+import type { Field, Form, FormValidity } from 'dataviews-settings-screen';
 
 /**
  * Internal dependencies
@@ -38,6 +38,46 @@ const getErrorMessage = ( error: unknown, fallback: string ): string =>
 	error.message !== ''
 		? error.message
 		: fallback;
+
+const getFirstValidationError = ( validity: FormValidity ): string | null => {
+	if ( ! validity ) {
+		return null;
+	}
+	for ( const fieldValidity of Object.values( validity ) ) {
+		if ( ! fieldValidity || typeof fieldValidity !== 'object' ) {
+			continue;
+		}
+		if (
+			'children' in fieldValidity &&
+			fieldValidity.children &&
+			typeof fieldValidity.children === 'object'
+		) {
+			const nestedError = getFirstValidationError(
+				fieldValidity.children as FormValidity
+			);
+			if ( nestedError ) {
+				return nestedError;
+			}
+		}
+		for ( const [ key, result ] of Object.entries( fieldValidity ) ) {
+			if ( key === 'children' ) {
+				continue;
+			}
+			if (
+				result &&
+				typeof result === 'object' &&
+				'type' in result &&
+				result.type === 'invalid' &&
+				'message' in result &&
+				typeof result.message === 'string' &&
+				result.message !== ''
+			) {
+				return result.message;
+			}
+		}
+	}
+	return null;
+};
 
 /**
  * Render and save one sub-page, the same way WooCommerce renders the main page.
@@ -81,6 +121,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const registry = useRegistry();
 	const { record, editedRecord, hasEdits, edit, save } =
 		useEntityRecord< Settings >( kind, name, recordId );
+	const registry = useRegistry();
 	const navigate = useNavigate();
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const { form } = useViewConfig( { kind, name } );
@@ -178,9 +219,32 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			return;
 		}
 		setNotice( undefined );
+		const coreSelectors = registry.select( 'core' ) as
+			| {
+					getEntityRecordNonTransientEdits?: (
+						...args: string[]
+					) => Settings;
+					getEntityRecordEdits?: ( ...args: string[] ) => Settings;
+			  }
+			| undefined;
+		const pendingEdits =
+			coreSelectors?.getEntityRecordNonTransientEdits?.(
+				kind,
+				name,
+				recordId
+			) ??
+			coreSelectors?.getEntityRecordEdits?.( kind, name, recordId ) ??
+			{};
+		const rollback = window.wcpaySettingsScreen?.beforeSave?.[ name ]?.(
+			data ?? {},
+			pendingEdits
+		);
 		try {
 			await save();
-			window.wcpaySettingsScreen?.afterSave?.[ name ]?.( data ?? {} );
+			window.wcpaySettingsScreen?.afterSave?.[ name ]?.(
+				data ?? {},
+				pendingEdits
+			);
 			invalidateResolution( 'getEntityRecord', [
 				kind,
 				recordId,
@@ -191,6 +255,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				message: __( 'Settings saved.', 'woocommerce-payments' ),
 			} );
 		} catch ( error ) {
+			rollback?.();
 			setNotice( {
 				status: 'error',
 				message: getErrorMessage(
@@ -231,6 +296,11 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	}, [] );
 	const showLoadError = hasNoticeList && hasLoadError;
 	const showNotice = hasNoticeList && !! notice;
+	const validationError =
+		isReady && hasEdits && ! isValid
+			? getFirstValidationError( validity )
+			: null;
+	const showValidationError = hasNoticeList && !! validationError;
 	const formActions = (
 		<Stack direction="row" gap="sm" justify="end">
 			<Button
@@ -279,7 +349,11 @@ function SubPageForm( { page }: { page: SubPage } ) {
 					tabIndex={ -1 }
 					direction="column"
 					// The list stays mounted to announce notices, so the gap only applies while one shows.
-					gap={ showLoadError || showNotice ? 'lg' : undefined }
+					gap={
+						showLoadError || showNotice || showValidationError
+							? 'lg'
+							: undefined
+					}
 					className="wcpay-settings-screen__subpage"
 				>
 					<Notice.List ref={ noticeListRef }>
@@ -293,6 +367,13 @@ function SubPageForm( { page }: { page: SubPage } ) {
 											'woocommerce-payments'
 										)
 									) }
+								</Notice.Description>
+							</Notice.Root>
+						) }
+						{ showValidationError && (
+							<Notice.Root intent="error" politeness="polite">
+								<Notice.Description>
+									{ validationError }
 								</Notice.Description>
 							</Notice.Root>
 						) }

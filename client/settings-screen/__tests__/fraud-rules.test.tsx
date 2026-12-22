@@ -2,6 +2,7 @@
  * External dependencies
  */
 import React, { useMemo, useState } from 'react';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useFormValidity } from '@wordpress/dataviews';
@@ -9,12 +10,18 @@ import { useFormValidity } from '@wordpress/dataviews';
 /**
  * Internal dependencies
  */
+import { recordEvent } from 'wcpay/tracks';
 import {
 	afterSaveFraudRules,
+	beforeSaveFraudRules,
 	FraudRules,
 	getRulesError,
 	ShopperIPSource,
 } from '../fraud-rules';
+
+jest.mock( 'wcpay/tracks', () => ( {
+	recordEvent: jest.fn(),
+} ) );
 
 const avsRule = {
 	key: 'avs_verification',
@@ -324,6 +331,91 @@ describe( 'FraudRules', () => {
 			current_protection_level: 'advanced',
 		} );
 	} );
+
+	it( 'preserves Standard preset level when toggling a rule on then off with lowercase stored currency and different rule order', async () => {
+		const priceRule = {
+			key: 'purchase_price_threshold',
+			outcome: 'block',
+			check: {
+				key: 'order_total',
+				operator: 'greater_than',
+				value: '100000|usd',
+			},
+		};
+		const initialRules = [ priceRule, avsRule ];
+		const initialData: Record< string, unknown > = {
+			advanced_fraud_protection_settings: initialRules,
+			current_protection_level: 'standard',
+		};
+		let latestData: Record< string, unknown > = initialData;
+		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
+			latestData = { ...latestData, ...edits };
+		} );
+		const { rerender } = render(
+			<FraudRules data={ latestData } onChange={ onChange } />
+		);
+
+		const ipMismatchToggle = screen.getByLabelText(
+			'Enable IP Address Mismatch filter'
+		);
+		await userEvent.click( ipMismatchToggle );
+		rerender( <FraudRules data={ latestData } onChange={ onChange } /> );
+		await userEvent.click( ipMismatchToggle );
+
+		expect( onChange ).toHaveBeenLastCalledWith( {
+			advanced_fraud_protection_settings: initialRules,
+			current_protection_level: 'standard',
+		} );
+	} );
+
+	it( 'disables rule inputs and ignores toggles while the fraud-protection entity is saving', async () => {
+		const originalPath = window.location.pathname + window.location.search;
+		window.history.replaceState(
+			{},
+			'',
+			'/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection'
+		);
+		const isSavingEntityRecord = jest.fn( () => true );
+		const registry = createRegistry();
+		registry.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				isSavingEntityRecord,
+			},
+		} );
+		const onChange = jest.fn();
+
+		try {
+			render(
+				<RegistryProvider value={ registry }>
+					<FraudRules
+						data={ {
+							advanced_fraud_protection_settings: [],
+							current_protection_level: 'basic',
+						} }
+						onChange={ onChange }
+					/>
+				</RegistryProvider>
+			);
+
+			expect( isSavingEntityRecord ).toHaveBeenCalledWith(
+				{},
+				'woo_settings_payments',
+				'woopayments/fraud-protection',
+				'woopayments'
+			);
+			const avsToggle = screen.getByLabelText(
+				'Enable AVS Mismatch filter'
+			);
+			expect( avsToggle ).toBeDisabled();
+			await userEvent.click( avsToggle );
+
+			expect( onChange ).not.toHaveBeenCalled();
+			expect( avsToggle ).not.toBeChecked();
+		} finally {
+			window.history.replaceState( {}, '', originalPath );
+		}
+	} );
 } );
 
 describe( 'ShopperIPSource', () => {
@@ -362,38 +454,81 @@ describe( 'ShopperIPSource', () => {
 	} );
 } );
 
-describe( 'afterSaveFraudRules', () => {
+describe( 'beforeSaveFraudRules and afterSaveFraudRules', () => {
 	const originalWcpaySettings = ( global as Record< string, unknown > )
 		.wcpaySettings;
+
+	beforeEach( () => {
+		( recordEvent as jest.Mock ).mockReset();
+	} );
 
 	afterEach( () => {
 		( global as Record< string, unknown > ).wcpaySettings =
 			originalWcpaySettings;
 	} );
 
-	it( 'only updates declineOnAVSFailure when it was already true', () => {
+	it( 'syncs declineOnAVSFailure only when rules were edited and supports rollback on failure', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
 			accountStatus: {
-				fraudProtection: { declineOnAVSFailure: false },
+				fraudProtection: { declineOnAVSFailure: true },
 			},
 		};
-		afterSaveFraudRules( {
-			advanced_fraud_protection_settings: [ avsRule ],
-		} );
+
+		// Saving only Shopper IP source must not clear declineOnAVSFailure.
+		const noOpRollback = beforeSaveFraudRules(
+			{
+				advanced_fraud_protection_settings: [],
+				fraud_prevention_proxy_support: false,
+			},
+			{ fraud_prevention_proxy_support: false }
+		);
+		expect( noOpRollback ).toBeUndefined();
+		expect(
+			wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
+		).toBe( true );
+
+		// Saving rules updates declineOnAVSFailure before save and rolls back on failure.
+		const rollback = beforeSaveFraudRules(
+			{ advanced_fraud_protection_settings: [] },
+			{ advanced_fraud_protection_settings: [] }
+		);
 		expect(
 			wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
 		).toBe( false );
 
-		wcpaySettings.accountStatus.fraudProtection = {
-			declineOnAVSFailure: true,
-			declineOnCVCFailure: false,
-		};
-		afterSaveFraudRules( {
-			advanced_fraud_protection_settings: [],
-		} );
+		rollback?.();
 		expect(
 			wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
-		).toBe( false );
+		).toBe( true );
+	} );
+
+	it( 'records classic Tracks events only for edited sections after save', () => {
+		afterSaveFraudRules(
+			{
+				advanced_fraud_protection_settings: [ avsRule ],
+				fraud_prevention_proxy_support: false,
+			},
+			{ fraud_prevention_proxy_support: false }
+		);
+		expect( recordEvent ).toHaveBeenCalledTimes( 1 );
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'wcpay_fraud_protection_shopper_ip_source_changed',
+			{ enabled: false }
+		);
+
+		( recordEvent as jest.Mock ).mockReset();
+		afterSaveFraudRules(
+			{
+				advanced_fraud_protection_settings: [ avsRule ],
+				fraud_prevention_proxy_support: true,
+			},
+			{ advanced_fraud_protection_settings: [ avsRule ] }
+		);
+		expect( recordEvent ).toHaveBeenCalledTimes( 1 );
+		expect( recordEvent ).toHaveBeenCalledWith(
+			'wcpay_fraud_protection_advanced_settings_saved',
+			{ settings: JSON.stringify( [ avsRule ] ) }
+		);
 	} );
 } );
 

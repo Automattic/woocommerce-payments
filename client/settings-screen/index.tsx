@@ -9,7 +9,7 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { getFieldParts, FieldParts } from './field-parts';
-import { afterSaveFraudRules } from './fraud-rules';
+import { afterSaveFraudRules, beforeSaveFraudRules } from './fraud-rules';
 import type { Settings } from './shared';
 import './style.scss';
 
@@ -29,7 +29,14 @@ declare global {
 		wcpaySettingsScreen?: {
 			fieldParts: Record< string, FieldParts >;
 			useNavigate?: () => ( options: { to: string } ) => void;
-			afterSave?: Record< string, ( data: Settings ) => void >;
+			beforeSave?: Record<
+				string,
+				( data: Settings, edits: Settings ) => ( () => void ) | void
+			>;
+			afterSave?: Record<
+				string,
+				( data: Settings, edits: Settings ) => void
+			>;
 		};
 	}
 }
@@ -38,6 +45,9 @@ const { kind, baseURL, recordId, entities } = wcpaySettingsScreenConfig;
 const fieldParts = getFieldParts();
 window.wcpaySettingsScreen = {
 	fieldParts,
+	beforeSave: {
+		[ `${ recordId }/fraud-protection` ]: beforeSaveFraudRules,
+	},
 	afterSave: {
 		[ `${ recordId }/fraud-protection` ]: afterSaveFraudRules,
 	},
