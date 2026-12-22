@@ -7,7 +7,6 @@
 
 namespace WCPay\MultiCurrency\Compatibility;
 
-use WCPay\MultiCurrency\Logger;
 use WCPay\MultiCurrency\MultiCurrency;
 
 /**
@@ -33,15 +32,9 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 			 *
 			 * @see https://github.com/Automattic/woocommerce-payments/issues/12228
 			 */
-			if ( function_exists( 'WC_Name_Your_Price' ) ) {
-				$nyp = WC_Name_Your_Price();
-				if ( isset( $nyp->version ) && version_compare( $nyp->version, '4.0.0', '>=' ) ) {
-					return;
-				}
+			if ( self::has_own_multi_currency_support() ) {
+				return;
 			}
-
-			// Drop a cart item whose amount was entered in a currency that is no longer enabled.
-			add_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $this, 'maybe_remove_cart_item' ], 10, 4 );
 
 			// Convert meta prices.
 			add_filter( 'wc_nyp_raw_minimum_price', [ $this, 'get_nyp_prices' ] );
@@ -57,6 +50,21 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 			add_filter( 'wc_nyp_edit_in_cart_args', [ $this, 'edit_in_cart_args' ], 10, 2 );
 			add_filter( 'wc_nyp_get_initial_price', [ $this, 'get_initial_price' ], 10, 3 );
 		}
+	}
+
+	/**
+	 * Whether the active Name Your Price converts its own prices, as it does from version 4.0.0.
+	 *
+	 * @return bool
+	 */
+	public static function has_own_multi_currency_support(): bool {
+		if ( ! function_exists( 'WC_Name_Your_Price' ) ) {
+			return false;
+		}
+
+		$nyp = WC_Name_Your_Price();
+
+		return isset( $nyp->version ) && version_compare( $nyp->version, '4.0.0', '>=' );
 	}
 
 	/**
@@ -89,43 +97,6 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 		}
 
 		return $cart_item;
-	}
-
-	/**
-	 * Removes a cart item whose amount was entered in a currency that is no longer enabled.
-	 *
-	 * The amount cannot be converted, and reading it in another currency would change the price the shopper chose.
-	 *
-	 * @param bool        $remove    Whether the item is already being removed.
-	 * @param string      $_unused_key Cart item key.
-	 * @param array       $values    Cart item values from the session.
-	 * @param \WC_Product $product   The cart item's product.
-	 *
-	 * @return bool
-	 */
-	public function maybe_remove_cart_item( $remove, $_unused_key, $values, $product ) {
-		if ( $remove || ! isset( $values['nyp_original'], $values['nyp_currency'] ) ) {
-			return $remove;
-		}
-
-		$currency_code = $values['nyp_currency'];
-		if ( $currency_code === $this->multi_currency->get_selected_currency()->get_code()
-			|| isset( $this->multi_currency->get_enabled_currencies()[ $currency_code ] ) ) {
-			return false;
-		}
-
-		Logger::notice( sprintf( 'Removed a Name Your Price cart item entered in %s, which is no longer enabled.', $currency_code ) );
-		wc_add_notice(
-			sprintf(
-				/* translators: 1: product name, 2: product URL */
-				__( '%1$s was removed from your cart because its price was entered in a currency this store no longer accepts. You can <a href="%2$s">add it again</a>.', 'woocommerce-payments' ),
-				esc_html( $product->get_name() ),
-				esc_url( $product->get_permalink() )
-			),
-			'notice'
-		);
-
-		return true;
 	}
 
 	/**

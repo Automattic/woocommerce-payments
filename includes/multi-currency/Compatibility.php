@@ -53,13 +53,15 @@ class Compatibility extends BaseCompatibility {
 	 * @return void
 	 */
 	public function init_compatibility_classes() {
+		// Not in WooCommerceNameYourPrice, because Name Your Price 4.0+ removes every hook of that class.
+		if ( $this->is_converting_name_your_price_items() ) {
+			add_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $this, 'maybe_remove_name_your_price_cart_item' ], 10, 4 );
+		}
+
 		// A cart rebuilt from a subscription keeps the subscription's amounts, so it keeps its currency too, even when
-		// only the store currency is enabled. A Name Your Price cart item entered in a currency that was then disabled
-		// must still leave the cart, and one entered in the store currency must keep the amount the shopper entered.
-		// No currency is enabled while Multi-Currency is off, so nothing loads then.
+		// only the store currency is enabled. No currency is enabled while Multi-Currency is off, so nothing loads then.
 		if ( 1 === count( $this->multi_currency->get_enabled_currencies() ) ) {
 			$this->compatibility_classes[] = new WooCommerceSubscriptions( $this->multi_currency, $this->utils );
-			$this->compatibility_classes[] = new WooCommerceNameYourPrice( $this->multi_currency, $this->utils );
 			return;
 		}
 
@@ -74,6 +76,43 @@ class Compatibility extends BaseCompatibility {
 			$this->compatibility_classes[] = new WooCommerceDeposits( $this->multi_currency, $this->utils );
 			$this->compatibility_classes[] = new WooCommercePointsAndRewards( $this->multi_currency, $this->utils );
 		}
+	}
+
+	/**
+	 * Removes a Name Your Price cart item whose amount was entered in a currency that is no longer enabled.
+	 *
+	 * The conversion would throw, and reading the amount in another currency would change the price the shopper chose.
+	 *
+	 * @param bool        $remove      Whether the item is already being removed.
+	 * @param string      $_unused_key Cart item key.
+	 * @param array       $values      Cart item values from the session.
+	 * @param \WC_Product $product     The cart item's product.
+	 *
+	 * @return bool
+	 */
+	public function maybe_remove_name_your_price_cart_item( $remove, $_unused_key, $values, $product ) {
+		if ( $remove || ! isset( $values['nyp_original'], $values['nyp_currency'] ) ) {
+			return $remove;
+		}
+
+		$currency_code = $values['nyp_currency'];
+		if ( $currency_code === $this->multi_currency->get_selected_currency()->get_code()
+			|| isset( $this->multi_currency->get_enabled_currencies()[ $currency_code ] ) ) {
+			return false;
+		}
+
+		Logger::notice( sprintf( 'Removed a Name Your Price cart item entered in %s, which is no longer enabled.', $currency_code ) );
+		wc_add_notice(
+			sprintf(
+				/* translators: 1: product name, 2: product URL */
+				__( '%1$s was removed from your cart because its price was entered in a currency this store no longer accepts. You can <a href="%2$s">add it again</a>.', 'woocommerce-payments' ),
+				esc_html( $product->get_name() ),
+				esc_url( $product->get_permalink() )
+			),
+			'notice'
+		);
+
+		return true;
 	}
 
 	/**
@@ -325,5 +364,23 @@ class Compatibility extends BaseCompatibility {
 		remove_filter( 'woocommerce_order_query', [ $this, 'convert_order_prices' ] );
 
 		return $results;
+	}
+
+	/**
+	 * Whether Name Your Price cart items are converted with Multi-Currency's rates.
+	 *
+	 * Name Your Price 4.0+ converts them whenever Multi-Currency is on. Before 4.0, WooCommerceNameYourPrice does, and it
+	 * loads only with two or more enabled currencies. Otherwise the item's currency may belong to another plugin.
+	 *
+	 * @return bool
+	 */
+	private function is_converting_name_your_price_items(): bool {
+		if ( ! class_exists( 'WC_Name_Your_Price' ) ) {
+			return false;
+		}
+
+		$minimum_currencies = WooCommerceNameYourPrice::has_own_multi_currency_support() ? 1 : 2;
+
+		return count( $this->multi_currency->get_enabled_currencies() ) >= $minimum_currencies;
 	}
 }
