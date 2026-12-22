@@ -243,6 +243,106 @@ describe( 'WCPayAPI', () => {
 		} );
 	} );
 
+	describe( 'shared Stripe instances', () => {
+		const PUBLISHABLE_KEY = 'pk_test_123';
+		const ACCOUNT_ID = 'acct_1';
+
+		beforeEach( () => {
+			addStripeJsTag( 'https://js.stripe.com/v3/' );
+			window.Stripe = jest.fn( function ( key, options ) {
+				this.key = key;
+				this.options = options;
+			} );
+		} );
+
+		afterEach( () => {
+			jest.restoreAllMocks();
+			window.Stripe = undefined;
+			delete window.wcpayStripeInstances;
+			document.getElementById( 'stripe-js' )?.remove();
+		} );
+
+		test( 'createStripe still returns a new instance on every call', () => {
+			const api = new WCPayAPI( {}, request );
+
+			expect( api.createStripe( PUBLISHABLE_KEY, 'en' ) ).not.toBe(
+				api.createStripe( PUBLISHABLE_KEY, 'en' )
+			);
+		} );
+
+		test( 'API objects with the same options share one instance', async () => {
+			const options = {
+				publishableKey: PUBLISHABLE_KEY,
+				accountId: ACCOUNT_ID,
+				locale: 'en',
+			};
+			const checkoutApi = new WCPayAPI( options, request );
+			const expressCheckoutApi = new WCPayAPI( { ...options }, request );
+
+			const first = await checkoutApi.getStripe();
+			const second =
+				await expressCheckoutApi.loadStripeForExpressCheckout();
+
+			expect( second ).toBe( first );
+			expect( window.Stripe ).toHaveBeenCalledTimes( 1 );
+		} );
+
+		test.each( [
+			[ 'another account', { accountId: 'acct_2' } ],
+			[ 'another locale', { locale: 'fr' } ],
+			[ 'the Link beta', { isStripeLinkEnabled: true } ],
+			[ 'the platform', { forceNetworkSavedCards: true } ],
+		] )( 'gives %s its own instance', async ( _, differentOption ) => {
+			// Only v3 gets the Link beta.
+			window.Stripe.version = 3;
+			const options = {
+				publishableKey: PUBLISHABLE_KEY,
+				accountId: ACCOUNT_ID,
+				locale: 'en',
+			};
+
+			const first = await new WCPayAPI( options, request ).getStripe();
+			const second = await new WCPayAPI(
+				{ ...options, ...differentOption },
+				request
+			).getStripe();
+
+			expect( second ).not.toBe( first );
+		} );
+
+		test( 'checks the Stripe.js origin again before sharing an instance', () => {
+			jest.spyOn( console, 'warn' ).mockImplementation( () => {} );
+			const options = { publishableKey: PUBLISHABLE_KEY };
+			new WCPayAPI( options, request ).__getStripe();
+
+			document.getElementById( 'stripe-js' ).src =
+				'https://js.evil.example/v3/';
+
+			expect( () =>
+				new WCPayAPI( options, request ).__getStripe()
+			).toThrow( 'Stripe.js provenance check failed.' );
+		} );
+
+		test( 'replaces a registry of another shape', async () => {
+			window.wcpayStripeInstances = {};
+
+			await new WCPayAPI( {}, request ).getStripe();
+
+			expect( window.wcpayStripeInstances ).toBeInstanceOf( Map );
+		} );
+
+		test( 'creates a new instance after another Stripe.js replaces window.Stripe', async () => {
+			const options = { publishableKey: PUBLISHABLE_KEY };
+			const first = await new WCPayAPI( options, request ).getStripe();
+
+			window.Stripe = jest.fn();
+			const second = await new WCPayAPI( options, request ).getStripe();
+
+			expect( second ).not.toBe( first );
+			expect( second ).toBeInstanceOf( window.Stripe );
+		} );
+	} );
+
 	describe( '__getStripe betas', () => {
 		const PUBLISHABLE_KEY = 'pk_test_123';
 
