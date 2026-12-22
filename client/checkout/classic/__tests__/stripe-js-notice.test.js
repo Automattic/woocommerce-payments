@@ -355,6 +355,35 @@ describe( 'Stripe.js slow to load', () => {
 
 			expect( getNotice( cardElement ) ).toBeNull();
 		} );
+
+		test( 'shows the notice 10 s after page load when the page is still loading', () => {
+			startStripeJsSlowNotice( [ cardElement ] );
+
+			jest.advanceTimersByTime( 9999 );
+			expect( getNotice( cardElement ) ).toBeNull();
+
+			jest.advanceTimersByTime( 1 );
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+		} );
+
+		test( 'cancelling while waiting for the page to load prevents the notice', () => {
+			const cancel = startStripeJsSlowNotice( [ cardElement ] );
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+
+			cancel();
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+			finishPageLoad();
+
+			expect( getNotice( cardElement ) ).toBeNull();
+		} );
+
+		test( 'shows the notice after 5 s when the page has already loaded', () => {
+			finishPageLoad();
+
+			showSlowNotice( cardElement );
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+		} );
 	} );
 
 	test( 'clears the notice when the element mounts late', async () => {
