@@ -4,7 +4,6 @@
  */
 import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
-import { debounce } from 'lodash';
 import {
 	addAction,
 	removeAction,
@@ -54,6 +53,7 @@ import ExpressCheckoutOrderApi from '../order-api';
 import ExpressCheckoutCartApi from '../cart-api';
 import { getConfig } from 'wcpay/utils/checkout';
 import expressCheckoutButtonUi from './button-ui';
+import debounce from './debounce';
 import {
 	transformCartDataForDisplayItems,
 	transformCartDataForShippingRates,
@@ -72,6 +72,7 @@ let latestForcedRefreshId = 0;
 // The overlay says nothing to screen-reader users, so a rejected tap is announced.
 // Leading-edge debounce: one announcement per burst of taps.
 const announceRefreshInProgress = debounce(
+	1000,
 	() =>
 		speak(
 			__(
@@ -80,8 +81,7 @@ const announceRefreshInProgress = debounce(
 			),
 			'assertive'
 		),
-	1000,
-	{ leading: true, trailing: false }
+	true
 );
 
 const fetchNewCartData = async () => {

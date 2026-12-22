@@ -1020,20 +1020,41 @@ class WC_Payments_Utils {
 	public static function is_any_bnpl_method_available( array $enabled_methods, string $country_code, string $currency_code, float $price ): bool {
 		$price_in_cents = $price;
 
-		foreach ( $enabled_methods as $method ) {
-			$limits = self::get_bnpl_limits_per_currency( $method );
-
-			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
-				$min_amount = $limits[ $currency_code ][ $country_code ]['min'];
-				$max_amount = $limits[ $currency_code ][ $country_code ]['max'];
-
-				if ( $price_in_cents >= $min_amount && $price_in_cents <= $max_amount ) {
-					return true;
-				}
+		foreach ( self::get_bnpl_amount_ranges( $enabled_methods, $country_code, $currency_code ) as $range ) {
+			if ( $price_in_cents >= $range['min'] && $price_in_cents <= $range['max'] ) {
+				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/**
+	 * Get the amount ranges the given BNPL methods accept for a country and currency.
+	 *
+	 * A price is eligible for BNPL when any range holds it (see `is_any_bnpl_method_available()`).
+	 * Methods without limits for the country and currency are left out.
+	 *
+	 * @param array  $enabled_methods Array of enabled BNPL methods.
+	 * @param string $country_code    Country code.
+	 * @param string $currency_code   Currency code.
+	 * @return array<int, array{min:int, max:int}> The ranges, in the smallest currency unit.
+	 */
+	public static function get_bnpl_amount_ranges( array $enabled_methods, string $country_code, string $currency_code ): array {
+		$ranges = [];
+
+		foreach ( $enabled_methods as $method ) {
+			$limits = self::get_bnpl_limits_per_currency( $method );
+
+			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
+				$ranges[] = [
+					'min' => $limits[ $currency_code ][ $country_code ]['min'],
+					'max' => $limits[ $currency_code ][ $country_code ]['max'],
+				];
+			}
+		}
+
+		return $ranges;
 	}
 
 	/**
@@ -1045,14 +1066,7 @@ class WC_Payments_Utils {
 	 * @return bool True if any BNPL method is available, false otherwise.
 	 */
 	public static function is_any_bnpl_supporting_country( array $enabled_methods, string $country_code, string $currency_code ): bool {
-		foreach ( $enabled_methods as $method ) {
-			$limits = self::get_bnpl_limits_per_currency( $method );
-			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return [] !== self::get_bnpl_amount_ranges( $enabled_methods, $country_code, $currency_code );
 	}
 
 	/**
@@ -1343,6 +1357,22 @@ class WC_Payments_Utils {
 	 */
 	public static function is_hpos_tables_usage_enabled() {
 		return class_exists( '\Automattic\WooCommerce\Utilities\OrderUtil' ) && \Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled();
+	}
+
+	/**
+	 * Script dependencies every WooPayments bundle gets on this WordPress version, on top of its own.
+	 *
+	 * The bundles call `Object.hasOwn()` (in their webpack runtime) and `Array.prototype.at()`, which browsers
+	 * released before 2022 lack. Up to WordPress 6.3, `wp-polyfill` adds them to those browsers. From 6.4 it holds
+	 * nothing the bundles use, so they don't depend on it.
+	 *
+	 * Once WooPayments requires WordPress 6.4 or newer, this always returns an empty array: deprecate it then, and
+	 * drop its calls from the two `register_script_with_dependencies()` methods.
+	 *
+	 * @return string[] Script handles.
+	 */
+	public static function get_bundle_polyfill_dependencies(): array {
+		return version_compare( get_bloginfo( 'version' ), '6.4', '<' ) ? [ 'wp-polyfill' ] : [];
 	}
 
 	/**

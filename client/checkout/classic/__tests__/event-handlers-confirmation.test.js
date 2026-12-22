@@ -21,7 +21,6 @@ jest.mock( '../3ds-flow-handling', () => ( {
 	showAuthenticationModalIfRequired: jest.fn(),
 } ) );
 jest.mock( '../swap-dark-icons', () => ( { swapDarkIcons: jest.fn() } ) );
-jest.mock( '../../utils/upe', () => ( { isLinkEnabled: jest.fn() } ) );
 jest.mock( 'fraud-scripts', () => jest.fn() );
 jest.mock( 'wcpay/checkout/api', () => jest.fn() );
 jest.mock( 'wcpay/checkout/woopay/email-input-iframe', () => ( {
