@@ -629,4 +629,11 @@ export const processPayment = (
 	return false;
 };
 
+/**
+ * Makes the next submission create a payment method, even if the last one never reached `processPayment()`.
+ */
+export const resetCheckoutCompleted = () => {
+	hasCheckoutCompleted = false;
+};
+
 export { isMissingRequiredAddressFieldsForBNPL };

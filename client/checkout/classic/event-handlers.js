@@ -11,12 +11,14 @@ import {
 	hasPaymentMethodCountryRestrictions,
 	togglePaymentMethodForCountry,
 	isBillingInformationMissing,
+	removePaymentMethodFromForm,
 } from './upe-utils';
 import {
 	processPayment,
 	processPaymentIfNotUsingSavedMethod,
 	mountStripePaymentElements,
 	restoreStripeJsSlowNotices,
+	resetCheckoutCompleted,
 	renderTerms,
 	updateLinkEmail,
 	createAndConfirmSetupIntent,
@@ -77,6 +79,12 @@ jQuery( function ( $ ) {
 	confirmPaymentIfRequired();
 
 	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
+	$( document.body ).on( 'checkout_error', () => {
+		// A later attempt that skips the card step would otherwise submit, and charge, the card from the failed one.
+		removePaymentMethodFromForm( $forms );
+		// A resubmit that skipped the card step leaves this flag set, and the next attempt would skip it too.
+		resetCheckoutCompleted();
+	} );
 
 	$( document.body ).on( 'updated_checkout', () => {
 		swapDarkIcons();
