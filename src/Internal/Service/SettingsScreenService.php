@@ -12,7 +12,6 @@ use WC_Payments;
 use WC_Payments_Utils;
 use WP_REST_Request;
 use WP_REST_Response;
-use WP_Error;
 
 /**
  * Adds the WooPayments settings to WooCommerce's experimental payment settings screen.
@@ -146,9 +145,9 @@ class SettingsScreenService {
 	 * Reads or saves settings through the existing settings route, returning the saved record.
 	 *
 	 * @param WP_REST_Request $request The request.
-	 * @return WP_REST_Response|WP_Error
+	 * @return WP_REST_Response
 	 */
-	public function handle_settings_request( WP_REST_Request $request ) {
+	public function handle_settings_request( WP_REST_Request $request ): WP_REST_Response {
 		if ( ! in_array( $request->get_method(), [ 'POST', 'PUT', 'PATCH' ], true ) ) {
 			$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings' ) );
 		} else {
@@ -161,7 +160,7 @@ class SettingsScreenService {
 		}
 
 		if ( $response->is_error() ) {
-			return $this->response_to_error( $response );
+			return $this->format_error_response( $response );
 		}
 
 		return $this->format_record( $response );
@@ -468,26 +467,28 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Converts an error REST response to a WP_Error, preserving plain `{ server_error }` payloads
-	 * that `WP_REST_Response::as_error()` would otherwise flatten into an empty 500.
+	 * Normalises plain `{ server_error }` error payloads in place so response status, headers and extra error data survive.
 	 *
 	 * @param WP_REST_Response $response Error response from the delegated route.
-	 * @return WP_Error|null
+	 * @return WP_REST_Response
 	 */
-	private function response_to_error( WP_REST_Response $response ): ?WP_Error {
+	private function format_error_response( WP_REST_Response $response ): WP_REST_Response {
 		$data = $response->get_data();
 		if ( is_array( $data ) && isset( $data['server_error'] ) && ! isset( $data['code'] ) ) {
-			return new WP_Error(
-				'wcpay_server_error',
-				(string) $data['server_error'],
-				[ 'status' => $response->get_status() ]
+			$extra = array_diff_key( $data, [ 'server_error' => true ] );
+			$response->set_data(
+				[
+					'code'    => 'wcpay_server_error',
+					'message' => (string) $data['server_error'],
+					'data'    => array_merge( $extra, [ 'status' => $response->get_status() ] ),
+				]
 			);
 		}
-		return $response->as_error();
+		return $response;
 	}
 
 	/**
-	 * Formats a settings response as the pages' record, unwrapping nested REST responses from saves.
+	 * Formats a settings response as the pages' record in place, preserving status and headers.
 	 *
 	 * @param WP_REST_Response $response Response from the delegated settings route.
 	 * @return WP_REST_Response
@@ -503,7 +504,8 @@ class SettingsScreenService {
 				$data[ $field ] = (int) $data[ $field ];
 			}
 		}
-		return new WP_REST_Response( array_merge( $data, [ 'id' => self::SCREEN_ID ] ) );
+		$response->set_data( array_merge( $data, [ 'id' => self::SCREEN_ID ] ) );
+		return $response;
 	}
 
 	/**

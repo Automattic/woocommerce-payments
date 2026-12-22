@@ -628,9 +628,16 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 			return $fraud_protection_update;
 		}
 
+		// Save fraud rules to the server before writing local options so a failed server request
+		// cannot leave manual capture, Stripe Billing, or other local settings half-updated.
+		if ( null !== $fraud_protection_update ) {
+			$this->update_fraud_protection_settings( $fraud_protection_update['level'], $fraud_protection_update['ruleset'] );
+		}
+
 		$this->update_is_wcpay_enabled( $request );
 		$this->update_enabled_payment_methods( $request );
 		$this->update_is_manual_capture_enabled( $request );
+		$this->update_is_stripe_billing_enabled( $request );
 		$this->update_is_test_mode_enabled( $request );
 		$this->update_is_debug_log_enabled( $request );
 		$this->update_is_multi_currency_enabled( $request );
@@ -645,13 +652,7 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 		$this->update_woopay_custom_message( $request );
 		$this->track_woopay_enabled_locations( $request );
 		$this->update_express_checkout_location_methods( $request );
-		// Note: Both "current_protection_level" and "advanced_fraud_protection_settings"
-		// are validated above and saved together here.
-		if ( null !== $fraud_protection_update ) {
-			$this->update_fraud_protection_settings( $fraud_protection_update['level'], $fraud_protection_update['ruleset'] );
-		}
 		$this->update_fraud_prevention_proxy_support( $request );
-		$this->update_is_stripe_billing_enabled( $request );
 
 		$update_account_result = $this->update_account( $request );
 
@@ -734,23 +735,23 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 			if ( $is_manual_capture_active ) {
 				$payment_method_ids_to_enable = $this->filter_manual_capture_payment_methods( $payment_method_ids_to_enable );
 			}
+
+			$available_payment_methods = $this->wcpay_gateway->get_upe_available_payment_methods();
+
+			$payment_method_ids_to_enable = array_values(
+				array_filter(
+					$payment_method_ids_to_enable,
+					function ( $payment_method ) use ( $available_payment_methods ) {
+						return in_array( $payment_method, $available_payment_methods, true );
+					}
+				)
+			);
+
+			// The list is now restricted to available methods, i.e. those the account has fees for
+			// (see get_upe_available_payment_methods). So the capability request below is already
+			// scoped to fee-backed methods and doesn't need to re-check fees itself.
+			$this->request_unrequested_payment_methods( $payment_method_ids_to_enable );
 		}
-
-		$available_payment_methods = $this->wcpay_gateway->get_upe_available_payment_methods();
-
-		$payment_method_ids_to_enable = array_values(
-			array_filter(
-				$payment_method_ids_to_enable,
-				function ( $payment_method ) use ( $available_payment_methods ) {
-					return in_array( $payment_method, $available_payment_methods, true );
-				}
-			)
-		);
-
-		// The list is now restricted to available methods, i.e. those the account has fees for
-		// (see get_upe_available_payment_methods). So the capability request below is already
-		// scoped to fee-backed methods and doesn't need to re-check fees itself.
-		$this->request_unrequested_payment_methods( $payment_method_ids_to_enable );
 
 		$active_payment_methods   = $this->wcpay_gateway->get_upe_enabled_payment_method_ids();
 		$disabled_payment_methods = array_diff( $active_payment_methods, $payment_method_ids_to_enable );
@@ -1340,18 +1341,24 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 			return null;
 		}
 
-		$stored_level     = (string) $this->wcpay_gateway->get_option( 'current_protection_level' );
-		$protection_level = $has_level ? $request->get_param( 'current_protection_level' ) : $stored_level;
-
-		if ( ! in_array( $protection_level, [ 'basic', 'standard', 'high', 'advanced' ], true ) ) {
-			if ( $has_level ) {
+		$valid_levels = [ 'basic', 'standard', 'high', 'advanced' ];
+		if ( $has_level ) {
+			$protection_level = $request->get_param( 'current_protection_level' );
+			if ( ! in_array( $protection_level, $valid_levels, true ) ) {
 				return new WP_Error(
 					'rest_invalid_param',
 					__( 'Invalid fraud protection level.', 'woocommerce-payments' ),
 					[ 'status' => 400 ]
 				);
 			}
-			return null;
+		}
+
+		$stored_level = (string) $this->wcpay_gateway->get_option( 'current_protection_level' );
+		if ( ! $has_level ) {
+			$protection_level = $stored_level;
+			if ( ! in_array( $protection_level, $valid_levels, true ) ) {
+				return null;
+			}
 		}
 
 		if ( 'advanced' !== $protection_level ) {
@@ -1361,6 +1368,15 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 					__( 'Advanced fraud protection rules require the advanced protection level.', 'woocommerce-payments' ),
 					[ 'status' => 400 ]
 				);
+			}
+
+			// Classic settings echoes fallback level + 'error' when the fraud fetch failed and its fieldset is disabled.
+			if ( $has_rules && 'error' === $request->get_param( 'advanced_fraud_protection_settings' ) ) {
+				return null;
+			}
+
+			if ( ! $has_rules && $protection_level === $stored_level ) {
+				return null;
 			}
 
 			switch ( $protection_level ) {
@@ -1398,7 +1414,15 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 			return null;
 		}
 
-		if ( ! is_array( $received_ruleset ) || empty( $received_ruleset ) || ! Fraud_Risk_Tools::is_valid_ruleset_array( $received_ruleset ) ) {
+		if ( is_array( $received_ruleset ) && empty( $received_ruleset ) ) {
+			return new WP_Error(
+				'wcpay_invalid_fraud_ruleset',
+				__( 'At least one risk filter needs to be enabled for advanced protection.', 'woocommerce-payments' ),
+				[ 'status' => 400 ]
+			);
+		}
+
+		if ( ! is_array( $received_ruleset ) || ! Fraud_Risk_Tools::is_valid_ruleset_array( $received_ruleset ) ) {
 			return new WP_Error(
 				'wcpay_invalid_fraud_ruleset',
 				__( 'Invalid ruleset configuration.', 'woocommerce-payments' ),

@@ -190,7 +190,18 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 
 	public function test_save_preserves_plain_server_error_status_and_message(): void {
 		$this->stub_settings_route(
-			static fn() => new WP_REST_Response( [ 'server_error' => 'Account update rejected' ], 400 ),
+			static function () {
+				$response = new WP_REST_Response(
+					[
+						'server_error' => 'Account update rejected',
+						'field'        => 'account_business_support_phone',
+						'status'       => 'ignored',
+					],
+					400
+				);
+				$response->header( 'Retry-After', '30' );
+				return $response;
+			},
 			'POST'
 		);
 
@@ -200,8 +211,66 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$response = rest_do_request( $request );
 
 		$this->assertSame( 400, $response->get_status() );
+		$this->assertSame( '30', $response->get_headers()['Retry-After'] ?? null );
 		$this->assertSame( 'wcpay_server_error', $response->get_data()['code'] );
 		$this->assertSame( 'Account update rejected', $response->get_data()['message'] );
+		$this->assertSame(
+			[
+				'field'  => 'account_business_support_phone',
+				'status' => 400,
+			],
+			$response->get_data()['data']
+		);
+	}
+
+	public function test_preserves_custom_status_headers_and_error_data_from_delegated_route(): void {
+		$this->stub_settings_route(
+			static function () {
+				$response = new WP_REST_Response( [ 'is_debug_log_enabled' => true ], 202 );
+				$response->header( 'X-WCPay-Accepted', '1' );
+				return $response;
+			},
+			'POST'
+		);
+
+		$save_request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
+		$save_request->set_body_params( [ 'is_debug_log_enabled' => true ] );
+		$save_response = rest_do_request( $save_request );
+
+		$this->assertSame( 202, $save_response->get_status() );
+		$this->assertSame( '1', $save_response->get_headers()['X-WCPay-Accepted'] ?? null );
+		$this->assertSame( 'woopayments', $save_response->get_data()['id'] );
+
+		$this->stub_settings_route(
+			static function () {
+				$response = new WP_REST_Response(
+					[
+						'code'    => 'rate_limited',
+						'message' => 'Too many requests',
+						'data'    => [
+							'status'      => 429,
+							'retry_after' => 45,
+						],
+					],
+					429
+				);
+				$response->header( 'Retry-After', '45' );
+				return $response;
+			},
+			'POST'
+		);
+
+		$error_response = rest_do_request( $save_request );
+		$this->assertSame( 429, $error_response->get_status() );
+		$this->assertSame( '45', $error_response->get_headers()['Retry-After'] ?? null );
+		$this->assertSame( 'rate_limited', $error_response->get_data()['code'] );
+		$this->assertSame(
+			[
+				'status'      => 429,
+				'retry_after' => 45,
+			],
+			$error_response->get_data()['data']
+		);
 	}
 
 	public function test_returns_error_when_settings_route_fails(): void {

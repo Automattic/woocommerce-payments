@@ -134,8 +134,11 @@ class Fraud_Risk_Tools {
 	 * @return  bool           Whether if the given array is a ruleset, or not.
 	 */
 	public static function is_valid_ruleset_array( array $ruleset ) {
+		if ( array_values( $ruleset ) !== $ruleset ) {
+			return false;
+		}
 		foreach ( $ruleset as $rule ) {
-			if ( ! Rule::validate_array( $rule ) ) {
+			if ( ! is_array( $rule ) || ! Rule::validate_array( $rule ) ) {
 				return false;
 			}
 		}

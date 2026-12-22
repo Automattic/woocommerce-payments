@@ -119,22 +119,25 @@ class Check {
 			return false;
 		}
 		if ( in_array( $data['operator'], self::$list_operators, true ) ) {
-			// This should be a checklist, and should have checks.
-			if ( ! isset( $data['checks'] ) || empty( $data['checks'] ) ) {
+			// This should be a checklist, and should have a list of checks.
+			if ( ! isset( $data['checks'] ) || ! is_array( $data['checks'] ) || empty( $data['checks'] ) || array_values( $data['checks'] ) !== $data['checks'] ) {
 				return false;
 			}
 			// Validate child checks.
 			foreach ( $data['checks'] as $check ) {
-				if ( ! self::validate_array( $check ) ) {
+				if ( ! is_array( $check ) || ! self::validate_array( $check ) ) {
 					return false;
 				}
 			}
 		} elseif ( in_array( $data['operator'], self::$check_operators, true ) ) {
-			// This should be a single check, and should have key and value.
+			// This should be a single check, and should have key and value (without nested checks).
+			if ( isset( $data['checks'] ) ) {
+				return false;
+			}
 			if ( ! isset( $data['value'] ) ) {
 				return false;
 			}
-			if ( ! isset( $data['key'] ) ) {
+			if ( ! isset( $data['key'] ) || ! is_string( $data['key'] ) ) {
 				return false;
 			}
 		} else {
