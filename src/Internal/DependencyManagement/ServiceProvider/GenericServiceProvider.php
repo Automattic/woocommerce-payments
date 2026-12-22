@@ -42,6 +42,7 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		DisputeReadinessService::class,
 		PaymentMethodCapabilityRequestService::class,
 		AdminRedirectService::class,
+		SessionService::class,
 		TranslationsLoader::class,
 		KlarnaAutoEnablementService::class,
 	];
