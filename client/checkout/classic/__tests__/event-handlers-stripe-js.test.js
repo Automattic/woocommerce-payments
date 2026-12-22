@@ -24,6 +24,7 @@ jest.mock( '../payment-processing', () => ( {
 	processPaymentIfNotUsingSavedMethod: jest.fn(),
 	mountStripePaymentElements: jest.fn(),
 	restoreStripeJsSlowNotices: jest.fn(),
+	resetCheckoutCompleted: jest.fn(),
 	renderTerms: jest.fn(),
 	updateLinkEmail: jest.fn(),
 	createAndConfirmSetupIntent: jest.fn(),
