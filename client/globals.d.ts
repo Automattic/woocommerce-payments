@@ -129,6 +129,9 @@ declare global {
 		storeName: string;
 		isNextDepositNoticeDismissed: boolean;
 		isInstantDepositNoticeDismissed: boolean;
+		klarnaAutoEnablementNotice?: {
+			pluginVersion: string;
+		} | null;
 		instantDepositsPreviouslyEligible: boolean;
 		isConnectionSuccessModalDismissed: boolean;
 		trackingInfo?: {
@@ -302,6 +305,7 @@ declare global {
 				required: boolean;
 			}
 		>;
+		enabledBillingFieldsCountry: string;
 		storeCountry: string;
 		isExpressCheckoutInPaymentMethodsEnabled: boolean;
 		stylesCacheVersion: string;

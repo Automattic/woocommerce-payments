@@ -14,6 +14,7 @@ use WCPay\Core\Server\Request;
 use WCPay\Database_Cache;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Method_Definitions;
 use WCPay\Inline_Script_Payloads\Woo_Payments_Payment_Methods_Config;
+use WCPay\Internal\Service\KlarnaAutoEnablementService;
 use WCPay\Logger;
 use WCPay\PaymentMethods\Configs\Definitions\LinkDefinition;
 use WCPay\WooPay\WooPay_Utilities;
@@ -1107,6 +1108,7 @@ class WC_Payments_Admin {
 			'isInstantDepositNoticeDismissed'    => get_option( 'wcpay_instant_deposit_notice_dismissed', false ),
 			'instantDepositsPreviouslyEligible'  => get_option( 'wcpay_instant_deposits_previously_eligible', false ),
 			'dismissedDuplicateNotices'          => get_option( 'wcpay_duplicate_payment_method_notices_dismissed', [] ),
+			'klarnaAutoEnablementNotice'         => $this->get_klarna_auto_enablement_notice(),
 			'isConnectionSuccessModalDismissed'  => get_option( WC_Payments_Onboarding_Service::ONBOARDING_CONNECTION_SUCCESS_MODAL_OPTION, false ),
 			'isOverviewSurveySubmitted'          => get_option( 'wcpay_survey_payment_overview_submitted', false ),
 			'trackingInfo'                       => $this->account->get_tracking_info(),
@@ -1154,6 +1156,20 @@ class WC_Payments_Admin {
 		 * @since 7.8.0
 		 */
 		return apply_filters( 'wcpay_plugins_page_js_settings', $plugins_page_settings );
+	}
+
+	/**
+	 * Returns the data of the notices telling merchants that Klarna was turned on automatically, if they should show.
+	 *
+	 * @return array|null
+	 */
+	private function get_klarna_auto_enablement_notice(): ?array {
+		try {
+			return wcpay_get_container()->get( KlarnaAutoEnablementService::class )->get_notice_data();
+		} catch ( \Throwable $e ) {
+			Logger::error( 'Failed to get the Klarna auto-enablement notice: ' . $e->getMessage() );
+			return null;
+		}
 	}
 
 	/**

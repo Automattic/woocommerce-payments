@@ -30,6 +30,7 @@ class WC_REST_Payments_Settings_Option_Controller extends WC_Payments_REST_Contr
 		'wcpay_duplicate_payment_method_notices_dismissed' => 'array',
 		'wcpay_instant_deposit_notice_dismissed'           => 'bool',
 		'wcpay_exit_survey_last_shown'                     => 'string',
+		'wcpay_klarna_auto_enablement_promo_dismissed'     => 'bool',
 	];
 
 	/**
