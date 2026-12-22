@@ -300,6 +300,102 @@ describe( 'Stripe.js slow to load', () => {
 		expect( getNotice( cardElement ) ).toBeNull();
 	} );
 
+	describe( 'while an async Stripe.js is still downloading', () => {
+		let readyState;
+
+		// The download holds back the window's load event.
+		beforeEach( () => {
+			const tag = document.createElement( 'script' );
+			tag.id = 'stripe-js';
+			tag.async = true;
+			tag.setAttribute( 'src', 'https://js.stripe.com/v3/' );
+			document.head.appendChild( tag );
+			readyState = jest
+				.spyOn( document, 'readyState', 'get' )
+				.mockReturnValue( 'loading' );
+		} );
+
+		afterEach( () => {
+			readyState.mockRestore();
+		} );
+
+		const finishPageLoad = () => {
+			readyState.mockReturnValue( 'complete' );
+			window.dispatchEvent( new Event( 'load' ) );
+		};
+
+		test( 'waits for the page to load before showing the notice', async () => {
+			startStripeJsSlowNotice( [ cardElement ] );
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+			jest.useRealTimers();
+			await processPayment( apiMock, checkoutForm, 'card' );
+			await new Promise( ( resolve ) => setImmediate( resolve ) );
+
+			expect( getNotice( cardElement ) ).toBeNull();
+			expect( speak ).not.toHaveBeenCalled();
+			expect( showErrorCheckout ).toHaveBeenCalledWith(
+				'The payment details are still loading. Please try again in a moment.'
+			);
+
+			finishPageLoad();
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+			expect( speak ).toHaveBeenCalledWith(
+				getNotice( cardElement ).textContent,
+				'assertive'
+			);
+		} );
+
+		test( 'shows no notice when Stripe.js arrives before the page loads', () => {
+			startStripeJsSlowNotice( [ cardElement ] );
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+
+			window.Stripe = jest.fn();
+			finishPageLoad();
+
+			expect( getNotice( cardElement ) ).toBeNull();
+		} );
+
+		test( 'shows the notice 10 s after page load when the page is still loading', () => {
+			// Starting late tells the cap apart from a second 5 s wait.
+			jest.advanceTimersByTime( 2000 );
+			startStripeJsSlowNotice( [ cardElement ] );
+
+			jest.advanceTimersByTime( 7999 );
+			expect( getNotice( cardElement ) ).toBeNull();
+
+			jest.advanceTimersByTime( 1 );
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+		} );
+
+		test( 'cancelling while waiting for the page to load prevents the notice', () => {
+			const cancel = startStripeJsSlowNotice( [ cardElement ] );
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+
+			cancel();
+			jest.advanceTimersByTime( stripeJsSlowLoadMs );
+			finishPageLoad();
+
+			expect( getNotice( cardElement ) ).toBeNull();
+		} );
+
+		test( 'shows the notice after 5 s when the tag is blocking', () => {
+			document.querySelector( 'script#stripe-js' ).async = false;
+
+			showSlowNotice( cardElement );
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+		} );
+
+		test( 'shows the notice after 5 s when the page has already loaded', () => {
+			finishPageLoad();
+
+			showSlowNotice( cardElement );
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
+		} );
+	} );
+
 	test( 'clears the notice when the element mounts late', async () => {
 		showSlowNotice( cardElement );
 
@@ -833,54 +929,17 @@ describe( 'Stripe.js slow to load', () => {
 
 	describe( 'mounting every method', () => {
 		test( 'mounts each method and cancels the notice', async () => {
-			const onMounted = jest.fn();
-
 			await mountStripePaymentElements(
 				apiMock,
 				[ cardElement, idealElement ],
-				'shortcode_checkout',
-				onMounted
+				'shortcode_checkout'
 			);
 			jest.advanceTimersByTime( stripeJsSlowLoadMs );
 
 			expect( mockMountFunction ).toHaveBeenCalledWith( cardElement );
 			expect( mockMountFunction ).toHaveBeenCalledWith( idealElement );
-			expect( onMounted ).toHaveBeenCalledWith( cardElement );
-			expect( onMounted ).toHaveBeenCalledWith( idealElement );
 			expect( getNotice( cardElement ) ).toBeNull();
 			expect( getNotice( idealElement ) ).toBeNull();
-		} );
-
-		// onMounted applies the method's country restriction, which a box
-		// that already holds the element still needs.
-		test( 'calls onMounted for a box that already holds the element', async () => {
-			const onMounted = jest.fn();
-			await mountStripePaymentElement( apiMock, cardElement );
-
-			await mountStripePaymentElements(
-				apiMock,
-				[ cardElement ],
-				'shortcode_checkout',
-				onMounted
-			);
-
-			expect( mockMountFunction ).toHaveBeenCalledTimes( 1 );
-			expect( onMounted ).toHaveBeenCalledWith( cardElement );
-		} );
-
-		test( 'calls onMounted for a box removed from the page', async () => {
-			const onMounted = jest.fn();
-			cardElement.remove();
-
-			await mountStripePaymentElements(
-				apiMock,
-				[ cardElement ],
-				'shortcode_checkout',
-				onMounted
-			);
-
-			expect( mockMountFunction ).not.toHaveBeenCalled();
-			expect( onMounted ).toHaveBeenCalledWith( cardElement );
 		} );
 
 		test( 'an early Stripe.js wait failure without Stripe.js still shows the notice after 5 s', async () => {

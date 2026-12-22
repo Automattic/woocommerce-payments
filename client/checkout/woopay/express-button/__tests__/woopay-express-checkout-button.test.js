@@ -556,6 +556,31 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		expect( expressCheckoutIframe ).not.toHaveBeenCalled();
 	} );
 
+	test.each( [
+		[ 'does not initialize', true, 0, false ],
+		[ 'initializes', false, 1, true ],
+	] )(
+		'%s first-party auth when `isPreview` is %s',
+		( _action, isPreview, expectedInitCalls, hasSessionConnect ) => {
+			const initSpy = jest.spyOn( WooPayFirstPartyAuth, 'init' );
+
+			render(
+				<WoopayExpressCheckoutButton
+					isPreview={ isPreview }
+					buttonSettings={ buttonSettings }
+					api={ api }
+					isProductPage={ false }
+					emailSelector="#email"
+				/>
+			);
+
+			expect( initSpy ).toHaveBeenCalledTimes( expectedInitCalls );
+			expect( Boolean( WooPayFirstPartyAuth.sessionConnect ) ).toBe(
+				hasSessionConnect
+			);
+		}
+	);
+
 	describe( 'Preferred Card Display', () => {
 		let getBoundingClientRectSpy;
 

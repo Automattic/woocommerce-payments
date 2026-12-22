@@ -4,12 +4,12 @@
  */
 import { __ } from '@wordpress/i18n';
 import { speak } from '@wordpress/a11y';
-import { debounce } from 'lodash';
 import {
 	addAction,
 	removeAction,
 	applyFilters,
 	doAction,
+	didAction,
 } from '@wordpress/hooks';
 
 /**
@@ -55,6 +55,7 @@ import ExpressCheckoutOrderApi from '../order-api';
 import ExpressCheckoutCartApi from '../cart-api';
 import { getConfig } from 'wcpay/utils/checkout';
 import expressCheckoutButtonUi from './button-ui';
+import debounce from './debounce';
 import {
 	transformCartDataForDisplayItems,
 	transformCartDataForShippingRates,
@@ -73,6 +74,7 @@ let latestForcedRefreshId = 0;
 // The overlay says nothing to screen-reader users, so a rejected tap is announced.
 // Leading-edge debounce: one announcement per burst of taps.
 const announceRefreshInProgress = debounce(
+	1000,
 	() =>
 		speak(
 			__(
@@ -81,8 +83,7 @@ const announceRefreshInProgress = debounce(
 			),
 			'assertive'
 		),
-	1000,
-	{ leading: true, trailing: false }
+	true
 );
 
 const fetchNewCartData = async () => {
@@ -122,7 +123,18 @@ const getTotalAmount = () => {
 	}
 };
 
+const hasOnClickOptions = () =>
+	Boolean(
+		cachedCartData ||
+		( getExpressCheckoutData( 'button_context' ) === 'product' &&
+			getExpressCheckoutData( 'product' ) )
+	);
+
 const getOnClickOptions = () => {
+	if ( ! hasOnClickOptions() ) {
+		return;
+	}
+
 	if ( cachedCartData ) {
 		return {
 			// pay-for-order should never display the shipping selection.
@@ -137,24 +149,18 @@ const getOnClickOptions = () => {
 		};
 	}
 
-	if (
-		getExpressCheckoutData( 'button_context' ) === 'product' &&
-		getExpressCheckoutData( 'product' )
-	) {
-		return {
-			shippingAddressRequired:
-				getExpressCheckoutData( 'product' )?.needs_shipping ?? false,
-			phoneNumberRequired:
-				getExpressCheckoutData( 'checkout' )?.needs_payer_phone ??
-				false,
-			lineItems: (
-				getExpressCheckoutData( 'product' )?.displayItems ?? []
-			).map( ( { label, amount } ) => ( {
+	const product = getExpressCheckoutData( 'product' );
+	return {
+		shippingAddressRequired: product.needs_shipping ?? false,
+		phoneNumberRequired:
+			getExpressCheckoutData( 'checkout' )?.needs_payer_phone ?? false,
+		lineItems: ( product.displayItems ?? [] ).map(
+			( { label, amount } ) => ( {
 				name: label,
 				amount,
-			} ) ),
-		};
-	}
+			} )
+		),
+	};
 };
 
 // One Stripe Elements instance per mounted Express Checkout Element.
@@ -575,16 +581,45 @@ jQuery( ( $ ) => {
 					// The Element mounted before a refresh stays clickable throughout it.
 					// The overlay alone is not enough: an element-level blockUI block
 					// intercepts pointers, not keyboard or assistive-tech activation.
-					if (
-						expressCheckoutButtonUi.isBlocked() ||
-						thisButton.awaitsCartData
-					) {
+					if ( expressCheckoutButtonUi.isBlocked() ) {
 						event.reject();
 						announceRefreshInProgress();
 						return;
 					}
 
+					// Computed first so its filters run on every tap, as before.
 					const options = getOnClickOptions();
+
+					// The prompt needs no cart data, so it also shows after a failed
+					// refetch left no click options.
+					if (
+						getExpressCheckoutData( 'button_context' ) ===
+							'product' &&
+						isAddToCartBlocked()
+					) {
+						window.alert(
+							isVariationUnavailable()
+								? window?.wc_add_to_cart_variation_params
+										?.i18n_unavailable_text ||
+										__(
+											'Sorry, this product is unavailable. Please choose a different combination.',
+											'woocommerce-payments'
+										)
+								: __(
+										'Please select your product options before proceeding.',
+										'woocommerce-payments'
+									)
+						);
+						return;
+					}
+
+					// No cart data stands behind the button's amount yet.
+					if ( thisButton.awaitsCartData ) {
+						event.reject();
+						announceRefreshInProgress();
+						return;
+					}
+
 					if ( ! options ) {
 						event.reject();
 						return;
@@ -593,23 +628,6 @@ jQuery( ( $ ) => {
 					if (
 						getExpressCheckoutData( 'button_context' ) === 'product'
 					) {
-						if ( isAddToCartBlocked() ) {
-							window.alert(
-								isVariationUnavailable()
-									? window?.wc_add_to_cart_variation_params
-											?.i18n_unavailable_text ||
-											__(
-												'Sorry, this product is unavailable. Please choose a different combination.',
-												'woocommerce-payments'
-											)
-									: __(
-											'Please select your product options before proceeding.',
-											'woocommerce-payments'
-										)
-							);
-							return;
-						}
-
 						// on product pages, we need to interact with an anonymous cart to check out the product,
 						// so that we don't affect the products in the main cart.
 						// On cart, checkout, place order pages we instead use the cart itself.
@@ -825,7 +843,12 @@ jQuery( ( $ ) => {
 						thisGroup.hasPaymentMethods = true;
 						thisButton.hasPaymentMethods = true;
 						groupContainer?.classList.add( 'is-ready' );
-						showButtonIfReady( thisButton );
+
+						// After a failed refetch a tap would be rejected, so stay
+						// hidden until a later one succeeds and shows the button.
+						if ( hasOnClickOptions() ) {
+							showButtonIfReady( thisButton );
+						}
 					} else {
 						reportGroupWithoutWallet( thisGroup, groupContainer );
 					}
@@ -915,12 +938,18 @@ jQuery( ( $ ) => {
 		 */
 		init: async ( { refreshId = null } = {} ) => {
 			const isForcedRefresh = refreshId !== null;
-			const isSuperseded = () =>
-				isForcedRefresh && refreshId !== latestForcedRefreshId;
+			// A call with no number of its own, like the one on page load,
+			// yields to any refresh that starts after it.
+			const startRefreshId = refreshId ?? latestForcedRefreshId;
+			const isSuperseded = () => startRefreshId !== latestForcedRefreshId;
 
 			removeAction(
 				'wcpay.express-checkout.update-button-data',
 				'automattic/wcpay/express-checkout'
+			);
+			// Until the handler is added back below, a dispatch reaches nothing.
+			const updatesBeforeInit = didAction(
+				'wcpay.express-checkout.update-button-data'
 			);
 
 			const isProductContext =
@@ -1200,8 +1229,11 @@ jQuery( ( $ ) => {
 
 						// Nothing trustworthy is left, so hide the button and
 						// reject clicks until a later refetch succeeds, rather
-						// than keep the pre-refetch snapshot.
+						// than keep the pre-refetch snapshot. That includes the
+						// page's product data, which a first refetch may not
+						// have replaced yet.
 						cachedCartData = null;
+						wcpayExpressCheckoutParams.product = null;
 						expressCheckoutButtonUi.hideContainer();
 						// The product data still holds the previous amount, so
 						// a group that reports `ready` now can't reopen the row.
@@ -1213,12 +1245,16 @@ jQuery( ( $ ) => {
 				}
 			);
 
-			// A variation or quantity change during init blocked the button and
-			// dispatched to no handler, so replay it now that one is registered.
+			// A change during init dispatched to no handler, so replay it now
+			// that one is registered. The classic form and the quantity field
+			// block the button first; the Add to Cart with Options block and
+			// the deposit options only dispatch, so those are counted.
 			if (
 				isProductContext &&
 				! isForcedRefresh &&
-				expressCheckoutButtonUi.isBlocked()
+				( expressCheckoutButtonUi.isBlocked() ||
+					didAction( 'wcpay.express-checkout.update-button-data' ) >
+						updatesBeforeInit )
 			) {
 				doAction( 'wcpay.express-checkout.update-button-data' );
 			}

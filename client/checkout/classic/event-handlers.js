@@ -5,19 +5,20 @@
  */
 import './style.scss';
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import { isLinkEnabled } from '../utils/upe';
 import {
 	generateCheckoutEventNames,
 	getSelectedUPEGatewayPaymentMethod,
 	hasPaymentMethodCountryRestrictions,
 	togglePaymentMethodForCountry,
 	isBillingInformationMissing,
+	removePaymentMethodFromForm,
 } from './upe-utils';
 import {
 	processPayment,
 	processPaymentIfNotUsingSavedMethod,
 	mountStripePaymentElements,
 	restoreStripeJsSlowNotices,
+	resetCheckoutCompleted,
 	renderTerms,
 	updateLinkEmail,
 	createAndConfirmSetupIntent,
@@ -61,9 +62,6 @@ jQuery( function ( $ ) {
 			accountId: getUPEConfig( 'accountId' ),
 			forceNetworkSavedCards: getUPEConfig( 'forceNetworkSavedCards' ),
 			locale: getUPEConfig( 'locale' ),
-			isStripeLinkEnabled: isLinkEnabled(
-				getUPEConfig( 'paymentMethodsConfig' )
-			),
 		},
 		apiRequest
 	);
@@ -81,6 +79,12 @@ jQuery( function ( $ ) {
 	confirmPaymentIfRequired();
 
 	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
+	$( document.body ).on( 'checkout_error', () => {
+		// A later attempt that skips the card step would otherwise submit, and charge, the card from the failed one.
+		removePaymentMethodFromForm( $forms );
+		// A resubmit that skipped the card step leaves this flag set, and the next attempt would skip it too.
+		resetCheckoutCompleted();
+	} );
 
 	$( document.body ).on( 'updated_checkout', () => {
 		swapDarkIcons();
@@ -408,11 +412,13 @@ jQuery( function ( $ ) {
 		const $upeElements = $upeForms.find( '.wcpay-upe-element' );
 
 		if ( $upeElements.length && ! $upeElements.children().length ) {
+			// Mounting waits for Stripe.js, so hide the methods the billing
+			// country can't use now, before the shopper can pick one.
+			$upeElements.toArray().forEach( restrictPaymentMethodToLocation );
 			await mountStripePaymentElements(
 				api,
 				$upeElements.toArray(),
-				elementsLocation,
-				restrictPaymentMethodToLocation
+				elementsLocation
 			);
 		}
 	}
