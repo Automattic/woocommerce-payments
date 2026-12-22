@@ -22,7 +22,7 @@ import { replaceProperties } from '../../__fixtures__/properties';
 jest.mock( 'tracks', () => ( {
 	recordUserEvent: jest.fn(),
 } ) );
-jest.mock( 'lodash/debounce', () => jest.fn( ( callback ) => callback ) );
+jest.mock( '../debounce', () => ( wait, callback ) => callback );
 
 jest.mock( '@wordpress/api-fetch', () => ( {
 	__esModule: true,

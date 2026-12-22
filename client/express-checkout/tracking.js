@@ -1,8 +1,12 @@
 /**
  * External dependencies
  */
-import debounce from 'lodash/debounce';
 import { recordUserEvent } from 'tracks';
+
+/**
+ * Internal dependencies
+ */
+import debounce from './shortcode-buttons-express/debounce';
 
 // Track the button click event.
 export const trackExpressCheckoutButtonClick = ( paymentMethod, source ) => {
@@ -17,13 +21,13 @@ export const trackExpressCheckoutButtonClick = ( paymentMethod, source ) => {
 	recordUserEvent( event, { source } );
 };
 
-const debouncedTrackApplePayButtonLoad = debounce( ( { source } ) => {
+const debouncedTrackApplePayButtonLoad = debounce( 1000, ( { source } ) => {
 	recordUserEvent( 'applepay_button_load', { source } );
-}, 1000 );
+} );
 
-const debouncedTrackGooglePayButtonLoad = debounce( ( { source } ) => {
+const debouncedTrackGooglePayButtonLoad = debounce( 1000, ( { source } ) => {
 	recordUserEvent( 'gpay_button_load', { source } );
-}, 1000 );
+} );
 
 // Track the button load event.
 export const trackExpressCheckoutButtonLoad = ( {
