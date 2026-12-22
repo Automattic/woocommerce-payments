@@ -259,6 +259,17 @@ describe( 'BNPL messaging when Stripe.js arrives after the page is ready', () =>
 		);
 	} );
 
+	it( 'should not mount the message when the cart was emptied before Stripe.js arrived', async () => {
+		await loadClassicCart();
+
+		// WooCommerce takes the cart totals off the page and announces no cart update.
+		$( '.cart_totals' ).remove();
+		stripeJsArrives();
+		await settle();
+
+		expect( createElement ).not.toHaveBeenCalled();
+	} );
+
 	it( 'should mount one message, for the new total, when the cart updates before Stripe.js arrives', async () => {
 		jest.useFakeTimers();
 		await loadClassicCart();
