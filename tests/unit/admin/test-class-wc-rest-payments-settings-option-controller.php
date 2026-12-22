@@ -43,6 +43,19 @@ class WC_REST_Payments_Settings_Option_Controller_Test extends WCPAY_UnitTestCas
 		$this->assertTrue( get_option( 'wcpay_multi_currency_setup_completed' ) );
 	}
 
+	public function test_klarna_auto_enablement_dismissal_is_saved_through_the_route() {
+		delete_option( 'wcpay_klarna_auto_enablement_promo_dismissed' );
+		// Through the REST server, which validates the option name against the allow-list.
+		$request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings/wcpay_klarna_auto_enablement_promo_dismissed' );
+		$request->set_param( 'value', true );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertTrue( (bool) get_option( 'wcpay_klarna_auto_enablement_promo_dismissed' ) );
+		delete_option( 'wcpay_klarna_auto_enablement_promo_dismissed' );
+	}
+
 	public function provider_option_names(): array {
 		return [
 			'valid option: wcpay_multi_currency_setup_completed' => [

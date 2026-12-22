@@ -138,7 +138,7 @@ class Create_And_Confirm_Intention_Test extends WCPAY_UnitTestCase {
 			add_filter( $hook, $replace );
 
 			try {
-				$request->apply_filters( $hook ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingHookComment
+				$request->apply_filters( $hook );
 				$this->fail( "The filter changed $field." );
 			} catch ( Immutable_Parameter_Exception $exception ) {
 				$this->assertStringContainsString( "::$field is immutable and cannot be changed.", $exception->getMessage() );

@@ -5,7 +5,6 @@
  */
 import './style.scss';
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import { isLinkEnabled } from '../utils/upe';
 import {
 	generateCheckoutEventNames,
 	getSelectedUPEGatewayPaymentMethod,
@@ -61,17 +60,21 @@ jQuery( function ( $ ) {
 			accountId: getUPEConfig( 'accountId' ),
 			forceNetworkSavedCards: getUPEConfig( 'forceNetworkSavedCards' ),
 			locale: getUPEConfig( 'locale' ),
-			isStripeLinkEnabled: isLinkEnabled(
-				getUPEConfig( 'paymentMethodsConfig' )
-			),
 		},
 		apiRequest
 	);
 
-	blockUI( $forms );
-	showAuthenticationModalIfRequired( api ).finally( () => {
-		unblockUI( $forms );
-	} );
+	// The forms are blocked only while a payment is confirmed: blockUI's overlay takes the shopper's clicks, and
+	// it fades out slowly.
+	const confirmPaymentIfRequired = () => {
+		if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
+			blockUI( $forms );
+			showAuthenticationModalIfRequired( api ).finally( () => {
+				unblockUI( $forms );
+			} );
+		}
+	};
+	confirmPaymentIfRequired();
 
 	$( document.body ).on( 'checkout_error', restoreStripeJsSlowNotices );
 
@@ -118,14 +121,7 @@ jQuery( function ( $ ) {
 		recordUserEvent( 'checkout_place_order_button_click' );
 	} );
 
-	window.addEventListener( 'hashchange', () => {
-		if ( window.location.hash.startsWith( '#wcpay-confirm-' ) ) {
-			blockUI( $forms );
-			showAuthenticationModalIfRequired( api, $forms ).finally( () => {
-				unblockUI( $forms );
-			} );
-		}
-	} );
+	window.addEventListener( 'hashchange', confirmPaymentIfRequired );
 
 	document.addEventListener( 'change', function ( event ) {
 		if (
@@ -190,6 +186,8 @@ jQuery( function ( $ ) {
 	window.addEventListener( 'load', () => {
 		maybePersistAdminWoopayAppearance();
 	} );
+
+	let logosResizeListener = null;
 
 	async function injectPaymentMethodLogos() {
 		const cardLabel = document.querySelector(
@@ -394,8 +392,11 @@ jQuery( function ( $ ) {
 		target.replaceWith( logosContainer );
 		updateLogos();
 
-		// Update on window resize
+		// Update on window resize. Logos are only injected into a newly rendered label,
+		// so the listener added for the previous label (now replaced) is removed.
+		window.removeEventListener( 'resize', logosResizeListener );
 		window.addEventListener( 'resize', updateLogos );
+		logosResizeListener = updateLogos;
 	}
 
 	async function maybeMountStripePaymentElement( elementsLocation ) {

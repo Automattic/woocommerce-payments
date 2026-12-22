@@ -4,7 +4,6 @@
 import apiFetch from '@wordpress/api-fetch';
 import { applyFilters } from '@wordpress/hooks';
 import { addQueryArgs } from '@wordpress/url';
-import { isNil, omitBy } from 'lodash';
 
 /**
  * Internal dependencies
@@ -22,6 +21,14 @@ import {
 // Kept at module level because product pages use more than one cart API instance.
 let refreshedNonces = {};
 
+// `omitBy( object, isNil )` without importing lodash, which would make this bundle depend on the `lodash` script.
+const omitNullish = ( object ) =>
+	Object.fromEntries(
+		Object.entries( object ).filter(
+			( [ , value ] ) => value !== null && value !== undefined
+		)
+	);
+
 const rememberNonces = ( headers ) => {
 	if ( ! headers?.get( 'Nonce' ) ) {
 		return;
@@ -29,18 +36,15 @@ const rememberNonces = ( headers ) => {
 
 	refreshedNonces = {
 		...refreshedNonces,
-		...omitBy(
-			{
-				store_api_nonce: headers.get( 'Nonce' ),
-				tokenized_cart_nonce: headers.get(
-					'X-WooPayments-Tokenized-Cart-Nonce'
-				),
-				tokenized_cart_session_nonce: headers.get(
-					'X-WooPayments-Tokenized-Cart-Session-Nonce'
-				),
-			},
-			isNil
-		),
+		...omitNullish( {
+			store_api_nonce: headers.get( 'Nonce' ),
+			tokenized_cart_nonce: headers.get(
+				'X-WooPayments-Tokenized-Cart-Nonce'
+			),
+			tokenized_cart_session_nonce: headers.get(
+				'X-WooPayments-Tokenized-Cart-Session-Nonce'
+			),
+		} ),
 	};
 
 	// The WooCommerce Blocks nonce middleware, when loaded, overwrites the `Nonce` header of every Store API request
@@ -115,26 +119,23 @@ export default class ExpressCheckoutCartApi {
 					getExpressCheckoutData( 'checkout' ).currency_code
 				).toUpperCase(),
 			} ),
-			headers: omitBy(
-				{
-					Nonce: nonces.store_api_nonce,
-					// needed for validation of address data, etc.
-					'X-WooPayments-Tokenized-Cart-Nonce':
-						nonces.tokenized_cart_nonce,
-					// The session nonce is only meaningful on PDP, where the
-					// custom session handler is intended to engage and create
-					// an isolated tokenized cart. Sending it on shortcode
-					// cart/checkout would replace the customer's existing cart
-					// with an empty one.
-					'X-WooPayments-Tokenized-Cart-Session-Nonce':
-						getExpressCheckoutData( 'button_context' ) === 'product'
-							? nonces.tokenized_cart_session_nonce
-							: undefined,
-					...this.cartRequestHeaders,
-					...options.headers,
-				},
-				isNil
-			),
+			headers: omitNullish( {
+				Nonce: nonces.store_api_nonce,
+				// needed for validation of address data, etc.
+				'X-WooPayments-Tokenized-Cart-Nonce':
+					nonces.tokenized_cart_nonce,
+				// The session nonce is only meaningful on PDP, where the
+				// custom session handler is intended to engage and create
+				// an isolated tokenized cart. Sending it on shortcode
+				// cart/checkout would replace the customer's existing cart
+				// with an empty one.
+				'X-WooPayments-Tokenized-Cart-Session-Nonce':
+					getExpressCheckoutData( 'button_context' ) === 'product'
+						? nonces.tokenized_cart_session_nonce
+						: undefined,
+				...this.cartRequestHeaders,
+				...options.headers,
+			} ),
 		} ).catch( ( error ) => {
 			// With `parse: false`, error responses are thrown as they are, and they carry fresh nonces too.
 			rememberNonces( error?.headers );
@@ -144,15 +145,12 @@ export default class ExpressCheckoutCartApi {
 		rememberNonces( response.headers );
 
 		// Only carry forward the cart token if we actually received one: reading an absent header returns `null`.
-		this.cartRequestHeaders = omitBy(
-			{
-				// saving the received value as a cart reference for future usage. This value could be updated multiple times.
-				'X-WooPayments-Tokenized-Cart-Session': response.headers.get(
-					'X-WooPayments-Tokenized-Cart-Session'
-				),
-			},
-			isNil
-		);
+		this.cartRequestHeaders = omitNullish( {
+			// saving the received value as a cart reference for future usage. This value could be updated multiple times.
+			'X-WooPayments-Tokenized-Cart-Session': response.headers.get(
+				'X-WooPayments-Tokenized-Cart-Session'
+			),
+		} );
 
 		return response.json();
 	}

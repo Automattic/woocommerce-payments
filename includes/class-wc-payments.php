@@ -648,7 +648,10 @@ class WC_Payments {
 
 		wcpay_get_container()->get( \WCPay\Internal\Service\PaymentMethodCapabilityRequestService::class )->init_hooks();
 
-		wcpay_get_container()->get( \WCPay\Internal\Service\SettingsRedirectService::class )->init_hooks();
+		wcpay_get_container()->get( \WCPay\Internal\Service\AdminRedirectService::class )->init_hooks();
+		( new \WCPay\WC_Payments_VAT_Redirect_Service() )->init_hooks();
+
+		wcpay_get_container()->get( \WCPay\Internal\Service\KlarnaAutoEnablementService::class )->init_hooks();
 
 		self::$apple_pay_registration = new WC_Payments_Apple_Pay_Registration( self::$api_client, self::$account, self::get_gateway() );
 		self::$apple_pay_registration->init_hooks();
@@ -827,7 +830,7 @@ class WC_Payments {
 			// Use tracks loader only in admin screens because it relies on WC_Tracks loaded by WC_Admin.
 			include_once WCPAY_ABSPATH . 'includes/admin/tracks/tracks-loader.php';
 
-			$wcpay_status = new WC_Payments_Status( self::get_gateway(), self::get_wc_payments_http(), self::get_account_service() );
+			$wcpay_status = new WC_Payments_Status( self::get_gateway(), self::get_wc_payments_http(), self::get_account_service(), self::$database_cache );
 			$wcpay_status->init_hooks();
 
 			$wcpay_order_frt_meta_box = new WCPay\Fraud_Prevention\Order_Fraud_And_Risk_Meta_Box( self::$order_service );
@@ -1224,7 +1227,7 @@ class WC_Payments {
 		$script_src_url               = plugins_url( $script_file, WCPAY_PLUGIN_FILE );
 		$script_asset_path            = WCPAY_ABSPATH . $script . '.asset.php';
 		$script_asset                 = file_exists( $script_asset_path ) ? require $script_asset_path : [ 'dependencies' => [] ]; // nosemgrep: audit.php.lang.security.file.inclusion-arg -- server generated path is used.
-		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies );
+		$script_asset['dependencies'] = array_merge( $script_asset['dependencies'], $dependencies, WC_Payments_Utils::get_bundle_polyfill_dependencies() );
 		$registered                   = wp_register_script(
 			$handler,
 			$script_src_url,
@@ -1665,6 +1668,9 @@ class WC_Payments {
 
 			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-canceled-auth-remediation.php';
 			WC_Payments_Notes_Canceled_Auth_Remediation::possibly_delete_note();
+
+			require_once WCPAY_ABSPATH . 'includes/notes/class-wc-payments-notes-klarna-auto-enabled.php';
+			WC_Payments_Notes_Klarna_Auto_Enabled::possibly_delete_note();
 		}
 	}
 

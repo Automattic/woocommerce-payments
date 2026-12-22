@@ -182,7 +182,10 @@ module.exports = {
 			filenameSuffix: '-rtl.css',
 		} ),
 		new WooCommerceDependencyExtractionWebpackPlugin( {
-			injectPolyfill: true,
+			// `true` made every bundle depend on the `wp-polyfill` script, on pages where nothing else loads it.
+			// The bundles are built for the browsers in `.browserslistrc`, which have every API they use. A newer
+			// web API needs its own polyfill, in the module that uses it.
+			injectPolyfill: false,
 			requestToExternal( request ) {
 				if ( request.startsWith( '@wordpress/dataviews' ) ) {
 					// Force-bundle DataViews from the package's plugin/theme
@@ -199,20 +202,10 @@ module.exports = {
 					// host DataViews version.
 					return null;
 				}
-
-				switch ( request ) {
-					case 'wp-mediaelement':
-						return [ 'wp', 'mediaelement' ];
-				}
 			},
 			requestToHandle( request ) {
 				if ( request.startsWith( '@wordpress/dataviews' ) ) {
 					return null;
-				}
-
-				switch ( request ) {
-					case 'wp-mediaelement':
-						return 'wp-mediaelement';
 				}
 			},
 		} ),

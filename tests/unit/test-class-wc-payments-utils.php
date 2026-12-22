@@ -935,11 +935,10 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		global $current_screen;
 
 		if ( ! $is_admin ) {
-			$current_screen = null; // phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
+			$current_screen = null;
 			return;
 		}
 
-		// phpcs:ignore: WordPress.WP.GlobalVariablesOverride.Prohibited
 		$current_screen = $this->getMockBuilder( \stdClass::class )
 			->setMethods( [ 'in_admin' ] )
 			->getMock();
@@ -1144,6 +1143,23 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_get_bnpl_amount_ranges() {
+		// One range per method with limits for the country and currency.
+		$this->assertSame(
+			[
+				[
+					'min' => 100,
+					'max' => 400000,
+				],
+				[
+					'min' => 3500,
+					'max' => 3000000,
+				],
+			],
+			WC_Payments_Utils::get_bnpl_amount_ranges( [ 'afterpay_clearpay', 'affirm' ], 'US', 'USD' )
+		);
+	}
+
 	public function test_is_any_bnpl_method_available() {
 		// Price within range for Afterpay/Clearpay in the US.
 		$this->assertTrue(
@@ -1162,6 +1178,16 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 				'US',
 				'USD',
 				500
+			)
+		);
+
+		// Price on Klarna's US maximum: the limits are inclusive.
+		$this->assertTrue(
+			WC_Payments_Utils::is_any_bnpl_method_available(
+				[ 'klarna' ],
+				'US',
+				'USD',
+				1000000
 			)
 		);
 
@@ -1469,7 +1495,6 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_get_terminal_card_brand_icon_base64_returns_existing_asset_contents() {
-		// phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
 		$expected = base64_encode( file_get_contents( WCPAY_ABSPATH . 'assets/images/cards/eftpos_au.svg' ) );
 
 		$this->assertSame( $expected, WC_Payments_Utils::get_terminal_card_brand_icon_base64( 'eftpos_au' ) );
