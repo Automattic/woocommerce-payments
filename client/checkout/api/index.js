@@ -59,10 +59,12 @@ export default class WCPayAPI {
 	 * @return {Object} The Stripe Object.
 	 */
 	async getStripeForUPE( paymentMethodType ) {
+		await this.waitForStripe();
+		// Set after the wait, so a call for another method can't change it before it is read.
 		this.options.forceNetworkSavedCards = getUPEConfig(
 			'paymentMethodsConfig'
 		)[ paymentMethodType ].forceNetworkSavedCards;
-		return this.getStripe();
+		return this.__getStripe();
 	}
 
 	async getStripe( forceAccountRequest = false ) {
