@@ -123,6 +123,20 @@ describe( 'BNPL messaging on the product page', () => {
 		} );
 	} );
 
+	it( 'should update the message once when the options are cleared', async () => {
+		await loadProductPage( { bnplAmountRanges: [ AFFIRM_RANGE ] } );
+		await selectVariation( VARIATION_ID );
+
+		// WooCommerce empties the options one after another.
+		$( '.variations select' ).trigger( 'change' ).trigger( 'change' );
+
+		expect( paymentMessageElement.update ).toHaveBeenCalledTimes( 2 );
+		expect( paymentMessageElement.update ).toHaveBeenLastCalledWith( {
+			amount: 1800,
+			currency: 'USD',
+		} );
+	} );
+
 	it( 'should show the message when a quantity change brings the price into a range, without a request', async () => {
 		await loadProductPage( { bnplAmountRanges: [ AFFIRM_RANGE ] } );
 
@@ -152,17 +166,30 @@ describe( 'BNPL messaging on the product page', () => {
 		expect( request ).not.toHaveBeenCalled();
 	} );
 
-	it( 'should accept a price on a range boundary', async () => {
-		await loadProductPage( {
-			bnplAmountRanges: [ { min: 3600, max: 5400 } ],
-		} );
+	it.each( [
+		[ 'show', 'on the lower limit of the first range', '2' ],
+		[ 'hide', 'between the ranges', '3' ],
+		[ 'show', 'on the upper limit of the second range', '5' ],
+	] )(
+		'should %s the message for a price %s',
+		async ( expected, _, quantity ) => {
+			await loadProductPage( {
+				bnplAmountRanges: [
+					{ min: 3600, max: 4000 },
+					{ min: 8000, max: 9000 },
+				],
+			} );
 
-		await changeQuantity( '2' );
-		await changeQuantity( '3' );
+			await changeQuantity( quantity );
 
-		expect( $.fn.slideDown ).toHaveBeenCalledTimes( 2 );
-		expect( $.fn.slideUp ).not.toHaveBeenCalled();
-	} );
+			expect( $.fn.slideDown ).toHaveBeenCalledTimes(
+				expected === 'show' ? 1 : 0
+			);
+			expect( $.fn.slideUp ).toHaveBeenCalledTimes(
+				expected === 'hide' ? 1 : 0
+			);
+		}
+	);
 
 	it( 'should hide the message when no method has a range for the country and currency', async () => {
 		await loadProductPage( { bnplAmountRanges: [] } );

@@ -102,11 +102,13 @@ jQuery( async function ( $ ) {
 		) {
 			return;
 		}
-		lastMessageUpdate = { amount: totalAmount, currency };
-		await bnplPaymentMessageElement?.update( {
+		bnplPaymentMessageElement?.update( {
 			amount: totalAmount,
 			currency,
 		} );
+		// Set after the call, so an amount whose update failed is sent again, and without waiting in between:
+		// "Clear" asks for the same amount several times in a row.
+		lastMessageUpdate = { amount: totalAmount, currency };
 	};
 
 	/**
