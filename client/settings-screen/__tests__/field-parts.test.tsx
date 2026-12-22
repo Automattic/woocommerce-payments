@@ -3,6 +3,7 @@
  */
 import React, { useState } from 'react';
 import apiFetch from '@wordpress/api-fetch';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useFormValidity } from '@wordpress/dataviews';
@@ -139,8 +140,114 @@ describe( 'expressCheckoutLocation', () => {
 			expect( checkout.getValue?.( { item: inPaymentMethods } ) ).toBe(
 				true
 			);
+
+			// Enabled and unlocked: reads stored location lists and stays editable.
+			const enabledUnlocked = {
+				...enabledItem,
+				...allStored,
+				is_express_checkout_in_payment_methods_enabled: false,
+			};
+			expect( product.isDisabled?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
+			expect( product.getValue?.( { item: enabledUnlocked } ) ).toBe(
+				true
+			);
+			expect( cart.isDisabled?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
+			expect( cart.getValue?.( { item: enabledUnlocked } ) ).toBe( true );
+			expect( checkout.isDisabled?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
+			expect( checkout.getValue?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
 		}
 	);
+
+	it.each( [
+		[
+			'amazon_pay_placement_description',
+			{ enabled_payment_method_ids: [ 'card' ] },
+			'Choose where Amazon Pay buttons appear in your store. Enable Amazon Pay in WooPayments settings to change where buttons appear.',
+		],
+		[
+			'payment_request_placement_description',
+			{
+				is_payment_request_enabled: true,
+				is_express_checkout_in_payment_methods_enabled: true,
+			},
+			'Choose where Apple Pay / Google Pay buttons appear in your store. Apple Pay / Google Pay is shown in the payment methods list at checkout, so button placement cannot be changed here.',
+		],
+		[
+			'woopay_placement_description',
+			{ is_woopay_enabled: true },
+			'Choose where WooPay buttons appear in your store.',
+		],
+	] )( 'explains placement state in %s', ( fieldId, item, expectedText ) => {
+		const Description = getFieldParts()[ fieldId ]
+			.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+		render( <Description item={ item } /> );
+		expect( screen.getByText( expectedText ) ).toBeInTheDocument();
+	} );
+
+	it( 'maps payment_request_button_style_description to google/apple so Apple Pay / Google Pay excludes itself from shared notices', () => {
+		const originalConfig = ( global as Record< string, unknown > )
+			.wcpaySettingsScreenConfig;
+		const originalWcpaySettings = ( global as Record< string, unknown > )
+			.wcpaySettings;
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+		};
+		( global as Record< string, unknown > ).wcpaySettings = {
+			featureFlags: { woopay: true, amazonPay: true },
+		};
+		const parent = createRegistry();
+		parent.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEditedEntityRecord: () => ( {
+					id: 'woopayments',
+					is_woopay_enabled: true,
+					is_payment_request_enabled: true,
+					enabled_payment_method_ids: [ 'card' ],
+					available_payment_method_ids: [ 'card' ],
+				} ),
+				hasEditsForEntityRecord: () => false,
+				isSavingEntityRecord: () => false,
+				getLastEntitySaveError: () => undefined,
+			},
+		} );
+		const Description = getFieldParts()
+			.payment_request_button_style_description
+			.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+
+		try {
+			render(
+				<RegistryProvider value={ parent }>
+					<Description item={ {} } />
+				</RegistryProvider>
+			);
+
+			expect(
+				screen.getByText(
+					'These settings will also apply to the WooPay button on your store.',
+					{ selector: '.wcpay-inline-notice__content' }
+				)
+			).toBeInTheDocument();
+		} finally {
+			( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+				originalConfig;
+			( global as Record< string, unknown > ).wcpaySettings =
+				originalWcpaySettings;
+		}
+	} );
 
 	it( 'adds, deduplicates, or removes the method and handles missing or non-array lists', () => {
 		const item = {

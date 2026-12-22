@@ -15,7 +15,11 @@ import { DepositFailureNotice } from 'wcpay/components/deposits-overview/deposit
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
 import { AccountDetails } from './account-details';
 import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
-import { ButtonPreview, PaymentMethods } from './existing-controls';
+import {
+	ButtonPreview,
+	ButtonStyleNotices,
+	PaymentMethods,
+} from './existing-controls';
 import {
 	BorderRadiusControl,
 	isWooPayGlobalThemeSupportEligible,
@@ -476,34 +480,69 @@ const getExpressCheckoutParts = (): Record< string, FieldParts > => {
 			[
 				`${ method }_placement_description`,
 				{
-					render: () => (
-						<CardDescription
-							text={ sprintf(
+					render: ( { item }: { item: Settings } ) => {
+						const methodName = methodNames[ method ];
+						const baseText = sprintf(
+							/* translators: %s: express checkout name, such as WooPay. */
+							__(
+								'Choose where %s buttons appear in your store.',
+								'woocommerce-payments'
+							),
+							methodName
+						);
+						let disabledNote = '';
+						if ( ! isExpressMethodEnabled( method, item ) ) {
+							disabledNote = ` ${ sprintf(
 								/* translators: %s: express checkout name, such as WooPay. */
 								__(
-									'Choose where %s buttons appear in your store.',
+									'Enable %s in WooPayments settings to change where buttons appear.',
 									'woocommerce-payments'
 								),
-								methodNames[ method ]
-							) }
-						/>
-					),
+								methodName
+							) }`;
+						} else if (
+							isLockedInPaymentMethodsList( method, item )
+						) {
+							disabledNote = ` ${ sprintf(
+								/* translators: %s: express checkout name, such as Apple Pay / Google Pay. */
+								__(
+									'%s is shown in the payment methods list at checkout, so button placement cannot be changed here.',
+									'woocommerce-payments'
+								),
+								methodName
+							) }`;
+						}
+						return (
+							<CardDescription
+								text={ `${ baseText }${ disabledNote }` }
+							/>
+						);
+					},
 				},
 			],
 			[
 				`${ method }_button_style_description`,
 				{
 					render: () => (
-						<CardDescription
-							text={ sprintf(
-								/* translators: %s: express checkout name, such as WooPay. */
-								__(
-									'Configure the display of %s buttons on your store.',
-									'woocommerce-payments'
-								),
-								methodNames[ method ]
-							) }
-						/>
+						<>
+							<CardDescription
+								text={ sprintf(
+									/* translators: %s: express checkout name, such as WooPay. */
+									__(
+										'Configure the display of %s buttons on your store.',
+										'woocommerce-payments'
+									),
+									methodNames[ method ]
+								) }
+							/>
+							<ButtonStyleNotices
+								currentMethod={
+									method === 'payment_request'
+										? 'google/apple'
+										: method
+								}
+							/>
+						</>
 					),
 				},
 			],

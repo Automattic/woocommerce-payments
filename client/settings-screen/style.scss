@@ -346,3 +346,25 @@
 	display: inline-flex;
 	align-items: center;
 }
+
+.wcpay-settings-screen__button-style-notices {
+	&:has( .wcpay-inline-notice ) {
+		margin-block-start: 12px;
+	}
+
+	.wcpay-form-busy-state {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.wcpay-inline-notice.components-notice {
+		margin: 0;
+	}
+}
+
+.woopay-settings__update-store-logo .upload-message.is-destructive {
+	display: block;
+	margin-block-start: 8px;
+	color: $alert-red;
+}

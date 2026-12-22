@@ -48,12 +48,12 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 	const fileSizeExceeded = ( size: number ) => {
 		const fileSizeLimitInBytes = 510000;
 		if ( fileSizeLimitInBytes < size ) {
-			createErrorNotice(
-				__(
-					'The file you have attached is exceeding the maximum limit.',
-					'woocommerce-payments'
-				)
+			const message = __(
+				'The file you have attached is exceeding the maximum limit.',
+				'woocommerce-payments'
 			);
+			setUploadError( message );
+			createErrorNotice( message );
 
 			return true;
 		}
@@ -68,6 +68,7 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 			return;
 		}
 
+		setUploadError( false );
 		setLoading( true );
 
 		recordEvent( 'wcpay_merchant_settings_file_upload_started', {

@@ -142,7 +142,9 @@ class SettingsScreenService {
 		foreach ( self::EXPRESS_SUBPAGES as $path ) {
 			add_filter(
 				'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::get_subpage_name( $path ),
-				[ $this, 'get_subpage_view_config' ]
+				[ $this, 'get_subpage_view_config' ],
+				10,
+				2
 			);
 		}
 		// wp-build fires this while it enqueues the screen's scripts, only on the screen.
@@ -677,29 +679,28 @@ class SettingsScreenService {
 	/**
 	 * Lays out an express checkout's customisation sub-page as cards, in the order of the designs.
 	 *
-	 * When invoked through WordPress's `get_entity_view_config_*` filter, resolves the method from
-	 * the current filter name so the hook can be removed without holding a closure reference.
+	 * Accepts either a method key (direct calls) or the entity metadata array passed as the second
+	 * argument to WordPress's `get_entity_view_config_*` filter.
 	 *
-	 * @param mixed       $config The View Config container.
-	 * @param string|null $method Optional express checkout method, a key of `EXPRESS_SUBPAGES`.
+	 * @param mixed             $config           The View Config container.
+	 * @param string|array|null $method_or_entity Express checkout method key or WordPress entity array.
 	 * @return mixed
 	 */
-	public function get_subpage_view_config( $config, ?string $method = null ) {
-		if ( null === $method ) {
-			$prefix = 'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::SCREEN_ID . '/';
-			$filter = (string) current_filter();
-			if ( 0 !== strpos( $filter, $prefix ) ) {
-				return $config;
-			}
-			$path   = substr( $filter, strlen( $prefix ) );
-			$method = array_search( $path, self::EXPRESS_SUBPAGES, true );
-			if ( ! is_string( $method ) ) {
-				return $config;
+	public function get_subpage_view_config( $config, $method_or_entity = null ) {
+		$method = null;
+		if ( is_string( $method_or_entity ) ) {
+			$method = $method_or_entity;
+		} elseif ( is_array( $method_or_entity ) && isset( $method_or_entity['name'] ) && is_string( $method_or_entity['name'] ) ) {
+			$prefix = self::SCREEN_ID . '/';
+			if ( 0 === strpos( $method_or_entity['name'], $prefix ) ) {
+				$path   = substr( $method_or_entity['name'], strlen( $prefix ) );
+				$found  = array_search( $path, self::EXPRESS_SUBPAGES, true );
+				$method = is_string( $found ) ? $found : null;
 			}
 		}
 
 		$definitions = $this->get_express_subpage_definitions();
-		if ( ! isset( $definitions[ $method ] ) ) {
+		if ( null === $method || ! isset( $definitions[ $method ] ) ) {
 			return $config;
 		}
 		$definition = $definitions[ $method ];

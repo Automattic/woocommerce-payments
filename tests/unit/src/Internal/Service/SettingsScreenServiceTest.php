@@ -399,16 +399,67 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( [], $this->sut->get_subpage_fields( 'unknown' ) );
 		$config = $this->create_config();
 		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config, 'unknown' ) );
+		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config, [ 'name' => 'woopayments/unknown' ] ) );
 		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config ) );
+	}
 
-		$filter = 'get_entity_view_config_woo_settings_payments_woopayments/unknown';
-		add_filter( $filter, [ $this->sut, 'get_subpage_view_config' ] );
-		try {
-			$result = apply_filters( $filter, $this->create_config() );
-			$this->assertSame( [], $result->merged );
-		} finally {
-			remove_filter( $filter, [ $this->sut, 'get_subpage_view_config' ] );
-		}
+	/**
+	 * @dataProvider provide_subpage_expected_fields
+	 */
+	public function test_subpage_fields_match_expected_layout( string $method, array $expected_fields ): void {
+		$field_ids = array_column( $this->sut->get_subpage_fields( $method ), 'id' );
+		$this->assertSame( $expected_fields, $field_ids );
+	}
+
+	public function provide_subpage_expected_fields(): array {
+		return [
+			'woopay'          => [
+				'woopay',
+				[
+					'woopay_placement_description',
+					'woopay_on_product',
+					'woopay_on_cart',
+					'woopay_on_checkout',
+					'woopay_store_logo',
+					'is_woopay_global_theme_support_enabled',
+					'woopay_custom_message',
+					'woopay_checkout_preview',
+					'woopay_button_style_description',
+					'payment_request_button_type',
+					'payment_request_button_size',
+					'payment_request_button_theme',
+					'payment_request_button_border_radius',
+					'button_preview',
+				],
+			],
+			'payment_request' => [
+				'payment_request',
+				[
+					'payment_request_placement_description',
+					'payment_request_on_product',
+					'payment_request_on_cart',
+					'payment_request_on_checkout',
+					'payment_request_button_style_description',
+					'payment_request_button_type',
+					'payment_request_button_size',
+					'payment_request_button_theme',
+					'payment_request_button_border_radius',
+					'button_preview',
+				],
+			],
+			'amazon_pay'      => [
+				'amazon_pay',
+				[
+					'amazon_pay_placement_description',
+					'amazon_pay_on_product',
+					'amazon_pay_on_cart',
+					'amazon_pay_on_checkout',
+					'amazon_pay_button_style_description',
+					'payment_request_button_size',
+					'button_preview',
+				],
+			],
+		];
 	}
 
 	public function test_view_config_makes_every_card_collapsible(): void {
@@ -484,10 +535,19 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertNotFalse( has_filter( 'wcpay_js_settings', [ $service_enabled, 'add_js_settings' ] ) );
 
 		foreach ( SettingsScreenService::EXPRESS_SUBPAGES as $method => $path ) {
-			$hook = 'get_entity_view_config_woo_settings_payments_woopayments/' . $path;
+			$entity_name = 'woopayments/' . $path;
+			$hook        = 'get_entity_view_config_woo_settings_payments_' . $entity_name;
 			$this->assertNotFalse( has_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] ) );
-			$filtered = apply_filters( $hook, $this->create_config() );
-			$this->assertNotEmpty( $this->get_fields_in_cards( $filtered ), "Filter {$hook} should populate cards for {$method}." );
+			$filtered = apply_filters(
+				$hook,
+				$this->create_config(),
+				[
+					'kind' => 'woo_settings_payments',
+					'name' => $entity_name,
+				]
+			);
+			$expected = array_column( $service_enabled->get_subpage_fields( $method ), 'id' );
+			$this->assertSame( $expected, $this->get_fields_in_cards( $filtered ), "Filter {$hook} should populate cards for {$method}." );
 			remove_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] );
 		}
 	}
@@ -574,7 +634,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					$this->assertSame( 'wcpay-settings-screen', $action_handle );
 					$this->assertTrue( wp_script_is( 'wcpay-settings-screen', 'enqueued' ) );
 					$this->assertTrue( wp_style_is( 'wcpay-settings-screen', 'enqueued' ) );
-
 					$localized = wp_scripts()->get_data( 'wcpay-settings-screen', 'data' );
 					$this->assertIsString( $localized );
 					// Decode the localized JSON so assertions work on WP 6.0, which escapes slashes; can simplify once the WP floor rises.
@@ -583,8 +642,29 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					$this->assertIsArray( $config );
 					$this->assertSame( 'woo_settings_payments', $config['kind'] ?? null );
 					$this->assertSame( 'woopayments', $config['recordId'] ?? null );
-					$this->assertStringContainsString( '/payments/payouts', $config['payoutsUrl'] ?? '' );
-					$this->assertStringContainsString( '/payments/overview', $config['overviewUrl'] ?? '' );
+					$this->assertStringContainsString( '/payments/payouts', (string) ( $config['payoutsUrl'] ?? '' ) );
+					$this->assertStringContainsString( '/payments/overview', (string) ( $config['overviewUrl'] ?? '' ) );
+					$this->assertSame(
+						[
+							[
+								'name'  => 'woopayments',
+								'label' => 'WooPayments settings',
+							],
+							[
+								'name'  => 'woopayments/woopay',
+								'label' => 'WooPay',
+							],
+							[
+								'name'  => 'woopayments/apple-pay-google-pay',
+								'label' => 'Apple Pay / Google Pay',
+							],
+							[
+								'name'  => 'woopayments/amazon-pay',
+								'label' => 'Amazon Pay',
+							],
+						],
+						$config['entities'] ?? null
+					);
 				}
 			);
 		} finally {

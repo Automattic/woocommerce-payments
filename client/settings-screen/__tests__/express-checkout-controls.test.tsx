@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { createRegistry, RegistryProvider } from '@wordpress/data';
+import { createRegistry, RegistryProvider, useSelect } from '@wordpress/data';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -16,7 +16,8 @@ import {
 	WooPayCheckoutPreview,
 	WooPayGlobalThemeSupportControl,
 } from '../express-checkout-controls';
-import { ButtonPreview } from '../existing-controls';
+import { ButtonPreview, ButtonStyleNotices } from '../existing-controls';
+import { SETTINGS_STORE_NAME } from '../../data/store-names';
 
 const mockFileUpload = jest.fn();
 const mockWooPayPreview = jest.fn();
@@ -52,8 +53,18 @@ jest.mock(
 jest.mock(
 	'../../settings/express-checkout-settings/express-checkout-buttons-preview',
 	() => () => {
-		mockExpressButtonsPreview();
-		return <div data-testid="express-buttons-preview" />;
+		const buttonSize = useSelect(
+			( select ) =>
+				select( SETTINGS_STORE_NAME )?.getPaymentRequestButtonSize?.(),
+			[]
+		);
+		mockExpressButtonsPreview( buttonSize );
+		return (
+			<div
+				data-testid="express-buttons-preview"
+				data-size={ buttonSize }
+			/>
+		);
 	}
 );
 
@@ -280,12 +291,15 @@ describe( 'ButtonPreview', () => {
 			originalConfig;
 	} );
 
-	it( 'renders the express checkout buttons preview inside the settings registry', () => {
+	it( 'renders the express checkout buttons preview reading from the settings registry', () => {
 		const parent = createRegistry();
 		parent.registerStore( 'core', {
 			reducer: () => ( {} ),
 			selectors: {
-				getEditedEntityRecord: () => ( { id: 'woopayments' } ),
+				getEditedEntityRecord: () => ( {
+					id: 'woopayments',
+					payment_request_button_size: 'large',
+				} ),
 				hasEditsForEntityRecord: () => false,
 				isSavingEntityRecord: () => false,
 				getLastEntitySaveError: () => undefined,
@@ -300,7 +314,94 @@ describe( 'ButtonPreview', () => {
 
 		expect(
 			screen.getByTestId( 'express-buttons-preview' )
+		).toHaveAttribute( 'data-size', 'large' );
+		expect( mockExpressButtonsPreview ).toHaveBeenCalledWith( 'large' );
+	} );
+} );
+
+describe( 'ButtonStyleNotices', () => {
+	const originalConfig = ( global as Record< string, unknown > )
+		.wcpaySettingsScreenConfig;
+	const originalFlags = wcpaySettings.featureFlags;
+
+	beforeEach( () => {
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+		};
+		wcpaySettings.featureFlags = {
+			...originalFlags,
+			woopay: true,
+			amazonPay: true,
+		};
+	} );
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+			originalConfig;
+		wcpaySettings.featureFlags = originalFlags;
+	} );
+
+	const createParentRegistry = ( record: Record< string, unknown > ) => {
+		const parent = createRegistry();
+		parent.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEditedEntityRecord: () => record,
+				hasEditsForEntityRecord: () => false,
+				isSavingEntityRecord: () => false,
+				getLastEntitySaveError: () => undefined,
+			},
+		} );
+		return parent;
+	};
+
+	it( 'renders both shared button style notices when other express checkouts are enabled', () => {
+		const parent = createParentRegistry( {
+			id: 'woopayments',
+			is_woopay_enabled: true,
+			is_payment_request_enabled: true,
+			enabled_payment_method_ids: [ 'card', 'amazon_pay' ],
+			available_payment_method_ids: [ 'card', 'amazon_pay' ],
+		} );
+
+		render(
+			<RegistryProvider value={ parent }>
+				<ButtonStyleNotices currentMethod="google/apple" />
+			</RegistryProvider>
+		);
+
+		expect(
+			screen.getByText(
+				'These settings will also apply to the WooPay and Amazon Pay buttons on your store.',
+				{ selector: '.wcpay-inline-notice__content' }
+			)
 		).toBeInTheDocument();
-		expect( mockExpressButtonsPreview ).toHaveBeenCalledTimes( 1 );
+		expect(
+			screen.getByText(
+				'Some appearance settings may be overridden in the express payment section of the Cart & Checkout blocks.',
+				{ selector: '.wcpay-inline-notice__content' }
+			)
+		).toBeInTheDocument();
+	} );
+
+	it( 'renders no notices when no other express checkout is enabled', () => {
+		const parent = createParentRegistry( {
+			id: 'woopayments',
+			is_woopay_enabled: true,
+			is_payment_request_enabled: false,
+			enabled_payment_method_ids: [ 'card' ],
+			available_payment_method_ids: [ 'card', 'amazon_pay' ],
+		} );
+
+		render(
+			<RegistryProvider value={ parent }>
+				<ButtonStyleNotices currentMethod="woopay" />
+			</RegistryProvider>
+		);
+
+		expect(
+			screen.queryByText( /These settings will also apply/ )
+		).not.toBeInTheDocument();
 	} );
 } );
