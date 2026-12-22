@@ -256,6 +256,7 @@ describe( 'WCPayAPI', () => {
 		} );
 
 		afterEach( () => {
+			jest.restoreAllMocks();
 			window.Stripe = undefined;
 			delete window.wcpayStripeInstances;
 			document.getElementById( 'stripe-js' )?.remove();
@@ -286,40 +287,48 @@ describe( 'WCPayAPI', () => {
 			expect( window.Stripe ).toHaveBeenCalledTimes( 1 );
 		} );
 
-		test( 'different accounts, locales, betas and the platform key get their own instances', async () => {
+		test.each( [
+			[ 'another account', { accountId: 'acct_2' } ],
+			[ 'another locale', { locale: 'fr' } ],
+			[ 'the Link beta', { isStripeLinkEnabled: true } ],
+			[ 'the platform', { forceNetworkSavedCards: true } ],
+		] )( 'gives %s its own instance', async ( _, differentOption ) => {
+			// Only v3 gets the Link beta.
+			window.Stripe.version = 3;
 			const options = {
 				publishableKey: PUBLISHABLE_KEY,
 				accountId: ACCOUNT_ID,
 				locale: 'en',
 			};
-			const account = await new WCPayAPI( options, request ).getStripe();
-			const otherAccount = await new WCPayAPI(
-				{ ...options, accountId: 'acct_2' },
-				request
-			).getStripe();
-			const otherLocale = await new WCPayAPI(
-				{ ...options, locale: 'fr' },
-				request
-			).getStripe();
-			window.Stripe.version = 3;
-			const withLinkBeta = await new WCPayAPI(
-				{ ...options, isStripeLinkEnabled: true },
-				request
-			).getStripe();
-			const platform = await new WCPayAPI(
-				{ ...options, forceNetworkSavedCards: true },
+
+			const first = await new WCPayAPI( options, request ).getStripe();
+			const second = await new WCPayAPI(
+				{ ...options, ...differentOption },
 				request
 			).getStripe();
 
-			expect(
-				new Set( [
-					account,
-					otherAccount,
-					otherLocale,
-					withLinkBeta,
-					platform,
-				] ).size
-			).toBe( 5 );
+			expect( second ).not.toBe( first );
+		} );
+
+		test( 'checks the Stripe.js origin again before sharing an instance', () => {
+			jest.spyOn( console, 'warn' ).mockImplementation( () => {} );
+			const options = { publishableKey: PUBLISHABLE_KEY };
+			new WCPayAPI( options, request ).__getStripe();
+
+			document.getElementById( 'stripe-js' ).src =
+				'https://js.evil.example/v3/';
+
+			expect( () =>
+				new WCPayAPI( options, request ).__getStripe()
+			).toThrow( 'Stripe.js provenance check failed.' );
+		} );
+
+		test( 'replaces a registry of another shape', async () => {
+			window.wcpayStripeInstances = {};
+
+			await new WCPayAPI( {}, request ).getStripe();
+
+			expect( window.wcpayStripeInstances ).toBeInstanceOf( Map );
 		} );
 
 		test( 'creates a new instance after another Stripe.js replaces window.Stripe', async () => {
