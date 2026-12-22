@@ -357,9 +357,11 @@ describe( 'Stripe.js slow to load', () => {
 		} );
 
 		test( 'shows the notice 10 s after page load when the page is still loading', () => {
+			// Starting late tells the cap apart from a second 5 s wait.
+			jest.advanceTimersByTime( 2000 );
 			startStripeJsSlowNotice( [ cardElement ] );
 
-			jest.advanceTimersByTime( 9999 );
+			jest.advanceTimersByTime( 7999 );
 			expect( getNotice( cardElement ) ).toBeNull();
 
 			jest.advanceTimersByTime( 1 );
@@ -375,6 +377,14 @@ describe( 'Stripe.js slow to load', () => {
 			finishPageLoad();
 
 			expect( getNotice( cardElement ) ).toBeNull();
+		} );
+
+		test( 'shows the notice after 5 s when the tag is blocking', () => {
+			document.querySelector( 'script#stripe-js' ).async = false;
+
+			showSlowNotice( cardElement );
+
+			expect( getNotice( cardElement ) ).not.toBeEmptyDOMElement();
 		} );
 
 		test( 'shows the notice after 5 s when the page has already loaded', () => {
