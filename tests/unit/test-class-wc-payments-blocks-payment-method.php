@@ -28,6 +28,8 @@ class WC_Payments_Blocks_Payment_Method_Test extends WCPAY_UnitTestCase {
 	public function tear_down() {
 		wp_deregister_script( 'stripe' );
 		wp_deregister_script( 'WCPAY_BLOCKS_CHECKOUT' );
+		wp_dequeue_style( 'wc-blocks-checkout-style' );
+		wp_deregister_style( 'wc-blocks-checkout-style' );
 		delete_option( WC_Payments_Features::STRIPE_JS_DAHLIA_FLAG_NAME );
 
 		parent::tear_down();
@@ -42,6 +44,15 @@ class WC_Payments_Blocks_Payment_Method_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $registry->is_registered( '' ) );
 	}
 
+	public function test_editor_uses_the_preview_assets_without_stripe() {
+		$handles = $this->system_under_test->get_payment_method_script_handles_for_admin();
+
+		$this->assertSame( [ 'WCPAY_BLOCKS_CHECKOUT' ], $handles );
+		$this->assertStringEndsWith( '/dist/blocks-checkout-editor.js', wp_scripts()->registered['WCPAY_BLOCKS_CHECKOUT']->src );
+		$this->assertNotContains( 'stripe', wp_scripts()->registered['WCPAY_BLOCKS_CHECKOUT']->deps );
+		$this->assertStringEndsWith( '/dist/blocks-checkout-editor.css', wp_styles()->registered['wc-blocks-checkout-style']->src );
+	}
+
 	/**
 	 * @dataProvider stripe_js_flag_provider
 	 */
@@ -50,6 +61,8 @@ class WC_Payments_Blocks_Payment_Method_Test extends WCPAY_UnitTestCase {
 
 		$this->system_under_test->get_payment_method_script_handles();
 
+		$this->assertStringEndsWith( '/dist/blocks-checkout.js', wp_scripts()->registered['WCPAY_BLOCKS_CHECKOUT']->src );
+		$this->assertContains( 'stripe', wp_scripts()->registered['WCPAY_BLOCKS_CHECKOUT']->deps );
 		$this->assertSame( $expected_src, wp_scripts()->registered['stripe']->src );
 		$this->assertSame( $expected_ver, wp_scripts()->registered['stripe']->ver );
 	}

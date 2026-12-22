@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+perf: Skip loading Stripe.js for WooPayments previews in the block editor.
