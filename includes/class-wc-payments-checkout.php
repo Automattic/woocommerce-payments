@@ -256,6 +256,8 @@ class WC_Payments_Checkout {
 	 * During a checkout update, WC_Checkout can hold fields for another country: built before the session took the
 	 * new one, or for the renewal order's country that WooCommerce Subscriptions returns from get_value().
 	 *
+	 * When a plugin uses woocommerce_checkout_init, a field WooCommerce requires may be sent as optional or left out.
+	 *
 	 * @return array Values for the enabledBillingFields and enabledBillingFieldsCountry config keys.
 	 */
 	private function get_billing_fields_config_for_session_country(): array {

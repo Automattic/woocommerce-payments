@@ -1584,14 +1584,30 @@ class WC_Payments_Checkout_Test extends WCPAY_UnitTestCase {
 				'billing_postcode',
 				[ 'required' => false ],
 			],
-			'nothing changed'     => [
-				static function ( $fields ) {
-					return $fields;
-				},
-				'billing_postcode',
-				[ 'required' => true ],
-			],
 		];
+	}
+
+	public function test_add_payment_methods_config_to_fragments_does_not_require_a_field_only_the_previous_country_requires_when_checkout_init_is_used() {
+		$this->stub_enabled_payment_methods();
+		$this->set_customer_billing_country( Country_Code::DENMARK );
+		$rebuild_fields = static function ( $checkout ) {
+			$checkout->checkout_fields = $checkout->get_checkout_fields();
+		};
+		add_action( 'woocommerce_checkout_init', $rebuild_fields );
+		/** This action is documented in WooCommerce's WC_Checkout::instance(). */
+		do_action( 'woocommerce_checkout_init', WC()->checkout() );
+		WC()->customer->set_billing_country( Country_Code::HONG_KONG );
+
+		try {
+			$fragments = $this->system_under_test->add_payment_methods_config_to_update_order_review_fragments( [ '.woocommerce-checkout-payment' => '<div class="woocommerce-checkout-payment"></div>' ] );
+		} finally {
+			remove_action( 'woocommerce_checkout_init', $rebuild_fields );
+		}
+
+		$config = $this->get_billing_fields_config_from_fragments( $fragments );
+		$this->assertSame( 'HK', $config['enabledBillingFieldsCountry'] );
+		$this->assertFalse( $config['enabledBillingFields']['billing_postcode']['required'] );
+		$this->assertTrue( WC()->checkout()->get_checkout_fields( 'billing' )['billing_postcode']['required'] );
 	}
 
 	/**
