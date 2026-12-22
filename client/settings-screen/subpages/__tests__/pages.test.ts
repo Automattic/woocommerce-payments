@@ -60,6 +60,15 @@ describe( 'route', () => {
 		}
 		expect( thrown ).toMatchObject( { isNotFound: true } );
 	} );
+
+	it( 'returns the sub-page label as route title and undefined for unknown sub-pages', () => {
+		expect( route.title( { params: { subpage: 'woopay' } } ) ).toBe(
+			'WooPay'
+		);
+		expect(
+			route.title( { params: { subpage: 'nope' } } )
+		).toBeUndefined();
+	} );
 } );
 
 it( 'links the breadcrumbs to the classic Payments settings and the main page', () => {

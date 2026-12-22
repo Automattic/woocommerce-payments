@@ -67,14 +67,18 @@ const getClickedAnchor = (
  */
 export const useUnsavedChangesNavigation = ( {
 	hasEdits,
+	isSaving = () => false,
 	onDiscard,
+	onCancel,
 	navigate,
 	interceptClean = false,
 	guardExternalLinks = false,
 	navigateExternal = ( href: string ) => window.location.assign( href ),
 }: {
 	hasEdits: () => boolean;
+	isSaving?: () => boolean;
 	onDiscard: () => void;
+	onCancel?: () => void;
 	navigate: ( options: { to: string } ) => void;
 	interceptClean?: boolean;
 	guardExternalLinks?: boolean;
@@ -84,10 +88,33 @@ export const useUnsavedChangesNavigation = ( {
 		useState< PendingNavigation | null >( null );
 	const hasEditsRef = useRef( hasEdits );
 	const isConfirmedLeaveRef = useRef( false );
+	const isConfirmingRef = useRef( false );
+	const wasOpenRef = useRef( false );
+	const onCancelRef = useRef( onCancel );
+	const returnFocusRef = useRef< HTMLElement | null >( null );
 
 	useEffect( () => {
 		hasEditsRef.current = hasEdits;
+		onCancelRef.current = onCancel;
 	} );
+
+	// Restore focus after AlertDialog unmounts and clears aria-hidden from the background.
+	useEffect( () => {
+		const isOpen = pendingNavigation !== null;
+		if ( wasOpenRef.current && ! isOpen ) {
+			const wasConfirming = isConfirmingRef.current;
+			isConfirmingRef.current = false;
+			if ( ! wasConfirming ) {
+				if ( onCancelRef.current ) {
+					onCancelRef.current();
+				} else if ( returnFocusRef.current?.isConnected ) {
+					returnFocusRef.current.focus();
+				}
+			}
+			returnFocusRef.current = null;
+		}
+		wasOpenRef.current = isOpen;
+	}, [ pendingNavigation ] );
 
 	useEffect( () => {
 		const handleBeforeUnload = ( event: BeforeUnloadEvent ) => {
@@ -104,8 +131,9 @@ export const useUnsavedChangesNavigation = ( {
 	}, [] );
 
 	const handleLinkClick = ( event: React.MouseEvent ) => {
+		const saving = isSaving();
 		const dirty = hasEdits();
-		if ( ! dirty && ! interceptClean ) {
+		if ( ! saving && ! dirty && ! interceptClean ) {
 			return;
 		}
 		const anchor = getClickedAnchor( event );
@@ -116,10 +144,18 @@ export const useUnsavedChangesNavigation = ( {
 			anchor.href,
 			wcpaySettingsScreenConfig.recordId
 		);
+		if ( saving ) {
+			if ( path || guardExternalLinks ) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
+			return;
+		}
 		if ( path ) {
 			event.preventDefault();
 			if ( dirty ) {
 				event.stopPropagation();
+				returnFocusRef.current = anchor;
 				setPendingNavigation( { type: 'route', to: path } );
 			} else {
 				navigate( { to: path } );
@@ -129,6 +165,7 @@ export const useUnsavedChangesNavigation = ( {
 		if ( dirty && guardExternalLinks ) {
 			event.preventDefault();
 			event.stopPropagation();
+			returnFocusRef.current = anchor;
 			setPendingNavigation( { type: 'external', href: anchor.href } );
 		}
 	};
@@ -142,6 +179,10 @@ export const useUnsavedChangesNavigation = ( {
 				}
 			} }
 			onConfirm={ () => {
+				if ( isSaving() ) {
+					return { close: false };
+				}
+				isConfirmingRef.current = true;
 				onDiscard();
 				if ( pendingNavigation?.type === 'route' ) {
 					navigate( { to: pendingNavigation.to } );
@@ -152,6 +193,7 @@ export const useUnsavedChangesNavigation = ( {
 			} }
 		>
 			<AlertDialog.Popup
+				finalFocus={ false }
 				intent="irreversible"
 				title={ __(
 					'Discard unsaved changes?',
@@ -194,6 +236,14 @@ export const useMainPageNavigation = () => {
 	return useUnsavedChangesNavigation( {
 		interceptClean: true,
 		navigate,
+		isSaving: () =>
+			Boolean(
+				select( 'core' ).isSavingEntityRecord?.(
+					kind,
+					recordId,
+					recordId
+				)
+			),
 		hasEdits: () =>
 			select( 'core' ).hasEditsForEntityRecord(
 				kind,

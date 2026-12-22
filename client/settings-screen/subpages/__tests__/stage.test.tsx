@@ -17,6 +17,9 @@ const savedRecord = { is_woopay_enabled: true };
 let fieldsError: unknown;
 let fieldsLoaded = false;
 let formConfig: { fields: string[] } | undefined;
+let hasFinishedResolution = false;
+let isSavingRecord = false;
+let isFormValid = true;
 let entityRecordState: {
 	record: Record< string, unknown > | false;
 	editedRecord: Record< string, unknown > | false;
@@ -86,9 +89,9 @@ jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { invalidateResolution: mockInvalidateResolution } ),
 	useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
 		callback( () => ( {
-			hasFinishedResolution: () => false,
+			hasFinishedResolution: () => hasFinishedResolution,
 			getResolutionError: () => undefined,
-			isSavingEntityRecord: () => false,
+			isSavingEntityRecord: () => isSavingRecord,
 		} ) ),
 } ) );
 // WordPress provides the editor package at runtime; it is not installed.
@@ -103,8 +106,21 @@ jest.mock( '@wordpress/views', () => ( {
 	useViewConfig: () => ( { form: formConfig } ),
 } ) );
 jest.mock( 'dataviews-settings-screen', () => ( {
-	DataForm: () => <div data-testid="subpage-dataform" />,
-	useFormValidity: () => ( { validity: undefined, isValid: true } ),
+	DataForm: ( {
+		onChange,
+	}: {
+		onChange: ( edits: Record< string, unknown > ) => void;
+	} ) => (
+		<div data-testid="subpage-dataform">
+			<button
+				type="button"
+				onClick={ () => onChange( { is_woopay_enabled: false } ) }
+			>
+				Edit field
+			</button>
+		</div>
+	),
+	useFormValidity: () => ( { validity: undefined, isValid: isFormValid } ),
 } ) );
 jest.mock( '../entity-fields', () => ( {
 	getEntityFieldsState: () => ( {
@@ -134,6 +150,9 @@ describe( 'SubPageStage', () => {
 		fieldsError = undefined;
 		fieldsLoaded = false;
 		formConfig = undefined;
+		hasFinishedResolution = false;
+		isSavingRecord = false;
+		isFormValid = true;
 		mockInvalidateResolution.mockReset();
 		mockNavigate.mockReset();
 		( speak as jest.Mock ).mockReset();
@@ -305,5 +324,101 @@ describe( 'SubPageStage', () => {
 
 		expect( entityRecordState.edit ).toHaveBeenCalledWith( savedRecord );
 		expect( speak ).toHaveBeenCalledWith( 'Changes discarded.', 'polite' );
+	} );
+
+	it( 'focuses the page region on arrival and restores focus after cancelling the discard dialog', async () => {
+		makeReady( true );
+		const { container } = render( <Stage /> );
+		const contentRegion = container.querySelector(
+			'.wcpay-settings-screen__subpage'
+		);
+
+		expect( contentRegion ).toHaveFocus();
+
+		await userEvent.click(
+			screen.getByRole( 'link', { name: 'WooPayments settings' } )
+		);
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Keep editing' } )
+		);
+
+		await waitFor( () => {
+			expect(
+				screen.queryByRole( 'alertdialog' )
+			).not.toBeInTheDocument();
+		} );
+		expect( contentRegion ).toHaveFocus();
+	} );
+
+	it( 'does not open the discard dialog or navigate while a save is running', async () => {
+		makeReady( true );
+		isSavingRecord = true;
+		render( <Stage /> );
+
+		await userEvent.click(
+			screen.getByRole( 'link', { name: 'WooPayments settings' } )
+		);
+		await userEvent.click(
+			screen.getByRole( 'link', { name: 'Payments' } )
+		);
+
+		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
+		expect( mockNavigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'updates form edits and gates Save and Discard button disabled states', async () => {
+		makeReady( false );
+		const { rerender } = render( <Stage /> );
+
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+		expect(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Edit field' } )
+		);
+		expect( entityRecordState.edit ).toHaveBeenCalledWith( {
+			is_woopay_enabled: false,
+		} );
+
+		makeReady( true );
+		isFormValid = false;
+		rerender( <Stage /> );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+		expect(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		).not.toHaveAttribute( 'aria-disabled', 'true' );
+
+		isFormValid = true;
+		isSavingRecord = true;
+		rerender( <Stage /> );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+		expect(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+
+		entityRecordState.edit.mockClear();
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Edit field' } )
+		);
+		expect( entityRecordState.edit ).not.toHaveBeenCalled();
+	} );
+
+	it( 'invalidates the shared record when reopening an already-loaded sub-page', () => {
+		hasFinishedResolution = true;
+		makeReady( false );
+		render( <Stage /> );
+
+		expect( mockInvalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecord',
+			[ 'woo_settings_payments', 'woopayments/woopay', 'woopayments' ]
+		);
 	} );
 } );

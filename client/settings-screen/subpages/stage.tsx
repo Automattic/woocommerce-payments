@@ -136,12 +136,19 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			} );
 		}
 	};
+	const contentRef = useRef< HTMLDivElement >( null );
+	useEffect( () => {
+		contentRef.current?.focus();
+	}, [] );
+
 	const {
 		handleLinkClick: handleBreadcrumbClickCapture,
 		dialog: unsavedChangesDialog,
 	} = useUnsavedChangesNavigation( {
 		hasEdits: () => hasEdits,
+		isSaving: () => isSaving,
 		onDiscard: discardChanges,
+		onCancel: () => contentRef.current?.focus(),
 		navigate,
 		guardExternalLinks: true,
 	} );
@@ -153,7 +160,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const noticeListRef = useCallback( ( list: HTMLDivElement | null ) => {
 		setHasNoticeList( !! list );
 	}, [] );
-	const contentRef = useRef< HTMLDivElement >( null );
 	const showLoadError = hasNoticeList && hasLoadError;
 	const showNotice = hasNoticeList && !! notice;
 	const formActions = (

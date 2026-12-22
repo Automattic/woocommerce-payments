@@ -12,6 +12,7 @@ import { dispatch, select } from '@wordpress/data';
 import {
 	FraudRulesLink,
 	getInAppSettingsPath,
+	useUnsavedChangesNavigation,
 } from '../unsaved-changes-navigation';
 
 jest.mock( '@wordpress/data', () => ( {
@@ -65,16 +66,19 @@ describe( 'FraudRulesLink', () => {
 	const mockEditEntityRecord = jest.fn();
 	const savedRecord = { current_protection_level: 'basic' };
 	let hasEdits = false;
+	let isSaving = false;
 	const originalConfig = ( global as Record< string, unknown > )
 		.wcpaySettingsScreenConfig;
 	const originalScreen = window.wcpaySettingsScreen;
 
 	beforeEach( () => {
 		hasEdits = false;
+		isSaving = false;
 		mockNavigate.mockReset();
 		mockEditEntityRecord.mockReset();
 		( select as jest.Mock ).mockReturnValue( {
 			hasEditsForEntityRecord: () => hasEdits,
+			isSavingEntityRecord: () => isSaving,
 			getEntityRecord: () => savedRecord,
 		} );
 		( dispatch as jest.Mock ).mockReturnValue( {
@@ -178,7 +182,19 @@ describe( 'FraudRulesLink', () => {
 
 	it( 'does not intercept modified clicks so opening in a new tab works', () => {
 		hasEdits = true;
-		render( <FraudRulesLink /> );
+		let defaultPreventedOnBubble = true;
+		render(
+			// Capture bubble defaultPrevented without letting jsdom attempt a real navigation.
+			// eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+			<div
+				onClick={ ( event ) => {
+					defaultPreventedOnBubble = event.defaultPrevented;
+					event.preventDefault();
+				} }
+			>
+				<FraudRulesLink />
+			</div>
+		);
 
 		fireEvent.click(
 			screen.getByRole( 'link', {
@@ -189,6 +205,7 @@ describe( 'FraudRulesLink', () => {
 			}
 		);
 
+		expect( defaultPreventedOnBubble ).toBe( false );
 		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
 		expect( mockNavigate ).not.toHaveBeenCalled();
 	} );
@@ -204,5 +221,101 @@ describe( 'FraudRulesLink', () => {
 		const dirtyEvent = new Event( 'beforeunload', { cancelable: true } );
 		window.dispatchEvent( dirtyEvent );
 		expect( dirtyEvent.defaultPrevented ).toBe( true );
+	} );
+
+	it( 'blocks navigation with preventDefault without opening the dialog while saving', async () => {
+		hasEdits = true;
+		isSaving = true;
+		let defaultPreventedOnBubble = false;
+		render(
+			// eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions
+			<div
+				onClick={ ( event ) => {
+					defaultPreventedOnBubble = event.defaultPrevented;
+					event.preventDefault();
+				} }
+			>
+				<FraudRulesLink />
+			</div>
+		);
+
+		const link = screen.getByRole( 'link', {
+			name: 'Configure advanced fraud protection rules',
+		} );
+		const clickEvent = new MouseEvent( 'click', {
+			bubbles: true,
+			cancelable: true,
+		} );
+		fireEvent( link, clickEvent );
+
+		expect( clickEvent.defaultPrevented ).toBe( true );
+		expect( defaultPreventedOnBubble ).toBe( false );
+		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
+		expect( mockNavigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'keeps the discard dialog open without discarding if a save starts before Confirm', async () => {
+		hasEdits = true;
+		render( <FraudRulesLink /> );
+
+		await userEvent.click(
+			screen.getByRole( 'link', {
+				name: 'Configure advanced fraud protection rules',
+			} )
+		);
+		expect(
+			screen.getByRole( 'alertdialog', {
+				name: 'Discard unsaved changes?',
+			} )
+		).toBeInTheDocument();
+
+		isSaving = true;
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		);
+
+		expect(
+			screen.getByRole( 'alertdialog', {
+				name: 'Discard unsaved changes?',
+			} )
+		).toBeInTheDocument();
+		expect( mockEditEntityRecord ).not.toHaveBeenCalled();
+		expect( mockNavigate ).not.toHaveBeenCalled();
+	} );
+
+	it( 'discards edits and navigates externally when confirming Discard on an external link', async () => {
+		const onDiscard = jest.fn();
+		const navigateExternal = jest.fn();
+		const Harness = () => {
+			const { handleLinkClick, dialog } = useUnsavedChangesNavigation( {
+				hasEdits: () => true,
+				onDiscard,
+				navigate: mockNavigate,
+				guardExternalLinks: true,
+				navigateExternal,
+			} );
+			return (
+				<div onClickCapture={ handleLinkClick }>
+					<a href="http://localhost/wp-admin/admin.php?page=wc-settings&tab=checkout">
+						Payments
+					</a>
+					{ dialog }
+				</div>
+			);
+		};
+
+		render( <Harness /> );
+
+		await userEvent.click(
+			screen.getByRole( 'link', { name: 'Payments' } )
+		);
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Discard changes' } )
+		);
+
+		expect( onDiscard ).toHaveBeenCalledTimes( 1 );
+		expect( navigateExternal ).toHaveBeenCalledWith(
+			'http://localhost/wp-admin/admin.php?page=wc-settings&tab=checkout'
+		);
 	} );
 } );

@@ -437,6 +437,8 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertNotFalse( has_action( 'wp_entity_fields_api_init', [ $service_enabled, 'register_entity_fields' ] ) );
 		$this->assertNotFalse( has_filter( 'get_entity_view_config_woo_settings_payments_woopayments', [ $service_enabled, 'get_view_config' ] ) );
 		$this->assertNotFalse( has_action( 'wc-settings-screen-wp-admin_init', [ $service_enabled, 'enqueue_scripts' ] ) );
+		$this->assertSame( 15, has_action( 'admin_init', [ $service_enabled, 'maybe_redirect_classic_settings' ] ) );
+		$this->assertNotFalse( has_filter( 'wcpay_js_settings', [ $service_enabled, 'add_js_settings' ] ) );
 	}
 
 	public function test_register_entity_fields_registers_with_and_without_built_module(): void {
@@ -567,6 +569,15 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					'tab'     => 'checkout',
 					'section' => 'woocommerce_payments',
 					'method'  => 'woopay',
+				],
+				null,
+			],
+			'subscription disabled notice'  => [
+				[
+					'page'                        => 'wc-settings',
+					'tab'                         => 'checkout',
+					'section'                     => 'woocommerce_payments',
+					'wcpay_subscription_disabled' => '1',
 				],
 				null,
 			],
@@ -810,6 +821,9 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					$this->sut->enqueue_scripts();
 					$this->assertSame( [], $GLOBALS[ $routes_key ] );
 
+					wp_dequeue_script( 'wcpay-settings-screen' );
+					wp_deregister_script( 'wcpay-settings-screen' );
+
 					foreach ( $module_paths as $path ) {
 						file_put_contents( $path, "<?php return [ 'dependencies' => [ 'wp-element' ], 'module_dependencies' => [], 'version' => 'test' ];\n" );
 					}
@@ -824,6 +838,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 						],
 						$GLOBALS[ $routes_key ]
 					);
+					$registered = wp_scripts()->registered['wcpay-settings-screen'] ?? null;
+					$this->assertNotNull( $registered );
+					$this->assertContains( 'wp-element', $registered->deps );
+					$this->assertContains( 'wp-api-request', $registered->deps );
 				}
 			);
 		} finally {

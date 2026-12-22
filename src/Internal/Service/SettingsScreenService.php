@@ -186,7 +186,7 @@ class SettingsScreenService {
 			return null;
 		}
 
-		if ( '' !== $param( 'method' ) ) {
+		if ( '' !== $param( 'method' ) || ! empty( $query_params['wcpay_subscription_disabled'] ) ) {
 			return null;
 		}
 

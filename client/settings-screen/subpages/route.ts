@@ -14,4 +14,6 @@ export const route = {
 			throw notFound();
 		}
 	},
+	title: ( { params }: { params: { subpage?: string } } ) =>
+		getSubPage( params.subpage )?.label,
 };
