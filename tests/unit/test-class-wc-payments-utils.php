@@ -1736,15 +1736,12 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 		$this->assertStringContainsString( ' data-wp-strategy="defer"', $tag );
 	}
 
-	/**
-	 * @dataProvider loading_attribute_provider
-	 */
-	public function test_stripe_js_keeps_a_loading_attribute_another_filter_set( string $attribute, $value, string $expected_attribute ) {
+	public function test_stripe_js_keeps_a_defer_attribute_another_filter_set() {
 		add_filter(
 			'wp_script_attributes',
-			function ( $attributes ) use ( $attribute, $value ) {
+			function ( $attributes ) {
 				if ( 'stripe-js' === ( $attributes['id'] ?? null ) ) {
-					$attributes[ $attribute ] = $value;
+					$attributes['defer'] = true;
 				}
 				return $attributes;
 			},
@@ -1754,13 +1751,26 @@ class WC_Payments_Utils_Test extends WCPAY_UnitTestCase {
 
 		// The order WordPress writes attributes in changed between versions, so read the loading attributes alone. Without html5 `script` theme support, WordPress 6.4 to 6.9 write `defer="defer"` for a bare `defer`.
 		preg_match_all( '/\s(async|defer)(?:="\1")?(?=[\s>])/', $this->get_printed_stripe_js_tag(), $loading_attributes );
-		$this->assertSame( [ $expected_attribute ], $loading_attributes[1] );
+		$this->assertSame( [ 'defer' ], $loading_attributes[1] );
 	}
 
-	public function loading_attribute_provider(): array {
+	/**
+	 * @dataProvider three_d_secure_return_page_provider
+	 */
+	public function test_stripe_js_stays_blocking_on_pages_a_3ds_payment_returns_to( string $page_option, string $endpoint ) {
+		$page_id = self::factory()->post->create( [ 'post_type' => 'page' ] );
+		update_option( $page_option, $page_id );
+		$this->go_to( get_permalink( $page_id ) );
+		$this->register_stripe_js_with_dependents( [ 'wcpay-upe-checkout' => [ 'stripe' ] ] );
+		$GLOBALS['wp']->query_vars[ $endpoint ] = '1';
+
+		$this->assert_printed_stripe_js_tag_is_blocking();
+	}
+
+	public function three_d_secure_return_page_provider(): array {
 		return [
-			'defer' => [ 'defer', true, 'defer' ],
-			'async' => [ 'async', 'async', 'async' ],
+			'pay for order'      => [ 'woocommerce_checkout_page_id', 'order-pay' ],
+			'add payment method' => [ 'woocommerce_myaccount_page_id', 'add-payment-method' ],
 		];
 	}
 

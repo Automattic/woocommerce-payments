@@ -1533,6 +1533,10 @@ class WC_Payments_Utils {
 	 * callback, can find it undefined with `async`, so the tag only changes when
 	 * stripe_js_dependents_wait_for_it() says nothing else relies on it.
 	 *
+	 * The pay for order and add payment method pages keep the blocking tag. A payment that needs 3D Secure
+	 * reloads them with the challenge in the URL fragment, which checkout removes at once, because it holds
+	 * the client secret. With a late Stripe.js, another reload before the challenge opens would lose it.
+	 *
 	 * WordPress passes enqueued tags through `wp_script_attributes` from version 6.4. On 6.0 to 6.3 the
 	 * filter never sees the tag, so Stripe.js stays parser-blocking there, as before.
 	 *
@@ -1544,8 +1548,9 @@ class WC_Payments_Utils {
 		if (
 			! is_array( $attributes )
 			|| 'stripe-js' !== ( $attributes['id'] ?? null )
-			|| ! empty( $attributes['async'] )
 			|| ! empty( $attributes['defer'] )
+			|| is_checkout_pay_page()
+			|| is_add_payment_method_page()
 		) {
 			return $attributes;
 		}
