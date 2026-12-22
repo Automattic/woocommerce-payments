@@ -14,6 +14,7 @@ import {
 } from '../payment-processing';
 import {
 	hasPaymentMethodCountryRestrictions,
+	removePaymentMethodFromForm,
 	togglePaymentMethodForCountry,
 } from '../upe-utils';
 
@@ -23,6 +24,7 @@ jest.mock( '../payment-processing', () => ( {
 	processPaymentIfNotUsingSavedMethod: jest.fn(),
 	mountStripePaymentElements: jest.fn(),
 	restoreStripeJsSlowNotices: jest.fn(),
+	resetCheckoutCompleted: jest.fn(),
 	renderTerms: jest.fn(),
 	updateLinkEmail: jest.fn(),
 	createAndConfirmSetupIntent: jest.fn(),
@@ -35,12 +37,12 @@ jest.mock( '../upe-utils', () => ( {
 	hasPaymentMethodCountryRestrictions: jest.fn(),
 	togglePaymentMethodForCountry: jest.fn(),
 	isBillingInformationMissing: jest.fn(),
+	removePaymentMethodFromForm: jest.fn(),
 } ) );
 jest.mock( '../3ds-flow-handling', () => ( {
 	showAuthenticationModalIfRequired: jest.fn( () => Promise.resolve() ),
 } ) );
 jest.mock( '../swap-dark-icons', () => ( { swapDarkIcons: jest.fn() } ) );
-jest.mock( '../../utils/upe', () => ( { isLinkEnabled: jest.fn() } ) );
 jest.mock( 'fraud-scripts', () => jest.fn() );
 jest.mock( 'wcpay/checkout/api', () => jest.fn() );
 jest.mock( 'wcpay/checkout/woopay/email-input-iframe', () => ( {
@@ -89,6 +91,12 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		$( document.body ).trigger( 'checkout_error', [ 'Some error' ] );
 
 		expect( restoreStripeJsSlowNotices ).toHaveBeenCalled();
+	} );
+
+	test( 'wiring: checkout errors take the payment method of the failed attempt off the forms', () => {
+		$( document.body ).trigger( 'checkout_error', [ 'Some error' ] );
+
+		expect( removePaymentMethodFromForm ).toHaveBeenCalled();
 	} );
 
 	test( 'checkout updates still mount a replaced box the notice would fill', () => {
