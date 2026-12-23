@@ -69,83 +69,62 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 	 * Test that trigger skips sending when the order has mobile_pos ipp_channel.
 	 */
 	public function test_trigger_skips_sending_for_pos_order() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->set_billing_email( 'ipp-receipt@example.org' );
+		$order->set_payment_method( WC_Payment_Gateway_WCPay::GATEWAY_ID );
+		$order->set_total( '10' );
 		$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, 'mobile_pos' );
 		$order->save();
 
-		$merchant_settings = [
-			'business_name' => 'Test Store',
-			'support_info'  => [
-				'address' => [],
-				'phone'   => '',
-				'email'   => '',
-			],
-		];
-		$charge            = [
-			'amount_captured'        => 1000,
-			'payment_method_details' => [
-				'card_present' => [
-					'brand'   => 'visa',
-					'last4'   => '4242',
-					'receipt' => [
-						'application_preferred_name' => 'Test',
-						'dedicated_file_name'        => 'Test',
-						'account_type'               => 'credit',
-					],
-				],
-			],
-		];
+		$this->trigger_receipt( $order );
 
-		$this->email->trigger( $order, $merchant_settings, $charge );
-
-		$this->assertEmpty( $order->get_meta( '_new_receipt_email_sent' ) );
+		$this->assertSame( '', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
 	}
 
 	/**
 	 * Test that trigger does not skip for mobile_store_management ipp_channel.
 	 */
 	public function test_trigger_sends_for_store_management_order() {
-		$order = WC_Helper_Order::create_order();
-		$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, 'mobile_store_management' );
-		$order->set_billing_email( 'test@example.com' );
-		$order->save();
+		$order = $this->create_receipt_order( 'mobile_store_management' );
 
-		$merchant_settings = [
-			'business_name' => 'Test Store',
-			'support_info'  => [
-				'address' => [],
-				'phone'   => '',
-				'email'   => '',
-			],
-		];
-		$charge            = [
-			'amount_captured'        => 1000,
-			'payment_method_details' => [
-				'card_present' => [
-					'brand'   => 'visa',
-					'last4'   => '4242',
-					'receipt' => [
-						'application_preferred_name' => 'Test',
-						'dedicated_file_name'        => 'Test',
-						'account_type'               => 'credit',
-					],
-				],
-			],
-		];
+		$this->trigger_receipt( $order );
 
-		$this->email->trigger( $order, $merchant_settings, $charge );
-
-		$this->assertEquals( 'true', $order->get_meta( '_new_receipt_email_sent' ) );
+		$this->assertSame( 'true', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
 	}
 
 	/**
 	 * Test that trigger sends the email for non-POS card-present orders.
 	 */
 	public function test_trigger_sends_for_non_pos_card_present_order() {
+		$order = $this->create_receipt_order();
+
+		$this->trigger_receipt( $order );
+
+		$this->assertSame( 'true', ( new WC_Order( $order->get_id() ) )->get_meta( '_new_receipt_email_sent' ) );
+	}
+
+	/**
+	 * Create an order with a shopper eligible to receive the receipt.
+	 *
+	 * @param string $channel The IPP channel, if recorded.
+	 */
+	private function create_receipt_order( string $channel = '' ): WC_Order {
 		$order = WC_Helper_Order::create_order();
-		$order->set_billing_email( 'test@example.com' );
+		if ( '' !== $channel ) {
+			$order->update_meta_data( WC_Payments_Order_Service::IPP_CHANNEL_META_KEY, $channel );
+		}
+		$order->set_billing_email( 'ipp-receipt@example.org' );
 		$order->save();
 
+		return $order;
+	}
+
+	/**
+	 * Trigger the receipt for a card-present order.
+	 *
+	 * @param WC_Order $order The order being receipted.
+	 */
+	private function trigger_receipt( WC_Order $order ): void {
 		$merchant_settings = [
 			'business_name' => 'Test Store',
 			'support_info'  => [
@@ -170,8 +149,6 @@ class WC_Payments_Email_IPP_Receipt_Test extends WCPAY_UnitTestCase {
 		];
 
 		$this->email->trigger( $order, $merchant_settings, $charge );
-
-		$this->assertEquals( 'true', $order->get_meta( '_new_receipt_email_sent' ) );
 	}
 
 	public function test_compliance_details_displays_terminal_card_brand_name() {

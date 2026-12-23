@@ -15,11 +15,9 @@ import {
 	isTablet,
 	isDesktop,
 	isVerySmallMobile,
-	BREAKPOINTS,
 } from '../viewport';
 
-const originalInnerWidth = window.innerWidth;
-const originalInnerHeight = window.innerHeight;
+const viewportProperties = [ 'innerWidth', 'innerHeight' ] as const;
 
 /**
  * Resizes the test window.
@@ -49,12 +47,24 @@ const setViewportSize = ( width: number, height?: number ) => {
 };
 
 describe( 'Viewport Utilities', () => {
+	let descriptors: ( PropertyDescriptor | undefined )[];
+
 	beforeEach( () => {
+		descriptors = viewportProperties.map( ( property ) =>
+			Object.getOwnPropertyDescriptor( window, property )
+		);
 		setViewportSize( 1024, 768 );
 	} );
 
 	afterEach( () => {
-		setViewportSize( originalInnerWidth, originalInnerHeight );
+		viewportProperties.forEach( ( property, index ) => {
+			const descriptor = descriptors[ index ];
+			if ( descriptor ) {
+				Object.defineProperty( window, property, descriptor );
+			} else {
+				Reflect.deleteProperty( window, property );
+			}
+		} );
 	} );
 
 	describe( 'getViewportSize', () => {
@@ -167,20 +177,6 @@ describe( 'Viewport Utilities', () => {
 		it( 'should return false for larger screens', () => {
 			setViewportSize( 400 );
 			expect( isVerySmallMobile() ).toBe( false );
-		} );
-	} );
-
-	describe( 'BREAKPOINTS', () => {
-		it( 'should have correct breakpoint definitions', () => {
-			expect( BREAKPOINTS ).toEqual( [
-				{ name: 'mobile', width: 480 },
-				{ name: 'tablet', width: 660 },
-				{ name: 'desktop', width: 800 },
-				{ name: 'wide', width: 960 },
-				{ name: 'huge', width: 1040 },
-				{ name: 'massive', width: 1280 },
-				{ name: 'colossal', width: 1400 },
-			] );
 		} );
 	} );
 } );

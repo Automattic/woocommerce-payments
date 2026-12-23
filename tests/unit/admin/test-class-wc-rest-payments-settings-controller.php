@@ -5,12 +5,11 @@
  * @package WooCommerce\Payments\Tests
  */
 
-use Automattic\WooCommerce\Blocks\Package;
-use Automattic\WooCommerce\Blocks\RestApi;
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Compatibility_Service;
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Payment_Method;
+use WCPay\Core\Server\Request\Request_Account_Capability;
 use WCPay\Database_Cache;
 use WCPay\Duplicate_Payment_Prevention_Service;
 use WCPay\Internal\Service\DisputeReadinessService;
@@ -122,13 +121,20 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 	private $original_payment_gateway_map;
 
 	/**
+	 * @var WC_Payment_Gateway_WCPay
+	 */
+	private $original_gateway;
+
+	/**
 	 * Pre-test setup
 	 */
 	public function set_up() {
 		parent::set_up();
+		$this->preserve_gateway_settings( WC_Payments::get_gateway(), ...array_values( WC_Payments::get_payment_gateway_map() ) );
 
 		$this->reset_payment_method_registry();
 
+		$this->original_gateway             = WC_Payments::get_gateway();
 		$this->original_payment_gateway_map = $this->get_payment_gateway_map();
 
 		self::$settings_route = '/wc/v3/' . ( $this->is_wpcom() ? 'sites/3/' : '' ) . 'payments/settings';
@@ -247,14 +253,21 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		WC_Blocks_REST_API_Registration_Preventer::stop_preventing();
 		WC_Payments::set_database_cache( $this->_cache );
 		$this->set_payment_gateway_map( $this->original_payment_gateway_map );
+		WC_Payments::set_gateway( $this->original_gateway );
 	}
 
-	public function test_get_settings_request_returns_status_code_200() {
-		$request = new WP_REST_Request( 'GET', self::$settings_route );
+	public function test_get_settings_fails_if_user_cannot_manage_woocommerce() {
+		$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
+		$this->assertSame( 200, $response->get_status() );
 
-		$response = rest_do_request( $request );
-
-		$this->assertEquals( 200, $response->get_status() );
+		$cb = $this->create_manage_woocommerce_cap_denial();
+		add_filter( 'user_has_cap', $cb );
+		try {
+			$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
+			$this->assertSame( 403, $response->get_status() );
+		} finally {
+			remove_filter( 'user_has_cap', $cb );
+		}
 	}
 
 	public function test_get_settings_returns_enabled_payment_method_ids() {
@@ -339,50 +352,32 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertFalse( $response->get_data()['is_wcpay_enabled'] );
 	}
 
-	public function test_get_settings_fails_if_user_cannot_manage_woocommerce() {
-		$cb = $this->create_can_manage_woocommerce_cap_override( false );
-		add_filter( 'user_has_cap', $cb );
-		$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
-		$this->assertEquals( 403, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
-
-		$cb = $this->create_can_manage_woocommerce_cap_override( true );
-		add_filter( 'user_has_cap', $cb );
-		$response = rest_do_request( new WP_REST_Request( 'GET', self::$settings_route ) );
-		$this->assertEquals( 200, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
-	}
-
 	public function test_get_settings_without_error_when_faulty_enabled_payment_methods() {
 		$this->mock_localization_service->method( 'get_country_locale_data' )->willReturn(
 			[
 				'currency_code' => 'usd',
 			]
 		);
-		$this->gateway->update_option(
-			'available_payment_method_ids',
-			[
-				Payment_Method::CARD,
-				Payment_Method::SEPA,
-			]
-		);
+		$this->capture_option_cache( $this->gateway->get_option_key() );
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
+		// Pin the method IDs returned by the gateway after the settings change.
+		$this->assertSame( [ 'card', 'link' ], $this->gateway->get_upe_enabled_payment_method_ids() );
 
-		$request = new WP_REST_Request();
-		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::LINK ] );
+		$exclude_link = static function ( array $methods ): array {
+			return array_diff( $methods, [ Payment_Method::LINK ] );
+		};
+		add_filter( 'wcpay_upe_available_payment_methods', $exclude_link );
+		try {
+			$response = $this->controller->get_settings();
+		} finally {
+			remove_filter( 'wcpay_upe_available_payment_methods', $exclude_link );
+		}
 
-		$response = $this->controller->get_settings( $request );
-
-		$this->assertSame( [ Payment_Method::CARD ], $response->get_data()['enabled_payment_method_ids'] );
-	}
-
-	public function test_update_settings_request_returns_status_code_200() {
-		$request = new WP_REST_Request( 'POST', self::$settings_route );
-		$request->set_param( 'is_wcpay_enabled', true );
-		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD ] );
-
-		$response = rest_do_request( $request );
-
-		$this->assertEquals( 200, $response->get_status() );
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertContains( 'card', $response->get_data()['available_payment_method_ids'] );
+		$this->assertNotContains( 'link', $response->get_data()['available_payment_method_ids'] );
+		$this->assertSame( [ 'card' ], $response->get_data()['enabled_payment_method_ids'] );
 	}
 
 	public function test_update_settings_enables_wcpay() {
@@ -422,12 +417,21 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertEquals( 400, $response->get_status() );
 	}
 
-	public function test_update_settings_saves_enabled_payment_methods() {
-		WC_Payments::get_gateway()->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD ] );
+	/**
+	 * The controller and registry use the same card instance when saving settings.
+	 */
+	private function use_local_card_gateway(): void {
+		$gateway_map                         = WC_Payments::get_payment_gateway_map();
+		$gateway_map[ Payment_Method::CARD ] = $this->gateway;
+		$this->set_payment_gateway_map( $gateway_map );
+		WC_Payments::set_gateway( $this->gateway );
+	}
 
-		$this->mock_api_client
-			->method( 'request_capability' )
-			->willReturn( [ 'status' => 'pending' ] );
+	public function test_update_settings_saves_enabled_payment_methods() {
+		$this->use_local_card_gateway();
+		$this->gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD ] );
+
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
 
 		$request = new WP_REST_Request();
 
@@ -435,7 +439,9 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->controller->update_settings( $request );
 
-		$this->assertEquals( [ Payment_Method::CARD, Payment_Method::IDEAL ], WC_Payments::get_gateway()->get_option( 'upe_enabled_payment_method_ids' ) );
+		$stored_settings = get_option( 'woocommerce_woocommerce_payments_settings' );
+		$this->assertSame( [ 'card', 'ideal' ], $stored_settings['upe_enabled_payment_method_ids'] );
+		$this->assertSame( [ 'card', 'ideal' ], WC_Payments::get_gateway()->get_option( 'upe_enabled_payment_method_ids' ) );
 	}
 
 	public function test_update_settings_requests_capability_absent_from_cached_account_data() {
@@ -452,11 +458,9 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 				]
 			);
 
-		$this->mock_api_client
-			->expects( $this->once() )
-			->method( 'request_capability' )
-			->with( 'ideal_payments', true )
-			->willReturn( [ 'status' => 'pending' ] );
+		$capability_request = $this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
+		$capability_request->expects( $this->once() )->method( 'set_capability_id' )->with( 'ideal_payments' );
+		$capability_request->expects( $this->once() )->method( 'set_requested' )->with( true );
 
 		$request = new WP_REST_Request();
 		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::IDEAL ] );
@@ -474,9 +478,7 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 			->method( 'maybe_activate_promotion_for_payment_method' )
 			->with( Payment_Method::IDEAL );
 
-		$this->mock_api_client
-			->method( 'request_capability' )
-			->willReturn( [ 'status' => 'pending' ] );
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
 
 		// Create controller with the specific mock.
 		$controller = new WC_REST_Payments_Settings_Controller(
@@ -517,17 +519,24 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_settings_fails_if_user_cannot_manage_woocommerce() {
-		$cb = $this->create_can_manage_woocommerce_cap_override( false );
+		$cb = $this->create_manage_woocommerce_cap_denial();
 		add_filter( 'user_has_cap', $cb );
-		$response = rest_do_request( new WP_REST_Request( 'POST', self::$settings_route ) );
-		$this->assertEquals( 403, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
+		try {
+			$response = rest_do_request( new WP_REST_Request( 'POST', self::$settings_route ) );
+			$this->assertSame( 403, $response->get_status() );
+		} finally {
+			remove_filter( 'user_has_cap', $cb );
+		}
 
-		$cb = $this->create_can_manage_woocommerce_cap_override( true );
-		add_filter( 'user_has_cap', $cb );
+		$request = new WP_REST_Request( 'POST', self::$settings_route );
+		$request->set_param( 'is_wcpay_enabled', true );
+		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD ] );
+
+		$response = rest_do_request( $request );
+		$this->assertSame( 200, $response->get_status() );
+
 		$response = rest_do_request( new WP_REST_Request( 'POST', self::$settings_route ) );
-		$this->assertEquals( 200, $response->get_status() );
-		remove_filter( 'user_has_cap', $cb );
+		$this->assertSame( 200, $response->get_status() );
 	}
 
 	public function test_update_settings_enables_manual_capture() {
@@ -540,9 +549,11 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_update_settings_manual_capture_keeps_payment_methods_with_capture_later_capability() {
-		$this->mock_api_client
-			->method( 'request_capability' )
-			->willReturn( [ 'status' => 'pending' ] );
+		$this->use_local_card_gateway();
+		$this->gateway->update_option( 'manual_capture', 'no' );
+		$this->gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD ] );
+
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
 
 		$request = new WP_REST_Request();
 		$request->set_param( 'is_manual_capture_enabled', true );
@@ -553,14 +564,17 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 
 		$this->controller->update_settings( $request );
 
-		$enabled = WC_Payments::get_gateway()->get_option( 'upe_enabled_payment_method_ids' );
-
-		// Card, Google Pay, and Amazon Pay have CAPTURE_LATER capability and should remain enabled.
-		$this->assertContains( Payment_Method::CARD, $enabled );
-		$this->assertContains( Payment_Method::GOOGLE_PAY, $enabled );
-		$this->assertContains( Payment_Method::AMAZON_PAY, $enabled );
-		// iDEAL does not support manual capture and should be filtered out.
-		$this->assertNotContains( Payment_Method::IDEAL, $enabled );
+		$stored_settings = get_option( 'woocommerce_woocommerce_payments_settings' );
+		$enabled_lists   = [
+			'Stored methods'  => $stored_settings['upe_enabled_payment_method_ids'] ?? null,
+			'Gateway methods' => WC_Payments::get_gateway()->get_option( 'upe_enabled_payment_method_ids' ),
+		];
+		foreach ( $enabled_lists as $source => $methods ) {
+			$this->assertIsArray( $methods, $source );
+			$this->assertSame( [ 0, 1, 2 ], array_keys( $methods ), $source );
+			sort( $methods, SORT_STRING );
+			$this->assertSame( [ 'amazon_pay', 'card', 'google_pay' ], $methods, $source );
+		}
 	}
 
 	public function test_update_settings_disables_manual_capture() {
@@ -600,6 +614,49 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->controller->update_settings( $request );
 
 		$this->assertEquals( 'yes', $this->gateway->get_option( 'enable_logging' ) );
+	}
+
+	public function test_get_settings_returns_fraud_prevention_proxy_support_default_true() {
+		$this->assertTrue( $this->controller->get_settings()->get_data()['fraud_prevention_proxy_support'] );
+	}
+
+	public function test_update_settings_saves_fraud_prevention_proxy_support_false() {
+		$request = new WP_REST_Request();
+		$request->set_param( 'fraud_prevention_proxy_support', false );
+
+		$this->controller->update_settings( $request );
+
+		$this->assertEquals( 'no', $this->gateway->get_option( 'fraud_prevention_proxy_support' ) );
+		$this->assertFalse( $this->controller->get_settings()->get_data()['fraud_prevention_proxy_support'] );
+	}
+
+	public function test_update_settings_saves_fraud_prevention_proxy_support_true() {
+		$this->gateway->update_option( 'fraud_prevention_proxy_support', 'no' );
+
+		$request = new WP_REST_Request();
+		$request->set_param( 'fraud_prevention_proxy_support', true );
+
+		$this->controller->update_settings( $request );
+
+		$this->assertEquals( 'yes', $this->gateway->get_option( 'fraud_prevention_proxy_support' ) );
+		$this->assertTrue( $this->controller->get_settings()->get_data()['fraud_prevention_proxy_support'] );
+	}
+
+	public function test_update_settings_leaves_fraud_prevention_proxy_support_when_not_supplied() {
+		$this->gateway->update_option( 'fraud_prevention_proxy_support', 'no' );
+
+		$this->controller->update_settings( new WP_REST_Request() );
+
+		$this->assertEquals( 'no', $this->gateway->get_option( 'fraud_prevention_proxy_support' ) );
+	}
+
+	public function test_update_settings_returns_error_on_non_bool_fraud_prevention_proxy_support() {
+		$request = new WP_REST_Request( 'POST', self::$settings_route );
+		$request->set_param( 'fraud_prevention_proxy_support', 'maybe' );
+
+		$response = rest_do_request( $request );
+
+		$this->assertEquals( 400, $response->get_status() );
 	}
 
 	public function test_update_settings_does_not_save_debug_log_when_dev_mode_enabled() {
@@ -1067,31 +1124,14 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 
 
 	/**
-	 * @param bool $can_manage_woocommerce
-	 *
 	 * @return Closure
 	 */
-	private function create_can_manage_woocommerce_cap_override( bool $can_manage_woocommerce ) {
-		return function ( $allcaps ) use ( $can_manage_woocommerce ) {
-			$allcaps['manage_woocommerce'] = $can_manage_woocommerce;
+	private function create_manage_woocommerce_cap_denial() {
+		return static function ( $allcaps ) {
+			$allcaps['manage_woocommerce'] = false;
 
 			return $allcaps;
 		};
-	}
-
-	/**
-	 * Deregister WooCommerce Blocks REST routes to prevent _doing_it_wrong() notices
-	 * after calls to rest_do_request().
-	 */
-	public function deregister_wc_blocks_rest_api() {
-		try {
-			/* For WooCommerce Blocks >= 2.6.0: */
-			$wc_blocks_rest_api = Package::container()->get( RestApi::class );
-			remove_action( 'rest_api_init', [ $wc_blocks_rest_api, 'register_rest_routes' ] );
-		} catch ( Exception $e ) {
-			/* For WooCommerce Blocks < 2.6.0: */
-			remove_action( 'rest_api_init', [ RestApi::class, 'register_rest_routes' ] );
-		}
 	}
 
 	public function test_get_settings_card_eligible_flag(): void {
@@ -1435,5 +1475,27 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$data     = $response->get_data();
 
 		$this->assertFalse( $data['is_payment_request_enabled'] );
+	}
+
+	/**
+	 * @dataProvider provider_wrong_typed_params
+	 */
+	public function test_update_settings_rejects_wrong_typed_param( string $param, $value ) {
+		$request = new WP_REST_Request( 'POST', self::$settings_route );
+		$request->set_param( $param, $value );
+
+		$response = rest_do_request( $request );
+
+		$this->assertSame( 400, $response->get_status() );
+		$this->assertArrayHasKey( $param, $response->get_data()['data']['params'] );
+	}
+
+	public function provider_wrong_typed_params(): array {
+		return [
+			'support email as array'        => [ 'account_business_support_email', [ 'test@test.com' ] ],
+			'support phone as array'        => [ 'account_business_support_phone', [ '123-123456' ] ],
+			'communications email as array' => [ 'account_communications_email', [ 'test@test.com' ] ],
+			'support address as string'     => [ 'account_business_support_address', 'not an object' ],
+		];
 	}
 }

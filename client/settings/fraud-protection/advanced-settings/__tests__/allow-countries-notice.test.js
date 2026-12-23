@@ -2,132 +2,55 @@
  * External dependencies
  */
 import React from 'react';
-import { render } from '@testing-library/react';
+import { getDefaultNormalizer, within } from '@testing-library/react';
+
 /**
  * Internal dependencies
  */
 import AllowedCountriesNotice from '../allow-countries-notice';
-import FraudPreventionSettingsContext from '../context';
-
-const mockContext = {
-	protectionSettingsUI: {
-		test_key: {
-			enabled: false,
-			block: false,
-		},
-	},
-	setProtectionSettingsUI: jest.fn(),
-	setIsDirty: jest.fn(),
-};
+import { renderRule, sellingLocations } from 'jest-utils/fraud-protection';
 
 describe( 'Allowed countries rule card notice tests', () => {
-	beforeAll( () => {
-		global.wcSettings = {
-			admin: {
-				preloadSettings: {
-					general: {
-						woocommerce_allowed_countries: 'all',
-						woocommerce_all_except_countries: [],
-						woocommerce_specific_allowed_countries: [],
-					},
-				},
-			},
-			countries: {
-				CA: 'Canada',
-				US: 'United States',
-			},
-		};
+	const originalWcSettings = global.wcSettings;
+	afterEach( () => {
+		global.wcSettings = originalWcSettings;
 	} );
 
-	test( 'renders correctly when specific countries are allowed, others will be hold', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'CA', 'US' ];
-		mockContext.protectionSettingsUI.test_key.block = false;
+	test.each( [
+		[ 'specific', false, 'outside of ', 'screened' ],
+		[ 'specific', true, 'outside of ', 'blocked' ],
+		[ 'all_except', false, '', 'screened' ],
+		[ 'all_except', true, '', 'blocked' ],
+	] )(
+		'explains the %s country list with block set to %s',
+		( mode, block, direction, action ) => {
+			global.wcSettings = sellingLocations( mode, [ 'CA', 'US' ] );
+			const { container } = renderRule(
+				<AllowedCountriesNotice setting="test_key" />,
+				{ test_key: { enabled: false, block } }
+			);
+			const notice = within( container );
+			const message = `Orders from ${ direction }the following countries will be ${ action } by the filter:`;
 
-		const container = render(
-			<FraudPreventionSettingsContext.Provider value={ mockContext }>
-				<AllowedCountriesNotice setting="test_key" />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-		expect( container.baseElement ).toHaveTextContent(
-			/Orders from outside of the following countries will be screened by the filter: Canada, United States/i
-		);
-	} );
+			expect(
+				notice.getByText( 'Information notice' )
+			).toBeInTheDocument();
+			const noticeText = notice.getByText( message ).textContent;
+			expect( getDefaultNormalizer()( noticeText ) ).toBe(
+				`${ message } Canada, United States`
+			);
+		}
+	);
 
-	test( 'renders correctly when specific countries are allowed, others will be blocked', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'CA', 'US' ];
-		mockContext.protectionSettingsUI.test_key.block = true;
+	test( 'decodes HTML entities in country names', () => {
+		global.wcSettings = sellingLocations( 'specific', [ 'ST' ] );
+		const { container } = renderRule(
+			<AllowedCountriesNotice setting="test_key" />,
+			{ test_key: { enabled: false, block: true } }
+		);
 
-		const container = render(
-			<FraudPreventionSettingsContext.Provider value={ mockContext }>
-				<AllowedCountriesNotice setting="test_key" />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-		expect( container.baseElement ).toHaveTextContent(
-			/Orders from outside of the following countries will be blocked by the filter: Canada, United States/i
-		);
-	} );
-
-	test( 'renders correctly when countries except some are allowed, others will be hold', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'all_except';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_all_except_countries =
-			[ 'CA', 'US' ];
-		mockContext.protectionSettingsUI.test_key.block = false;
-
-		const container = render(
-			<FraudPreventionSettingsContext.Provider value={ mockContext }>
-				<AllowedCountriesNotice setting="test_key" />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-		expect( container.baseElement ).toHaveTextContent(
-			/Orders from the following countries will be screened by the filter: Canada, United States/i
-		);
-	} );
-
-	test( 'renders correctly when countries except some are allowed, others will be blocked', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'all_except';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_all_except_countries =
-			[ 'CA', 'US' ];
-		mockContext.protectionSettingsUI.test_key.block = true;
-
-		const container = render(
-			<FraudPreventionSettingsContext.Provider value={ mockContext }>
-				<AllowedCountriesNotice setting="test_key" />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-		expect( container.baseElement ).toHaveTextContent(
-			/Orders from the following countries will be blocked by the filter: Canada, United States/i
-		);
-	} );
-
-	test( 'renders html entities correctly', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'ST' ];
-		global.wcSettings.countries.ST =
-			'S&atilde;o Tom&eacute; and Pr&iacute;ncipe';
-		mockContext.protectionSettingsUI.test_key.block = true;
-
-		const container = render(
-			<FraudPreventionSettingsContext.Provider value={ mockContext }>
-				<AllowedCountriesNotice setting="test_key" />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-		expect( container.baseElement ).toHaveTextContent(
-			/São Tomé and Príncipe/i
-		);
+		expect(
+			within( container ).getByText( 'São Tomé and Príncipe' )
+		).toBeVisible();
 	} );
 } );

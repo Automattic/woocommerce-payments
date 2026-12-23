@@ -1,22 +1,35 @@
 /**
  * External dependencies
  */
-import { render, screen } from '@testing-library/react';
+import {
+	getDefaultNormalizer,
+	render,
+	screen,
+	within,
+} from '@testing-library/react';
 import React from 'react';
 
 /** Internal dependencies */
 import FeesBreakdown from '../';
 import { TimelineFeeBreakdown, TimelineItem } from 'wcpay/data/timeline/types';
+import { overrideProperty } from 'jest-utils/browser-state';
 
-declare const global: {
-	wcpaySettings: {
-		zeroDecimalCurrencies: string[];
-		currencyData: Record< string, any >;
-		connect: {
-			country: string;
-		};
-	};
-};
+const normalize = getDefaultNormalizer();
+// The legacy subpath declaration exposes the chained matcher signature.
+const { toBeVisible } = jest.requireActual< {
+	toBeVisible: ( element: HTMLElement ) => { pass: boolean };
+} >( '@testing-library/jest-dom/matchers' );
+
+function getVisibleText( element: Element ) {
+	const walker = document.createTreeWalker( element, NodeFilter.SHOW_TEXT );
+	const text = [];
+	for ( let node = walker.nextNode(); node; node = walker.nextNode() ) {
+		if ( node.parentElement && toBeVisible( node.parentElement ).pass ) {
+			text.push( node.textContent );
+		}
+	}
+	return normalize( text.join( '' ) );
+}
 
 const baseTransactionDetails = {
 	store_currency: 'USD',
@@ -40,8 +53,10 @@ const renderWithEnvelope = ( breakdown: TimelineFeeBreakdown ) => {
 };
 
 describe( 'FeesBreakdown (envelope v1)', () => {
+	let restoreSettings: () => void;
+
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideProperty( window, 'wcpaySettings', {
 			zeroDecimalCurrencies: [],
 			connect: { country: 'US' },
 			currencyData: {
@@ -54,79 +69,72 @@ describe( 'FeesBreakdown (envelope v1)', () => {
 					precision: 2,
 				},
 			},
-		};
+		} );
 	} );
 
-	it( 'renders a base fee row from the envelope', () => {
+	afterEach( () => {
+		restoreSettings();
+	} );
+
+	it( 'renders the nominal fee and total from the envelope', () => {
 		renderWithEnvelope( {
 			rows: [
 				{
 					key: 'base',
 					kind: 'fee',
 					label: null,
-					amount: 62,
+					amount: 59,
 					currency: 'USD',
 					rate: {
 						percentage: 0.029,
+						percentage_display: '2.90%',
 						fixed: 30,
 						fixed_currency: 'USD',
 					},
 					meta: null,
 				},
-			],
-			totals: {
-				fee: { amount: 62, currency: 'USD' },
-				tax: { amount: 0, currency: 'USD' },
-				net: { amount: 938, currency: 'USD' },
-				capture_net: { amount: 938, currency: 'USD' },
-				gross: { amount: 1000, currency: 'USD' },
-			},
-			notes: [],
-		} );
-
-		expect( screen.getByText( 'Base fee' ) ).toBeInTheDocument();
-		expect( screen.getByText( 'Total' ) ).toBeInTheDocument();
-	} );
-
-	it( 'renders only the nominal fee for Amazon Pay non-card refunded', () => {
-		// Server absorbs Stripe passthrough and our refund silently: the
-		// envelope arrives with a single nominal base row matching our
-		// fee schedule. Merchant never sees "Stripe processing fee" or
-		// "Fee adjustment" anywhere.
-		renderWithEnvelope( {
-			rows: [
 				{
-					key: 'base',
+					key: 'additional.international',
 					kind: 'fee',
 					label: null,
-					amount: 62,
+					amount: 10,
 					currency: 'USD',
-					rate: {
-						percentage: 0.029,
-						fixed: 30,
-						fixed_currency: 'USD',
-					},
+					rate: { percentage: 0.01 },
 					meta: null,
 				},
 			],
 			totals: {
-				fee: { amount: 62, currency: 'USD' },
+				fee: { amount: 69, currency: 'USD' },
 				tax: { amount: 0, currency: 'USD' },
-				net: { amount: 938, currency: 'USD' },
-				capture_net: { amount: 938, currency: 'USD' },
+				net: { amount: 931, currency: 'USD' },
+				capture_net: { amount: 931, currency: 'USD' },
 				gross: { amount: 1000, currency: 'USD' },
 			},
 			notes: [],
 		} );
 
-		expect( screen.getByText( 'Base fee' ) ).toBeInTheDocument();
-		expect(
-			screen.queryByText( /Stripe processing fee/i )
-		).not.toBeInTheDocument();
-		expect(
-			screen.queryByText( /Fee adjustment/i )
-		).not.toBeInTheDocument();
-		expect( screen.queryByText( /refund/i ) ).not.toBeInTheDocument();
+		const fees = screen.getByRole( 'table', {
+			name: 'Transaction fees breakdown',
+		} );
+		expect( getVisibleText( fees ) ).toMatch(
+			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.59\)\s*International card fee\s*1% \(-\$0\.10\)\s*Total\s*\$0\.69$/
+		);
+
+		for ( const rowText of [
+			/^Base fee\s*2\.90% \+ \$0\.30 USD \(-\$0\.59\)$/,
+			/^International card fee\s*1% \(-\$0\.10\)$/,
+			/^Total\s*\$0\.69$/,
+		] ) {
+			const matchingRows = within( fees ).queryAllByText(
+				( directText, element ) =>
+					!! element && rowText.test( getVisibleText( element ) )
+			);
+			expect( matchingRows ).not.toHaveLength( 0 );
+		}
+
+		expect( getVisibleText( document.body ) ).not.toMatch(
+			/Stripe processing fee|Fee adjustment|refund/i
+		);
 	} );
 
 	it( 'suppresses internal-only notes so they never reach merchants', () => {

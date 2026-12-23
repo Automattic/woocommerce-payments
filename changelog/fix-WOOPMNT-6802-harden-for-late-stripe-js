@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Keep the classic checkout and the express checkout buttons correct when Stripe.js loads after the page's own scripts, for example behind a consent banner.

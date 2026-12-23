@@ -16,12 +16,17 @@ import useExpressCheckoutProductHandler, {
 } from './use-express-checkout-product-handler';
 import { recordUserEvent } from 'tracks';
 import { getConfig } from 'wcpay/utils/checkout';
-import { showErrorMessage } from 'wcpay/checkout/woopay/express-button/utils';
+import {
+	getSessionErrorMessage,
+	showErrorMessage,
+} from 'wcpay/checkout/woopay/express-button/utils';
 import interpolateComponents from '@automattic/interpolate-components';
 import {
 	appendRedirectionParams,
 	deleteSkipWooPayCookie,
+	getWooPayRedirectUrl,
 } from 'wcpay/checkout/woopay/utils';
+import { redirectTo } from 'wcpay/utils/navigation';
 import { getAddToCartButtonElement } from 'wcpay/utils/wc-product-page-selectors';
 import WooPayFirstPartyAuth from 'wcpay/checkout/woopay/express-button/woopay-first-party-auth';
 import { resolveWoopayAppearance } from 'wcpay/checkout/woopay/appearance/resolve';
@@ -235,6 +240,39 @@ export const WoopayExpressCheckoutButton = ( {
 
 			const appearance = resolveWoopayAppearance();
 
+			// Sends the shopper to WooPay checkout, or to the WooPay sign-in
+			// iframe when WooPay can't take the session.
+			const followSessionResponse = ( sessionResponse ) => {
+				if ( ! sessionResponse ) {
+					// WooPay didn't answer in time.
+					throw new Error( 'No WooPay session response.' );
+				}
+
+				const redirectUrl = getWooPayRedirectUrl(
+					sessionResponse.redirect_url
+				);
+
+				if ( sessionResponse.is_error || ! redirectUrl ) {
+					if ( ! sessionResponse.is_error ) {
+						// eslint-disable-next-line no-console
+						console.warn(
+							`WooPay sent a checkout URL that isn't a /woopay/ URL with a session key on ${ getConfig(
+								'woopayHost'
+							) }, so the WooPay sign-in opens instead.`
+						);
+					}
+
+					onClickOtpFlow( null );
+
+					onClickCallbackRef.current = onClickOtpFlow;
+					isLoadingRef.current = false;
+					setIsLoading( false );
+					return;
+				}
+
+				redirectTo( appendRedirectionParams( redirectUrl ) );
+			};
+
 			if ( isProductPage ) {
 				const productData = getProductDataRef.current();
 
@@ -262,22 +300,10 @@ export const WoopayExpressCheckoutButton = ( {
 								response?.blog_id &&
 								response?.data?.session
 							) {
-								const sessionResponse =
+								followSessionResponse(
 									await WooPayFirstPartyAuth.sendPreemptiveSessionDataToWooPay(
 										response
-									);
-
-								if ( sessionResponse?.is_error ) {
-									onClickOtpFlow( null );
-
-									onClickCallbackRef.current = onClickOtpFlow;
-									isLoadingRef.current = false;
-									setIsLoading( false );
-									return;
-								}
-
-								window.location.href = appendRedirectionParams(
-									sessionResponse.redirect_url
+									)
 								);
 							} else {
 								onClickCallbackRef.current = onClickOtpFlow;
@@ -295,6 +321,8 @@ export const WoopayExpressCheckoutButton = ( {
 						} );
 				} );
 			} else {
+				let sessionErrorMessage = '';
+
 				WooPayFirstPartyAuth.getWooPaySessionFromMerchant( {
 					_ajax_nonce: getConfig( 'woopaySessionNonce' ),
 					order_id: getConfig( 'order_id' ),
@@ -304,33 +332,25 @@ export const WoopayExpressCheckoutButton = ( {
 				} )
 					.then( async ( response ) => {
 						if ( response?.blog_id && response?.data?.session ) {
-							const sessionResponse =
+							followSessionResponse(
 								await WooPayFirstPartyAuth.sendPreemptiveSessionDataToWooPay(
 									response
-								);
-
-							if ( sessionResponse?.is_error ) {
-								onClickOtpFlow( null );
-
-								onClickCallbackRef.current = onClickOtpFlow;
-								isLoadingRef.current = false;
-								setIsLoading( false );
-								return;
-							}
-
-							window.location.href = appendRedirectionParams(
-								sessionResponse.redirect_url
+								)
 							);
 						} else {
 							onClickCallbackRef.current = onClickOtpFlow;
+							sessionErrorMessage =
+								getSessionErrorMessage( response );
 							throw new Error( response?.data );
 						}
 					} )
 					?.catch( () => {
-						const errorMessage = __(
-							'Something went wrong. Please try again.',
-							'woocommerce-payments'
-						);
+						const errorMessage =
+							sessionErrorMessage ||
+							__(
+								'Something went wrong. Please try again.',
+								'woocommerce-payments'
+							);
 						showErrorMessage( context, errorMessage );
 						isLoadingRef.current = false;
 						setIsLoading( false );
@@ -350,11 +370,13 @@ export const WoopayExpressCheckoutButton = ( {
 	useEffect( () => {
 		if ( getConfig( 'isWoopayFirstPartyAuthEnabled' ) ) {
 			onClickCallbackRef.current = onClickFirstPartyAuthFlow;
-			WooPayFirstPartyAuth.init();
+			if ( ! isPreview ) {
+				WooPayFirstPartyAuth.init();
+			}
 		} else {
 			onClickCallbackRef.current = onClickOtpFlow;
 		}
-	}, [ onClickFirstPartyAuthFlow, onClickOtpFlow ] );
+	}, [ isPreview, onClickFirstPartyAuthFlow, onClickOtpFlow ] );
 
 	useEffect( () => {
 		const handlePageShow = ( event ) => {
