@@ -10,34 +10,20 @@ function getCacheKey( location ) {
 }
 
 /**
- * Reads the top document body's computed background and text colors.
+ * Reads the page's background and text colors, from the body or, when that is
+ * mostly transparent, `<html>` for the background.
  *
- * The store-side cache version can't see a shopper switching the storefront
- * between light and dark mode, so a cached appearance is only reused while
- * these colors match. The top document's body is used on both sides: it
- * exists before blocks checkout renders its own markup, and every reader can
- * reach it, including the payment method label and the editor, where checkout
- * renders inside an iframe.
+ * The server-side cache version can't see a shopper switching between light
+ * and dark mode, so a cached appearance is only reused while these match.
+ * Always read from the top document, so that every reader and writer compares
+ * the same page.
  *
- * The background follows the appearance extractor's rule: a mostly
- * transparent body falls through to `<html>`, since some themes color the
- * root and background doesn't inherit. Text color already inherits from
- * `<html>`.
- *
- * In the editor the appearance comes from the theme inside the iframe, while
- * these colors come from the wp-admin page around it. Admin colors are
- * marked so an editor entry never matches a storefront with the same body
- * colors.
- *
- * @return {string} The colors as `background|text`, prefixed `admin|` in wp-admin.
+ * @return {string} The colors as `background|text`.
  */
 function getPageColors() {
 	const background = getBackgroundColor( [ 'body', 'html' ] );
 	const { color } = window.getComputedStyle( document.body );
-	const colors = `${ background }|${ color }`;
-	return document.body.classList.contains( 'wp-admin' )
-		? `admin|${ colors }`
-		: colors;
+	return `${ background }|${ color }`;
 }
 
 /**

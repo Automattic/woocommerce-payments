@@ -63,7 +63,6 @@ describe( 'Appearance cache', () => {
 	afterEach( () => {
 		setPageColors( '', '' );
 		document.documentElement.style.backgroundColor = '';
-		document.body.classList.remove( 'wp-admin' );
 		cacheKeys.forEach( ( key, index ) => {
 			const stored = originalCache[ index ];
 			if ( stored === null ) {
@@ -138,26 +137,6 @@ describe( 'Appearance cache', () => {
 			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
 
 			document.documentElement.style.backgroundColor = LIGHT_BACKGROUND;
-
-			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toEqual(
-				mockAppearance
-			);
-		} );
-
-		test( 'returns null on the storefront for an entry cached in wp-admin with the same colors', () => {
-			setPageColors( LIGHT_BACKGROUND, DARK_TEXT );
-			document.body.classList.add( 'wp-admin' );
-			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
-
-			document.body.classList.remove( 'wp-admin' );
-
-			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toBeNull();
-		} );
-
-		test( 'returns the entry in wp-admin when it was cached there', () => {
-			setPageColors( LIGHT_BACKGROUND, DARK_TEXT );
-			document.body.classList.add( 'wp-admin' );
-			setCachedAppearance( 'blocks_checkout', 'v1', mockAppearance );
 
 			expect( getCachedAppearance( 'blocks_checkout', 'v1' ) ).toEqual(
 				mockAppearance
