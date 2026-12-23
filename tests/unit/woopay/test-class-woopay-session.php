@@ -136,6 +136,10 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$_SERVER['HTTP_USER_AGENT'] = 'WooPay';
 		$_SERVER['REQUEST_URI']     = '/wp-json/wc/store/v1/checkout';
 
+		// What WordPress parses from that URL when it routes the request to the REST API. The
+		// parent tear_down() replaces $wp, so this doesn't outlive the test.
+		$this->set_rest_route_query_var( '/wc/store/v1/checkout' );
+
 		$this->mock_customer_service     = $this->createMock( WC_Payments_Customer_Service::class );
 		$this->original_customer_service = WC_Payments::get_customer_service();
 		WC_Payments::set_customer_service( $this->mock_customer_service );
@@ -573,6 +577,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 	public function test_determine_current_user_is_store_api_request_false() {
 		$_SERVER['REQUEST_URI'] = '/another/store/url';
+		$this->set_rest_route_query_var( null );
 
 		$guest_user = 0;
 		self::factory()->user->create_and_get();
@@ -615,8 +620,101 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$this->setup_session( $woopay_user->ID );
 
 		$this->assertEquals( WooPay_Session::determine_current_user_for_woopay( $guest_user ), $woopay_user->ID );
+	}
 
-		unset( $_REQUEST['rest_route'] );
+	/**
+	 * @dataProvider provider_requests_whose_parsed_rest_route_is_the_store_api
+	 *
+	 * @param string      $request_uri       The request URI.
+	 * @param string|null $rest_route_param  The `rest_route` request parameter, if any.
+	 * @param string      $parsed_rest_route The REST route WordPress parsed.
+	 */
+	public function test_determine_current_user_resolves_the_customer_when_the_parsed_rest_route_is_the_store_api(
+		string $request_uri,
+		?string $rest_route_param,
+		string $parsed_rest_route
+	) {
+		$_SERVER['REQUEST_URI'] = $request_uri;
+		if ( null !== $rest_route_param ) {
+			$_REQUEST['rest_route'] = $rest_route_param;
+		}
+		$this->set_rest_route_query_var( $parsed_rest_route );
+
+		$woopay_user = $this->set_up_cart_token_request_for_a_customer();
+
+		$this->assertSame( $woopay_user->ID, WooPay_Session::determine_current_user_for_woopay( 0 ) );
+	}
+
+	public function provider_requests_whose_parsed_rest_route_is_the_store_api(): array {
+		return [
+			// Plain permalinks: WordPress serves `?rest_route=` on any front-end URL as REST.
+			'rest_route parameter on a page URL' => [ '/some-page/', '/wc/store/v1/cart', '/wc/store/v1/cart' ],
+			// WordPress serves the route without its trailing slash, so the lookup reads it that way too.
+			'parsed route with a trailing slash' => [ '/wp-json/wc/store/v1/cart/', null, '/wc/store/v1/cart/' ],
+		];
+	}
+
+	/**
+	 * @dataProvider provider_requests_whose_parsed_rest_route_is_not_the_store_api
+	 *
+	 * @param mixed $parsed_rest_route The REST route WordPress parsed, or null for none.
+	 */
+	public function test_determine_current_user_keeps_the_guest_when_the_parsed_rest_route_is_not_the_store_api( $parsed_rest_route ) {
+		$this->set_rest_route_query_var( $parsed_rest_route );
+
+		$this->set_up_cart_token_request_for_a_customer();
+
+		$this->assertSame( 0, WooPay_Session::determine_current_user_for_woopay( 0 ) );
+	}
+
+	public function provider_requests_whose_parsed_rest_route_is_not_the_store_api(): array {
+		return [
+			'no parsed route'                   => [ null ],
+			'empty parsed route'                => [ '' ],
+			'parsed route that is not a string' => [ [ '/wc/store/v1/checkout' ] ],
+			'another REST route'                => [ '/wc/v3/orders' ],
+		];
+	}
+
+	public function test_determine_current_user_keeps_the_user_before_wordpress_sets_up_its_query() {
+		// The filter is attached on plugins_loaded, before WordPress creates $wp.
+		$wp = $GLOBALS['wp'];
+		unset( $GLOBALS['wp'] );
+
+		$this->set_up_cart_token_request_for_a_customer();
+
+		try {
+			$this->assertSame( 0, WooPay_Session::determine_current_user_for_woopay( 0 ) );
+		} finally {
+			$GLOBALS['wp'] = $wp; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restore the WP object this test removed.
+		}
+	}
+
+	public function test_determine_current_user_does_not_end_a_request_without_a_parsed_rest_route() {
+		$this->set_rest_route_query_var( null );
+
+		$this->assertSame( 0, WooPay_Session::determine_current_user_for_woopay( 0 ) );
+	}
+
+	/**
+	 * Sends a valid Cart-Token and store nonce for a customer's cart session, as WooPay does.
+	 *
+	 * @return WP_User The customer the cart session belongs to.
+	 */
+	private function set_up_cart_token_request_for_a_customer() {
+		$woopay_user = self::factory()->user->create_and_get();
+
+		wp_set_current_user( $woopay_user->ID );
+
+		$woopay_store_api_token     = WooPay_Store_Api_Token::init();
+		$_SERVER['HTTP_CART_TOKEN'] = $woopay_store_api_token->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $woopay_user->ID );
+
+		$this->setup_session( $woopay_user->ID );
+
+		wp_set_current_user( 0 );
+
+		return $woopay_user;
 	}
 
 	public function test_is_valid_request_with_cart_token_is_true_for_a_valid_cart_token() {
@@ -2364,6 +2462,21 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	 */
 	public function block_http_request() {
 		return new WP_Error( 'http_request_blocked', 'Outgoing requests are blocked in this test.' );
+	}
+
+	/**
+	 * Sets the REST route WordPress parsed for the current request, or clears it.
+	 *
+	 * @param mixed $rest_route The route, or null when WordPress is not serving REST.
+	 */
+	private function set_rest_route_query_var( $rest_route ) {
+		if ( null === $rest_route ) {
+			unset( $GLOBALS['wp']->query_vars['rest_route'] );
+
+			return;
+		}
+
+		$GLOBALS['wp']->query_vars['rest_route'] = $rest_route;
 	}
 
 	/**

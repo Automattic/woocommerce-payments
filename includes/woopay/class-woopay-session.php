@@ -148,7 +148,12 @@ class WooPay_Session {
 	 * @return \WP_User|null|int
 	 */
 	public static function determine_current_user_for_woopay( $user ) {
-		if ( ! self::is_request_from_woopay() || ! \WC_Payments_Utils::is_store_api_request() ) {
+		if ( ! self::is_request_from_woopay() ) {
+			return $user;
+		}
+
+		$rest_route = self::get_parsed_rest_route();
+		if ( null === $rest_route || ! \WC_Payments_Utils::is_store_api_route( $rest_route ) ) {
 			return $user;
 		}
 
@@ -1219,6 +1224,30 @@ class WooPay_Session {
 	 */
 	public static function is_request_from_woopay(): bool {
 		return isset( $_SERVER['HTTP_USER_AGENT'] ) && 'WooPay' === $_SERVER['HTTP_USER_AGENT'];
+	}
+
+	/**
+	 * Returns the REST route WordPress parsed for the current request, or null if there is none.
+	 *
+	 * WordPress sets this query var in `parse_request` to the route it is about to serve, with
+	 * pretty and plain permalinks alike. WooCommerce's Store API authentication reads it too.
+	 *
+	 * @return string|null The route without its trailing slash, as WordPress serves it, or null.
+	 */
+	private static function get_parsed_rest_route(): ?string {
+		$wp = $GLOBALS['wp'] ?? null;
+
+		if (
+			! $wp instanceof \WP
+			|| ! isset( $wp->query_vars['rest_route'] )
+			|| ! is_string( $wp->query_vars['rest_route'] )
+		) {
+			return null;
+		}
+
+		$rest_route = untrailingslashit( $wp->query_vars['rest_route'] );
+
+		return '' === $rest_route ? null : $rest_route;
 	}
 
 	/**
