@@ -741,7 +741,7 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		require_once __DIR__ . '/../src/Internal/Service/fixtures/settings-screen-stub.php';
+		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-stub.php';
 
 		$feature_filter = $feature_enabled
 			? static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] )

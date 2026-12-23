@@ -270,7 +270,7 @@ class DisputeReadinessServiceTest extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		require_once __DIR__ . '/fixtures/settings-screen-stub.php';
+		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-stub.php';
 		$feature_filter = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
 		add_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
 

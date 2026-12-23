@@ -1,7 +1,13 @@
 /**
  * External dependencies
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+} from 'react';
 import { speak } from '@wordpress/a11y';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
 import { Spinner, VisuallyHidden } from '@wordpress/components';
@@ -60,12 +66,32 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[]
 	);
+	const hadViewConfigError = useSelect(
+		( select ) => {
+			const core = select( 'core' );
+			return Boolean(
+				core.getResolutionError( 'getViewConfig', [
+					kind,
+					name,
+					undefined,
+				] ) ??
+				core.getResolutionError( 'getViewConfig', [ kind, name ] )
+			);
+		},
+		// Only whether the layout failed before reopening the page.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+		[]
+	);
 	const { invalidateResolution } = useDispatch( 'core' );
-	useEffect( () => {
+	useLayoutEffect( () => {
 		if ( wasLoaded ) {
 			invalidateResolution( 'getEntityRecord', [ kind, name, recordId ] );
 		}
-		// Only when the page opens.
+		if ( hadViewConfigError ) {
+			invalidateResolution( 'getViewConfig', [ kind, name, undefined ] );
+			invalidateResolution( 'getViewConfig', [ kind, name ] );
+		}
+		// Only when the page opens, before paint so Save cannot race with the reopen reload.
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [] );
 
@@ -78,21 +104,35 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		status: 'success' | 'error';
 		message: string;
 	} >();
-	const { fields, hasFields, isSaving, loadError } = useSelect(
+	const { fields, hasFields, hasRecord, isSaving, loadError } = useSelect(
 		( select ) => {
 			const core = select( 'core' );
 			const editor = select( editorStore );
 			const fieldsState = getEntityFieldsState( editor, kind, name );
+			const viewConfigError =
+				core.getResolutionError( 'getViewConfig', [
+					kind,
+					name,
+					undefined,
+				] ) ??
+				core.getResolutionError( 'getViewConfig', [ kind, name ] );
 			return {
 				fields: fieldsState.fields,
 				hasFields: fieldsState.hasLoaded,
+				hasRecord: core.hasFinishedResolution( 'getEntityRecord', [
+					kind,
+					name,
+					recordId,
+				] ),
 				isSaving: core.isSavingEntityRecord( kind, name, recordId ),
 				loadError:
 					core.getResolutionError( 'getEntityRecord', [
 						kind,
 						name,
 						recordId,
-					] ) ?? fieldsState.error,
+					] ) ??
+					viewConfigError ??
+					fieldsState.error,
 			};
 		},
 		[ kind, name, recordId ]
@@ -153,7 +193,8 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		guardExternalLinks: true,
 	} );
 	const hasLoadError = !! loadError;
-	const isReady = ! hasLoadError && !! data && !! form && hasFields;
+	const isReady =
+		! hasLoadError && hasRecord && !! data && !! form && hasFields;
 	// Notice.List announces only the notices added after it mounts, so notices wait for the list.
 	// A load error that is already cached when the page opens is then announced too.
 	const [ hasNoticeList, setHasNoticeList ] = useState( false );

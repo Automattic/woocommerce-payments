@@ -12,9 +12,12 @@ import { speak } from '@wordpress/a11y';
 import { stage as Stage } from '../stage';
 
 const loadError = new Error( 'The WooPay settings could not load.' );
+const viewConfigErrorObj = new Error( 'Layout config failed to load.' );
 const savedRecord = { is_woopay_enabled: true };
+const editedDraftRecord = { is_woopay_enabled: false };
 
 let fieldsError: unknown;
+let viewConfigError: unknown;
 let fieldsLoaded = false;
 let formConfig: { fields: string[] } | undefined;
 let hasFinishedResolution = false;
@@ -63,8 +66,8 @@ jest.mock( '@wordpress/admin-ui', () => ( {
 								: item.to
 						}
 						onClick={ ( event ) => {
-							event.preventDefault();
 							if ( item.to?.startsWith( '/' ) ) {
+								event.preventDefault();
 								mockNavigate( { to: item.to } );
 							}
 						} }
@@ -90,7 +93,8 @@ jest.mock( '@wordpress/data', () => ( {
 	useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
 		callback( () => ( {
 			hasFinishedResolution: () => hasFinishedResolution,
-			getResolutionError: () => undefined,
+			getResolutionError: ( selector: string ) =>
+				selector === 'getViewConfig' ? viewConfigError : undefined,
 			isSavingEntityRecord: () => isSavingRecord,
 		} ) ),
 } ) );
@@ -136,10 +140,11 @@ describe( 'SubPageStage', () => {
 
 	const makeReady = ( hasEdits = false ) => {
 		fieldsLoaded = true;
+		hasFinishedResolution = true;
 		formConfig = { fields: [] };
 		entityRecordState = {
 			record: savedRecord,
-			editedRecord: savedRecord,
+			editedRecord: hasEdits ? editedDraftRecord : savedRecord,
 			hasEdits,
 			edit: jest.fn(),
 			save: jest.fn().mockResolvedValue( undefined ),
@@ -148,6 +153,7 @@ describe( 'SubPageStage', () => {
 
 	beforeEach( () => {
 		fieldsError = undefined;
+		viewConfigError = undefined;
 		fieldsLoaded = false;
 		formConfig = undefined;
 		hasFinishedResolution = false;
@@ -311,7 +317,10 @@ describe( 'SubPageStage', () => {
 				'Request failed.'
 			);
 		} );
-		expect( mockInvalidateResolution ).not.toHaveBeenCalled();
+		expect( mockInvalidateResolution ).not.toHaveBeenCalledWith(
+			'getEntityRecord',
+			[ 'woo_settings_payments', 'woopayments', 'woopayments' ]
+		);
 	} );
 
 	it( 'reverts edits and announces when Discard changes is clicked', async () => {
@@ -350,6 +359,60 @@ describe( 'SubPageStage', () => {
 		expect( contentRegion ).toHaveFocus();
 	} );
 
+	it( 'surfaces a getViewConfig error instead of loading forever and retries on reopen', async () => {
+		viewConfigError = viewConfigErrorObj;
+
+		render( <Stage /> );
+
+		await waitFor( () =>
+			expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
+				'Layout config failed to load.'
+			)
+		);
+		expect(
+			screen.queryByText( 'Loading settings…' )
+		).not.toBeInTheDocument();
+		expect( mockInvalidateResolution ).toHaveBeenCalledWith(
+			'getViewConfig',
+			[ 'woo_settings_payments', 'woopayments/woopay', undefined ]
+		);
+	} );
+
+	it( 'keeps the form loading during a reopen reload until the record resolves again', () => {
+		fieldsLoaded = true;
+		formConfig = { fields: [] };
+		hasFinishedResolution = true;
+		entityRecordState = {
+			record: savedRecord,
+			editedRecord: editedDraftRecord,
+			hasEdits: true,
+			edit: jest.fn(),
+			save: jest.fn().mockResolvedValue( undefined ),
+		};
+		mockInvalidateResolution.mockImplementation( ( selector ) => {
+			if ( selector === 'getEntityRecord' ) {
+				hasFinishedResolution = false;
+			}
+		} );
+
+		const { rerender } = render( <Stage /> );
+
+		expect( mockInvalidateResolution ).toHaveBeenCalledWith(
+			'getEntityRecord',
+			[ 'woo_settings_payments', 'woopayments/woopay', 'woopayments' ]
+		);
+		expect( screen.getByText( 'Loading settings…' ) ).toBeInTheDocument();
+		expect(
+			screen.queryByRole( 'button', { name: 'Save changes' } )
+		).not.toBeInTheDocument();
+
+		hasFinishedResolution = true;
+		rerender( <Stage /> );
+		expect(
+			screen.getByRole( 'button', { name: 'Save changes' } )
+		).toBeInTheDocument();
+	} );
+
 	it( 'does not open the discard dialog or navigate while a save is running', async () => {
 		makeReady( true );
 		isSavingRecord = true;
@@ -358,10 +421,15 @@ describe( 'SubPageStage', () => {
 		await userEvent.click(
 			screen.getByRole( 'link', { name: 'WooPayments settings' } )
 		);
-		await userEvent.click(
-			screen.getByRole( 'link', { name: 'Payments' } )
-		);
 
+		const paymentsLink = screen.getByRole( 'link', { name: 'Payments' } );
+		const externalClick = new MouseEvent( 'click', {
+			bubbles: true,
+			cancelable: true,
+		} );
+		paymentsLink.dispatchEvent( externalClick );
+
+		expect( externalClick.defaultPrevented ).toBe( true );
 		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
 		expect( mockNavigate ).not.toHaveBeenCalled();
 	} );

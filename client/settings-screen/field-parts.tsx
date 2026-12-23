@@ -61,6 +61,10 @@ const isDevMode = ( { item }: { item: Settings } ) =>
 
 const getStatementDescriptorError = ( item: Settings ): string | null => {
 	const value = String( item.account_statement_descriptor ?? '' ).trim();
+	// Allow an empty stored descriptor so accounts without one can still save unrelated settings.
+	if ( value === '' ) {
+		return null;
+	}
 	if (
 		! /^.{5,22}$/.test( value ) ||
 		! /[a-zA-Z]/.test( value ) ||

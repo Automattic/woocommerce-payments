@@ -700,7 +700,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			set_current_screen( 'dashboard' );
 			if ( ! function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ) ) {
 				$this->assertFalse( SettingsScreenService::is_screen_available() );
-				require_once __DIR__ . '/fixtures/settings-screen-render-stub.php';
+				require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-render-stub.php';
 			}
 			$this->assertTrue( SettingsScreenService::is_screen_available() );
 		} finally {
@@ -779,7 +779,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	private function load_settings_screen_stub(): void {
-		require_once __DIR__ . '/fixtures/settings-screen-stub.php';
+		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-stub.php';
 	}
 
 	private function enable_settings_screen_feature(): callable {
@@ -798,7 +798,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$original_routes = $GLOBALS[ $routes_key ] ?? null;
 		// Matches WooCommerce Core's global used by woocommerce_routes_register_wc_settings_screen_wp_admin_route().
 		$GLOBALS[ $routes_key ] = [];
-		require_once __DIR__ . '/fixtures/settings-screen-route-stub.php';
+		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-route-stub.php';
 
 		$js_path      = WCPAY_ABSPATH . 'dist/settings-screen.js';
 		$asset_path   = WCPAY_ABSPATH . 'dist/settings-screen.asset.php';

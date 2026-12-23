@@ -42,7 +42,7 @@ class WC_Payments_Notes_Klarna_Auto_Enabled_Test extends WCPAY_UnitTestCase {
 			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
 		}
 
-		require_once WCPAY_ABSPATH . 'tests/unit/src/Internal/Service/fixtures/settings-screen-stub.php';
+		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-stub.php';
 		$enable_flag = static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] );
 		add_filter( 'woocommerce_admin_features', $enable_flag, PHP_INT_MAX );
 

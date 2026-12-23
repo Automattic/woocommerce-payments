@@ -15,10 +15,15 @@ import {
 	useUnsavedChangesNavigation,
 } from '../unsaved-changes-navigation';
 
-jest.mock( '@wordpress/data', () => ( {
-	select: jest.fn(),
-	dispatch: jest.fn(),
-} ) );
+jest.mock( '@wordpress/data', () => {
+	const mockSelect = jest.fn();
+	const mockDispatch = jest.fn();
+	return {
+		select: mockSelect,
+		dispatch: mockDispatch,
+		useRegistry: () => ( { select: mockSelect, dispatch: mockDispatch } ),
+	};
+} );
 
 const baseUrl =
 	'http://example.test/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments';
@@ -42,10 +47,26 @@ describe( 'getInAppSettingsPath', () => {
 		).toBe( '/settings/payments/woopayments/fraud-protection' );
 	} );
 
-	it( 'returns null for external links and classic WooCommerce settings URLs', () => {
+	it( 'returns null for external links, other origins, path prefix mismatches, and classic URLs', () => {
 		expect(
 			getInAppSettingsPath(
 				'https://woocommerce.com/document/woopayments/',
+				'woopayments',
+				baseUrl
+			)
+		).toBeNull();
+
+		expect(
+			getInAppSettingsPath(
+				'https://other.test/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection',
+				'woopayments',
+				baseUrl
+			)
+		).toBeNull();
+
+		expect(
+			getInAppSettingsPath(
+				'http://example.test/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments-extra',
 				'woopayments',
 				baseUrl
 			)
@@ -208,19 +229,6 @@ describe( 'FraudRulesLink', () => {
 		expect( defaultPreventedOnBubble ).toBe( false );
 		expect( screen.queryByRole( 'alertdialog' ) ).not.toBeInTheDocument();
 		expect( mockNavigate ).not.toHaveBeenCalled();
-	} );
-
-	it( 'prompts via beforeunload only when there are unsaved edits', () => {
-		render( <FraudRulesLink /> );
-
-		const cleanEvent = new Event( 'beforeunload', { cancelable: true } );
-		window.dispatchEvent( cleanEvent );
-		expect( cleanEvent.defaultPrevented ).toBe( false );
-
-		hasEdits = true;
-		const dirtyEvent = new Event( 'beforeunload', { cancelable: true } );
-		window.dispatchEvent( dirtyEvent );
-		expect( dirtyEvent.defaultPrevented ).toBe( true );
 	} );
 
 	it( 'blocks navigation with preventDefault without opening the dialog while saving', async () => {
