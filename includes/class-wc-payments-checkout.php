@@ -256,6 +256,8 @@ class WC_Payments_Checkout {
 	 * During a checkout update, WC_Checkout can hold fields for another country: built before the session took the
 	 * new one, or for the renewal order's country that WooCommerce Subscriptions returns from get_value().
 	 *
+	 * When a plugin uses woocommerce_checkout_init, a field WooCommerce requires may be sent as optional or left out.
+	 *
 	 * @return array Values for the enabledBillingFields and enabledBillingFieldsCountry config keys.
 	 */
 	private function get_billing_fields_config_for_session_country(): array {
@@ -267,10 +269,22 @@ class WC_Payments_Checkout {
 		add_filter( 'woocommerce_checkout_get_value', $use_session_country, PHP_INT_MAX, 2 );
 		try {
 			// A checkout of its own, so the fields WC_Checkout cached for this request stay as they are.
-			return $this->get_billing_fields_config( new WC_Checkout() );
+			$config = $this->get_billing_fields_config( new WC_Checkout() );
 		} finally {
 			remove_filter( 'woocommerce_checkout_get_value', $use_session_country, PHP_INT_MAX );
 		}
+
+		if ( has_action( 'woocommerce_checkout_init' ) ) {
+			// WooCommerce runs this hook once, so only its own checkout has the fields a plugin changed there. Those can
+			// be for another country, so a field is required only when both agree: asking for too much blocks the payment.
+			$shared_fields                  = $this->get_billing_fields_config( WC()->checkout() )['enabledBillingFields'];
+			$config['enabledBillingFields'] = array_intersect_key( $config['enabledBillingFields'], $shared_fields );
+			foreach ( $config['enabledBillingFields'] as $billing_field => $options ) {
+				$config['enabledBillingFields'][ $billing_field ]['required'] = $options['required'] && $shared_fields[ $billing_field ]['required'];
+			}
+		}
+
+		return $config;
 	}
 
 	/**

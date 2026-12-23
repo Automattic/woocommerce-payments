@@ -2186,6 +2186,11 @@ class WC_Payments {
 	 * @see WC_Payments_Features::is_wcpay_subscriptions_eligible() for eligibility criteria.
 	 */
 	public static function maybe_disable_wcpay_subscriptions_on_update() {
+		// Requests that activate plugins run without a subscriptions engine, so they can't tell whether the store has subscriptions.
+		if ( ! function_exists( 'wcs_get_subscriptions' ) ) {
+			return;
+		}
+
 		if ( WC_Payments_Features::is_wcpay_subscriptions_enabled() && ( class_exists( 'WC_Subscriptions' ) || ! WC_Payments_Features::is_wcpay_subscriptions_eligible() ) ) {
 			update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '0' );
 		}
