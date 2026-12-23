@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import { recordEvent } from 'tracks';
+import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { __ } from '@wordpress/i18n';
 import { useDispatch } from '@wordpress/data';
@@ -16,6 +17,7 @@ import clsx from 'clsx';
  */
 import { BaseControl, Button } from '@wordpress/components';
 import { FileUploadControl } from 'wcpay/components/file-upload';
+import FileUploadError from 'wcpay/components/file-upload/upload-error';
 
 interface WooPayFileUploadProps {
 	fieldKey: string;
@@ -53,7 +55,8 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 				'woocommerce-payments'
 			);
 			setUploadError( message );
-			createErrorNotice( message );
+			speak( message, 'assertive' );
+			createErrorNotice( message, { speak: false } );
 
 			return true;
 		}
@@ -108,8 +111,11 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 			setLoading( false );
 			setUploadError( err.message || '' );
 
-			// Show error notice
-			createErrorNotice( err.message );
+			if ( err.message ) {
+				speak( err.message, 'assertive' );
+			}
+			// Show error notice without double-speaking alongside speak() above.
+			createErrorNotice( err.message, { speak: false } );
 		}
 	};
 
@@ -153,7 +159,7 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 					accept={ accept }
 					disabled={ disabled }
 					isDone={ false }
-					error={ error }
+					error={ fileID ? '' : error }
 					onFileChange={ handleFileChange }
 					onFileRemove={ handleFileRemove }
 					showPreview={ true }
@@ -188,6 +194,11 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 					) }
 				</div>
 			</div>
+			{ fileID && error && (
+				<div className="woopay-settings__update-store-logo-error">
+					<FileUploadError error={ error } />
+				</div>
+			) }
 		</BaseControl>
 	);
 };

@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen;
 use WC_Payment_Gateway_WCPay;
 use WC_Payments;
 use WC_Payments_Account;
+use WC_Payments_Features;
 use WC_Payments_Utils;
 use WCPay\Constants\Country_Code;
 use WP_REST_Request;
@@ -71,6 +72,11 @@ class SettingsScreenService {
 		'payment_request' => 'apple-pay-google-pay',
 		'amazon_pay'      => 'amazon-pay',
 	];
+
+	/**
+	 * Storefront locations for express checkout placement toggles.
+	 */
+	private const EXPRESS_LOCATIONS = [ 'product', 'cart', 'checkout' ];
 
 	/**
 	 * WooCommerce feature flag gating the experimental admin screens.
@@ -329,6 +335,7 @@ class SettingsScreenService {
 		} else {
 			$params = $request->get_params();
 			unset( $params['id'] );
+			$params = $this->merge_express_location_params( $params );
 
 			$save = new WP_REST_Request( 'POST', '/wc/v3/payments/settings' );
 			$save->set_body_params( $params );
@@ -639,39 +646,46 @@ class SettingsScreenService {
 			$fields[] = $this->read_only_field( 'woopay_checkout_preview' );
 		}
 
-		$fields[] = $this->read_only_field( "{$method}_button_style_description" );
-		if ( 'full' === $definition['button_style'] ) {
-			$fields[] = $this->select_field(
-				'payment_request_button_type',
-				__( 'Button label', 'woocommerce-payments' ),
-				$this->get_form_field_options( 'payment_request_button_type' )
-			);
-			$fields[] = [
-				'id'    => 'payment_request_button_size',
-				'type'  => 'text',
-				'label' => __( 'Button size', 'woocommerce-payments' ),
-				'Edit'  => 'radio',
-			];
-			$fields[] = [
-				'id'    => 'payment_request_button_theme',
-				'type'  => 'text',
-				'label' => __( 'Theme', 'woocommerce-payments' ),
-				'Edit'  => 'radio',
-			];
-			$fields[] = [
-				'id'    => 'payment_request_button_border_radius',
-				'type'  => 'integer',
-				'label' => __( 'Corner radius', 'woocommerce-payments' ),
-			];
-		} else {
-			$fields[] = [
-				'id'    => 'payment_request_button_size',
-				'type'  => 'text',
-				'label' => __( 'Button size', 'woocommerce-payments' ),
-				'Edit'  => 'radio',
-			];
+		if ( 'none' !== $definition['button_style'] ) {
+			$fields[] = $this->read_only_field( "{$method}_button_style_description" );
+			if ( 'full' === $definition['button_style'] ) {
+				$fields[] = $this->select_field(
+					'payment_request_button_type',
+					__( 'Button label', 'woocommerce-payments' ),
+					[
+						'default' => __( 'Only icon', 'woocommerce-payments' ),
+						'buy'     => __( 'Buy with', 'woocommerce-payments' ),
+						'donate'  => __( 'Donate with', 'woocommerce-payments' ),
+						'book'    => __( 'Book with', 'woocommerce-payments' ),
+					]
+				);
+				$fields[] = [
+					'id'    => 'payment_request_button_size',
+					'type'  => 'text',
+					'label' => __( 'Button size', 'woocommerce-payments' ),
+					'Edit'  => 'radio',
+				];
+				$fields[] = [
+					'id'    => 'payment_request_button_theme',
+					'type'  => 'text',
+					'label' => __( 'Theme', 'woocommerce-payments' ),
+					'Edit'  => 'radio',
+				];
+				$fields[] = [
+					'id'    => 'payment_request_button_border_radius',
+					'type'  => 'integer',
+					'label' => __( 'Corner radius', 'woocommerce-payments' ),
+				];
+			} else {
+				$fields[] = [
+					'id'    => 'payment_request_button_size',
+					'type'  => 'text',
+					'label' => __( 'Button size', 'woocommerce-payments' ),
+					'Edit'  => 'radio',
+				];
+			}
+			$fields[] = $this->read_only_field( 'button_preview' );
 		}
-		$fields[] = $this->read_only_field( 'button_preview' );
 
 		return $fields;
 	}
@@ -711,10 +725,12 @@ class SettingsScreenService {
 		if ( $definition['has_appearance'] ) {
 			$cards[] = $this->collapsible_card( 'appearance', __( 'Checkout appearance', 'woocommerce-payments' ), [ 'woopay_store_logo', $this->unlabelled_field( 'is_woopay_global_theme_support_enabled' ), 'woopay_custom_message', $this->unlabelled_field( 'woopay_checkout_preview' ) ] );
 		}
-		$button_style_fields = 'full' === $definition['button_style']
-			? [ $this->unlabelled_field( "{$method}_button_style_description" ), 'payment_request_button_type', 'payment_request_button_size', 'payment_request_button_theme', 'payment_request_button_border_radius', $this->unlabelled_field( 'button_preview' ) ]
-			: [ $this->unlabelled_field( "{$method}_button_style_description" ), 'payment_request_button_size', $this->unlabelled_field( 'button_preview' ) ];
-		$cards[]             = $this->collapsible_card( 'button-style', __( 'Button style', 'woocommerce-payments' ), $button_style_fields );
+		if ( 'none' !== $definition['button_style'] ) {
+			$button_style_fields = 'full' === $definition['button_style']
+				? [ $this->unlabelled_field( "{$method}_button_style_description" ), 'payment_request_button_type', 'payment_request_button_size', 'payment_request_button_theme', 'payment_request_button_border_radius', $this->unlabelled_field( 'button_preview' ) ]
+				: [ $this->unlabelled_field( "{$method}_button_style_description" ), 'payment_request_button_size', $this->unlabelled_field( 'button_preview' ) ];
+			$cards[]             = $this->collapsible_card( 'button-style', __( 'Button style', 'woocommerce-payments' ), $button_style_fields );
+		}
 
 		return $this->merge_form_config( $config, $cards );
 	}
@@ -815,7 +831,7 @@ class SettingsScreenService {
 				'path'           => self::EXPRESS_SUBPAGES['woopay'],
 				'title'          => __( 'WooPay', 'woocommerce-payments' ),
 				'has_appearance' => true,
-				'button_style'   => 'full',
+				'button_style'   => WC_Payments_Features::is_woopay_express_checkout_enabled() ? 'full' : 'none',
 			],
 			'payment_request' => [
 				'path'           => self::EXPRESS_SUBPAGES['payment_request'],
@@ -849,17 +865,6 @@ class SettingsScreenService {
 			'Edit'     => $edit,
 			'elements' => $this->format_select_elements( $options ),
 		];
-	}
-
-	/**
-	 * Gets the options of one of the gateway's form fields, such as the express checkout button types.
-	 *
-	 * @param string $key The form field key.
-	 * @return array<string, string>
-	 */
-	private function get_form_field_options( string $key ): array {
-		$options = WC_Payments::get_gateway()->get_form_fields()[ $key ]['options'] ?? [];
-		return is_array( $options ) ? $options : [];
 	}
 
 	/**
@@ -928,6 +933,53 @@ class SettingsScreenService {
 	}
 
 	/**
+	 * Merges per-method express checkout placement booleans (`{method}_on_{location}`) into the
+	 * stored `express_checkout_{location}_methods` lists so saving one sub-page cannot overwrite
+	 * another sub-page's concurrent placement changes.
+	 *
+	 * @param array<string, mixed> $params Request parameters.
+	 * @return array<string, mixed>
+	 */
+	private function merge_express_location_params( array $params ): array {
+		$methods = array_keys( self::EXPRESS_SUBPAGES );
+		foreach ( self::EXPRESS_LOCATIONS as $location ) {
+			$updates = [];
+			foreach ( $methods as $method ) {
+				$param_key = "{$method}_on_{$location}";
+				if ( array_key_exists( $param_key, $params ) ) {
+					$updates[ $method ] = (bool) $params[ $param_key ];
+					unset( $params[ $param_key ] );
+				}
+			}
+			if ( empty( $updates ) ) {
+				continue;
+			}
+
+			$list_key = "express_checkout_{$location}_methods";
+			$current  = isset( $params[ $list_key ] ) && is_array( $params[ $list_key ] )
+				? $params[ $list_key ]
+				: WC_Payments::get_gateway()->get_option( $list_key, [] );
+			$current  = is_array( $current ) ? array_values( array_filter( $current, 'is_string' ) ) : [];
+
+			foreach ( $updates as $method => $enabled ) {
+				$current = array_values(
+					array_filter(
+						$current,
+						static fn( string $entry ): bool => $entry !== $method
+					)
+				);
+				if ( $enabled ) {
+					$current[] = $method;
+				}
+			}
+
+			$params[ $list_key ] = $current;
+		}
+
+		return $params;
+	}
+
+	/**
 	 * Formats a settings response as the pages' record in place, preserving status and headers.
 	 *
 	 * @param WP_REST_Response $response Response from the delegated settings route.
@@ -942,6 +994,14 @@ class SettingsScreenService {
 		foreach ( self::INTEGER_FIELDS as $field ) {
 			if ( isset( $data[ $field ] ) && rest_is_integer( $data[ $field ] ) ) {
 				$data[ $field ] = (int) $data[ $field ];
+			}
+		}
+		foreach ( self::EXPRESS_LOCATIONS as $location ) {
+			$list_key = "express_checkout_{$location}_methods";
+			if ( isset( $data[ $list_key ] ) && is_array( $data[ $list_key ] ) ) {
+				foreach ( array_keys( self::EXPRESS_SUBPAGES ) as $method ) {
+					$data[ "{$method}_on_{$location}" ] = in_array( $method, $data[ $list_key ], true );
+				}
 			}
 		}
 		$response->set_data( array_merge( $data, [ 'id' => self::SCREEN_ID ] ) );

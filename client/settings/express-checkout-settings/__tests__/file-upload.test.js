@@ -4,6 +4,7 @@
  * External dependencies
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { speak } from '@wordpress/a11y';
 import apiFetch from '@wordpress/api-fetch';
 import { useDispatch } from '@wordpress/data';
 
@@ -12,6 +13,9 @@ import { useDispatch } from '@wordpress/data';
  */
 import WooPayFileUpload from '../file-upload';
 
+jest.mock( '@wordpress/a11y', () => ( {
+	speak: jest.fn(),
+} ) );
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: jest.fn(),
@@ -24,6 +28,7 @@ describe( 'WooPayFileUpload', () => {
 		createErrorNotice = jest.fn();
 		useDispatch.mockReturnValue( { createErrorNotice } );
 		apiFetch.mockReset();
+		speak.mockReset();
 		global.wcpaySettings = {
 			restUrl: 'http://example.com/wp-json/',
 		};
@@ -116,8 +121,13 @@ describe( 'WooPayFileUpload', () => {
 				'The file you have attached is exceeding the maximum limit.'
 			)
 		).toBeInTheDocument();
+		expect( speak ).toHaveBeenCalledWith(
+			'The file you have attached is exceeding the maximum limit.',
+			'assertive'
+		);
 		expect( createErrorNotice ).toHaveBeenCalledWith(
-			'The file you have attached is exceeding the maximum limit.'
+			'The file you have attached is exceeding the maximum limit.',
+			{ speak: false }
 		);
 		expect( apiFetch ).not.toHaveBeenCalled();
 
@@ -133,6 +143,64 @@ describe( 'WooPayFileUpload', () => {
 		).not.toBeInTheDocument();
 		await waitFor( () =>
 			expect( updateFileID ).toHaveBeenCalledWith( 'file_valid' )
+		);
+	} );
+
+	it( 'keeps the saved logo preview on oversized replacement and speaks server errors', async () => {
+		apiFetch.mockRejectedValueOnce( {
+			message: 'Unsupported image type.',
+		} );
+		const updateFileID = jest.fn();
+
+		const { container } = render(
+			<WooPayFileUpload
+				fieldKey="woopay-store-logo"
+				label="Checkout logo"
+				accept="image/png, image/jpeg"
+				disabled={ false }
+				purpose="business_logo"
+				fileID="file_saved"
+				updateFileID={ updateFileID }
+			/>
+		);
+
+		const fileInput = container.querySelector( 'input[type="file"]' );
+		const oversizedFile = new File(
+			[ new Uint8Array( 510001 ) ],
+			'large.png',
+			{ type: 'image/png' }
+		);
+		fireEvent.change( fileInput, { target: { files: [ oversizedFile ] } } );
+
+		expect(
+			screen.getByText(
+				'The file you have attached is exceeding the maximum limit.'
+			)
+		).toBeInTheDocument();
+		expect(
+			container.querySelector( 'img[src*="file_saved"]' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByRole( 'button', { name: 'Replace' } )
+		).toBeInTheDocument();
+
+		const validFile = new File( [ new Uint8Array( 100 ) ], 'bad.png', {
+			type: 'image/png',
+		} );
+		fireEvent.change( fileInput, { target: { files: [ validFile ] } } );
+
+		await waitFor( () =>
+			expect(
+				screen.getByText( 'Unsupported image type.' )
+			).toBeInTheDocument()
+		);
+		expect( speak ).toHaveBeenCalledWith(
+			'Unsupported image type.',
+			'assertive'
+		);
+		expect( createErrorNotice ).toHaveBeenCalledWith(
+			'Unsupported image type.',
+			{ speak: false }
 		);
 	} );
 } );

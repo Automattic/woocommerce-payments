@@ -51,7 +51,7 @@ jest.mock(
 describe( 'expressCheckoutLocation', () => {
 	const woopayCart = expressCheckoutLocation( 'woopay', 'cart' );
 
-	it( 'mirrors enabled state and stored location list for WooPay', () => {
+	it( 'mirrors enabled state, keeps WooPay editable when express checkouts are in payment methods, and emits per-method booleans', () => {
 		expect(
 			woopayCart.getValue?.( {
 				item: {
@@ -61,16 +61,43 @@ describe( 'expressCheckoutLocation', () => {
 			} )
 		).toBe( true );
 		expect(
-			woopayCart.isDisabled?.( {
-				item: { is_woopay_enabled: true },
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					woopay_on_cart: false,
+					express_checkout_cart_methods: [ 'woopay' ],
+				},
 			} )
 		).toBe( false );
+		expect(
+			woopayCart.isDisabled?.( {
+				item: {
+					is_woopay_enabled: true,
+					is_express_checkout_in_payment_methods_enabled: true,
+				},
+			} )
+		).toBe( false );
+		expect(
+			woopayCart.setValue?.( {
+				item: {
+					express_checkout_cart_methods: [ 'woopay', 'amazon_pay' ],
+				},
+				value: false,
+			} )
+		).toEqual( { woopay_on_cart: false } );
+		expect(
+			woopayCart.setValue?.( {
+				item: {},
+				value: true,
+			} )
+		).toEqual( { woopay_on_cart: true } );
 
 		// Disabled and shown off when WooPay itself is off, even if stored in the list.
 		expect(
 			woopayCart.getValue?.( {
 				item: {
 					is_woopay_enabled: false,
+					woopay_on_cart: true,
 					express_checkout_cart_methods: [ 'woopay' ],
 				},
 			} )
@@ -249,33 +276,20 @@ describe( 'expressCheckoutLocation', () => {
 		}
 	} );
 
-	it( 'adds, deduplicates, or removes the method and handles missing or non-array lists', () => {
-		const item = {
-			express_checkout_cart_methods: [ 'payment_request', 'woopay' ],
-		};
-
-		expect( woopayCart.setValue?.( { item, value: false } ) ).toEqual( {
-			express_checkout_cart_methods: [ 'payment_request' ],
-		} );
-		expect( woopayCart.setValue?.( { item, value: true } ) ).toEqual( {
-			express_checkout_cart_methods: [ 'payment_request', 'woopay' ],
-		} );
+	it( 'handles missing or non-array location lists when reading', () => {
 		expect(
-			woopayCart.setValue?.( {
-				item: { express_checkout_cart_methods: 'invalid' },
-				value: true,
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					express_checkout_cart_methods: 'invalid',
+				},
 			} )
-		).toEqual( {
-			express_checkout_cart_methods: [ 'woopay' ],
-		} );
+		).toBe( false );
 		expect(
-			woopayCart.setValue?.( {
-				item: {},
-				value: false,
+			woopayCart.getValue?.( {
+				item: { is_woopay_enabled: true },
 			} )
-		).toEqual( {
-			express_checkout_cart_methods: [],
-		} );
+		).toBe( false );
 	} );
 } );
 

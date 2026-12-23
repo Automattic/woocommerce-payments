@@ -34,39 +34,52 @@ const globalThemeBetaBadgeId = `${ globalThemeCheckboxId }-beta`;
 export const WooPayGlobalThemeSupportControl = ( {
 	data,
 	onChange,
-}: EditProps ) => (
-	<Stack direction="row" align="start" gap="xs">
-		<CheckboxControl
-			id={ globalThemeCheckboxId }
-			className="wcpay-settings-screen__beta-checkbox"
-			checked={ data.is_woopay_global_theme_support_enabled === true }
-			disabled={ data.is_woopay_enabled !== true }
-			aria-describedby={ `${ globalThemeCheckboxId }__help ${ globalThemeBetaBadgeId }` }
-			onChange={ ( value: boolean ) =>
-				onChange( { is_woopay_global_theme_support_enabled: value } )
-			}
-			label={ __(
-				'Enable global theme support',
-				'woocommerce-payments'
-			) }
-			help={
-				<>
-					{ __(
-						'When enabled, WooPay checkout will be themed with your store’s brand colors and fonts.',
-						'woocommerce-payments'
-					) }{ ' ' }
-					<ExternalLink href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance">
-						{ __( 'Learn more', 'woocommerce-payments' ) }
-					</ExternalLink>
-				</>
-			}
-			__nextHasNoMarginBottom
-		/>
-		<Badge id={ globalThemeBetaBadgeId } intent="informational">
-			{ __( 'Beta', 'woocommerce-payments' ) }
-		</Badge>
-	</Stack>
-);
+}: EditProps ) => {
+	const isWooPayEnabled = data.is_woopay_enabled === true;
+	return (
+		<Stack direction="row" align="start" gap="xs">
+			<CheckboxControl
+				id={ globalThemeCheckboxId }
+				className="wcpay-settings-screen__beta-checkbox"
+				checked={ data.is_woopay_global_theme_support_enabled === true }
+				disabled={ ! isWooPayEnabled }
+				aria-describedby={ `${ globalThemeCheckboxId }__help ${ globalThemeBetaBadgeId }` }
+				onChange={ ( value: boolean ) =>
+					onChange( {
+						is_woopay_global_theme_support_enabled: value,
+					} )
+				}
+				label={ __(
+					'Enable global theme support',
+					'woocommerce-payments'
+				) }
+				help={
+					<>
+						{ __(
+							'When enabled, WooPay checkout will be themed with your store’s brand colors and fonts.',
+							'woocommerce-payments'
+						) }{ ' ' }
+						{ ! isWooPayEnabled && (
+							<>
+								{ __(
+									'Enable WooPay in WooPayments settings to change this setting.',
+									'woocommerce-payments'
+								) }{ ' ' }
+							</>
+						) }
+						<ExternalLink href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance">
+							{ __( 'Learn more', 'woocommerce-payments' ) }
+						</ExternalLink>
+					</>
+				}
+				__nextHasNoMarginBottom
+			/>
+			<Badge id={ globalThemeBetaBadgeId } intent="informational">
+				{ __( 'Beta', 'woocommerce-payments' ) }
+			</Badge>
+		</Stack>
+	);
+};
 
 const maxRadius = 30;
 const borderRadiusControlId = 'wcpay-settings-screen-border-radius';

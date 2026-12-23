@@ -98,14 +98,18 @@ const isLockedInPaymentMethodsList = (
 	( method === 'payment_request' || method === 'amazon_pay' ) &&
 	item.is_express_checkout_in_payment_methods_enabled === true;
 
-/** Shows an express checkout at one location, stored as the method's ID in that location's list of methods. */
+/**
+ * Shows an express checkout at one location, submitting a per-method boolean so saving one
+ * sub-page cannot overwrite another sub-page's placement changes in the shared location list.
+ */
 export const expressCheckoutLocation = (
 	method: string,
 	location: string
 ): FieldParts => {
-	const key = `express_checkout_${ location }_methods`;
+	const fieldKey = `${ method }_on_${ location }`;
+	const listKey = `express_checkout_${ location }_methods`;
 	const methods = ( item: Settings ) =>
-		Array.isArray( item[ key ] ) ? ( item[ key ] as string[] ) : [];
+		Array.isArray( item[ listKey ] ) ? ( item[ listKey ] as string[] ) : [];
 	return {
 		isDisabled: ( { item } ) =>
 			! isExpressMethodEnabled( method, item ) ||
@@ -114,16 +118,15 @@ export const expressCheckoutLocation = (
 			if ( isLockedInPaymentMethodsList( method, item ) ) {
 				return location === 'checkout';
 			}
-			return (
-				isExpressMethodEnabled( method, item ) &&
-				methods( item ).includes( method )
-			);
+			if ( ! isExpressMethodEnabled( method, item ) ) {
+				return false;
+			}
+			return typeof item[ fieldKey ] === 'boolean'
+				? Boolean( item[ fieldKey ] )
+				: methods( item ).includes( method );
 		},
-		setValue: ( { item, value } ) => ( {
-			[ key ]: [
-				...methods( item ).filter( ( entry ) => entry !== method ),
-				...( value ? [ method ] : [] ),
-			],
+		setValue: ( { value } ) => ( {
+			[ fieldKey ]: Boolean( value ),
 		} ),
 	};
 };
