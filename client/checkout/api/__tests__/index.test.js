@@ -8,7 +8,7 @@ import { setImmediate } from 'node:timers/promises';
  */
 import WCPayAPI from '..';
 import request from 'wcpay/checkout/utils/request';
-import { getConfig } from 'wcpay/utils/checkout';
+import { getConfig, getUPEConfig } from 'wcpay/utils/checkout';
 import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
 
 jest.mock( 'wcpay/checkout/utils/request', () =>
@@ -20,6 +20,7 @@ jest.mock( 'wcpay/utils/express-checkout', () => ( {
 } ) );
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
+	getUPEConfig: jest.fn(),
 } ) );
 
 const STRIPE_PENDING = Symbol( 'pending Stripe result' );
@@ -241,6 +242,25 @@ describe( 'WCPayAPI', () => {
 			const stripeInstance = await api.getStripe();
 			expect( stripeInstance ).toBeInstanceOf( window.Stripe );
 		} );
+
+		test( 'gives each payment method its own account when asked for back to back', async () => {
+			getUPEConfig.mockReturnValue( {
+				card: { forceNetworkSavedCards: true },
+				ideal: { forceNetworkSavedCards: false },
+			} );
+			window.Stripe = jest.fn( ( key, { stripeAccount } ) => ( {
+				account: stripeAccount ?? 'platform',
+			} ) );
+			const api = new WCPayAPI( { accountId: 'acct_merchant' }, request );
+
+			const [ card, ideal ] = await Promise.all( [
+				api.getStripeForUPE( 'card' ),
+				api.getStripeForUPE( 'ideal' ),
+			] );
+
+			expect( card.account ).toBe( 'platform' );
+			expect( ideal.account ).toBe( 'acct_merchant' );
+		} );
 	} );
 
 	describe( 'shared Stripe instances', () => {
@@ -413,5 +433,50 @@ describe( 'WCPayAPI', () => {
 				} );
 			}
 		);
+
+		// WooPay confirms on the platform account with its own Stripe instance.
+		// With an `async` Stripe.js tag, a redirect back to checkout can run
+		// this before Stripe.js has loaded.
+		test( 'waits for Stripe.js before confirming on the WooPay account', async () => {
+			jest.useFakeTimers();
+			addStripeJsTag( 'https://js.stripe.com/v3/' );
+			getConfig.mockImplementation(
+				( key ) =>
+					( {
+						ajaxUrl: '/ajax',
+						accountIdForIntentConfirmation: 'acct_woopay',
+					} )[ key ] ?? null
+			);
+			const confirmCardPayment = jest
+				.fn()
+				.mockResolvedValue( { paymentIntent: { id: 'pi_test' } } );
+			const StripeMock = jest.fn( () => ( { confirmCardPayment } ) );
+			const api = new WCPayAPI(
+				{ publishableKey: 'pk_test_123', locale: 'en' },
+				jest.fn().mockResolvedValue( { return_url: '/success' } )
+			);
+
+			try {
+				const confirmation = api.confirmIntent(
+					'/checkout/#wcpay-confirm-pi:123:secret:nonce'
+				);
+				await jest.advanceTimersByTimeAsync( 3 * STRIPE_POLL_INTERVAL );
+				expect( StripeMock ).not.toHaveBeenCalled();
+
+				window.Stripe = StripeMock;
+				await jest.advanceTimersByTimeAsync( STRIPE_POLL_INTERVAL );
+				await confirmation;
+
+				expect( StripeMock ).toHaveBeenCalledWith(
+					'pk_test_123',
+					expect.objectContaining( { stripeAccount: 'acct_woopay' } )
+				);
+				expect( confirmCardPayment ).toHaveBeenCalledWith( 'secret' );
+			} finally {
+				jest.useRealTimers();
+				delete window.Stripe;
+				document.getElementById( 'stripe-js' )?.remove();
+			}
+		} );
 	} );
 } );
