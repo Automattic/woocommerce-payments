@@ -1543,18 +1543,77 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		];
 	}
 
-	public function test_update_settings_allows_unrelated_save_when_manual_capture_and_stripe_billing_are_already_both_on(): void {
+	/**
+	 * @dataProvider provider_legacy_both_on_saves
+	 */
+	public function test_update_settings_allows_save_when_manual_capture_and_stripe_billing_are_already_both_on(
+		array $params,
+		string $expected_manual_capture,
+		string $expected_stripe_billing
+	): void {
 		$this->gateway->update_option( 'manual_capture', 'yes' );
 		update_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME, '1' );
 		$this->gateway->update_option( 'enable_logging', 'no' );
 
 		$request = new WP_REST_Request();
 		$request->set_param( 'is_debug_log_enabled', true );
+		foreach ( $params as $key => $value ) {
+			$request->set_param( $key, $value );
+		}
 
 		$response = $this->controller->update_settings( $request );
 
 		$this->assertNotWPError( $response );
 		$this->assertSame( 'yes', $this->gateway->get_option( 'enable_logging' ) );
+		$this->assertSame( $expected_manual_capture, $this->gateway->get_option( 'manual_capture' ) );
+		$this->assertSame( $expected_stripe_billing, get_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME ) );
+	}
+
+	public function provider_legacy_both_on_saves(): array {
+		return [
+			'unrelated setting only'  => [ [], 'yes', '1' ],
+			'classic sends both true' => [
+				[
+					'is_manual_capture_enabled' => true,
+					'is_stripe_billing_enabled' => true,
+				],
+				'yes',
+				'1',
+			],
+			'turn off stripe billing' => [
+				[
+					'is_manual_capture_enabled' => true,
+					'is_stripe_billing_enabled' => false,
+				],
+				'yes',
+				'0',
+			],
+			'turn off manual capture' => [
+				[
+					'is_manual_capture_enabled' => false,
+					'is_stripe_billing_enabled' => true,
+				],
+				'no',
+				'1',
+			],
+		];
+	}
+
+	public function test_update_settings_disabling_manual_capture_allows_enabling_immediate_capture_method(): void {
+		$this->use_local_card_gateway();
+		$this->gateway->update_option( 'manual_capture', 'yes' );
+		$this->gateway->update_option( 'upe_enabled_payment_method_ids', [ Payment_Method::CARD ] );
+		$this->mock_wcpay_request( Request_Account_Capability::class, 1, null, [ 'status' => 'pending' ] );
+
+		$request = new WP_REST_Request();
+		$request->set_param( 'is_manual_capture_enabled', false );
+		$request->set_param( 'enabled_payment_method_ids', [ Payment_Method::CARD, Payment_Method::IDEAL ] );
+
+		$response = $this->controller->update_settings( $request );
+
+		$this->assertNotWPError( $response );
+		$this->assertSame( 'no', $this->gateway->get_option( 'manual_capture' ) );
+		$this->assertSame( [ 'card', 'ideal' ], $this->gateway->get_upe_enabled_payment_method_ids() );
 	}
 
 	public function test_update_settings_manual_capture_only_strips_incompatible_payment_methods(): void {
@@ -1674,7 +1733,7 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 			'level-only switch to advanced'  => [
 				'basic',
 				[ 'current_protection_level' => 'advanced' ],
-				'wcpay_invalid_fraud_protection_update',
+				'wcpay_invalid_fraud_ruleset',
 				'At least one risk filter needs to be enabled for advanced protection.',
 			],
 			'advanced with error string'     => [
@@ -1860,55 +1919,100 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [], get_transient( 'wcpay_fraud_protection_settings' ) );
 	}
 
-	public function test_update_settings_skips_unchanged_error_fraud_ruleset_on_unrelated_save(): void {
+	public function test_update_settings_allows_level_only_switch_to_advanced_when_stored_rules_exist(): void {
+		$stored_rules = WCPay\Fraud_Prevention\Fraud_Risk_Tools::get_standard_protection_settings();
 		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
-		$this->mock_api_client->method( 'get_latest_fraud_ruleset' )->willReturn( [] );
-		update_option( 'current_protection_level', 'advanced' );
-		delete_transient( 'wcpay_fraud_protection_settings' );
-		$this->gateway->update_option( 'enable_logging', 'no' );
-		$this->mock_api_client->expects( $this->never() )->method( 'save_fraud_ruleset' );
+		update_option( 'current_protection_level', 'standard' );
+		set_transient( 'wcpay_fraud_protection_settings', $stored_rules, DAY_IN_SECONDS );
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'save_fraud_ruleset' )
+			->with( $stored_rules );
 
 		$request = new WP_REST_Request();
 		$request->set_param( 'current_protection_level', 'advanced' );
-		$request->set_param( 'advanced_fraud_protection_settings', 'error' );
-		$request->set_param( 'is_debug_log_enabled', true );
 
 		$response = $this->controller->update_settings( $request );
 
 		$this->assertNotWPError( $response );
-		$this->assertSame( 'yes', $this->gateway->get_option( 'enable_logging' ) );
-	}
-
-	public function test_update_settings_skips_unchanged_preset_when_rules_are_omitted(): void {
-		update_option( 'current_protection_level', 'basic' );
-		$this->gateway->update_option( 'enable_logging', 'no' );
-		$this->mock_api_client->expects( $this->never() )->method( 'save_fraud_ruleset' );
-
-		$request = new WP_REST_Request();
-		$request->set_param( 'current_protection_level', 'basic' );
-		$request->set_param( 'is_debug_log_enabled', true );
-
-		$response = $this->controller->update_settings( $request );
-
-		$this->assertNotWPError( $response );
-		$this->assertSame( 'yes', $this->gateway->get_option( 'enable_logging' ) );
-	}
-
-	public function test_update_settings_skips_preset_save_when_classic_echoes_error_ruleset(): void {
-		update_option( 'current_protection_level', 'advanced' );
-		$this->gateway->update_option( 'enable_logging', 'no' );
-		$this->mock_api_client->expects( $this->never() )->method( 'save_fraud_ruleset' );
-
-		$request = new WP_REST_Request();
-		$request->set_param( 'current_protection_level', 'basic' );
-		$request->set_param( 'advanced_fraud_protection_settings', 'error' );
-		$request->set_param( 'is_debug_log_enabled', true );
-
-		$response = $this->controller->update_settings( $request );
-
-		$this->assertNotWPError( $response );
-		$this->assertSame( 'yes', $this->gateway->get_option( 'enable_logging' ) );
 		$this->assertSame( 'advanced', get_option( 'current_protection_level' ) );
+		$this->assertSame( $stored_rules, get_transient( 'wcpay_fraud_protection_settings' ) );
+	}
+
+	/**
+	 * @dataProvider provider_unchanged_fraud_protection_skips
+	 */
+	public function test_update_settings_skips_unchanged_fraud_protection_save(
+		string $stored_level,
+		$stored_rules,
+		array $params
+	): void {
+		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
+		update_option( 'current_protection_level', $stored_level );
+		if ( null === $stored_rules ) {
+			delete_transient( 'wcpay_fraud_protection_settings' );
+		} else {
+			set_transient( 'wcpay_fraud_protection_settings', $stored_rules, DAY_IN_SECONDS );
+		}
+		$this->gateway->update_option( 'enable_logging', 'no' );
+		$this->mock_api_client->expects( $this->never() )->method( 'save_fraud_ruleset' );
+
+		$request = new WP_REST_Request();
+		$request->set_param( 'is_debug_log_enabled', true );
+		foreach ( $params as $key => $value ) {
+			$request->set_param( $key, $value );
+		}
+
+		$response = $this->controller->update_settings( $request );
+
+		$this->assertNotWPError( $response );
+		$this->assertSame( 'yes', $this->gateway->get_option( 'enable_logging' ) );
+		$this->assertSame( $stored_level, get_option( 'current_protection_level' ) );
+	}
+
+	public function provider_unchanged_fraud_protection_skips(): array {
+		$standard_rules = WCPay\Fraud_Prevention\Fraud_Risk_Tools::get_standard_protection_settings();
+
+		return [
+			'classic echoes error on advanced after recovery' => [
+				'advanced',
+				$standard_rules,
+				[
+					'current_protection_level'           => 'advanced',
+					'advanced_fraud_protection_settings' => 'error',
+				],
+			],
+			'classic echoes error fallback basic on advanced' => [
+				'advanced',
+				null,
+				[
+					'current_protection_level'           => 'basic',
+					'advanced_fraud_protection_settings' => 'error',
+				],
+			],
+			'partial save omits rules on unchanged basic' => [
+				'basic',
+				[],
+				[
+					'current_protection_level' => 'basic',
+				],
+			],
+			'classic full save posts unchanged basic preset' => [
+				'basic',
+				[],
+				[
+					'current_protection_level'           => 'basic',
+					'advanced_fraud_protection_settings' => [],
+				],
+			],
+			'classic full save posts unchanged standard preset' => [
+				'standard',
+				$standard_rules,
+				[
+					'current_protection_level'           => 'standard',
+					'advanced_fraud_protection_settings' => $standard_rules,
+				],
+			],
+		];
 	}
 
 	public function test_update_settings_invalid_level_does_not_load_default_rules(): void {

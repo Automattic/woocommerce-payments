@@ -10,7 +10,6 @@ use WCPay\Constants\Country_Code;
 use WCPay\Fraud_Prevention\Fraud_Risk_Tools;
 use WCPay\Constants\Track_Events;
 use WCPay\Core\Server\Request\Request_Account_Capability;
-use WCPay\Fraud_Prevention\Models\Rule;
 use WCPay\Logger;
 use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
 use WCPay\PaymentMethods\Configs\Utils\PaymentMethodUtils;
@@ -1311,10 +1310,7 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 		$manual_capture        = $request->has_param( 'is_manual_capture_enabled' ) ? (bool) $request->get_param( 'is_manual_capture_enabled' ) : $stored_manual_capture;
 		$stripe_billing        = $request->has_param( 'is_stripe_billing_enabled' ) ? (bool) $request->get_param( 'is_stripe_billing_enabled' ) : $stored_stripe_billing;
 
-		$enabling_manual_capture = $request->has_param( 'is_manual_capture_enabled' ) && $manual_capture && ! $stored_manual_capture;
-		$enabling_stripe_billing = $request->has_param( 'is_stripe_billing_enabled' ) && $stripe_billing && ! $stored_stripe_billing;
-
-		if ( $manual_capture && $stripe_billing && ( $enabling_manual_capture || $enabling_stripe_billing ) ) {
+		if ( $manual_capture && $stripe_billing && ! ( $stored_manual_capture && $stored_stripe_billing ) ) {
 			return new WP_Error(
 				'wcpay_manual_capture_stripe_billing_conflict',
 				__( 'Manual capture cannot be enabled while Stripe Billing is enabled.', 'woocommerce-payments' ),
@@ -1375,10 +1371,6 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 				return null;
 			}
 
-			if ( ! $has_rules && $protection_level === $stored_level ) {
-				return null;
-			}
-
 			switch ( $protection_level ) {
 				case 'basic':
 					$ruleset_config = Fraud_Risk_Tools::get_basic_protection_settings();
@@ -1389,6 +1381,10 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 				case 'high':
 					$ruleset_config = Fraud_Risk_Tools::get_high_protection_settings();
 					break;
+			}
+
+			if ( $protection_level === $stored_level && $ruleset_config === $this->wcpay_gateway->get_option( 'advanced_fraud_protection_settings' ) ) {
+				return null;
 			}
 
 			return [
@@ -1402,15 +1398,23 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 				return null;
 			}
 
+			$stored_ruleset = $this->wcpay_gateway->get_option( 'advanced_fraud_protection_settings' );
+			if ( is_array( $stored_ruleset ) && ! empty( $stored_ruleset ) && Fraud_Risk_Tools::is_valid_ruleset_array( $stored_ruleset ) ) {
+				return [
+					'level'   => 'advanced',
+					'ruleset' => $stored_ruleset,
+				];
+			}
+
 			return new WP_Error(
-				'wcpay_invalid_fraud_protection_update',
+				'wcpay_invalid_fraud_ruleset',
 				__( 'At least one risk filter needs to be enabled for advanced protection.', 'woocommerce-payments' ),
 				[ 'status' => 400 ]
 			);
 		}
 
 		$received_ruleset = $request->get_param( 'advanced_fraud_protection_settings' );
-		if ( 'advanced' === $stored_level && $received_ruleset === $this->wcpay_gateway->get_option( 'advanced_fraud_protection_settings' ) ) {
+		if ( 'advanced' === $stored_level && ( 'error' === $received_ruleset || $received_ruleset === $this->wcpay_gateway->get_option( 'advanced_fraud_protection_settings' ) ) ) {
 			return null;
 		}
 

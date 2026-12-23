@@ -118,10 +118,12 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_save_returns_post_response_without_follow_up_get(): void {
-		$methods = [];
+		$methods         = [];
+		$received_params = null;
 		$this->stub_settings_route(
-			static function ( $request ) use ( &$methods ) {
-				$methods[] = $request->get_method();
+			static function ( $request ) use ( &$methods, &$received_params ) {
+				$methods[]       = $request->get_method();
+				$received_params = $request->get_body_params();
 				update_option( 'wcpay_settings_screen_test', $request['is_debug_log_enabled'] );
 				return new WP_REST_Response(
 					new WP_REST_Response(
@@ -135,14 +137,14 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			[ 'GET', 'POST' ]
 		);
 
-		update_option( 'wcpay_settings_screen_test', true );
+		update_option( 'wcpay_settings_screen_test', false );
 		$request = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
 		$request->set_header( 'Content-Type', 'application/json' );
 		$request->set_body(
 			wp_json_encode(
 				[
 					'id'                   => 'woopayments',
-					'is_debug_log_enabled' => false,
+					'is_debug_log_enabled' => true,
 				]
 			)
 		);
@@ -151,18 +153,19 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame( [ 'POST' ], $methods );
+		$this->assertSame( [ 'is_debug_log_enabled' => true ], $received_params );
 		$this->assertSame(
 			[
-				'is_debug_log_enabled'            => false,
+				'is_debug_log_enabled'            => true,
 				'deposit_schedule_monthly_anchor' => 15,
 				'id'                              => 'woopayments',
 			],
 			$response->get_data()
 		);
-		$this->assertFalse( (bool) get_option( 'wcpay_settings_screen_test' ) );
+		$this->assertTrue( (bool) get_option( 'wcpay_settings_screen_test' ) );
 	}
 
-	public function test_save_returns_real_controller_validation_errors_without_saving(): void {
+	public function test_save_returns_real_controller_validation_errors_with_readable_messages(): void {
 		$GLOBALS['wp_rest_server'] = new WP_REST_Server();
 		do_action( 'rest_api_init' );
 		$this->sut->register_routes();
@@ -170,13 +173,24 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$gateway = WC_Payments::get_gateway();
 		$before  = $gateway->get_option( 'manual_capture' );
 
-		$request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
-		$request->set_body_params( [ 'is_manual_capture_enabled' => [ 'invalid' ] ] );
+		$descriptor_request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
+		$descriptor_request->set_body_params( [ 'account_statement_descriptor' => 'ABC' ] );
+		$descriptor_response = rest_do_request( $descriptor_request );
 
-		$response = rest_do_request( $request );
+		$this->assertSame( 400, $descriptor_response->get_status() );
+		$this->assertSame( 'rest_invalid_param', $descriptor_response->get_data()['code'] );
+		$this->assertStringContainsString( 'Customer bank statement is invalid', $descriptor_response->get_data()['message'] );
+		$this->assertStringContainsString( "' \" * < >", $descriptor_response->get_data()['message'] );
+		$this->assertStringNotContainsString( 'account_statement_descriptor', $descriptor_response->get_data()['message'] );
+		$this->assertArrayHasKey( 'account_statement_descriptor', $descriptor_response->get_data()['data']['params'] );
 
-		$this->assertSame( 400, $response->get_status() );
-		$this->assertSame( 'rest_invalid_param', $response->get_data()['code'] );
+		$phone_request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
+		$phone_request->set_body_params( [ 'account_business_support_phone' => 'not-a-phone' ] );
+		$phone_response = rest_do_request( $phone_request );
+
+		$this->assertSame( 400, $phone_response->get_status() );
+		$this->assertSame( 'rest_invalid_param', $phone_response->get_data()['code'] );
+		$this->assertSame( 'Support phone number: Error: Invalid phone number: not-a-phone', $phone_response->get_data()['message'] );
 		$this->assertSame( $before, $gateway->get_option( 'manual_capture' ) );
 	}
 
@@ -290,12 +304,24 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'wcpay_test_error', $save_response->get_data()['code'] );
 	}
 
-	public function test_view_config_places_every_field_in_a_card(): void {
-		$in_cards  = $this->get_fields_in_cards( $this->sut->get_view_config( $this->create_config() ) );
+	public function test_view_config_places_every_field_in_expected_top_level_or_card_slot(): void {
+		$config = $this->sut->get_view_config( $this->create_config() );
+		$top    = [];
+		$cards  = [];
+		foreach ( $config->merged['form']['fields'] as $entry ) {
+			if ( is_array( $entry ) && 'card' === ( $entry['layout']['type'] ?? null ) ) {
+				$cards = array_merge( $cards, $this->collect_field_ids( $entry['children'] ?? [] ) );
+			} else {
+				$top[] = is_array( $entry ) ? $entry['id'] : $entry;
+			}
+		}
+
+		$this->assertSame( [ 'test_account_notice', 'account_status_notice' ], $top );
+		$all       = array_merge( $top, $cards );
 		$field_ids = array_column( $this->sut->get_fields(), 'id' );
-		sort( $in_cards );
+		sort( $all );
 		sort( $field_ids );
-		$this->assertSame( $field_ids, $in_cards );
+		$this->assertSame( $field_ids, $all );
 	}
 
 	public function test_view_config_makes_every_card_collapsible(): void {
@@ -319,19 +345,29 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( [ 'raw' => true ], $this->sut->get_view_config( [ 'raw' => true ] ) );
 	}
 
-	public function test_get_fields_omits_daily_payout_interval_for_japanese_accounts(): void {
+	/**
+	 * @dataProvider provider_payout_intervals_by_country
+	 */
+	public function test_get_fields_payout_intervals_by_country( string $country, array $expected_intervals ): void {
 		$original_gateway = WC_Payments::get_gateway();
 		$mock_gateway     = $this->createMock( \WC_Payment_Gateway_WCPay::class );
-		$mock_gateway->method( 'get_option' )->with( 'account_country' )->willReturn( 'JP' );
+		$mock_gateway->method( 'get_option' )->with( 'account_country' )->willReturn( $country );
 		try {
 			WC_Payments::set_gateway( $mock_gateway );
 			$fields   = array_column( $this->sut->get_fields(), null, 'id' );
 			$elements = array_column( $fields['deposit_schedule_interval']['elements'], 'value' );
 
-			$this->assertSame( [ 'weekly', 'monthly' ], $elements );
+			$this->assertSame( $expected_intervals, $elements );
 		} finally {
 			WC_Payments::set_gateway( $original_gateway );
 		}
+	}
+
+	public function provider_payout_intervals_by_country(): array {
+		return [
+			'US includes daily' => [ 'US', [ 'daily', 'weekly', 'monthly' ] ],
+			'JP omits daily'    => [ 'JP', [ 'weekly', 'monthly' ] ],
+		];
 	}
 
 	public function test_init_hooks_respects_feature_flag(): void {
@@ -441,6 +477,13 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					$this->assertSame( 'wcpay-settings-screen', $action_handle );
 					$this->assertTrue( wp_script_is( 'wcpay-settings-screen', 'enqueued' ) );
 					$this->assertTrue( wp_style_is( 'wcpay-settings-screen', 'enqueued' ) );
+
+					$localized = wp_scripts()->get_data( 'wcpay-settings-screen', 'data' );
+					$this->assertIsString( $localized );
+					$this->assertStringContainsString( '"kind":"woo_settings_payments"', $localized );
+					$this->assertStringContainsString( '"recordId":"woopayments"', $localized );
+					$this->assertStringContainsString( '/payments/payouts', $localized );
+					$this->assertStringContainsString( '/payments/overview', $localized );
 				}
 			);
 		} finally {
@@ -511,18 +554,15 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		};
 	}
 
-	private function get_fields_in_cards( $config ): array {
-		$collect = static function ( array $entries ) use ( &$collect ): array {
-			$ids = [];
-			foreach ( $entries as $entry ) {
-				if ( is_array( $entry ) && isset( $entry['children'] ) ) {
-					$ids = array_merge( $ids, $collect( $entry['children'] ) );
-				} else {
-					$ids[] = is_array( $entry ) ? $entry['id'] : $entry;
-				}
+	private function collect_field_ids( array $entries ): array {
+		$ids = [];
+		foreach ( $entries as $entry ) {
+			if ( is_array( $entry ) && isset( $entry['children'] ) ) {
+				$ids = array_merge( $ids, $this->collect_field_ids( $entry['children'] ) );
+			} else {
+				$ids[] = is_array( $entry ) ? $entry['id'] : $entry;
 			}
-			return $ids;
-		};
-		return $collect( $config->merged['form']['fields'] );
+		}
+		return $ids;
 	}
 }

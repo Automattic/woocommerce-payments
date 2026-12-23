@@ -9,7 +9,9 @@ namespace WCPay\Internal\Service;
 
 use Automattic\WooCommerce\Admin\Features\Features;
 use WC_Payments;
+use WC_Payments_Account;
 use WC_Payments_Utils;
+use WCPay\Constants\Country_Code;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -41,7 +43,7 @@ class SettingsScreenService {
 	const REST_ROUTE = '/payments/settings-dataform';
 
 	/**
-	 * Script that registers the entities and fields, and provides the existing WooPayments controls.
+	 * Script that registers the entities and provides the existing WooPayments controls.
 	 */
 	const SCRIPT_HANDLE = 'wcpay-settings-screen';
 
@@ -148,7 +150,7 @@ class SettingsScreenService {
 	 * @return WP_REST_Response
 	 */
 	public function handle_settings_request( WP_REST_Request $request ): WP_REST_Response {
-		if ( ! in_array( $request->get_method(), [ 'POST', 'PUT', 'PATCH' ], true ) ) {
+		if ( ! in_array( $request->get_method(), [ 'POST', 'PUT' ], true ) ) {
 			$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings' ) );
 		} else {
 			$params = $request->get_params();
@@ -205,7 +207,7 @@ class SettingsScreenService {
 			'monthly' => __( 'Monthly', 'woocommerce-payments' ),
 		];
 		// Japanese accounts can't have daily payouts.
-		if ( 'JP' === $this->get_account_country() ) {
+		if ( Country_Code::JAPAN === $this->get_account_country() ) {
 			unset( $intervals['daily'] );
 		}
 
@@ -413,19 +415,18 @@ class SettingsScreenService {
 					'recordId'           => self::SCREEN_ID,
 					'entities'           => $entities,
 					'fraudRulesUrl'      => admin_url( 'admin.php?page=wc-admin&path=/payments/fraud-protection' ),
-					'payoutsUrl'         => admin_url( 'admin.php?page=wc-admin&path=/payments/deposits' ),
-					'overviewUrl'        => admin_url( 'admin.php?page=wc-admin&path=/payments/overview' ),
+					'payoutsUrl'         => admin_url( 'admin.php?page=wc-admin&path=/payments/payouts' ),
+					'overviewUrl'        => WC_Payments_Account::get_overview_page_url(),
 					'logsUrl'            => admin_url( 'admin.php?page=wc-status&tab=logs' ),
 					'accountCountryName' => $account_country_name,
 				]
 			);
 			wp_enqueue_script( self::SCRIPT_HANDLE );
-			wp_set_script_translations( self::SCRIPT_HANDLE, 'woocommerce-payments' );
 
 			/**
 			 * Adds the account data and styles the existing settings controls need.
 			 *
-			 * @since 11.2.0
+			 * @since 11.4.0
 			 *
 			 * @param string $handle The screen's script handle.
 			 */
@@ -433,14 +434,13 @@ class SettingsScreenService {
 		}
 
 		if ( file_exists( WCPAY_ABSPATH . 'dist/settings-screen.css' ) ) {
-			WC_Payments_Utils::register_style(
+			WC_Payments_Utils::enqueue_style(
 				self::SCRIPT_HANDLE,
 				plugins_url( 'dist/settings-screen.css', WCPAY_PLUGIN_FILE ),
 				[ 'WCPAY_ADMIN_SETTINGS' ],
 				WC_Payments::get_file_version( 'dist/settings-screen.css' ),
 				'all'
 			);
-			wp_enqueue_style( self::SCRIPT_HANDLE );
 		}
 	}
 
@@ -467,14 +467,19 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Normalises plain `{ server_error }` error payloads in place so response status, headers and extra error data survive.
+	 * Normalises error payloads in place so the settings screen shows actionable messages while
+	 * preserving status, headers, code, and extra error data.
 	 *
 	 * @param WP_REST_Response $response Error response from the delegated route.
 	 * @return WP_REST_Response
 	 */
 	private function format_error_response( WP_REST_Response $response ): WP_REST_Response {
 		$data = $response->get_data();
-		if ( is_array( $data ) && isset( $data['server_error'] ) && ! isset( $data['code'] ) ) {
+		if ( ! is_array( $data ) ) {
+			return $response;
+		}
+
+		if ( isset( $data['server_error'] ) && ! isset( $data['code'] ) ) {
 			$extra = array_diff_key( $data, [ 'server_error' => true ] );
 			$response->set_data(
 				[
@@ -483,8 +488,47 @@ class SettingsScreenService {
 					'data'    => array_merge( $extra, [ 'status' => $response->get_status() ] ),
 				]
 			);
+			return $response;
 		}
+
+		if ( isset( $data['data']['params'] ) && is_array( $data['data']['params'] ) ) {
+			$labels   = $this->get_field_labels();
+			$messages = [];
+			foreach ( $data['data']['params'] as $param => $param_message ) {
+				if ( ! is_string( $param_message ) || '' === trim( $param_message ) ) {
+					continue;
+				}
+				$decoded = html_entity_decode( $param_message, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+				$label   = is_string( $param ) ? ( $labels[ $param ] ?? null ) : null;
+				if ( null !== $label && false === stripos( $decoded, $label ) ) {
+					$decoded = sprintf( '%s: %s', $label, $decoded );
+				}
+				$messages[] = $decoded;
+			}
+			if ( ! empty( $messages ) ) {
+				$data['message'] = implode( ' ', $messages );
+				$response->set_data( $data );
+			}
+		}
+
 		return $response;
+	}
+
+	/**
+	 * Maps entity field IDs to their human-readable labels across all registered settings entities.
+	 *
+	 * @return array<string, string>
+	 */
+	private function get_field_labels(): array {
+		$labels = [];
+		foreach ( $this->get_entities() as $entity ) {
+			foreach ( $entity['fields'] as $field ) {
+				if ( isset( $field['id'], $field['label'] ) && is_string( $field['id'] ) && is_string( $field['label'] ) ) {
+					$labels[ $field['id'] ] = $field['label'];
+				}
+			}
+		}
+		return $labels;
 	}
 
 	/**
