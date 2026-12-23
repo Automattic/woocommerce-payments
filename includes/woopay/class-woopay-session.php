@@ -73,6 +73,35 @@ class WooPay_Session {
 	 */
 	const VOUCH_HEADER = 'HTTP_X_WOOPAY_ATTESTATION';
 
+	/**
+	 * Action of the nonce that lets WooPay act as a logged-in shopper.
+	 *
+	 * Separate from `wc_store_api`, the action of the Store API's own nonce.
+	 */
+	private const SESSION_NONCE_ACTION = 'wcpay_woopay_session';
+
+	/**
+	 * Action of the nonce that resolves a guest whose email WooPay verified to the account
+	 * behind that email.
+	 */
+	private const VERIFIED_EMAIL_NONCE_ACTION = 'wcpay_woopay_verified_email';
+
+	/**
+	 * The store-minted nonce this request was authenticated with.
+	 *
+	 * Holds the `nonce` and the `user_id` it was verified for. Null when no nonce
+	 * authenticated the request.
+	 *
+	 * @var array|null
+	 */
+	private static $verified_nonce = null;
+
+	/**
+	 * The user a blog token signature resolved this WooPay request to, or null.
+	 *
+	 * @var int|null
+	 */
+	private static $signed_user_id = null;
 
 	/**
 	 * Attestations already resolved on this request, keyed by envelope fingerprint.
@@ -113,6 +142,8 @@ class WooPay_Session {
 		add_filter( 'woocommerce_order_needs_payment', [ __CLASS__, 'woopay_trial_subscriptions_handler' ], 20, 3 );
 		add_action( 'woocommerce_store_api_checkout_order_processed', [ __CLASS__, 'catch_woopay_checkout_errors' ], 1, 1 );
 		add_action( 'woocommerce_guest_session_to_user_id', [ __CLASS__, 'keep_woopay_user_data_on_login' ], 10, 2 );
+		add_filter( 'rest_post_dispatch', [ __CLASS__, 'keep_verified_nonce_on_response' ], 20 );
+		add_filter( 'woocommerce_store_api_disable_nonce_check', [ __CLASS__, 'skip_store_api_nonce_check_for_verified_nonce' ] );
 
 		register_deactivation_hook( WCPAY_PLUGIN_FILE, [ __CLASS__, 'run_and_remove_woopay_restore_order_customer_id_schedules' ] );
 
@@ -197,11 +228,16 @@ class WooPay_Session {
 	 * @return int|null The User ID or null if there's no cart token in the request.
 	 */
 	public static function get_user_id_from_cart_token() {
+		self::$verified_nonce = null;
+		self::$signed_user_id = null;
+
 		$payload = self::get_payload_from_cart_token();
 
 		if ( null === $payload ) {
 			return null;
 		}
+
+		$is_signed = self::is_authenticated_by_blog_token_signature();
 
 		$session_handler = new SessionHandler();
 		$session_data    = $session_handler->get_session( $payload->user_id );
@@ -215,19 +251,33 @@ class WooPay_Session {
 		 * is a weaker pairing than this path used to require when every request was signed — so
 		 * ask for the same store-minted nonce the verified-email branch below does.
 		 *
-		 * The nonce is `session_nonce` from the session payload, rotated from this store's
-		 * own responses afterwards, so it stays bound to the same user across a checkout.
+		 * The nonce is `session_nonce` from the session payload. It is bound to the shopper's
+		 * password and to the login session they started WooPay from, so changing the
+		 * password or ending that session revokes it, and the store's responses hand the
+		 * same value back rather than a fresh one (see keep_verified_nonce_on_response()).
 		 * A shopper whose session-creation identity differs from their cart session's falls
 		 * back to guest, which detaches the order from their account — logged rather than
 		 * silent, since that is the failure worth noticing here.
+		 *
+		 * The verified-email nonce is accepted here too, for the account WooPay verified the
+		 * email of. Once the branch below resolves that account, WooCommerce saves it as the
+		 * cart session's customer, so the shopper's later requests arrive here with it.
 		 */
 		if ( is_numeric( $customer['id'] ) && intval( $customer['id'] ) > 0 ) {
 			$customer_id = intval( $customer['id'] );
 
-			if ( ! self::is_authenticated_by_blog_token_signature() && ! self::has_store_minted_nonce_for_user( $customer_id ) ) {
+			if (
+				! $is_signed &&
+				! self::has_session_nonce_for_user( $customer_id ) &&
+				! ( self::is_verified_email_of_user( $customer_id ) && self::has_verified_email_nonce_for_user( $customer_id ) )
+			) {
 				Logger::log( 'WooPay Cart-Token rejected: no store-minted nonce bound to the session customer. Resolving as guest.' );
 
 				return null;
+			}
+
+			if ( $is_signed ) {
+				self::$signed_user_id = $customer_id;
 			}
 
 			return $customer_id;
@@ -249,10 +299,14 @@ class WooPay_Session {
 				 * from WooPay on WordPress.com. Without one, require instead the nonce this
 				 * store minted for that specific user (email_verified_session_nonce).
 				 */
-				if ( ! self::is_authenticated_by_blog_token_signature() && ! self::has_store_minted_nonce_for_user( (int) $user->ID ) ) {
+				if ( ! $is_signed && ! self::has_verified_email_nonce_for_user( (int) $user->ID ) ) {
 					Logger::log( 'WooPay verified email header rejected: no store-minted nonce bound to the requested user.' );
 
 					return null;
+				}
+
+				if ( $is_signed ) {
+					self::$signed_user_id = (int) $user->ID;
 				}
 
 				// Remove Gift Cards session cache to load account gift cards.
@@ -263,6 +317,86 @@ class WooPay_Session {
 		}
 
 		return null;
+	}
+
+	/**
+	 * Whether WooPay's verified email header names the given user, on a store where the
+	 * verified-email nonce applies: one with an adapted extension enabled.
+	 *
+	 * @param int $uid The user ID.
+	 * @return bool
+	 */
+	private static function is_verified_email_of_user( int $uid ): bool {
+		$enabled_adapted_extensions = get_option( WooPay_Scheduler::ENABLED_ADAPTED_EXTENSIONS_OPTION_NAME, [] );
+
+		if ( ( is_countable( $enabled_adapted_extensions ) ? count( $enabled_adapted_extensions ) : 0 ) === 0 ) {
+			return false;
+		}
+
+		$verified_email_address = self::get_woopay_verified_email_address();
+		$user                   = null !== $verified_email_address ? get_user_by( 'email', $verified_email_address ) : false;
+
+		return $user && (int) $user->ID === $uid;
+	}
+
+	/**
+	 * Hands the nonce that authenticated a WooPay request back in the response's Nonce header.
+	 *
+	 * WooPay replaces its nonce with the one each response carries. The Store API's own is
+	 * for the `wc_store_api` action, so without this the shopper would be a guest from the
+	 * second request on. It is the same value rather than a new one, so the nonce keeps its
+	 * original lifetime.
+	 *
+	 * @param mixed $response The REST response.
+	 * @return mixed The response.
+	 */
+	public static function keep_verified_nonce_on_response( $response ) {
+		if (
+			! $response instanceof \WP_HTTP_Response ||
+			null === self::$verified_nonce ||
+			! self::is_request_from_woopay() ||
+			get_current_user_id() !== self::$verified_nonce['user_id']
+		) {
+			return $response;
+		}
+
+		$headers = $response->get_headers();
+
+		if ( isset( $headers['Nonce'] ) ) {
+			$response->header( 'Nonce', self::$verified_nonce['nonce'] );
+		}
+
+		return $response;
+	}
+
+	/**
+	 * Skips the Store API's `wc_store_api` nonce check on a WooPay request a store-minted nonce
+	 * or a blog token signature authenticated as a user.
+	 *
+	 * WooCommerce 9.3 and later skip that check on every request with a valid Cart-Token, which
+	 * WooPay's always have. Earlier versions check the Nonce header on writes against the
+	 * `wc_store_api` action, while the nonce WooPay sends for a logged-in shopper has its own,
+	 * signed request or not. That check guards against cross-site requests made with the shopper's cookie, and
+	 * WooPay's carry none.
+	 *
+	 * @param bool $disable_nonce_check Whether the nonce check is already disabled.
+	 * @return bool
+	 */
+	public static function skip_store_api_nonce_check_for_verified_nonce( $disable_nonce_check ) {
+		if ( ! self::is_request_from_woopay() ) {
+			return $disable_nonce_check;
+		}
+
+		$current_user_id = get_current_user_id();
+
+		if (
+			( null !== self::$verified_nonce && $current_user_id === self::$verified_nonce['user_id'] ) ||
+			( null !== self::$signed_user_id && $current_user_id === self::$signed_user_id )
+		) {
+			return true;
+		}
+
+		return $disable_nonce_check;
 	}
 
 	/**
@@ -806,7 +940,7 @@ class WooPay_Session {
 				$store_user_email_registered = get_user_by( 'email', $extensions_email );
 
 				if ( $store_user_email_registered ) {
-					$request['email_verified_session_nonce'] = self::create_woopay_nonce( $store_user_email_registered->ID );
+					$request['email_verified_session_nonce'] = self::create_verified_email_nonce( $store_user_email_registered->ID );
 				}
 			}
 		}
@@ -1731,46 +1865,133 @@ class WooPay_Session {
 	}
 
 	/**
-	 * WooPay requests to the merchant API does not include a cookie, so the token
-	 * is always empty. This function creates a nonce that can be used without
-	 * a cookie.
+	 * Creates the nonce WooPay sends to act as this user on the Store API.
 	 *
-	 * @param int $uid The uid to be used for the nonce. Most likely the user ID.
-	 * @return false|string
+	 * WooPay's requests carry no cookie, so the nonce cannot be checked against the login
+	 * session the way wp_verify_nonce() does. Instead it is bound to the user's password and
+	 * to the login session the shopper started WooPay from: a password change, logging out,
+	 * or destroying the user's sessions revokes it.
+	 *
+	 * On a WooPay request that a nonce authenticated as this user, it is that same nonce, so
+	 * refreshing a session through WooPay's session route keeps its original lifetime.
+	 *
+	 * A guest gets the cookieless `wc_store_api` nonce, as before, since
+	 * WooCommerce before 9.3 checks it as the Store API's own nonce on WooPay's cart writes.
+	 * So does a user with no login session to bind to, who is resolved as a guest.
+	 *
+	 * @param int $uid The user ID, or 0 for a guest.
+	 * @return string
 	 */
-	private static function create_woopay_nonce( int $uid ) {
-		$action = 'wc_store_api';
-		$token  = '';
-		$i      = wp_nonce_tick( $action );
+	private static function create_woopay_nonce( int $uid ): string {
+		if ( $uid > 0 && null !== self::$verified_nonce && $uid === self::$verified_nonce['user_id'] ) {
+			return self::$verified_nonce['nonce'];
+		}
 
-		return substr( wp_hash( $i . '|' . $action . '|' . $uid . '|' . $token, 'nonce' ), -12, 10 );
+		$user          = $uid > 0 ? get_userdata( $uid ) : false;
+		$token         = $user && get_current_user_id() === $uid ? wp_get_session_token() : '';
+		$login_session = '' !== $token ? \WP_Session_Tokens::get_instance( $uid )->get( $token ) : null;
+		$binding       = self::get_login_session_binding( $login_session );
+
+		if ( ! $user || null === $binding ) {
+			return self::hash_nonce( wp_nonce_tick( 'wc_store_api' ), 'wc_store_api', '0|' );
+		}
+
+		return self::hash_nonce(
+			wp_nonce_tick( self::SESSION_NONCE_ACTION ),
+			self::SESSION_NONCE_ACTION,
+			$user->ID . '|' . $user->user_pass . '|' . $binding
+		);
 	}
 
 	/**
-	 * Verifies a nonce minted by create_woopay_nonce() against a specific user ID.
+	 * Creates the nonce that lets WooPay resolve a guest it verified the email of to the
+	 * account behind that email.
 	 *
-	 * Mirrors wp_verify_nonce()'s two-tick tolerance, but pins the user ID instead of
-	 * reading it from the current session — the point is to prove the store itself
-	 * issued this nonce for this user.
+	 * That account has no login session in the shopper's browser to bind to, so this one is
+	 * bound to the password only.
+	 *
+	 * @param int $uid The ID of the user who owns the verified email.
+	 * @return string The nonce, or an empty string when there is no such user.
+	 */
+	private static function create_verified_email_nonce( int $uid ): string {
+		$user = get_userdata( $uid );
+
+		if ( ! $user ) {
+			return '';
+		}
+
+		return self::hash_nonce(
+			wp_nonce_tick( self::VERIFIED_EMAIL_NONCE_ACTION ),
+			self::VERIFIED_EMAIL_NONCE_ACTION,
+			$user->ID . '|' . $user->user_pass
+		);
+	}
+
+	/**
+	 * Hashes a nonce the way wp_create_nonce() does, with the user binding in place of the
+	 * user ID and session token.
+	 *
+	 * @param int|float $tick    The nonce tick.
+	 * @param string    $action  The nonce action.
+	 * @param string    $binding What the nonce is bound to.
+	 * @return string
+	 */
+	private static function hash_nonce( $tick, string $action, string $binding ): string {
+		return substr( wp_hash( $tick . '|' . $action . '|' . $binding, 'nonce' ), -12, 10 );
+	}
+
+	/**
+	 * Returns what identifies a login session in the nonce: when it started and when it ends.
+	 *
+	 * WordPress sets both when it creates a login session and never changes them, and they can
+	 * be read back without the login cookie, which WooPay's requests don't carry. Two of the
+	 * user's sessions started in the same second with the same expiry share them.
+	 *
+	 * @param mixed $login_session A login session's data, as WP_Session_Tokens returns it.
+	 * @return string|null The binding, or null when the data has no start and end time.
+	 */
+	private static function get_login_session_binding( $login_session ): ?string {
+		if ( ! is_array( $login_session ) || ! isset( $login_session['login'], $login_session['expiration'] ) ) {
+			return null;
+		}
+
+		return (int) $login_session['login'] . '|' . (int) $login_session['expiration'];
+	}
+
+	/**
+	 * Whether the request carries a session nonce this store minted for the given user.
+	 *
+	 * Mirrors wp_verify_nonce()'s two-tick tolerance, checked against each of the user's
+	 * live login sessions, so a nonce whose login session has ended no longer verifies.
 	 *
 	 * Note the Store API's own nonce check does not do this for us: requires_nonce() in
 	 * AbstractCartRoute skips verification entirely whenever a valid Cart-Token is
 	 * present, which is always the case for WooPay traffic.
 	 *
-	 * @param string $nonce The nonce to verify.
-	 * @param int    $uid   The user ID the nonce must be bound to.
+	 * On success it records the nonce as this request's ($verified_nonce), which hands it back
+	 * in the response, skips the Store API's own nonce check, and makes create_woopay_nonce()
+	 * return it for this user.
 	 *
-	 * @return bool True if the nonce was issued by this store for this user.
+	 * @param int $uid The user ID the nonce must be bound to.
+	 * @return bool True if the Nonce header is valid for that user.
 	 */
-	private static function verify_woopay_nonce( string $nonce, int $uid ): bool {
-		$action = 'wc_store_api';
-		$token  = '';
-		$i      = wp_nonce_tick( $action );
+	private static function has_session_nonce_for_user( int $uid ): bool {
+		$nonce = self::get_request_nonce();
+		$user  = $uid > 0 ? get_userdata( $uid ) : false;
 
-		foreach ( [ $i, $i - 1 ] as $tick ) {
-			$expected = substr( wp_hash( $tick . '|' . $action . '|' . $uid . '|' . $token, 'nonce' ), -12, 10 );
+		if ( '' === $nonce || ! $user ) {
+			return false;
+		}
 
-			if ( hash_equals( $expected, $nonce ) ) {
+		foreach ( \WP_Session_Tokens::get_instance( $uid )->get_all() as $login_session ) {
+			$binding = self::get_login_session_binding( $login_session );
+
+			if ( null !== $binding && self::matches_nonce( $nonce, self::SESSION_NONCE_ACTION, $user->ID . '|' . $user->user_pass . '|' . $binding ) ) {
+				self::$verified_nonce = [
+					'nonce'   => $nonce,
+					'user_id' => $uid,
+				];
+
 				return true;
 			}
 		}
@@ -1779,20 +2000,61 @@ class WooPay_Session {
 	}
 
 	/**
-	 * Whether the request carries a store-minted nonce bound to the given user ID.
+	 * Whether the request carries the verified-email nonce this store minted for the given user.
+	 *
+	 * On success it records the nonce as this request's, as has_session_nonce_for_user() does.
 	 *
 	 * @param int $uid The user ID the nonce must be bound to.
-	 *
 	 * @return bool True if the Nonce header is valid for that user.
 	 */
-	private static function has_store_minted_nonce_for_user( int $uid ): bool {
-		$nonce = isset( $_SERVER['HTTP_NONCE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_NONCE'] ) ) : '';
+	private static function has_verified_email_nonce_for_user( int $uid ): bool {
+		$nonce = self::get_request_nonce();
+		$user  = $uid > 0 ? get_userdata( $uid ) : false;
 
-		if ( '' === $nonce ) {
+		if ( '' === $nonce || ! $user ) {
 			return false;
 		}
 
-		return self::verify_woopay_nonce( $nonce, $uid );
+		if ( ! self::matches_nonce( $nonce, self::VERIFIED_EMAIL_NONCE_ACTION, $user->ID . '|' . $user->user_pass ) ) {
+			return false;
+		}
+
+		self::$verified_nonce = [
+			'nonce'   => $nonce,
+			'user_id' => $uid,
+		];
+
+		return true;
+	}
+
+	/**
+	 * Whether a nonce was minted for this action and binding in the current or previous tick,
+	 * the tolerance wp_verify_nonce() allows.
+	 *
+	 * @param string $nonce   The nonce to check.
+	 * @param string $action  The nonce action.
+	 * @param string $binding What the nonce is bound to.
+	 * @return bool
+	 */
+	private static function matches_nonce( string $nonce, string $action, string $binding ): bool {
+		$tick = wp_nonce_tick( $action );
+
+		foreach ( [ $tick, $tick - 1 ] as $nonce_tick ) {
+			if ( hash_equals( self::hash_nonce( $nonce_tick, $action, $binding ), $nonce ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/**
+	 * Returns the request's Nonce header.
+	 *
+	 * @return string The nonce, or an empty string when the request has none.
+	 */
+	private static function get_request_nonce(): string {
+		return isset( $_SERVER['HTTP_NONCE'] ) ? sanitize_text_field( wp_unslash( $_SERVER['HTTP_NONCE'] ) ) : '';
 	}
 
 	/**

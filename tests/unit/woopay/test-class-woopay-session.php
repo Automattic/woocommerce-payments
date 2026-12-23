@@ -29,6 +29,10 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	private const GUEST_BILLING_EMAIL     = 'guest-6691@example.com';
 	private const WRONG_BILLING_EMAIL     = 'someone-else@example.com';
 	private const CHECKOUT_IP_ADDRESS     = '192.0.91.172';
+	private const NEW_PASSWORD            = 'a-new-password';
+	private const STORE_API_NONCE         = 'store-api-nonce';
+	private const REJECTED_NONCE          = 'not-a-nonce';
+	private const SHORT_NONCE_LIFE        = 60;
 
 	/**
 	 * @var Database_Cache|MockObject
@@ -176,6 +180,15 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		// Here rather than after each assertion, so a failing test cannot leave every later
 		// one authenticated by a signature.
 		remove_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
+
+		// The nonce a request was authenticated with is request state, kept in a static.
+		$verified_nonce = new ReflectionProperty( WooPay_Session::class, 'verified_nonce' );
+		$verified_nonce->setAccessible( true );
+		$verified_nonce->setValue( null, null );
+		$signed_user_id = new ReflectionProperty( WooPay_Session::class, 'signed_user_id' );
+		$signed_user_id->setAccessible( true );
+		$signed_user_id->setValue( null, null );
+		unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
 
 		WC_Payments::set_database_cache( $this->original_cache );
 		WC()->customer = $this->original_customer;
@@ -494,7 +507,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		$_SERVER['HTTP_CART_TOKEN']                      = $guest_cart_token;
 		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
-		$_SERVER['HTTP_NONCE']                           = $this->create_woopay_nonce( $verified_user->ID );
+		$_SERVER['HTTP_NONCE']                           = $this->create_verified_email_nonce( $verified_user->ID );
 
 		$this->setup_adapted_extensions();
 
@@ -774,7 +787,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		$_SERVER['HTTP_CART_TOKEN']                      = $woopay_store_api_token->get_cart_token();
 		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
-		$_SERVER['HTTP_NONCE']                           = $this->create_woopay_nonce( $other_user->ID );
+		$_SERVER['HTTP_NONCE']                           = $this->create_verified_email_nonce( $other_user->ID );
 
 		$this->setup_session( 0, $verified_user->user_email );
 		$this->setup_adapted_extensions();
@@ -789,7 +802,7 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 
 		$_SERVER['HTTP_CART_TOKEN']                      = $woopay_store_api_token->get_cart_token();
 		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
-		$_SERVER['HTTP_NONCE']                           = $this->create_woopay_nonce( $verified_user->ID );
+		$_SERVER['HTTP_NONCE']                           = $this->create_verified_email_nonce( $verified_user->ID );
 
 		$this->setup_session( 0, $verified_user->user_email );
 		$this->setup_adapted_extensions();
@@ -1078,6 +1091,402 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 		$this->setup_session( $shopper->ID );
 
 		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_session_nonce_is_revoked_by_a_password_change() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+
+		wp_set_password( self::NEW_PASSWORD, $shopper->ID );
+
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_session_nonce_is_revoked_when_the_users_login_sessions_are_destroyed() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+
+		WP_Session_Tokens::get_instance( $shopper->ID )->destroy_all();
+
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_session_nonce_is_revoked_when_its_login_session_is_destroyed_from_another() {
+		$shopper = self::factory()->user->create_and_get();
+
+		// Another device's login session, which started or ends at another time.
+		$other_token = WP_Session_Tokens::get_instance( $shopper->ID )->create( time() + DAY_IN_SECONDS );
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+
+		// "Log Out Everywhere Else" from another login session.
+		WP_Session_Tokens::get_instance( $shopper->ID )->destroy_others( $other_token );
+
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_verified_email_nonce_is_revoked_by_a_password_change() {
+		$verified_user = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN']                      = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
+		$_SERVER['HTTP_NONCE']                           = $this->create_verified_email_nonce( $verified_user->ID );
+
+		$this->setup_session( 0, $verified_user->user_email );
+		$this->setup_adapted_extensions();
+
+		wp_set_password( self::NEW_PASSWORD, $verified_user->ID );
+
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_verified_email_nonce_does_not_resolve_the_session_customer_without_the_verified_email() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_verified_email_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		$this->setup_adapted_extensions();
+
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_verified_email_nonce_does_not_resolve_the_session_customer_for_another_verified_email() {
+		$shopper       = self::factory()->user->create_and_get();
+		$verified_user = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN']                      = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
+		$_SERVER['HTTP_NONCE']                           = $this->create_verified_email_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		$this->setup_adapted_extensions();
+
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_verified_email_shopper_stays_resolved_once_the_session_customer_is_their_account() {
+		$verified_user = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN']                      = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_X_WOOPAY_VERIFIED_EMAIL_ADDRESS'] = $verified_user->user_email;
+		$_SERVER['HTTP_NONCE']                           = $this->create_verified_email_nonce( $verified_user->ID );
+
+		$this->setup_adapted_extensions();
+
+		// First request: a guest cart carrying the verified email.
+		$this->setup_session( 0, $verified_user->user_email );
+		$this->assertEquals( $verified_user->ID, WooPay_Session::get_user_id_from_cart_token() );
+
+		// WooCommerce then saves the account as the cart session's customer, and the next
+		// request carries the same nonce, handed back by the store's response.
+		$this->setup_session( $verified_user->ID, $verified_user->user_email );
+		$this->assertEquals( $verified_user->ID, WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_guest_nonce_is_the_cookieless_store_api_nonce() {
+		wp_set_current_user( 0 );
+
+		// WooCommerce before 9.3 checks this value as its own nonce on WooPay's guest writes.
+		$this->assertSame( wp_create_nonce( 'wc_store_api' ), $this->invoke_create_woopay_nonce( 0 ) );
+	}
+
+	public function test_user_without_a_login_session_is_given_the_guest_nonce() {
+		$shopper = self::factory()->user->create_and_get();
+
+		wp_set_current_user( 0 );
+		$guest_nonce = $this->invoke_create_woopay_nonce( 0 );
+
+		// Logged in without a cookie, so there is no login session to bind the nonce to.
+		wp_set_current_user( $shopper->ID );
+
+		$this->assertSame( $guest_nonce, $this->invoke_create_woopay_nonce( $shopper->ID ) );
+	}
+
+	public function test_nonce_minted_on_a_request_it_authenticated_is_that_nonce() {
+		$shopper = self::factory()->user->create_and_get();
+		$nonce   = $this->create_woopay_nonce( $shopper->ID );
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $nonce;
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		// WooPay's session route mints session_nonce without a cookie: it gets the nonce it
+		// came with, so it keeps its original lifetime.
+		$this->assertSame( $nonce, $this->invoke_create_woopay_nonce( $shopper->ID ) );
+	}
+
+	public function test_response_hands_back_the_nonce_that_authenticated_the_request() {
+		$shopper = self::factory()->user->create_and_get();
+		$nonce   = $this->create_woopay_nonce( $shopper->ID );
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $nonce;
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		$response = $this->store_api_response_with_nonce( self::STORE_API_NONCE );
+		$response = WooPay_Session::keep_verified_nonce_on_response( $response );
+
+		$this->assertSame( $nonce, $response->get_headers()['Nonce'] );
+	}
+
+	public function test_response_keeps_its_nonce_when_no_nonce_authenticated_the_request() {
+		$response = $this->store_api_response_with_nonce( self::STORE_API_NONCE );
+		$response = WooPay_Session::keep_verified_nonce_on_response( $response );
+
+		$this->assertSame( 'store-api-nonce', $response->get_headers()['Nonce'] );
+	}
+
+	public function test_response_keeps_its_nonce_on_a_request_not_from_woopay() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		$_SERVER['HTTP_USER_AGENT'] = 'NotWooPay';
+
+		$response = $this->store_api_response_with_nonce( self::STORE_API_NONCE );
+		$response = WooPay_Session::keep_verified_nonce_on_response( $response );
+
+		$this->assertSame( 'store-api-nonce', $response->get_headers()['Nonce'] );
+	}
+
+	public function test_response_without_a_nonce_is_not_given_one() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		$response = WooPay_Session::keep_verified_nonce_on_response( new WP_REST_Response() );
+
+		$this->assertArrayNotHasKey( 'Nonce', $response->get_headers() );
+	}
+
+	public function test_store_api_nonce_check_is_skipped_for_a_request_a_nonce_authenticated() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		$this->assertTrue( WooPay_Session::skip_store_api_nonce_check_for_verified_nonce( false ) );
+	}
+
+	public function test_store_api_nonce_check_is_skipped_for_a_signed_request_resolved_to_a_user() {
+		$this->set_forced_signed_requests();
+		add_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
+
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		// WooCommerce before 9.3 would otherwise check the browser-minted nonce WooPay
+		// still sends as a `wc_store_api` one.
+		$this->assertTrue( WooPay_Session::skip_store_api_nonce_check_for_verified_nonce( false ) );
+	}
+
+	public function test_store_api_nonce_check_is_left_alone_for_a_signed_request_resolved_to_a_guest() {
+		$this->set_forced_signed_requests();
+		add_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+
+		$this->setup_session( 0 );
+		WooPay_Session::get_user_id_from_cart_token();
+
+		$this->assertFalse( WooPay_Session::skip_store_api_nonce_check_for_verified_nonce( false ) );
+	}
+
+	public function test_signed_request_does_not_change_the_response_nonce() {
+		$this->set_forced_signed_requests();
+		add_filter( 'wcpay_woopay_is_signed_with_blog_token', '__return_true' );
+
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		$response = $this->store_api_response_with_nonce( self::STORE_API_NONCE );
+		$response = WooPay_Session::keep_verified_nonce_on_response( $response );
+
+		// No nonce authenticated it, so WooPay keeps rotating from the Store API's own.
+		$this->assertSame( 'store-api-nonce', $response->get_headers()['Nonce'] );
+	}
+
+	public function test_session_nonce_verifies_while_the_user_has_other_login_sessions() {
+		$shopper = self::factory()->user->create_and_get();
+
+		WP_Session_Tokens::get_instance( $shopper->ID )->create( time() + HOUR_IN_SECONDS );
+		$nonce = $this->create_woopay_nonce( $shopper->ID );
+		WP_Session_Tokens::get_instance( $shopper->ID )->create( time() + HOUR_IN_SECONDS );
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $nonce;
+
+		$this->setup_session( $shopper->ID );
+
+		$this->assertEquals( $shopper->ID, WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_session_nonce_outlives_its_login_session_while_an_identical_one_is_live() {
+		$shopper       = self::factory()->user->create_and_get();
+		$login_manager = WP_Session_Tokens::get_instance( $shopper->ID );
+		$token         = $login_manager->create( time() + HOUR_IN_SECONDS );
+		$twin_token    = $login_manager->create( time() + HOUR_IN_SECONDS );
+
+		// Copied rather than relying on both being created in the same second.
+		$login_manager->update( $twin_token, $login_manager->get( $token ) );
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce_in_login_session( $shopper->ID, $token );
+
+		$this->setup_session( $shopper->ID );
+
+		// The nonce is bound to the start and end times, which the two login sessions share.
+		$login_manager->destroy( $token );
+		$this->assertEquals( $shopper->ID, WooPay_Session::get_user_id_from_cart_token() );
+
+		$login_manager->destroy( $twin_token );
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_session_nonce_minted_twice_in_one_login_session_is_the_same_and_valid() {
+		$shopper = self::factory()->user->create_and_get();
+		$token   = WP_Session_Tokens::get_instance( $shopper->ID )->create( time() + HOUR_IN_SECONDS );
+
+		$first_nonce  = $this->create_woopay_nonce_in_login_session( $shopper->ID, $token );
+		$second_nonce = $this->create_woopay_nonce_in_login_session( $shopper->ID, $token );
+
+		$this->assertSame( $first_nonce, $second_nonce );
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $first_nonce;
+
+		$this->setup_session( $shopper->ID );
+
+		$this->assertEquals( $shopper->ID, WooPay_Session::get_user_id_from_cart_token() );
+	}
+
+	public function test_minting_a_session_nonce_does_not_write_to_the_login_session() {
+		$shopper = self::factory()->user->create_and_get();
+		$token   = WP_Session_Tokens::get_instance( $shopper->ID )->create( time() + HOUR_IN_SECONDS );
+		$before  = WP_Session_Tokens::get_instance( $shopper->ID )->get( $token );
+
+		$this->create_woopay_nonce_in_login_session( $shopper->ID, $token );
+
+		$this->assertSame( $before, WP_Session_Tokens::get_instance( $shopper->ID )->get( $token ) );
+	}
+
+	public function test_session_nonce_from_an_older_tick_is_rejected() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+
+		// A much shorter nonce life moves the current tick far past the one the nonce was
+		// minted in, as if that many ticks had gone by: only the current and previous count.
+		$short_nonce_life = static function () {
+			return self::SHORT_NONCE_LIFE;
+		};
+		add_filter( 'nonce_life', $short_nonce_life );
+
+		try {
+			$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+		} finally {
+			remove_filter( 'nonce_life', $short_nonce_life );
+		}
+	}
+
+	public function test_a_rejected_request_after_an_authenticated_one_leaves_the_nonce_filters_off() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		$this->assertEquals( $shopper->ID, WooPay_Session::get_user_id_from_cart_token() );
+
+		$_SERVER['HTTP_NONCE'] = self::REJECTED_NONCE;
+		$this->assertNull( WooPay_Session::get_user_id_from_cart_token() );
+
+		wp_set_current_user( $shopper->ID );
+
+		$response = $this->store_api_response_with_nonce( self::STORE_API_NONCE );
+		$response = WooPay_Session::keep_verified_nonce_on_response( $response );
+
+		$this->assertSame( 'store-api-nonce', $response->get_headers()['Nonce'] );
+		$this->assertFalse( WooPay_Session::skip_store_api_nonce_check_for_verified_nonce( false ) );
+	}
+
+	public function test_store_api_nonce_check_is_left_alone_on_a_request_not_from_woopay() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		wp_set_current_user( WooPay_Session::get_user_id_from_cart_token() );
+
+		$_SERVER['HTTP_USER_AGENT'] = 'NotWooPay';
+
+		$this->assertFalse( WooPay_Session::skip_store_api_nonce_check_for_verified_nonce( false ) );
+	}
+
+	public function test_store_api_nonce_check_is_left_alone_when_another_user_is_current() {
+		$shopper = self::factory()->user->create_and_get();
+		$other   = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+		$_SERVER['HTTP_NONCE']      = $this->create_woopay_nonce( $shopper->ID );
+
+		$this->setup_session( $shopper->ID );
+		WooPay_Session::get_user_id_from_cart_token();
+
+		wp_set_current_user( $other->ID );
+
+		$this->assertFalse( WooPay_Session::skip_store_api_nonce_check_for_verified_nonce( false ) );
+	}
+
+	public function test_store_api_nonce_check_is_left_alone_when_no_nonce_authenticated_the_request() {
+		$shopper = self::factory()->user->create_and_get();
+
+		$_SERVER['HTTP_CART_TOKEN'] = WooPay_Store_Api_Token::init()->get_cart_token();
+
+		$this->setup_session( $shopper->ID );
+		WooPay_Session::get_user_id_from_cart_token();
+
+		$this->assertFalse( WooPay_Session::skip_store_api_nonce_check_for_verified_nonce( false ) );
 	}
 
 	public function test_unauthenticated_request_is_rejected_as_carrying_nothing() {
@@ -2369,12 +2778,87 @@ class WooPay_Session_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Mints a nonce the same way the store does, via the private producer, so these
 	 * tests fail if the producer and verifier ever drift apart.
+	 *
+	 * The store mints it in the shopper's browser, logged in, and WooPay presents it later
+	 * without a cookie. So this logs the user in to a new login session for the mint, and
+	 * puts the request back as it was afterwards.
+	 *
+	 * @param int $uid The user to mint the nonce for.
+	 * @return string
 	 */
 	private function create_woopay_nonce( int $uid ): string {
+		$previous_user = get_current_user_id();
+		$token         = WP_Session_Tokens::get_instance( $uid )->create( time() + HOUR_IN_SECONDS );
+
+		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $uid, time() + HOUR_IN_SECONDS, 'logged_in', $token );
+		wp_set_current_user( $uid );
+
+		$nonce = $this->invoke_create_woopay_nonce( $uid );
+
+		unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
+		wp_set_current_user( $previous_user );
+
+		return $nonce;
+	}
+
+	/**
+	 * Mints a nonce in a given login session of the user, as a browser logged in to it would.
+	 *
+	 * @param int    $uid   The user to mint the nonce for.
+	 * @param string $token The login session's token.
+	 * @return string
+	 */
+	private function create_woopay_nonce_in_login_session( int $uid, string $token ): string {
+		$previous_user = get_current_user_id();
+
+		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $uid, time() + HOUR_IN_SECONDS, 'logged_in', $token );
+		wp_set_current_user( $uid );
+
+		$nonce = $this->invoke_create_woopay_nonce( $uid );
+
+		unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
+		wp_set_current_user( $previous_user );
+
+		return $nonce;
+	}
+
+	/**
+	 * Calls the private producer as the current request is.
+	 *
+	 * @param int $uid The user to mint the nonce for.
+	 * @return string
+	 */
+	private function invoke_create_woopay_nonce( int $uid ): string {
 		$method = new ReflectionMethod( WooPay_Session::class, 'create_woopay_nonce' );
 		$method->setAccessible( true );
 
 		return $method->invoke( null, $uid );
+	}
+
+	/**
+	 * Mints the verified-email nonce the same way the store does.
+	 *
+	 * @param int $uid The user who owns the verified email.
+	 * @return string
+	 */
+	private function create_verified_email_nonce( int $uid ): string {
+		$method = new ReflectionMethod( WooPay_Session::class, 'create_verified_email_nonce' );
+		$method->setAccessible( true );
+
+		return $method->invoke( null, $uid );
+	}
+
+	/**
+	 * Builds a response carrying a Nonce header, as the Store API's cart routes send.
+	 *
+	 * @param string $nonce The Nonce header.
+	 * @return WP_REST_Response
+	 */
+	private function store_api_response_with_nonce( string $nonce ): WP_REST_Response {
+		$response = new WP_REST_Response();
+		$response->header( 'Nonce', $nonce );
+
+		return $response;
 	}
 
 	private function setup_session( $customer_id, $customer_email = null ) {
