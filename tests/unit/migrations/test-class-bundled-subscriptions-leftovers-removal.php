@@ -77,14 +77,16 @@ class Bundled_Subscriptions_Leftovers_Removal_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( [], $this->get_note_ids() );
 	}
 
-	public function test_upgrading_removes_the_eligibility_request_and_keeps_the_built_in_subscriptions_option_for_downgrades() {
+	public function test_upgrading_removes_the_onboarding_options_and_keeps_the_built_in_subscriptions_option_for_downgrades() {
 		update_option( 'woocommerce_woocommerce_payments_version', '11.3.0' );
 		update_option( 'wcpay_check_subscriptions_eligibility_after_onboarding', true );
+		update_option( 'wcpay_subscription_onboarding_products', [ 1 ] );
 		update_option( WC_Payments_Features::WCPAY_SUBSCRIPTIONS_FLAG_NAME, '1' );
 
 		$this->migration->maybe_migrate();
 
 		$this->assertFalse( get_option( 'wcpay_check_subscriptions_eligibility_after_onboarding' ) );
+		$this->assertFalse( get_option( 'wcpay_subscription_onboarding_products' ) );
 		$this->assertSame( '1', get_option( '_wcpay_feature_subscriptions' ) );
 	}
 

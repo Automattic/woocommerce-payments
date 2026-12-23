@@ -55,5 +55,8 @@ class Bundled_Subscriptions_Leftovers_Removal {
 
 		// Set on activation from the WooCommerce onboarding wizard, so a later request could turn the feature on.
 		delete_option( 'wcpay_check_subscriptions_eligibility_after_onboarding' );
+
+		// Subscription products saved as drafts, to publish once the store finished onboarding.
+		delete_option( 'wcpay_subscription_onboarding_products' );
 	}
 }

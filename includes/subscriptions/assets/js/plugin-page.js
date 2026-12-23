@@ -54,7 +54,7 @@ jQuery( function ( $ ) {
 				this.redirect_deactivate_wc_subscriptions
 			);
 		},
-		// Show a modal to warn merchant that disabling WC Subscriptions plugin will switch to WCPay.
+		// Show a modal to warn merchant that Stripe keeps billing after they disable the WC Subscriptions plugin.
 		display_wcs_warning: function ( event ) {
 			event.preventDefault();
 
