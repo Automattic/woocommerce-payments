@@ -238,6 +238,16 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 			return is_plugin_active( $plugin_slug );
 		};
 
+		// The REST requests that WooCommerce > Extensions, WooCommerce.com and WordPress send to activate WooCommerce Subscriptions.
+		// Not all of them name the plugin. WordPress prefers a `rest_route` parameter over the path, so a request with one can be for another route.
+		$request_path = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH ) : '';
+		if (
+			! isset( $_REQUEST['rest_route'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			&& preg_match( '#/' . rest_get_url_prefix() . '/(wc/v3/marketplace/subscriptions/(activate|activate-plugin|connect)|wccom-site/v\d+/installer|wp/v2/plugins/woocommerce-subscriptions/woocommerce-subscriptions)/?$#', $request_path )
+		) {
+			return;
+		}
+
 		$is_subscriptions_active = $is_plugin_active( 'woocommerce-subscriptions' );
 		$is_wcs_core_active      = $is_plugin_active( 'woocommerce-subscriptions-core' );
 		$wcs_core_path           = $is_wcs_core_active ? WP_PLUGIN_DIR . '/woocommerce-subscriptions-core/' : WCPAY_SUBSCRIPTIONS_ABSPATH;
