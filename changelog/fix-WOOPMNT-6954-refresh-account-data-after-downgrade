@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Refresh the saved account data after going back to an older WooPayments version.

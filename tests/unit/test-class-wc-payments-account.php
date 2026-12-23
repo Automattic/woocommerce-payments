@@ -245,6 +245,7 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$this->assertNotFalse( has_action( 'jetpack_site_disconnected', [ $this->wcpay_account, 'clear_cache' ] ), 'jetpack_site_disconnected action does not exist.' );
 		$this->assertNotFalse( has_action( 'updated_option', [ $this->wcpay_account, 'possibly_update_wcpay_account_locale' ] ), 'updated_option action does not exist.' );
 		$this->assertNotFalse( has_action( 'woocommerce_woocommerce_payments_updated', [ $this->wcpay_account, 'refresh_cache' ] ), 'woocommerce_woocommerce_payments_updated action does not exist.' );
+		$this->assertSame( 11, has_action( 'init', [ $this->wcpay_account, 'maybe_refresh_cache_after_version_change' ] ), 'The version check must run after the update routine.' );
 		$this->assertFalse( has_action( 'woocommerce_woocommerce_payments_updated', [ $this->wcpay_account, 'clear_cache' ] ), 'A plugin update must not delete the saved account data.' );
 		$this->assertNotFalse( has_action( WC_Payments_Account::STORE_SETUP_SYNC_ACTION, [ $this->wcpay_account, 'store_setup_sync' ] ), 'store_setup_sync action does not exist.' );
 	}
@@ -3606,6 +3607,31 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 
 		$persisted = ( new Database_Cache() )->get( Database_Cache::ACCOUNT_KEY );
 		$this->assertSame( 'CURRENT BUSINESS', $persisted['statement_descriptor'] ?? null );
+	}
+
+	public function test_account_data_saved_by_another_plugin_version_is_refreshed_once() {
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->mock_jetpack_connection();
+		$account_data = [
+			'account_id' => 'acct_test',
+			'is_live'    => true,
+		];
+		update_option(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'data'    => $account_data,
+				'fetched' => time(),
+				'errored' => false,
+				'version' => '99.0.0',
+			]
+		);
+		$account = $this->create_account_with_cache( new Database_Cache() );
+
+		$this->mock_wcpay_request( Get_Account::class, 1, null, $account_data );
+		$account->maybe_refresh_cache_after_version_change();
+
+		$this->mock_wcpay_request( Get_Account::class, 0 );
+		$account->maybe_refresh_cache_after_version_change();
 	}
 
 	public function test_update_stripe_account() {
