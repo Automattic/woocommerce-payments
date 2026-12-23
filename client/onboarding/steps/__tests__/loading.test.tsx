@@ -7,10 +7,9 @@ import { render } from '@testing-library/react';
  * Internal dependencies
  */
 import Loading from '../loading';
-import { redirectTo } from 'wcpay/utils';
-
-// Mock Api Fetch module and function
-jest.mock( '@wordpress/api-fetch', () => jest.fn() );
+import { OnboardingContextProvider } from '../../context';
+import { Stepper } from 'components/stepper';
+import { redirectTo } from 'wcpay/utils/navigation';
 
 // Mock wcpaySettings
 declare const global: {
@@ -19,57 +18,56 @@ declare const global: {
 	};
 };
 
-// Mock data, setData from OnboardingContext
-let data = {};
-const setData = jest.fn();
-
-jest.mock( '../../context', () => ( {
-	useOnboardingContext: jest.fn( () => ( {
-		data,
-		setData,
-	} ) ),
-} ) );
-
 // jsdom marks `window.location` unforgeable, so the redirect is asserted
 // through the `redirectTo` helper the step calls.
-jest.mock( 'wcpay/utils', () => ( {
-	...jest.requireActual( 'wcpay/utils' ),
+jest.mock( 'wcpay/utils/navigation', () => ( {
 	redirectTo: jest.fn(),
 } ) );
 
-jest.mock( 'components/stepper', () => ( {
-	useStepperContext: jest.fn( () => ( {
-		currentStep: 'loading',
-	} ) ),
-} ) );
-
-const checkLinkToContainNecessaryParams = ( link: string ) => {
-	expect( link ).toContain( 'self_assessment' );
-	expect( link ).toContain( 'country' );
-	expect( link ).toContain( 'mcc' );
-	expect( link ).toContain( 'business_type' );
-};
-
 describe( 'Loading', () => {
-	beforeEach( () => {
-		( redirectTo as jest.Mock ).mockClear();
+	it( 'redirects to Connect with the merchant self-assessment and source', () => {
+		const originalSettings = global.wcpaySettings;
+		const originalState = window.history.state;
+		const originalUrl = window.location.href;
 		global.wcpaySettings = {
-			connectUrl: 'http://wcpay-connect-url',
-		};
-	} );
-
-	it( 'renders loading screen', async () => {
-		data = {
-			country: 'US',
-			business_type: 'individual',
-			mcc: 'most_popular__software_services',
+			...originalSettings,
+			connectUrl: 'https://store.example/wp-admin/connect?onboarding=1',
 		};
 
-		render( <Loading /> );
+		try {
+			window.history.replaceState(
+				{},
+				'',
+				'/?source=payments-settings%21'
+			);
+			render(
+				<OnboardingContextProvider
+					initialData={ {
+						country: 'US',
+						business_type: 'individual',
+						mcc: 'most_popular__software_services',
+					} }
+				>
+					<Stepper>{ [ <Loading key="loading" /> ] }</Stepper>
+				</OnboardingContextProvider>
+			);
 
-		expect( redirectTo ).toHaveBeenCalledTimes( 1 );
-		checkLinkToContainNecessaryParams(
-			( redirectTo as jest.Mock ).mock.calls[ 0 ][ 0 ]
-		);
+			expect( redirectTo ).toHaveBeenCalledTimes( 1 );
+			const [ destination ] = jest.mocked( redirectTo ).mock.calls[ 0 ];
+			const url = new URL( destination );
+			expect( url.origin ).toBe( 'https://store.example' );
+			expect( url.pathname ).toBe( '/wp-admin/connect' );
+			expect( Object.fromEntries( url.searchParams ) ).toStrictEqual( {
+				onboarding: '1',
+				'self_assessment[country]': 'US',
+				'self_assessment[business_type]': 'individual',
+				'self_assessment[mcc]': 'most_popular__software_services',
+				source: 'payments-settings',
+				from: 'WCPAY_ONBOARDING_WIZARD',
+			} );
+		} finally {
+			global.wcpaySettings = originalSettings;
+			window.history.replaceState( originalState, '', originalUrl );
+		}
 	} );
 } );

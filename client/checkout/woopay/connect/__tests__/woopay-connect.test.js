@@ -19,15 +19,47 @@ jest.mock( 'wcpay/checkout/woopay/connect/connect-utils', () => ( {
 } ) );
 
 jest.mock( 'wcpay/checkout/woopay/connect/woopay-connect-iframe', () => ( {
-	WooPayConnectIframe: () => null,
+	appendWooPayConnectIframe: jest.fn(),
 } ) );
 
-jest.mock( 'react-dom/client', () => ( {
-	createRoot: jest.fn( () => ( { render: jest.fn() } ) ),
-} ) );
+describe( 'WoopayConnect iframe injection', () => {
+	let connect;
+
+	afterEach( () => {
+		connect?.detachMessageListener();
+		connect = undefined;
+		document.body.innerHTML = '';
+		getConfig.mockReset();
+	} );
+
+	it( 'appends the connect iframe to a hidden container when none is injected', () => {
+		let appendWooPayConnectIframe;
+		jest.isolateModules( () => {
+			require( 'wcpay/checkout/woopay/connect/connect-utils' ).getConnectIframeInjectedState.mockReturnValueOnce(
+				'NOT_INJECTED'
+			);
+			( {
+				appendWooPayConnectIframe,
+			} = require( 'wcpay/checkout/woopay/connect/woopay-connect-iframe' ) );
+			const WoopayConnect = require( '../woopay-connect' ).default;
+			connect = new WoopayConnect();
+		} );
+
+		const container = document.getElementById(
+			'woopay-connect-iframe-container'
+		);
+		expect( container.parentElement ).toBe( document.body );
+		expect( container.style.visibility ).toBe( 'hidden' );
+		expect( appendWooPayConnectIframe ).toHaveBeenCalledTimes( 1 );
+		expect( appendWooPayConnectIframe.mock.calls[ 0 ][ 0 ] ).toBe(
+			container
+		);
+	} );
+} );
 
 describe( 'WoopayConnect origin validation', () => {
 	let WoopayConnect;
+	let connect;
 
 	beforeEach( () => {
 		getConfig.mockImplementation( ( key ) => {
@@ -42,11 +74,13 @@ describe( 'WoopayConnect origin validation', () => {
 	} );
 
 	afterEach( () => {
-		jest.restoreAllMocks();
+		connect?.detachMessageListener();
+		connect = undefined;
+		getConfig.mockReset();
 	} );
 
 	it( 'accepts messages from the exact WooPay origin', () => {
-		const connect = new WoopayConnect();
+		connect = new WoopayConnect();
 		connect.callbackFn = jest.fn();
 
 		window.dispatchEvent(
@@ -60,8 +94,6 @@ describe( 'WoopayConnect origin validation', () => {
 			action: 'test',
 			value: true,
 		} );
-
-		connect.detachMessageListener();
 	} );
 
 	it( 'accepts messages when woopayHost includes a path', () => {
@@ -70,7 +102,7 @@ describe( 'WoopayConnect origin validation', () => {
 			return undefined;
 		} );
 
-		const connect = new WoopayConnect();
+		connect = new WoopayConnect();
 		connect.callbackFn = jest.fn();
 
 		window.dispatchEvent(
@@ -81,12 +113,10 @@ describe( 'WoopayConnect origin validation', () => {
 		);
 
 		expect( connect.callbackFn ).toHaveBeenCalled();
-
-		connect.detachMessageListener();
 	} );
 
 	it( 'rejects messages from a prefix-matching origin', () => {
-		const connect = new WoopayConnect();
+		connect = new WoopayConnect();
 		connect.callbackFn = jest.fn();
 
 		window.dispatchEvent(
@@ -97,12 +127,10 @@ describe( 'WoopayConnect origin validation', () => {
 		);
 
 		expect( connect.callbackFn ).not.toHaveBeenCalled();
-
-		connect.detachMessageListener();
 	} );
 
 	it( 'rejects messages from a different origin entirely', () => {
-		const connect = new WoopayConnect();
+		connect = new WoopayConnect();
 		connect.callbackFn = jest.fn();
 
 		window.dispatchEvent(
@@ -113,12 +141,10 @@ describe( 'WoopayConnect origin validation', () => {
 		);
 
 		expect( connect.callbackFn ).not.toHaveBeenCalled();
-
-		connect.detachMessageListener();
 	} );
 
 	it( 'rejects messages from a subdomain of the WooPay host', () => {
-		const connect = new WoopayConnect();
+		connect = new WoopayConnect();
 		connect.callbackFn = jest.fn();
 
 		window.dispatchEvent(
@@ -129,7 +155,5 @@ describe( 'WoopayConnect origin validation', () => {
 		);
 
 		expect( connect.callbackFn ).not.toHaveBeenCalled();
-
-		connect.detachMessageListener();
 	} );
 } );

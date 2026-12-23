@@ -36,6 +36,7 @@ import FraudProtection from '../fraud-protection';
 import DuplicatedPaymentMethodsContext from './duplicated-payment-methods-context';
 import VatFormModal from '../../vat/form-modal';
 import SpotlightPromotion from 'promotions/spotlight';
+import KlarnaAutoEnablementNotice from 'promotions/klarna-auto-enablement';
 import './style.scss';
 
 const ExpressCheckoutDescription = () => (
@@ -177,7 +178,13 @@ const SettingsManager = () => {
 		const scrollTo = anchor || hash;
 
 		if ( ! isLoading && scrollTo ) {
-			const element = document.querySelector( scrollTo );
+			let element = null;
+			try {
+				element = document.querySelector( scrollTo );
+			} catch ( e ) {
+				// The anchor comes from the URL and may not be a valid selector.
+				return;
+			}
 
 			if ( ! element ) {
 				return;
@@ -240,6 +247,9 @@ const SettingsManager = () => {
 
 	return (
 		<SettingsLayout>
+			<ErrorBoundary>
+				<KlarnaAutoEnablementNotice />
+			</ErrorBoundary>
 			<FormBusyState isBusy={ isSaving }>
 				<SettingsSection
 					description={ GeneralSettingsDescription }

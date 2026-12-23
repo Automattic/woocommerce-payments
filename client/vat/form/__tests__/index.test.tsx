@@ -5,7 +5,7 @@
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import user from '@testing-library/user-event';
-import React, { act } from 'react';
+import React from 'react';
 import apiFetch from '@wordpress/api-fetch';
 
 /**
@@ -20,19 +20,20 @@ const mockOnCompleted = jest.fn();
 
 const waitForVatValidationRequest = async ( vatNumber: string ) => {
 	return waitFor( () => {
-		expect( mockApiFetch ).toHaveBeenCalledWith( {
+		expect( mockApiFetch ).toHaveBeenCalledTimes( 1 );
+		expect( mockApiFetch ).toHaveBeenNthCalledWith( 1, {
 			path: `/wc/v3/payments/vat/${ vatNumber }`,
 		} );
 	} );
 };
 
-const waitForVatSaveDetailsRequest = async ( data: {
-	vat_number?: string;
-	name: string;
-	address: string;
-} ) => {
+const waitForVatSaveDetailsRequest = async (
+	data: { vat_number?: string; name: string; address: string },
+	requestNumber: number
+) => {
 	return waitFor( () => {
-		expect( mockApiFetch ).toHaveBeenCalledWith( {
+		expect( mockApiFetch ).toHaveBeenCalledTimes( requestNumber );
+		expect( mockApiFetch ).toHaveBeenNthCalledWith( requestNumber, {
 			data: data,
 			method: 'POST',
 			path: `/wc/v3/payments/vat`,
@@ -47,6 +48,19 @@ declare const global: {
 		};
 	};
 };
+
+let incomingSettings: typeof global.wcpaySettings;
+
+beforeEach( () => {
+	incomingSettings = global.wcpaySettings;
+	mockApiFetch.mockReset();
+} );
+
+afterEach( () => {
+	global.wcpaySettings = incomingSettings;
+	mockApiFetch.mockReset();
+	mockOnCompleted.mockClear();
+} );
 
 /**
  * Expected prefix and tax ID name for each supported country.
@@ -65,18 +79,15 @@ describe( 'VAT form', () => {
 		'should display the right prefix for country %s',
 		async ( country, expectedPrefix, expectedTaxIdName ) => {
 			global.wcpaySettings = {
+				...incomingSettings,
 				accountStatus: { country: country },
 			};
 
 			render( <VatForm onCompleted={ mockOnCompleted } /> );
 
-			await act( async () => {
-				await user.click(
-					screen.getByLabelText(
-						`I have a valid ${ expectedTaxIdName }`
-					)
-				);
-			} );
+			await user.click(
+				screen.getByLabelText( `I have a valid ${ expectedTaxIdName }` )
+			);
 
 			if ( expectedPrefix ) {
 				expect(
@@ -99,6 +110,7 @@ describe( 'VAT form', () => {
 describe( 'VAT form requirement hint copy', () => {
 	it( 'should show a region-neutral hint with a docs link for default countries', () => {
 		global.wcpaySettings = {
+			...incomingSettings,
 			accountStatus: { country: 'GB' },
 		};
 
@@ -119,6 +131,7 @@ describe( 'VAT form requirement hint copy', () => {
 
 	it( 'should not show the requirement hint for Japan', () => {
 		global.wcpaySettings = {
+			...incomingSettings,
 			accountStatus: { country: 'JP' },
 		};
 
@@ -136,101 +149,79 @@ describe( 'VAT form requirement hint copy', () => {
 } );
 
 describe( 'VAT form error messages use correct tax ID name per country', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
-
-	afterEach( () => {
-		mockApiFetch.mockClear();
-		mockOnCompleted.mockClear();
-	} );
-
 	it( 'should display "Corporate Number" in error message for Japan', async () => {
 		global.wcpaySettings = {
+			...incomingSettings,
 			accountStatus: { country: 'JP' },
 		};
 
 		render( <VatForm onCompleted={ mockOnCompleted } /> );
 
-		await act( async () => {
-			await user.click(
-				screen.getByLabelText( 'I have a valid Corporate Number' )
-			);
-		} );
+		await user.click(
+			screen.getByLabelText( 'I have a valid Corporate Number' )
+		);
 
-		await act( async () => {
-			await user.type(
-				screen.getByRole( 'textbox', { name: 'Corporate Number' } ),
-				'1234567890123'
-			);
-		} );
+		await user.type(
+			screen.getByRole( 'textbox', { name: 'Corporate Number' } ),
+			'1234567890123'
+		);
 
-		mockApiFetch.mockRejectedValue( {
+		mockApiFetch.mockRejectedValueOnce( {
 			code: 'wcpay_invalid_tax_number',
 			message: 'The provided VAT number failed validation.',
 		} );
 
-		await act( async () => {
-			await user.click( screen.getByText( 'Continue' ) );
-		} );
+		await user.click( screen.getByText( 'Continue' ) );
 
 		await waitForVatValidationRequest( '1234567890123' );
 
-		screen.getAllByText(
-			'The provided Corporate Number failed validation.'
-		);
+		expect(
+			screen.getAllByText(
+				'The provided Corporate Number failed validation.'
+			)[ 0 ]
+		).toBeVisible();
+		expect( mockOnCompleted ).not.toHaveBeenCalled();
 	} );
 
 	it( 'should display "ABN" in error message for Australia', async () => {
 		global.wcpaySettings = {
+			...incomingSettings,
 			accountStatus: { country: 'AU' },
 		};
 
 		render( <VatForm onCompleted={ mockOnCompleted } /> );
 
-		await act( async () => {
-			await user.click( screen.getByLabelText( 'I have a valid ABN' ) );
-		} );
+		await user.click( screen.getByLabelText( 'I have a valid ABN' ) );
 
-		await act( async () => {
-			await user.type(
-				screen.getByRole( 'textbox', { name: 'ABN' } ),
-				'12345678901'
-			);
-		} );
+		await user.type(
+			screen.getByRole( 'textbox', { name: 'ABN' } ),
+			'12345678901'
+		);
 
-		mockApiFetch.mockRejectedValue( {
+		mockApiFetch.mockRejectedValueOnce( {
 			code: 'wcpay_invalid_tax_number',
 			message: 'The provided VAT number failed validation.',
 		} );
 
-		await act( async () => {
-			await user.click( screen.getByText( 'Continue' ) );
-		} );
+		await user.click( screen.getByText( 'Continue' ) );
 
 		await waitForVatValidationRequest( '12345678901' );
 
-		screen.getAllByText( 'The provided ABN failed validation.' );
+		expect(
+			screen.getAllByText( 'The provided ABN failed validation.' )[ 0 ]
+		).toBeVisible();
+		expect( mockOnCompleted ).not.toHaveBeenCalled();
 	} );
 } );
 
 describe( 'VAT form', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
-
 	beforeEach( () => {
 		global.wcpaySettings = {
+			...incomingSettings,
 			accountStatus: { country: 'GB' },
 		};
 
 		render( <VatForm onCompleted={ mockOnCompleted } /> );
-	} );
-
-	afterEach( () => {
-		mockOnCompleted.mockClear();
 	} );
 
 	it( 'should start with the first task active', () => {
@@ -258,9 +249,7 @@ describe( 'VAT form', () => {
 
 		describe( 'after submitting the vat number step', () => {
 			beforeEach( async () => {
-				await act( async () => {
-					await user.click( screen.getByText( 'Continue' ) );
-				} );
+				await user.click( screen.getByText( 'Continue' ) );
 			} );
 
 			it( 'should proceed to the company-data step', () => {
@@ -279,35 +268,34 @@ describe( 'VAT form', () => {
 
 			describe( 'after filling the company details', () => {
 				beforeEach( async () => {
-					await act( async () => {
-						await user.type(
-							screen.getByLabelText( 'Business name' ),
-							'Test company'
-						);
-						await user.type(
-							screen.getByLabelText( 'Address' ),
-							'Test address'
-						);
-					} );
+					await user.type(
+						screen.getByLabelText( 'Business name' ),
+						'Test company'
+					);
+					await user.type(
+						screen.getByLabelText( 'Address' ),
+						'Test address'
+					);
 
 					expect( screen.getByText( 'Confirm' ) ).toBeEnabled();
 				} );
 
 				it( 'should display an error message when VAT details fail to be submitted', async () => {
-					mockApiFetch.mockRejectedValue(
+					mockApiFetch.mockRejectedValueOnce(
 						new Error(
 							'An error occurred when saving the VAT details'
 						)
 					);
 
-					await act( async () => {
-						await user.click( screen.getByText( 'Confirm' ) );
-					} );
+					await user.click( screen.getByText( 'Confirm' ) );
 
-					await waitForVatSaveDetailsRequest( {
-						name: 'Test company',
-						address: 'Test address',
-					} );
+					await waitForVatSaveDetailsRequest(
+						{
+							name: 'Test company',
+							address: 'Test address',
+						},
+						1
+					);
 
 					expect(
 						screen.getByRole( 'list' ).lastChild
@@ -315,37 +303,41 @@ describe( 'VAT form', () => {
 
 					// This will fail if no notices are in the document, and will pass if one or more are found.
 					// The "more" part is needed because notices are added twice to the document due to a11y.
-					screen.getAllByText(
-						'An error occurred when saving the VAT details'
-					);
+					expect(
+						screen.getAllByText(
+							'An error occurred when saving the VAT details'
+						)[ 0 ]
+					).toBeVisible();
 
 					expect( mockOnCompleted ).not.toHaveBeenCalled();
 				} );
 
 				it( 'should complete the form when the VAT details are submitted successfully', async () => {
 					mockApiFetch.mockResolvedValueOnce( {
-						address: 'Test address',
-						name: 'Test company',
+						address: '1 Saved Street',
+						name: 'Saved Company',
 						vat_number: null,
 					} );
 
-					await act( async () => {
-						await user.click( screen.getByText( 'Confirm' ) );
-					} );
+					await user.click( screen.getByText( 'Confirm' ) );
 
-					await waitForVatSaveDetailsRequest( {
-						name: 'Test company',
-						address: 'Test address',
-					} );
+					await waitForVatSaveDetailsRequest(
+						{
+							name: 'Test company',
+							address: 'Test address',
+						},
+						1
+					);
 
 					expect( screen.getByRole( 'list' ).lastChild ).toHaveClass(
 						'is-completed'
 					);
 
+					expect( mockOnCompleted ).toHaveBeenCalledTimes( 1 );
 					expect( mockOnCompleted ).toHaveBeenCalledWith(
 						null,
-						'Test company',
-						'Test address'
+						'Saved Company',
+						'1 Saved Street'
 					);
 				} );
 			} );
@@ -354,11 +346,9 @@ describe( 'VAT form', () => {
 
 	describe( 'when registered for VAT', () => {
 		beforeEach( async () => {
-			await act( async () => {
-				await user.click(
-					screen.getByLabelText( 'I have a valid VAT Number' )
-				);
-			} );
+			await user.click(
+				screen.getByLabelText( 'I have a valid VAT Number' )
+			);
 		} );
 
 		it( 'should disable the Continue button', () => {
@@ -368,26 +358,20 @@ describe( 'VAT form', () => {
 		it( 'should not allow the prefix to be removed', async () => {
 			const input = screen.getByRole( 'textbox', { name: 'VAT Number' } );
 
-			await act( async () => {
-				await user.clear( input );
-			} );
+			await user.clear( input );
 			// Due to the way clear works, we need to "simulate" a keypress with
 			// await user.type to fire a change event.
-			await act( async () => {
-				await user.type( input, ' ' );
-			} );
+			await user.type( input, ' ' );
 
 			expect( input ).toHaveValue( 'GB ' );
 		} );
 
 		describe( 'after filling a VAT number', () => {
 			beforeEach( async () => {
-				await act( async () => {
-					await user.type(
-						screen.getByRole( 'textbox', { name: 'VAT Number' } ),
-						'123456789'
-					);
-				} );
+				await user.type(
+					screen.getByRole( 'textbox', { name: 'VAT Number' } ),
+					'123456789'
+				);
 			} );
 
 			it( 'should enable the Continue button', () => {
@@ -395,14 +379,12 @@ describe( 'VAT form', () => {
 			} );
 
 			it( 'should display a localized error message when an invalid VAT number is submitted', async () => {
-				mockApiFetch.mockRejectedValue( {
+				mockApiFetch.mockRejectedValueOnce( {
 					code: 'wcpay_invalid_tax_number',
 					message: 'The provided VAT number failed validation.',
 				} );
 
-				await act( async () => {
-					await user.click( screen.getByText( 'Continue' ) );
-				} );
+				await user.click( screen.getByText( 'Continue' ) );
 
 				await waitForVatValidationRequest( '123456789' );
 
@@ -411,24 +393,30 @@ describe( 'VAT form', () => {
 				);
 
 				// Verify the localized error message is displayed (uses "VAT Number" for GB).
-				screen.getAllByText(
-					'The provided VAT Number failed validation.'
-				);
+				expect(
+					screen.getAllByText(
+						'The provided VAT Number failed validation.'
+					)[ 0 ]
+				).toBeVisible();
+				expect( mockOnCompleted ).not.toHaveBeenCalled();
 			} );
 
 			it( 'should fall back to server message for unknown error codes', async () => {
-				mockApiFetch.mockRejectedValue( {
+				mockApiFetch.mockRejectedValueOnce( {
 					code: 'some_unknown_error_code',
 					message: 'Some unknown server error message',
 				} );
 
-				await act( async () => {
-					await user.click( screen.getByText( 'Continue' ) );
-				} );
+				await user.click( screen.getByText( 'Continue' ) );
 
 				await waitForVatValidationRequest( '123456789' );
 
-				screen.getAllByText( 'Some unknown server error message' );
+				expect(
+					screen.getAllByText(
+						'Some unknown server error message'
+					)[ 0 ]
+				).toBeVisible();
+				expect( mockOnCompleted ).not.toHaveBeenCalled();
 			} );
 
 			it( 'should proceed to the company-data step when a valid VAT number is submitted', async () => {
@@ -440,9 +428,7 @@ describe( 'VAT form', () => {
 					vat_number: '123456789',
 				} );
 
-				await act( async () => {
-					await user.click( screen.getByText( 'Continue' ) );
-				} );
+				await user.click( screen.getByText( 'Continue' ) );
 
 				await waitForVatValidationRequest( '123456789' );
 
@@ -465,9 +451,7 @@ describe( 'VAT form', () => {
 						vat_number: '123456789',
 					} );
 
-					await act( async () => {
-						await user.click( screen.getByText( 'Continue' ) );
-					} );
+					await user.click( screen.getByText( 'Continue' ) );
 
 					await waitForVatValidationRequest( '123456789' );
 				} );
@@ -485,21 +469,22 @@ describe( 'VAT form', () => {
 				} );
 
 				it( 'should display an error message when VAT details fail to be submitted', async () => {
-					mockApiFetch.mockRejectedValue(
+					mockApiFetch.mockRejectedValueOnce(
 						new Error(
 							'An error occurred when saving the VAT details'
 						)
 					);
 
-					await act( async () => {
-						await user.click( screen.getByText( 'Confirm' ) );
-					} );
+					await user.click( screen.getByText( 'Confirm' ) );
 
-					await waitForVatSaveDetailsRequest( {
-						vat_number: '123456789',
-						name: 'Test company',
-						address: 'Test address',
-					} );
+					await waitForVatSaveDetailsRequest(
+						{
+							vat_number: '123456789',
+							name: 'Test company',
+							address: 'Test address',
+						},
+						2
+					);
 
 					expect(
 						screen.getByRole( 'list' ).lastChild
@@ -507,38 +492,42 @@ describe( 'VAT form', () => {
 
 					// This will fail if no notices are in the document, and will pass if one or more are found.
 					// The "more" part is needed because notices are added twice to the document due to a11y.
-					screen.getAllByText(
-						'An error occurred when saving the VAT details'
-					);
+					expect(
+						screen.getAllByText(
+							'An error occurred when saving the VAT details'
+						)[ 0 ]
+					).toBeVisible();
 
 					expect( mockOnCompleted ).not.toHaveBeenCalled();
 				} );
 
 				it( 'should complete the form when the VAT details are submitted successfully', async () => {
 					mockApiFetch.mockResolvedValueOnce( {
-						address: 'Test address',
-						name: 'Test company',
-						vat_number: '123456789',
+						address: '1 Saved Street',
+						name: 'Saved Company',
+						vat_number: 'GB123456789',
 					} );
 
-					await act( async () => {
-						await user.click( screen.getByText( 'Confirm' ) );
-					} );
+					await user.click( screen.getByText( 'Confirm' ) );
 
-					await waitForVatSaveDetailsRequest( {
-						vat_number: '123456789',
-						name: 'Test company',
-						address: 'Test address',
-					} );
+					await waitForVatSaveDetailsRequest(
+						{
+							vat_number: '123456789',
+							name: 'Test company',
+							address: 'Test address',
+						},
+						2
+					);
 
 					expect( screen.getByRole( 'list' ).lastChild ).toHaveClass(
 						'is-completed'
 					);
 
+					expect( mockOnCompleted ).toHaveBeenCalledTimes( 1 );
 					expect( mockOnCompleted ).toHaveBeenCalledWith(
-						'123456789',
-						'Test company',
-						'Test address'
+						'GB123456789',
+						'Saved Company',
+						'1 Saved Street'
 					);
 				} );
 			} );

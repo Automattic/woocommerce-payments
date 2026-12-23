@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Multi-Currency: when a Name Your Price item was added in a currency that is no longer enabled, remove it from the cart with a notice instead of breaking every store page for that shopper.

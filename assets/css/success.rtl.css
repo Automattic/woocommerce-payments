@@ -6,6 +6,10 @@
 	padding-top: 4px;
 }
 
+.wc-payment-lpm-logo--link {
+	display: inline-flex;
+}
+
 .wc-payment-gateway-method-logo-wrapper img {
 	margin-left: 0.5rem;
 	max-height: 20px;
@@ -30,6 +34,22 @@
 	justify-content: center;
 	margin: 2em 0;
 	background-color: var( --woopayments-multibanco-bg-color );
+}
+
+/* Tints of the theme's text color, in any color format. Browsers without color-mix() keep the grey ones above. */
+@supports ( color: color-mix( in srgb, currentColor 6%, transparent ) ) {
+	#wc-payment-gateway-multibanco-instructions-container {
+		--woopayments-multibanco-bg-color: color-mix(
+			in srgb,
+			currentColor 6%,
+			transparent
+		);
+		--woopayments-multibanco-border-color: color-mix(
+			in srgb,
+			currentColor 16%,
+			transparent
+		);
+	}
 }
 
 #wc-payment-gateway-multibanco-instructions-container .card {

@@ -47,7 +47,7 @@ class WooPay_Save_User {
 		}
 
 		// Don't enqueue checkout page scripts when WCPay isn't available.
-		$gateways = WC()->payment_gateways->get_available_payment_gateways();
+		$gateways = WC()->payment_gateways()->get_available_payment_gateways();
 		if ( ! isset( $gateways['woocommerce_payments'] ) ) {
 			return;
 		}
@@ -58,14 +58,22 @@ class WooPay_Save_User {
 
 		$style_url = plugins_url( 'dist/woopay.css', WCPAY_PLUGIN_FILE );
 
-		WC_Payments_Utils::enqueue_style(
+		WC_Payments_Utils::register_style(
 			'WCPAY_WOOPAY',
 			$style_url,
 			[],
 			\WC_Payments::get_file_version( 'dist/woopay.css' ),
 			'all'
 		);
-		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', 'dist/woopay' );
+		// The section reads `wcSettings`, which the classic checkout loads for nothing else.
+		$dependencies = [ 'wc-settings' ];
+		// Where the checkout block renders, the section also reads `wc.blocksCheckout` and the `wc/store/*` stores. The
+		// block loads those scripts anyway; declaring them keeps them ahead of this one and satisfies WooCommerce's
+		// dependency check. The block does not render on the order-pay and order-received endpoints.
+		if ( has_block( 'woocommerce/checkout' ) && ! is_wc_endpoint_url() ) {
+			array_push( $dependencies, 'wc-blocks-checkout', 'wc-blocks-data-store' );
+		}
+		WC_Payments::register_script_with_dependencies( 'WCPAY_WOOPAY', 'dist/woopay', $dependencies );
 
 		$account_data = WC_Payments::get_account_service()->get_cached_account_data();
 
@@ -77,7 +85,13 @@ class WooPay_Save_User {
 			]
 		);
 
-		wp_enqueue_script( 'WCPAY_WOOPAY' );
+		// The order-received page is a checkout endpoint, but it shows a receipt: there is no checkout form for the
+		// "save my info" section, and the WooPay sign-up already went with the payment. The assets stay registered
+		// there, as before, for code that depends on them; they are just not loaded for the receipt itself.
+		if ( ! WC_Payments_Utils::is_order_receipt_page() ) {
+			wp_enqueue_style( 'WCPAY_WOOPAY' );
+			wp_enqueue_script( 'WCPAY_WOOPAY' );
+		}
 	}
 
 	/**

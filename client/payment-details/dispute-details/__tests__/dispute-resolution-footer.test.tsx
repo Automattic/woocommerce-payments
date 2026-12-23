@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 
 /**
  * Internal dependencies
@@ -10,14 +10,7 @@ import { render, screen } from '@testing-library/react';
 import DisputeResolutionFooter from '../dispute-resolution-footer';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge } from 'wcpay/types/charges';
-import { getDisputeFeeFormatted } from 'wcpay/disputes/utils';
-
-// Mock date formatting utility
-jest.mock( 'wcpay/utils/date-time', () => ( {
-	formatDateTimeFromTimestamp: jest.fn(
-		() => '11:59 PM on September 9, 2023'
-	),
-} ) );
+import { overrideProperty } from 'jest-utils/browser-state';
 
 // Mock Tracks
 jest.mock( 'tracks', () => ( {
@@ -29,23 +22,6 @@ jest.mock( 'wcpay/utils', () => ( {
 	getAdminUrl: jest.fn( ( params ) => {
 		const query = new URLSearchParams( params ).toString();
 		return `admin.php?${ query }`;
-	} ),
-} ) );
-
-// Mock dispute utils
-jest.mock( 'wcpay/disputes/utils', () => ( {
-	...jest.requireActual( 'wcpay/disputes/utils' ),
-	getDisputeFeeFormatted: jest.fn( () => '$15.00' ),
-	isVisaComplianceDispute: jest.fn( ( dispute ) => {
-		if ( ! dispute ) {
-			return false;
-		}
-		return (
-			dispute.reason === 'noncompliant' ||
-			( dispute?.enhanced_eligibility_types || [] ).includes(
-				'visa_compliance'
-			)
-		);
 	} ),
 } ) );
 
@@ -74,7 +50,7 @@ const getBaseDispute = ( overrides = {} ): Dispute => ( {
 	issuer_evidence: null,
 	metadata: {
 		__evidence_submitted_at: '1693453017',
-		__dispute_closed_at: '1693453017',
+		__dispute_closed_at: '1694303999',
 	},
 	payment_intent: 'pi_1',
 	reason: 'fraudulent',
@@ -83,12 +59,24 @@ const getBaseDispute = ( overrides = {} ): Dispute => ( {
 	...overrides,
 } );
 
-// The module factory's implementation is not restored between tests, so a
-// `mockReturnValueOnce` that the component stops consuming would otherwise
-// surface as a failure in whichever test runs next.
+let restorePaymentSettings: () => void;
+
 beforeEach( () => {
-	( getDisputeFeeFormatted as jest.Mock ).mockReset();
-	( getDisputeFeeFormatted as jest.Mock ).mockReturnValue( '$15.00' );
+	restorePaymentSettings = overrideProperty( window, 'wcpaySettings', {
+		...window.wcpaySettings,
+		dateFormat: 'M j, Y',
+		zeroDecimalCurrencies: [],
+		shouldUseExplicitPrice: true,
+		connect: { country: 'US' },
+	} );
+} );
+
+afterEach( () => {
+	try {
+		cleanup();
+	} finally {
+		restorePaymentSettings();
+	}
 } );
 
 describe( 'DisputeResolutionFooter - Under Review Status', () => {
@@ -108,7 +96,7 @@ describe( 'DisputeResolutionFooter - Under Review Status', () => {
 			)
 		).toBeInTheDocument();
 		expect(
-			screen.getByText( /11:59 PM on September 9, 2023/i )
+			screen.getByText( /submitted on Aug 30, 2023/i )
 		).toBeInTheDocument();
 	} );
 
@@ -224,7 +212,7 @@ describe( 'DisputeResolutionFooter - Won Status', () => {
 
 		expect(
 			screen.getByText(
-				/Good news — you've won this dispute! Visa reached this decision/i
+				/Good news — you've won this dispute! Visa reached this decision on Sep 9, 2023/i
 			)
 		).toBeInTheDocument();
 		expect( screen.queryByText( /Chase Bank/i ) ).not.toBeInTheDocument();
@@ -246,7 +234,7 @@ describe( 'DisputeResolutionFooter - Won Status', () => {
 
 		expect(
 			screen.getByText(
-				/Good news — you've won this dispute! Visa reached this decision/i
+				/Good news — you've won this dispute! Visa reached this decision on Sep 9, 2023/i
 			)
 		).toBeInTheDocument();
 		expect( screen.queryByText( /Wells Fargo/i ) ).not.toBeInTheDocument();
@@ -272,7 +260,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -296,7 +284,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -315,7 +303,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			reason: 'noncompliant',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -327,7 +315,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		);
 
 		expect(
-			screen.getByText( /Visa reached this decision/i )
+			screen.getByText( /Visa reached this decision on Sep 9, 2023/i )
 		).toBeInTheDocument();
 		expect( screen.queryByText( /Chase Bank/i ) ).not.toBeInTheDocument();
 	} );
@@ -339,7 +327,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			enhanced_eligibility_types: [ 'visa_compliance' ],
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -351,7 +339,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		);
 
 		expect(
-			screen.getByText( /Visa reached this decision/i )
+			screen.getByText( /Visa reached this decision on Sep 9, 2023/i )
 		).toBeInTheDocument();
 		expect(
 			screen.queryByText( /Bank of America/i )
@@ -363,7 +351,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 			payment_method_details: {
 				type: 'klarna',
@@ -382,7 +370,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		expect( container.textContent ).toContain(
 			'Unfortunately, you lost the dispute. The customer’s payment ' +
 				'provider, Klarna, decided against you on ' +
-				'11:59 PM on September 9, 2023, citing ' +
+				'Sep 9, 2023, citing ' +
 				'“Shipping policy violated”.'
 		);
 		// Card disputes keep saying "bank" until WOOPMNT-6349.
@@ -394,7 +382,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 			payment_method_details: {
 				type: 'klarna',
@@ -420,7 +408,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 			payment_method_details: {
 				type: 'klarna',
@@ -443,7 +431,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 		expect( dispute.payment_method_details ).toBeUndefined();
@@ -464,7 +452,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
 			metadata: {
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 			payment_method_details: {
 				type: 'klarna',
@@ -486,7 +474,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
 			metadata: {
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 				__closed_by_merchant: '1',
 			},
 		} );
@@ -504,7 +492,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
 			metadata: {
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -520,9 +508,10 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 	it( 'includes dispute fee information', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
+			effective_fee: { amount: 1875, currency: 'usd' },
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -530,22 +519,18 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			<DisputeResolutionFooter dispute={ dispute } bankName={ null } />
 		);
 
-		expect( screen.getByText( /\$15\.00 fee/i ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( /The \$18\.75 USD fee has been deducted/i )
+		).toBeInTheDocument();
 	} );
 
-	// getDisputeFeeFormatted returns undefined for a reversed fee, a missing
-	// fee, and a zero fee alike (see client/disputes/__tests__/utils.test.ts);
-	// this covers what the footer does with that answer.
-	it( 'omits the fee sentence when there is no dispute fee', () => {
-		( getDisputeFeeFormatted as jest.Mock ).mockReturnValueOnce(
-			undefined
-		);
-
+	it( 'omits the fee sentence when the dispute fee has been reversed', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
+			effective_fee: null,
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -574,7 +559,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 			status: 'lost',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -592,7 +577,7 @@ describe( 'DisputeResolutionFooter - Lost Status', () => {
 		const dispute = getBaseDispute( {
 			status: 'lost',
 			metadata: {
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -652,7 +637,7 @@ describe( 'DisputeResolutionFooter - Inquiry Statuses', () => {
 			status: 'warning_closed',
 			metadata: {
 				__evidence_submitted_at: '1693453017',
-				__dispute_closed_at: '1693453017',
+				__dispute_closed_at: '1694303999',
 			},
 		} );
 
@@ -698,7 +683,7 @@ describe( 'DisputeResolutionFooter - Edge Cases', () => {
 
 		// Should still show Visa text when visa_compliance is present
 		expect(
-			screen.getByText( /Visa reached this decision/i )
+			screen.getByText( /Visa reached this decision on Sep 9, 2023/i )
 		).toBeInTheDocument();
 	} );
 
