@@ -11,6 +11,8 @@ defined( 'ABSPATH' ) || exit;
  * Tells merchants whose active subscriptions run on the subscriptions feature built into WooPayments that it is going away.
  */
 class WC_Payments_Subscriptions_Admin_Notices {
+	use WC_Payments_Subscriptions_Utilities;
+
 	/**
 	 * Name under which WooCommerce remembers, per user, that the notice was dismissed.
 	 */
@@ -33,6 +35,8 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	public function display_stripe_billing_deprecation_notice() {
 		if (
 			! in_array( $this->get_screen_id(), [ 'dashboard', 'plugins', 'edit-shop_order', 'woocommerce_page_wc-orders' ], true )
+			// The order editor shares its screen ID with the list. Dismissing the notice there would reload the page and lose unsaved changes.
+			|| ( isset( $_GET['action'] ) && in_array( $_GET['action'], [ 'edit', 'new' ], true ) ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			|| ! current_user_can( 'manage_woocommerce' )
 			|| get_user_meta( get_current_user_id(), 'dismissed_' . self::NOTICE_NAME . '_notice', true )
 			|| ! $this->is_bundled_subscriptions_enabled()
@@ -43,7 +47,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 
 		$message = sprintf(
 			/* translators: %1$s: WooCommerce Subscriptions product page URL */
-			__( '<strong>WooPayments is removing its built-in subscriptions feature.</strong> Your store has active subscriptions that use this feature, which an upcoming version of WooPayments will remove. To view and manage them, install and activate <a target="_blank" href="%1$s">WooCommerce Subscriptions</a> before then. Once it\'s active, go to WooCommerce &gt; Status &gt; Tools and run <strong>Migrate Stripe Billing subscriptions</strong>.', 'woocommerce-payments' ),
+			__( '<strong>WooPayments is removing its built-in subscriptions feature.</strong> Your store has active subscriptions that use this feature, which an upcoming version of WooPayments will remove. After that, your customers may still be charged, but your store won\'t record those payments as orders. To view and manage them, install and activate <a target="_blank" href="%1$s">WooCommerce Subscriptions</a> before then. Once it\'s active, go to WooCommerce &gt; Status &gt; Tools and, if it\'s listed there, run <strong>Migrate Stripe Billing subscriptions</strong>.', 'woocommerce-payments' ),
 			'https://woocommerce.com/products/woocommerce-subscriptions/'
 		);
 
@@ -77,7 +81,7 @@ class WC_Payments_Subscriptions_Admin_Notices {
 	 * @return bool
 	 */
 	protected function is_bundled_subscriptions_enabled() {
-		return WC_Payments_Features::is_wcpay_subscriptions_enabled() && ! class_exists( 'WC_Subscriptions' );
+		return WC_Payments_Features::is_wcpay_subscriptions_enabled() && ! $this->is_subscriptions_plugin_active();
 	}
 
 	/**
