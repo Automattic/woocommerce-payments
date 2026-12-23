@@ -1,5 +1,5 @@
 Significance: patch
 Type: dev
-Comment: Remove an unused Stripe Billing method, an unused settings selector, and a call that loaded a deprecation note class for nothing.
+Comment: Remove an unused Stripe Billing method, an unused settings selector and its REST field, and a call that loaded a deprecation note class for nothing.
 
 
