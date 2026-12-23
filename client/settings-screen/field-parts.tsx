@@ -19,6 +19,7 @@ import {
 	getAccountCommunicationsEmailError,
 	ManualCaptureField,
 	ProtectionLevelField,
+	StripeBillingField,
 } from './main-page-controls';
 import {
 	CardDescription,
@@ -43,7 +44,10 @@ export type FieldParts = {
 	Edit?: React.ComponentType< EditProps >;
 	isVisible?: ( item: Settings ) => boolean;
 	isDisabled?: ( args: { item: Settings } ) => boolean;
-	isValid?: { custom?: ( item: Settings ) => string | null };
+	isValid?: {
+		elements?: boolean;
+		custom?: ( item: Settings ) => string | null;
+	};
 	render?: React.ComponentType< { item: Settings } >;
 	getValue?: ( args: { item: Settings } ) => unknown;
 	setValue?: ( args: { item: Settings; value: unknown } ) => Settings;
@@ -377,6 +381,8 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	},
 	current_protection_level: {
 		Edit: ProtectionLevelField,
+		// Legacy stores saved on `standard` or `high` must still be able to save unrelated settings.
+		isValid: { elements: false },
 		isDisabled: ( { item } ) =>
 			item.advanced_fraud_protection_settings === 'error',
 	},
@@ -417,6 +423,8 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		// An account without a schedule has no interval, which would fail validation and block saving.
 		isVisible: ( item ) => Boolean( item.deposit_schedule_interval ),
 		isDisabled: isPayoutScheduleLocked,
+		// Accounts with a `manual` payout schedule are outside the selectable options and must not block saving.
+		isValid: { elements: false },
 		setValue: ( { item, value } ) => {
 			const edits: Settings = { deposit_schedule_interval: value };
 			if (
@@ -463,18 +471,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		),
 	},
 	is_stripe_billing_enabled: {
-		description: withLearnMoreLink(
-			sprintf(
-				__(
-					'Future %s subscriptions will use Stripe Billing, which charges a 1%% fee on the full total of any order' +
-						' containing a subscription. It supports card payments only and does not support all' +
-						' WooCommerce Subscriptions features. {{learnMoreLink}}Learn more about fees{{/learnMoreLink}}',
-					'woocommerce-payments'
-				),
-				'WooPayments'
-			),
-			'https://woocommerce.com/document/woopayments/fees/'
-		),
+		Edit: StripeBillingField,
 		isVisible: () =>
 			Boolean(
 				wcpaySettings.isSubscriptionsActive &&
@@ -503,6 +500,9 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 					} ),
 				}
 			: {} ),
+		getValue: ( { item } ) =>
+			item.is_dev_mode_enabled === true ||
+			item.is_debug_log_enabled === true,
 		isDisabled: isDevMode,
 	},
 } );

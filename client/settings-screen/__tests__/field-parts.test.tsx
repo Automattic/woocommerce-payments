@@ -1,9 +1,10 @@
 /**
  * External dependencies
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useFormValidity } from '@wordpress/dataviews';
 
 /**
  * Internal dependencies
@@ -19,11 +20,28 @@ jest.mock( 'wcpay/tracks', () => ( {
 jest.mock(
 	'wcpay/components/sandbox-mode-switch-to-live-notice/modal',
 	() =>
-		( { source, onClose }: { source: string; onClose: () => void } ) => (
-			<div data-testid="setup-live-payments-modal" data-source={ source }>
-				<button onClick={ onClose }>Close modal</button>
-			</div>
-		)
+		function MockSetupLivePaymentsModal( {
+			source,
+			onClose,
+		}: {
+			source: string;
+			onClose: () => void;
+		} ) {
+			// Stateful hook catches nesting inside WordPress Notice's renderToString().
+			const [ submitted, setSubmitted ] = useState( false );
+			return (
+				<div
+					data-testid="setup-live-payments-modal"
+					data-source={ source }
+					data-submitted={ String( submitted ) }
+				>
+					<button onClick={ () => setSubmitted( true ) }>
+						Submit
+					</button>
+					<button onClick={ onClose }>Close modal</button>
+				</div>
+			);
+		}
 );
 
 describe( 'payout schedule notice', () => {
@@ -144,7 +162,7 @@ describe( 'payout schedule fields', () => {
 	} );
 } );
 
-it( 'hides the test account notice in development mode', () => {
+it( 'shows the test account notice only for test accounts outside development mode', () => {
 	const { test_account_notice: testNotice } = getFieldParts();
 	expect(
 		testNotice.isVisible?.( {
@@ -156,6 +174,83 @@ it( 'hides the test account notice in development mode', () => {
 		testNotice.isVisible?.( {
 			is_test_mode_onboarding: true,
 			is_dev_mode_enabled: true,
+		} )
+	).toBe( false );
+	expect(
+		testNotice.isVisible?.( {
+			is_test_mode_onboarding: false,
+			is_dev_mode_enabled: false,
+		} )
+	).toBe( false );
+} );
+
+it( 'allows legacy fraud levels and manual payout schedules to pass DataForm validation', () => {
+	const parts = getFieldParts();
+	const Harness = ( { data }: { data: Record< string, unknown > } ) => {
+		const { isValid } = useFormValidity(
+			data,
+			[
+				{
+					id: 'current_protection_level',
+					type: 'text',
+					elements: [
+						{ value: 'basic', label: 'Basic' },
+						{ value: 'advanced', label: 'Advanced' },
+					],
+					isValid: parts.current_protection_level.isValid,
+				},
+				{
+					id: 'deposit_schedule_interval',
+					type: 'text',
+					elements: [
+						{ value: 'daily', label: 'Daily' },
+						{ value: 'weekly', label: 'Weekly' },
+						{ value: 'monthly', label: 'Monthly' },
+					],
+					isValid: parts.deposit_schedule_interval.isValid,
+				},
+			],
+			{
+				fields: [
+					'current_protection_level',
+					'deposit_schedule_interval',
+				],
+			}
+		);
+		return <div data-testid="validity">{ String( isValid ) }</div>;
+	};
+
+	const { rerender } = render(
+		<Harness
+			data={ {
+				current_protection_level: 'standard',
+				deposit_schedule_interval: 'manual',
+			} }
+		/>
+	);
+	expect( screen.getByTestId( 'validity' ) ).toHaveTextContent( 'true' );
+
+	rerender(
+		<Harness
+			data={ {
+				current_protection_level: 'high',
+				deposit_schedule_interval: 'manual',
+			} }
+		/>
+	);
+	expect( screen.getByTestId( 'validity' ) ).toHaveTextContent( 'true' );
+} );
+
+it( 'shows debug logging as checked in development mode even when the option is stored off', () => {
+	const { is_debug_log_enabled: debugLog } = getFieldParts();
+	expect(
+		debugLog.getValue?.( {
+			item: { is_dev_mode_enabled: true, is_debug_log_enabled: false },
+		} )
+	).toBe( true );
+	expect(
+		debugLog.getValue?.( {
+			item: { is_dev_mode_enabled: false, is_debug_log_enabled: false },
 		} )
 	).toBe( false );
 } );
@@ -384,8 +479,8 @@ describe( 'field visibility and disabled predicates', () => {
 } );
 
 describe( 'TestAccountNotice', () => {
-	it( 'records the click event and opens the live payments modal with the settings-page source', async () => {
-		render( <TestAccountNotice /> );
+	it( 'records the click event and opens the live payments modal outside the notice', async () => {
+		const { container } = render( <TestAccountNotice /> );
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Activate payments' } )
@@ -395,8 +490,15 @@ describe( 'TestAccountNotice', () => {
 			'wcpay_settings_setup_live_payments_click',
 			{ source: 'wcadmin-settings-screen' }
 		);
+		const modal = screen.getByTestId( 'setup-live-payments-modal' );
+		expect( modal ).toHaveAttribute(
+			'data-source',
+			'wcadmin-settings-page'
+		);
+		// Must sit outside InlineNotice so Notice's renderToString never mounts the stateful modal.
+		expect( modal.closest( '.wcpay-inline-notice' ) ).toBeNull();
 		expect(
-			screen.getByTestId( 'setup-live-payments-modal' )
-		).toHaveAttribute( 'data-source', 'wcadmin-settings-page' );
+			container.querySelector( '.wcpay-inline-notice' )
+		).not.toBeNull();
 	} );
 } );

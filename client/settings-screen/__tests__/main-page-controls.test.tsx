@@ -2,7 +2,7 @@
  * External dependencies
  */
 import React, { useMemo, useState } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
 import { useFormValidity } from '@wordpress/dataviews';
@@ -15,6 +15,7 @@ import {
 	getAccountCommunicationsEmailError,
 	ManualCaptureField,
 	ProtectionLevelField,
+	StripeBillingField,
 } from '../main-page-controls';
 import { Settings } from '../shared';
 
@@ -173,18 +174,18 @@ describe( 'AccountCommunicationsEmailField', () => {
 			account_communications_email: 'billing@example.com',
 		} );
 
-		// Saving updates the baseline and resets Confirm and blur state.
+		// Saving updates the baseline and resets Confirm so a subsequent edit starts with an empty Confirm field.
 		await userEvent.click( saveButton );
 		expect(
 			screen.queryByLabelText( 'Confirm email address' )
 		).not.toBeInTheDocument();
+		await userEvent.clear( emailInput );
+		await userEvent.type( emailInput, 'accounts@example.com' );
+		expect( screen.getByLabelText( 'Confirm email address' ) ).toHaveValue(
+			''
+		);
 
 		// Discarding after another edit restores the draft and hides Confirm.
-		await userEvent.clear( emailInput );
-		await userEvent.type( emailInput, 'finance@example.com' );
-		expect(
-			screen.getByLabelText( 'Confirm email address' )
-		).toBeInTheDocument();
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Discard changes' } )
 		);
@@ -192,6 +193,30 @@ describe( 'AccountCommunicationsEmailField', () => {
 		expect(
 			screen.queryByLabelText( 'Confirm email address' )
 		).not.toBeInTheDocument();
+	} );
+
+	it( 'mounts cleanly with a pending unconfirmed draft', () => {
+		const registry = createMockCoreRegistry( {
+			account_communications_email: 'owner@example.com',
+		} );
+		render(
+			<RegistryProvider value={ registry }>
+				<AccountCommunicationsEmailField
+					data={ {
+						account_communications_email:
+							'unconfirmed:new@example.com',
+					} }
+					onChange={ jest.fn() }
+				/>
+			</RegistryProvider>
+		);
+
+		expect(
+			screen.getByLabelText( 'Notification email address' )
+		).toHaveValue( 'new@example.com' );
+		expect( screen.getByLabelText( 'Confirm email address' ) ).toHaveValue(
+			''
+		);
 	} );
 } );
 
@@ -292,7 +317,7 @@ describe( 'ProtectionLevelField', () => {
 			originalConfig;
 	} );
 
-	it( 'shows and focuses Configure without staging Advanced when no rules are configured', async () => {
+	it( 'shows Configure without staging Advanced or stealing focus when no rules are configured', async () => {
 		const onChange = jest.fn();
 		render(
 			<ProtectionLevelField
@@ -304,7 +329,8 @@ describe( 'ProtectionLevelField', () => {
 			/>
 		);
 
-		await userEvent.click( screen.getByLabelText( 'Advanced' ) );
+		const advancedRadio = screen.getByLabelText( 'Advanced' );
+		await userEvent.click( advancedRadio );
 
 		expect( onChange ).not.toHaveBeenCalled();
 		expect(
@@ -320,10 +346,10 @@ describe( 'ProtectionLevelField', () => {
 			'href',
 			'https://example.com/fraud-protection'
 		);
-		expect( configureLink ).toHaveFocus();
+		expect( configureLink ).not.toHaveFocus();
 	} );
 
-	it( 'stages Advanced with existing rules so the REST update passes validation', async () => {
+	it( 'stages Advanced when existing rules are present', async () => {
 		const onChange = jest.fn();
 		const existingRules = [
 			{
@@ -335,7 +361,7 @@ describe( 'ProtectionLevelField', () => {
 		render(
 			<ProtectionLevelField
 				data={ {
-					current_protection_level: 'basic',
+					current_protection_level: 'standard',
 					advanced_fraud_protection_settings: existingRules,
 				} }
 				onChange={ onChange }
@@ -346,22 +372,17 @@ describe( 'ProtectionLevelField', () => {
 
 		expect( onChange ).toHaveBeenCalledWith( {
 			current_protection_level: 'advanced',
-			advanced_fraud_protection_settings: [
-				{
-					key: 'avs_verification',
-					outcome: 'block',
-					check: {},
-				},
-			],
 		} );
 	} );
 
-	it( 'restages Advanced when reverting a Basic draft on a store already saved as Advanced', async () => {
+	it( 'disables risk level selection while settings are saving', () => {
 		const registry = createMockCoreRegistry( {
-			current_protection_level: 'advanced',
-			advanced_fraud_protection_settings: [],
+			current_protection_level: 'basic',
 		} );
-		const onChange = jest.fn();
+		act( () => {
+			registry.dispatch( 'core' ).setSaving( true );
+		} );
+
 		render(
 			<RegistryProvider value={ registry }>
 				<ProtectionLevelField
@@ -369,15 +390,106 @@ describe( 'ProtectionLevelField', () => {
 						current_protection_level: 'basic',
 						advanced_fraud_protection_settings: [],
 					} }
-					onChange={ onChange }
+					onChange={ jest.fn() }
 				/>
 			</RegistryProvider>
 		);
 
-		await userEvent.click( screen.getByLabelText( 'Advanced' ) );
+		expect( screen.getByLabelText( 'Basic' ) ).toBeDisabled();
+		expect( screen.getByLabelText( 'Advanced' ) ).toBeDisabled();
+	} );
+} );
 
-		expect( onChange ).toHaveBeenCalledWith( {
-			current_protection_level: 'advanced',
+describe( 'StripeBillingField', () => {
+	it( 'warns about automatic subscription migration when disabling Stripe Billing with active subscriptions', () => {
+		const registry = createMockCoreRegistry( {
+			is_stripe_billing_enabled: true,
+			stripe_billing_subscription_count: 3,
 		} );
+		const { rerender } = render(
+			<RegistryProvider value={ registry }>
+				<StripeBillingField
+					data={ {
+						is_stripe_billing_enabled: false,
+						is_manual_capture_enabled: false,
+						stripe_billing_subscription_count: 3,
+					} }
+					onChange={ jest.fn() }
+				/>
+			</RegistryProvider>
+		);
+
+		expect(
+			screen.getByText(
+				/There are currently 3 customer subscriptions using Stripe Billing/,
+				{ selector: '.wcpay-inline-notice__content' }
+			)
+		).toBeInTheDocument();
+
+		rerender(
+			<RegistryProvider value={ registry }>
+				<StripeBillingField
+					data={ {
+						is_stripe_billing_enabled: false,
+						is_manual_capture_enabled: false,
+						stripe_billing_subscription_count: 0,
+					} }
+					onChange={ jest.fn() }
+				/>
+			</RegistryProvider>
+		);
+		expect(
+			screen.queryByText( /using Stripe Billing for payment processing/, {
+				selector: '.wcpay-inline-notice__content',
+			} )
+		).not.toBeInTheDocument();
+	} );
+
+	it( 'explains why Stripe Billing is disabled when manual capture is active and disables while saving', () => {
+		const registry = createMockCoreRegistry( {
+			is_stripe_billing_enabled: false,
+		} );
+		const { rerender } = render(
+			<RegistryProvider value={ registry }>
+				<StripeBillingField
+					data={ {
+						is_stripe_billing_enabled: false,
+						is_manual_capture_enabled: true,
+					} }
+					onChange={ jest.fn() }
+				/>
+			</RegistryProvider>
+		);
+
+		expect(
+			screen.getByLabelText(
+				'Enable Stripe Billing for future subscriptions'
+			)
+		).toBeDisabled();
+		expect(
+			screen.getByText( /Stripe Billing is not available with/, {
+				selector: '.wcpay-inline-notice__content',
+			} )
+		).toBeInTheDocument();
+
+		act( () => {
+			registry.dispatch( 'core' ).setSaving( true );
+		} );
+		rerender(
+			<RegistryProvider value={ registry }>
+				<StripeBillingField
+					data={ {
+						is_stripe_billing_enabled: true,
+						is_manual_capture_enabled: false,
+					} }
+					onChange={ jest.fn() }
+				/>
+			</RegistryProvider>
+		);
+		expect(
+			screen.getByLabelText(
+				'Enable Stripe Billing for future subscriptions'
+			)
+		).toBeDisabled();
 	} );
 } );

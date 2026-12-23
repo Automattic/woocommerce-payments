@@ -2,8 +2,10 @@
  * External dependencies
  */
 import React from 'react';
+import { speak } from '@wordpress/a11y';
+import apiFetch from '@wordpress/api-fetch';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 /**
@@ -14,6 +16,12 @@ import {
 	ConnectionStatusBadge,
 } from '../connection-details';
 import { recordEvent } from 'wcpay/tracks';
+
+jest.mock( '@wordpress/a11y', () => ( {
+	speak: jest.fn(),
+} ) );
+
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
 jest.mock( 'wcpay/tracks', () => ( {
 	recordEvent: jest.fn(),
@@ -33,6 +41,9 @@ describe( 'ConnectionDetails', () => {
 			},
 		};
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+			baseURL: '/wc/v3/payments/settings-dataform',
 			payoutsUrl: 'https://example.com/payouts',
 			overviewUrl: 'https://example.com/overview',
 		};
@@ -126,12 +137,12 @@ describe( 'ConnectionDetails', () => {
 	it.each( [
 		[
 			'test accounts',
-			{ is_test_mode_onboarding: true, is_test_mode_enabled: false },
+			{ is_test_mode_onboarding: true, is_test_mode_enabled: true },
 			false,
 		],
 		[
 			'development mode',
-			{ is_dev_mode_enabled: true, is_test_mode_enabled: false },
+			{ is_dev_mode_enabled: true, is_test_mode_enabled: true },
 			true,
 		],
 	] )(
@@ -167,6 +178,24 @@ describe( 'ConnectionDetails', () => {
 			expect( onChange ).not.toHaveBeenCalled();
 		}
 	);
+
+	it( 'shows Live copy when dev mode is active but wcpay_test_mode forces live payments', () => {
+		render(
+			<ConnectionDetails
+				data={ {
+					is_dev_mode_enabled: true,
+					is_test_mode_enabled: false,
+					deposit_status: 'enabled',
+				} }
+				onChange={ jest.fn() }
+			/>
+		);
+
+		expect( screen.getByText( 'Live' ) ).toBeInTheDocument();
+		expect(
+			screen.getByText( 'WooPayments is accepting real payments.' )
+		).toBeInTheDocument();
+	} );
 
 	it( 'shows Restricted status with overview links when payments and payouts are disabled', () => {
 		( global as Record< string, unknown > ).wcpaySettings = {
@@ -257,11 +286,18 @@ describe( 'ConnectionDetails', () => {
 			expect( onChange ).toHaveBeenCalledWith( {
 				is_test_mode_enabled: savedIsTest,
 			} );
+			expect( speak ).toHaveBeenCalledWith(
+				'Mode switch cancelled.',
+				'polite'
+			);
 		}
 	);
 
-	it( 're-fetches the entity record when a save settles with an error', () => {
+	it( 're-fetches directly via apiFetch on save error without invalidating resolution, and ignores offline failures', async () => {
 		const registry = createRegistry();
+		const receiveEntityRecords = jest.fn( () => ( {
+			type: 'RECEIVE_ENTITY_RECORDS',
+		} ) );
 		const invalidateResolution = jest.fn( () => ( {
 			type: 'INVALIDATE_RESOLUTION',
 		} ) );
@@ -270,6 +306,11 @@ describe( 'ConnectionDetails', () => {
 			is_test_mode_enabled: false,
 			deposit_status: 'enabled',
 		};
+		const freshRecord = { ...saved, is_test_mode_enabled: true };
+		( apiFetch as unknown as jest.Mock ).mockResolvedValueOnce(
+			freshRecord
+		);
+
 		type MockSaveState = { isSaving: boolean; savingError: unknown };
 		registry.registerStore( 'core', {
 			reducer: (
@@ -294,6 +335,7 @@ describe( 'ConnectionDetails', () => {
 					state.savingError,
 			},
 			actions: {
+				receiveEntityRecords,
 				invalidateResolution,
 				setSaveState: ( isSaving: boolean, savingError: unknown ) => ( {
 					type: 'SET_SAVE_STATE',
@@ -308,7 +350,10 @@ describe( 'ConnectionDetails', () => {
 				<ConnectionDetails data={ saved } onChange={ jest.fn() } />
 			</RegistryProvider>
 		);
-		expect( invalidateResolution ).not.toHaveBeenCalled();
+		expect(
+			screen.getByRole( 'button', { name: 'Switch to test mode' } )
+		).toHaveAttribute( 'aria-disabled', 'true' );
+		expect( apiFetch ).not.toHaveBeenCalled();
 
 		act( () => {
 			(
@@ -321,10 +366,41 @@ describe( 'ConnectionDetails', () => {
 			 ).setSaveState( false, new Error( 'Account update failed' ) );
 		} );
 
-		expect( invalidateResolution ).toHaveBeenCalledWith(
-			'getEntityRecord',
-			[ 'woo_settings_payments', 'woopayments', 'woopayments' ]
+		await waitFor( () =>
+			expect( receiveEntityRecords ).toHaveBeenCalledWith(
+				'woo_settings_payments',
+				'woopayments',
+				[ freshRecord ]
+			)
 		);
+		expect( invalidateResolution ).not.toHaveBeenCalled();
+
+		// Offline re-fetch failure should not throw or invalidate the form.
+		( apiFetch as unknown as jest.Mock ).mockRejectedValueOnce(
+			new Error( 'Offline' )
+		);
+		act( () => {
+			(
+				registry.dispatch( 'core' ) as {
+					setSaveState: (
+						isSaving: boolean,
+						savingError: unknown
+					) => void;
+				}
+			 ).setSaveState( true, null );
+		} );
+		act( () => {
+			(
+				registry.dispatch( 'core' ) as {
+					setSaveState: (
+						isSaving: boolean,
+						savingError: unknown
+					) => void;
+				}
+			 ).setSaveState( false, new Error( 'Offline' ) );
+		} );
+		await waitFor( () => expect( apiFetch ).toHaveBeenCalledTimes( 2 ) );
+		expect( invalidateResolution ).not.toHaveBeenCalled();
 	} );
 
 	it( 'shows Disabled when the gateway is disabled and Unknown when account status lookup fails', () => {

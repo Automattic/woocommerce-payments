@@ -2,6 +2,8 @@
  * External dependencies
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { speak } from '@wordpress/a11y';
+import apiFetch from '@wordpress/api-fetch';
 import { Badge, Button, Link, Stack, Text } from '@wordpress/ui';
 import { useDispatch, useSelect } from '@wordpress/data';
 import { __ } from '@wordpress/i18n';
@@ -125,24 +127,41 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 	const { savedRecord, isSaving, savingError } = useSavedSettingsState();
 	const coreDispatch = useDispatch( 'core' ) as
 		| {
-				invalidateResolution?: (
-					selector: string,
-					args: unknown[]
+				receiveEntityRecords?: (
+					kind: string,
+					name: string,
+					records: Settings[]
 				) => void;
 		  }
 		| undefined;
 	const wasSavingRef = useRef( false );
 
 	// A save can fail after writing test_mode (for example in update_account); re-fetch the
-	// effective server mode whenever a save settles with an error.
+	// effective server mode directly without invalidating the entity so an offline re-fetch
+	// cannot replace the form with a load error.
 	useEffect( () => {
+		let cancelled = false;
 		if ( wasSavingRef.current && ! isSaving && savingError ) {
-			coreDispatch?.invalidateResolution?.(
-				'getEntityRecord',
-				getEntityTuple()
-			);
+			const [ kind, name, recordId ] = getEntityTuple();
+			const baseURL = wcpaySettingsScreenConfig?.baseURL;
+			if ( baseURL && coreDispatch?.receiveEntityRecords ) {
+				apiFetch< Settings >( { path: `${ baseURL }/${ recordId }` } )
+					.then( ( latest ) => {
+						if ( ! cancelled && latest ) {
+							coreDispatch.receiveEntityRecords?.( kind, name, [
+								latest,
+							] );
+						}
+					} )
+					.catch( () => {
+						// Leave the current form and unsaved edits intact when offline.
+					} );
+			}
 		}
 		wasSavingRef.current = isSaving;
+		return () => {
+			cancelled = true;
+		};
 	}, [ isSaving, savingError, coreDispatch ] );
 
 	const effectiveSaved = savedRecord ?? data;
@@ -363,7 +382,8 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 
 	return (
 		<>
-			<ul className="wcpay-settings-screen__item-group">
+			{ /* eslint-disable-next-line jsx-a11y/no-redundant-roles -- Safari VoiceOver drops list semantics with list-style: none. */ }
+			<ul role="list" className="wcpay-settings-screen__item-group">
 				<StatusRow
 					label={ __( 'Connection status', 'woocommerce-payments' ) }
 					badge={ <ConnectionStatusBadge item={ data } /> }
@@ -373,20 +393,37 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 							className="wcpay-settings-screen__connection-action"
 							variant="outline"
 							size="compact"
-							disabled={ isLocked }
+							disabled={ isLocked || isSaving }
 							aria-describedby={
 								isDevMode ? devModeHintId : undefined
 							}
 							onClick={ () => {
+								if ( isSaving ) {
+									return;
+								}
 								if ( isModeChangePending ) {
 									onChange( {
 										is_test_mode_enabled: savedIsTest,
 									} );
+									speak(
+										__(
+											'Mode switch cancelled.',
+											'woocommerce-payments'
+										),
+										'polite'
+									);
 								} else if ( savedIsTest ) {
 									recordEvent( 'wcpay_test_mode_disabled', {
 										source: 'wcadmin-settings-screen',
 									} );
 									onChange( { is_test_mode_enabled: false } );
+									speak(
+										__(
+											'WooPayments is still in test mode. Save changes to switch to live mode.',
+											'woocommerce-payments'
+										),
+										'polite'
+									);
 								} else {
 									setTestModeModalOpen( true );
 								}
@@ -421,6 +458,13 @@ export const ConnectionDetails = ( { data, onChange }: EditProps ) => {
 						} );
 						onChange( { is_test_mode_enabled: true } );
 						setTestModeModalOpen( false );
+						speak(
+							__(
+								'WooPayments is still accepting real payments. Save changes to switch to test mode.',
+								'woocommerce-payments'
+							),
+							'polite'
+						);
 					} }
 				/>
 			) }

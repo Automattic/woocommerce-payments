@@ -99,14 +99,12 @@ export const AccountDetails = () => {
 		return null;
 	}
 
-	const editLink = accountLink && (
-		<ExternalLink href={ accountLink }>
-			{ __( 'Edit', 'woocommerce-payments' ) }
-		</ExternalLink>
-	);
-
 	return (
-		<ul className="wcpay-settings-screen__item-group wcpay-settings-screen__item-group--account">
+		// eslint-disable-next-line jsx-a11y/no-redundant-roles -- Safari VoiceOver drops list semantics with list-style: none.
+		<ul
+			role="list"
+			className="wcpay-settings-screen__item-group wcpay-settings-screen__item-group--account"
+		>
 			{ accountId && (
 				<DetailRow
 					label={ __( 'Account ID', 'woocommerce-payments' ) }
@@ -137,14 +135,38 @@ export const AccountDetails = () => {
 				<DetailRow
 					label={ __( 'Business name', 'woocommerce-payments' ) }
 					value={ businessName }
-					action={ editLink }
+					action={
+						accountLink && (
+							<ExternalLink
+								href={ accountLink }
+								aria-label={ __(
+									'Edit business name',
+									'woocommerce-payments'
+								) }
+							>
+								{ __( 'Edit', 'woocommerce-payments' ) }
+							</ExternalLink>
+						)
+					}
 				/>
 			) }
 			{ country && (
 				<DetailRow
 					label={ __( 'Country', 'woocommerce-payments' ) }
 					value={ country }
-					action={ editLink }
+					action={
+						accountLink && (
+							<ExternalLink
+								href={ accountLink }
+								aria-label={ __(
+									'Edit country',
+									'woocommerce-payments'
+								) }
+							>
+								{ __( 'Edit', 'woocommerce-payments' ) }
+							</ExternalLink>
+						)
+					}
 				/>
 			) }
 		</ul>

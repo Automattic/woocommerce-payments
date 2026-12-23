@@ -16,36 +16,44 @@ import InlineNotice from 'wcpay/components/inline-notice';
 const TestAccountNotice = () => {
 	const [ isModalOpen, setModalOpen ] = useState( false );
 	return (
-		<InlineNotice
-			status="info"
-			isDismissible={ false }
-			icon
-			className="wcpay-settings-screen__test-account-notice"
-		>
-			<strong>
-				{ __( 'You’re using a test account', 'woocommerce-payments' ) }
-			</strong>
-			<p>
-				{ __(
-					'Provide additional details about your business so you can begin accepting real payments.',
-					'woocommerce-payments'
-				) }
-			</p>
-			<Button
-				variant="primary"
-				size="compact"
-				onClick={ () => {
-					recordEvent( 'wcpay_settings_setup_live_payments_click', {
-						source: 'wcadmin-settings-screen',
-					} );
-					setModalOpen( true );
-				} }
+		<>
+			<InlineNotice
+				status="info"
+				isDismissible={ false }
+				icon
+				className="wcpay-settings-screen__test-account-notice"
 			>
-				{ __( 'Activate payments', 'woocommerce-payments' ) }
-			</Button>
-			<ExternalLink href="https://woocommerce.com/document/woopayments/testing-and-troubleshooting/test-accounts/">
-				{ __( 'Learn more', 'woocommerce-payments' ) }
-			</ExternalLink>
+				<strong>
+					{ __(
+						'You’re using a test account',
+						'woocommerce-payments'
+					) }
+				</strong>
+				<p>
+					{ __(
+						'Provide additional details about your business so you can begin accepting real payments.',
+						'woocommerce-payments'
+					) }
+				</p>
+				<Button
+					variant="primary"
+					size="compact"
+					onClick={ () => {
+						recordEvent(
+							'wcpay_settings_setup_live_payments_click',
+							{
+								source: 'wcadmin-settings-screen',
+							}
+						);
+						setModalOpen( true );
+					} }
+				>
+					{ __( 'Activate payments', 'woocommerce-payments' ) }
+				</Button>
+				<ExternalLink href="https://woocommerce.com/document/woopayments/testing-and-troubleshooting/test-accounts/">
+					{ __( 'Learn more', 'woocommerce-payments' ) }
+				</ExternalLink>
+			</InlineNotice>
 			{ isModalOpen && (
 				<SetupLivePaymentsModal
 					from="WCPAY_SETTINGS_SCREEN"
@@ -53,7 +61,7 @@ const TestAccountNotice = () => {
 					onClose={ () => setModalOpen( false ) }
 				/>
 			) }
-		</InlineNotice>
+		</>
 	);
 };
 

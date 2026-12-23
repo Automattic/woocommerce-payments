@@ -14,13 +14,18 @@ jest.mock( '@wordpress/a11y', () => ( {
 	speak: jest.fn(),
 } ) );
 
+let lastCopiedText: string | undefined;
+
 jest.mock( '@wordpress/compose', () => ( {
 	...jest.requireActual( '@wordpress/compose' ),
 	useCopyToClipboard:
-		( unusedText: string, onSuccess: () => void ) =>
+		( text: string, onSuccess: () => void ) =>
 		( node: HTMLElement | null ) => {
 			if ( node ) {
-				node.onclick = onSuccess;
+				node.onclick = () => {
+					lastCopiedText = text;
+					onSuccess();
+				};
 			}
 		},
 } ) );
@@ -34,6 +39,7 @@ describe( 'AccountDetails', () => {
 	afterEach( () => {
 		jest.useRealTimers();
 		jest.clearAllMocks();
+		lastCopiedText = undefined;
 		( global as Record< string, unknown > ).wcpaySettings =
 			originalWcpaySettings;
 		( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
@@ -61,14 +67,12 @@ describe( 'AccountDetails', () => {
 		).toBeInTheDocument();
 		expect( screen.getByText( 'WooTesting Store' ) ).toBeInTheDocument();
 		expect( screen.getByText( 'United States' ) ).toBeInTheDocument();
-		const editLinks = screen.getAllByRole( 'link', { name: /Edit/ } );
-		expect( editLinks ).toHaveLength( 2 );
-		editLinks.forEach( ( link ) =>
-			expect( link ).toHaveAttribute(
-				'href',
-				'https://dashboard.stripe.com/express'
-			)
-		);
+		expect(
+			screen.getByRole( 'link', { name: /Edit business name/ } )
+		).toHaveAttribute( 'href', 'https://dashboard.stripe.com/express' );
+		expect(
+			screen.getByRole( 'link', { name: /Edit country/ } )
+		).toHaveAttribute( 'href', 'https://dashboard.stripe.com/express' );
 	} );
 
 	it( 'announces and swaps the copy button label then reverts after two seconds', () => {
@@ -85,6 +89,7 @@ describe( 'AccountDetails', () => {
 		fireEvent.click(
 			screen.getByRole( 'button', { name: 'Copy Account ID' } )
 		);
+		expect( lastCopiedText ).toBe( 'acct_123456' );
 		expect( speak ).toHaveBeenCalledWith( 'Account ID copied' );
 		expect(
 			screen.getByRole( 'button', { name: 'Account ID copied' } )

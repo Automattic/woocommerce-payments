@@ -720,7 +720,7 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 
 		try {
 			$request = new WP_REST_Request();
-			$request->set_param( 'is_test_mode_enabled', false );
+			$request->set_param( 'is_test_mode_enabled', true );
 
 			$response = $this->controller->update_settings( $request );
 

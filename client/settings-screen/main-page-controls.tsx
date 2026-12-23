@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
 	Button,
 	ExternalLink,
@@ -10,7 +10,7 @@ import {
 	ToggleControl,
 } from '@wordpress/components';
 import { useSelect } from '@wordpress/data';
-import { __, sprintf } from '@wordpress/i18n';
+import { __, _n, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
 
 /**
@@ -25,6 +25,23 @@ import { getEntityTuple } from './settings-registry';
 import { EditProps, Settings } from './shared';
 
 const unconfirmedEmailPrefix = 'unconfirmed:';
+
+const useSavedSettingsState = () =>
+	useSelect( ( select ) => {
+		const core = select( 'core' ) as
+			| {
+					getEntityRecord?: (
+						...args: string[]
+					) => Settings | undefined;
+					isSavingEntityRecord?: ( ...args: string[] ) => boolean;
+			  }
+			| undefined;
+		const entity = getEntityTuple();
+		return {
+			savedRecord: core?.getEntityRecord?.( ...entity ),
+			isSaving: Boolean( core?.isSavingEntityRecord?.( ...entity ) ),
+		};
+	}, [] );
 
 const getSavedEmail = ( savedRecord?: Settings ): string | undefined =>
 	typeof savedRecord?.account_communications_email === 'string'
@@ -72,21 +89,7 @@ export const AccountCommunicationsEmailField = ( {
 	data,
 	onChange,
 }: EditProps ) => {
-	const { savedRecord, isSaving } = useSelect( ( select ) => {
-		const core = select( 'core' ) as
-			| {
-					getEntityRecord?: (
-						...args: string[]
-					) => Settings | undefined;
-					isSavingEntityRecord?: ( ...args: string[] ) => boolean;
-			  }
-			| undefined;
-		const entity = getEntityTuple();
-		return {
-			savedRecord: core?.getEntityRecord?.( ...entity ),
-			isSaving: Boolean( core?.isSavingEntityRecord?.( ...entity ) ),
-		};
-	}, [] );
+	const { savedRecord, isSaving } = useSavedSettingsState();
 
 	const rawProp =
 		typeof data.account_communications_email === 'string'
@@ -211,7 +214,6 @@ export const AccountCommunicationsEmailField = ( {
 			{ showEmailError && (
 				<div
 					id={ emailErrorId }
-					role="status"
 					className="wcpay-settings-screen__email-error"
 				>
 					<InlineNotice status="error" isDismissible={ false }>
@@ -245,7 +247,6 @@ export const AccountCommunicationsEmailField = ( {
 					{ showMismatchError && (
 						<div
 							id={ mismatchErrorId }
-							role="status"
 							className="wcpay-settings-screen__email-error"
 						>
 							<InlineNotice
@@ -271,9 +272,11 @@ export const AccountCommunicationsEmailField = ( {
  */
 export const ManualCaptureField = ( { data, onChange }: EditProps ) => {
 	const [ isModalOpen, setIsModalOpen ] = useState( false );
+	const { isSaving } = useSavedSettingsState();
 	const isEnabled = data.is_manual_capture_enabled === true;
 	// Legacy stores can have both flags enabled; only block turning manual capture on.
-	const isDisabled = ! isEnabled && data.is_stripe_billing_enabled === true;
+	const isBlockedByStripeBilling =
+		! isEnabled && data.is_stripe_billing_enabled === true;
 	const isCardPresentEligible = data.is_card_present_eligible === true;
 	const enabledMethodIds = Array.isArray( data.enabled_payment_method_ids )
 		? ( data.enabled_payment_method_ids as string[] )
@@ -293,8 +296,11 @@ export const ManualCaptureField = ( { data, onChange }: EditProps ) => {
 			<ToggleControl
 				label={ __( 'Enable manual capture', 'woocommerce-payments' ) }
 				checked={ isEnabled }
-				disabled={ isDisabled }
+				disabled={ isSaving || isBlockedByStripeBilling }
 				onChange={ ( next ) => {
+					if ( isSaving ) {
+						return;
+					}
 					if ( ! next ) {
 						onChange( { is_manual_capture_enabled: false } );
 						return;
@@ -305,7 +311,7 @@ export const ManualCaptureField = ( { data, onChange }: EditProps ) => {
 					<span>
 						{ interpolateComponents( {
 							mixedString: __(
-								'Issue an authorization on checkout and capture later. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
+								'Issue an authorization on checkout and capture later. {{learnMoreLink}}Learn more{{/learnMoreLink}}.',
 								'woocommerce-payments'
 							),
 							components: {
@@ -334,7 +340,7 @@ export const ManualCaptureField = ( { data, onChange }: EditProps ) => {
 				}
 				__nextHasNoMarginBottom
 			/>
-			{ isDisabled && (
+			{ isBlockedByStripeBilling && (
 				<InlineNotice
 					status="warning"
 					isDismissible={ false }
@@ -425,26 +431,120 @@ export const ManualCaptureField = ( { data, onChange }: EditProps ) => {
 };
 
 /**
+ * Stripe Billing toggle with the classic automatic-migration warning when disabling on a store
+ * with active Stripe Billing subscriptions, plus the manual-capture conflict reason.
+ */
+export const StripeBillingField = ( { data, onChange }: EditProps ) => {
+	const { savedRecord, isSaving } = useSavedSettingsState();
+	const isEnabled = data.is_stripe_billing_enabled === true;
+	const savedIsEnabled = savedRecord?.is_stripe_billing_enabled === true;
+	const isBlockedByManualCapture =
+		! isEnabled && data.is_manual_capture_enabled === true;
+	const subscriptionCount = Number(
+		data.stripe_billing_subscription_count ?? 0
+	);
+	const showMigrationWarning =
+		savedIsEnabled && ! isEnabled && subscriptionCount > 0;
+
+	return (
+		<>
+			<ToggleControl
+				label={ __(
+					'Enable Stripe Billing for future subscriptions',
+					'woocommerce-payments'
+				) }
+				checked={ isEnabled }
+				disabled={ isSaving || isBlockedByManualCapture }
+				onChange={ ( next ) => {
+					if ( isSaving ) {
+						return;
+					}
+					onChange( { is_stripe_billing_enabled: next } );
+				} }
+				help={ interpolateComponents( {
+					mixedString: sprintf(
+						__(
+							'Future %s subscriptions will use Stripe Billing, which charges a 1%% fee on the full total of any order' +
+								' containing a subscription. It supports card payments only and does not support all' +
+								' WooCommerce Subscriptions features. {{learnMoreLink}}Learn more about fees{{/learnMoreLink}}',
+							'woocommerce-payments'
+						),
+						'WooPayments'
+					),
+					components: {
+						learnMoreLink: (
+							// @ts-expect-error: children is provided when interpolating the component
+							<ExternalLink href="https://woocommerce.com/document/woopayments/fees/" />
+						),
+					},
+				} ) }
+				__nextHasNoMarginBottom
+			/>
+			{ isBlockedByManualCapture && (
+				<InlineNotice
+					status="warning"
+					isDismissible={ false }
+					className="wcpay-settings-screen__stripe-billing-notice"
+				>
+					{ interpolateComponents( {
+						mixedString: __(
+							'Stripe Billing is not available with {{strong}}manual capture enabled{{/strong}}. To use Stripe Billing, disable manual capture in your settings list.',
+							'woocommerce-payments'
+						),
+						components: {
+							strong: <strong />,
+						},
+					} ) }
+				</InlineNotice>
+			) }
+			{ showMigrationWarning && (
+				<InlineNotice
+					status="warning"
+					isDismissible={ false }
+					className="wcpay-settings-screen__stripe-billing-notice"
+				>
+					{ interpolateComponents( {
+						mixedString: sprintf(
+							_n(
+								'There is currently %d customer subscription using Stripe Billing for payment processing.' +
+									' This subscription will be automatically migrated to use the on-site billing engine' +
+									' built into %s once Stripe Billing is disabled.' +
+									' {{learnMoreLink}}Learn more{{/learnMoreLink}}',
+								'There are currently %d customer subscriptions using Stripe Billing for payment processing.' +
+									' These subscriptions will be automatically migrated to use the on-site billing engine' +
+									' built into %s once Stripe Billing is disabled.' +
+									' {{learnMoreLink}}Learn more{{/learnMoreLink}}',
+								subscriptionCount,
+								'woocommerce-payments'
+							),
+							subscriptionCount,
+							'Woo Subscriptions'
+						),
+						components: {
+							learnMoreLink: (
+								// @ts-expect-error: children is provided when interpolating the component
+								<ExternalLink href="https://woocommerce.com/document/woopayments/subscriptions/stripe-billing/#disabling" />
+							),
+						},
+					} ) }
+				</InlineNotice>
+			) }
+		</>
+	);
+};
+
+/**
  * Fraud protection level selector. Selecting Advanced before any rules are configured shows
- * and focuses Configure locally without staging an un-saveable `advanced` edit that would block
- * unrelated settings from saving.
+ * Configure locally without staging an un-saveable `advanced` edit that would block unrelated
+ * settings from saving.
  */
 export const ProtectionLevelField = ( { data, onChange }: EditProps ) => {
 	const [ previewAdvanced, setPreviewAdvanced ] = useState( false );
-	const configureRef = useRef< HTMLAnchorElement >( null );
-	const savedLevel = useSelect( ( select ) => {
-		const core = select( 'core' ) as
-			| {
-					getEntityRecord?: (
-						...args: string[]
-					) => Settings | undefined;
-			  }
-			| undefined;
-		const saved = core?.getEntityRecord?.( ...getEntityTuple() );
-		return typeof saved?.current_protection_level === 'string'
-			? saved.current_protection_level
+	const { savedRecord, isSaving } = useSavedSettingsState();
+	const savedLevel =
+		typeof savedRecord?.current_protection_level === 'string'
+			? savedRecord.current_protection_level
 			: undefined;
-	}, [] );
 	const isError = data.advanced_fraud_protection_settings === 'error';
 	const hasRules =
 		Array.isArray( data.advanced_fraud_protection_settings ) &&
@@ -454,12 +554,6 @@ export const ProtectionLevelField = ( { data, onChange }: EditProps ) => {
 		hasRules || level === 'advanced' || savedLevel === 'advanced';
 	const showUnconfiguredAdvanced = previewAdvanced && ! canSelectAdvanced;
 
-	useEffect( () => {
-		if ( showUnconfiguredAdvanced ) {
-			configureRef.current?.focus();
-		}
-	}, [ showUnconfiguredAdvanced ] );
-
 	return (
 		<div>
 			<RadioControl
@@ -468,7 +562,7 @@ export const ProtectionLevelField = ( { data, onChange }: EditProps ) => {
 					'woocommerce-payments'
 				) }
 				selected={ showUnconfiguredAdvanced ? 'advanced' : level }
-				disabled={ isError }
+				disabled={ isError || isSaving }
 				options={ [
 					{
 						value: 'basic',
@@ -488,19 +582,14 @@ export const ProtectionLevelField = ( { data, onChange }: EditProps ) => {
 					},
 				] }
 				onChange={ ( next ) => {
+					if ( isSaving ) {
+						return;
+					}
 					if ( next === 'advanced' && ! canSelectAdvanced ) {
 						setPreviewAdvanced( true );
 						return;
 					}
 					setPreviewAdvanced( false );
-					if ( next === 'advanced' && hasRules ) {
-						onChange( {
-							current_protection_level: next,
-							advanced_fraud_protection_settings:
-								data.advanced_fraud_protection_settings,
-						} );
-						return;
-					}
 					onChange( { current_protection_level: next } );
 				} }
 			/>
@@ -517,7 +606,6 @@ export const ProtectionLevelField = ( { data, onChange }: EditProps ) => {
 						) }
 					</InlineNotice>
 					<Button
-						ref={ configureRef }
 						variant="secondary"
 						className="wcpay-settings-screen__protection-level-configure"
 						href={ wcpaySettingsScreenConfig.fraudRulesUrl }

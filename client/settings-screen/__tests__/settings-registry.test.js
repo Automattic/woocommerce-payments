@@ -126,6 +126,11 @@ it( 'ignores setters while the entity record is saving and exposes save and reso
 	);
 	expect( registry.select( SETTINGS_STORE_NAME ).isResolving() ).toBe( true );
 
+	parent.dispatch( coreStore ).finishResolution( 'getEntityRecord', entity );
+	expect( registry.select( SETTINGS_STORE_NAME ).isResolving() ).toBe(
+		false
+	);
+
 	registry.dispatch( SETTINGS_STORE_NAME ).updateIsWooPayEnabled( false );
 	expect(
 		parent.select( coreStore ).getEntityRecordEdits( ...entity )

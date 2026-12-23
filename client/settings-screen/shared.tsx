@@ -19,7 +19,7 @@ export const isTestModeLocked = ( item: Settings ): boolean =>
 	isTestAccount( item ) || item.is_dev_mode_enabled === true;
 
 export const isTestModeActive = ( item: Settings ): boolean =>
-	isTestModeLocked( item ) || item.is_test_mode_enabled === true;
+	item.is_test_mode_enabled === true;
 
 /** Description paragraph with an optional trailing documentation link. */
 export const CardDescription = ( {
