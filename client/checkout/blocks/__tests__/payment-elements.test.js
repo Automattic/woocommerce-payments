@@ -13,7 +13,11 @@ import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
  */
 import { getDeferredIntentCreationUPEFields } from '../payment-elements';
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
-import { getCachedAppearance } from 'wcpay/utils/appearance-cache';
+import {
+	getCachedAppearance,
+	isAppearanceValid,
+	setCachedAppearance,
+} from 'wcpay/utils/appearance-cache';
 import { getAppearance } from 'wcpay/checkout/upe-styles';
 import { registerPlaceOrderCheck } from '../guard-place-order';
 
@@ -351,6 +355,25 @@ describe( 'PaymentElements when Stripe.js does not load', () => {
 		stripeArrives();
 
 		expect( screen.getByText( 'processor' ) ).toBeInTheDocument();
+	} );
+
+	it( 'sends the extracted theme to the labels even when nothing is cached', () => {
+		getCachedAppearance.mockReturnValueOnce( null );
+		getAppearance.mockReturnValueOnce( { theme: 'night' } );
+		isAppearanceValid.mockReturnValueOnce( false );
+		const onAppearance = jest.fn();
+		window.addEventListener( 'wcpay-appearance-cached', onAppearance );
+
+		const { stripeArrives } = renderFields();
+		stripeArrives();
+		waitMs( 0 );
+		window.removeEventListener( 'wcpay-appearance-cached', onAppearance );
+
+		expect( setCachedAppearance ).not.toHaveBeenCalled();
+		expect( onAppearance ).toHaveBeenCalledTimes( 1 );
+		expect( onAppearance.mock.calls[ 0 ][ 0 ].detail ).toEqual( {
+			theme: 'night',
+		} );
 	} );
 
 	it( 'asks the shopper to wait while Stripe is still within its normal load time', () => {
