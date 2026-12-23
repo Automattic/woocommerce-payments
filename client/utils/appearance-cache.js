@@ -1,7 +1,29 @@
+/**
+ * Internal dependencies
+ */
+import { getBackgroundColor } from 'wcpay/checkout/upe-styles/utils';
+
 const CACHE_KEY_PREFIX = 'wcpay_appearance_';
 
 function getCacheKey( location ) {
 	return CACHE_KEY_PREFIX + location;
+}
+
+/**
+ * Reads the page's background and text colors, from the body or, when that is
+ * mostly transparent, `<html>` for the background.
+ *
+ * The server-side cache version can't see a shopper switching between light
+ * and dark mode, so a cached appearance is only reused while these match.
+ * Always read from the top document, so that every reader and writer compares
+ * the same page.
+ *
+ * @return {string} The colors as `background|text`.
+ */
+function getPageColors() {
+	const background = getBackgroundColor( [ 'body', 'html' ] );
+	const { color } = window.getComputedStyle( document.body );
+	return `${ background }|${ color }`;
 }
 
 /**
@@ -18,7 +40,10 @@ export function getCachedAppearance( location, version ) {
 			return null;
 		}
 		const cached = JSON.parse( raw );
-		if ( cached?.version === version ) {
+		if (
+			cached?.version === version &&
+			cached.pageColors === getPageColors()
+		) {
 			return cached.appearance;
 		}
 	} catch {
@@ -38,7 +63,11 @@ export function setCachedAppearance( location, version, appearance ) {
 	try {
 		localStorage.setItem(
 			getCacheKey( location ),
-			JSON.stringify( { version, appearance } )
+			JSON.stringify( {
+				version,
+				pageColors: getPageColors(),
+				appearance,
+			} )
 		);
 	} catch {
 		// Silent failure

@@ -79,7 +79,11 @@ const PaymentElements = ( { api, ...props } ) => {
 			setAppearance( upeAppearance );
 			// Defer dispatch so all payment method label listeners are attached first.
 			setTimeout( () => {
-				window.dispatchEvent( new Event( 'wcpay-appearance-cached' ) );
+				window.dispatchEvent(
+					new CustomEvent( 'wcpay-appearance-cached', {
+						detail: { theme: upeAppearance.theme },
+					} )
+				);
 			}, 0 );
 		}
 
