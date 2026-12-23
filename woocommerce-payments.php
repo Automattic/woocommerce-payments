@@ -240,9 +240,12 @@ if ( ! function_exists( 'wcpay_init_subscriptions_core' ) ) {
 
 		// The REST requests that WooCommerce > Extensions, WooCommerce.com and WordPress send to activate WooCommerce Subscriptions.
 		// Not all of them name the plugin. WordPress prefers a `rest_route` parameter over the path, so a request with one can be for another route.
+		// Other scripts also accept a path after their name, as in `/wp-cron.php/wp-json/`, and `ALTERNATE_WP_CRON` runs cron jobs in GET requests. Both need the engine.
 		$request_path = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_parse_url( esc_url_raw( wp_unslash( $_SERVER['REQUEST_URI'] ) ), PHP_URL_PATH ) : '';
 		if (
-			! isset( $_REQUEST['rest_route'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			'index.php' === ( $GLOBALS['pagenow'] ?? '' )
+			&& 'GET' !== ( $_SERVER['REQUEST_METHOD'] ?? 'GET' ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput
+			&& ! isset( $_REQUEST['rest_route'] ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			&& preg_match( '#/' . rest_get_url_prefix() . '/(wc/v3/marketplace/subscriptions/(activate|activate-plugin|connect)|wccom-site/v\d+/installer|wp/v2/plugins/woocommerce-subscriptions/woocommerce-subscriptions)/?$#', $request_path )
 		) {
 			return;
