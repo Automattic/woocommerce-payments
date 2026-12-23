@@ -2,48 +2,27 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { createRequire } from 'node:module';
+import { cleanup, render, screen, within } from '@testing-library/react';
 /**
  * Internal dependencies
  */
 import PaymentDetailsTimeline from '../';
 import { useTimeline } from 'wcpay/data/timeline';
-
-// eslint-disable-next-line no-console
-const originalError = console.error;
-beforeAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = ( ...args ) => {
-		// Suppress React 18 defaultProps deprecation warnings from external components
-		if (
-			args[ 0 ] &&
-			typeof args[ 0 ] === 'string' &&
-			args[ 0 ].includes( 'Support for defaultProps will be removed' )
-		) {
-			return;
-		}
-		originalError.call( console, ...args );
-	};
-} );
-
-afterAll( () => {
-	// eslint-disable-next-line no-console
-	console.error = originalError;
-} );
+import {
+	installScopedBrowserClock,
+	overrideProperty,
+} from 'jest-utils/browser-state';
 
 jest.mock( 'wcpay/data/timeline', () => ( {
 	useTimeline: jest.fn(),
 } ) );
 
 describe( 'PaymentDetailsTimeline', () => {
-	beforeAll( () => {
-		jest.spyOn( console, 'error' ).mockImplementation( () => null );
-		jest.spyOn( console, 'warn' ).mockImplementation( () => null );
-	} );
+	let restorePaymentSettings;
 
 	beforeEach( () => {
-		jest.clearAllMocks();
-		global.wcpaySettings = {
+		restorePaymentSettings = overrideProperty( window, 'wcpaySettings', {
 			featureFlags: {
 				paymentTimeline: true,
 			},
@@ -62,11 +41,15 @@ describe( 'PaymentDetailsTimeline', () => {
 				},
 			},
 			dateFormat: 'M j, Y',
-		};
+		} );
 	} );
 
 	afterEach( () => {
-		delete global.wcpaySettings;
+		try {
+			cleanup();
+		} finally {
+			restorePaymentSettings();
+		}
 	} );
 
 	test( 'renders loading', () => {
@@ -83,6 +66,40 @@ describe( 'PaymentDetailsTimeline', () => {
 		expect( container ).toMatchSnapshot();
 	} );
 
+	test( 'shows a refund event for a reversal transaction as a release', () => {
+		const RELEASED_TRANSACTION_ID = 'txn_released';
+		useTimeline.mockReturnValue( {
+			timeline: [
+				{
+					amount_refunded: 1300,
+					currency: 'USD',
+					datetime: 1585940281,
+					deposit: null,
+					type: 'partial_refund',
+					transaction_id: RELEASED_TRANSACTION_ID,
+				},
+			],
+			timelineError: null,
+			isLoading: false,
+		} );
+
+		render(
+			<PaymentDetailsTimeline
+				chargeId="ch_test"
+				releasedTransactionIds={ [ RELEASED_TRANSACTION_ID ] }
+			/>
+		);
+
+		expect(
+			screen.getByText(
+				'The uncaptured $13.00 of the authorization was released to the customer.'
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.queryByText( /successfully refunded/ )
+		).not.toBeInTheDocument();
+	} );
+
 	test( 'renders error', () => {
 		useTimeline.mockReturnValue( {
 			timeline: [],
@@ -94,10 +111,15 @@ describe( 'PaymentDetailsTimeline', () => {
 			<PaymentDetailsTimeline chargeId="ch_test" />
 		);
 
-		expect( container ).toMatchSnapshot();
+		expect(
+			screen.getByText( 'Error while loading timeline' )
+		).toBeInTheDocument();
+		expect(
+			container.querySelector( '.woocommerce-timeline' )
+		).not.toBeInTheDocument();
 	} );
 
-	test( 'renders correctly (with a mocked Timeline component)', () => {
+	test( 'renders a timeline item for each mapped event', () => {
 		// Mock all the possible events.
 		useTimeline.mockReturnValue( {
 			timeline: [
@@ -210,7 +232,18 @@ describe( 'PaymentDetailsTimeline', () => {
 			<PaymentDetailsTimeline chargeId="ch_test" />
 		);
 
-		expect( container ).toMatchSnapshot();
+		// The 11 mocked events expand into 27 timeline items (including status and payout entries).
+		expect(
+			container.querySelectorAll( '.woocommerce-timeline-item' )
+		).toHaveLength( 27 );
+		expect(
+			screen.getByText(
+				'A payment of $79.00 was successfully authorized.'
+			)
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'A payment of $63.00 was successfully charged.' )
+		).toBeInTheDocument();
 	} );
 
 	test( 'renders subscription fee correctly', () => {
@@ -268,10 +301,98 @@ describe( 'PaymentDetailsTimeline', () => {
 			isLoading: false,
 		} );
 
-		const { container } = render(
-			<PaymentDetailsTimeline chargeId="ch_test" />
-		);
+		render( <PaymentDetailsTimeline chargeId="ch_test" /> );
 
-		expect( container ).toMatchSnapshot();
+		expect(
+			screen.getByText( 'Fee (3.9% + $0.30): -$0.34' )
+		).toBeInTheDocument();
+		expect(
+			screen.getByText( 'Subscription transaction fee: 1%' )
+		).toBeInTheDocument();
+	} );
+} );
+
+const timelineStore = jest.requireMock( 'wcpay/data/timeline' );
+// Set the WordPress date instance used by WooCommerce's Timeline.
+const { getSettings, setSettings } = jest.requireActual(
+	createRequire( require.resolve( '@woocommerce/components' ) ).resolve(
+		'@wordpress/date'
+	)
+);
+const authorizationTime = Date.parse( '2026-01-15T23:30:00Z' );
+
+describe( 'PaymentDetailsTimeline timezone', () => {
+	test( 'renders timeline dates in the site timezone', () => {
+		const incomingDateSettings = getSettings();
+		const restoreTimeline = overrideProperty(
+			timelineStore,
+			'useTimeline',
+			() => ( {
+				timeline: [
+					{
+						amount: 7900,
+						currency: 'USD',
+						datetime: authorizationTime / 1000,
+						type: 'authorized',
+					},
+				],
+				timelineError: null,
+				isLoading: false,
+			} )
+		);
+		const restorePaymentSettings = overrideProperty(
+			window,
+			'wcpaySettings',
+			{
+				zeroDecimalCurrencies: [],
+				connect: {
+					country: 'US',
+				},
+				currencyData: {
+					US: {
+						code: 'USD',
+						symbol: '$',
+						symbolPosition: 'left',
+						thousandSeparator: ',',
+						decimalSeparator: '.',
+						precision: 2,
+					},
+				},
+				dateFormat: 'M j, Y',
+			}
+		);
+		const clock = installScopedBrowserClock( {
+			now: authorizationTime,
+			dateOnly: true,
+		} );
+		try {
+			// January 15 in the New York browser is already January 16 in Athens.
+			setSettings( {
+				...incomingDateSettings,
+				timezone: {
+					string: 'Europe/Athens',
+					offset: '2',
+					offsetFormatted: '+02:00',
+					abbr: 'EET',
+				},
+			} );
+			render( <PaymentDetailsTimeline paymentIntentId="pi_test" /> );
+
+			const siteDay = screen.getByText( 'January 16, 2026' );
+			expect( siteDay ).toBeVisible();
+			expect(
+				within( siteDay.closest( 'li' ) ).getByText(
+					'A payment of $79.00 was successfully authorized.'
+				)
+			).toBeVisible();
+			expect(
+				screen.queryByText( 'January 15, 2026' )
+			).not.toBeInTheDocument();
+		} finally {
+			restoreTimeline();
+			clock.restore();
+			restorePaymentSettings();
+			setSettings( incomingDateSettings );
+		}
 	} );
 } );

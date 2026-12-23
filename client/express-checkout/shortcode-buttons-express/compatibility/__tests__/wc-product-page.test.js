@@ -3,13 +3,17 @@
 /**
  * External dependencies
  */
-import { applyFilters } from '@wordpress/hooks';
-import { render } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
+import $ from 'jquery';
 
 /**
  * Internal dependencies
  */
-import '../wc-product-page';
+import {
+	classicElementBlockUi,
+	classicPageListeners,
+} from '../../../__fixtures__/classic-page';
+import { replaceProperties } from '../../../__fixtures__/properties';
 
 const ATTR_CLASS =
 	'wp-block-woocommerce-add-to-cart-with-options-variation-selector-attribute';
@@ -31,8 +35,22 @@ const iapiDropdownAttribute = ( name, value ) =>
 	`</div>`;
 
 describe( 'ECE product page compatibility', () => {
-	afterEach( () => {
-		document.body.innerHTML = '';
+	let applyFilters;
+
+	beforeAll( async () => {
+		const listeners = classicPageListeners( $ );
+		const restoreJQuery = replaceProperties( window, { jQuery: $ } );
+		const stopCollecting = listeners.start();
+		try {
+			await jest.isolateModulesAsync( async () => {
+				( { applyFilters } = await import( '@wordpress/hooks' ) );
+				await import( '../wc-product-page' );
+			} );
+		} finally {
+			stopCollecting();
+			listeners.dispose();
+			restoreJQuery();
+		}
 	} );
 
 	describe( 'Classic shortcode form', () => {
@@ -239,11 +257,19 @@ describe( 'ECE product page compatibility', () => {
 	} );
 
 	describe( 'IAPI Add to Cart + Options block', () => {
+		let productMarkup;
+
+		beforeEach( () => {
+			productMarkup = document.createElement( 'div' );
+			document.body.append( productMarkup );
+		} );
+
+		afterEach( () => productMarkup.remove() );
 		it( 'sends the parent product ID with the selected attributes', () => {
 			// The Store API resolves the variation from the parent ID plus the
 			// selected attributes — which must be sent even when a variation is
 			// resolved, since "Any"-valued attributes carry no value on it.
-			document.body.innerHTML = [
+			productMarkup.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options wc-block-add-to-cart-with-options cart">',
 				iapiAttribute( 'Flavor', 'orange-flavor' ),
 				iapiAttribute( 'Size', 'medium' ),
@@ -272,7 +298,7 @@ describe( 'ECE product page compatibility', () => {
 		} );
 
 		it( 'reads attributes from the dropdown option style too', () => {
-			document.body.innerHTML = [
+			productMarkup.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options wc-block-add-to-cart-with-options cart">',
 				iapiDropdownAttribute( 'Flavor', 'orange-flavor' ),
 				'  <div class="single_variation_wrap">',
@@ -296,7 +322,7 @@ describe( 'ECE product page compatibility', () => {
 		} );
 
 		it( 'sends no attributes when no variation is selected', () => {
-			document.body.innerHTML = [
+			productMarkup.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options wc-block-add-to-cart-with-options cart">',
 				iapiAttribute( 'Flavor', 'orange-flavor', false ),
 				'  <div class="single_variation_wrap">',
@@ -323,7 +349,7 @@ describe( 'ECE product page compatibility', () => {
 		} );
 
 		it( 'reads attributes from the block, not legacy variation selectors', () => {
-			document.body.innerHTML = [
+			productMarkup.innerHTML = [
 				'<form class="wp-block-add-to-cart-with-options variations_form">',
 				'  <table class="variations"><tbody><tr>',
 				'    <th class="label"><label for="pa_color">Color</label></th>',
@@ -348,6 +374,145 @@ describe( 'ECE product page compatibility', () => {
 				id: 100,
 				variation: [ { attribute: 'Color', value: 'red' } ],
 			} );
+		} );
+	} );
+
+	describe( 'Classic variation refresh', () => {
+		const refreshHook = 'wcpay.express-checkout.update-button-data';
+		const walletId = 'wcpay-express-checkout-element';
+		let refreshMock,
+			listeners,
+			restoreGlobals,
+			restoreBlockUi,
+			removeRefreshAction;
+		let $form, wallet;
+
+		beforeEach( async () => {
+			render(
+				<form
+					className="variations_form"
+					aria-label="Product variations"
+				>
+					<label htmlFor="variation-color">Color</label>
+					<select id="variation-color" defaultValue="blue">
+						<option value="">Choose a color</option>
+						<option value="blue">Blue</option>
+					</select>
+					<div
+						id={ walletId }
+						role="group"
+						aria-label="Express payment"
+					/>
+				</form>
+			);
+			$form = $(
+				screen.getByRole( 'form', { name: 'Product variations' } )
+			);
+			wallet = screen.getByRole( 'group', { name: 'Express payment' } );
+			listeners = classicPageListeners( $ );
+			restoreGlobals = replaceProperties( window, {
+				$,
+				jQuery: $,
+				wcpayExpressCheckoutParams: { button_context: 'product' },
+			} );
+			restoreBlockUi = classicElementBlockUi( $ );
+
+			const stopCollecting = listeners.start();
+			try {
+				await jest.isolateModulesAsync( async () => {
+					const { default: buttonUi } =
+						await import( '../../button-ui' );
+					buttonUi.init( { elementId: `#${ walletId }` } );
+					const { addAction, removeAction } =
+						await import( '@wordpress/hooks' );
+					refreshMock = jest.fn( () =>
+						wallet.getAttribute( 'aria-busy' )
+					);
+					addAction(
+						refreshHook,
+						'test/variation-refresh',
+						refreshMock
+					);
+					removeRefreshAction = () =>
+						removeAction( refreshHook, 'test/variation-refresh' );
+					await import( '../wc-product-page' );
+				} );
+			} finally {
+				stopCollecting();
+			}
+		} );
+
+		afterEach( () => {
+			removeRefreshAction?.();
+			listeners?.dispose();
+			restoreBlockUi?.();
+			restoreGlobals?.();
+		} );
+
+		it( 'refreshes after the whole change when WooCommerce shows the variation synchronously', async () => {
+			// Before WooCommerce 9.8, `show_variation` is triggered inside the
+			// `found_variation` handler, so it reaches the body first.
+			await act( async () => {
+				$form.trigger( 'show_variation' );
+				$form.trigger( 'found_variation' );
+				$form.trigger( 'woocommerce_variation_has_changed' );
+			} );
+
+			expect( refreshMock ).toHaveBeenCalledTimes( 1 );
+			// The refresh lifts the block, or skips the fetch and lifts it for an
+			// unavailable variation, so it must come after the block.
+			expect( refreshMock ).toHaveReturnedWith( 'true' );
+		} );
+
+		it( 'refreshes when clearing the selection hides the variation', async () => {
+			// A cleared selection resolves synchronously, so WooCommerce hides
+			// the variation before it reports the change.
+			await act( async () => {
+				$( screen.getByRole( 'combobox', { name: 'Color' } ) ).val(
+					''
+				);
+				$form.trigger( 'hide_variation' );
+				$form.trigger( 'woocommerce_variation_has_changed' );
+			} );
+
+			expect( refreshMock ).toHaveBeenCalledTimes( 1 );
+			expect( refreshMock ).toHaveReturnedWith( 'true' );
+		} );
+
+		it( 'blocks as soon as the selection changes, before an AJAX lookup returns', async () => {
+			// With many variations, WooCommerce looks the variation up over AJAX
+			// and only fires `found_variation` once the response comes back.
+			await act( async () => {
+				$form.trigger( 'woocommerce_variation_has_changed' );
+			} );
+
+			expect( wallet ).toHaveAttribute( 'aria-busy', 'true' );
+			expect( refreshMock ).not.toHaveBeenCalled();
+
+			await act( async () => {
+				$form.trigger( 'found_variation' );
+			} );
+			expect( wallet ).toHaveAttribute( 'aria-busy', 'true' );
+			expect( refreshMock ).not.toHaveBeenCalled();
+
+			await act( async () => {
+				$form.trigger( 'show_variation' );
+			} );
+
+			expect( refreshMock ).toHaveBeenCalledTimes( 1 );
+			expect( refreshMock ).toHaveReturnedWith( 'true' );
+		} );
+
+		it( 'ignores the selection WooCommerce replays on page load', async () => {
+			// Pre-9.8 order for a default variation, with no shopper change.
+			await act( async () => {
+				$form.trigger( 'hide_variation' );
+				$form.trigger( 'show_variation' );
+				$form.trigger( 'found_variation' );
+			} );
+
+			expect( wallet ).not.toHaveAttribute( 'aria-busy' );
+			expect( refreshMock ).not.toHaveBeenCalled();
 		} );
 	} );
 } );

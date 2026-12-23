@@ -121,52 +121,48 @@ const availableCurrencies = {
 
 describe( 'Multi-currency setup utility functions', () => {
 	it( 'should represent the currencies correctly', () => {
-		const expectationMap = {
-			USD: 'United States (US) dollar ($ USD)',
-			JPY: 'Japanese yen (¥ JPY)',
-			DKK: 'Danish krone (DKK)',
-			EUR: 'Euro (€ EUR)',
-			CLP: 'Chilean peso ($ CLP)',
-			XXX: '',
-			undefined: '',
-			false: '',
-		};
-		Object.keys( expectationMap ).forEach( ( currency ) => {
-			expect(
-				StringRepresentationOfCurrency(
-					availableCurrencies[ currency ]
-				)
-			).toEqual( expectationMap[ currency ] );
-		} );
+		const labels = [
+			[ availableCurrencies.USD, 'United States (US) dollar ($ USD)' ],
+			[ availableCurrencies.JPY, 'Japanese yen (¥ JPY)' ],
+			[ availableCurrencies.DKK, 'Danish krone (DKK)' ],
+			[ availableCurrencies.EUR, 'Euro (€ EUR)' ],
+			[ availableCurrencies.CLP, 'Chilean peso ($ CLP)' ],
+			[ undefined, '' ],
+		];
+		for ( const [ currency, expected ] of labels ) {
+			expect( StringRepresentationOfCurrency( currency ) ).toBe(
+				expected
+			);
+		}
 	} );
 
 	it( 'should concatenate the string representations right', () => {
-		const availableCurrenciesCopy = Object.assign(
-			{},
-			availableCurrencies
-		);
-		const results = [];
-		for ( let runCount = 0; runCount < 5; runCount++ ) {
-			results.push(
-				ConcatenateCurrencyStrings(
-					Object.keys( availableCurrencies ).slice( 0, runCount ),
-					'GBP',
-					availableCurrencies
+		const cases = [
+			[ [], '' ],
+			[ [ 'USD' ], 'United States (US) dollar ($ USD)' ],
+			[
+				[ 'USD', 'CAD' ],
+				'United States (US) dollar ($ USD) and Canadian dollar ($ CAD)',
+			],
+			[
+				[ 'USD', 'CAD', 'GBP' ],
+				'United States (US) dollar ($ USD) and Canadian dollar ($ CAD)',
+			],
+			[
+				[ 'USD', 'CAD', 'GBP', 'EUR' ],
+				'United States (US) dollar ($ USD), Canadian dollar ($ CAD), and Euro (€ EUR)',
+			],
+		];
+		for ( const [ codes, expected ] of cases ) {
+			const currencies = Object.fromEntries(
+				Object.entries( availableCurrencies ).map(
+					( [ code, currency ] ) => [ code, { ...currency } ]
 				)
 			);
-			expect( availableCurrenciesCopy ).toEqual( availableCurrencies );
+			expect(
+				ConcatenateCurrencyStrings( codes, 'GBP', currencies )
+			).toBe( expected );
+			expect( currencies ).toStrictEqual( availableCurrencies );
 		}
-		expect( results[ 0 ] ).toEqual( '' );
-		expect( results[ 1 ] ).toEqual( 'United States (US) dollar ($ USD)' );
-		expect( results[ 2 ] ).toEqual(
-			'United States (US) dollar ($ USD) and Canadian dollar ($ CAD)'
-		);
-		// Should skip GBP as it's the except key
-		expect( results[ 3 ] ).toEqual(
-			'United States (US) dollar ($ USD) and Canadian dollar ($ CAD)'
-		);
-		expect( results[ 4 ] ).toEqual(
-			'United States (US) dollar ($ USD), Canadian dollar ($ CAD), and Euro (€ EUR)'
-		);
 	} );
 } );

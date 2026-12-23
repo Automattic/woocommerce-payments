@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Fix Google Pay and Apple Pay orders that await 3D Secure being saved as Amazon Pay when Amazon Pay is enabled.

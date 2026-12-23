@@ -43,7 +43,9 @@ module.exports = {
 				'./client/subscription-product-onboarding/modal.js',
 			'subscription-product-onboarding-toast':
 				'./client/subscription-product-onboarding/toast.js',
-			'product-details': './client/product-details/index.js',
+			'bnpl-site-messaging':
+				'./client/bnpl-site-messaging/product-and-classic-cart.js',
+			'bnpl-cart-block': './client/bnpl-site-messaging/cart-block.js',
 			'cart-block': './client/cart/blocks/index.js',
 			'plugins-page': './client/plugins-page/index.js',
 			'frontend-tracks': './client/frontend-tracks/index.js',
@@ -91,8 +93,13 @@ module.exports = {
 						loader: 'sass-loader',
 						options: {
 							sassOptions: {
-								includePaths: [
-									'client/stylesheets/abstracts',
+								loadPaths: [ 'client/stylesheets/abstracts' ],
+								// Dart Sass 3.0 deprecations, also raised by @wordpress/base-styles and the
+								// `additionalData` imports below. Remove once the styles move to `@use`.
+								silenceDeprecations: [
+									'import',
+									'global-builtin',
+									'color-functions',
 								],
 							},
 							additionalData:
@@ -175,7 +182,10 @@ module.exports = {
 			filenameSuffix: '-rtl.css',
 		} ),
 		new WooCommerceDependencyExtractionWebpackPlugin( {
-			injectPolyfill: true,
+			// `true` made every bundle depend on the `wp-polyfill` script, on pages where nothing else loads it.
+			// The bundles are built for the browsers in `.browserslistrc`, which have every API they use. A newer
+			// web API needs its own polyfill, in the module that uses it.
+			injectPolyfill: false,
 			requestToExternal( request ) {
 				if ( request.startsWith( '@wordpress/dataviews' ) ) {
 					// Force-bundle DataViews from the package's plugin/theme
@@ -192,20 +202,10 @@ module.exports = {
 					// host DataViews version.
 					return null;
 				}
-
-				switch ( request ) {
-					case 'wp-mediaelement':
-						return [ 'wp', 'mediaelement' ];
-				}
 			},
 			requestToHandle( request ) {
 				if ( request.startsWith( '@wordpress/dataviews' ) ) {
 					return null;
-				}
-
-				switch ( request ) {
-					case 'wp-mediaelement':
-						return 'wp-mediaelement';
 				}
 			},
 		} ),

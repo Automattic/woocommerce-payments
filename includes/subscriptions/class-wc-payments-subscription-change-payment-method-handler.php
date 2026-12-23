@@ -7,6 +7,8 @@
 
 defined( 'ABSPATH' ) || exit;
 
+use Automattic\WooCommerce\StoreApi\Exceptions\RouteException;
+
 /**
  * Class handling any WCPay subscription change payment method functionality.
  */
@@ -39,6 +41,11 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 
 		// Fallback to redirecting all pay for order pages for WCPay billing invoices to the update card page.
 		add_action( 'template_redirect', [ $this, 'redirect_pay_for_order_to_update_payment_method' ] );
+
+		// The pay for order form and the Store API take payments without loading that page, so check them where they are submitted, before other callbacks change the order.
+		add_action( 'woocommerce_before_pay_action', [ $this, 'redirect_pay_action_to_update_payment_method' ], 1 );
+		add_action( 'woocommerce_store_api_checkout_update_customer_from_request', [ $this, 'reject_store_api_order_payment_for_billing_invoice' ], 1, 2 );
+		add_action( 'woocommerce_store_api_checkout_update_order_from_request', [ $this, 'reject_store_api_payment_for_billing_invoice' ], 1, 2 );
 
 		add_filter( 'woocommerce_change_payment_button_text', [ $this, 'change_payment_method_form_submit_text' ] );
 	}
@@ -153,6 +160,78 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	}
 
 	/**
+	 * Stops pay for order form submissions for WCPay billing invoice orders, which are paid by retrying their invoice
+	 * once the subscription has a working payment method. A signed-in user who can update the payment method of the
+	 * subscription waiting on this order's invoice is sent to its update card page; any other submission is sent to
+	 * My Account with an error.
+	 *
+	 * @param mixed $order The order being paid.
+	 */
+	public function redirect_pay_action_to_update_payment_method( $order ) {
+		$subscriptions = $this->get_subscriptions_needing_payment_update_for_order( $order );
+
+		if ( ! $subscriptions ) {
+			return;
+		}
+
+		$invoice_id = WC_Payments_Invoice_Service::get_order_invoice_id( $order );
+
+		foreach ( $subscriptions as $subscription ) {
+			if ( WC_Payments_Invoice_Service::get_pending_invoice_id( $subscription ) === $invoice_id && $this->current_user_can_update_payment_method( $subscription ) ) {
+				wp_safe_redirect( $this->get_subscription_update_payment_url( $subscription ) );
+				exit;
+			}
+		}
+
+		wc_add_notice( __( 'This order cannot be paid for here.', 'woocommerce-payments' ), 'error' );
+		wp_safe_redirect( wc_get_page_permalink( 'myaccount' ) );
+		exit;
+	}
+
+	/**
+	 * Refuses Store API payments for WCPay billing invoice orders, which are paid by retrying their invoice once the
+	 * subscription has a working payment method.
+	 *
+	 * @param mixed $order   The order being paid.
+	 * @param mixed $request The Store API request.
+	 *
+	 * @throws RouteException When the order is paid by retrying its invoice.
+	 */
+	public function reject_store_api_payment_for_billing_invoice( $order, $request = null ) {
+		// Checkout block updates (PUT and PATCH) only save the draft order; the payment is submitted with POST.
+		if ( ! $request instanceof WP_REST_Request || 'POST' !== $request->get_method() ) {
+			return;
+		}
+
+		$this->maybe_reject_store_api_payment_for_billing_invoice( $order );
+	}
+
+	/**
+	 * Refuses Store API payments for an existing WCPay billing invoice order before the request changes it. The order
+	 * payment route (`/checkout/{id}`) saves the request's addresses on the order right after this action, before
+	 * `woocommerce_store_api_checkout_update_order_from_request` fires.
+	 *
+	 * @param mixed $customer The customer being updated (unused).
+	 * @param mixed $request  The Store API request.
+	 *
+	 * @throws RouteException When the order is paid by retrying its invoice.
+	 */
+	public function reject_store_api_order_payment_for_billing_invoice( $customer, $request = null ) {
+		if ( ! $request instanceof WP_REST_Request || 'POST' !== $request->get_method() ) {
+			return;
+		}
+
+		// Only the order payment route names an order, in its path. The cart checkout route is checked once its order is known.
+		$url_params = $request->get_url_params();
+		$order_id   = isset( $url_params['id'] ) ? absint( $url_params['id'] ) : 0;
+		if ( ! $order_id ) {
+			return;
+		}
+
+		$this->maybe_reject_store_api_payment_for_billing_invoice( wc_get_order( $order_id ) );
+	}
+
+	/**
 	 * Modifies the change payment method page title (and page breadcrumbs) when updating card details for WC Pay subscriptions.
 	 *
 	 * @param string          $title        The default page title.
@@ -161,7 +240,8 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 	 * @return string The page title.
 	 */
 	public function change_payment_method_page_title( string $title, WC_Subscription $subscription ) {
-		if ( $this->does_subscription_need_payment_updated( $subscription ) ) {
+		// The title and breadcrumb show before subscriptions core checks who is asking, so only tell the subscription's owner that the renewal failed.
+		if ( $this->current_user_can_update_payment_method( $subscription ) && $this->does_subscription_need_payment_updated( $subscription ) ) {
 			$title = __( 'Update payment details', 'woocommerce-payments' );
 		}
 
@@ -199,6 +279,58 @@ class WC_Payments_Subscription_Change_Payment_Method_Handler {
 		$last_order = $subscription->get_last_order( 'all', 'any' );
 
 		return $last_order && $last_order->has_status( 'failed' ) && WC_Payments_Invoice_Service::get_pending_invoice_id( $subscription );
+	}
+
+	/**
+	 * Checks if the current user can update the subscription's payment method. Only a signed-in user can.
+	 *
+	 * @param WC_Subscription $subscription The subscription.
+	 * @return bool Whether the current user can update the payment method.
+	 */
+	private function current_user_can_update_payment_method( WC_Subscription $subscription ): bool {
+		return is_user_logged_in() && current_user_can( 'edit_shop_subscription_payment_method', $subscription->get_id() );
+	}
+
+	/**
+	 * Gets the subscriptions of a WCPay billing invoice order that wait for a new payment method before it can be paid.
+	 *
+	 * @param mixed $order The order being paid.
+	 * @return WC_Subscription[] The subscriptions, or none when the order is paid like any other order.
+	 */
+	private function get_subscriptions_needing_payment_update_for_order( $order ): array {
+		if ( ! $order instanceof WC_Order || ! function_exists( 'wcs_get_subscriptions_for_order' ) ) {
+			return [];
+		}
+
+		if ( ! WC_Payments_Invoice_Service::get_order_invoice_id( $order ) ) {
+			return [];
+		}
+
+		return array_filter(
+			wcs_get_subscriptions_for_order( $order, [ 'order_type' => 'any' ] ),
+			function ( $subscription ) {
+				return $this->does_subscription_need_payment_updated( $subscription );
+			}
+		);
+	}
+
+	/**
+	 * Refuses a Store API payment for a WCPay billing invoice order whose subscription waits for a new payment method.
+	 *
+	 * @param mixed $order The order being paid.
+	 *
+	 * @throws RouteException When the order is paid by retrying its invoice.
+	 */
+	private function maybe_reject_store_api_payment_for_billing_invoice( $order ) {
+		if ( ! $this->get_subscriptions_needing_payment_update_for_order( $order ) ) {
+			return;
+		}
+
+		throw new RouteException(
+			'wcpay_subscription_payment_method_update_required',
+			__( 'This renewal can\'t be paid here. Update your subscription\'s payment details in My Account, or contact the store.', 'woocommerce-payments' ),
+			400
+		);
 	}
 
 	/**

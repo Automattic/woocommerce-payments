@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Run Apple Pay registration and routed checkout cases in process.

@@ -9,7 +9,24 @@ import {
 	setCachedPreferredCard,
 } from '../preferred-card-utils';
 
+const CACHE_KEY = 'woopay_preferred_card';
+
 describe( 'preferred-card-utils', () => {
+	let savedCard;
+
+	beforeEach( () => {
+		savedCard = localStorage.getItem( CACHE_KEY );
+		localStorage.removeItem( CACHE_KEY );
+	} );
+
+	afterEach( () => {
+		jest.restoreAllMocks();
+		if ( savedCard === null ) {
+			localStorage.removeItem( CACHE_KEY );
+		} else {
+			localStorage.setItem( CACHE_KEY, savedCard );
+		}
+	} );
 	describe( 'normalizeBrand', () => {
 		test( 'maps american_express to amex', () => {
 			expect( normalizeBrand( 'american_express' ) ).toBe( 'amex' );
@@ -97,10 +114,6 @@ describe( 'preferred-card-utils', () => {
 	} );
 
 	describe( 'getCachedPreferredCard', () => {
-		beforeEach( () => {
-			localStorage.clear();
-		} );
-
 		test( 'returns cached card when valid', () => {
 			localStorage.setItem(
 				'woopay_preferred_card',
@@ -136,15 +149,10 @@ describe( 'preferred-card-utils', () => {
 				}
 			);
 			expect( getCachedPreferredCard() ).toBeNull();
-			Storage.prototype.getItem.mockRestore();
 		} );
 	} );
 
 	describe( 'setCachedPreferredCard', () => {
-		beforeEach( () => {
-			localStorage.clear();
-		} );
-
 		test( 'writes valid card to localStorage', () => {
 			setCachedPreferredCard( { brand: 'visa', last4: '4242' } );
 			expect(
@@ -197,7 +205,6 @@ describe( 'preferred-card-utils', () => {
 					last4: '4242',
 				} )
 			).not.toThrow();
-			Storage.prototype.setItem.mockRestore();
 		} );
 
 		test( 'silently ignores when localStorage.removeItem throws', () => {
@@ -207,7 +214,6 @@ describe( 'preferred-card-utils', () => {
 				}
 			);
 			expect( () => setCachedPreferredCard( null ) ).not.toThrow();
-			Storage.prototype.removeItem.mockRestore();
 		} );
 	} );
 } );

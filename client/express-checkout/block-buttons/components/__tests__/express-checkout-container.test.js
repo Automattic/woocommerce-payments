@@ -1,12 +1,17 @@
 /**
  * External dependencies
  */
-import { render } from '@testing-library/react';
+import { cleanup, render } from '@testing-library/react';
 
 /**
  * Internal dependencies
  */
 import ExpressCheckoutContainer from '../express-checkout-container';
+import {
+	getElementCurrency,
+	rememberElementCurrency,
+} from '../../../utils/element-currency-cache';
+import { replaceProperties } from '../../../__fixtures__/properties';
 
 let mockCartData;
 let mockElementsProps;
@@ -54,28 +59,42 @@ const getBaseProps = () => ( {
 } );
 
 describe( 'ExpressCheckoutContainer', () => {
+	let restoreSettings, previousCurrency;
+
 	beforeEach( () => {
+		previousCurrency = getElementCurrency();
 		mockElementsProps = undefined;
 		mockComponentMounts = 0;
 		mockCartData = {
 			items: [],
 			extensions: {},
 		};
-		window.wcpayExpressCheckoutParams = {
-			checkout: {
-				stripe_minor_unit: 2,
+		restoreSettings = replaceProperties( window, {
+			wcpayExpressCheckoutParams: {
+				checkout: {
+					stripe_minor_unit: 2,
+				},
+				flags: {
+					isEceUsingConfirmationTokens: true,
+				},
+				enabled_methods: [ 'payment_request' ],
+				stripe: {
+					locale: 'en',
+				},
 			},
-			flags: {
-				isEceUsingConfirmationTokens: true,
-			},
-			enabled_methods: [ 'payment_request' ],
-			stripe: {
-				locale: 'en',
-			},
-		};
+		} );
 	} );
 
-	it( 'passes null setupFutureUsage when the server declared none', () => {
+	afterEach( () => {
+		try {
+			cleanup();
+		} finally {
+			rememberElementCurrency( previousCurrency );
+			restoreSettings();
+		}
+	} );
+
+	it( 'defaults setupFutureUsage to null when the cart has no declaration', () => {
 		render( <ExpressCheckoutContainer { ...getBaseProps() } /> );
 
 		expect( mockElementsProps.options ).toEqual(

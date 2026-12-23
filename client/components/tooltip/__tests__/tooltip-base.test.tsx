@@ -5,16 +5,24 @@
  */
 import React from 'react';
 import { render, screen } from '@testing-library/react';
-import { userEvent } from 'jest-utils/user-event-timers';
 
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import TooltipBase from '../tooltip-base';
 
-jest.useFakeTimers();
-
 describe( 'TooltipBase', () => {
+	let user: ReturnType< typeof setupUserWithFakeTimers >;
+
+	beforeEach( () => {
+		user = setupUserWithFakeTimers();
+	} );
+
+	afterEach( () => {
+		jest.useRealTimers();
+	} );
+
 	it( 'does not render its content when hidden', () => {
 		const handleHideMock = jest.fn();
 		render(
@@ -67,7 +75,7 @@ describe( 'TooltipBase', () => {
 			</TooltipBase>
 		);
 
-		await userEvent.click( screen.getByText( 'Tooltip content' ) );
+		await user.click( screen.getByText( 'Tooltip content' ) );
 		jest.runAllTimers();
 
 		expect( screen.queryByText( 'Trigger element' ) ).toBeInTheDocument();
@@ -89,7 +97,7 @@ describe( 'TooltipBase', () => {
 			</>
 		);
 
-		await userEvent.click( screen.getByText( 'External element' ) );
+		await user.click( screen.getByText( 'External element' ) );
 		jest.runAllTimers();
 
 		expect( screen.queryByText( 'Trigger element' ) ).toBeInTheDocument();

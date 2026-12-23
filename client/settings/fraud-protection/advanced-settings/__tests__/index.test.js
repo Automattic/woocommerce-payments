@@ -2,15 +2,25 @@
  * External dependencies
  */
 import React from 'react';
-import { render, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 /**
  * Internal dependencies
  */
 import FraudProtectionAdvancedSettingsPage from '..';
 import {
+	CheckOperators,
+	Checks,
+	Outcomes,
+	ProtectionLevel,
+	Rules,
+} from '../constants';
+import { sellingLocations } from 'jest-utils/fraud-protection';
+import {
 	useAdvancedFraudProtectionSettings,
 	useCurrentProtectionLevel,
+	useFraudPreventionProxySupport,
 	useSettings,
 } from 'wcpay/data/settings';
 
@@ -18,6 +28,7 @@ jest.mock( 'wcpay/data/settings', () => ( {
 	useSettings: jest.fn(),
 	useCurrentProtectionLevel: jest.fn(),
 	useAdvancedFraudProtectionSettings: jest.fn(),
+	useFraudPreventionProxySupport: jest.fn(),
 } ) );
 
 // Workaround for mocking @wordpress/data.
@@ -38,58 +49,92 @@ jest.mock( '@wordpress/data', () => ( {
 	withSelect: jest.fn( () => jest.fn() ),
 } ) );
 
-let defaultSettings = [];
-let container = null;
-
 const mockUseCurrentProtectionLevel = jest.mocked( useCurrentProtectionLevel );
-
 const mockUseAdvancedFraudProtectionSettings = jest.mocked(
 	useAdvancedFraudProtectionSettings
 );
+const mockUseFraudPreventionProxySupport = jest.mocked(
+	useFraudPreventionProxySupport
+);
+const mockUseSettings = jest.mocked( useSettings );
 
-const mockUseSettings = useSettings;
+const validationMessage =
+	'Settings were not saved. Maximum purchase price must be greater than the minimum purchase price.';
+
+const purchasePriceRule = ( min, max ) => ( {
+	key: Rules.RULE_PURCHASE_PRICE_THRESHOLD,
+	outcome: Outcomes.BLOCK,
+	check: {
+		operator: CheckOperators.LIST_OPERATOR_OR,
+		checks: [
+			{
+				key: Checks.CHECK_ORDER_TOTAL,
+				operator: CheckOperators.OPERATOR_LT,
+				value: min,
+			},
+			{
+				key: Checks.CHECK_ORDER_TOTAL,
+				operator: CheckOperators.OPERATOR_GT,
+				value: max,
+			},
+		],
+	},
+} );
+
+function renderPage(
+	rules = [],
+	protectionLevel = ProtectionLevel.STANDARD,
+	{ proxySupport = true, saveResult = true } = {}
+) {
+	const saveSettings = jest.fn().mockResolvedValue( saveResult );
+	const updateProtectionLevel = jest.fn();
+	const updateRules = jest.fn();
+	mockUseSettings.mockReturnValue( {
+		saveSettings,
+		isLoading: false,
+		isSaving: false,
+	} );
+	mockUseCurrentProtectionLevel.mockReturnValue( [
+		protectionLevel,
+		updateProtectionLevel,
+	] );
+	mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
+		rules,
+		updateRules,
+	] );
+	const updateProxySupport = jest.fn();
+	mockUseFraudPreventionProxySupport.mockReturnValue( [
+		proxySupport,
+		updateProxySupport,
+	] );
+	const { container } = render( <FraudProtectionAdvancedSettingsPage /> );
+
+	return {
+		page: within( container ),
+		save: screen.getByRole( 'button', { name: 'Save changes' } ),
+		saveSettings,
+		updateProtectionLevel,
+		updateRules,
+		updateProxySupport,
+	};
+}
 
 describe( 'Advanced fraud protection settings', () => {
+	const originalWcSettings = global.wcSettings;
+	const originalWcpaySettings = global.wcpaySettings;
+	const browserGlobals = [ 'scrollTo', 'IntersectionObserver' ];
+	const browserDescriptors = browserGlobals.map( ( name ) =>
+		Object.getOwnPropertyDescriptor( window, name )
+	);
+
 	beforeEach( () => {
-		window.scrollTo = jest.fn();
-		const protectionSettings = {
-			state: [],
-			updateState: jest.fn( ( settings ) => {
-				protectionSettings.state = settings;
-			} ),
-		};
-		const protectionLevelState = {
-			state: 'standard',
-			updateState: jest.fn( ( level ) => {
-				protectionLevelState.state = level;
-			} ),
-		};
-		mockUseCurrentProtectionLevel.mockReturnValue( [
-			protectionLevelState.state,
-			protectionLevelState.updateState,
-		] );
 		global.wcSettings = {
-			admin: {
-				preloadSettings: {
-					general: {
-						woocommerce_allowed_countries: 'specific',
-						woocommerce_all_except_countries: [],
-						woocommerce_specific_allowed_countries: [ 'CA', 'US' ],
-					},
-				},
-			},
-			countries: {
-				CA: 'Canada',
-				US: 'United States',
-			},
+			...sellingLocations( 'specific', [ 'CA', 'US' ] ),
 			wcVersion: '9.8.1',
 		};
-
 		global.wcpaySettings = {
 			storeCurrency: 'USD',
-			connect: {
-				country: 'US',
-			},
+			connect: { country: 'US' },
 			currencyData: {
 				US: {
 					code: 'USD',
@@ -101,392 +146,335 @@ describe( 'Advanced fraud protection settings', () => {
 				},
 			},
 			isMultiCurrencyEnabled: '1',
-			featureFlags: {
-				isFRTReviewFeatureActive: false,
-			},
+			featureFlags: { isFRTReviewFeatureActive: false },
 		};
 
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
-			protectionSettings.state,
-			protectionSettings.updateState,
-		] );
-		const mockIntersectionObserver = jest.fn();
-		mockIntersectionObserver.mockReturnValue( {
+		window.scrollTo = jest.fn();
+		window.IntersectionObserver = jest.fn( () => ( {
 			observe: () => null,
 			unobserve: () => null,
 			disconnect: () => null,
-		} );
-		window.IntersectionObserver = mockIntersectionObserver;
-
-		container = null;
+		} ) );
 	} );
 
 	afterEach( () => {
-		jest.clearAllMocks();
-		container?.unmount();
-		defaultSettings = [];
+		for ( const [ index, name ] of browserGlobals.entries() ) {
+			const descriptor = browserDescriptors[ index ];
+			if ( descriptor ) {
+				Object.defineProperty( window, name, descriptor );
+			} else {
+				delete window[ name ];
+			}
+		}
+
+		global.wcSettings = originalWcSettings;
+		global.wcpaySettings = originalWcpaySettings;
+		mockUseSettings.mockReset();
+		mockUseCurrentProtectionLevel.mockReset();
+		mockUseAdvancedFraudProtectionSettings.mockReset();
 	} );
 
-	test( 'renders correctly', () => {
-		mockUseSettings.mockReturnValue( {
-			settings: {
-				advanced_fraud_protection_settings: [],
-			},
-			saveSettings: jest.fn(),
-			isSaving: false,
-			isLoading: false,
-			isDirty: false,
+	test( 'shows the available filters and the read-only CVC rule', () => {
+		const { page, save } = renderPage();
+		const title = page.getByRole( 'heading', {
+			name: /^Advanced fraud protection/,
 		} );
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
+		expect( within( title ).getByRole( 'link' ) ).toHaveAttribute(
+			'href',
+			'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments'
+		);
+		expect(
+			page.getByRole( 'heading', { name: 'Filter configuration' } )
+		).toBeVisible();
+
+		for ( const rule of [
+			'AVS Mismatch',
+			'International IP Address',
+			'IP Address Mismatch',
+			'Address Mismatch',
+			'Purchase Price Threshold',
+			'Order Items Threshold',
+		] ) {
+			expect(
+				page.getByRole( 'checkbox', {
+					name: `Enable ${ rule } filter`,
+				} )
+			).not.toBeChecked();
+		}
+		expect(
+			page.getByRole( 'heading', { name: 'CVC Verification' } )
+		).toBeVisible();
+		expect(
+			page.getByText(
+				'For security, this filter is enabled and cannot be modified. Payments failing CVC verification will be blocked.'
+			)
+		).toBeVisible();
+		expect(
+			page.getByRole( 'link', { name: /^Learn more/ } )
+		).toHaveAttribute(
+			'href',
+			'https://woocommerce.com/document/woopayments/fraud-and-disputes/fraud-protection/#advanced-configuration'
+		);
+		expect(
+			page.queryByRole( 'checkbox', { name: /CVC/ } )
+		).not.toBeInTheDocument();
+		expect( save ).toBeDisabled();
+	} );
+
+	test( 'shows the fetch error and prevents saving even after an edit', async () => {
+		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
+			renderPage( 'error' );
+
+		expect(
+			page.getByText(
+				'There was an error retrieving your fraud protection settings. Please refresh the page to try again.'
+			)
+		).toBeVisible();
+		expect(
+			page.queryByRole( 'button', { name: 'Close' } )
+		).not.toBeInTheDocument();
+
+		const avs = page.getByRole( 'checkbox', {
+			name: 'Enable AVS Mismatch filter',
+		} );
+		await userEvent.click( avs );
+
+		expect( avs ).toBeChecked();
+		expect( save ).toBeDisabled();
+		await userEvent.click( save );
+
+		expect( updateRules ).not.toHaveBeenCalled();
+		expect( updateProtectionLevel ).not.toHaveBeenCalled();
+		expect( saveSettings ).not.toHaveBeenCalled();
+	} );
+
+	test( 'refuses to save a purchase price threshold with its limits reversed', async () => {
+		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
+			renderPage( [ purchasePriceRule( '1000|USD', '100|USD' ) ] );
+
+		await userEvent.click(
+			page.getByRole( 'checkbox', { name: 'Enable AVS Mismatch filter' } )
+		);
+
+		expect( save ).toBeEnabled();
+		expect( page.queryByText( validationMessage ) ).not.toBeInTheDocument();
+		await userEvent.click( save );
+
+		expect( page.getByText( validationMessage ) ).toBeVisible();
+		expect( page.getByRole( 'button', { name: 'Close' } ) ).toBeEnabled();
+		expect( updateRules ).not.toHaveBeenCalled();
+		expect( updateProtectionLevel ).not.toHaveBeenCalled();
+		expect( saveSettings ).not.toHaveBeenCalled();
+	} );
+
+	test( 'writes the edited purchase price threshold in minor currency units before saving', async () => {
+		const { page, save, saveSettings, updateRules } = renderPage( [
+			purchasePriceRule( '100|USD', '1000|USD' ),
+		] );
+
+		// WooCommerce's generated label ID does not match AmountInput's explicit ID.
+		// The enabled price rule supplies the only two textboxes.
+		const [ minimum, maximum ] = page.getAllByRole( 'textbox' );
+		expect( minimum ).toHaveValue( '1' );
+		expect( maximum ).toHaveValue( '10' );
+		await userEvent.clear( minimum );
+		await userEvent.type( minimum, '2.5' );
+
+		expect( save ).toBeEnabled();
+		await userEvent.click( save );
+
+		expect( updateRules.mock.calls ).toStrictEqual( [
+			[
+				[
+					{
+						key: 'purchase_price_threshold',
+						outcome: 'block',
+						check: {
+							operator: 'or',
+							checks: [
+								{
+									key: 'order_total',
+									operator: 'less_than',
+									value: '250|USD',
+								},
+								{
+									key: 'order_total',
+									operator: 'greater_than',
+									value: '1000|USD',
+								},
+							],
+						},
+					},
+				],
+			],
+		] );
+		expect( saveSettings ).toHaveBeenCalledTimes( 1 );
+		expect( updateRules.mock.invocationCallOrder[ 0 ] ).toBeLessThan(
+			saveSettings.mock.invocationCallOrder[ 0 ]
+		);
+		expect( page.queryByText( validationMessage ) ).not.toBeInTheDocument();
+		expect( save ).toBeDisabled();
+	} );
+
+	test.each( [
+		[ ProtectionLevel.STANDARD, [ [ 'advanced' ] ] ],
+		[ ProtectionLevel.ADVANCED, [] ],
+	] )(
+		'saves a risk rule at the %s protection level',
+		async ( initialLevel, levelUpdates ) => {
+			const { page, save, saveSettings, updateProtectionLevel } =
+				renderPage(
+					[ purchasePriceRule( '100|USD', '1000|USD' ) ],
+					initialLevel
+				);
+
+			await userEvent.click(
+				page.getByRole( 'checkbox', {
+					name: 'Enable Address Mismatch filter',
+				} )
+			);
+			await userEvent.click( save );
+
+			expect( saveSettings ).toHaveBeenCalledTimes( 1 );
+			expect( updateProtectionLevel.mock.calls ).toStrictEqual(
+				levelUpdates
+			);
+		}
+	);
+
+	test( 'saves an empty ruleset and returns to basic protection when the last rule is disabled', async () => {
+		const { page, save, saveSettings, updateRules, updateProtectionLevel } =
+			renderPage(
+				[ purchasePriceRule( '100|USD', '1000|USD' ) ],
+				ProtectionLevel.STANDARD
+			);
+
+		const filter = page.getByRole( 'checkbox', {
+			name: 'Enable Purchase Price Threshold filter',
+		} );
+		expect( filter ).toBeChecked();
+		await userEvent.click( filter );
+
+		expect( filter ).not.toBeChecked();
+		await userEvent.click( save );
+
+		expect( updateRules.mock.calls ).toStrictEqual( [ [ [] ] ] );
+		expect( updateProtectionLevel.mock.calls ).toStrictEqual( [
+			[ 'basic' ],
+		] );
+		expect( saveSettings ).toHaveBeenCalledTimes( 1 );
+	} );
+
+	test( 'saves a proxy-only change on Basic without the rules-required notice', async () => {
+		const {
+			page,
+			save,
+			saveSettings,
+			updateRules,
+			updateProtectionLevel,
+			updateProxySupport,
+		} = renderPage( [], ProtectionLevel.BASIC, { proxySupport: true } );
+
+		expect( save ).toBeDisabled();
+
+		await userEvent.click(
+			page.getByRole( 'radio', {
+				name: /direct connection IP only/i,
+			} )
+		);
+
+		expect( save ).toBeEnabled();
+
+		await userEvent.click( save );
+
+		await waitFor( () =>
+			expect( saveSettings ).toHaveBeenCalledTimes( 1 )
+		);
+		expect( saveSettings ).toHaveBeenCalledWith( [
+			'fraud_prevention_proxy_support',
+		] );
+		expect( updateProxySupport ).toHaveBeenCalledWith( false );
+		expect( updateRules ).not.toHaveBeenCalled();
+		expect( updateProtectionLevel ).not.toHaveBeenCalled();
+	} );
+
+	test( 'does not dispatch the proxy support change until Save is clicked', async () => {
+		const { page, updateProxySupport } = renderPage(
 			[],
-			jest.fn(),
-		] );
-		container = render( <FraudProtectionAdvancedSettingsPage /> );
-		expect( container ).toMatchSnapshot();
+			ProtectionLevel.BASIC,
+			{ proxySupport: true }
+		);
+
+		await userEvent.click(
+			page.getByRole( 'radio', {
+				name: /direct connection IP only/i,
+			} )
+		);
+
+		expect( updateProxySupport ).not.toHaveBeenCalled();
 	} );
 
-	it( 'renders an error message when settings can not be fetched from the server', async () => {
-		mockUseSettings.mockReturnValue( {
-			settings: {
-				advanced_fraud_protection_settings: 'error',
-			},
-			saveSettings: jest.fn(),
-			isSaving: false,
-			isLoading: false,
-			isDirty: false,
-		} );
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
-			'error',
-			jest.fn(),
-		] );
-		container = render(
-			<div>
-				<div className="woocommerce-layout__header-wrapper">
-					<div className="woocommerce-layout__header-heading"></div>
-				</div>
-				<FraudProtectionAdvancedSettingsPage />
-			</div>
+	test( 'rolls back the proxy support update when saveSettings fails', async () => {
+		const { page, save, saveSettings, updateProxySupport } = renderPage(
+			[],
+			ProtectionLevel.BASIC,
+			{ proxySupport: true, saveResult: false }
 		);
 
-		expect( container ).toMatchSnapshot();
-		expect( container.baseElement ).toHaveTextContent(
-			/There was an error retrieving your fraud protection settings/i
+		await userEvent.click(
+			page.getByRole( 'radio', {
+				name: /direct connection IP only/i,
+			} )
 		);
+		await userEvent.click( save );
 
-		const saveButton = await container.findByText( 'Save changes' );
-
-		expect( saveButton ).toBeDisabled();
+		await waitFor( () =>
+			expect( updateProxySupport.mock.calls ).toStrictEqual( [
+				[ false ],
+				[ true ],
+			] )
+		);
+		expect( saveSettings ).toHaveBeenCalledTimes( 1 );
 	} );
 
-	test( "doesn't save when there's a validation error", async () => {
-		defaultSettings.push( {
-			key: 'purchase_price_threshold',
-			outcome: 'block',
-			check: {
-				operator: 'or',
-				checks: [
-					{ key: 'order_total', operator: 'less_than', value: 1000 },
-					{
-						key: 'order_total',
-						operator: 'greater_than',
-						value: 100,
-					},
-				],
-			},
-		} );
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
-			defaultSettings,
-			jest.fn(),
-		] );
-
-		mockUseSettings.mockReturnValue( {
-			settings: {
-				advanced_fraud_protection_settings: defaultSettings,
-			},
-			saveSettings: jest.fn(),
-			isLoading: false,
-			isSaving: false,
-			isDirty: false,
+	test( 'preserves the proxy draft on the radio after saveSettings fails', async () => {
+		const { page, save } = renderPage( [], ProtectionLevel.BASIC, {
+			proxySupport: true,
+			saveResult: false,
 		} );
 
-		container = render(
-			<div>
-				<div className="woocommerce-layout__header-wrapper">
-					<div className="woocommerce-layout__header-heading"></div>
-				</div>
-				<FraudProtectionAdvancedSettingsPage />
-			</div>
+		await userEvent.click(
+			page.getByRole( 'radio', { name: /direct connection IP only/i } )
 		);
+		await userEvent.click( save );
 
-		const avsThresholdToggle = await container.findByLabelText(
-			'Enable AVS Mismatch filter'
+		await waitFor( () =>
+			expect(
+				page.getByRole( 'radio', {
+					name: /direct connection IP only/i,
+				} )
+			).toBeChecked()
 		);
-		fireEvent.click( avsThresholdToggle );
-		fireEvent.click( avsThresholdToggle );
-		const [ saveButton ] = await container.findAllByText( 'Save changes' );
-		fireEvent.click( saveButton );
-
-		await waitFor( () => {
-			expect( container.baseElement ).toHaveTextContent(
-				/Maximum purchase price must be greater than the minimum purchase price/i
-			);
-		} );
-
-		expect( mockUseSettings().saveSettings.mock.calls.length ).toBe( 0 );
-		expect( container ).toMatchSnapshot();
-		expect(
-			document.querySelectorAll(
-				'.fraud-protection-advanced-settings-error-notice'
-			).length
-		).toBe( 1 );
+		expect( save ).toBeEnabled();
 	} );
 
-	test( 'saves settings when there are no validation errors', async () => {
-		defaultSettings.push( {
-			key: 'purchase_price_threshold',
-			outcome: 'block',
-			check: {
-				operator: 'or',
-				checks: [
-					{ key: 'order_total', operator: 'less_than', value: 100 },
-					{
-						key: 'order_total',
-						operator: 'greater_than',
-						value: 1000,
-					},
-				],
-			},
-		} );
-		mockUseSettings.mockReturnValue( {
-			settings: {
-				advanced_fraud_protection_settings: defaultSettings,
-			},
-			saveSettings: jest.fn(),
-			isSaving: false,
-			isLoading: false,
-			isDirty: false,
-		} );
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
-			defaultSettings,
-			jest.fn(),
-		] );
-		container = render(
-			<div>
-				<div className="woocommerce-layout__header-wrapper">
-					<div className="woocommerce-layout__header-heading"></div>
-				</div>
-				<FraudProtectionAdvancedSettingsPage />
-			</div>
+	test( 'preserves the ruleset draft on the checkboxes after saveSettings fails', async () => {
+		const { page, save, updateRules } = renderPage(
+			[],
+			ProtectionLevel.BASIC,
+			{ saveResult: false }
 		);
 
-		const avsThresholdToggle = await container.findByLabelText(
-			'Enable AVS Mismatch filter'
-		);
-		fireEvent.click( avsThresholdToggle );
-		fireEvent.click( avsThresholdToggle );
-		const [ saveButton ] = await container.findAllByText( 'Save changes' );
-		fireEvent.click( saveButton );
-		await waitFor( () => {
-			expect( mockUseSettings().saveSettings.mock.calls.length ).toBe(
-				1
-			);
+		const avs = page.getByRole( 'checkbox', {
+			name: 'Enable AVS Mismatch filter',
 		} );
-		expect( container ).toMatchSnapshot();
-		expect(
-			document.querySelectorAll(
-				'fraud-protection-advanced-settings-error-notice'
-			).length
-		).toBe( 0 );
-	} );
+		await userEvent.click( avs );
+		expect( avs ).toBeChecked();
 
-	test( 'updates protection level to advanced when its not at advanced level', async () => {
-		const protectionLevelState = {
-			state: 'standard',
-			updateState: jest.fn( ( level ) => {
-				protectionLevelState.state = level;
-			} ),
-		};
-		mockUseCurrentProtectionLevel.mockReturnValue( [
-			protectionLevelState.state,
-			protectionLevelState.updateState,
-		] );
-		defaultSettings.push( {
-			key: 'purchase_price_threshold',
-			outcome: 'block',
-			check: {
-				operator: 'or',
-				checks: [
-					{ key: 'order_total', operator: 'less_than', value: 100 },
-					{
-						key: 'order_total',
-						operator: 'greater_than',
-						value: 1000,
-					},
-				],
-			},
-		} );
-		mockUseSettings.mockReturnValue( {
-			settings: {
-				advanced_fraud_protection_settings: defaultSettings,
-			},
-			isSaving: false,
-			saveSettings: jest.fn(),
-			isLoading: false,
-			isDirty: false,
-		} );
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
-			defaultSettings,
-			jest.fn(),
-		] );
-		container = render(
-			<div>
-				<div className="woocommerce-layout__header-wrapper">
-					<div className="woocommerce-layout__header-heading"></div>
-				</div>
-				<FraudProtectionAdvancedSettingsPage />
-			</div>
-		);
+		await userEvent.click( save );
 
-		const avsThresholdToggle = await container.findByLabelText(
-			'Enable AVS Mismatch filter'
-		);
-		fireEvent.click( avsThresholdToggle );
-		fireEvent.click( avsThresholdToggle );
-		const [ saveButton ] = await container.findAllByText( 'Save changes' );
-		fireEvent.click( saveButton );
-		await waitFor( () => {
-			expect( mockUseSettings().saveSettings.mock.calls.length ).toBe(
-				1
-			);
-		} );
-		expect(
-			document.querySelectorAll(
-				'fraud-protection-advanced-settings-error-notice'
-			).length
-		).toBe( 0 );
-		expect( protectionLevelState.state ).toBe( 'advanced' );
-		expect( protectionLevelState.updateState.mock.calls.length ).toBe( 1 );
-		expect( protectionLevelState.updateState.mock.calls ).toEqual( [
-			[ 'advanced' ],
-		] );
-	} );
-
-	test( 'doesnt update protection level to advanced when its already at advanced level', async () => {
-		const protectionLevelState = {
-			state: 'advanced',
-			updateState: jest.fn( ( level ) => {
-				protectionLevelState.state = level;
-			} ),
-		};
-		mockUseCurrentProtectionLevel.mockReturnValue( [
-			protectionLevelState.state,
-			protectionLevelState.updateState,
-		] );
-		defaultSettings.push( {
-			key: 'purchase_price_threshold',
-			outcome: 'block',
-			check: {
-				operator: 'or',
-				checks: [
-					{ key: 'order_total', operator: 'less_than', value: 100 },
-					{
-						key: 'order_total',
-						operator: 'greater_than',
-						value: 1000,
-					},
-				],
-			},
-		} );
-		mockUseSettings.mockReturnValue( {
-			settings: {
-				advanced_fraud_protection_settings: defaultSettings,
-			},
-			saveSettings: jest.fn(),
-			isSaving: false,
-			isLoading: false,
-			isDirty: false,
-		} );
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
-			defaultSettings,
-			jest.fn(),
-		] );
-		container = render(
-			<div>
-				<div className="woocommerce-layout__header-wrapper">
-					<div className="woocommerce-layout__header-heading"></div>
-				</div>
-				<FraudProtectionAdvancedSettingsPage />
-			</div>
-		);
-
-		const avsThresholdToggle = await container.findByLabelText(
-			'Enable AVS Mismatch filter'
-		);
-		fireEvent.click( avsThresholdToggle );
-		fireEvent.click( avsThresholdToggle );
-		const [ saveButton ] = await container.findAllByText( 'Save changes' );
-		fireEvent.click( saveButton );
-		await waitFor( () => {
-			expect( mockUseSettings().saveSettings.mock.calls.length ).toBe(
-				1
-			);
-		} );
-		expect(
-			document.querySelectorAll(
-				'fraud-protection-advanced-settings-error-notice'
-			).length
-		).toBe( 0 );
-		expect( protectionLevelState.state ).toBe( 'advanced' );
-		expect( protectionLevelState.updateState.mock.calls.length ).toBe( 0 );
-		expect( protectionLevelState.updateState.mock.calls ).toEqual( [] );
-	} );
-
-	test( 'does not update protection level to advanced when no risk rules are enabled', async () => {
-		const protectionLevelState = {
-			state: 'standard',
-			updateState: jest.fn( ( level ) => {
-				protectionLevelState.state = level;
-			} ),
-		};
-		mockUseCurrentProtectionLevel.mockReturnValue( [
-			protectionLevelState.state,
-			protectionLevelState.updateState,
-		] );
-		mockUseSettings.mockReturnValue( {
-			settings: {
-				advanced_fraud_protection_settings: defaultSettings,
-			},
-			isSaving: false,
-			saveSettings: jest.fn(),
-			isLoading: false,
-			isDirty: false,
-		} );
-		mockUseAdvancedFraudProtectionSettings.mockReturnValue( [
-			defaultSettings,
-			jest.fn(),
-		] );
-		container = render(
-			<div>
-				<div className="woocommerce-layout__header-wrapper">
-					<div className="woocommerce-layout__header-heading"></div>
-				</div>
-				<FraudProtectionAdvancedSettingsPage />
-			</div>
-		);
-		const avsThresholdToggle = await container.findByLabelText(
-			'Enable AVS Mismatch filter'
-		);
-		fireEvent.click( avsThresholdToggle );
-		fireEvent.click( avsThresholdToggle );
-		const [ saveButton ] = await container.findAllByText( 'Save changes' );
-
-		saveButton.click();
-		await waitFor( () => {
-			expect( mockUseSettings().saveSettings.mock.calls.length ).toBe(
-				1
-			);
-		} );
-
-		expect( protectionLevelState.state ).toBe( 'basic' );
+		await waitFor( () => expect( updateRules ).toHaveBeenCalledTimes( 2 ) );
+		expect( avs ).toBeChecked();
+		expect( save ).toBeEnabled();
 	} );
 } );

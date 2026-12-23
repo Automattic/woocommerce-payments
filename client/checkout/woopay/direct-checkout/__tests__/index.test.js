@@ -9,6 +9,14 @@ import { fireEvent } from '@testing-library/react';
  */
 import WooPayDirectCheckout from 'wcpay/checkout/woopay/direct-checkout/woopay-direct-checkout';
 
+// Must match the debounce waits and the pending-item polling in index.js.
+const CART_SETTLE_DELAY_MS = 400;
+const PENDING_POLL_INTERVAL_MS = 100;
+const PENDING_POLL_ATTEMPTS = 60;
+const CART_ITEM_KEY = 'cart-item-key';
+const OTHER_ITEM_KEY = 'another-cart-item';
+const CART_ITEM = { product: { key: CART_ITEM_KEY } };
+
 const wpHookCallbacks = {};
 
 jest.mock( '@wordpress/hooks', () => ( {
@@ -17,31 +25,59 @@ jest.mock( '@wordpress/hooks', () => ( {
 	},
 } ) );
 
+const mockPendingQuantity = new Set();
+const mockPendingRemoval = new Set();
+const mockUpdatePending = ( pending, key, value ) => {
+	if ( value ) {
+		pending.add( key );
+	} else {
+		pending.delete( key );
+	}
+};
+// Direct Checkout reads the cart store from the `wp.data` global, which the Cart block pages load.
+window.wp = {
+	...window.wp,
+	data: {
+		select: ( store ) =>
+			store === 'wc/store/cart'
+				? {
+						isItemPendingDelete: ( key ) =>
+							mockPendingRemoval.has( key ),
+						isItemPendingQuantity: ( key ) =>
+							mockPendingQuantity.has( key ),
+					}
+				: {},
+		dispatch: ( store ) =>
+			store === 'wc/store/cart'
+				? {
+						itemIsPendingDelete: ( key, value ) =>
+							mockUpdatePending( mockPendingRemoval, key, value ),
+						itemIsPendingQuantity: ( key, value ) =>
+							mockUpdatePending(
+								mockPendingQuantity,
+								key,
+								value
+							),
+					}
+				: {},
+	},
+};
+
 jest.mock(
 	'wcpay/checkout/woopay/direct-checkout/woopay-direct-checkout',
 	() => ( {
 		init: jest.fn(),
 		isWooPayThirdPartyCookiesEnabled: jest.fn(),
 		initPostMessageTimeout: jest.fn(),
-		getCheckoutButtonElements: jest.fn(),
 		isUserLoggedIn: jest.fn(),
 		maybePrefetchEncryptedSessionData: jest.fn(),
-		getClassicProceedToCheckoutButton: jest.fn(),
-		getMiniCartProceedToCheckoutButton: jest.fn(),
-		getFooterMiniCartProceedToCheckoutButton: jest.fn(),
 		addRedirectToWooPayEventListener: jest.fn(),
 		setEncryptedSessionDataAsNotPrefetched: jest.fn(),
-		redirectElements: {
-			BLOCKS_MINI_CART_PROCEED_BUTTON:
-				'a.wp-block-woocommerce-mini-cart-checkout-button-block',
-			BLOCKS_FOOTER_MINI_CART_PROCEED_BUTTON:
-				'a.wc-block-mini-cart__footer-checkout',
-		},
 	} )
 );
 
 let updatedCartTotalsCallback;
-global.$ = jest.fn( () => ( {
+const cartJQuery = () => ( {
 	on: ( event, callback ) => {
 		if ( event === 'updated_cart_totals' ) {
 			updatedCartTotalsCallback = callback;
@@ -49,28 +85,105 @@ global.$ = jest.fn( () => ( {
 	},
 	trigger: ( event ) => {
 		if ( event === 'updated_cart_totals' && updatedCartTotalsCallback ) {
-			updatedCartTotalsCallback();
+			return updatedCartTotalsCallback();
 		}
 	},
-} ) );
+} );
+const jQueryCallbacks = {};
+const jQuery = ( selectorOrReadyCallback ) => {
+	if ( typeof selectorOrReadyCallback === 'function' ) {
+		return selectorOrReadyCallback( cartJQuery );
+	}
 
-require( '../index.js' );
+	return {
+		on: ( events, callback ) => {
+			events.split( ' ' ).forEach( ( event ) => {
+				jQueryCallbacks[ event ] = callback;
+			} );
+		},
+	};
+};
 
-describe( 'WooPay direct checkout window "load" event listener', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
+const flushPromises = () => jest.advanceTimersByTimeAsync( 0 );
+const advanceTimersAndFlush = ( milliseconds ) =>
+	jest.advanceTimersByTimeAsync( milliseconds );
+const settleCart = () => advanceTimersAndFlush( CART_SETTLE_DELAY_MS );
+
+let listenerOwners;
+let originalGlobals;
+beforeEach( () => {
+	jest.useFakeTimers();
+	jest.resetAllMocks();
+
+	originalGlobals = [ '$', 'jQuery' ].map( ( key ) => [
+		key,
+		Object.getOwnPropertyDescriptor( window, key ),
+	] );
+	window.$ = cartJQuery;
+	window.jQuery = jQuery;
+
+	listenerOwners = [
+		[ window, 'load', 'wc-blocks_store_sync_required' ],
+		[ document.body, 'wc-blocks_added_to_cart' ],
+	].map( ( [ target, ...types ] ) => {
+		const listeners = [];
+		const addEventListener = target.addEventListener;
+		const add = jest
+			.spyOn( target, 'addEventListener' )
+			.mockImplementation( ( type, listener, options ) => {
+				if ( types.includes( type ) ) {
+					listeners.push( [ type, listener ] );
+				}
+				return addEventListener.call( target, type, listener, options );
+			} );
+		return { target, listeners, add };
 	} );
 
-	it( 'calls `addRedirectToWooPayEventListener` method if third-party cookies are enabled and user is logged-in', async () => {
+	jest.isolateModules( () => {
+		require( '../index.js' );
+	} );
+} );
+
+afterEach( async () => {
+	try {
+		mockPendingQuantity.clear();
+		mockPendingRemoval.clear();
+		await jest.runAllTimersAsync();
+	} finally {
+		jest.useRealTimers();
+		for ( const { target, listeners, add } of listenerOwners ) {
+			for ( const [ type, listener ] of listeners ) {
+				target.removeEventListener( type, listener );
+			}
+			add.mockRestore();
+		}
+		for ( const [ key, descriptor ] of originalGlobals ) {
+			if ( descriptor ) {
+				Object.defineProperty( window, key, descriptor );
+			} else {
+				delete window[ key ];
+			}
+		}
+		updatedCartTotalsCallback = undefined;
+		for ( const key of Object.keys( jQueryCallbacks ) ) {
+			delete jQueryCallbacks[ key ];
+		}
+		for ( const key of Object.keys( wpHookCallbacks ) ) {
+			delete wpHookCallbacks[ key ];
+		}
+	}
+} );
+
+describe( 'WooPay direct checkout window "load" event listener', () => {
+	it( 'prefetches and enables the logged-in redirect if third-party cookies are enabled and user is logged-in', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			true
 		);
 		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
-		WooPayDirectCheckout.getCheckoutButtonElements.mockReturnValue( [] );
 
 		fireEvent.load( window );
 
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		await flushPromises();
 
 		expect( WooPayDirectCheckout.init ).toHaveBeenCalled();
 		expect(
@@ -82,18 +195,17 @@ describe( 'WooPay direct checkout window "load" event listener', () => {
 		).toHaveBeenCalled();
 		expect(
 			WooPayDirectCheckout.addRedirectToWooPayEventListener
-		).toHaveBeenCalledWith( expect.any( Array ), true );
+		).toHaveBeenCalledWith( true );
 	} );
 
-	it( 'calls `addRedirectToWooPayEventListener` method with "checkout_redirect" if third-party cookies are disabled', async () => {
+	it( 'enables the "checkout_redirect" redirect if third-party cookies are disabled', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			false
 		);
-		WooPayDirectCheckout.getCheckoutButtonElements.mockReturnValue( [] );
 
 		fireEvent.load( window );
 
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		await flushPromises();
 
 		expect( WooPayDirectCheckout.init ).toHaveBeenCalled();
 		expect(
@@ -105,86 +217,73 @@ describe( 'WooPay direct checkout window "load" event listener', () => {
 		).not.toHaveBeenCalled();
 		expect(
 			WooPayDirectCheckout.addRedirectToWooPayEventListener
-		).toHaveBeenCalledWith( expect.any( Array ), false );
+		).toHaveBeenCalledWith( false );
 	} );
 } );
 
 describe( 'WooPay direct checkout "updated_cart_totals" jQuery event listener', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
-	} );
-
-	it( 'calls `addRedirectToWooPayEventListener` method if third-party cookies are enabled and user is logged-in', async () => {
+	it( 'drops the prefetched session at once and prefetches again after the classic cart settles', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			true
 		);
 		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
-		WooPayDirectCheckout.getCheckoutButtonElements.mockReturnValue( [] );
-
 		fireEvent.load( window );
+		await flushPromises();
+		jest.clearAllMocks();
 
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		$( document.body ).trigger( 'updated_cart_totals' );
 
-		await $( document.body ).trigger( 'updated_cart_totals' );
-
-		expect( WooPayDirectCheckout.init ).toHaveBeenCalled();
 		expect(
-			WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled
+			WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched
 		).toHaveBeenCalled();
-		expect( WooPayDirectCheckout.isUserLoggedIn ).toHaveBeenCalled();
 		expect(
 			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
-		).toHaveBeenCalled();
+		).not.toHaveBeenCalled();
+
+		await settleCart();
+
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).toHaveBeenCalledTimes( 1 );
 		expect(
 			WooPayDirectCheckout.addRedirectToWooPayEventListener
-		).toHaveBeenCalledWith( expect.any( Array ), true );
+		).toHaveBeenCalledWith( true );
 	} );
 
-	it( 'calls `addRedirectToWooPayEventListener` method with "checkout_redirect" if third-party cookies are disabled', async () => {
+	it( 'keeps the "checkout_redirect" redirect without checking the login if third-party cookies are disabled', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			false
 		);
-		WooPayDirectCheckout.getClassicProceedToCheckoutButton.mockReturnValue(
-			[]
-		);
-
 		fireEvent.load( window );
+		await flushPromises();
+		jest.clearAllMocks();
 
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		$( document.body ).trigger( 'updated_cart_totals' );
+		await settleCart();
 
-		await $( document.body ).trigger( 'updated_cart_totals' );
-
-		expect( WooPayDirectCheckout.init ).toHaveBeenCalled();
-		expect(
-			WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled
-		).toHaveBeenCalled();
 		expect( WooPayDirectCheckout.isUserLoggedIn ).not.toHaveBeenCalled();
 		expect(
 			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
 		).not.toHaveBeenCalled();
 		expect(
 			WooPayDirectCheckout.addRedirectToWooPayEventListener
-		).toHaveBeenCalledWith( expect.any( Array ), false );
+		).toHaveBeenCalledWith( false );
 	} );
 } );
 
 describe( 'WooPay direct checkout cart item listeners', () => {
-	beforeEach( () => {
-		jest.clearAllMocks();
-	} );
-
 	it( 'should not prefetch encrypted session data on add item if third-party cookies are not enabled', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			false
 		);
 
 		fireEvent.load( window );
-
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		await flushPromises();
 
 		await wpHookCallbacks[
 			'experimental__woocommerce_blocks-cart-add-item'
 		]();
+		await settleCart();
 
 		expect(
 			WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched
@@ -201,82 +300,277 @@ describe( 'WooPay direct checkout cart item listeners', () => {
 		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
 
 		fireEvent.load( window );
-
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		await flushPromises();
+		jest.clearAllMocks();
 
 		await wpHookCallbacks[
 			'experimental__woocommerce_blocks-cart-add-item'
 		]();
+		await settleCart();
 
 		expect(
 			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
-		).toHaveBeenCalled();
+		).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'prefetches once when the remove-item hook and the store sync event report the same removal', async () => {
+		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
+			true
+		);
+		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
+
+		fireEvent.load( window );
+		await flushPromises();
+		jest.clearAllMocks();
+
+		const removal =
+			wpHookCallbacks[
+				'experimental__woocommerce_blocks-cart-remove-item'
+			]( CART_ITEM );
+		await flushPromises();
+		mockPendingRemoval.delete( CART_ITEM_KEY );
+		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
+		await removal;
+		window.dispatchEvent(
+			new CustomEvent( 'wc-blocks_store_sync_required', {
+				detail: { type: 'from_@wordpress/data' },
+			} )
+		);
+		await settleCart();
+
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'drops the prefetched session while a quantity change is in flight and prefetches once it is done', async () => {
+		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
+			true
+		);
+		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
+
+		fireEvent.load( window );
+		await flushPromises();
+		jest.clearAllMocks();
+
+		wpHookCallbacks[
+			'experimental__woocommerce_blocks-cart-set-item-quantity'
+		]( CART_ITEM );
+		mockPendingQuantity.add( OTHER_ITEM_KEY );
+		await settleCart();
+		await settleCart();
+
 		expect(
 			WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched
+		).toHaveBeenCalled();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
 		).not.toHaveBeenCalled();
+
+		mockPendingQuantity.delete( OTHER_ITEM_KEY );
+		await settleCart();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
+
+		mockPendingQuantity.delete( CART_ITEM_KEY );
+		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
+		await settleCart();
+
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).toHaveBeenCalledTimes( 1 );
+	} );
+
+	it( 'does not prefetch when a quantity change is still pending after the last poll', async () => {
+		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
+			true
+		);
+		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
+
+		fireEvent.load( window );
+		await flushPromises();
+		jest.clearAllMocks();
+
+		wpHookCallbacks[
+			'experimental__woocommerce_blocks-cart-set-item-quantity'
+		]( CART_ITEM );
+		await settleCart();
+		for ( let i = 1; i < PENDING_POLL_ATTEMPTS; i++ ) {
+			await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
+		}
+		// The initial check already counted as one attempt. Finishing
+		// during the wait after the last attempt must leave prefetch idle.
+		mockPendingQuantity.delete( CART_ITEM_KEY );
+		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
+		await settleCart();
+
+		expect(
+			WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched
+		).toHaveBeenCalled();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
+	} );
+
+	it( 'drops the prefetched session while a removal is in flight and prefetches once it is done', async () => {
+		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
+			true
+		);
+		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
+
+		fireEvent.load( window );
+		await flushPromises();
+		jest.clearAllMocks();
+
+		const removal =
+			wpHookCallbacks[
+				'experimental__woocommerce_blocks-cart-remove-item'
+			]( CART_ITEM );
+		mockPendingRemoval.add( OTHER_ITEM_KEY );
+		await settleCart();
+
+		expect(
+			WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched
+		).toHaveBeenCalled();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
+
+		mockPendingRemoval.delete( OTHER_ITEM_KEY );
+		await settleCart();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
+
+		mockPendingRemoval.delete( CART_ITEM_KEY );
+		await advanceTimersAndFlush( PENDING_POLL_INTERVAL_MS );
+		await removal;
+		await settleCart();
+
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).toHaveBeenCalledTimes( 1 );
 	} );
 } );
 
-describe( 'WooPay direct checkout iAPI mini-cart', () => {
-	let miniCartWidget;
-	let miniCartButton;
-	let footerButton;
+describe( 'WooPay direct checkout cart change listeners', () => {
+	const loadAsLoggedInShopper = async () => {
+		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
+			true
+		);
+		WooPayDirectCheckout.isUserLoggedIn.mockResolvedValue( true );
 
-	beforeEach( () => {
+		fireEvent.load( window );
+		await flushPromises();
 		jest.clearAllMocks();
+	};
 
-		// Set up iAPI mini-cart widget element.
-		miniCartWidget = document.createElement( 'div' );
-		miniCartWidget.setAttribute(
-			'data-wp-interactive',
-			'woocommerce/mini-cart'
+	it( 'drops the prefetched session at once and prefetches again after the cart settles', async () => {
+		await loadAsLoggedInShopper();
+
+		document.body.dispatchEvent(
+			new CustomEvent( 'wc-blocks_added_to_cart' )
 		);
-		document.body.appendChild( miniCartWidget );
 
-		// Set up SSR'd checkout button inside the overlay.
-		miniCartButton = document.createElement( 'a' );
-		miniCartButton.classList.add(
-			'wp-block-woocommerce-mini-cart-checkout-button-block'
-		);
-		document.body.appendChild( miniCartButton );
+		expect(
+			WooPayDirectCheckout.setEncryptedSessionDataAsNotPrefetched
+		).toHaveBeenCalled();
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
 
-		// Set up SSR'd footer checkout button.
-		footerButton = document.createElement( 'a' );
-		footerButton.classList.add( 'wc-block-mini-cart__footer-checkout' );
-		document.body.appendChild( footerButton );
+		await settleCart();
+
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).toHaveBeenCalledTimes( 1 );
 	} );
 
-	afterEach( () => {
-		miniCartWidget.remove();
-		miniCartButton.remove();
-		footerButton.remove();
+	it.each( [ 'from_iAPI', 'from_@wordpress/data' ] )(
+		'prefetches again after a store sync event %s',
+		async ( type ) => {
+			await loadAsLoggedInShopper();
+
+			window.dispatchEvent(
+				new CustomEvent( 'wc-blocks_store_sync_required', {
+					detail: { type },
+				} )
+			);
+			await settleCart();
+
+			expect(
+				WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+			).toHaveBeenCalledTimes( 1 );
+		}
+	);
+
+	it.each( [ 'added_to_cart', 'removed_from_cart' ] )(
+		'prefetches again after the classic %s event',
+		async ( event ) => {
+			await loadAsLoggedInShopper();
+
+			jQueryCallbacks[ event ]();
+			await settleCart();
+
+			expect(
+				WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+			).toHaveBeenCalledTimes( 1 );
+		}
+	);
+
+	it( 'prefetches once, after the events about a change stop for the settle delay', async () => {
+		await loadAsLoggedInShopper();
+
+		jQueryCallbacks.added_to_cart();
+		await advanceTimersAndFlush( CART_SETTLE_DELAY_MS - 1 );
+		document.body.dispatchEvent(
+			new CustomEvent( 'wc-blocks_added_to_cart' )
+		);
+		await advanceTimersAndFlush( CART_SETTLE_DELAY_MS - 1 );
+
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
+
+		await advanceTimersAndFlush( 1 );
+
+		expect(
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).toHaveBeenCalledTimes( 1 );
 	} );
 
-	it( "attaches event listeners directly to SSR'd mini-cart buttons on window load", async () => {
+	it( 'enables the redirect with the login state checked after a cart change', async () => {
+		await loadAsLoggedInShopper();
+
+		document.body.dispatchEvent(
+			new CustomEvent( 'wc-blocks_added_to_cart' )
+		);
+		await settleCart();
+
+		expect( WooPayDirectCheckout.isUserLoggedIn ).toHaveBeenCalledTimes(
+			1
+		);
+		expect(
+			WooPayDirectCheckout.addRedirectToWooPayEventListener
+		).toHaveBeenCalledWith( true );
+	} );
+
+	it( 'does not prefetch after a cart change when third-party cookies are disabled', async () => {
 		WooPayDirectCheckout.isWooPayThirdPartyCookiesEnabled.mockResolvedValue(
 			false
 		);
-		WooPayDirectCheckout.getCheckoutButtonElements.mockReturnValue( [] );
-		WooPayDirectCheckout.getMiniCartProceedToCheckoutButton.mockReturnValue(
-			miniCartButton
-		);
-		WooPayDirectCheckout.getFooterMiniCartProceedToCheckoutButton.mockReturnValue(
-			footerButton
-		);
-
 		fireEvent.load( window );
+		await flushPromises();
+		jest.clearAllMocks();
 
-		await new Promise( ( resolve ) => setImmediate( resolve ) );
+		document.body.dispatchEvent(
+			new CustomEvent( 'wc-blocks_added_to_cart' )
+		);
+		await settleCart();
 
-		// All buttons (checkout + iAPI mini-cart) are merged into a single call
-		// to avoid concurrent isUserLoggedIn races via postMessage.
 		expect(
-			WooPayDirectCheckout.addRedirectToWooPayEventListener
-		).toHaveBeenCalledTimes( 1 );
-
-		// Verify both mini-cart buttons are included in the single call.
-		expect(
-			WooPayDirectCheckout.addRedirectToWooPayEventListener
-		).toHaveBeenCalledWith( [ miniCartButton, footerButton ], false );
+			WooPayDirectCheckout.maybePrefetchEncryptedSessionData
+		).not.toHaveBeenCalled();
 	} );
 } );

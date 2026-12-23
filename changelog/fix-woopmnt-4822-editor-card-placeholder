@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Show a static placeholder for the payment fields in the page and Site editors instead of an endless loading animation.
