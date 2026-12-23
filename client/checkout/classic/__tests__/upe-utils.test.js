@@ -1,4 +1,9 @@
 /**
+ * External dependencies
+ */
+import $ from 'jquery';
+
+/**
  * Internal dependencies
  */
 import {
@@ -10,6 +15,7 @@ import {
 	dispatchChangeEventFor,
 	togglePaymentMethodForCountry,
 	isBillingInformationMissing,
+	removePaymentMethodFromForm,
 } from '../upe-utils';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 
@@ -182,6 +188,131 @@ describe( 'Classic checkout UPE utils', () => {
 				{ id: 'billing_email', value: 'test@example.com' },
 				{ id: 'billing_country', value: 'HK' },
 				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( false );
+		} );
+
+		const mockFieldsBuiltFor = ( country, fieldOverrides ) => {
+			const storeFields = getUPEConfig( 'enabledBillingFields' );
+			getUPEConfig.mockImplementation( ( argument ) => {
+				if ( argument === 'enabledBillingFieldsCountry' ) {
+					return country;
+				}
+				return argument === 'enabledBillingFields'
+					? { ...storeFields, ...fieldOverrides }
+					: undefined;
+			} );
+		};
+
+		it( 'should return false when the store made an empty field optional that the locale requires', () => {
+			mockFieldsBuiltFor( 'DK', {
+				billing_address_1: { required: false },
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'DK' },
+				{ id: 'billing_address_1', value: '' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( false );
+		} );
+
+		it( 'should return false when an empty required field is hidden from the shopper', () => {
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'DK' },
+				{ id: 'billing_address_1', value: '' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			[ 'billing_address_1', 'billing_postcode' ].forEach( ( id ) => {
+				document.getElementById( id ).checkVisibility = () => false;
+			} );
+			expect( isBillingInformationMissing() ).toBe( false );
+		} );
+
+		it( 'should return true when an empty required field is visible to the shopper', () => {
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'DK' },
+				{ id: 'billing_address_1', value: '' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '12345' },
+			] );
+			document.getElementById( 'billing_address_1' ).checkVisibility =
+				() => true;
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should return true when the shopper switches from a country where an empty field is optional to one that requires it', () => {
+			mockFieldsBuiltFor( 'HK', {
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should return true when the store requires an empty field that the country leaves optional', () => {
+			mockFieldsBuiltFor( 'HK', {
+				billing_postcode: { required: true },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'HK' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should follow the shopper country when the config does not say which country its fields were built for', () => {
+			mockFieldsBuiltFor( undefined, {
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '123 Main St' },
+				{ id: 'billing_city', value: 'Anytown' },
+				{ id: 'billing_postcode', value: '' },
+			] );
+			expect( isBillingInformationMissing() ).toBe( true );
+		} );
+
+		it( 'should return false when the shopper switches country and the store made the empty field optional', () => {
+			mockFieldsBuiltFor( 'DK', {
+				billing_address_1: { required: false },
+				billing_postcode: { required: false },
+			} );
+			form = buildForm( [
+				{ id: 'billing_first_name', value: 'Test' },
+				{ id: 'billing_last_name', value: 'User' },
+				{ id: 'billing_email', value: 'test@example.com' },
+				{ id: 'billing_country', value: 'US' },
+				{ id: 'billing_address_1', value: '' },
 				{ id: 'billing_city', value: 'Anytown' },
 				{ id: 'billing_postcode', value: '' },
 			] );
@@ -567,6 +698,27 @@ describe( 'Classic checkout UPE utils', () => {
 
 				expect( upeSettings.defaultValues ).toBeUndefined();
 			} );
+		} );
+	} );
+
+	describe( 'removePaymentMethodFromForm', () => {
+		it( 'removes the payment method and its error data, and keeps the other fields', () => {
+			const checkoutForm = document.createElement( 'form' );
+			checkoutForm.innerHTML = `
+				<input type="hidden" name="wcpay-payment-method" value="pm_first" />
+				<input type="hidden" name="wcpay-payment-method" value="pm_second" />
+				<input type="hidden" name="wcpay-payment-method-error-code" value="card_declined" />
+				<input type="hidden" name="wcpay-payment-method-error-decline-code" value="generic_decline" />
+				<input type="hidden" name="wcpay-payment-method-error-message" value="Declined" />
+				<input type="hidden" name="wcpay-payment-method-error-type" value="card_error" />
+				<input type="hidden" name="wcpay-fraud-prevention-token" value="token" />
+				<input type="text" name="billing_postcode" value="8000" />`;
+
+			removePaymentMethodFromForm( $( checkoutForm ) );
+
+			expect(
+				[ ...checkoutForm.elements ].map( ( input ) => input.name )
+			).toEqual( [ 'wcpay-fraud-prevention-token', 'billing_postcode' ] );
 		} );
 	} );
 

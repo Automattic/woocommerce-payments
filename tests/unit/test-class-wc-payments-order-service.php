@@ -134,6 +134,11 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 	const EARLIER_ATTEMPT_INTENT_STATUS = 'requires_action';
 
 	/**
+	 * The charge whose payment method details that attempt stored.
+	 */
+	const EARLIER_ATTEMPT_CHARGE_ID = 'ch_test_earlier_attempt';
+
+	/**
 	 * The status a WooPayments attempt stores when its 3DS step failed.
 	 */
 	const FAILED_ATTEMPT_INTENT_STATUS = 'requires_payment_method';
@@ -757,6 +762,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$order = $this->create_order_with_payment_details( self::OTHER_GATEWAY_ID );
 		$this->order_service->set_intention_status_for_order( $order, self::EARLIER_ATTEMPT_INTENT_STATUS );
 		$this->order_service->store_payment_method_details( $order, self::LINK_PAYMENT_METHOD_DETAILS );
+		$order->update_meta_data( '_wcpay_payment_method_details_charge_id', self::EARLIER_ATTEMPT_CHARGE_ID );
+		$order->save_meta_data();
 
 		$this->order_service->maybe_remove_payment_details_for_other_gateway( $order );
 
@@ -764,6 +771,7 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( '', $order->get_meta( '_stripe_customer_id' ) );
 		$this->assertSame( '', $order->get_meta( '_payment_method_id' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
 		$this->assertSame( '', $order->get_meta( '_intent_id' ) );
 		$this->assertSame( '', $order->get_meta( '_intention_status' ) );
 		$this->assertSame( '', $order->get_meta( '_wcpay_mode' ) );
@@ -2641,10 +2649,8 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 		$this->order_service->init_hooks();
 
 		foreach ( $email_ids as $email_id ) {
-			/** Filters the subject of a WooCommerce order email. */
-			$subject = apply_filters( "woocommerce_email_subject_{$email_id}", '[Apparel Clothing]: Order #1811', $this->order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
-			/** Filters the heading of a WooCommerce order email. */
-			$heading = apply_filters( "woocommerce_email_heading_{$email_id}", 'Order #1811', $this->order ); // phpcs:ignore WooCommerce.Commenting.CommentHooks.MissingSinceComment -- Exercises an existing hook.
+			$subject = apply_filters( "woocommerce_email_subject_{$email_id}", '[Apparel Clothing]: Order #1811', $this->order );
+			$heading = apply_filters( "woocommerce_email_heading_{$email_id}", 'Order #1811', $this->order );
 
 			$this->assertSame( '[Test] [Apparel Clothing]: Order #1811', $subject, "Subject for {$email_id}" );
 			$this->assertSame( '[Test] Order #1811', $heading, "Heading for {$email_id}" );
@@ -6115,7 +6121,9 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 
 		$this->order_service->attach_intent_info_to_order( $this->order, $card_retry_intent );
 
-		$this->assertSame( '', wc_get_order( $this->order->get_id() )->get_meta( '_wcpay_payment_method_details' ) );
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details' ) );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
 	}
 
 	public function test_attach_intent_without_charge_removes_payment_method_details_when_no_intent_is_stored() {
@@ -6169,6 +6177,33 @@ class WC_Payments_Order_Service_Test extends WCPAY_UnitTestCase {
 			],
 			$this->order_service->get_payment_method_details( wc_get_order( $this->order->get_id() ) )
 		);
+	}
+
+	public function test_attach_intent_with_charge_pairs_its_payment_method_details_with_the_charge() {
+		$this->attach_link_attempt();
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( 'ch_mock', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
+		$this->assertSame(
+			[
+				'type' => 'link',
+				'link' => [ 'country' => 'US' ],
+			],
+			$this->order_service->get_payment_method_details_for_current_charge( $order )
+		);
+	}
+
+	/**
+	 * Details stored without their charge, such as by a payment method lookup, must not read as the current charge's.
+	 */
+	public function test_store_payment_method_details_unpairs_them_from_the_earlier_charge() {
+		$this->attach_link_attempt();
+
+		$this->order_service->store_payment_method_details( $this->order, [ 'type' => 'card' ] );
+
+		$order = wc_get_order( $this->order->get_id() );
+		$this->assertSame( '', $order->get_meta( '_wcpay_payment_method_details_charge_id' ) );
+		$this->assertNull( $this->order_service->get_payment_method_details_for_current_charge( $order ) );
 	}
 
 	/**

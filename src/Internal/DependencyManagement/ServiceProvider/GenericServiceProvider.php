@@ -16,12 +16,13 @@ use WCPay\Internal\Logger;
 use WCPay\Internal\LoggerContext;
 use WCPay\Internal\Proxy\HooksProxy;
 use WCPay\Internal\Proxy\LegacyProxy;
+use WCPay\Internal\Service\AdminRedirectService;
 use WCPay\Internal\Service\DisputeReadinessService;
+use WCPay\Internal\Service\KlarnaAutoEnablementService;
 use WCPay\Internal\Service\Level3Service;
 use WCPay\Internal\Service\OrderService;
 use WCPay\Internal\Service\PaymentMethodCapabilityRequestService;
 use WCPay\Internal\Service\SessionService;
-use WCPay\Internal\Service\SettingsRedirectService;
 use WCPay\Internal\PluginManagement\TranslationsLoader;
 
 /**
@@ -40,8 +41,10 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		Level3Service::class,
 		DisputeReadinessService::class,
 		PaymentMethodCapabilityRequestService::class,
-		SettingsRedirectService::class,
+		AdminRedirectService::class,
+		SessionService::class,
 		TranslationsLoader::class,
+		KlarnaAutoEnablementService::class,
 	];
 
 	/**
@@ -76,7 +79,7 @@ class GenericServiceProvider extends AbstractServiceProvider {
 			->addArgument( WC_Payments_Action_Scheduler_Service::class )
 			->addArgument( Logger::class );
 
-		$container->addShared( SettingsRedirectService::class )
+		$container->addShared( AdminRedirectService::class )
 			->addArgument( LegacyProxy::class )
 			->addArgument( HooksProxy::class );
 
@@ -86,5 +89,13 @@ class GenericServiceProvider extends AbstractServiceProvider {
 		$container->addShared( TranslationsLoader::class )
 			->addArgument( Logger::class )
 			->addArgument( HooksProxy::class );
+
+		$container->addShared( KlarnaAutoEnablementService::class )
+			->addArgument( PaymentMethodCapabilityRequestService::class )
+			->addArgument( WC_Payment_Gateway_WCPay::class )
+			->addArgument( WC_Payments_Account::class )
+			->addArgument( Mode::class )
+			->addArgument( LegacyProxy::class )
+			->addArgument( Logger::class );
 	}
 }

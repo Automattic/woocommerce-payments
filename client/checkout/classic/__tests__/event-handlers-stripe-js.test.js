@@ -7,12 +7,14 @@ import $ from 'jquery';
  * Internal dependencies
  */
 import { getUPEConfig } from 'wcpay/utils/checkout';
+import { getCardBrands } from 'wcpay/utils/card-brands';
 import {
 	mountStripePaymentElements,
 	restoreStripeJsSlowNotices,
 } from '../payment-processing';
 import {
 	hasPaymentMethodCountryRestrictions,
+	removePaymentMethodFromForm,
 	togglePaymentMethodForCountry,
 } from '../upe-utils';
 
@@ -22,6 +24,7 @@ jest.mock( '../payment-processing', () => ( {
 	processPaymentIfNotUsingSavedMethod: jest.fn(),
 	mountStripePaymentElements: jest.fn(),
 	restoreStripeJsSlowNotices: jest.fn(),
+	resetCheckoutCompleted: jest.fn(),
 	renderTerms: jest.fn(),
 	updateLinkEmail: jest.fn(),
 	createAndConfirmSetupIntent: jest.fn(),
@@ -34,12 +37,12 @@ jest.mock( '../upe-utils', () => ( {
 	hasPaymentMethodCountryRestrictions: jest.fn(),
 	togglePaymentMethodForCountry: jest.fn(),
 	isBillingInformationMissing: jest.fn(),
+	removePaymentMethodFromForm: jest.fn(),
 } ) );
 jest.mock( '../3ds-flow-handling', () => ( {
 	showAuthenticationModalIfRequired: jest.fn( () => Promise.resolve() ),
 } ) );
 jest.mock( '../swap-dark-icons', () => ( { swapDarkIcons: jest.fn() } ) );
-jest.mock( '../../utils/upe', () => ( { isLinkEnabled: jest.fn() } ) );
 jest.mock( 'fraud-scripts', () => jest.fn() );
 jest.mock( 'wcpay/checkout/api', () => jest.fn() );
 jest.mock( 'wcpay/checkout/woopay/email-input-iframe', () => ( {
@@ -90,6 +93,12 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		expect( restoreStripeJsSlowNotices ).toHaveBeenCalled();
 	} );
 
+	test( 'wiring: checkout errors take the payment method of the failed attempt off the forms', () => {
+		$( document.body ).trigger( 'checkout_error', [ 'Some error' ] );
+
+		expect( removePaymentMethodFromForm ).toHaveBeenCalled();
+	} );
+
 	test( 'checkout updates still mount a replaced box the notice would fill', () => {
 		// Putting the notice back fills the box, and the mount check only
 		// mounts into empty boxes.
@@ -103,8 +112,7 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 		expect( mountStripePaymentElements ).toHaveBeenCalledWith(
 			expect.anything(),
 			[ upeElement ],
-			'shortcode_checkout',
-			expect.any( Function )
+			'shortcode_checkout'
 		);
 	} );
 
@@ -141,21 +149,106 @@ describe( 'classic checkout event handlers and Stripe.js loading', () => {
 			expect( isolatedMount ).toHaveBeenCalledWith(
 				expect.anything(),
 				[ document.querySelector( '.wcpay-upe-element' ) ],
-				elementsLocation,
-				expect.any( Function )
+				elementsLocation
 			);
 		}
 	);
 
-	test( 'wiring: restricts each mounted method to the billing country', () => {
+	test( 'restricts the methods to the billing country before waiting for Stripe.js', () => {
 		hasPaymentMethodCountryRestrictions.mockReturnValueOnce( true );
 
+		// The mocked mount loop never mounts, as while Stripe.js loads.
 		$( document.body ).trigger( 'updated_checkout' );
 
-		const onMounted = mountStripePaymentElements.mock.calls[ 0 ][ 3 ];
-		onMounted( upeElement );
 		expect( togglePaymentMethodForCountry ).toHaveBeenCalledWith(
 			upeElement
 		);
+	} );
+
+	test( 'keeps one resize listener for the card brand logos when the payment section is replaced', () => {
+		const TABLET_WIDTH = 800;
+		const originalWidth = window.innerWidth;
+		getCardBrands.mockReturnValue(
+			[ 'visa', 'mastercard', 'amex', 'discover', 'jcb' ].map(
+				( name ) => ( { name, component: `/${ name }.svg` } )
+			)
+		);
+		const addSpy = jest.spyOn( window, 'addEventListener' );
+		const removeSpy = jest.spyOn( window, 'removeEventListener' );
+		const resizeListeners = ( spy ) =>
+			spy.mock.calls
+				.filter( ( [ type ] ) => type === 'resize' )
+				.map( ( [ , listener ] ) => listener );
+
+		try {
+			for ( let replacement = 0; replacement < 3; replacement++ ) {
+				document.body.innerHTML =
+					'<label for="payment_method_woocommerce_payments">Card <img src="/card.svg" alt="" /></label>';
+				$( document.body ).trigger( 'updated_checkout' );
+			}
+
+			const removed = resizeListeners( removeSpy );
+			expect(
+				resizeListeners( addSpy ).filter(
+					( listener ) => ! removed.includes( listener )
+				)
+			).toHaveLength( 1 );
+
+			// The listener that is left belongs to the label on the page.
+			window.innerWidth = TABLET_WIDTH;
+			window.dispatchEvent( new Event( 'resize' ) );
+
+			expect(
+				document.querySelectorAll(
+					'[data-testid="payment-methods-logos"] img'
+				)
+			).toHaveLength( 1 );
+		} finally {
+			resizeListeners( addSpy ).forEach( ( listener ) =>
+				window.removeEventListener( 'resize', listener )
+			);
+			addSpy.mockRestore();
+			removeSpy.mockRestore();
+			window.innerWidth = originalWidth;
+		}
+	} );
+
+	test( 'keeps the card brand logos responsive when the payment section stays in place', () => {
+		const TABLET_WIDTH = 800;
+		const originalWidth = window.innerWidth;
+		getCardBrands.mockReturnValue(
+			[ 'visa', 'mastercard', 'amex', 'discover', 'jcb' ].map(
+				( name ) => ( { name, component: `/${ name }.svg` } )
+			)
+		);
+		const addSpy = jest.spyOn( window, 'addEventListener' );
+
+		try {
+			document.body.innerHTML =
+				'<label for="payment_method_woocommerce_payments">Card <img src="/card.svg" alt="" /></label>';
+			$( document.body ).trigger( 'updated_checkout' );
+			$( document.body ).trigger( 'updated_checkout' );
+
+			window.innerWidth = TABLET_WIDTH;
+			window.dispatchEvent( new Event( 'resize' ) );
+
+			expect(
+				document.querySelectorAll(
+					'[data-testid="payment-methods-logos"] img'
+				)
+			).toHaveLength( 1 );
+			expect(
+				document.querySelector( '.payment-methods--logos-count' )
+					.textContent
+			).toBe( '+ 4' );
+		} finally {
+			addSpy.mock.calls
+				.filter( ( [ type ] ) => type === 'resize' )
+				.forEach( ( [ , listener ] ) =>
+					window.removeEventListener( 'resize', listener )
+				);
+			addSpy.mockRestore();
+			window.innerWidth = originalWidth;
+		}
 	} );
 } );

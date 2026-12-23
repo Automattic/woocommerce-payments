@@ -419,10 +419,10 @@ class Duplicate_Payment_Prevention_Service {
 	 * checkout, so a second submission of the same cart creates a second such order for the same subscription, which
 	 * this treats as a duplicate.
 	 *
-	 * The hash can't tell a resubmission from a second, deliberate early renewal of the same subscription: on classic
-	 * checkout, Subscriptions copies the subscription's hash onto every early renewal order, replacing the cart's. That
-	 * second renewal is deleted only while the session still names the first one, paid without its order-received page
-	 * loading. Nothing is charged, and the deletion clears the session, so the shopper's next attempt goes through.
+	 * On the classic checkout an early renewal never gets this far. Once its order exists, Subscriptions names it in the
+	 * cart item and gives it the hash of that cart, so a later early renewal of the same subscription, whether the same
+	 * cart submitted again or a new one from "Renew now", no longer matches the paid order's hash, and the caller stops
+	 * there. A resubmitted early renewal is then charged twice, a gap the hash comparison has always had.
 	 *
 	 * @param WC_Order $current_order Current order in process_payment.
 	 * @param WC_Order $session_order The paid order named in the session.

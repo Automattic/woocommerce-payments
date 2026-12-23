@@ -14,7 +14,7 @@ import MissingOrderNotice from '..';
 import { Charge } from 'wcpay/types/charges';
 
 describe( 'MissingOrderNotice', () => {
-	test( 'offers a refund until the orderless charge is refunded', () => {
+	test( 'offers a refund until the orderless charge is refunded', async () => {
 		const onRefund = jest.fn();
 		const { rerender } = render(
 			<MissingOrderNotice
@@ -24,7 +24,10 @@ describe( 'MissingOrderNotice', () => {
 			/>
 		);
 
-		userEvent.click( screen.getByRole( 'button', { name: 'Refund' } ) );
+		await userEvent.click(
+			screen.getByRole( 'button', { name: 'Refund' } )
+		);
+
 		expect( onRefund ).toHaveBeenCalledTimes( 1 );
 
 		rerender(

@@ -5,8 +5,6 @@
  * @package WooCommerce\Payments\Tests
  */
 
-// phpcs:disable Generic.Files.OneObjectStructurePerFile.MultipleFound
-
 /**
  * Mock WC_Name_Your_Price function that returns WC_Name_Your_Price instance.
  */
@@ -20,8 +18,23 @@ function WC_Name_Your_Price() {  // phpcs:ignore WordPress.NamingConventions.Val
  * Mock class for test usage.
  */
 class WC_Name_Your_Price {
+	/**
+	 * Version for new instances. Null means an instance with no version set.
+	 *
+	 * @var string|null
+	 */
+	public static $mock_version = null;
+
+	/**
+	 * Version of this instance.
+	 *
+	 * @var string|null
+	 */
+	public $version;
+
 	public function __construct() {
-		$this->cart = new WC_Name_Your_Price_Cart();
+		$this->version = self::$mock_version;
+		$this->cart    = new WC_Name_Your_Price_Cart();
 	}
 }
 

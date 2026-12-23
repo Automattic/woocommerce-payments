@@ -5,12 +5,13 @@
  */
 import React from 'react';
 import { render, screen, within } from '@testing-library/react';
-import { userEvent as user } from 'jest-utils/user-event-timers';
+import userEvent from '@testing-library/user-event';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
 
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import BuyNowPayLaterSection from '..';
 import { store } from 'wcpay/data/settings';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
@@ -99,7 +100,7 @@ describe( 'BuyNowPayLaterSection', () => {
 		} );
 		expect( affirmCheckbox ).not.toBeChecked();
 
-		jest.useFakeTimers();
+		const user = setupUserWithFakeTimers();
 
 		try {
 			await user.click( affirmCheckbox );
@@ -153,7 +154,7 @@ describe( 'BuyNowPayLaterSection', () => {
 		expect( affirmCheckbox ).toBeInTheDocument();
 		expect( affirmCheckbox ).toBeChecked();
 
-		await user.click( affirmCheckbox );
+		await userEvent.click( affirmCheckbox );
 
 		expect( affirmCheckbox ).not.toBeChecked();
 		expect(

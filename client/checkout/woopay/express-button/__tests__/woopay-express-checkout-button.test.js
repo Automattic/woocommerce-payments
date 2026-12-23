@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
 import { WoopayExpressCheckoutButton } from '../woopay-express-checkout-button';
 import { expressCheckoutIframe } from '../express-checkout-iframe';
 import WCPayAPI from 'wcpay/checkout/api';
@@ -70,7 +71,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 
 	const useFakeClock = () => {
 		fakeClock = true;
-		jest.useFakeTimers();
+		return setupUserWithFakeTimers();
 	};
 
 	beforeEach( () => {
@@ -534,7 +535,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 	} );
 
 	test( 'should not call `expressCheckoutIframe` or request session data on button click when `isPreview` is true', async () => {
-		useFakeClock();
+		const user = useFakeClock();
 		render(
 			<WoopayExpressCheckoutButton
 				isPreview={ true }
@@ -548,12 +549,37 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		const expressButton = screen.queryByRole( 'link', {
 			name: 'WooPay',
 		} );
-		await userEvent.click( expressButton );
+		await user.click( expressButton );
 
 		await runPendingTimersAndPromises();
 		expect( request ).not.toHaveBeenCalled();
 		expect( expressCheckoutIframe ).not.toHaveBeenCalled();
 	} );
+
+	test.each( [
+		[ 'does not initialize', true, 0, false ],
+		[ 'initializes', false, 1, true ],
+	] )(
+		'%s first-party auth when `isPreview` is %s',
+		( _action, isPreview, expectedInitCalls, hasSessionConnect ) => {
+			const initSpy = jest.spyOn( WooPayFirstPartyAuth, 'init' );
+
+			render(
+				<WoopayExpressCheckoutButton
+					isPreview={ isPreview }
+					buttonSettings={ buttonSettings }
+					api={ api }
+					isProductPage={ false }
+					emailSelector="#email"
+				/>
+			);
+
+			expect( initSpy ).toHaveBeenCalledTimes( expectedInitCalls );
+			expect( Boolean( WooPayFirstPartyAuth.sessionConnect ) ).toBe(
+				hasSessionConnect
+			);
+		}
+	);
 
 	describe( 'Preferred Card Display', () => {
 		let getBoundingClientRectSpy;
@@ -782,7 +808,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 		} );
 
 		test( 'do not call `addToCart` on express button click on product page when validation fails', async () => {
-			useFakeClock();
+			const user = useFakeClock();
 			getConfig.mockImplementation( ( v ) => {
 				return v === 'isWoopayFirstPartyAuthEnabled' ? false : 'foo';
 			} );
@@ -804,7 +830,7 @@ describe( 'WoopayExpressCheckoutButton', () => {
 				name: 'WooPay',
 			} );
 
-			await userEvent.click( expressButton );
+			await user.click( expressButton );
 
 			expect( mockAddToCart ).not.toHaveBeenCalled();
 

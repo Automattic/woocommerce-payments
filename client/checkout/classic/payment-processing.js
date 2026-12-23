@@ -32,9 +32,13 @@ import {
 import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
 import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import { isStripeJsWaitError } from 'wcpay/checkout/utils/stripe-js-load';
+import {
+	getPaymentDetailsLoadingMessage,
+	isStripeJsWaitError,
+} from 'wcpay/checkout/utils/stripe-js-load';
 import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
 import {
+	announceWhenFieldsLoad,
 	clearStripeJsSlowNotice,
 	getBlockedMethodMessage,
 	restoreStripeJsSlowNotices as restoreNotices,
@@ -425,15 +429,11 @@ export async function mountStripePaymentElement(
  * @param {Object}        api              The API object.
  * @param {HTMLElement[]} domElements      The UPE elements to mount.
  * @param {string}        elementsLocation The location of the UPE elements.
- * @param {Function}      onMounted        Called with each element after its mount
- *                                         attempt, including boxes that were
- *                                         skipped.
  */
 export async function mountStripePaymentElements(
 	api,
 	domElements,
-	elementsLocation,
-	onMounted = () => {}
+	elementsLocation
 ) {
 	const cancelSlowNotice = startStripeJsSlowNotice( domElements );
 	try {
@@ -443,7 +443,6 @@ export async function mountStripePaymentElements(
 				domElement,
 				elementsLocation
 			);
-			onMounted( domElement );
 		}
 	} catch ( error ) {
 		// Only a failed wait for a Stripe.js that isn't ready is what the
@@ -570,6 +569,11 @@ export const processPayment = (
 				throw new Error( blockedMessage );
 			}
 			const { elements } = components;
+			// The fields don't exist yet: Stripe.js or the order review is still loading.
+			if ( ! elements ) {
+				announceWhenFieldsLoad();
+				throw new Error( getPaymentDetailsLoadingMessage() );
+			}
 
 			await validateElements( elements );
 			const paymentMethodObject = await createStripePaymentMethod(
@@ -618,6 +622,13 @@ export const processPayment = (
 
 	// Prevent WC Core default form submission (see woocommerce/assets/js/frontend/checkout.js) from happening.
 	return false;
+};
+
+/**
+ * Makes the next submission create a payment method, even if the last one never reached `processPayment()`.
+ */
+export const resetCheckoutCompleted = () => {
+	hasCheckoutCompleted = false;
 };
 
 export { isMissingRequiredAddressFieldsForBNPL };

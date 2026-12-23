@@ -8,7 +8,7 @@ import { initializeBnplSiteMessaging } from './stripe-element';
 import request from 'wcpay/checkout/utils/request';
 import { buildAjaxURL } from 'wcpay/utils/express-checkout';
 
-jQuery( async function ( $ ) {
+jQuery( function ( $ ) {
 	/**
 	 * Check for the existence of the `wcpayStripeSiteMessaging` variable on the window object.
 	 * This variable holds the configuration for Stripe site messaging and contains the following keys:
@@ -57,7 +57,21 @@ jQuery( async function ( $ ) {
 	const VARIATION_ID_SELECTOR = 'input[name="variation_id"]';
 
 	const quantityInput = $( QUANTITY_INPUT_SELECTOR );
-	const bnplPaymentMessageElement = await initializeBnplSiteMessaging();
+	// Stripe.js may arrive after WooCommerce's first events (the default variation, an early cart update), so
+	// the listeners below don't wait for the message. Until it exists, this stand-in keeps the last update
+	// asked for, which the message gets when it arrives.
+	let pendingMessageUpdate = null;
+	let bnplPaymentMessageElement = {
+		update: ( options ) => {
+			pendingMessageUpdate = options;
+		},
+	};
+	initializeBnplSiteMessaging().then( ( paymentMessageElement ) => {
+		bnplPaymentMessageElement = paymentMessageElement;
+		if ( pendingMessageUpdate ) {
+			paymentMessageElement?.update( pendingMessageUpdate );
+		}
+	} );
 	const hasVariations = Object.keys( productVariations ).length > 1;
 
 	/**
@@ -71,6 +85,10 @@ jQuery( async function ( $ ) {
 		const result = parseInt( value, 10 );
 		return isNaN( result ) ? 0 : result;
 	};
+
+	// The last amount and currency sent to the message. WooCommerce reports a variation change twice (the
+	// quantity `change` and `show_variation`), and each update makes Stripe fetch the message again.
+	let lastMessageUpdate = null;
 
 	/**
 	 * Updates the BNPL payment message displayed on the page.
@@ -92,10 +110,19 @@ jQuery( async function ( $ ) {
 		if ( totalAmount <= 0 || ! currency ) {
 			return;
 		}
-		await bnplPaymentMessageElement?.update( {
+		if (
+			lastMessageUpdate?.amount === totalAmount &&
+			lastMessageUpdate?.currency === currency
+		) {
+			return;
+		}
+		bnplPaymentMessageElement?.update( {
 			amount: totalAmount,
 			currency,
 		} );
+		// Set after the call, so an amount whose update failed is sent again, and without waiting in between:
+		// "Clear" asks for the same amount several times in a row.
+		lastMessageUpdate = { amount: totalAmount, currency };
 	};
 
 	/**
@@ -123,6 +150,33 @@ jQuery( async function ( $ ) {
 		);
 	};
 
+	/**
+	 * Whether any BNPL method accepts the price, answered from the amount ranges the page carries.
+	 * It is the check `wcpay_check_bnpl_availability` runs, without a round trip per change.
+	 *
+	 * @param {number} price The price, in the smallest currency unit.
+	 * @return {boolean|null} The answer, or null when the page carries no ranges (e.g. HTML cached before
+	 *                        they were added), so the server has to answer.
+	 */
+	const isBnplAvailableFromRanges = ( price ) => {
+		const { bnplAmountRanges } = window.wcpayStripeSiteMessaging;
+		if ( ! Array.isArray( bnplAmountRanges ) ) {
+			return null;
+		}
+
+		return bnplAmountRanges.some(
+			( { min, max } ) => price >= min && price <= max
+		);
+	};
+
+	const toggleBnplPaymentMessage = ( isAvailable ) => {
+		if ( isAvailable ) {
+			$( '#payment-method-message' ).slideDown();
+		} else {
+			$( '#payment-method-message' ).slideUp();
+		}
+	};
+
 	const isBnplAvailable = ( price, currency, country ) => {
 		return request(
 			buildAjaxURL(
@@ -141,6 +195,12 @@ jQuery( async function ( $ ) {
 
 	// Update BNPL message based on the quantity change
 	quantityInput.on( 'change', async ( event ) => {
+		// The cart's quantity inputs match the selector too, but there is no product amount to work with there.
+		// The cart updates its message on `updated_cart_totals`.
+		if ( isCart ) {
+			return;
+		}
+
 		let amount = baseProductAmount;
 		const variationId = $( VARIATION_ID_SELECTOR ).val();
 
@@ -155,36 +215,51 @@ jQuery( async function ( $ ) {
 		updateBnplPaymentMessage( amount, productCurrency, event.target.value );
 
 		// Check if changes in quantity/price affect BNPL availability and show/hide BNPL messaging accordingly.
+		const price = amount * event.target.value;
+		const isAvailable = isBnplAvailableFromRanges( price );
+		if ( isAvailable !== null ) {
+			toggleBnplPaymentMessage( isAvailable );
+			return;
+		}
+
 		try {
 			const response = await isBnplAvailable(
-				amount * event.target.value,
+				price,
 				productCurrency,
 				window.wcpayStripeSiteMessaging.country
 			);
-			if ( response.success && response.data.is_available ) {
-				$( '#payment-method-message' ).slideDown();
-			} else {
-				$( '#payment-method-message' ).slideUp();
-			}
+			toggleBnplPaymentMessage(
+				response.success && response.data.is_available
+			);
 		} catch {
 			// Do nothing.
 		}
 	} );
 
-	$( document.body ).on( 'updated_cart_totals', () => {
+	// WooCommerce re-renders the message container with the cart totals, and the server puts the total on it.
+	// The same container as last time means the totals were not re-rendered, so its total may be out of date.
+	let cartTotalContainer = document.getElementById(
+		'payment-method-message'
+	);
+
+	$( document.body ).on( 'updated_cart_totals', async () => {
+		const container = document.getElementById( 'payment-method-message' );
+		const isRerendered = container !== cartTotalContainer;
+		cartTotalContainer = container;
+		const renderedCartTotal = isRerendered && container?.dataset.cartTotal;
+
 		$( '#payment-method-message' ).before(
 			'<div class="pmme-loading"></div>'
 		);
 		$( '#payment-method-message' ).hide();
-		bnplGetCartTotal().then( ( response ) => {
-			window.wcpayStripeSiteMessaging.cartTotal = response.total;
-			initializeBnplSiteMessaging().then( () => {
-				setTimeout( () => {
-					$( '.pmme-loading' ).remove();
-					$( '#payment-method-message' ).show();
-					$( '#payment-method-message' ).addClass( 'pmme-updated' );
-				}, 1000 );
-			} );
+		window.wcpayStripeSiteMessaging.cartTotal =
+			renderedCartTotal || ( await bnplGetCartTotal() ).total;
+		initializeBnplSiteMessaging().then( () => {
+			setTimeout( () => {
+				$( '.pmme-loading' ).remove();
+				$( '#payment-method-message' ).show();
+				$( '#payment-method-message' ).addClass( 'pmme-updated' );
+			}, 1000 );
 		} );
 	} );
 
