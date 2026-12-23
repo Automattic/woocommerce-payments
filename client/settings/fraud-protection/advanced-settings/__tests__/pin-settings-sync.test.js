@@ -16,6 +16,7 @@ import {
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useSettings: jest.fn(),
+	useFraudPreventionProxySupport: () => [ false, jest.fn() ],
 	useCurrentProtectionLevel: jest.fn(),
 	useAdvancedFraudProtectionSettings: jest.fn(),
 } ) );

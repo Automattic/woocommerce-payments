@@ -1,12 +1,20 @@
-/** @format */
+/**
+ * @format
+ * @jest-environment ./tests/js/jest-environment-dataviews.js
+ */
 
 import React from 'react';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { downloadCSVFile } from '@woocommerce/csv-export';
 import { recordEvent } from 'tracks';
 
 import { expectPresetButtonBefore } from '../../test-helpers';
+import {
+	captureExpectedConsoleError,
+	installScopedBrowserClock,
+	overrideWindowMethod,
+} from 'jest-utils/browser-state';
 
 const mockCreateNotice = jest.fn();
 const mockSpeak = jest.fn();
@@ -22,13 +30,23 @@ const mockClickTimeAppliedDateFilterValue = {
 	operator: 'between',
 	value: [ '2026-05-01', '2026-05-31' ],
 };
-let consoleErrorSpy: jest.SpyInstance | undefined;
 
 declare const global: {
 	wcpaySettings?: typeof wcpaySettings;
 };
 
-let originalWcpaySettings: typeof wcpaySettings | undefined;
+let restoreSettings: () => void;
+let restorePrintClasses: () => void;
+let restorePrint: ( () => void ) | undefined;
+let restoreConsoleError: ( () => void ) | undefined;
+let browserClock: ReturnType< typeof installScopedBrowserClock > | undefined;
+
+const startBrowserClock = (
+	options?: Parameters< typeof installScopedBrowserClock >[ 0 ]
+) => {
+	browserClock = installScopedBrowserClock( options );
+	return browserClock;
+};
 
 jest.mock( '@wordpress/a11y', () => ( {
 	speak: ( message: string, politeness?: string ) =>
@@ -385,15 +403,26 @@ const expectRecordedTracksEvent = (
 };
 
 beforeEach( () => {
-	originalWcpaySettings = global.wcpaySettings;
-	global.wcpaySettings = {
+	restoreSettings = overrideWindowMethod( 'wcpaySettings', {
 		...( global.wcpaySettings ?? {} ),
 		accountDefaultCurrency: 'USD',
 		accountStatus: {
 			...( global.wcpaySettings?.accountStatus ?? {} ),
 		},
 		storeName: 'Aperture Store',
-	} as typeof wcpaySettings;
+	} );
+	const printClassAttributes = [
+		document.body,
+		document.documentElement,
+	].map( ( element ) => {
+		const classNames = element.getAttribute( 'class' );
+		return () =>
+			classNames === null
+				? element.removeAttribute( 'class' )
+				: element.setAttribute( 'class', classNames );
+	} );
+	restorePrintClasses = () =>
+		printClassAttributes.forEach( ( restore ) => restore() );
 	setBalanceReportIdentitySettings( {
 		businessName: 'Aperture Science LLC',
 		accountId: 'acct_wcpay_123',
@@ -406,22 +435,22 @@ beforeEach( () => {
 	mockSetBalanceDateFilterValue.mockReset();
 	mockRecordEvent.mockReset();
 	mockDateFilterProps.mockReset();
-	consoleErrorSpy = undefined;
 	mockBalanceDateFilterState();
 	mockBalanceSummaryState();
 } );
 
 afterEach( () => {
-	document.body.classList.remove( 'wcpay-reports-balance-print-context' );
-	document.documentElement.classList.remove(
-		'wcpay-reports-balance-print-context'
-	);
-	jest.useRealTimers();
-	jest.restoreAllMocks();
-	if ( originalWcpaySettings === undefined ) {
-		delete global.wcpaySettings;
-	} else {
-		global.wcpaySettings = originalWcpaySettings;
+	try {
+		cleanup();
+	} finally {
+		browserClock?.restore();
+		browserClock = undefined;
+		restoreConsoleError?.();
+		restoreConsoleError = undefined;
+		restorePrint?.();
+		restorePrint = undefined;
+		restorePrintClasses();
+		restoreSettings();
 	}
 } );
 
@@ -533,11 +562,13 @@ describe( 'BalanceReport', () => {
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Export' } )
 		);
+
 		expect( mockDownloadCSVFile ).not.toHaveBeenCalled();
 
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Reload report' } )
 		);
+
 		expect( onReload ).toHaveBeenCalledWith( period );
 	} );
 
@@ -600,7 +631,7 @@ describe( 'BalanceReport', () => {
 	} );
 
 	it( 'announces when Balance data finishes loading', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		mockBalanceSummaryState( {
 			summary: {},
 			isLoading: true,
@@ -617,7 +648,7 @@ describe( 'BalanceReport', () => {
 		expect( mockSpeak ).not.toHaveBeenCalled();
 
 		act( () => {
-			jest.advanceTimersByTime( 500 );
+			clock.advanceBy( 500 );
 		} );
 
 		expect( mockSpeak ).toHaveBeenCalledWith(
@@ -627,7 +658,7 @@ describe( 'BalanceReport', () => {
 	} );
 
 	it( 'does not announce a stale Balance load when the Date filter is cleared while loading', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		mockBalanceSummaryState( {
 			summary: {},
 			isLoading: true,
@@ -645,14 +676,14 @@ describe( 'BalanceReport', () => {
 		rerenderBalanceReport( rerender, { onReload: jest.fn() } );
 
 		act( () => {
-			jest.advanceTimersByTime( 500 );
+			clock.advanceBy( 500 );
 		} );
 
 		expect( mockSpeak ).not.toHaveBeenCalled();
 	} );
 
 	it( 'does not duplicate the alert announcement when Balance data fails to load', () => {
-		jest.useFakeTimers();
+		const clock = startBrowserClock();
 		mockBalanceSummaryState( {
 			summary: {},
 			isLoading: true,
@@ -670,7 +701,7 @@ describe( 'BalanceReport', () => {
 		expect( mockSpeak ).not.toHaveBeenCalled();
 
 		act( () => {
-			jest.advanceTimersByTime( 500 );
+			clock.advanceBy( 500 );
 		} );
 
 		expect( mockSpeak ).not.toHaveBeenCalled();
@@ -855,11 +886,19 @@ describe( 'BalanceReport', () => {
 		const chargesRow = screen.getByRole( 'row', {
 			name: /Total charges captured/,
 		} );
-		expect(
-			screen.getByRole( 'row', {
-				name: /Total charges captured 8 items/,
-			} )
-		).toBe( chargesRow );
+		// Reproduce the positioning from WordPress admin's common.css so
+		// jsdom keeps the label and screen-reader count separated.
+		const screenReaderStyles = document.createElement( 'style' );
+		screenReaderStyles.textContent =
+			'.screen-reader-text { position: absolute; }';
+		document.head.append( screenReaderStyles );
+		try {
+			expect( chargesRow ).toHaveAccessibleName(
+				/Total charges captured 8 items/
+			);
+		} finally {
+			screenReaderStyles.remove();
+		}
 		expect( within( chargesRow ).getByText( '8' ) ).toHaveAttribute(
 			'aria-hidden',
 			'true'
@@ -939,10 +978,12 @@ describe( 'BalanceReport', () => {
 	} );
 
 	it( 'surfaces a notice when CSV generation fails', async () => {
-		consoleErrorSpy = jest
-			.spyOn( console, 'error' )
-			.mockImplementation( () => undefined );
 		const error = new Error( 'download failed' );
+		const diagnostic = captureExpectedConsoleError(
+			'Balance CSV export failed:',
+			error
+		);
+		restoreConsoleError = diagnostic.restore;
 		mockDownloadCSVFile.mockImplementationOnce( () => {
 			throw error;
 		} );
@@ -955,20 +996,16 @@ describe( 'BalanceReport', () => {
 
 		expect( mockCreateNotice ).toHaveBeenCalledWith(
 			'error',
-			expect.stringContaining( 'problem generating' )
+			'There was a problem generating your export.'
 		);
-		expect( consoleErrorSpy ).toHaveBeenCalledWith(
-			'Balance CSV export failed:',
-			error
-		);
+		expect( diagnostic.calls ).toStrictEqual( [
+			[ 'Balance CSV export failed:', error ],
+		] );
 	} );
 
 	it( 'invokes the browser print preview from the Print button', async () => {
 		const print = jest.fn();
-		Object.defineProperty( window, 'print', {
-			configurable: true,
-			value: print,
-		} );
+		restorePrint = overrideWindowMethod( 'print', print );
 
 		renderBalanceReport( { onReload: jest.fn() } );
 
@@ -1330,8 +1367,10 @@ describe( 'BalanceReport Tracks', () => {
 	] )(
 		'records $name with the stable Balance date-filter reference date',
 		async ( { hasDateFilterValue, isInitialApply } ) => {
-			jest.useFakeTimers();
-			jest.setSystemTime( new Date( '2026-06-15T12:00:00.000Z' ) );
+			startBrowserClock( {
+				dateOnly: true,
+				now: Date.parse( '2026-06-15T12:00:00.000Z' ),
+			} );
 			const stableNow = new Date( '2026-05-15T12:00:00.000Z' );
 			mockBalanceDateFilterState( {
 				hasDateFilterValue,
@@ -1432,13 +1471,11 @@ describe( 'BalanceReport Tracks', () => {
 				screen.queryByRole( 'button', { name: label } )
 			).not.toBeInTheDocument();
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
@@ -1458,14 +1495,16 @@ describe( 'BalanceReport Tracks', () => {
 				'Last 7 days'
 			);
 
-			jest.useFakeTimers();
+			const clock = installScopedBrowserClock( {
+				dateOnly: true,
+				now: Date.parse( '2026-05-15T12:00:00.000Z' ),
+			} );
 			try {
-				jest.setSystemTime( new Date( '2026-05-15T12:00:00.000Z' ) );
 				act( () => {
 					presetButton.click();
 				} );
 			} finally {
-				jest.useRealTimers();
+				clock.restore();
 			}
 
 			expect( mockSetBalanceDateFilterValue ).toHaveBeenCalledWith(
@@ -1503,13 +1542,11 @@ describe( 'BalanceReport Tracks', () => {
 				{ onReload: jest.fn() }
 			);
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const presetButton = await within( filterPopover ).findByRole(
 				'button',
@@ -1546,13 +1583,11 @@ describe( 'BalanceReport Tracks', () => {
 			onReload,
 		} );
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'button', {
-					name: /Date between \(inc\):/,
-				} )
-			);
-		} );
+		await userEvent.click(
+			screen.getByRole( 'button', {
+				name: /Date between \(inc\):/,
+			} )
+		);
 		let filterPopover = await screen.findByRole( 'dialog' );
 		expect(
 			within( filterPopover ).getByRole( 'button', {
@@ -1613,13 +1648,11 @@ describe( 'BalanceReport Tracks', () => {
 				onReload,
 			} );
 
-			await act( async () => {
-				await userEvent.click(
-					screen.getByRole( 'button', {
-						name: /Date between \(inc\):/,
-					} )
-				);
-			} );
+			await userEvent.click(
+				screen.getByRole( 'button', {
+					name: /Date between \(inc\):/,
+				} )
+			);
 			const filterPopover = await screen.findByRole( 'dialog' );
 			const nativePreset = within( filterPopover ).getByRole( 'button', {
 				name: nativeLabel,
@@ -1632,16 +1665,19 @@ describe( 'BalanceReport Tracks', () => {
 			);
 
 			await userEvent.click( nativePreset );
+
 			expect( nativePreset ).toHaveAttribute( 'aria-pressed', 'true' );
 
-			jest.useFakeTimers();
+			const clock = installScopedBrowserClock( {
+				dateOnly: true,
+				now: now.getTime(),
+			} );
 			try {
-				jest.setSystemTime( now );
 				act( () => {
 					customPreset.click();
 				} );
 			} finally {
-				jest.useRealTimers();
+				clock.restore();
 			}
 
 			mockBalanceDateFilterState( { value: customValue } );

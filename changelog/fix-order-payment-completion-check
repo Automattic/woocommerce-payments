@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Improve how repeated payment confirmations are handled for orders.

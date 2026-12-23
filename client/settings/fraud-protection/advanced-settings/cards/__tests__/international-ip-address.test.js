@@ -2,124 +2,120 @@
  * External dependencies
  */
 import React from 'react';
-import { render } from '@testing-library/react';
+import { getDefaultNormalizer, within } from '@testing-library/react';
+
 /**
  * Internal dependencies
  */
-import FraudPreventionSettingsContext from '../../context';
 import InternationalIPAddressRuleCard from '../international-ip-address';
+import { renderRule, sellingLocations } from 'jest-utils/fraud-protection';
+
+const renderCard = ( mode, { enabled, block }, countryCodes ) => {
+	global.wcSettings = sellingLocations( mode, countryCodes );
+	const { container } = renderRule( <InternationalIPAddressRuleCard />, {
+		international_ip_address: { enabled, block },
+	} );
+	return within( container );
+};
 
 describe( 'International IP address card', () => {
-	const settings = {
-		international_ip_address: {
-			enabled: false,
-			block: false,
-		},
-	};
-	const setSettings = jest.fn();
-	const contextValue = {
-		protectionSettingsUI: settings,
-		setProtectionSettingsUI: setSettings,
-		isDirty: false,
-		setIsDirty: jest.fn(),
-	};
-	global.wcSettings = {
-		admin: {
-			preloadSettings: {
-				general: {
-					woocommerce_allowed_countries: 'all',
-					woocommerce_all_except_countries: [],
-					woocommerce_specific_allowed_countries: [],
-				},
-			},
-		},
-		countries: {
-			CA: 'Canada',
-			US: 'United States',
-		},
-	};
-	global.wcpaySettings = {
-		featureFlags: {
-			isFRTReviewFeatureActive: false,
-		},
-	};
+	const originalWcSettings = global.wcSettings;
+	const originalWcpaySettings = global.wcpaySettings;
+	const toggleName = 'Enable International IP Address filter';
+	const disabledMessage =
+		"This filter is disabled because you're currently selling to all countries.";
 
-	test( 'renders correctly when woocommerce_allowed_countries is all', () => {
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<InternationalIPAddressRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
+	beforeEach( () => {
+		global.wcpaySettings = {
+			...originalWcpaySettings,
+			featureFlags: { isFRTReviewFeatureActive: false },
+		};
 	} );
 
-	test( 'renders correctly when woocommerce_allowed_countries is specific', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'CA', 'US' ];
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<InternationalIPAddressRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
+	afterEach( () => {
+		global.wcSettings = originalWcSettings;
+		global.wcpaySettings = originalWcpaySettings;
 	} );
 
-	test( 'renders correctly when woocommerce_allowed_countries is all_except', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'all_except';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_all_except_countries =
-			[ 'CA', 'US' ];
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<InternationalIPAddressRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
+	test( 'explains why the filter is unavailable when selling to all countries', () => {
+		const card = renderCard( 'all', { enabled: false, block: false } );
+
+		expect(
+			card.getByRole( 'heading', { name: 'International IP Address' } )
+		).toBeVisible();
+		expect( card.getByText( disabledMessage ) ).toBeVisible();
+		expect(
+			card.queryByRole( 'checkbox', { name: toggleName } )
+		).not.toBeInTheDocument();
+		expect(
+			card.queryByText( 'Information notice' )
+		).not.toBeInTheDocument();
 	} );
 
-	test( 'renders correctly when enabled', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'CA', 'US' ];
-		settings.international_ip_address.enabled = true;
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<InternationalIPAddressRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-	} );
+	test.each( [
+		[
+			'specific',
+			false,
+			false,
+			'Orders from outside of the following countries will be screened by the filter:',
+		],
+		[
+			'all_except',
+			false,
+			false,
+			'Orders from the following countries will be screened by the filter:',
+		],
+		[
+			'specific',
+			true,
+			false,
+			'Orders from outside of the following countries will be screened by the filter:',
+		],
+		[
+			'specific',
+			true,
+			true,
+			'Orders from outside of the following countries will be blocked by the filter:',
+		],
+		[
+			'specific',
+			false,
+			true,
+			'Orders from outside of the following countries will be blocked by the filter:',
+		],
+	] )(
+		'shows the %s rule with enabled set to %s and block set to %s',
+		( mode, enabled, block, message ) => {
+			const card = renderCard( mode, { enabled, block }, [ 'CA', 'US' ] );
+			const toggle = card.getByRole( 'checkbox', { name: toggleName } );
 
-	test( 'renders correctly when enabled and checked', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'CA', 'US' ];
-		settings.international_ip_address.enabled = true;
-		settings.international_ip_address.block = true;
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<InternationalIPAddressRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-	} );
-
-	test( 'renders like disabled when checked, but not enabled', () => {
-		global.wcSettings.admin.preloadSettings.general.woocommerce_allowed_countries =
-			'specific';
-		global.wcSettings.admin.preloadSettings.general.woocommerce_specific_allowed_countries =
-			[ 'CA', 'US' ];
-		settings.international_ip_address.enabled = false;
-		settings.international_ip_address.block = true;
-		const { container } = render(
-			<FraudPreventionSettingsContext.Provider value={ contextValue }>
-				<InternationalIPAddressRuleCard />
-			</FraudPreventionSettingsContext.Provider>
-		);
-		expect( container ).toMatchSnapshot();
-	} );
+			if ( enabled ) {
+				expect( toggle ).toBeChecked();
+			} else {
+				expect( toggle ).not.toBeChecked();
+			}
+			expect( toggle ).toHaveAccessibleDescription(
+				/This filter screens for IP addresses .*outside of your supported countries/
+			);
+			expect(
+				card.getByRole( 'link', { name: /^IP addresses\b/ } )
+			).toHaveAttribute(
+				'href',
+				'https://simple.wikipedia.org/wiki/IP_address'
+			);
+			expect(
+				card.getByRole( 'link', { name: 'supported countries' } )
+			).toHaveAttribute(
+				'href',
+				'admin.php?page=wc-settings&tab=general'
+			);
+			const noticeText = card.getByText( message ).textContent;
+			expect( getDefaultNormalizer()( noticeText ) ).toBe(
+				`${ message } Canada, United States`
+			);
+			expect(
+				card.queryByText( disabledMessage )
+			).not.toBeInTheDocument();
+		}
+	);
 } );

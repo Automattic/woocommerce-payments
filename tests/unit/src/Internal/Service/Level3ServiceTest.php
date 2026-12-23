@@ -7,7 +7,6 @@
 
 namespace WCPay\Tests\Internal\Service;
 
-use ReflectionClass;
 use PHPUnit\Framework\MockObject\MockObject;
 use WC_Order;
 use WC_Order_Item_Product;
@@ -125,7 +124,6 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 		$with_fee = false,
 		$with_negative_price_product = false,
 		$quantity = 1,
-		$basket_size = 1,
 		$product_id = 30,
 		$variable = false
 	) {
@@ -162,11 +160,6 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 		if ( $with_negative_price_product ) {
 			$mock_items[] = $this->create_mock_item( 'Negative Product Price', $quantity, -18.99, 2.7, 42 );
 			$mock_items[] = $this->create_mock_item( 'Negative Product Price+Tax', $quantity, -18.99, -2.7, 42 );
-		}
-
-		if ( $basket_size > 1 ) {
-			// Keep the formely created item/fee and add duplicated items to the basket.
-			$mock_items = array_merge( $mock_items, array_fill( 0, $basket_size - count( $mock_items ), $mock_items[0] ) );
 		}
 
 		$this->mock_order( $mock_items, $shipping_postcode );
@@ -261,7 +254,7 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 			->willReturn( '94110' );
 
 		$this->mock_account->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
-		$this->mock_level_3_order( '98012', false, false, 1, 1, 30, true );
+		$this->mock_level_3_order( '98012', false, false, 1, 30, true );
 		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
 
 		$this->assertEquals( $expected_data, $level_3_data );
@@ -274,7 +267,7 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 			'shipping_amount'      => 3800,
 			'line_items'           => [
 				(object) [
-					'product_code'        => 123456789123,
+					'product_code'        => '123456789123',
 					'product_description' => 'Beanie with Logo',
 					'unit_cost'           => 1800,
 					'quantity'            => 1,
@@ -292,10 +285,11 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 			->willReturn( '94110' );
 
 		$this->mock_account->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
-		$this->mock_level_3_order( '98012', false, false, 1, 1, 123456789123456 );
+		$this->mock_level_3_order( '98012', false, false, 1, 123456789123456 );
 		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
 
 		$this->assertEquals( $expected_data, $level_3_data );
+		$this->assertSame( '123456789123', $level_3_data['line_items'][0]->product_code );
 	}
 
 	public function test_full_level3_data_with_fee() {
@@ -378,7 +372,7 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 			->willReturn( '94110' );
 
 		$this->mock_account->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
-		$this->mock_level_3_order( '98012', false, true, 1, 1 );
+		$this->mock_level_3_order( '98012', false, true );
 		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
 
 		$this->assertEquals( $expected_data, $level_3_data );
@@ -391,6 +385,11 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
 
 		$this->assertArrayNotHasKey( 'shipping_address_zip', $level_3_data );
+		$this->assertSame( '210', $level_3_data['merchant_reference'] ?? null );
+		$this->assertSame( '210', $level_3_data['customer_reference'] ?? null );
+		$this->assertSame( 3800, $level_3_data['shipping_amount'] );
+		$this->assertCount( 1, $level_3_data['line_items'] );
+		$this->assertSame( 'Beanie with Logo', $level_3_data['line_items'][0]->product_description );
 	}
 
 	public function test_us_customer_level_3_data() {
@@ -515,58 +514,45 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 		$this->assertEquals( $expected_data, $level_3_data );
 	}
 
-	public function test_level3_data_bundle() {
-		$items = (array) [
-			(object) [
-				'product_code'        => 'abcd',
-				'product_description' => 'product description',
-				'unit_cost'           => 1000,
-				'quantity'            => 4,
-				'tax_amount'          => 200,
-				'discount_amount'     => 500,
-			],
-			(object) [
-				'product_code'        => 'abcd',
-				'product_description' => 'product description',
-				'unit_cost'           => 5000,
-				'quantity'            => 3,
-				'tax_amount'          => 1000,
-				'discount_amount'     => 200,
-			],
-		];
-
-		// Use reflection to test the otherwise method.
-		$reflection = new ReflectionClass( Level3Service::class );
-		$method     = $reflection->getMethod( 'bundle_level3_data_from_items' );
-		$method->setAccessible( true );
-		$bundle_data = $method->invoke( $this->sut, $items );
-
-		$this->assertSame( $bundle_data->product_description, '2 more items' );
-
-		// total_unit_cost = sum( unit_cost * quantity ).
-		$this->assertSame( $bundle_data->unit_cost, 19000 );
-
-		// quantity of the bundle = 1.
-		$this->assertSame( $bundle_data->quantity, 1 );
-
-		// total_tax_amount = sum( tax_amount ).
-		$this->assertSame( $bundle_data->tax_amount, 1200 );
-
-		// total_discount_amount = sum( discount_amount ).
-		$this->assertSame( $bundle_data->discount_amount, 700 );
-	}
-
 	public function test_level3_data_bundle_for_orders_with_more_than_200_items() {
 		$this->mock_account->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
-		$this->mock_level_3_order( '98012', true, false, 1, 500 );
+
+		$product = new WC_Order_Item_Product();
+		$product->set_name( 'Beanie with Logo' );
+		$product->set_quantity( 4 );
+		$product->set_subtotal( '19' );
+		$product->set_total( '18' );
+		$product->set_total_tax( '2.7' );
+
+		$fee = new WC_Order_Item_Fee();
+		$fee->set_name( 'fee' );
+		$fee->set_total( '10' );
+		$fee->set_total_tax( '1.5' );
+
+		$discounted_product = new WC_Order_Item_Product();
+		$discounted_product->set_name( 'Discounted shirts' );
+		$discounted_product->set_quantity( 3 );
+		$discounted_product->set_subtotal( '150' );
+		$discounted_product->set_total( '143' );
+		$discounted_product->set_total_tax( '10' );
+
+		// Submitting only the first 200 lines of the remainder would drop 101 lines.
+		$items      = array_fill( 0, 500, $product );
+		$items[1]   = $fee;
+		$items[499] = $discounted_product;
+		$this->mock_order( $items, '98012' );
+
 		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
 
-		$this->assertSame( count( $level_3_data['line_items'] ), 200 );
+		$this->assertCount( 200, $level_3_data['line_items'] );
 
-		$bundled_data = end( $level_3_data['line_items'] );
-
-		$this->assertSame( $bundled_data->product_description, '301 more items' );
-		$this->assertLessThanOrEqual( 12, strlen( $bundled_data->product_code ) );
+		$bundle = $level_3_data['line_items'][199];
+		$this->assertSame( '301 more items', $bundle->product_description );
+		$this->assertLessThanOrEqual( 12, strlen( $bundle->product_code ) );
+		$this->assertSame( 585000.0, $bundle->unit_cost );
+		$this->assertSame( 1, $bundle->quantity );
+		$this->assertSame( 82000, $bundle->tax_amount );
+		$this->assertSame( 30700, $bundle->discount_amount );
 	}
 
 	public function test_unit_cost_rounded_up_is_balanced_with_a_discount() {
@@ -624,6 +610,32 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( [], $level_3_data );
 	}
 
+	public function test_zero_quantity_items_are_left_out() {
+		$this->mock_account->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
+
+		$mock_items   = [];
+		$mock_items[] = $this->create_mock_item( 'Beanie', 1, 18, 0, 30 );
+		$mock_items[] = $this->create_mock_item( 'Removed', 0, 0, 0, 31 );
+		$this->mock_order( $mock_items, '98012' );
+
+		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
+
+		$this->assertCount( 1, $level_3_data['line_items'] );
+		$this->assertSame( '30', $level_3_data['line_items'][0]->product_code );
+	}
+
+	public function test_no_level3_data_when_a_zero_quantity_item_carries_money() {
+		$this->mock_account->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
+
+		$mock_items   = [];
+		$mock_items[] = $this->create_mock_item( 'Beanie', 0, 18, 2.7, 30 );
+		$this->mock_order( $mock_items, '98012' );
+
+		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
+
+		$this->assertSame( [], $level_3_data );
+	}
+
 	public function test_no_level3_data_when_an_order_without_items_charges_more_than_shipping() {
 		$this->mock_account->method( 'get_account_country' )->willReturn( Country_Code::UNITED_STATES );
 		$this->mock_order( [], '98012', 5 + 38 );
@@ -674,30 +686,32 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 
 	public function provider_level3_data_stripe_rejects() {
 		return [
-			'no line items'         => [
+			'no line items'                           => [
 				function () {
 					return [ 'shipping_amount' => 3800 ];
 				},
 			],
-			'negative shipping'     => [
+			'negative shipping with a balanced total' => [
 				function ( $level3_data ) {
-					$level3_data['shipping_amount'] = -100;
+					// Offset the shipping change to keep the order total at 5870 cents.
+					$level3_data['shipping_amount']          = -100;
+					$level3_data['line_items'][0]->unit_cost = 5700;
 					return $level3_data;
 				},
 			],
-			'empty description'     => [
+			'empty description'                       => [
 				function ( $level3_data ) {
 					$level3_data['line_items'][0]->product_description = '';
 					return $level3_data;
 				},
 			],
-			'product code not text' => [
+			'null product code'                       => [
 				function ( $level3_data ) {
 					$level3_data['line_items'][0]->product_code = null;
 					return $level3_data;
 				},
 			],
-			'fractional unit cost'  => [
+			'fractional unit cost'                    => [
 				function ( $level3_data ) {
 					$level3_data['line_items'][0]->unit_cost = 1799.5;
 					return $level3_data;
@@ -715,9 +729,11 @@ class Level3ServiceTest extends WCPAY_UnitTestCase {
 
 		add_filter( 'wcpay_payment_request_level3_data', $break_level3_data );
 
-		$level_3_data = $this->sut->get_data_from_order( $this->order_id );
-
-		remove_filter( 'wcpay_payment_request_level3_data', $break_level3_data );
+		try {
+			$level_3_data = $this->sut->get_data_from_order( $this->order_id );
+		} finally {
+			remove_filter( 'wcpay_payment_request_level3_data', $break_level3_data );
+		}
 
 		$this->assertSame( [], $level_3_data );
 	}

@@ -1,0 +1,4 @@
+Significance: patch
+Type: dev
+
+PHPUnit tests: Make the extension-presence probes independent of WordPress bootstrap.

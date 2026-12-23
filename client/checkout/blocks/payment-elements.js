@@ -19,13 +19,20 @@ import {
 } from 'wcpay/utils/appearance-cache';
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import { useFingerprint } from './hooks';
+import { useFingerprint, useStripeJsLoadGuard } from './hooks';
+import { getStripeJsUnavailableMessage } from 'wcpay/checkout/utils/stripe-js-load';
 import { LoadableBlock } from 'wcpay/components/loadable';
 import PaymentProcessor from './payment-processor';
 import { getPaymentMethodTypes } from 'wcpay/checkout/utils/upe';
 
 const PaymentElements = ( { api, ...props } ) => {
 	const stripeForUPE = useStripeForUPE( api, props.paymentMethodId );
+	const gatewayId = props.upeMethods[ props.paymentMethodId ].gatewayId;
+	const isStripeJsSlow = useStripeJsLoadGuard( stripeForUPE, {
+		gatewayId,
+		isActive: props.activePaymentMethod === gatewayId,
+		onPaymentSetup: props.eventRegistration.onPaymentSetup,
+	} );
 	const containerRef = useRef( null );
 
 	const [ errorMessage, setErrorMessage ] = useState( null );
@@ -86,10 +93,20 @@ const PaymentElements = ( { api, ...props } ) => {
 		props.paymentMethodId,
 	] );
 
+	if ( isStripeJsSlow ) {
+		return (
+			<div className="wc-block-components-notices">
+				<StoreNotice status="error" isDismissible={ false }>
+					{ getStripeJsUnavailableMessage() }
+				</StoreNotice>
+			</div>
+		);
+	}
+
 	return (
 		<>
 			<LoadableBlock
-				isLoading={ ! appearance || ! stripeForUPE }
+				isLoading={ ! stripeForUPE || ! appearance }
 				numLines={ 3 }
 			>
 				<Elements

@@ -30,8 +30,6 @@ class WC_Helper_Order {
 			WC_Helper_Product::delete_product( $item['product_id'] );
 		}
 
-		WC_Helper_Shipping::delete_simple_flat_rate();
-
 		// Delete the order post.
 		$order->delete( true );
 	}
@@ -64,8 +62,6 @@ class WC_Helper_Order {
 			$product = WC_Helper_Product::create_simple_product();
 		}
 
-		WC_Helper_Shipping::create_simple_flat_rate();
-
 		$order_data = [
 			'status'        => Order_Status::PENDING,
 			'customer_id'   => $customer_id,
@@ -75,8 +71,18 @@ class WC_Helper_Order {
 			'total'         => '',
 		];
 
-		$_SERVER['REMOTE_ADDR'] = '127.0.0.1'; // Required, else wc_create_order throws an exception.
-		$order                  = wc_create_order( $order_data );
+		$had_remote_address      = array_key_exists( 'REMOTE_ADDR', $_SERVER );
+		$original_remote_address = $_SERVER['REMOTE_ADDR'] ?? null;
+		$_SERVER['REMOTE_ADDR']  = '127.0.0.1';
+		try {
+			$order = wc_create_order( $order_data );
+		} finally {
+			if ( $had_remote_address ) {
+				$_SERVER['REMOTE_ADDR'] = $original_remote_address;
+			} else {
+				unset( $_SERVER['REMOTE_ADDR'] );
+			}
+		}
 
 		// Add order products.
 		$item = new WC_Order_Item_Product();
