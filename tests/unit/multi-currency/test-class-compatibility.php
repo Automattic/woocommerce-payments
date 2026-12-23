@@ -5,7 +5,17 @@
  * @package WooCommerce\Payments\Tests
  */
 
+use WCPay\Constants\Currency_Code;
 use WCPay\MultiCurrency\Compatibility;
+use WCPay\MultiCurrency\Compatibility\WooCommerceBookings;
+use WCPay\MultiCurrency\Compatibility\WooCommerceDeposits;
+use WCPay\MultiCurrency\Compatibility\WooCommerceFedEx;
+use WCPay\MultiCurrency\Compatibility\WooCommerceNameYourPrice;
+use WCPay\MultiCurrency\Compatibility\WooCommercePointsAndRewards;
+use WCPay\MultiCurrency\Compatibility\WooCommercePreOrders;
+use WCPay\MultiCurrency\Compatibility\WooCommerceProductAddOns;
+use WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions;
+use WCPay\MultiCurrency\Compatibility\WooCommerceUPS;
 use WCPay\MultiCurrency\Currency;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyLocalizationInterface;
 use WCPay\MultiCurrency\MultiCurrency;
@@ -60,13 +70,22 @@ class WCPay_Multi_Currency_Compatibility_Tests extends WCPAY_UnitTestCase {
 		$this->compatibility = new Compatibility( $this->mock_multi_currency, $this->mock_utils );
 	}
 
-	public function test_init_compatibility_classes_does_not_add_classes_if_one_enabled_currencies() {
+	public function tear_down() {
+		wc_clear_notices();
+		WC_Name_Your_Price::$mock_version = null;
+		parent::tear_down();
+	}
+
+	public function test_init_compatibility_classes_adds_only_the_subscriptions_class_if_one_enabled_currency() {
 		$this->mock_multi_currency
 			->method( 'get_enabled_currencies' )
 			->willReturn( [ 'USD' ] );
 
 		$this->compatibility->init_compatibility_classes();
-		$this->assertEquals( 0, count( $this->compatibility->get_compatibility_classes() ) );
+		$classes = $this->compatibility->get_compatibility_classes();
+
+		$this->assertCount( 1, $classes );
+		$this->assertInstanceOf( 'WCPay\MultiCurrency\Compatibility\WooCommerceSubscriptions', $classes[0] );
 	}
 
 	public function test_init_compatibility_classes_adds_classes_if_enabled_currencies() {
@@ -75,11 +94,50 @@ class WCPay_Multi_Currency_Compatibility_Tests extends WCPAY_UnitTestCase {
 			->willReturn( [ 'USD', 'EUR' ] );
 
 		$this->compatibility->init_compatibility_classes();
-		$this->assertGreaterThan( 0, count( $this->compatibility->get_compatibility_classes() ) );
+		$classes = array_map( 'get_class', $this->compatibility->get_compatibility_classes() );
+
+		$this->assertEqualsCanonicalizing(
+			[
+				WooCommerceBookings::class,
+				WooCommerceDeposits::class,
+				WooCommerceFedEx::class,
+				WooCommerceNameYourPrice::class,
+				WooCommercePointsAndRewards::class,
+				WooCommercePreOrders::class,
+				WooCommerceProductAddOns::class,
+				WooCommerceSubscriptions::class,
+				WooCommerceUPS::class,
+			],
+			$classes
+		);
 	}
 
 	public function test_should_convert_coupon_amount_return_true_on_null_coupon() {
 		$this->assertTrue( $this->compatibility->should_convert_coupon_amount( null ) );
+	}
+
+	public function test_should_convert_coupon_min_max_amount_return_true_on_null_coupon() {
+		$this->assertTrue( $this->compatibility->should_convert_coupon_min_max_amount( null ) );
+	}
+
+	public function test_should_convert_coupon_min_max_amount_passes_coupon_to_filter() {
+		$coupon          = new WC_Coupon();
+		$filtered_coupon = null;
+		$skip_conversion = function ( $_unused_should_convert, $coupon_arg ) use ( &$filtered_coupon ) {
+			$filtered_coupon = $coupon_arg;
+			return false;
+		};
+
+		// Without a callback, the amounts are converted.
+		$this->assertTrue( $this->compatibility->should_convert_coupon_min_max_amount( $coupon ) );
+
+		// A callback receives the coupon and can skip the conversion.
+		add_filter( 'wcpay_multi_currency_should_convert_coupon_min_max_amount', $skip_conversion, 10, 2 );
+		$should_convert = $this->compatibility->should_convert_coupon_min_max_amount( $coupon );
+		remove_filter( 'wcpay_multi_currency_should_convert_coupon_min_max_amount', $skip_conversion, 10 );
+
+		$this->assertFalse( $should_convert );
+		$this->assertSame( $coupon, $filtered_coupon );
 	}
 
 	public function test_should_convert_product_price_return_true_on_null_product() {
@@ -245,5 +303,111 @@ class WCPay_Multi_Currency_Compatibility_Tests extends WCPAY_UnitTestCase {
 
 		// Arrange: Remove our filter.
 		remove_all_filters( MultiCurrency::FILTER_PREFIX . 'should_disable_currency_switching' );
+	}
+
+	/**
+	 * @dataProvider provider_name_your_price_removal_filter
+	 */
+	public function test_init_compatibility_classes_hooks_name_your_price_removal_only_when_items_are_converted( $version, $enabled_currencies, $expected_priority ) {
+		WC_Name_Your_Price::$mock_version = $version;
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( $enabled_currencies );
+
+		$this->compatibility->init_compatibility_classes();
+
+		$this->assertSame( $expected_priority, has_filter( 'woocommerce_pre_remove_cart_item_from_session', [ $this->compatibility, 'maybe_remove_name_your_price_cart_item' ] ) );
+	}
+
+	public function provider_name_your_price_removal_filter() {
+		return [
+			'before 4.0, two currencies'          => [ '3.8.3', [ 'USD', 'EUR' ], 10 ],
+			'before 4.0, only the store currency' => [ '3.8.3', [ 'USD' ], false ],
+			'from 4.0, two currencies'            => [ '4.0.0', [ 'USD', 'EUR' ], 10 ],
+			'from 4.0, only the store currency'   => [ '4.0.0', [ 'USD' ], 10 ],
+			'from 4.0, Multi-Currency off'        => [ '4.0.0', [], false ],
+		];
+	}
+
+	public function test_maybe_remove_name_your_price_cart_item_removes_item_whose_currency_is_not_enabled() {
+		$product = WC_Helper_Product::create_simple_product();
+		$product->set_name( 'Donation' );
+		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::JAPANESE_YEN ], Currency_Code::UNITED_STATES_DOLLAR );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
+
+		$remove = $this->compatibility->maybe_remove_name_your_price_cart_item( false, 'key', $cart_item, $product );
+
+		$this->assertTrue( $remove );
+		$this->assertStringStartsWith( 'Donation was removed from your cart', wc_get_notices( 'notice' )[0]['notice'] );
+	}
+
+	/**
+	 * @dataProvider provider_maybe_remove_name_your_price_cart_item_keeps_item
+	 */
+	public function test_maybe_remove_name_your_price_cart_item_keeps_item( $cart_item ) {
+		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO ], Currency_Code::UNITED_STATES_DOLLAR );
+
+		$remove = $this->compatibility->maybe_remove_name_your_price_cart_item( false, 'key', $cart_item, WC_Helper_Product::create_simple_product() );
+
+		$this->assertFalse( $remove );
+		$this->assertSame( 0, wc_notice_count() );
+	}
+
+	public function provider_maybe_remove_name_your_price_cart_item_keeps_item() {
+		return [
+			'not a Name Your Price item'     => [ [] ],
+			'item currency enabled'          => [
+				[
+					'nyp_currency' => Currency_Code::EURO,
+					'nyp_original' => 25.0,
+				],
+			],
+			'item currency is the selection' => [
+				[
+					'nyp_currency' => Currency_Code::UNITED_STATES_DOLLAR,
+					'nyp_original' => 25.0,
+				],
+			],
+		];
+	}
+
+	public function test_maybe_remove_name_your_price_cart_item_keeps_item_in_selected_currency_that_is_not_enabled() {
+		$selected_currency = new Currency( WC_Payments::get_localization_service(), Currency_Code::EURO, 1 );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $selected_currency );
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( [] );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
+
+		$this->assertFalse( $this->compatibility->maybe_remove_name_your_price_cart_item( false, 'key', $cart_item, WC_Helper_Product::create_simple_product() ) );
+	}
+
+	public function test_maybe_remove_name_your_price_cart_item_keeps_an_earlier_removal() {
+		$this->set_enabled_and_selected_currencies( [ Currency_Code::UNITED_STATES_DOLLAR, Currency_Code::EURO ], Currency_Code::UNITED_STATES_DOLLAR );
+		$cart_item = [
+			'nyp_currency' => Currency_Code::EURO,
+			'nyp_original' => 25.0,
+		];
+
+		$this->assertTrue( $this->compatibility->maybe_remove_name_your_price_cart_item( true, 'key', $cart_item, WC_Helper_Product::create_simple_product() ) );
+		$this->assertSame( 0, wc_notice_count() );
+	}
+
+	/**
+	 * Sets the currencies the Multi-Currency mock reports as enabled and selected.
+	 *
+	 * @param string[] $enabled_codes Enabled currency codes.
+	 * @param string   $selected_code Selected currency code.
+	 */
+	private function set_enabled_and_selected_currencies( array $enabled_codes, string $selected_code ) {
+		$enabled = [];
+		foreach ( $enabled_codes as $code ) {
+			$enabled[ $code ] = new Currency( WC_Payments::get_localization_service(), $code, 1 );
+		}
+
+		$this->mock_multi_currency->method( 'get_enabled_currencies' )->willReturn( $enabled );
+		$this->mock_multi_currency->method( 'get_selected_currency' )->willReturn( $enabled[ $selected_code ] );
 	}
 }

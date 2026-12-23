@@ -5,14 +5,20 @@
 	display: flex;
 	flex-direction: column;
 
+	// Closed while Stripe builds the button (its iframe still lays out inside),
+	// so the page moves once, when the row is shown with a wallet in it.
 	#wcpay-express-checkout-element {
 		opacity: 0;
-		transition: all 0.3s ease-in-out;
+		transition: opacity 0.3s ease-in-out;
+		height: 0;
+		overflow: hidden;
 		min-height: 0;
 		margin: 0;
 
 		&.is-ready {
 			opacity: 1;
+			height: auto;
+			overflow: visible;
 
 			&:not( :first-child ) {
 				margin-top: 12px;

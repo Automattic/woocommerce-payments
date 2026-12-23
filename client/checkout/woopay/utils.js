@@ -2,6 +2,7 @@
  * Internal dependencies
  */
 import { getConfig } from 'wcpay/utils/checkout';
+import { isEmail } from 'wcpay/utils/email-validation';
 
 // Waits for the element to exist as in the Blocks checkout, sometimes the field is not immediately available.
 export const getTargetElement = ( selector ) => {
@@ -36,13 +37,69 @@ export const getTargetElement = ( selector ) => {
 };
 
 export const validateEmail = ( value ) => {
-	/* Borrowed from WooCommerce checkout.js with a slight tweak to add `{2,}` to the end and make the TLD at least 2 characters. */
-	/* eslint-disable */
-	const pattern = new RegExp(
-		/^([a-z\d!#$%&'*+\-\/=?^_`{|}~\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]+(\.[a-z\d!#$%&'*+\-\/=?^_`{|}~\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]+)*|"((([ \t]*\r\n)?[ \t]+)?([\x01-\x08\x0b\x0c\x0e-\x1f\x7f\x21\x23-\x5b\x5d-\x7e\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]|\\[\x01-\x09\x0b\x0c\x0d-\x7f\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]))*(([ \t]*\r\n)?[ \t]+)?")@(([a-z\d\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]|[a-z\d\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF][a-z\d\-._~\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]*[a-z\d\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])\.)+([a-z\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]|[a-z\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF][a-z\d\-._~\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]*[0-9a-z\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF]){2,}\.?$/i
-	);
-	/* eslint-enable */
-	return pattern.test( value );
+	if ( ! isEmail( value ) ) {
+		return false;
+	}
+
+	const [ localPart, domain ] = value.split( '@' );
+	if ( localPart.split( '.' ).includes( '' ) ) {
+		return false;
+	}
+
+	const domainWithoutTrailingDot = domain.endsWith( '.' )
+		? domain.slice( 0, -1 )
+		: domain;
+	const domainLabels = domainWithoutTrailingDot.split( '.' );
+	if (
+		domainLabels.some(
+			( label ) =>
+				! label || label.startsWith( '-' ) || label.endsWith( '-' )
+		)
+	) {
+		return false;
+	}
+
+	// Keep the two-character TLD check before skipping WooPay email entry.
+	const topLevelDomain = domainLabels[ domainLabels.length - 1 ];
+	return /^[a-z][a-z\d-]*[a-z\d]$/i.test( topLevelDomain );
+};
+
+/**
+ * Returns a WooPay redirect URL only when it is a WooPay checkout URL.
+ *
+ * Redirect URLs reach the checkout page through iframe messages, so they are
+ * checked before the page navigates to them: they must be the `/woopay/` page
+ * on the WooPay host, with a session key and no query args other than the
+ * ones WooPay adds, as WooPay builds them.
+ *
+ * @param {*} url The redirect URL to check.
+ *
+ * @return {string|null} The normalized URL, or null when it isn't a WooPay checkout URL.
+ */
+export const getWooPayRedirectUrl = ( url ) => {
+	try {
+		const parsedUrl = new URL( url );
+		const woopayOrigin = new URL( getConfig( 'woopayHost' ) ).origin;
+		const allowedArgs = [ 'platform_checkout_key', 'user_session' ];
+
+		if (
+			! [ 'https:', 'http:' ].includes( parsedUrl.protocol ) ||
+			parsedUrl.origin !== woopayOrigin ||
+			// A WooPay host configured with a trailing slash gives `//woopay/`.
+			parsedUrl.pathname.replace( /\/{2,}/g, '/' ) !== '/woopay/' ||
+			! parsedUrl.searchParams.get( 'platform_checkout_key' ) ||
+			// WooPay only adds these args.
+			[ ...parsedUrl.searchParams.keys() ].some(
+				( arg ) => ! allowedArgs.includes( arg )
+			)
+		) {
+			return null;
+		}
+
+		return parsedUrl.href;
+	} catch ( error ) {
+		return null;
+	}
 };
 
 export const appendRedirectionParams = ( woopayUrl ) => {

@@ -4,7 +4,14 @@
  * External dependencies
  */
 import React from 'react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import {
+	act,
+	cleanup,
+	render,
+	screen,
+	waitFor,
+	within,
+} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { recordEvent } from 'tracks';
 
@@ -15,6 +22,7 @@ import { ReportsPage } from '..';
 import { REPORTS_STORE_NAME as WCPAY_STORE_NAME } from 'wcpay/data/store-names';
 import { getQuery, updateQueryString } from '@woocommerce/navigation';
 import { useDispatch } from '@wordpress/data';
+import { overrideWindowMethod } from 'jest-utils/browser-state';
 
 jest.mock( 'tracks', () => ( {
 	recordEvent: jest.fn(),
@@ -139,9 +147,19 @@ declare const global: {
 	};
 };
 
+const reportPanel = ( name: 'Balance' | 'Fees' ) =>
+	within( screen.getByRole( 'tabpanel', { name } ) );
+
+const reloadReport = async ( name: 'Balance' | 'Fees' ) => {
+	await userEvent.click(
+		await reportPanel( name ).findByRole( 'button', { name: 'Reload' } )
+	);
+};
+
 describe( 'Reports page tabs', () => {
 	const invalidateResolution = jest.fn();
 	const invalidateResolutionForStoreSelector = jest.fn();
+	let restoreSettings: () => void;
 
 	const renderReportsPage = async ( props = {} ) => {
 		const result = render( <ReportsPage { ...props } /> );
@@ -156,16 +174,12 @@ describe( 'Reports page tabs', () => {
 	};
 
 	beforeEach( () => {
-		global.wcpaySettings = {
+		restoreSettings = overrideWindowMethod( 'wcpaySettings', {
 			accountDefaultCurrency: 'USD',
 			featureFlags: {},
 			fraudServices: [],
-		};
-		mockGetQuery.mockReturnValue( {} );
-		mockUpdateQueryString.mockClear();
-		recordEventMock.mockClear();
-		invalidateResolution.mockClear();
-		invalidateResolutionForStoreSelector.mockClear();
+		} );
+		mockGetQuery.mockReset().mockReturnValue( {} );
 		mockUseDispatch.mockImplementation( ( storeName ) => {
 			if ( WCPAY_STORE_NAME === storeName ) {
 				return {
@@ -175,6 +189,14 @@ describe( 'Reports page tabs', () => {
 			}
 			return {};
 		} );
+	} );
+
+	afterEach( () => {
+		try {
+			cleanup();
+		} finally {
+			restoreSettings();
+		}
 	} );
 
 	it( 'defaults to the Balance tab and renders Balance before Fees', async () => {
@@ -247,13 +269,7 @@ describe( 'Reports page tabs', () => {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
 
-		// TabPanel schedules an internal Ariakit tab update outside userEvent's
-		// act boundary, so this click needs a narrow wrapper.
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'tab', { name: 'Fees' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'tab', { name: 'Fees' } ) );
 
 		await waitFor( () => {
 			expect( mockUpdateQueryString ).toHaveBeenCalledWith(
@@ -293,13 +309,7 @@ describe( 'Reports page tabs', () => {
 		await renderReportsPage( {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
-		recordEventMock.mockClear();
-
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'tab', { name: 'Fees' } )
-			);
-		} );
+		await userEvent.click( screen.getByRole( 'tab', { name: 'Fees' } ) );
 
 		expect( recordEventMock ).toHaveBeenCalledWith(
 			'wcpay_reports_tab_change',
@@ -311,18 +321,11 @@ describe( 'Reports page tabs', () => {
 		await renderReportsPage( {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
-		recordEventMock.mockClear();
+		await userEvent.click( screen.getByRole( 'tab', { name: 'Balance' } ) );
 
-		await act( async () => {
-			await userEvent.click(
-				screen.getByRole( 'tab', { name: 'Balance' } )
-			);
-		} );
-
-		expect( recordEventMock ).not.toHaveBeenCalledWith(
-			'wcpay_reports_tab_change',
-			expect.anything()
-		);
+		expect(
+			recordEventMock.mock.calls.map( ( [ event ] ) => event )
+		).not.toContain( 'wcpay_reports_tab_change' );
 	} );
 
 	it( 'reloads the Balance tab in place by invalidating the active Balance period', async () => {
@@ -330,39 +333,37 @@ describe( 'Reports page tabs', () => {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
 
-		await userEvent.click(
-			screen.getByRole( 'button', { name: /Reload/i } )
-		);
+		await reloadReport( 'Balance' );
 
 		expect( invalidateResolution ).toHaveBeenCalledWith(
 			'getReportsBalanceSummary',
 			[
 				{
-					dateStart: activeBalancePeriod.start,
-					dateEnd: activeBalancePeriod.end,
+					dateStart: '2026-05-01T00:00:00.000Z',
+					dateEnd: '2026-05-20T23:59:59.999Z',
 					currency: 'usd',
 				},
 			]
 		);
 	} );
 
-	it( 'reloads the Balance tab with the currency the caller passed in', async () => {
+	it( 'reloads the Balance tab with the configured EUR currency', async () => {
 		global.wcpaySettings.accountDefaultCurrency = 'EUR';
 
 		await renderReportsPage( {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
 
-		await userEvent.click(
-			screen.getByRole( 'button', { name: /Reload/i } )
-		);
+		await reloadReport( 'Balance' );
 
 		expect( invalidateResolution ).toHaveBeenCalledWith(
 			'getReportsBalanceSummary',
 			[
-				expect.objectContaining( {
+				{
+					dateStart: '2026-05-01T00:00:00.000Z',
+					dateEnd: '2026-05-20T23:59:59.999Z',
 					currency: 'eur',
-				} ),
+				},
 			]
 		);
 	} );
@@ -374,16 +375,14 @@ describe( 'Reports page tabs', () => {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
 
-		await userEvent.click(
-			screen.getByRole( 'button', { name: /Reload/i } )
-		);
+		await reloadReport( 'Balance' );
 
 		expect( invalidateResolution ).toHaveBeenCalledWith(
 			'getReportsBalanceSummary',
 			[
 				{
-					dateStart: activeBalancePeriod.start,
-					dateEnd: activeBalancePeriod.end,
+					dateStart: '2026-05-01T00:00:00.000Z',
+					dateEnd: '2026-05-20T23:59:59.999Z',
 					currency: '',
 				},
 			]
@@ -397,9 +396,7 @@ describe( 'Reports page tabs', () => {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
 
-		await userEvent.click(
-			screen.getByRole( 'button', { name: /Reload/i } )
-		);
+		await reloadReport( 'Fees' );
 
 		expect( invalidateResolutionForStoreSelector ).toHaveBeenCalledWith(
 			'getReportsFees'
@@ -416,6 +413,8 @@ describe( 'Reports page tabs', () => {
 			now: new Date( '2026-05-06T12:00:00Z' ),
 		} );
 
-		expect( screen.getByText( 'Fees ledger table' ) ).toBeInTheDocument();
+		expect(
+			await reportPanel( 'Fees' ).findByText( 'Fees ledger table' )
+		).toBeInTheDocument();
 	} );
 } );

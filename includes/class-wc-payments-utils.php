@@ -12,6 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 use WCPay\Exceptions\{ Amount_Too_Small_Exception, API_Exception, Connection_Exception };
 use WCPay\Constants\Country_Code;
 use WCPay\Constants\Currency_Code;
+use WCPay\Constants\Payment_Method;
 use WCPay\PaymentMethods\Configs\Registry\PaymentMethodDefinitionRegistry;
 
 /**
@@ -191,7 +192,7 @@ class WC_Payments_Utils {
 	 * @param float  $amount   The base amount.
 	 * @param string $currency The currency for the amount.
 	 *
-	 * @return int The amount in cents.
+	 * @return int The amount in cents, or ±PHP_INT_MAX when it does not fit in an int.
 	 */
 	public static function prepare_amount( $amount, $currency = Currency_Code::UNITED_STATES_DOLLAR ): int {
 		$conversion_rate = 100;
@@ -200,7 +201,14 @@ class WC_Payments_Utils {
 			$conversion_rate = 1;
 		}
 
-		return (int) round( (float) $amount * $conversion_rate );
+		$converted_amount = round( (float) $amount * $conversion_rate );
+
+		// Casting a float outside the int range yields an arbitrary int. (float) PHP_INT_MAX is 2^63, hence >=.
+		if ( abs( $converted_amount ) >= PHP_INT_MAX ) {
+			return $converted_amount > 0 ? PHP_INT_MAX : -PHP_INT_MAX;
+		}
+
+		return (int) $converted_amount;
 	}
 
 	/**
@@ -966,6 +974,41 @@ class WC_Payments_Utils {
 	}
 
 	/**
+	 * Get the selected BNPL methods whose account capability is active.
+	 *
+	 * @param WC_Payment_Gateway_WCPay $gateway WooPayments gateway.
+	 * @return string[] Active BNPL payment method IDs.
+	 */
+	public static function get_active_bnpl_payment_method_ids( WC_Payment_Gateway_WCPay $gateway ): array {
+		$enabled_bnpl_methods = array_intersect(
+			$gateway->get_upe_enabled_payment_method_ids(),
+			Payment_Method::BNPL_PAYMENT_METHODS
+		);
+
+		if ( [] === $enabled_bnpl_methods ) {
+			return [];
+		}
+
+		$statuses           = $gateway->get_upe_enabled_payment_method_statuses();
+		$capability_key_map = $gateway->get_payment_method_capability_key_map();
+
+		return array_values(
+			array_filter(
+				$enabled_bnpl_methods,
+				static function ( $payment_method_id ) use ( $statuses, $capability_key_map ) {
+					$capability_key = $capability_key_map[ $payment_method_id ] ?? null;
+
+					if ( null === $capability_key ) {
+						return false;
+					}
+
+					return 'active' === ( $statuses[ $capability_key ]['status'] ?? null );
+				}
+			)
+		);
+	}
+
+	/**
 	 * Check if any BNPL method is available for a given country, currency, and price.
 	 *
 	 * @param array  $enabled_methods Array of enabled BNPL methods.
@@ -977,20 +1020,41 @@ class WC_Payments_Utils {
 	public static function is_any_bnpl_method_available( array $enabled_methods, string $country_code, string $currency_code, float $price ): bool {
 		$price_in_cents = $price;
 
-		foreach ( $enabled_methods as $method ) {
-			$limits = self::get_bnpl_limits_per_currency( $method );
-
-			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
-				$min_amount = $limits[ $currency_code ][ $country_code ]['min'];
-				$max_amount = $limits[ $currency_code ][ $country_code ]['max'];
-
-				if ( $price_in_cents >= $min_amount && $price_in_cents <= $max_amount ) {
-					return true;
-				}
+		foreach ( self::get_bnpl_amount_ranges( $enabled_methods, $country_code, $currency_code ) as $range ) {
+			if ( $price_in_cents >= $range['min'] && $price_in_cents <= $range['max'] ) {
+				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/**
+	 * Get the amount ranges the given BNPL methods accept for a country and currency.
+	 *
+	 * A price is eligible for BNPL when any range holds it (see `is_any_bnpl_method_available()`).
+	 * Methods without limits for the country and currency are left out.
+	 *
+	 * @param array  $enabled_methods Array of enabled BNPL methods.
+	 * @param string $country_code    Country code.
+	 * @param string $currency_code   Currency code.
+	 * @return array<int, array{min:int, max:int}> The ranges, in the smallest currency unit.
+	 */
+	public static function get_bnpl_amount_ranges( array $enabled_methods, string $country_code, string $currency_code ): array {
+		$ranges = [];
+
+		foreach ( $enabled_methods as $method ) {
+			$limits = self::get_bnpl_limits_per_currency( $method );
+
+			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
+				$ranges[] = [
+					'min' => $limits[ $currency_code ][ $country_code ]['min'],
+					'max' => $limits[ $currency_code ][ $country_code ]['max'],
+				];
+			}
+		}
+
+		return $ranges;
 	}
 
 	/**
@@ -1002,14 +1066,7 @@ class WC_Payments_Utils {
 	 * @return bool True if any BNPL method is available, false otherwise.
 	 */
 	public static function is_any_bnpl_supporting_country( array $enabled_methods, string $country_code, string $currency_code ): bool {
-		foreach ( $enabled_methods as $method ) {
-			$limits = self::get_bnpl_limits_per_currency( $method );
-			if ( isset( $limits[ $currency_code ][ $country_code ] ) ) {
-				return true;
-			}
-		}
-
-		return false;
+		return [] !== self::get_bnpl_amount_ranges( $enabled_methods, $country_code, $currency_code );
 	}
 
 	/**
@@ -1303,6 +1360,22 @@ class WC_Payments_Utils {
 	}
 
 	/**
+	 * Script dependencies every WooPayments bundle gets on this WordPress version, on top of its own.
+	 *
+	 * The bundles call `Object.hasOwn()` (in their webpack runtime) and `Array.prototype.at()`, which browsers
+	 * released before 2022 lack. Up to WordPress 6.3, `wp-polyfill` adds them to those browsers. From 6.4 it holds
+	 * nothing the bundles use, so they don't depend on it.
+	 *
+	 * Once WooPayments requires WordPress 6.4 or newer, this always returns an empty array: deprecate it then, and
+	 * drop its calls from the two `register_script_with_dependencies()` methods.
+	 *
+	 * @return string[] Script handles.
+	 */
+	public static function get_bundle_polyfill_dependencies(): array {
+		return version_compare( get_bloginfo( 'version' ), '6.4', '<' ) ? [ 'wp-polyfill' ] : [];
+	}
+
+	/**
 	 * Get the core request class name as WordPress 6.2 introduces a breaking namespace change.
 	 *
 	 * @see https://github.com/WordPress/wordpress-develop/commit/d7dd42d72fe5b10460072e7c78d36c130857e427
@@ -1429,6 +1502,196 @@ class WC_Payments_Utils {
 	}
 
 	/**
+	 * Returns the Stripe.js URL to load, which depends on the Dahlia feature flag.
+	 *
+	 * @return string
+	 */
+	public static function get_stripe_js_url(): string {
+		return WC_Payments_Features::is_stripe_js_dahlia_enabled()
+			? 'https://js.stripe.com/dahlia/stripe.js'
+			: 'https://js.stripe.com/v3/';
+	}
+
+	/**
+	 * Registers Stripe.js under the `stripe` handle.
+	 *
+	 * The WooCommerce Stripe Gateway registers Stripe.js under the same handle, so a store running both
+	 * plugins only loads it once, from whichever plugin registers first. With the Dahlia flag on, the URL
+	 * and the (empty) version match what that plugin registers, so either way the page gets the same tag.
+	 *
+	 * The origin check's off switch rides on the handle as an inline flag, so it reaches every page
+	 * that loads Stripe.js whichever plugin registered it.
+	 */
+	public static function register_stripe_js() {
+		wp_register_script(
+			'stripe',
+			self::get_stripe_js_url(),
+			[],
+			WC_Payments_Features::is_stripe_js_dahlia_enabled() ? null : '3.0',
+			true
+		);
+
+		// The same callable is added once, however many times the handle is registered on a request.
+		add_filter( 'wp_script_attributes', [ __CLASS__, 'maybe_load_stripe_js_async' ] );
+
+		/**
+		 * Filters whether checkout verifies that Stripe.js was served from js.stripe.com.
+		 *
+		 * Return false when a script optimizer rewrites the Stripe.js tag and the check blocks checkout.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool $enforce Whether to enforce the check. Default true.
+		 */
+		$enforce = apply_filters( 'wcpay_enforce_stripe_js_origin', true );
+
+		// Only a strict false turns the check off, so a callback returning nothing leaves it on.
+		if ( false !== $enforce ) {
+			return;
+		}
+
+		// Checkout, blocks and express checkout all register the handle on one request.
+		$flag   = 'window.wcpayStripeJsOriginCheckDisabled = true;';
+		$before = wp_scripts()->get_data( 'stripe', 'before' );
+		if ( is_array( $before ) && in_array( $flag, $before, true ) ) {
+			return;
+		}
+
+		wp_add_inline_script( 'stripe', $flag, 'before' );
+	}
+
+	/**
+	 * Adds `async` to the Stripe.js tag when only WooPayments bundles that wait for it need it.
+	 *
+	 * Stripe.js is a parser-blocking footer script, so the page's DOMContentLoaded (and, on product
+	 * pages, the gallery WooCommerce reveals then) waits for it to download and run. Our checkout,
+	 * express checkout, pay-later message and cart block bundles wait for `window.Stripe` themselves, so
+	 * they don't need that. Code that reads `window.Stripe` as soon as it runs, on DOMContentLoaded or in
+	 * a jQuery ready callback, can find it undefined with `async`, so the tag only changes when
+	 * stripe_js_dependents_wait_for_it() says nothing else relies on it.
+	 *
+	 * The pay for order and add payment method pages keep the blocking tag. A payment that needs 3D Secure
+	 * reloads them with the challenge in the URL fragment, which checkout removes at once, because it holds
+	 * the client secret. With a late Stripe.js, another reload before the challenge opens would lose it.
+	 *
+	 * WordPress passes enqueued tags through `wp_script_attributes` from version 6.4. On 6.0 to 6.3 the
+	 * filter never sees the tag, so Stripe.js stays parser-blocking there, as before.
+	 *
+	 * @param array|mixed $attributes The script tag's attributes.
+	 *
+	 * @return array|mixed The attributes, with `async` added to the Stripe.js tag when it is safe.
+	 */
+	public static function maybe_load_stripe_js_async( $attributes ) {
+		if (
+			! is_array( $attributes )
+			|| 'stripe-js' !== ( $attributes['id'] ?? null )
+			|| ! empty( $attributes['defer'] )
+			|| is_checkout_pay_page()
+			|| is_add_payment_method_page()
+		) {
+			return $attributes;
+		}
+
+		/**
+		 * Filters whether Stripe.js may load with `async` when only WooPayments scripts that wait for it need it.
+		 *
+		 * With `async`, `window.Stripe` can still be undefined when DOMContentLoaded and jQuery ready
+		 * callbacks run. Return false when custom code reads it then, or as soon as the code runs,
+		 * without declaring the `stripe` handle as a dependency. Dependents are checked when the Stripe.js
+		 * tag prints, so a script enqueued after that, for example after an early `wp_print_scripts()`
+		 * call, counts as undeclared. Only `true` allows `async`.
+		 *
+		 * @since 11.4.0
+		 *
+		 * @param bool $async Whether Stripe.js may load asynchronously. Default true.
+		 */
+		if ( true !== apply_filters( 'wcpay_stripe_js_async', true ) ) {
+			return $attributes;
+		}
+
+		if ( self::stripe_js_dependents_wait_for_it() ) {
+			$attributes['async'] = true;
+		}
+
+		return $attributes;
+	}
+
+	/**
+	 * Whether Stripe.js is on the page only for scripts that wait for `window.Stripe`.
+	 *
+	 * True when `stripe` is not enqueued by name, carries no loading strategy and no inline `after`
+	 * script, and every enqueued script that depends on it, directly or through other handles, waits for
+	 * it, with at least one WooPayments bundle depending on it directly.
+	 *
+	 * @return bool
+	 */
+	private static function stripe_js_dependents_wait_for_it(): bool {
+		$scripts = wp_scripts();
+
+		// WooPayments never enqueues `stripe` by name, so whoever did may need it before the page is parsed.
+		if ( in_array( 'stripe', $scripts->queue, true ) ) {
+			return false;
+		}
+
+		// Another plugin registered it with its own strategy: WordPress decides how that tag loads.
+		if ( ! empty( $scripts->get_data( 'stripe', 'strategy' ) ) || ! empty( $scripts->get_data( 'stripe', 'after' ) ) ) {
+			return false;
+		}
+
+		// WooPayments bundles: they reach Stripe through WCPayAPI, which waits for it. WooPayments adds no
+		// inline script to them, so one before or after them comes from other code that may read `window.Stripe`.
+		$woopayments_handles = [
+			'wcpay-upe-checkout',
+			'WCPAY_BLOCKS_CHECKOUT',
+			'WCPAY_EXPRESS_CHECKOUT_ECE',
+			'WCPAY_BNPL_SITE_MESSAGING',
+			'WCPAY_BNPL_CART_BLOCK',
+		];
+
+		// WooCommerce's cart block depends on every active payment method's script, so it reaches Stripe.js
+		// only through ours. WooCommerce adds its own translations before it, so only an inline `after` script
+		// counts there. The checkout block is left out on purpose: its payment form waits for Stripe.js (the
+		// express check runs first), and an `async` Stripe.js arrives later there, delaying the card form.
+		$woocommerce_handles = [ 'wc-cart-block-frontend' ];
+
+		$waiting = [];
+		$pending = [ 'stripe' ];
+		while ( $pending ) {
+			$handle = array_shift( $pending );
+			foreach ( $scripts->registered as $dependent => $script ) {
+				if ( isset( $waiting[ $dependent ] ) || ! in_array( $handle, (array) $script->deps, true ) ) {
+					continue;
+				}
+
+				// A script printed by handle (`wp_print_scripts( 'handle' )`) is never enqueued, only due to print.
+				if ( ! $scripts->query( $dependent, 'enqueued' ) && ! in_array( $dependent, $scripts->to_do, true ) ) {
+					continue;
+				}
+
+				if ( in_array( $dependent, $woopayments_handles, true ) ) {
+					$inline_positions = [ 'before', 'after' ];
+				} elseif ( 'stripe' !== $handle && in_array( $dependent, $woocommerce_handles, true ) ) {
+					$inline_positions = [ 'after' ];
+				} else {
+					return false;
+				}
+
+				foreach ( $inline_positions as $position ) {
+					if ( ! empty( $scripts->get_data( $dependent, $position ) ) ) {
+						return false;
+					}
+				}
+
+				$waiting[ $dependent ] = true;
+				$pending[]             = $dependent;
+			}
+		}
+
+		// Printed with nothing depending on it (`wp_print_scripts( 'stripe' )`): it is there for someone else.
+		return ! empty( $waiting );
+	}
+
+	/**
 	 * Returns the order the current pay-for-order request is allowed to read, if any.
 	 *
 	 * The `pay_for_order` capability cannot gate an order on its own: WooCommerce grants it to
@@ -1441,25 +1704,113 @@ class WC_Payments_Utils {
 		// Not get_query_var(): a secondary WP_Query left unreset would hide the routed request's
 		// own order. `??` because $wp is unset off a routed request, e.g. cron and WP-CLI.
 		global $wp;
-		$order = wc_get_order( absint( $wp->query_vars['order-pay'] ?? 0 ) );
 
-		// The ID comes from the URL, so it can resolve to a refund, which has no order key.
-		if ( ! $order instanceof WC_Order ) {
+		// WooCommerce reads `?order-pay=` on every page, but only its pay page checks who may see the order.
+		// Adding a payment method never pays one. Not is_add_payment_method_page(): any page with
+		// the My Account shortcode renders that form.
+		if ( is_wc_endpoint_url( 'add-payment-method' ) ) {
 			return null;
 		}
 
 		// phpcs:disable WordPress.Security.NonceVerification.Recommended -- reading the order key from a public pay-for-order link, not processing a form submission.
-		// is_string() first: wc_clean() hands back an array for ?key[]=x, and key_is_valid() fatals on one.
-		if ( ! isset( $_GET['key'] ) || ! is_string( $_GET['key'] ) ) {
-			return null;
-		}
-
-		if ( ! $order->key_is_valid( wc_clean( wp_unslash( $_GET['key'] ) ) ) ) {
-			return null;
-		}
+		$key = isset( $_GET['key'] ) ? wc_clean( wp_unslash( $_GET['key'] ) ) : null;
 		// phpcs:enable WordPress.Security.NonceVerification.Recommended
 
+		return self::get_authorized_pay_for_order( $wp->query_vars['order-pay'] ?? 0, $key );
+	}
+
+	/**
+	 * Returns the order a caller may pay, given the order ID and key from its payment link.
+	 *
+	 * For requests that carry the payment link's order ID and key in their own parameters
+	 * rather than in the routed URL. See get_authorized_order_from_payment_link() for why
+	 * the key is required.
+	 *
+	 * @param mixed $order_id The order ID from the payment link.
+	 * @param mixed $key      The order key from the payment link.
+	 *
+	 * @return WC_Order|null Null when the caller may not pay that order.
+	 */
+	public static function get_authorized_pay_for_order( $order_id, $key ): ?WC_Order {
+		// key_is_valid() fatals on anything but a string, and ?key[]=x arrives as an array.
+		if ( ! is_string( $key ) ) {
+			return null;
+		}
+
+		$order = wc_get_order( absint( $order_id ) );
+
+		// The ID comes from the caller, so it can resolve to a refund, which has no order key.
+		if ( ! $order instanceof WC_Order ) {
+			return null;
+		}
+
+		if ( ! $order->key_is_valid( $key ) ) {
+			return null;
+		}
+
 		return current_user_can( 'pay_for_order', $order->get_id() ) ? $order : null;
+	}
+
+	/**
+	 * Whether the visitor may see the billing details and total of an order they hold the payment link for.
+	 *
+	 * Follows WooCommerce's pay page, which shows a guest order's pay form without asking for
+	 * the email in the first minutes after the order is created, or when the merchant turns email
+	 * verification off. Its order-received page shows the billing details under the same rule.
+	 * Orders that no longer need payment get no pay form, so no details.
+	 *
+	 * @param WC_Order    $order          The order, already authorized by its key.
+	 * @param string|null $supplied_email The email the visitor proved on WooCommerce's verify form, if any.
+	 * @param bool        $if_unchecked   The answer when WooCommerce's email check is missing (before 8.6) or fails.
+	 *
+	 * @return bool
+	 */
+	public static function may_see_order_billing_details( WC_Order $order, ?string $supplied_email = null, bool $if_unchecked = false ): bool {
+		if ( current_user_can( 'read_private_shop_orders' ) ) {
+			return true;
+		}
+
+		if ( 0 !== get_current_user_id() && $order->get_customer_id() === get_current_user_id() ) {
+			return true;
+		}
+
+		if ( ! $order->needs_payment() ) {
+			return false;
+		}
+
+		try {
+			// WooCommerce 8.6+.
+			return ! \Automattic\WooCommerce\Internal\Utilities\Users::should_user_verify_order_email( $order->get_id(), $supplied_email, 'order-pay' );
+		} catch ( \Throwable $e ) {
+			// Users is internal to WooCommerce and may change, and its filters run third-party code.
+			return $if_unchecked;
+		}
+	}
+
+	/**
+	 * The email posted from WooCommerce's verify-email form, which shows the pay form on the same request.
+	 *
+	 * @return string|null Null when the request isn't a submission of that form.
+	 */
+	public static function get_email_from_verify_form(): ?string {
+		// phpcs:disable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- the nonce is only compared, the email is sanitized below.
+		$nonce        = wp_unslash( $_POST['check_submission'] ?? '' );
+		$posted_email = wp_unslash( $_POST['email'] ?? '' );
+		// phpcs:enable WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+
+		if ( ! is_string( $nonce ) ) {
+			return null;
+		}
+
+		if ( ! is_string( $posted_email ) ) {
+			return null;
+		}
+
+		if ( ! wp_verify_nonce( $nonce, 'wc_verify_email' ) ) {
+			return null;
+		}
+
+		return sanitize_email( $posted_email );
 	}
 
 	/**
@@ -1478,6 +1829,26 @@ class WC_Payments_Utils {
 	 */
 	public static function is_cart_block(): bool {
 		return has_block( 'woocommerce/cart' );
+	}
+
+	/**
+	 * Whether WooPayments may hold back the checkout scripts and styles that only serve a payment form: true on the
+	 * order-received endpoint, unless order-pay is also in the request. Then the assets still load, as before: the
+	 * shortcode checkout gives order-pay priority and can show the payment form, while a block theme shows the order confirmation.
+	 *
+	 * Internal to WooPayments: not a page-type check for other code, and it may change with the assets it gates.
+	 * (Not tagged `@internal`: for a class in the global namespace, PHPStan then rejects every caller outside it.)
+	 *
+	 * @return bool
+	 */
+	public static function is_order_receipt_page(): bool {
+		global $wp;
+
+		// WooCommerce's own test, without its `woocommerce_is_order_received_page` filter: plugins that show the
+		// checkout form elsewhere return true from it on that form, which needs these assets.
+		$checkout_page_id = wc_get_page_id( 'checkout' );
+
+		return $checkout_page_id > 0 && is_page( $checkout_page_id ) && isset( $wp->query_vars['order-received'] ) && ! is_checkout_pay_page();
 	}
 
 	/**

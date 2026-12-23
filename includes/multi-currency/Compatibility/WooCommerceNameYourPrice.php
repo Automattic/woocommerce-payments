@@ -32,11 +32,8 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 			 *
 			 * @see https://github.com/Automattic/woocommerce-payments/issues/12228
 			 */
-			if ( function_exists( 'WC_Name_Your_Price' ) ) {
-				$nyp = WC_Name_Your_Price();
-				if ( isset( $nyp->version ) && version_compare( $nyp->version, '4.0.0', '>=' ) ) {
-					return;
-				}
+			if ( self::has_own_multi_currency_support() ) {
+				return;
 			}
 
 			// Convert meta prices.
@@ -53,6 +50,21 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 			add_filter( 'wc_nyp_edit_in_cart_args', [ $this, 'edit_in_cart_args' ], 10, 2 );
 			add_filter( 'wc_nyp_get_initial_price', [ $this, 'get_initial_price' ], 10, 3 );
 		}
+	}
+
+	/**
+	 * Whether the active Name Your Price converts its own prices, as it does from version 4.0.0.
+	 *
+	 * @return bool
+	 */
+	public static function has_own_multi_currency_support(): bool {
+		if ( ! function_exists( 'WC_Name_Your_Price' ) ) {
+			return false;
+		}
+
+		$nyp = WC_Name_Your_Price();
+
+		return isset( $nyp->version ) && version_compare( $nyp->version, '4.0.0', '>=' );
 	}
 
 	/**
@@ -183,7 +195,9 @@ class WooCommerceNameYourPrice extends BaseCompatibility {
 
 			$selected_currency = $this->multi_currency->get_selected_currency();
 
-			if ( $from_currency !== $selected_currency->get_code() ) {
+			// nyp_currency comes from the URL and can name any code, so convert only from an enabled currency.
+			$from_currency = is_string( $from_currency ) ? strtoupper( $from_currency ) : '';
+			if ( $from_currency !== $selected_currency->get_code() && isset( $this->multi_currency->get_enabled_currencies()[ $from_currency ] ) ) {
 				$initial_price = $this->multi_currency->get_raw_conversion( $raw_price, $selected_currency->get_code(), $from_currency );
 			}
 		}

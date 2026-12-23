@@ -7,6 +7,7 @@
 
 use PHPUnit\Framework\MockObject\MockObject;
 use WCPay\Compatibility_Service;
+use WCPay\Constants\Order_Mode;
 use WCPay\Exceptions\API_Exception;
 
 /**
@@ -23,21 +24,21 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	/**
 	 * Mock WC_Payments_API_Client.
 	 *
-	 * @var WC_Payments_API_Client|MockObject
+	 * @var WC_Payments_API_Client&MockObject
 	 */
 	private $mock_api_client;
 
 	/**
-	 * Mock WC_Payments_Order_Service.
+	 * Order service with a stubbed outgoing request.
 	 *
-	 * @var WC_Payments_Order_Service|PHPUnit_Framework_MockObject_MockObject
+	 * @var WC_Payments_Order_Service
 	 */
-	private $mock_order_service;
+	private $order_service;
 
 	/**
 	 * Mock Compatibility_Service.
 	 *
-	 * @var Compatibility_Service|MockObject
+	 * @var Compatibility_Service&MockObject
 	 */
 	private $mock_compatibility_service;
 
@@ -48,16 +49,32 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		parent::set_up();
 
 		$this->mock_api_client            = $this->createMock( WC_Payments_API_Client::class );
-		$this->mock_order_service         = $this->createMock( WC_Payments_Order_Service::class );
+		$this->order_service              = new WC_Payments_Order_Service( $this->mock_api_client );
 		$this->mock_compatibility_service = $this->createMock( Compatibility_Service::class );
 
-		$this->action_scheduler_service = new WC_Payments_Action_Scheduler_Service( $this->mock_api_client, $this->mock_order_service, $this->mock_compatibility_service );
+		$this->action_scheduler_service = new WC_Payments_Action_Scheduler_Service( $this->mock_api_client, $this->order_service, $this->mock_compatibility_service );
 	}
 
 	public function test_update_compatibility_data_hook_registered() {
 		$this->action_scheduler_service->init_hooks();
 
 		$this->assertEquals( 10, has_action( Compatibility_Service::UPDATE_COMPATIBILITY_DATA, [ $this->mock_compatibility_service, 'update_compatibility_data_hook' ] ) );
+	}
+
+	/**
+	 * The Fee details note job and its one-hour backup run on separate hooks, and both write the note.
+	 */
+	public function test_init_hooks_registers_both_fee_details_note_jobs() {
+		$this->action_scheduler_service->init_hooks();
+		$callback = [ $this->order_service, 'add_fee_breakdown_to_order_notes' ];
+
+		try {
+			$this->assertSame( 10, has_action( 'wcpay_add_fee_breakdown_to_order_notes', $callback ) );
+			$this->assertSame( 10, has_action( 'wcpay_add_fee_breakdown_to_order_notes_fallback', $callback ) );
+		} finally {
+			remove_action( WC_Payments_Order_Service::ADD_FEE_BREAKDOWN_TO_ORDER_NOTES, $callback, 10 );
+			remove_action( WC_Payments_Order_Service::ADD_FEE_BREAKDOWN_TO_ORDER_NOTES_FALLBACK, $callback, 10 );
+		}
 	}
 
 	public function test_init_hooks_registers_dedupe_reset_on_action_scheduler_begin_execute() {
@@ -74,22 +91,30 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_reset_scheduled_in_request_lets_a_subsequent_same_key_call_schedule_again() {
+	public function test_begin_execute_lets_a_subsequent_same_key_call_schedule_again() {
 		$this->skip_if_deferred_schedule_path_unavailable();
+
+		global $wp_filter;
 
 		$hook  = 'wcpay_test_reset_dedupe_' . uniqid();
 		$args  = [ 55 ];
 		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
 
+		$worker_hook               = 'action_scheduler_begin_execute';
+		$incoming_hook             = $wp_filter[ $worker_hook ] ?? null;
+		$worker                    = new WP_Hook();
+		$wp_filter[ $worker_hook ] = $worker;
+
 		try {
+			$this->action_scheduler_service->add_action_scheduler_hooks();
 			$this->with_initialized_action_scheduler(
-				function () use ( $hook, $args, $group ) {
+				function () use ( $hook, $args, $group, $worker ) {
 					$this->action_scheduler_service->schedule_job( 200, $hook, $args, $group );
 
-					// Simulate the ActionScheduler queue runner beginning the next action within
-					// the same PHP process (as happens when do_batch() re-claims after our callback
-					// scheduled a follow-up).
-					$this->action_scheduler_service->reset_scheduled_in_request();
+					// Dispatch the isolated worker hook without touching global action counts.
+
+					/** This action is documented in ActionScheduler_Abstract_QueueRunner::process_action(). */
+					$worker->do_action( [ 1, 'WP Cron' ] );
 
 					$this->action_scheduler_service->schedule_job( 100, $hook, $args, $group );
 
@@ -101,39 +126,32 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 				}
 			);
 		} finally {
+			if ( null === $incoming_hook ) {
+				unset( $wp_filter[ $worker_hook ] );
+			} else {
+				$wp_filter[ $worker_hook ] = $incoming_hook;
+			}
 			as_unschedule_all_actions( $hook, $args, $group );
 		}
 	}
 
 	public function test_track_new_order_action() {
-		$order = WC_Helper_Order::create_order();
-		$order->add_meta_data( '_payment_method_id', 'pm_131535132531', true );
-		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
-		$order->add_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'test' : 'prod', true );
-		$order->save_meta_data();
-
-		$this->mock_order_service
-			->method( 'get_payment_method_id_for_order' )
-			->willReturn( 'pm_131535132531' );
-		$this->mock_order_service
-			->method( 'get_customer_id_for_order' )
-			->willReturn( 'cu_123' );
+		$order = $this->create_trackable_order();
 
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'track_order' )
-			->with( $this->get_order_data_mock( $order->get_id() ), false )
+			->with( $this->get_expected_tracked_order_data( $order ), false )
 			->willReturn( [ 'result' => 'success' ] );
 
 		$this->assertTrue( $this->action_scheduler_service->track_new_order_action( $order->get_id() ) );
+		$this->assertSame( 'yes', wc_get_order( $order->get_id() )->get_meta( '_new_order_tracking_complete' ) );
 	}
 
 	public function test_track_new_order_action_with_no_payment_method() {
-		$order = WC_Helper_Order::create_order();
-		$order->delete_meta_data( '_payment_method_id' );
-		$order->save_meta_data();
-		$this->mock_order_service
-			->method( 'get_payment_method_id_for_order' )
-			->willReturn( '' );
+		$order = new WC_Order();
+		$order->save();
+
+		$this->mock_api_client->expects( $this->never() )->method( 'track_order' );
 
 		$this->assertFalse( $this->action_scheduler_service->track_new_order_action( $order ) );
 	}
@@ -143,50 +161,42 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_track_new_order_action_with_invalid_input() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->save();
 
 		$this->assertFalse( $this->action_scheduler_service->track_new_order_action( $order->get_data() ) );
 	}
 
 	public function test_track_update_order_action() {
-		$order = WC_Helper_Order::create_order();
-		$order->add_meta_data( '_payment_method_id', 'pm_131535132531', true );
-		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
-		$order->add_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? 'test' : 'prod', true );
-		$order->save_meta_data();
-
-		$this->mock_order_service
-			->method( 'get_payment_method_id_for_order' )
-			->willReturn( 'pm_131535132531' );
-		$this->mock_order_service
-			->method( 'get_customer_id_for_order' )
-			->willReturn( 'cu_123' );
+		$order = $this->create_trackable_order();
 
 		$this->mock_api_client->expects( $this->once() )
 			->method( 'track_order' )
-			->with( $this->get_order_data_mock( $order->get_id() ), true )
+			->with( $this->get_expected_tracked_order_data( $order ), true )
 			->willReturn( [ 'result' => 'success' ] );
 
 		$this->assertTrue( $this->action_scheduler_service->track_update_order_action( $order->get_id() ) );
+		$this->assertSame( '', wc_get_order( $order->get_id() )->get_meta( '_new_order_tracking_complete' ) );
 	}
 
 	public function test_track_update_order_action_will_not_track_order_if_env_is_changed() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
 		$order->add_meta_data( '_payment_method_id', 'pm_13153513253', true );
 		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
-		$order->add_meta_data( '_wcpay_mode', 'foo', true ); // Random value so we are sure that env will be changed.
-		$order->save_meta_data();
+		$order->add_meta_data( '_wcpay_mode', 'foo', true );
+		$order->save();
 
 		$this->mock_api_client->expects( $this->never() )
 			->method( 'track_order' );
 
-		$this->action_scheduler_service->track_update_order_action( $order->get_id() );
+		$this->assertFalse( $this->action_scheduler_service->track_update_order_action( $order->get_id() ) );
 	}
 
 	public function test_track_update_order_action_with_no_payment_method() {
-		$order = WC_Helper_Order::create_order();
-		$order->delete_meta_data( '_payment_method_id' );
-		$order->save_meta_data();
+		$order = new WC_Order();
+		$order->save();
+
+		$this->mock_api_client->expects( $this->never() )->method( 'track_order' );
 
 		$this->assertFalse( $this->action_scheduler_service->track_update_order_action( $order ) );
 	}
@@ -196,7 +206,8 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	public function test_track_update_order_action_with_invalid_input() {
-		$order = WC_Helper_Order::create_order();
+		$order = new WC_Order();
+		$order->save();
 
 		$this->assertFalse( $this->action_scheduler_service->track_update_order_action( $order->get_data() ) );
 	}
@@ -238,7 +249,7 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 					$this->action_scheduler_service->schedule_job( time() + 20, $hook, $args, $group );
 					$this->action_scheduler_service->schedule_job( $latest_ts, $hook, $args, $group );
 
-					$this->invoke_isolated_action_scheduler_init_callbacks();
+					do_action( 'action_scheduler_init' );
 				}
 			);
 
@@ -252,25 +263,37 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
-	public function test_schedule_job_registers_separate_callbacks_for_distinct_keys() {
+	public function test_schedule_job_preserves_distinct_deferred_jobs() {
 		$this->skip_if_deferred_schedule_path_unavailable();
 
-		$this->with_uninitialized_action_scheduler(
-			function () {
-				$this->action_scheduler_service->schedule_job( 100, 'wcpay_test_hook_a_' . uniqid(), [ 1 ] );
-				$this->action_scheduler_service->schedule_job( 100, 'wcpay_test_hook_b_' . uniqid(), [ 1 ] );
+		$hook  = 'wcpay_test_deferred_' . uniqid();
+		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
+		$jobs  = [
+			[ $hook, [ 1 ], $group, 100 ],
+			[ $hook . '_other', [ 1 ], $group, 101 ],
+			[ $hook, [ 2 ], $group, 102 ],
+			[ $hook, [ 1 ], 'another_group', 103 ],
+		];
 
-				$shared_hook = 'wcpay_test_hook_shared_' . uniqid();
-				$this->action_scheduler_service->schedule_job( 100, $shared_hook, [ 1 ] );
-				$this->action_scheduler_service->schedule_job( 100, $shared_hook, [ 2 ] );
+		try {
+			$this->with_uninitialized_action_scheduler(
+				function () use ( $jobs ) {
+					foreach ( $jobs as [ $job_hook, $job_args, $job_group, $timestamp ] ) {
+						$this->action_scheduler_service->schedule_job( $timestamp, $job_hook, $job_args, $job_group );
+					}
 
-				$this->assertSame(
-					4,
-					$this->count_action_scheduler_init_callbacks(),
-					'Distinct hook+args combinations should each register their own callback.'
-				);
+					do_action( 'action_scheduler_init' );
+				}
+			);
+
+			foreach ( $jobs as [ $job_hook, $job_args, $job_group, $timestamp ] ) {
+				$this->assertSame( $timestamp, as_next_scheduled_action( $job_hook, $job_args, $job_group ) );
 			}
-		);
+		} finally {
+			foreach ( $jobs as [ $job_hook, $job_args, $job_group ] ) {
+				as_unschedule_all_actions( $job_hook, $job_args, $job_group );
+			}
+		}
 	}
 
 	public function test_schedule_job_schedules_directly_when_action_scheduler_already_initialized() {
@@ -376,7 +399,7 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 			$this->with_uninitialized_action_scheduler(
 				function () use ( $ts, $hook, $args, $group ) {
 					$this->action_scheduler_service->schedule_job( $ts, $hook, $args, $group );
-					$this->invoke_isolated_action_scheduler_init_callbacks();
+					do_action( 'action_scheduler_init' );
 				}
 			);
 
@@ -503,6 +526,44 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 	}
 
+	public function test_has_scheduled_action_finds_pending_and_running_actions_with_the_args() {
+		$hook  = 'wcpay_test_has_scheduled_' . uniqid();
+		$group = WC_Payments_Action_Scheduler_Service::GROUP_ID;
+
+		try {
+			as_schedule_single_action( time() - HOUR_IN_SECONDS, $hook, [ 'pending' ], $group );
+			$running_id = as_schedule_single_action( time(), $hook, [ 'running' ], $group );
+			ActionScheduler::store()->log_execution( $running_id );
+			$completed_id = as_schedule_single_action( time(), $hook, [ 'completed' ], $group );
+			ActionScheduler::store()->mark_complete( $completed_id );
+			as_schedule_single_action( time(), $hook, [ 'other group' ], 'another_group' );
+
+			$this->assertTrue( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'pending' ] ) );
+			$this->assertTrue( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'running' ] ) );
+			$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'completed' ] ) );
+			$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'other group' ] ) );
+			$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 'missing' ] ) );
+		} finally {
+			as_unschedule_all_actions( $hook );
+		}
+	}
+
+	public function test_has_scheduled_action_is_false_before_action_scheduler_data_store_is_initialized() {
+		$hook = 'wcpay_test_has_scheduled_' . uniqid();
+		as_schedule_single_action( time(), $hook, [ 1 ], WC_Payments_Action_Scheduler_Service::GROUP_ID );
+		$initialized = new ReflectionProperty( ActionScheduler::class, 'data_store_initialized' );
+		$initialized->setAccessible( true );
+		$was_initialized = $initialized->getValue();
+		$initialized->setValue( null, false );
+
+		try {
+			$this->assertFalse( $this->action_scheduler_service->has_scheduled_action( $hook, [ 1 ] ) );
+		} finally {
+			$initialized->setValue( null, $was_initialized );
+			as_unschedule_all_actions( $hook );
+		}
+	}
+
 	/**
 	 * Get the IDs of actions for a hook and group with the given status.
 	 *
@@ -525,18 +586,31 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
-	 * Get a mock of the order data expected to be passed into the `track_order` function.
+	 * Create an order with real line items and shipping for both tracking events.
 	 *
+	 * @return WC_Order
+	 */
+	private function create_trackable_order(): WC_Order {
+		$order = WC_Helper_Order::create_order();
+		$order->add_meta_data( '_payment_method_id', 'pm_131535132531', true );
+		$order->add_meta_data( '_stripe_customer_id', 'cu_123', true );
+		$order->add_meta_data( '_wcpay_mode', WC_Payments::mode()->is_test() ? Order_Mode::TEST : Order_Mode::PRODUCTION, true );
+		$order->save_meta_data();
+		return $order;
+	}
+
+	/**
+	 * Build the expected payload from the persisted fixture and independent payment fields.
+	 *
+	 * @param WC_Order $order Tracked order.
 	 * @return array
 	 */
-	private function get_order_data_mock( $order_id ) {
-		$order = wc_get_order( $order_id );
-
+	private function get_expected_tracked_order_data( WC_Order $order ): array {
 		return array_merge(
-			$order->get_data(),
+			wc_get_order( $order->get_id() )->get_data(),
 			[
-				'_payment_method_id'  => $order->get_meta( '_payment_method_id' ),
-				'_stripe_customer_id' => $order->get_meta( '_stripe_customer_id' ),
+				'_payment_method_id'  => 'pm_131535132531',
+				'_stripe_customer_id' => 'cu_123',
 				'_wcpay_mode'         => WC_Payments::mode()->is_test() ? 'test' : 'prod',
 			]
 		);
@@ -564,22 +638,22 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 	private function with_uninitialized_action_scheduler( callable $callback ) {
 		global $wp_actions, $wp_filter;
 
-		$original_action = $wp_actions['action_scheduler_init'] ?? null;
-		$original_filter = $wp_filter['action_scheduler_init'] ?? null;
+		$had_original_action = array_key_exists( 'action_scheduler_init', $wp_actions );
+		$original_action     = $wp_actions['action_scheduler_init'] ?? null;
+		$original_filter     = $wp_filter['action_scheduler_init'] ?? null;
 
 		unset( $wp_actions['action_scheduler_init'] );
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolating the hook for the duration of this test.
 		$wp_filter['action_scheduler_init'] = new WP_Hook();
 
 		try {
 			$callback();
 		} finally {
-			if ( null !== $original_action ) {
-				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the $wp_actions snapshot taken above.
+			if ( $had_original_action ) {
 				$wp_actions['action_scheduler_init'] = $original_action;
+			} else {
+				unset( $wp_actions['action_scheduler_init'] );
 			}
 			if ( null !== $original_filter ) {
-				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the $wp_filter snapshot taken above.
 				$wp_filter['action_scheduler_init'] = $original_filter;
 			} else {
 				unset( $wp_filter['action_scheduler_init'] );
@@ -601,22 +675,18 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		$original_action = $wp_actions['action_scheduler_init'] ?? null;
 		$original_filter = $wp_filter['action_scheduler_init'] ?? null;
 
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Simulating a fired hook for the duration of this test.
 		$wp_actions['action_scheduler_init'] = 1;
-		// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Isolating the hook for the duration of this test.
-		$wp_filter['action_scheduler_init'] = new WP_Hook();
+		$wp_filter['action_scheduler_init']  = new WP_Hook();
 
 		try {
 			$callback();
 		} finally {
 			if ( null !== $original_action ) {
-				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the $wp_actions snapshot taken above.
 				$wp_actions['action_scheduler_init'] = $original_action;
 			} else {
 				unset( $wp_actions['action_scheduler_init'] );
 			}
 			if ( null !== $original_filter ) {
-				// phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- Restoring the $wp_filter snapshot taken above.
 				$wp_filter['action_scheduler_init'] = $original_filter;
 			} else {
 				unset( $wp_filter['action_scheduler_init'] );
@@ -635,25 +705,5 @@ class WC_Payments_Action_Scheduler_Service_Test extends WCPAY_UnitTestCase {
 		}
 
 		return array_sum( array_map( 'count', $wp_filter['action_scheduler_init']->callbacks ) );
-	}
-
-	/**
-	 * Directly invoke callbacks currently attached to `action_scheduler_init`.
-	 *
-	 * Used instead of `do_action()` so we don't also fire the real ActionScheduler
-	 * bootstrap (and other unrelated listeners) during the test.
-	 */
-	private function invoke_isolated_action_scheduler_init_callbacks() {
-		global $wp_filter;
-
-		if ( ! isset( $wp_filter['action_scheduler_init'] ) ) {
-			return;
-		}
-
-		foreach ( $wp_filter['action_scheduler_init']->callbacks as $priority_callbacks ) {
-			foreach ( $priority_callbacks as $cb ) {
-				call_user_func( $cb['function'] );
-			}
-		}
 	}
 }

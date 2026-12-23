@@ -1,6 +1,6 @@
 # Testing Patterns — Reference Guide
 
-**Last updated:** 2026-02-11
+**Last updated:** 2026-12-08
 
 Conventions and patterns for writing tests in WooPayments. Read this before writing or modifying tests.
 
@@ -122,7 +122,7 @@ pnpm run test:php-watch                        # Watch mode
 ### Configuration
 
 - Config: `tests/js/jest.config.js`
-- Uses `@wordpress/scripts` Jest preset
+- Uses the `@wordpress/jest-preset-default` preset
 - Module alias: `wcpay` maps to `client/` (so `import { useSettings } from 'wcpay/data'` works in tests)
 - MSW (Mock Service Worker) set up globally for API mocking
 

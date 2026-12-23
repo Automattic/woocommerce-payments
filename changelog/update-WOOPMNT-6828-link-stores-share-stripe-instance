@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Stop requesting an unused Stripe.js beta on stores with Link enabled, so the checkout and express checkout scripts share one Stripe instance.
