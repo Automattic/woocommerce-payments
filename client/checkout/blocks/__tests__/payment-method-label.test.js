@@ -122,36 +122,41 @@ describe( 'PaymentMethodLabel', () => {
 		);
 	} );
 
-	test( 'swaps to dark icon when appearance-cached event fires', () => {
-		render( <PaymentMethodLabel { ...defaultProps } /> );
-		expect( getPaymentIcon().src ).toBe(
-			new URL( '/light-icon.svg', document.baseURI ).href
-		);
+	test.each( [
+		[
+			'dark',
+			'night',
+			LIGHT_BACKGROUND,
+			'/light-icon.svg',
+			'/dark-icon.svg',
+		],
+		[
+			'light',
+			'stripe',
+			DARK_BACKGROUND,
+			'/dark-icon.svg',
+			'/light-icon.svg',
+		],
+	] )(
+		'swaps to the %s icon when the event carries the %s theme and nothing is cached',
+		( _, theme, pageBackground, initialIcon, expectedIcon ) => {
+			document.body.style.backgroundColor = pageBackground;
+			render( <PaymentMethodLabel { ...defaultProps } /> );
+			expect( getPaymentIcon().src ).toBe(
+				new URL( initialIcon, document.baseURI ).href
+			);
 
-		cacheNightTheme();
-		act( () => {
-			window.dispatchEvent( new Event( 'wcpay-appearance-cached' ) );
-		} );
+			act( () => {
+				window.dispatchEvent(
+					new CustomEvent( 'wcpay-appearance-cached', {
+						detail: { theme },
+					} )
+				);
+			} );
 
-		expect( getPaymentIcon().src ).toBe(
-			new URL( '/dark-icon.svg', document.baseURI ).href
-		);
-	} );
-
-	test( 'keeps the dark icon when the appearance-cached event finds no entry', () => {
-		document.body.style.backgroundColor = DARK_BACKGROUND;
-		cacheNightTheme();
-		render( <PaymentMethodLabel { ...defaultProps } /> );
-
-		// The page colors move between the write and the deferred event,
-		// e.g. mid CSS transition, so the read is a miss.
-		document.body.style.backgroundColor = LIGHT_BACKGROUND;
-		act( () => {
-			window.dispatchEvent( new Event( 'wcpay-appearance-cached' ) );
-		} );
-
-		expect( getPaymentIcon().src ).toBe(
-			new URL( '/dark-icon.svg', document.baseURI ).href
-		);
-	} );
+			expect( getPaymentIcon().src ).toBe(
+				new URL( expectedIcon, document.baseURI ).href
+			);
+		}
+	);
 } );
