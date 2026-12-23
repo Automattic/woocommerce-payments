@@ -1565,9 +1565,9 @@ class WC_Payments_Utils {
 	 *
 	 * Stripe.js is a parser-blocking footer script, so the page's DOMContentLoaded (and, on product
 	 * pages, the gallery WooCommerce reveals then) waits for it to download and run. Our checkout,
-	 * express checkout and cart block bundles wait for `window.Stripe` themselves, so they don't need
-	 * that. Code that reads `window.Stripe` as soon as it runs, on DOMContentLoaded or in a jQuery ready
-	 * callback, can find it undefined with `async`, so the tag only changes when
+	 * express checkout, pay-later message and cart block bundles wait for `window.Stripe` themselves, so
+	 * they don't need that. Code that reads `window.Stripe` as soon as it runs, on DOMContentLoaded or in
+	 * a jQuery ready callback, can find it undefined with `async`, so the tag only changes when
 	 * stripe_js_dependents_wait_for_it() says nothing else relies on it.
 	 *
 	 * The pay for order and add payment method pages keep the blocking tag. A payment that needs 3D Secure
@@ -1640,12 +1640,11 @@ class WC_Payments_Utils {
 
 		// WooPayments bundles: they reach Stripe through WCPayAPI, which waits for it. WooPayments adds no
 		// inline script to them, so one before or after them comes from other code that may read `window.Stripe`.
-		// WCPAY_BNPL_SITE_MESSAGING is left out: it binds its quantity, variation and cart update listeners only
-		// once it has Stripe, so a late Stripe.js makes it miss the default variation and early cart updates.
 		$woopayments_handles = [
 			'wcpay-upe-checkout',
 			'WCPAY_BLOCKS_CHECKOUT',
 			'WCPAY_EXPRESS_CHECKOUT_ECE',
+			'WCPAY_BNPL_SITE_MESSAGING',
 			'WCPAY_BNPL_CART_BLOCK',
 		];
 

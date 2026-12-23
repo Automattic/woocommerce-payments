@@ -1,0 +1,4 @@
+Significance: patch
+Type: update
+
+Load Stripe.js without blocking the page on product and cart pages that show buy now, pay later messages too. Use the wcpay_stripe_js_async filter to turn this off.
