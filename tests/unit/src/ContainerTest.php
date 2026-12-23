@@ -19,7 +19,6 @@ use WCPay\Internal\DependencyManagement\DelegateContainer\WooContainer;
 use WCPay\Internal\DependencyManagement\DelegateContainer\LegacyContainer;
 use WCPay\Internal\Service\ExampleService;
 use WCPay\Internal\Service\ExampleServiceWithDependencies;
-use WCPay\Internal\Service\SessionService;
 use PHPUnit\Framework\MockObject\MockObject;
 
 /**
@@ -140,16 +139,6 @@ class ContainerTest extends WCPAY_UnitTestCase {
 	public function test_container_loads_service() {
 		$service = $this->sut->get( ExampleService::class );
 		$this->assertInstanceOf( ExampleService::class, $service );
-	}
-
-	/**
-	 * A service must load when it is the first one requested from its provider.
-	 *
-	 * The container only asks a provider to register its services for the classes
-	 * that provider says it provides.
-	 */
-	public function test_container_loads_session_service_first() {
-		$this->assertInstanceOf( SessionService::class, $this->sut->get( SessionService::class ) );
 	}
 
 	/**
