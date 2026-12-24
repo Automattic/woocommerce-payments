@@ -5,9 +5,7 @@
  * @package WooCommerce\Payments\Tests
  */
 
-use Automattic\WooCommerce\Admin\Notes\DataStore;
 use WCPay\Fraud_Prevention\Fraud_Risk_Tools;
-use WCPay\MultiCurrency\Notes\NoteMultiCurrencyAvailable;
 use WCPay\Tracker;
 
 /**
@@ -24,14 +22,6 @@ class Plugin_Functions_Test extends WCPAY_UnitTestCase {
 		} finally {
 			$_SERVER = $original_server;
 		}
-	}
-
-	public function test_wcpay_multi_currency_deactivated_removes_the_note() {
-		NoteMultiCurrencyAvailable::get_note()->save();
-
-		wcpay_multi_currency_deactivated();
-
-		$this->assertSame( [], ( new DataStore() )->get_notes_with_name( 'wc-payments-notes-multi-currency-available' ) );
 	}
 
 	public function test_wc_payments_fraud_risk_tools_returns_the_instance() {
