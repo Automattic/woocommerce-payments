@@ -28,7 +28,7 @@ use WP_REST_Request;
 /**
  * Class responsible for handling woopay sessions.
  * This class should be loaded as soon as possible so the correct session is loaded.
- * So don't load it in the WC_Payments::init() function.
+ * So the main plugin file loads it, and WC_Payments::init() starts it even when everything else stops early.
  */
 class WooPay_Session {
 
