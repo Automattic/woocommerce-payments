@@ -153,31 +153,26 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 		fraudPreventionProxySupport
 	);
 
-	// Reset the editable drafts when the server-loaded values change.
-	// Render-time state adjustment avoids a cascading render from a sync effect
-	// while preserving the original initial-empty-then-populated render order
-	// (a11y-speak announcement queue depends on this).
-	const prevAdvancedSettingsRef = useRef<
-		typeof advancedFraudProtectionSettings | undefined
-	>( undefined );
-	// While a save is in flight, suppress the render-time seed so our own optimistic
-	// and rollback dispatches don't reset the user's unsaved draft from the hook.
-	const isSavingDraftRef = useRef< boolean >( false );
+	// Reset editable drafts during render to preserve the initial empty-to-populated
+	// announcement order. Ignore optimistic and rollback updates while saving.
+	const [ prevAdvancedSettings, setPrevAdvancedSettings ] =
+		useState< typeof advancedFraudProtectionSettings >();
+	const [ prevProxySupport, setPrevProxySupport ] = useState(
+		fraudPreventionProxySupport
+	);
+	const [ isSavingDraft, setIsSavingDraft ] = useState( false );
+
 	if (
-		! isSavingDraftRef.current &&
-		prevAdvancedSettingsRef.current !== advancedFraudProtectionSettings
+		! isSavingDraft &&
+		prevAdvancedSettings !== advancedFraudProtectionSettings
 	) {
-		prevAdvancedSettingsRef.current = advancedFraudProtectionSettings;
+		setPrevAdvancedSettings( advancedFraudProtectionSettings );
 		setProtectionSettingsUI(
 			readRuleset( advancedFraudProtectionSettings )
 		);
 	}
-	const prevProxySupportRef = useRef< boolean | undefined >( undefined );
-	if (
-		! isSavingDraftRef.current &&
-		prevProxySupportRef.current !== fraudPreventionProxySupport
-	) {
-		prevProxySupportRef.current = fraudPreventionProxySupport;
+	if ( ! isSavingDraft && prevProxySupport !== fraudPreventionProxySupport ) {
+		setPrevProxySupport( fraudPreventionProxySupport );
 		setProxySupportUI( fraudPreventionProxySupport );
 	}
 
@@ -256,18 +251,26 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 		// When only the Shopper IP source changed, skip the ruleset validation
 		// and protection-level logic so a Basic store can save it without
 		// enabling a rule, and a Standard/High store does not get bumped to Advanced.
-		if ( rulesetChanged ) {
-			if ( ! checkAnyRuleFilterEnabled( protectionSettingsUI ) ) {
-				if ( ProtectionLevel.BASIC === currentProtectionLevel ) {
-					dispatch( 'core/notices' ).createErrorNotice(
-						__(
-							'At least one risk filter needs to be enabled for advanced protection.',
-							'woocommerce-payments'
-						)
-					);
-					return;
-				}
+		const disablingAllRules =
+			rulesetChanged &&
+			! checkAnyRuleFilterEnabled( protectionSettingsUI );
+		if (
+			disablingAllRules &&
+			ProtectionLevel.BASIC === currentProtectionLevel
+		) {
+			dispatch( 'core/notices' ).createErrorNotice(
+				__(
+					'At least one risk filter needs to be enabled for advanced protection.',
+					'woocommerce-payments'
+				)
+			);
+			return;
+		}
 
+		// The store's isSaving flag starts after optimistic edits and ends before rollback.
+		setIsSavingDraft( true );
+		if ( rulesetChanged ) {
+			if ( disablingAllRules ) {
 				updateProtectionLevel( ProtectionLevel.BASIC );
 			} else if ( ProtectionLevel.ADVANCED !== currentProtectionLevel ) {
 				updateProtectionLevel( ProtectionLevel.ADVANCED );
@@ -294,10 +297,6 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 			updateFraudPreventionProxySupport( proxySupportUI );
 		}
 
-		// Flag the component so the render-time seed above skips any hook changes
-		// caused by the dispatches around this await and the rollback below.
-		isSavingDraftRef.current = true;
-
 		// Avoid re-sending the ruleset (which triggers a WCPay server round-trip and a
 		// partial-save window) when the merchant only changed the Shopper IP source.
 		const saved = await saveSettings(
@@ -316,11 +315,11 @@ const FraudProtectionAdvancedSettingsPage: React.FC = () => {
 			if ( proxySupportChanged ) {
 				updateFraudPreventionProxySupport( originalProxySupport );
 			}
-			isSavingDraftRef.current = false;
+			setIsSavingDraft( false );
 			return;
 		}
 
-		isSavingDraftRef.current = false;
+		setIsSavingDraft( false );
 
 		if ( rulesetChanged && serializedSettings !== null ) {
 			recordEvent( 'wcpay_fraud_protection_advanced_settings_saved', {
