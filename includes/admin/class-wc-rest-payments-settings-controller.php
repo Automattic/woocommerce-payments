@@ -7,6 +7,7 @@
 
 use WCPay\Constants\Payment_Method;
 use WCPay\Constants\Country_Code;
+use WCPay\Exceptions\API_Exception;
 use WCPay\Fraud_Prevention\Fraud_Risk_Tools;
 use WCPay\Constants\Track_Events;
 use WCPay\Core\Server\Request\Request_Account_Capability;
@@ -630,7 +631,10 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 		// Save fraud rules to the server before writing local options so a failed server request
 		// cannot leave manual capture, Stripe Billing, or other local settings half-updated.
 		if ( null !== $fraud_protection_update ) {
-			$this->update_fraud_protection_settings( $fraud_protection_update['level'], $fraud_protection_update['ruleset'] );
+			$fraud_save_result = $this->update_fraud_protection_settings( $fraud_protection_update['level'], $fraud_protection_update['ruleset'] );
+			if ( is_wp_error( $fraud_save_result ) ) {
+				return $fraud_save_result;
+			}
 		}
 
 		$this->update_is_wcpay_enabled( $request );
@@ -1445,10 +1449,22 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 	 *
 	 * @param string $protection_level Validated protection level.
 	 * @param array  $ruleset_config   Validated ruleset configuration.
+	 *
+	 * @return WP_Error|null Error when saving the ruleset to the server fails.
 	 */
 	private function update_fraud_protection_settings( string $protection_level, array $ruleset_config ) {
 		// Save ruleset to the server.
-		$this->api_client->save_fraud_ruleset( $ruleset_config );
+		try {
+			$this->api_client->save_fraud_ruleset( $ruleset_config );
+		} catch ( Exception $exception ) {
+			Logger::error( 'Failed to save fraud protection settings: ' . $exception->getMessage() );
+			$status = ( $exception instanceof API_Exception && $exception->get_http_code() >= 400 ) ? $exception->get_http_code() : 500;
+			return new WP_Error(
+				'wcpay_fraud_ruleset_save_failed',
+				__( 'Unable to save fraud protection settings. Please try again.', 'woocommerce-payments' ),
+				[ 'status' => $status ]
+			);
+		}
 
 		// Update local cache.
 		$this->wcpay_gateway->update_cached_account_data(
@@ -1460,6 +1476,8 @@ class WC_REST_Payments_Settings_Controller extends WC_Payments_REST_Controller {
 
 		// Update the option only when server update succeeds.
 		update_option( 'current_protection_level', $protection_level );
+
+		return null;
 	}
 
 	/**

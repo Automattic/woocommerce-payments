@@ -1666,13 +1666,12 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 		$request->set_param( 'is_stripe_billing_enabled', false );
 		$request->set_param( 'current_protection_level', 'basic' );
 
-		try {
-			$this->controller->update_settings( $request );
-			$this->fail( 'Expected API_Exception was not thrown.' );
-		} catch ( API_Exception $exception ) {
-			$this->assertSame( 503, $exception->get_http_code() );
-		}
+		$response = $this->controller->update_settings( $request );
 
+		$this->assertWPError( $response );
+		$this->assertSame( 'wcpay_fraud_ruleset_save_failed', $response->get_error_code() );
+		$this->assertSame( 'Unable to save fraud protection settings. Please try again.', $response->get_error_message() );
+		$this->assertSame( [ 'status' => 503 ], $response->get_error_data() );
 		$this->assertSame( 'no', $this->gateway->get_option( 'manual_capture' ) );
 		$this->assertSame( '1', get_option( WC_Payments_Features::STRIPE_BILLING_FLAG_NAME ) );
 		$this->assertSame( 'advanced', get_option( 'current_protection_level' ) );
@@ -2012,7 +2011,42 @@ class WC_REST_Payments_Settings_Controller_Test extends WCPAY_UnitTestCase {
 					'advanced_fraud_protection_settings' => $standard_rules,
 				],
 			],
+			'partial save omits rules on unchanged advanced' => [
+				'advanced',
+				$standard_rules,
+				[
+					'current_protection_level' => 'advanced',
+				],
+			],
+			'classic full save posts unchanged advanced rules' => [
+				'advanced',
+				$standard_rules,
+				[
+					'current_protection_level'           => 'advanced',
+					'advanced_fraud_protection_settings' => $standard_rules,
+				],
+			],
 		];
+	}
+
+	public function test_update_settings_resends_standard_preset_when_cached_ruleset_is_outdated(): void {
+		$current_standard_rules = WCPay\Fraud_Prevention\Fraud_Risk_Tools::get_standard_protection_settings();
+		$this->mock_wcpay_account->method( 'is_stripe_connected' )->willReturn( true );
+		update_option( 'current_protection_level', 'standard' );
+		set_transient( 'wcpay_fraud_protection_settings', [], DAY_IN_SECONDS );
+		$this->mock_api_client->expects( $this->once() )
+			->method( 'save_fraud_ruleset' )
+			->with( $current_standard_rules );
+
+		$request = new WP_REST_Request();
+		$request->set_param( 'current_protection_level', 'standard' );
+		$request->set_param( 'advanced_fraud_protection_settings', [] );
+
+		$response = $this->controller->update_settings( $request );
+
+		$this->assertNotWPError( $response );
+		$this->assertSame( 'standard', get_option( 'current_protection_level' ) );
+		$this->assertSame( $current_standard_rules, get_transient( 'wcpay_fraud_protection_settings' ) );
 	}
 
 	public function test_update_settings_invalid_level_does_not_load_default_rules(): void {

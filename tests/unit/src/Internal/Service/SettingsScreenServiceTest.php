@@ -237,6 +237,50 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		);
 	}
 
+	public function test_save_skips_blank_or_non_string_param_messages_and_preserves_non_array_errors(): void {
+		$this->stub_settings_route(
+			static function () {
+				return new WP_REST_Response( 'Service unavailable', 503 );
+			},
+			'POST'
+		);
+
+		$non_array_request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
+		$non_array_request->set_body_params( [ 'is_debug_log_enabled' => true ] );
+		$non_array_response = rest_do_request( $non_array_request );
+
+		$this->assertSame( 503, $non_array_response->get_status() );
+		$this->assertSame( 'Service unavailable', $non_array_response->get_data() );
+
+		$this->stub_settings_route(
+			static function () {
+				return new WP_REST_Response(
+					[
+						'code'    => 'rest_invalid_param',
+						'message' => 'Invalid parameter(s): account_statement_descriptor',
+						'data'    => [
+							'status' => 400,
+							'params' => [
+								'blank'      => '   ',
+								'non_string' => [ 'ignored' ],
+								'account_statement_descriptor' => 'Too short.',
+							],
+						],
+					],
+					400
+				);
+			},
+			'POST'
+		);
+
+		$mixed_params_request = new WP_REST_Request( 'POST', '/wc/v3/payments/settings-dataform/woopayments' );
+		$mixed_params_request->set_body_params( [ 'account_statement_descriptor' => 'A' ] );
+		$mixed_params_response = rest_do_request( $mixed_params_request );
+
+		$this->assertSame( 400, $mixed_params_response->get_status() );
+		$this->assertSame( 'Customer bank statement: Too short.', $mixed_params_response->get_data()['message'] );
+	}
+
 	public function test_preserves_custom_status_headers_and_error_data_from_delegated_route(): void {
 		$this->stub_settings_route(
 			static function () {
@@ -480,10 +524,14 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 
 					$localized = wp_scripts()->get_data( 'wcpay-settings-screen', 'data' );
 					$this->assertIsString( $localized );
-					$this->assertStringContainsString( '"kind":"woo_settings_payments"', $localized );
-					$this->assertStringContainsString( '"recordId":"woopayments"', $localized );
-					$this->assertStringContainsString( '/payments/payouts', $localized );
-					$this->assertStringContainsString( '/payments/overview', $localized );
+					// Decode the localized JSON so assertions work on WP 6.0, which escapes slashes; can simplify once the WP floor rises.
+					$this->assertSame( 1, preg_match( '/var wcpaySettingsScreenConfig = (\{.*\});/', $localized, $matches ) );
+					$config = json_decode( $matches[1], true );
+					$this->assertIsArray( $config );
+					$this->assertSame( 'woo_settings_payments', $config['kind'] ?? null );
+					$this->assertSame( 'woopayments', $config['recordId'] ?? null );
+					$this->assertStringContainsString( '/payments/payouts', $config['payoutsUrl'] ?? '' );
+					$this->assertStringContainsString( '/payments/overview', $config['overviewUrl'] ?? '' );
 				}
 			);
 		} finally {
