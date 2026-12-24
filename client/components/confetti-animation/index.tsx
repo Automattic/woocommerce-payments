@@ -29,7 +29,7 @@ const fireConfetti = ( colors: string[] ) => {
 	};
 
 	for ( let i = 0; i < particleLength; i++ ) {
-		confetti( {
+		void confetti( {
 			...defaults,
 			colors: [ colors[ randomInRange( 0, colors.length ) ] ],
 			origin: {
@@ -39,7 +39,7 @@ const fireConfetti = ( colors: string[] ) => {
 			drift: randomInRange( -2, 2 ),
 			shapes: [ 'circle' ],
 		} );
-		confetti( {
+		void confetti( {
 			...defaults,
 			colors: [ colors[ randomInRange( 0, colors.length ) ] ],
 			origin: {

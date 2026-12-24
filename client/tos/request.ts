@@ -38,7 +38,7 @@ export const maybeTrackStripeConnected = async () => {
 			trackStripeConnected.is_existing_stripe_account,
 	} );
 
-	apiFetch( {
+	void apiFetch( {
 		path: '/wc/v3/payments/tos/stripe_track_connected',
 		method: 'POST',
 	} );

@@ -232,7 +232,7 @@ export const useMainPageNavigation = () => {
 				?.getEntityRecord?.( kind, recordId, recordId ) as
 				Record< string, unknown > | undefined;
 			if ( record ) {
-				registry
+				void registry
 					.dispatch( 'core' )
 					?.editEntityRecord?.( kind, recordId, recordId, record );
 			}

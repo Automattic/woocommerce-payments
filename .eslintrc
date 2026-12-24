@@ -202,6 +202,21 @@
 				"valid-jsdoc": "off"
 			}
 		},
+		// Needs type information, so it only covers the files in tsconfig.json.
+		{
+			"files": [
+				"client/**/*.ts",
+				"client/**/*.tsx",
+				"includes/multi-currency/client/**/*.ts",
+				"includes/multi-currency/client/**/*.tsx"
+			],
+			"parserOptions": {
+				"project": "./tsconfig.json"
+			},
+			"rules": {
+				"@typescript-eslint/no-floating-promises": "error"
+			}
+		},
 		// PR E2E jobs install only tests/e2e/package.json, so an import of a
 		// package listed only in the root package.json fails there with
 		// "Cannot find module". Catch it at lint time instead.

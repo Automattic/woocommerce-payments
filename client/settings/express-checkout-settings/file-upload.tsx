@@ -56,7 +56,7 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 			);
 			setUploadError( message );
 			speak( message, 'assertive' );
-			createErrorNotice( message, { speak: false } );
+			void createErrorNotice( message, { speak: false } );
 
 			return true;
 		}
@@ -115,7 +115,7 @@ const WooPayFileUpload: React.FunctionComponent< WooPayFileUploadProps > = ( {
 				speak( err.message, 'assertive' );
 			}
 			// Show error notice without double-speaking alongside speak() above.
-			createErrorNotice( err.message, { speak: false } );
+			void createErrorNotice( err.message, { speak: false } );
 		}
 	};
 

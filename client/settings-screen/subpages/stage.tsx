@@ -176,7 +176,11 @@ function SubPageForm( { page }: { page: SubPage } ) {
 			}
 		 ).resolveSelect?.( 'core' );
 		if ( wasLoaded ) {
-			invalidateResolution( 'getEntityRecord', [ kind, name, recordId ] );
+			void invalidateResolution( 'getEntityRecord', [
+				kind,
+				name,
+				recordId,
+			] );
 			Promise.resolve(
 				coreResolveSelect?.getEntityRecord?.( kind, name, recordId )
 			)
@@ -188,8 +192,12 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				} );
 		}
 		if ( hadViewConfigError ) {
-			invalidateResolution( 'getViewConfig', [ kind, name, undefined ] );
-			invalidateResolution( 'getViewConfig', [ kind, name ] );
+			void invalidateResolution( 'getViewConfig', [
+				kind,
+				name,
+				undefined,
+			] );
+			void invalidateResolution( 'getViewConfig', [ kind, name ] );
 			Promise.resolve(
 				coreResolveSelect?.getViewConfig?.( kind, name, undefined )
 			).catch( () => undefined );
@@ -244,7 +252,7 @@ function SubPageForm( { page }: { page: SubPage } ) {
 				data ?? {},
 				pendingEdits
 			);
-			invalidateResolution( 'getEntityRecord', [
+			void invalidateResolution( 'getEntityRecord', [
 				kind,
 				recordId,
 				recordId,

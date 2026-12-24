@@ -171,7 +171,7 @@ export const FeesExportButton: React.FC = () => {
 			match: query.match,
 		} );
 
-		requestReportExport( {
+		void requestReportExport( {
 			exportRequestURL,
 			exportFileAvailabilityEndpoint: feesDownloadEndpoint,
 			userEmail,
@@ -185,7 +185,7 @@ export const FeesExportButton: React.FC = () => {
 				} ),
 		} );
 
-		createNotice(
+		void createNotice(
 			'success',
 			sprintf(
 				/* translators: %s: the user's email address */
