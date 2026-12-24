@@ -323,6 +323,12 @@ class WC_REST_Payments_Onboarding_Controller extends WC_Payments_REST_Controller
 		try {
 			$result = $this->onboarding_service->reset_onboarding( $context );
 		} catch ( Exception $e ) {
+			// A distinct code lets WooCommerce core report these refusals instead of treating them like
+			// an older WooPayments version that rejects every reset without an account.
+			if ( $e instanceof API_Exception && WC_Payments_Onboarding_Service::ONBOARDING_RESET_UNAVAILABLE_ERROR_CODE === $e->get_error_code() ) {
+				return new WP_Error( $e->get_error_code(), $e->getMessage(), [ 'status' => $e->get_http_code() ] );
+			}
+
 			return new WP_Error( self::RESULT_BAD_REQUEST, $e->getMessage(), [ 'status' => 400 ] );
 		}
 

@@ -166,6 +166,43 @@ class WC_REST_Payments_Onboarding_Controller_Test extends WCPAY_UnitTestCase {
 		$this->assertSame( 'Something went wrong', $response->get_error_message() );
 	}
 
+	public function test_reset_onboarding_returns_success() {
+		$this->mock_onboarding_service
+			->expects( $this->once() )
+			->method( 'reset_onboarding' )
+			->willReturn( true );
+
+		$response = $this->controller->reset_onboarding( new WP_REST_Request( 'POST' ) );
+
+		$this->assertSame( 200, $response->get_status() );
+		$this->assertSame( [ 'success' => true ], $response->get_data() );
+	}
+
+	public function test_reset_onboarding_keeps_bad_request_for_other_errors() {
+		$this->mock_onboarding_service
+			->method( 'reset_onboarding' )
+			->willThrowException( new API_Exception( 'Failed to delete account.', 'wcpay-onboarding-account-error', 400 ) );
+
+		$response = $this->controller->reset_onboarding( new WP_REST_Request( 'POST' ) );
+
+		$this->assertInstanceOf( WP_Error::class, $response );
+		$this->assertSame( 'bad_request', $response->get_error_code() );
+		$this->assertSame( [ 'status' => 400 ], $response->get_error_data() );
+	}
+
+	public function test_reset_onboarding_returns_distinct_error_when_reset_is_unavailable() {
+		$this->mock_onboarding_service
+			->method( 'reset_onboarding' )
+			->willThrowException( new API_Exception( 'Please try again.', WC_Payments_Onboarding_Service::ONBOARDING_RESET_UNAVAILABLE_ERROR_CODE, 409 ) );
+
+		$response = $this->controller->reset_onboarding( new WP_REST_Request( 'POST' ) );
+
+		$this->assertInstanceOf( WP_Error::class, $response );
+		$this->assertSame( 'wcpay_onboarding_reset_unavailable', $response->get_error_code() );
+		$this->assertSame( 'Please try again.', $response->get_error_message() );
+		$this->assertSame( [ 'status' => 409 ], $response->get_error_data() );
+	}
+
 	public function test_init_test_drive_account_forwards_error_details_on_api_exception() {
 		$this->mock_onboarding_service
 			->expects( $this->once() )

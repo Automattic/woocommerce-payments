@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Let merchants restart onboarding before a WooPayments account exists, clearing the onboarding state and cached data instead of failing.
