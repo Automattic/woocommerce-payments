@@ -121,7 +121,7 @@
 		"@playwright/cli": "0.1.22",
 		"@pmmmwh/react-refresh-webpack-plugin": "0.5.7",
 		"@testing-library/dom": "10.4.1",
-		"@testing-library/jest-dom": "6.9.1",
+		"@testing-library/jest-dom": "8.0.0",
 		"@testing-library/react": "16.3.2",
 		"@testing-library/user-event": "14.6.15",
 		"@types/canvas-confetti": "1.9.0",
