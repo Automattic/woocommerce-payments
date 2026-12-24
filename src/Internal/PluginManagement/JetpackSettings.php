@@ -18,7 +18,7 @@ use Automattic\Jetpack\Sync\Data_Settings;
  */
 class JetpackSettings {
 	/**
-	 * Sets up the connection, Safe Mode and Sync. Jetpack applies this on `plugins_loaded` with priority 2, so call it before.
+	 * Sets up the connection, Safe Mode and Sync.
 	 *
 	 * @return void
 	 */

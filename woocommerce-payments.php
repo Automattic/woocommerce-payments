@@ -29,6 +29,8 @@ define( 'WCPAY_MIN_WC_ADMIN_VERSION', '0.23.2' );
 define( 'WCPAY_SUBSCRIPTIONS_ABSPATH', __DIR__ . '/vendor/woocommerce/subscriptions-core/' );
 
 require_once __DIR__ . '/vendor/autoload_packages.php';
+// WC_Payments loads the classes it uses. These two are also here because they are used before it starts:
+// both by other plugins, and WC_Payments_Features by wcpay_init_subscriptions_core() below.
 require_once __DIR__ . '/includes/class-wc-payments-features.php';
 require_once __DIR__ . '/includes/woopay/class-woopay-session.php';
 
@@ -100,8 +102,6 @@ add_action( 'plugins_loaded', 'wcpay_jetpack_init', 1 );
  */
 function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
-	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
 	WC_Payments::init();
 }
 
