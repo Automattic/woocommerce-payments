@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Prevent errors on the order confirmation page and in multi-currency when a link or another plugin passes an unexpected value.
