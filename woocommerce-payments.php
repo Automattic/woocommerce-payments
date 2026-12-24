@@ -157,6 +157,8 @@ function wcpay_init() {
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments.php';
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-payment-request-session.php';
 	require_once WCPAY_ABSPATH . '/includes/class-wc-payments-vat-redirect-service.php';
+	require_once WCPAY_ABSPATH . '/includes/plugin-functions.php';
+	require_once WCPAY_ABSPATH . '/includes/plugin-functions-wcpay.php';
 	WC_Payments::init();
 	/**
 	 * Needs to be loaded as soon as possible

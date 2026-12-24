@@ -71,6 +71,30 @@ class WC_Payments_In_Person_Payments_Receipts_Service {
 		return ob_get_clean();
 	}
 
+	/**
+	 * Generates the markup of a product's price for the receipt.
+	 *
+	 * A store can declare its own `wcpay_format_price_helper()` to change it.
+	 *
+	 * @param  array  $product  The product to display.
+	 * @param  string $currency The currency to display.
+	 * @return string
+	 */
+	public static function format_price( array $product, string $currency ): string {
+		if ( function_exists( 'wcpay_format_price_helper' ) ) {
+			return (string) wcpay_format_price_helper( $product, $currency );
+		}
+
+		$active_price  = $product['price'];
+		$regular_price = $product['regular_price'];
+		$has_discount  = $active_price !== $regular_price;
+
+		if ( $has_discount ) {
+			return '<s>' . wc_price( $regular_price, [ 'currency' => $currency ] ) . '</s> ' . wc_price( $active_price, [ 'currency' => $currency ] );
+		}
+
+		return wc_price( $active_price, [ 'currency' => $currency ] );
+	}
 
 	/**
 	 * Send card reader receipt to customer by email

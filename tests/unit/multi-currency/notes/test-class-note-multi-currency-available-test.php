@@ -8,6 +8,7 @@
 use Automattic\WooCommerce\Admin\Notes\DataStore;
 use WCPay\MultiCurrency\Notes\NoteMultiCurrencyAvailable;
 use WCPay\MultiCurrency\Interfaces\MultiCurrencyAccountInterface;
+use WCPay\MultiCurrency\MultiCurrency;
 
 /**
  * Class Note_Multi_Currency_Available_Test tests.
@@ -38,7 +39,7 @@ class Note_Multi_Currency_Available_Test extends WCPAY_UnitTestCase {
 		$data_store = new DataStore();
 		$this->assertContains( $note->get_id(), array_map( 'intval', $data_store->get_notes_with_name( NoteMultiCurrencyAvailable::NOTE_NAME ) ) );
 
-		wcpay_multi_currency_deactivated();
+		MultiCurrency::remove_woo_admin_notes();
 
 		$this->assertSame( [], $data_store->get_notes_with_name( NoteMultiCurrencyAvailable::NOTE_NAME ) );
 	}
