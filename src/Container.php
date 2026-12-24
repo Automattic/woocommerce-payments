@@ -7,6 +7,7 @@
 
 namespace WCPay;
 
+use ReflectionClass;
 use WCPay\Vendor\Psr\Container\ContainerInterface;
 use WCPay\Vendor\League\Container\Exception\ContainerException;
 use WCPay\Internal\DependencyManagement\ExtendedContainer;
@@ -100,7 +101,7 @@ class Container implements ContainerInterface {
 	 */
 	public function get( $id ) {
 		try {
-			return $this->container->get( $id );
+			return $this->container->get( $this->get_declared_name( $id ) );
 		} catch ( \Throwable $e ) {
 			throw new ContainerException( $e->getMessage(), $e->getCode(), $e ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped
 		}
@@ -113,7 +114,24 @@ class Container implements ContainerInterface {
 	 * @return bool
 	 */
 	public function has( $id ) {
-		return $this->container->has( $id );
+		return $this->container->has( $this->get_declared_name( $id ) );
+	}
+
+	/**
+	 * Services are registered under the names their classes are declared with. Translates a class alias to that name.
+	 *
+	 * @param string $id The requested ID.
+	 * @return string
+	 */
+	private function get_declared_name( $id ) {
+		if ( ! class_exists( $id ) ) {
+			return $id;
+		}
+
+		$declared_name = ( new ReflectionClass( $id ) )->getName();
+
+		// WooCommerce has aliases of its own, and its container knows them.
+		return $declared_name === $id || $this->container->has( $id ) ? $id : $declared_name;
 	}
 
 	/**
