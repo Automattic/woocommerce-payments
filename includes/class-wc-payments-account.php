@@ -180,7 +180,13 @@ class WC_Payments_Account implements MultiCurrencyAccountInterface {
 	 */
 	public function maybe_refresh_cache_after_version_change(): void {
 		$cache_contents = get_option( Database_Cache::ACCOUNT_KEY );
-		if ( is_array( $cache_contents ) && WCPAY_VERSION_NUMBER !== ( $cache_contents['version'] ?? null ) ) {
+		if ( ! is_array( $cache_contents ) || WCPAY_VERSION_NUMBER === ( $cache_contents['version'] ?? null ) ) {
+			return;
+		}
+
+		// Save the version first, and fetch only if that worked. Otherwise every request would fetch the account.
+		$cache_contents['version'] = WCPAY_VERSION_NUMBER;
+		if ( update_option( Database_Cache::ACCOUNT_KEY, $cache_contents, false ) ) {
 			$this->refresh_cache();
 		}
 	}

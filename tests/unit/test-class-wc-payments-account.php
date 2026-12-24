@@ -3634,6 +3634,29 @@ class WC_Payments_Account_Test extends WCPAY_UnitTestCase {
 		$account->maybe_refresh_cache_after_version_change();
 	}
 
+	public function test_account_data_is_not_refreshed_when_the_new_version_cannot_be_saved() {
+		global $wpdb;
+		$this->restore_captured_option_cache_on_tear_down();
+		$this->mock_jetpack_connection();
+		update_option(
+			Database_Cache::ACCOUNT_KEY,
+			[
+				'data'    => [
+					'account_id' => 'acct_test',
+					'is_live'    => true,
+				],
+				'fetched' => time(),
+				'errored' => false,
+				'version' => '99.0.0',
+			]
+		);
+		// The row is gone, but the object cache still serves it, so no update can replace it.
+		$wpdb->delete( $wpdb->options, [ 'option_name' => Database_Cache::ACCOUNT_KEY ] );
+
+		$this->mock_wcpay_request( Get_Account::class, 0 );
+		$this->create_account_with_cache( new Database_Cache() )->maybe_refresh_cache_after_version_change();
+	}
+
 	public function test_update_stripe_account() {
 		$this->restore_captured_option_cache_on_tear_down();
 		$cache   = new Database_Cache();
