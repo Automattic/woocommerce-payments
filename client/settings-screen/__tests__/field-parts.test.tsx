@@ -2,7 +2,8 @@
  * External dependencies
  */
 import React, { useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import apiFetch from '@wordpress/api-fetch';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useFormValidity } from '@wordpress/dataviews';
 
@@ -12,6 +13,8 @@ import { useFormValidity } from '@wordpress/dataviews';
 import { getFieldParts } from '../field-parts';
 import TestAccountNotice from '../test-account-notice';
 import { recordEvent } from 'wcpay/tracks';
+
+jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 
 jest.mock( 'wcpay/tracks', () => ( {
 	recordEvent: jest.fn(),
@@ -184,7 +187,7 @@ it( 'shows the test account notice only for test accounts outside development mo
 	).toBe( false );
 } );
 
-it( 'allows legacy fraud levels and manual payout schedules to pass DataForm validation', () => {
+it( 'allows legacy fraud levels, manual schedules, and platform-set payout days to pass DataForm validation', () => {
 	const parts = getFieldParts();
 	const Harness = ( { data }: { data: Record< string, unknown > } ) => {
 		const { isValid } = useFormValidity(
@@ -209,11 +212,28 @@ it( 'allows legacy fraud levels and manual payout schedules to pass DataForm val
 					],
 					isValid: parts.deposit_schedule_interval.isValid,
 				},
+				{
+					id: 'deposit_schedule_weekly_anchor',
+					type: 'text',
+					elements: [
+						{ value: 'monday', label: 'Monday' },
+						{ value: 'friday', label: 'Friday' },
+					],
+					isValid: parts.deposit_schedule_weekly_anchor.isValid,
+				},
+				{
+					id: 'deposit_schedule_monthly_anchor',
+					type: 'integer',
+					elements: parts.deposit_schedule_monthly_anchor.elements,
+					isValid: parts.deposit_schedule_monthly_anchor.isValid,
+				},
 			],
 			{
 				fields: [
 					'current_protection_level',
 					'deposit_schedule_interval',
+					'deposit_schedule_weekly_anchor',
+					'deposit_schedule_monthly_anchor',
 				],
 			}
 		);
@@ -225,6 +245,8 @@ it( 'allows legacy fraud levels and manual payout schedules to pass DataForm val
 			data={ {
 				current_protection_level: 'standard',
 				deposit_schedule_interval: 'manual',
+				deposit_schedule_weekly_anchor: 'sunday',
+				deposit_schedule_monthly_anchor: 30,
 			} }
 		/>
 	);
@@ -234,11 +256,86 @@ it( 'allows legacy fraud levels and manual payout schedules to pass DataForm val
 		<Harness
 			data={ {
 				current_protection_level: 'high',
-				deposit_schedule_interval: 'manual',
+				deposit_schedule_interval: 'weekly',
+				deposit_schedule_weekly_anchor: 'saturday',
+				deposit_schedule_monthly_anchor: 29,
 			} }
 		/>
 	);
 	expect( screen.getByTestId( 'validity' ) ).toHaveTextContent( 'true' );
+} );
+
+describe( 'payout_bank_account', () => {
+	const mockApiFetch = apiFetch as unknown as jest.Mock;
+
+	afterEach( () => {
+		mockApiFetch.mockReset();
+	} );
+
+	it( 'shows DepositFailureNotice when a default external account is errored', async () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				accountLink: 'https://dashboard.stripe.com/express/acct_123',
+			},
+		};
+		mockApiFetch.mockResolvedValue( {
+			account: {
+				default_external_accounts: [ { status: 'errored' } ],
+			},
+		} );
+
+		const PayoutBankAccount = getFieldParts().payout_bank_account
+			.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+		const { container } = render( <PayoutBankAccount item={ {} } /> );
+
+		expect( mockApiFetch ).toHaveBeenCalledWith( {
+			path: '/wc/v3/payments/deposits/overview-all',
+		} );
+		await waitFor( () =>
+			expect(
+				within( container ).getByText(
+					/Payouts are currently paused because a recent payout failed/
+				)
+			).toBeInTheDocument()
+		);
+		expect(
+			within( container ).getByRole( 'link', {
+				name: /update your bank account details/i,
+			} )
+		).toHaveAttribute(
+			'href',
+			expect.stringContaining(
+				'https://dashboard.stripe.com/express/acct_123'
+			)
+		);
+	} );
+
+	it( 'shows the standard bank account link when no external account is errored or the request fails', async () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				accountLink: 'https://dashboard.stripe.com/express/acct_123',
+			},
+		};
+		mockApiFetch.mockRejectedValue( new Error( 'Network error' ) );
+
+		const PayoutBankAccount = getFieldParts().payout_bank_account
+			.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+		const { container } = render( <PayoutBankAccount item={ {} } /> );
+
+		await waitFor( () => expect( mockApiFetch ).toHaveBeenCalled() );
+		expect(
+			within( container ).getByText(
+				/Manage and update your bank account information to receive payouts\./
+			)
+		).toBeInTheDocument();
+		expect(
+			within( container ).queryByText( /Payouts are currently paused/ )
+		).not.toBeInTheDocument();
+	} );
 } );
 
 it( 'shows debug logging as checked in development mode even when the option is stored off', () => {

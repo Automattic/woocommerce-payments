@@ -443,6 +443,48 @@ describe( 'StripeBillingField', () => {
 				selector: '.wcpay-inline-notice__content',
 			} )
 		).not.toBeInTheDocument();
+
+		// Stays hidden while saved on and still toggled on.
+		rerender(
+			<RegistryProvider value={ registry }>
+				<StripeBillingField
+					data={ {
+						is_stripe_billing_enabled: true,
+						is_manual_capture_enabled: false,
+						stripe_billing_subscription_count: 3,
+					} }
+					onChange={ jest.fn() }
+				/>
+			</RegistryProvider>
+		);
+		expect(
+			screen.queryByText( /using Stripe Billing for payment processing/, {
+				selector: '.wcpay-inline-notice__content',
+			} )
+		).not.toBeInTheDocument();
+
+		// Stays hidden when Stripe Billing was already saved off.
+		const savedOffRegistry = createMockCoreRegistry( {
+			is_stripe_billing_enabled: false,
+			stripe_billing_subscription_count: 3,
+		} );
+		rerender(
+			<RegistryProvider value={ savedOffRegistry }>
+				<StripeBillingField
+					data={ {
+						is_stripe_billing_enabled: false,
+						is_manual_capture_enabled: false,
+						stripe_billing_subscription_count: 3,
+					} }
+					onChange={ jest.fn() }
+				/>
+			</RegistryProvider>
+		);
+		expect(
+			screen.queryByText( /using Stripe Billing for payment processing/, {
+				selector: '.wcpay-inline-notice__content',
+			} )
+		).not.toBeInTheDocument();
 	} );
 
 	it( 'explains why Stripe Billing is disabled when manual capture is active and disables while saving', () => {

@@ -1,7 +1,8 @@
 /**
  * External dependencies
  */
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import apiFetch from '@wordpress/api-fetch';
 import { Button, ExternalLink } from '@wordpress/components';
 import { Link } from '@wordpress/ui';
 import { __, sprintf } from '@wordpress/i18n';
@@ -10,6 +11,7 @@ import interpolateComponents from '@automattic/interpolate-components';
 /**
  * Internal dependencies
  */
+import { DepositFailureNotice } from 'wcpay/components/deposits-overview/deposit-notices';
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
 import { AccountDetails } from './account-details';
 import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
@@ -236,6 +238,68 @@ const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
 	</InlineNotice>
 );
 
+const PayoutBankAccount = () => {
+	const accountLink = wcpaySettings.accountStatus?.accountLink;
+	const [ hasErroredExternalAccount, setHasErroredExternalAccount ] =
+		useState( false );
+
+	useEffect( () => {
+		if ( ! accountLink ) {
+			return;
+		}
+		let cancelled = false;
+		apiFetch< {
+			account?: {
+				default_external_accounts?: { status?: string }[];
+			};
+		} >( { path: '/wc/v3/payments/deposits/overview-all' } )
+			.then( ( overviews ) => {
+				if ( cancelled ) {
+					return;
+				}
+				setHasErroredExternalAccount(
+					overviews?.account?.default_external_accounts?.some(
+						( externalAccount ) =>
+							externalAccount.status === 'errored'
+					) ?? false
+				);
+			} )
+			.catch( () => undefined );
+		return () => {
+			cancelled = true;
+		};
+	}, [ accountLink ] );
+
+	return (
+		<div className="wcpay-settings-screen__bank-account">
+			<p className="wcpay-settings-screen__bank-account-title">
+				{ __( 'Manage your bank account', 'woocommerce-payments' ) }
+			</p>
+			{ hasErroredExternalAccount ? (
+				<DepositFailureNotice updateAccountLink={ accountLink } />
+			) : (
+				<CardDescription
+					text={ __(
+						'Manage and update your bank account information to receive payouts.',
+						'woocommerce-payments'
+					) }
+					link={
+						accountLink
+							? {
+									href: accountLink,
+									label: __(
+										'Manage in Stripe',
+										'woocommerce-payments'
+									),
+								}
+							: undefined
+					}
+				/>
+			) }
+		</div>
+	);
+};
+
 const getCardDescriptions = (): Record< string, FieldParts > => ( {
 	fraud_protection_description: {
 		render: () => (
@@ -272,36 +336,7 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 		),
 	},
 	payout_bank_account: {
-		render: () => {
-			const accountLink = wcpaySettings.accountStatus?.accountLink;
-			return (
-				<div className="wcpay-settings-screen__bank-account">
-					<p className="wcpay-settings-screen__bank-account-title">
-						{ __(
-							'Manage your bank account',
-							'woocommerce-payments'
-						) }
-					</p>
-					<CardDescription
-						text={ __(
-							'Manage and update your bank account information to receive payouts.',
-							'woocommerce-payments'
-						) }
-						link={
-							accountLink
-								? {
-										href: accountLink,
-										label: __(
-											'Manage in Stripe',
-											'woocommerce-payments'
-										),
-									}
-								: undefined
-						}
-					/>
-				</div>
-			);
-		},
+		render: PayoutBankAccount,
 	},
 	transactions_description: {
 		render: () => (
@@ -420,7 +455,7 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		isVisible: isJapaneseAccount,
 	},
 	deposit_schedule_interval: {
-		// An account without a schedule has no interval, which would fail validation and block saving.
+		// Hide the select when the account has no schedule.
 		isVisible: ( item ) => Boolean( item.deposit_schedule_interval ),
 		isDisabled: isPayoutScheduleLocked,
 		// Accounts with a `manual` payout schedule are outside the selectable options and must not block saving.
@@ -449,6 +484,8 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 	deposit_schedule_weekly_anchor: {
 		isVisible: ( item ) => item.deposit_schedule_interval === 'weekly',
 		isDisabled: isPayoutScheduleLocked,
+		// Platform-set values outside the selectable options (e.g. weekend days) must not block saving.
+		isValid: { elements: false },
 	},
 	deposit_schedule_monthly_anchor: {
 		elements: [ ...validMonthlyAnchors ].map( ( anchor ) => ( {
@@ -460,6 +497,8 @@ export const getFieldParts = (): Record< string, FieldParts > => ( {
 		} ),
 		isVisible: ( item ) => item.deposit_schedule_interval === 'monthly',
 		isDisabled: isPayoutScheduleLocked,
+		// Platform-set values outside the selectable options must not block saving.
+		isValid: { elements: false },
 	},
 	is_multi_currency_enabled: {
 		description: withLearnMoreLink(
