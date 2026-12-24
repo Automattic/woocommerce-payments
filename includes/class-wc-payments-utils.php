@@ -1869,14 +1869,23 @@ class WC_Payments_Utils {
 			return false;
 		}
 
-		// Try to match the rest route against the store API route patterns.
+		return self::is_store_api_route( $rest_route );
+	}
+
+	/**
+	 * Whether a REST route is one of the Store API routes in STORE_API_ROUTE_PATTERNS.
+	 *
+	 * @param string $rest_route A REST route, such as `/wc/store/v1/cart`.
+	 *
+	 * @return bool True if the route matches one of the patterns.
+	 */
+	public static function is_store_api_route( string $rest_route ): bool {
 		foreach ( self::STORE_API_ROUTE_PATTERNS as $pattern ) {
 			if ( 1 === preg_match( $pattern, $rest_route ) ) {
 				return true;
 			}
 		}
 
-		// If no match was found, this is not a Store API request.
 		return false;
 	}
 
