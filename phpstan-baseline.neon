@@ -1585,12 +1585,6 @@ parameters:
 			path: includes/woopay/class-woopay-session.php
 
 		-
-			rawMessage: 'Method WCPay\WooPay\WooPay_Session::create_woopay_nonce() never returns false so it can be removed from the return type.'
-			identifier: return.unusedType
-			count: 1
-			path: includes/woopay/class-woopay-session.php
-
-		-
 			rawMessage: 'Method WCPay\WooPay\WooPay_Session::get_inner_block() never returns null so it can be removed from the return type.'
 			identifier: return.unusedType
 			count: 1
