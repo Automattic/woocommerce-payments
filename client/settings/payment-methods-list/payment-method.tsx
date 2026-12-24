@@ -18,14 +18,12 @@ import {
 	getDiscountBadgeText,
 	getDiscountTooltipText,
 } from 'wcpay/utils/account-fees';
-import WCPaySettingsContext from '../wcpay-settings-context';
 import { PmPromotion } from 'wcpay/data/pm-promotions/types';
 import Chip from 'wcpay/components/chip';
 import PromotionalBadge from 'wcpay/components/promotional-badge';
 import Pill from 'wcpay/components/pill';
 import './payment-method.scss';
 import DuplicateNotice from 'wcpay/components/duplicate-notice';
-import DuplicatedPaymentMethodsContext from '../settings-manager/duplicated-payment-methods-context';
 import { PaymentMethodsLogos } from 'wcpay/checkout/blocks/payment-methods-logos/payment-methods-logos';
 import Visa from 'assets/images/payment-method-icons/visa.svg?asset';
 import Mastercard from 'assets/images/payment-method-icons/mastercard.svg?asset';
@@ -36,7 +34,6 @@ import Jcb from 'assets/images/payment-method-icons/jcb.svg?asset';
 import Cartebancaire from 'assets/images/cards/cartes_bancaires.svg?asset';
 import UnionPay from 'assets/images/cards/unionpay.svg?asset';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import usePaymentMethodAvailability from './use-payment-method-availability';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
@@ -45,6 +42,9 @@ import PaymentMethodItem, {
 } from 'wcpay/components/payment-method-item';
 import KlarnaAutoEnablementMethodNotice from 'promotions/klarna-auto-enablement/method-notice';
 import { dismissKlarnaAutoEnablementNotices } from 'promotions/klarna-auto-enablement/hooks';
+import usePaymentMethodAvailability from './use-payment-method-availability';
+import DuplicatedPaymentMethodsContext from '../settings-manager/duplicated-payment-methods-context';
+import WCPaySettingsContext from '../wcpay-settings-context';
 
 interface PaymentMethodProps {
 	id: string;

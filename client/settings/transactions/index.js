@@ -8,7 +8,6 @@ import { __ } from '@wordpress/i18n';
  */
 import { Card } from 'wcpay/components/card';
 import { CheckboxControl, Notice, TextControl } from '@wordpress/components';
-import CardBody from '../card-body';
 import {
 	store as settingsStore,
 	useAccountStatementDescriptor,
@@ -23,6 +22,7 @@ import SupportPhoneInput from 'wcpay/settings/support-phone-input';
 import SupportEmailInput from 'wcpay/settings/support-email-input';
 import React, { useEffect, useState } from 'react';
 import { select } from '@wordpress/data';
+import CardBody from '../card-body';
 
 const ACCOUNT_STATEMENT_MAX_LENGTH = 22;
 const ACCOUNT_STATEMENT_MAX_LENGTH_KANJI = 17;

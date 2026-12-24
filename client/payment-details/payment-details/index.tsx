@@ -8,6 +8,12 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { Card, CardBody } from 'wcpay/components/card';
+import {
+	getBankName,
+	getDisputeOrdinals,
+	getPartialCaptureReversalTransactionIds,
+} from 'wcpay/utils/charge';
+import { getKlarnaLossReasons } from 'wcpay/disputes/utils';
 import { TestModeNotice } from '../../components/test-mode-notice';
 import Page from '../../components/page';
 import ErrorBoundary from '../../components/error-boundary';
@@ -18,12 +24,6 @@ import PaymentTransactionBreakdown from '../transaction-breakdown';
 import { ApiError } from '../../types/errors';
 import { Charge } from '../../types/charges';
 import { PaymentIntent } from '../../types/payment-intents';
-import {
-	getBankName,
-	getDisputeOrdinals,
-	getPartialCaptureReversalTransactionIds,
-} from 'wcpay/utils/charge';
-import { getKlarnaLossReasons } from 'wcpay/disputes/utils';
 
 interface PaymentDetailsProps {
 	id: string;

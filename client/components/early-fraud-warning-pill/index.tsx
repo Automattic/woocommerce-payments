@@ -9,8 +9,8 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import Pill from '../pill';
 import { HoverTooltip } from 'wcpay/components/tooltip';
+import Pill from '../pill';
 import './style.scss';
 
 interface Props {

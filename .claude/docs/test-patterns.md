@@ -1,6 +1,6 @@
 # Testing Patterns — Reference Guide
 
-**Last updated:** 2026-12-08
+**Last updated:** 2026-12-27
 
 Conventions and patterns for writing tests in WooPayments. Read this before writing or modifying tests.
 
@@ -135,8 +135,8 @@ Co-located with source: `client/feature-area/__tests__/component-name.test.tsx`
 ```tsx
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
-import MyComponent from '../my-component';
 import { useMyHook } from 'wcpay/data';
+import MyComponent from '../my-component';
 
 // 1. Mock hooks/modules
 jest.mock( 'wcpay/data', () => ( {

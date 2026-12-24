@@ -14,22 +14,22 @@ import { registerCheckoutFilters } from '@woocommerce/blocks-checkout';
  * Internal dependencies
  */
 import { getUPEConfig, getConfig } from 'utils/checkout';
-import WCPayAPI from '../api';
-import { SavedTokenHandler } from './saved-token-handler';
-import PaymentMethodLabel from './payment-method-label';
-import request from '../utils/request';
 import enqueueFraudScripts from 'fraud-scripts';
 import {
 	expressCheckoutElementApplePay,
 	expressCheckoutElementGooglePay,
 	expressCheckoutElementAmazonPay,
 } from 'wcpay/express-checkout/block-buttons';
+import { recordUserEvent } from 'tracks';
+import WCPayAPI from '../api';
+import { SavedTokenHandler } from './saved-token-handler';
+import PaymentMethodLabel from './payment-method-label';
+import request from '../utils/request';
 
 import { getDeferredIntentCreationUPEFields } from './payment-elements';
 import { EditorPlaceholder } from './components/editor-placeholder';
 import { startPlaceOrderGuardOnCheckoutBlock } from './guard-place-order';
 import { handleWooPayEmailInput } from '../woopay/email-input-iframe';
-import { recordUserEvent } from 'tracks';
 import wooPayExpressCheckoutPaymentMethod from '../woopay/express-button/woopay-express-checkout-payment-method';
 import { isPreviewing } from '../preview';
 import { maybePersistAdminWoopayAppearance } from '../woopay/appearance/persist-admin';

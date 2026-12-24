@@ -9,7 +9,6 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import ExpressCheckout from '..';
 import {
 	useEnabledPaymentMethodIds,
 	useGetAvailablePaymentMethodIds,
@@ -22,9 +21,10 @@ import {
 	useManualCapture,
 } from 'wcpay/data/settings';
 import methodsConfiguration from 'wcpay/payment-methods-map';
-import WCPaySettingsContext from '../../wcpay-settings-context';
 import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
+import WCPaySettingsContext from '../../wcpay-settings-context';
+import ExpressCheckout from '..';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useTestMode: jest.fn().mockReturnValue( [] ),

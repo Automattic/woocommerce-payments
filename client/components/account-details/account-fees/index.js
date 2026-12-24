@@ -5,8 +5,6 @@
  */
 import { __ } from '@wordpress/i18n';
 import { CardDivider } from '@wordpress/components';
-import ExpirationBar from './expiration-bar';
-import ExpirationDescription from './expiration-description';
 import {
 	formatCurrencyName,
 	getCurrency,
@@ -16,6 +14,8 @@ import {
 	getCurrentBaseFee,
 	getTransactionsPaymentMethodName,
 } from 'utils/account-fees';
+import ExpirationBar from './expiration-bar';
+import ExpirationDescription from './expiration-description';
 import './styles.scss';
 
 const AccountFee = ( props ) => {

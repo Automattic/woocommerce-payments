@@ -11,9 +11,9 @@ import { useFormValidity } from '@wordpress/dataviews';
 /**
  * Internal dependencies
  */
+import { recordEvent } from 'wcpay/tracks';
 import { expressCheckoutLocation, getFieldParts } from '../field-parts';
 import TestAccountNotice from '../test-account-notice';
-import { recordEvent } from 'wcpay/tracks';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 

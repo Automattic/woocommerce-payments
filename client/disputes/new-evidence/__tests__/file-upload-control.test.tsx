@@ -7,14 +7,13 @@ import { render, screen, fireEvent } from '@testing-library/react';
 /**
  * Internal dependencies
  */
+import { useViewport } from 'wcpay/hooks/use-viewport';
 import FileUploadControl from '../file-upload-control';
 
 // Mock the useViewport hook
 jest.mock( 'wcpay/hooks/use-viewport', () => ( {
 	useViewport: jest.fn(),
 } ) );
-
-import { useViewport } from 'wcpay/hooks/use-viewport';
 
 // Mock FormFileUpload to directly render an input for testing
 

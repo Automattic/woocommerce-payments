@@ -9,11 +9,11 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
-import { getTasks, taskSort } from '../tasks';
-import { getDisputeResolutionTask } from '../tasks/dispute-task';
 import { getAdminUrl } from 'wcpay/utils';
 import { recordEvent } from 'tracks';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { getDisputeResolutionTask } from '../tasks/dispute-task';
+import { getTasks, taskSort } from '../tasks';
 
 let mockHistoryPush;
 jest.mock( '@woocommerce/navigation', () => ( {

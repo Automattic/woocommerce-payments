@@ -7,7 +7,6 @@ import { fireEvent, render, screen, act } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import GeneralSettings from '..';
 import {
 	useDevMode,
 	useIsWCPayEnabled,
@@ -15,6 +14,7 @@ import {
 	useTestModeOnboarding,
 } from 'wcpay/data/settings';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
+import GeneralSettings from '..';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useDevMode: jest.fn(),

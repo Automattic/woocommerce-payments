@@ -8,12 +8,12 @@ import type { Query } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
 import {
 	AuthorizationsSummary,
 	Authorizations,
 	Authorization,
 } from 'wcpay/types/authorizations';
+import { STORE_NAME } from './store';
 
 export const useAuthorizations = ( {
 	paged,

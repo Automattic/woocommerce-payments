@@ -15,9 +15,9 @@ import {
 	useWooPayEnabledSettings,
 } from 'wcpay/data/settings';
 import InlineNotice from 'wcpay/components/inline-notice';
-import { LinkWooPayConflictNotice } from '../settings-warnings/incompatibility-notice';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import { LinkWooPayConflictNotice } from '../settings-warnings/incompatibility-notice';
 
 const LinkExpressCheckoutItem = (): React.ReactElement | null => {
 	const availablePaymentMethodIds = useGetAvailablePaymentMethodIds();

@@ -10,8 +10,8 @@ import { createRegistry, RegistryProvider } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import TaskList from '..';
 import { overrideProperty } from 'jest-utils/browser-state';
+import TaskList from '..';
 
 jest.mock( '@woocommerce/experimental', () => ( {
 	CollapsibleList: ( { children } ) => <div>{ children }</div>,

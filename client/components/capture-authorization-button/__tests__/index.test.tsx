@@ -9,9 +9,9 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import CaptureAuthorizationButton from '../';
 import { useAuthorization } from 'wcpay/data/authorizations';
 import { Authorization } from 'wcpay/types/authorizations';
+import CaptureAuthorizationButton from '../';
 
 jest.mock( 'wcpay/data/authorizations', () => ( {
 	useAuthorization: jest.fn(),

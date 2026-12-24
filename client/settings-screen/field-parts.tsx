@@ -13,6 +13,7 @@ import interpolateComponents from '@automattic/interpolate-components';
  */
 import { DepositFailureNotice } from 'wcpay/components/deposits-overview/deposit-notices';
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
+import InlineNotice from 'wcpay/components/inline-notice';
 import { AccountDetails } from './account-details';
 import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
 import {
@@ -43,7 +44,6 @@ import {
 	isTestModeLocked,
 } from './shared';
 import TestAccountNotice from './test-account-notice';
-import InlineNotice from 'wcpay/components/inline-notice';
 import { FraudRules, getRulesError, ShopperIPSource } from './fraud-rules';
 import { FraudRulesLink } from './unsaved-changes-navigation';
 

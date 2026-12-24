@@ -7,9 +7,9 @@ import { decodeEntities } from '@wordpress/html-entities';
 /**
  * Internal dependencies
  */
-import { getExpressCheckoutData } from '../utils';
 import { applyFilters } from '@wordpress/hooks';
 import { SHIPPING_RATES_UPPER_LIMIT_COUNT } from 'wcpay/express-checkout/shipping-limits';
+import { getExpressCheckoutData } from '../utils';
 
 /**
  * GooglePay/ApplePay expect the prices to be formatted in the smallest unit Stripe bills in.

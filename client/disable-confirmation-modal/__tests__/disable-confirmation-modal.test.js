@@ -10,8 +10,8 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import DisableConfirmationModal from '..';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
+import DisableConfirmationModal from '..';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useEnabledPaymentMethodIds: jest

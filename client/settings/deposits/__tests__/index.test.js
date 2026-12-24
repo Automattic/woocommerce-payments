@@ -7,8 +7,6 @@ import { select } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import Deposits from '..';
-import WCPaySettingsContext from '../../wcpay-settings-context';
 import { useAllDepositsOverviews } from 'wcpay/data/deposits';
 import {
 	useDepositStatus,
@@ -18,6 +16,8 @@ import {
 	useDepositScheduleWeeklyAnchor,
 	useDepositScheduleMonthlyAnchor,
 } from 'wcpay/data/settings';
+import Deposits from '..';
+import WCPaySettingsContext from '../../wcpay-settings-context';
 
 jest.mock( '@wordpress/data', () => ( {
 	createRegistryControl: jest.fn(),

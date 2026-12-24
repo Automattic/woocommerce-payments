@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import sift from './sift';
 import { ensureStripeJsScript } from 'wcpay/utils/stripe-js';
+import sift from './sift';
 
 const services = {
 	sift,

@@ -9,10 +9,10 @@ import { rest } from 'msw';
 /**
  * Internal dependencies
  */
-import ConnectionSuccessModal from '..';
 
 import { overrideProperty } from 'jest-utils/browser-state';
 import { server } from 'jest-utils/msw-server';
+import ConnectionSuccessModal from '..';
 
 const settingsActions = jest.requireActual<
 	typeof import( 'wcpay/data/settings/actions' )

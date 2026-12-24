@@ -8,8 +8,8 @@ import { Button, Modal } from '@wordpress/components';
 /**
  * Internal dependencies
  */
-import ProtectionLevelModalNotice from '../protection-level-modal-notice';
 import interpolateComponents from '@automattic/interpolate-components';
+import ProtectionLevelModalNotice from '../protection-level-modal-notice';
 import './styles.scss';
 
 interface BasicFraudProtectionModalProps {

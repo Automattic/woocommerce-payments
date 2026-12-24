@@ -7,10 +7,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import DisputeResolutionFooter from '../dispute-resolution-footer';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge } from 'wcpay/types/charges';
 import { overrideProperty } from 'jest-utils/browser-state';
+import DisputeResolutionFooter from '../dispute-resolution-footer';
 
 // Mock Tracks
 jest.mock( 'tracks', () => ( {

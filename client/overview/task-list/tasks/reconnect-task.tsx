@@ -6,9 +6,9 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import type { TaskItemProps } from '../types';
 import { recordEvent } from 'wcpay/tracks';
 import { addQueryArgs } from '@wordpress/url';
+import type { TaskItemProps } from '../types';
 
 export const getReconnectWpcomTask = (
 	wpcomReconnectUrl: string

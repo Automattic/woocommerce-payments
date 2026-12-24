@@ -1,12 +1,12 @@
 /**
  * Internal dependencies
  */
-import { recordUserEvent } from '..';
 import { getConfig } from 'wcpay/utils/checkout';
 import {
 	installScopedBrowserClock,
 	overrideProperty,
 } from 'jest-utils/browser-state';
+import { recordUserEvent } from '..';
 
 // The tracks module is mocked globally in `tests/js/jest-test-file-setup.js`.
 jest.unmock( '..' );

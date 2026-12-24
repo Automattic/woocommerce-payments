@@ -7,7 +7,6 @@ import { render, screen, fireEvent, within } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import AccountBalances from '..';
 import {
 	useAllDepositsOverviews,
 	useInstantDeposit,
@@ -15,6 +14,7 @@ import {
 import { useSelectedCurrency } from 'wcpay/overview/hooks';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type * as AccountOverview from 'wcpay/types/account-overview';
+import AccountBalances from '..';
 
 const mockAccount: AccountOverview.Account = {
 	default_currency: 'USD',

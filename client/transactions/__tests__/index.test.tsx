@@ -11,7 +11,6 @@ import { useUserPreferences } from '@woocommerce/data';
 /**
  * Internal dependencies
  */
-import TransactionsPage from '../';
 import { useAuthorizationsSummary } from 'wcpay/data/authorizations';
 import { useManualCapture, useSettings } from 'wcpay/data/settings';
 import {
@@ -19,6 +18,7 @@ import {
 	useTransactions,
 	useTransactionsSummary,
 } from 'wcpay/data/transactions';
+import TransactionsPage from '../';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 

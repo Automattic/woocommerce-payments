@@ -4,7 +4,6 @@
 import React from 'react';
 import { __, sprintf } from '@wordpress/i18n';
 import interpolateComponents from '@automattic/interpolate-components';
-import { getPaymentMethodSettingsUrl } from '../../utils';
 import { useContext } from '@wordpress/element';
 
 /**
@@ -16,15 +15,16 @@ import {
 	useWooPayEnabledSettings,
 	useWooPayShowIncompatibilityNotice,
 } from 'wcpay/data/settings';
-import WCPaySettingsContext from '../wcpay-settings-context';
-import {
-	LinkWooPayConflictNotice,
-	WooPayIncompatibilityNotice,
-} from '../settings-warnings/incompatibility-notice';
 import { WooIcon, WooSquareIcon } from 'wcpay/payment-methods-icons';
 import InlineNotice from 'wcpay/components/inline-notice';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import PaymentMethodItem from 'wcpay/components/payment-method-item';
+import {
+	LinkWooPayConflictNotice,
+	WooPayIncompatibilityNotice,
+} from '../settings-warnings/incompatibility-notice';
+import WCPaySettingsContext from '../wcpay-settings-context';
+import { getPaymentMethodSettingsUrl } from '../../utils';
 
 const WooPayExpressCheckoutItem = (): React.ReactElement | null => {
 	const [ enabledMethodIds ] = useEnabledPaymentMethodIds();

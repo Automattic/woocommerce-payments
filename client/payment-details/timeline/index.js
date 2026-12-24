@@ -10,8 +10,8 @@ import { Timeline } from '@woocommerce/components';
  */
 import { Card, CardBody, CardHeader } from 'wcpay/components/card';
 import { useTimeline } from 'wcpay/data/timeline';
-import mapTimelineEvents from './map-events';
 import Loadable, { LoadableBlock } from 'components/loadable';
+import mapTimelineEvents from './map-events';
 
 import './style.scss';
 

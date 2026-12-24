@@ -8,10 +8,10 @@ import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 /**
  * Internal dependencies
  */
-import PaymentProcessor from '../payment-processor';
 import { PaymentElement } from '@stripe/react-stripe-js';
-import { useCustomerData } from '../utils';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
+import PaymentProcessor from '../payment-processor';
+import { useCustomerData } from '../utils';
 import { registerPlaceOrderCheck } from '../guard-place-order';
 
 jest.mock( 'wcpay/checkout/utils/validate-elements', () => ( {

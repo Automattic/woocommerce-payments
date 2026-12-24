@@ -9,18 +9,18 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { Card } from 'wcpay/components/card';
-import SettingsSection from '../settings-section';
-import LoadableSettingsSection from '../loadable-settings-section';
-import ErrorBoundary from '../../components/error-boundary';
 import {
 	useGetAvailablePaymentMethodIds,
 	useManualCapture,
 } from 'wcpay/data/settings';
 import CardBody from 'wcpay/settings/card-body';
-import PaymentMethodsList from '../payment-methods-list';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import BannerNotice from 'wcpay/components/banner-notice';
+import PaymentMethodsList from '../payment-methods-list';
+import ErrorBoundary from '../../components/error-boundary';
+import LoadableSettingsSection from '../loadable-settings-section';
+import SettingsSection from '../settings-section';
 
 const PaymentMethodsDescription = () => (
 	<>

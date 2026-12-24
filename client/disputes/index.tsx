@@ -23,13 +23,11 @@ import ClickableCell from 'components/clickable-cell';
 import DetailsLink, { getDetailsURL } from 'components/details-link';
 import Page from 'components/page';
 import { TestModeNotice } from 'components/test-mode-notice';
-import { reasons } from './strings';
 import { formatStringValue } from 'utils';
 import {
 	formatExplicitCurrency,
 	formatExportAmount,
 } from 'multi-currency/interface/functions';
-import DisputesFilters from './filters';
 import DownloadButton from 'components/download-button';
 import { CachedDispute, DisputesTableHeader } from 'wcpay/types/disputes';
 import {
@@ -46,6 +44,8 @@ import { useReportExport } from 'wcpay/hooks/use-report-export';
 import { useDispatch } from '@wordpress/data';
 import ErrorBoundary from 'components/error-boundary';
 import SpotlightPromotion from 'promotions/spotlight';
+import { reasons } from './strings';
+import DisputesFilters from './filters';
 
 const getHeaders = ( sortColumn?: string ): DisputesTableHeader[] => [
 	{

@@ -10,10 +10,6 @@ import user from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import PaymentMethod from '../payment-method';
-import PaymentMethodsList from '..';
-import DuplicatedPaymentMethodsContext from '../../settings-manager/duplicated-payment-methods-context';
-import WCPaySettingsContext from '../../wcpay-settings-context';
 import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
 import { usePmPromotions } from 'wcpay/data/pm-promotions';
 import {
@@ -24,6 +20,10 @@ import {
 	useUnselectedPaymentMethod,
 } from 'wcpay/data/settings';
 import { saveOption } from 'wcpay/data/settings/actions';
+import PaymentMethod from '../payment-method';
+import PaymentMethodsList from '..';
+import DuplicatedPaymentMethodsContext from '../../settings-manager/duplicated-payment-methods-context';
+import WCPaySettingsContext from '../../wcpay-settings-context';
 
 jest.mock( 'wcpay/data/settings/actions', () => ( {
 	saveOption: jest.fn(),

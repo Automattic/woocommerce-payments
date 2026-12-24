@@ -9,9 +9,9 @@ import { closeSmall, cloudUpload } from '@wordpress/icons';
  * Internal dependencies
  */
 import { Button, FormFileUpload } from '@wordpress/components';
+import { useViewport } from 'wcpay/hooks/use-viewport';
 import { FileUploadControlProps } from './types';
 import { formatFileNameWithSize } from './utils';
-import { useViewport } from 'wcpay/hooks/use-viewport';
 
 const FileUploadControl: React.FC< FileUploadControlProps > = ( {
 	fileName = '',

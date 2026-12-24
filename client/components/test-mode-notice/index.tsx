@@ -8,10 +8,10 @@ import { __, sprintf } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { getPaymentSettingsUrl, isInDevMode, isInTestMode } from 'utils';
-import BannerNotice from '../banner-notice';
 import interpolateComponents from '@automattic/interpolate-components';
 import { ExternalLink } from '@wordpress/components';
 import { recordEvent } from 'wcpay/tracks';
+import BannerNotice from '../banner-notice';
 import DevModeMessage from '../dev-mode-message';
 
 type CurrentPage =

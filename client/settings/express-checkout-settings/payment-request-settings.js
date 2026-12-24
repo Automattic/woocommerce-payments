@@ -9,14 +9,14 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import { Card } from 'wcpay/components/card';
-import CardBody from '../card-body';
 import { CheckboxControl, BaseControl } from '@wordpress/components';
-import GeneralPaymentRequestButtonSettings from './general-payment-request-button-settings';
 import {
 	usePaymentRequestEnabledSettings,
 	usePaymentRequestLocations,
 	useExpressCheckoutInPaymentMethodsEnabledSettings,
 } from 'wcpay/data/settings';
+import CardBody from '../card-body';
+import GeneralPaymentRequestButtonSettings from './general-payment-request-button-settings';
 
 const PaymentRequestSettings = ( { section } ) => {
 	const [ isPaymentRequestEnabled, updateIsPaymentRequestEnabled ] =

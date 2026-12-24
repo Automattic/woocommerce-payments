@@ -10,6 +10,8 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { SHIPPING_RATES_UPPER_LIMIT_COUNT } from 'wcpay/express-checkout/shipping-limits';
+import { WC_STORE_CART } from 'wcpay/checkout/constants';
 import {
 	displayLoginConfirmation,
 	getExpressCheckoutButtonStyleSettings,
@@ -27,8 +29,6 @@ import {
 	transformCartDataForDisplayItems,
 	transformPrice,
 } from '../../transformers/wc-to-stripe';
-import { SHIPPING_RATES_UPPER_LIMIT_COUNT } from 'wcpay/express-checkout/shipping-limits';
-import { WC_STORE_CART } from 'wcpay/checkout/constants';
 
 export const useExpressCheckout = ( {
 	api,

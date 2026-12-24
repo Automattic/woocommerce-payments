@@ -17,7 +17,6 @@ import { useDispatch } from '@wordpress/data';
 /**
  * Internal dependencies
  */
-import NewEvidence from '../index';
 import {
 	overrideProperty,
 	overrideWindowMethod,
@@ -27,6 +26,7 @@ import { useGetSettings, useSettings } from 'wcpay/data/settings';
 import { useDisputeEvidence } from 'wcpay/data/disputes';
 import { PAYMENT_INTENTS_STORE_NAME } from 'wcpay/data/store-names';
 import { recordEvent } from 'tracks';
+import NewEvidence from '../index';
 
 // Mock the API fetch calls
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );

@@ -11,8 +11,9 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { formatDateValue } from 'utils';
+import { NAMESPACE } from '../constants';
 import { DEPOSITS_STORE_NAME as STORE_NAME } from '../store-names';
 import {
 	updateDeposit,
@@ -24,7 +25,6 @@ import {
 	updateAllDepositsOverviews,
 	updateErrorForAllDepositsOverviews,
 } from './actions';
-import { formatDateValue } from 'utils';
 
 /**
  * Retrieve a single deposit from the deposits API.

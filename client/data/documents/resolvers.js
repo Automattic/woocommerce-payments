@@ -11,6 +11,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import { formatDateValue } from 'utils';
 import { NAMESPACE } from '../constants';
 import {
 	updateDocuments,
@@ -18,7 +19,6 @@ import {
 	updateDocumentsSummary,
 	updateErrorForDocumentsSummary,
 } from './actions';
-import { formatDateValue } from 'utils';
 
 export const formatQueryFilters = ( query ) => ( {
 	user_email: query.userEmail,

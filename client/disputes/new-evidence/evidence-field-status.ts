@@ -6,8 +6,8 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import type { EvidenceFieldStatus } from './types';
 import type { DisputeReason, ProductType } from 'wcpay/types/disputes';
+import type { EvidenceFieldStatus } from './types';
 import { evidenceMatrix } from './evidence-matrix';
 import { DISPUTE_HIGH_IMPACT_FIELDS } from './constants/high-impact-fields';
 import { DISPUTE_TOPICAL_FIELDS } from './constants/topical-fields';

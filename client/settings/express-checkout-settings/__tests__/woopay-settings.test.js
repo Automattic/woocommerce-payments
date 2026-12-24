@@ -9,7 +9,6 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import WooPaySettings from '../woopay-settings';
 import {
 	useEnabledPaymentMethodIds,
 	useWooPayEnabledSettings,
@@ -22,6 +21,7 @@ import {
 	useWooPayShowIncompatibilityNotice,
 } from 'wcpay/data/settings';
 import methodsConfiguration from 'wcpay/payment-methods-map';
+import WooPaySettings from '../woopay-settings';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useEnabledPaymentMethodIds: jest.fn(),

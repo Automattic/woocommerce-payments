@@ -6,12 +6,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import SupportPhoneInput from '..';
 import {
 	useGetSavingError,
 	useAccountBusinessSupportPhone,
 	useTestModeOnboarding,
 } from 'wcpay/data/settings';
+import SupportPhoneInput from '..';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useAccountBusinessSupportPhone: jest.fn(),

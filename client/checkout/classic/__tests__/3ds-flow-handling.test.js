@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import { showAuthenticationModalIfRequired } from '../3ds-flow-handling';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { showAuthenticationModalIfRequired } from '../3ds-flow-handling';
 
 // jsdom marks `window.location` unforgeable and refuses cross-document
 // navigation, so the redirect goes through the `redirectTo` helper.

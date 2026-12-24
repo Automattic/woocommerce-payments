@@ -44,6 +44,15 @@
 		],
 		"eqeqeq": [ "error", "always", { "null": "ignore" } ],
 		"import/no-extraneous-dependencies": "off",
+		"import/order": [
+			"error",
+			{
+				"groups": [
+					[ "builtin", "external", "internal" ],
+					[ "parent", "sibling", "index" ]
+				]
+			}
+		],
 		"indent": "off",
 		"max-len": [
 			"error",

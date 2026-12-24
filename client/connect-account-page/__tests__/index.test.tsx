@@ -10,13 +10,13 @@ import apiFetch from '@wordpress/api-fetch';
 /**
  * Internal dependencies
  */
-import ConnectAccountPage from '..';
 import { redirectTo } from 'wcpay/utils';
 import {
 	installScopedBrowserClock,
 	overrideProperty,
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
+import ConnectAccountPage from '..';
 
 jest.mock( '@wordpress/api-fetch', () => jest.fn() );
 

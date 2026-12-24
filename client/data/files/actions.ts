@@ -3,13 +3,13 @@
 /**
  * Internal dependencies
  */
+import { ApiError } from 'wcpay/types/errors';
 import ACTION_TYPES from './action-types';
 import type {
 	File,
 	UpdateFilesAction,
 	UpdateErrorForFilesAction,
 } from './types';
-import { ApiError } from 'wcpay/types/errors';
 
 export function updateFiles( id: string, data: File ): UpdateFilesAction {
 	return {

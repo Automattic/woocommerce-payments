@@ -7,12 +7,12 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import PaymentDetailsTimeline from '../';
 import { useTimeline } from 'wcpay/data/timeline';
 import {
 	installScopedBrowserClock,
 	overrideProperty,
 } from 'jest-utils/browser-state';
+import PaymentDetailsTimeline from '../';
 
 jest.mock( 'wcpay/data/timeline', () => ( {
 	useTimeline: jest.fn(),

@@ -10,8 +10,8 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import { PaymentMethods } from '../existing-controls';
 import { useEnabledPaymentMethodIds } from 'wcpay/data/settings';
+import { PaymentMethods } from '../existing-controls';
 
 jest.mock( 'wcpay/settings/payment-methods-section', () => ( {
 	PaymentMethodsControl: () => {

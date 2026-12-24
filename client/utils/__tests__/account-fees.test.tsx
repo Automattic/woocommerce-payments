@@ -7,15 +7,15 @@ import { getDefaultNormalizer, render, within } from '@testing-library/react';
 /**
  * Internal dependencies
  */
+import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
+import { overrideProperty } from 'jest-utils/browser-state';
+import { BaseFee, DiscountFee, FeeStructure } from 'wcpay/types/fees';
 import {
 	formatAccountFeesDescription,
 	formatMethodFeesDescription,
 	formatMethodFeesTooltip,
 	getCurrentBaseFee,
 } from '../account-fees';
-import { createSiteTimezoneSetter } from 'jest-utils/site-timezone';
-import { overrideProperty } from 'jest-utils/browser-state';
-import { BaseFee, DiscountFee, FeeStructure } from 'wcpay/types/fees';
 
 const { toBeVisible } = jest.requireActual< {
 	toBeVisible: ( element: HTMLElement ) => { pass: boolean };

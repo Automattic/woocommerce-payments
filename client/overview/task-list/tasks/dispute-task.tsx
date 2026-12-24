@@ -8,13 +8,13 @@ import { getHistory } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import type { TaskItemProps } from '../types';
 import type { CachedDispute, DisputesSummaryData } from 'wcpay/types/disputes';
 import { formatCurrency } from 'multi-currency/interface/functions';
 import { getAdminUrl } from 'wcpay/utils';
 import { recordEvent } from 'tracks';
 import { isDueWithin } from 'wcpay/disputes/utils';
 import { formatDateTimeFromString } from 'wcpay/utils/date-time';
+import type { TaskItemProps } from '../types';
 
 export const getDisputeResolutionTask = (
 	/**

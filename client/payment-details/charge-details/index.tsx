@@ -7,6 +7,10 @@ import { getHistory } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
+import {
+	getIsChargeId,
+	usePaymentIntentWithChargeFallback,
+} from 'wcpay/data/payment-intents';
 import PaymentDetails from '../payment-details';
 import {
 	PaymentChargeDetailsProps,
@@ -14,10 +18,6 @@ import {
 	isCharge,
 	isPaymentIntent,
 } from '../types';
-import {
-	getIsChargeId,
-	usePaymentIntentWithChargeFallback,
-} from 'wcpay/data/payment-intents';
 import { PaymentIntent } from '../../types/payment-intents';
 import { Charge } from '../../types/charges';
 import { getAdminUrl } from '../../utils';

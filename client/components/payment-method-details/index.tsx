@@ -10,10 +10,10 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import './style.scss';
-import p24BankList from '../../payment-details/payment-method/p24/bank-list';
-import { HoverTooltip } from '../tooltip';
 import { getTransactionPaymentMethodTitle } from 'wcpay/transactions/utils/getTransactionPaymentMethodTitle';
 import paymentMethodsMap from 'wcpay/payment-methods-map';
+import p24BankList from '../../payment-details/payment-method/p24/bank-list';
+import { HoverTooltip } from '../tooltip';
 
 interface Payment {
 	type: string;

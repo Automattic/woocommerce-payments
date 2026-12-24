@@ -1,0 +1,5 @@
+Significance: patch
+Type: dev
+Comment: Lint: the imports of the client follow one order, packages and shared code first, then the files next to it.
+
+

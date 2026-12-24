@@ -8,9 +8,9 @@ import apiFetch from '@wordpress/api-fetch';
  * Internal dependencies
  */
 import { NAMESPACE } from 'wcpay/data/constants';
-import { AccountSession } from './types';
 import { OnboardingFields } from 'wcpay/onboarding/types';
 import { fromDotNotation } from 'wcpay/onboarding/utils';
+import { AccountSession } from './types';
 
 /**
  * Make an API request to create an account session.

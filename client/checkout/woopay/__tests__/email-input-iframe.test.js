@@ -6,10 +6,10 @@ import { screen, waitFor } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { handleWooPayEmailInput } from '../email-input-iframe';
 import { getConfig } from 'wcpay/utils/checkout';
 import { redirectTo } from 'wcpay/utils/navigation';
 import request from 'wcpay/checkout/utils/request';
+import { handleWooPayEmailInput } from '../email-input-iframe';
 
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),

@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path';
 /**
  * Internal dependencies
  */
-import InboxPanel from '..';
 import { overrideProperty } from 'jest-utils/browser-state';
+import InboxPanel from '..';
 
 jest.mock( '@woocommerce/experimental', () => ( {
 	...jest.requireActual( '@woocommerce/experimental' ),

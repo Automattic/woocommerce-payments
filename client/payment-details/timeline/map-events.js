@@ -29,13 +29,13 @@ import {
 import { formatFee } from 'utils/fees';
 import { getAdminUrl } from 'wcpay/utils';
 import { ShieldIcon } from 'wcpay/icons';
+import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
+import { hasSameSymbol } from 'multi-currency/utils/currency';
 import {
 	earlyFraudWarningFraudTypeMapping,
 	fraudOutcomeRulesetMapping,
 	paymentFailureMapping,
 } from './mappings';
-import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
-import { hasSameSymbol } from 'multi-currency/utils/currency';
 import { getLocalizedTaxDescription } from '../utils/tax-descriptions';
 // FEE_BREAKDOWN_FORK_PATCH: remove when envelope is the only path.
 import {

@@ -9,18 +9,18 @@ import { getHistory } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import DepositsOverview from '..';
-import RecentDepositsList from '../recent-deposits-list';
-import DepositSchedule from '../deposit-schedule';
-import {
-	SuspendedDepositNotice,
-	DepositFailureNotice,
-} from '../deposit-notices';
 import { useSelectedCurrencyOverview } from 'wcpay/overview/hooks';
 import { useDeposits } from 'wcpay/data/deposits';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type { CachedDeposit } from 'wcpay/types/deposits';
 import type * as AccountOverview from 'wcpay/types/account-overview';
+import {
+	SuspendedDepositNotice,
+	DepositFailureNotice,
+} from '../deposit-notices';
+import DepositSchedule from '../deposit-schedule';
+import RecentDepositsList from '../recent-deposits-list';
+import DepositsOverview from '..';
 
 jest.mock( 'wcpay/data/deposits', () => ( {
 	useDeposits: jest.fn(),

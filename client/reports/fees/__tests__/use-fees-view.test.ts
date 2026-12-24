@@ -31,9 +31,9 @@ const mockRecordEvent = recordEvent as jest.MockedFunction<
 	typeof recordEvent
 >;
 
+import { installScopedBrowserClock } from 'jest-utils/browser-state';
 import { useFeesView } from '../use-fees-view';
 import { defaultPerPage } from '../view';
-import { installScopedBrowserClock } from 'jest-utils/browser-state';
 
 type SetFeesViewOptions = {
 	dateFilterNow?: Date;

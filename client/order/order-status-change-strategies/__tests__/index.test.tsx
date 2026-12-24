@@ -7,8 +7,8 @@ import type { Root } from 'react-dom/client';
 /**
  * Internal dependencies
  */
-import getStatusChangeStrategy from '..';
 import { overrideProperty } from 'jest-utils/browser-state';
+import getStatusChangeStrategy from '..';
 
 let mockCreateErrorNotice: jest.Mock;
 jest.mock( '@wordpress/data', () => ( {

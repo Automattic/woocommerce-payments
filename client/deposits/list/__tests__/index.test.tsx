@@ -13,8 +13,6 @@ import { useUserPreferences } from '@woocommerce/data';
 /**
  * Internal dependencies
  */
-import { DepositsList } from '../';
-import { filters } from '../../filters/config';
 import { overrideWindowMethod } from 'jest-utils/browser-state';
 import { useDeposits, useDepositsSummary } from 'wcpay/data/deposits';
 import {
@@ -22,6 +20,8 @@ import {
 	CachedDeposits,
 	DepositsSummary,
 } from 'wcpay/types/deposits';
+import { filters } from '../../filters/config';
+import { DepositsList } from '../';
 
 jest.mock( 'wcpay/data/deposits', () => ( {
 	useDeposits: jest.fn(),

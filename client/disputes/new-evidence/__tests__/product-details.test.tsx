@@ -7,8 +7,8 @@ import { render, screen, fireEvent } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import ProductDetails from '../product-details';
 import { overrideProperty } from 'jest-utils/browser-state';
+import ProductDetails from '../product-details';
 
 // Mock wcpaySettings global
 declare const global: {

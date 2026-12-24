@@ -11,7 +11,6 @@ import { createFakePaymentEvents } from 'jest-utils/fake-payment-events';
 /**
  * Internal dependencies
  */
-import { getDeferredIntentCreationUPEFields } from '../payment-elements';
 import { useStripeForUPE } from 'wcpay/hooks/use-stripe-async';
 import {
 	getCachedAppearance,
@@ -19,6 +18,7 @@ import {
 	setCachedAppearance,
 } from 'wcpay/utils/appearance-cache';
 import { getAppearance } from 'wcpay/checkout/upe-styles';
+import { getDeferredIntentCreationUPEFields } from '../payment-elements';
 import { registerPlaceOrderCheck } from '../guard-place-order';
 
 jest.mock( '@wordpress/a11y', () => ( {

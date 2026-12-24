@@ -3,13 +3,13 @@
  * External dependencies
  */
 import { useDispatch, useSelect } from '@wordpress/data';
+import { Charge } from 'wcpay/types/charges';
 import { PaymentIntent } from '../../types/payment-intents';
 import { getChargeData } from '../charges';
 // The charge-id fallback reads charge state, which now lives in its own store.
 import { store as chargesStore } from '../charges/store';
 import { PaymentChargeDetailsResponse } from '../../payment-details/types';
 import { store as paymentIntentsStore } from './store';
-import { Charge } from 'wcpay/types/charges';
 
 export const getIsChargeId = ( id: string ): boolean =>
 	id.indexOf( 'ch_' ) !== -1 || id.indexOf( 'py_' ) !== -1;

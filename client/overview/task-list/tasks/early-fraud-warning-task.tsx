@@ -7,10 +7,10 @@ import { getHistory } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import type { TaskItemProps } from '../types';
 import { getAdminUrl } from 'wcpay/utils';
 import { recordEvent } from 'tracks';
 import type { ActiveEarlyFraudWarning } from 'wcpay/data/early-fraud-warnings/types';
+import type { TaskItemProps } from '../types';
 
 const taskKeyPrefix = 'early-fraud-warning-task-';
 

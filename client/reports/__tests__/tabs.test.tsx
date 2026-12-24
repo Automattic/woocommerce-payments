@@ -18,11 +18,11 @@ import { recordEvent } from 'tracks';
 /**
  * Internal dependencies
  */
-import { ReportsPage } from '..';
 import { REPORTS_STORE_NAME as WCPAY_STORE_NAME } from 'wcpay/data/store-names';
 import { getQuery, updateQueryString } from '@woocommerce/navigation';
 import { useDispatch } from '@wordpress/data';
 import { overrideWindowMethod } from 'jest-utils/browser-state';
+import { ReportsPage } from '..';
 
 jest.mock( 'tracks', () => ( {
 	recordEvent: jest.fn(),

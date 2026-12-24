@@ -8,9 +8,9 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import DuplicateNotice from '..';
 import { saveOption } from 'wcpay/data/settings/actions';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import DuplicateNotice from '..';
 
 jest.mock( 'wcpay/data/settings/actions', () => ( {
 	saveOption: jest.fn(),

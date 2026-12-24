@@ -5,14 +5,17 @@
  */
 import './style.scss';
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import {
-	generateCheckoutEventNames,
-	getSelectedUPEGatewayPaymentMethod,
-	hasPaymentMethodCountryRestrictions,
-	togglePaymentMethodForCountry,
-	isBillingInformationMissing,
-	removePaymentMethodFromForm,
-} from './upe-utils';
+import enqueueFraudScripts from 'fraud-scripts';
+import WCPayAPI from 'wcpay/checkout/api';
+import { handleWooPayEmailInput } from 'wcpay/checkout/woopay/email-input-iframe';
+import { isPreviewing } from 'wcpay/checkout/preview';
+import { maybePersistAdminWoopayAppearance } from 'wcpay/checkout/woopay/appearance/persist-admin';
+import { recordUserEvent } from 'tracks';
+import '../utils/copy-test-number';
+import { getCardBrands } from 'wcpay/utils/card-brands';
+import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
+import apiRequest from '../utils/request';
+import { showAuthenticationModalIfRequired } from './3ds-flow-handling';
 import {
 	processPayment,
 	processPaymentIfNotUsingSavedMethod,
@@ -25,17 +28,14 @@ import {
 	blockUI,
 	unblockUI,
 } from './payment-processing';
-import enqueueFraudScripts from 'fraud-scripts';
-import { showAuthenticationModalIfRequired } from './3ds-flow-handling';
-import WCPayAPI from 'wcpay/checkout/api';
-import apiRequest from '../utils/request';
-import { handleWooPayEmailInput } from 'wcpay/checkout/woopay/email-input-iframe';
-import { isPreviewing } from 'wcpay/checkout/preview';
-import { maybePersistAdminWoopayAppearance } from 'wcpay/checkout/woopay/appearance/persist-admin';
-import { recordUserEvent } from 'tracks';
-import '../utils/copy-test-number';
-import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
-import { getCardBrands } from 'wcpay/utils/card-brands';
+import {
+	generateCheckoutEventNames,
+	getSelectedUPEGatewayPaymentMethod,
+	hasPaymentMethodCountryRestrictions,
+	togglePaymentMethodForCountry,
+	isBillingInformationMissing,
+	removePaymentMethodFromForm,
+} from './upe-utils';
 import { swapDarkIcons } from './swap-dark-icons';
 
 jQuery( function ( $ ) {

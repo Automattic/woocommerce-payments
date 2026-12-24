@@ -1,10 +1,10 @@
 /**
  * Internal dependencies
  */
-import { appendWooPayConnectIframe } from '../woopay-connect-iframe';
 import { getConfig } from 'wcpay/utils/checkout';
 import { getTracksIdentity } from 'tracks';
 import { getConnectIframeInjectedState } from 'wcpay/checkout/woopay/connect/connect-utils';
+import { appendWooPayConnectIframe } from '../woopay-connect-iframe';
 
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),

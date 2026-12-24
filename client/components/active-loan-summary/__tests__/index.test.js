@@ -7,8 +7,8 @@ import { render } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import ActiveLoanSummary from '..';
 import { useActiveLoanSummary } from 'wcpay/data/capital';
+import ActiveLoanSummary from '..';
 
 jest.mock( 'wcpay/data/capital', () => ( {
 	useActiveLoanSummary: jest.fn(),

@@ -11,8 +11,8 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import TestModeConfirmationModal from '../settings/general-settings/test-mode-confirm-modal';
 import { recordEvent } from 'wcpay/tracks';
+import TestModeConfirmationModal from '../settings/general-settings/test-mode-confirm-modal';
 import { getEntityTuple } from './settings-registry';
 import {
 	EditProps,

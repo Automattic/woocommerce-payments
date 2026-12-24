@@ -11,11 +11,11 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
+import { recordEvent } from 'wcpay/tracks';
 import {
 	ConnectionDetails,
 	ConnectionStatusBadge,
 } from '../connection-details';
-import { recordEvent } from 'wcpay/tracks';
 
 jest.mock( '@wordpress/a11y', () => ( {
 	speak: jest.fn(),

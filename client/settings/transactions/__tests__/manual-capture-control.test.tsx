@@ -8,12 +8,12 @@ import user from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import ManualCaptureControl from '../manual-capture-control';
 import {
 	useManualCapture,
 	useCardPresentEligible,
 	useStripeBilling,
 } from 'wcpay/data/settings';
+import ManualCaptureControl from '../manual-capture-control';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	useManualCapture: jest.fn(),

@@ -3,10 +3,10 @@
  */
 import { waitFor } from '@testing-library/react';
 import $ from 'jquery';
-import { getAppearance } from '../../upe-styles';
 import { getUPEConfig } from 'wcpay/utils/checkout';
 import { getFingerprint } from 'wcpay/checkout/utils/fingerprint';
 import showErrorCheckout from 'wcpay/checkout/utils/show-error-checkout';
+import { getAppearance } from '../../upe-styles';
 import {
 	getSelectedUPEGatewayPaymentMethod,
 	getUpeSettings,

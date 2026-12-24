@@ -11,9 +11,9 @@ import { rest } from 'msw';
 /**
  * Internal dependencies
  */
-import SaveSettingsSection from '..';
 import { store } from 'wcpay/data/settings';
 import { server } from 'jest-utils/msw-server';
+import SaveSettingsSection from '..';
 
 // WordPress normally registers this store for the admin page.
 const { store: noticesStore } = require(

@@ -17,14 +17,14 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import PaymentDetailsSummary from '../';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import { useAuthorization } from 'wcpay/data/authorizations';
 import { paymentIntentMock } from 'wcpay/data/payment-intents/__fixtures__';
 import { recordEvent } from 'wcpay/tracks';
-import { _resetOutcomeViewTrackingForTests } from '../../dispute-outcome/tracks';
 import { overrideProperty } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import { _resetOutcomeViewTrackingForTests } from '../../dispute-outcome/tracks';
+import PaymentDetailsSummary from '../';
 
 // Mock dateI18n
 jest.mock( '@wordpress/date', () => ( {

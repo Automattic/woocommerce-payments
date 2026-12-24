@@ -10,8 +10,8 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { NAMESPACE } from '../constants';
 import { updateCharge, updateErrorForCharge } from './actions';
 
 export function* getCharge( id ) {

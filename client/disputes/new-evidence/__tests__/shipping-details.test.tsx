@@ -7,8 +7,8 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import ShippingDetails from '../shipping-details';
 import { installScopedBrowserClock } from 'jest-utils/browser-state';
+import ShippingDetails from '../shipping-details';
 
 describe( 'ShippingDetails', () => {
 	let clock: ReturnType< typeof installScopedBrowserClock >;

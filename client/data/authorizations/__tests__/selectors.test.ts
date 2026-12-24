@@ -9,16 +9,16 @@ import type { Query } from '@woocommerce/navigation';
  */
 import { getResourceId } from 'utils/data';
 import {
+	AuthorizationsSummary,
+	Authorization,
+} from 'wcpay/types/authorizations';
+import {
 	getAuthorization,
 	getAuthorizations,
 	getAuthorizationsError,
 	getAuthorizationsSummary,
 	getAuthorizationsSummaryError,
 } from '../selectors';
-import {
-	AuthorizationsSummary,
-	Authorization,
-} from 'wcpay/types/authorizations';
 import authorizationsFixture from './authorizations.fixture.json';
 import authorizationsSummaryFixture from './authorizations-summary.fixture.json';
 

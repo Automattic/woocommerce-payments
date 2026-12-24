@@ -13,9 +13,9 @@ import { Button } from '@wordpress/components';
  */
 import './style.scss';
 import { formatCurrency } from 'multi-currency/interface/functions';
-import InstantPayoutModal from './modal';
 import { useInstantDeposit } from 'wcpay/data/deposits';
 import type * as AccountOverview from 'wcpay/types/account-overview';
+import InstantPayoutModal from './modal';
 
 const isButtonDisabled = ( instantBalance: AccountOverview.InstantBalance ) => {
 	let buttonDisabled = false;

@@ -14,15 +14,15 @@ import {
 } from 'wcpay/checkout/woopay/express-button/utils';
 import { buildAjaxURL } from 'wcpay/utils/express-checkout';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { getTracksIdentity } from 'tracks';
+import { resolveWoopayAppearance } from 'wcpay/checkout/woopay/appearance/resolve';
+import { initWooPay } from 'wcpay/checkout/woopay/init-woopay';
 import {
 	getTargetElement,
 	validateEmail,
 	appendRedirectionParams,
 	getWooPayRedirectUrl,
 } from '../utils';
-import { getTracksIdentity } from 'tracks';
-import { resolveWoopayAppearance } from 'wcpay/checkout/woopay/appearance/resolve';
-import { initWooPay } from 'wcpay/checkout/woopay/init-woopay';
 
 const getEmailValue = async ( emailSelector ) => {
 	const isPayForOrder = window.wcpayConfig?.pay_for_order === 'true';

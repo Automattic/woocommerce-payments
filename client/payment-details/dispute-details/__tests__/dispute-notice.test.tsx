@@ -9,10 +9,10 @@ import type { DateSettings } from '@wordpress/date/build-types';
 /**
  * Internal dependencies
  */
-import DisputeNotice from '../dispute-notice';
 import type { Dispute } from 'wcpay/types/disputes';
 import type { Charge } from 'wcpay/types/charges';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import DisputeNotice from '../dispute-notice';
 
 // The repository's declaration for @wordpress/date exposes only dateI18n.
 const { __experimentalGetSettings: getDateSettings, setSettings } =

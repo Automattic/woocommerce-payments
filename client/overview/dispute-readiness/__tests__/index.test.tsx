@@ -11,11 +11,11 @@ import { CollapsibleList, TaskItem } from '@woocommerce/experimental';
 /**
  * Internal dependencies
  */
-import DisputeReadinessCard from '..';
 import {
 	useDisputeReadiness,
 	useDisputeReadinessActions,
 } from 'wcpay/data/dispute-readiness';
+import DisputeReadinessCard from '..';
 
 jest.mock( 'wcpay/data/dispute-readiness', () => ( {
 	useDisputeReadiness: jest.fn(),

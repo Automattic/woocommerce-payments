@@ -8,8 +8,8 @@ import { getQuery } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { filters, advancedFilters, DisputesFilterType } from './config';
 import { formatCurrencyName } from 'multi-currency/interface/functions';
+import { filters, advancedFilters, DisputesFilterType } from './config';
 
 interface DisputesFiltersProps {
 	storeCurrencies?: string[];

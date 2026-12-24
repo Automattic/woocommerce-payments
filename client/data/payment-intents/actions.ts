@@ -11,6 +11,8 @@ import { decodeEntities } from '@wordpress/html-entities';
 /**
  * Internal Dependencies
  */
+import { Charge } from 'wcpay/types/charges';
+import { getRefundableAmount } from 'wcpay/utils/charge';
 import { ApiError } from '../../types/errors';
 import { PaymentIntent } from '../../types/payment-intents';
 import TYPES from './action-types';
@@ -18,8 +20,6 @@ import {
 	UpdateErrorForPaymentIntentAction,
 	UpdatePaymentIntentAction,
 } from './types';
-import { Charge } from 'wcpay/types/charges';
-import { getRefundableAmount } from 'wcpay/utils/charge';
 import { PAYMENT_INTENTS_STORE_NAME as STORE_NAME } from '../store-names';
 // Take these two names from their store modules, not from `store-names`: the import
 // is also what registers the store, and neither is otherwise loaded on the payment

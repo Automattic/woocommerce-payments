@@ -3,6 +3,7 @@
 /**
  * Internal dependencies
  */
+import type { ChargeDispute } from 'wcpay/types/charges';
 import {
 	recordOutcomeViewOnce,
 	recordSectionViewedOnce,
@@ -10,7 +11,6 @@ import {
 	getDisputeOutcomeTracksProperties,
 	_resetOutcomeViewTrackingForTests,
 } from '../tracks';
-import type { ChargeDispute } from 'wcpay/types/charges';
 
 const mockRecordEvent = jest.fn();
 jest.mock( 'wcpay/tracks', () => ( {

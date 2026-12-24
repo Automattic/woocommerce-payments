@@ -19,8 +19,8 @@ import { recordEvent } from 'tracks';
 /**
  * Internal dependencies
  */
-import ReportFeedbackSurvey from '..';
 import { overrideWindowMethod } from 'jest-utils/browser-state';
+import ReportFeedbackSurvey from '..';
 
 jest.mock( '@wordpress/api-fetch' );
 jest.mock( '@wordpress/data', () => ( {

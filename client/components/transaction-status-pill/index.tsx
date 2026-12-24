@@ -4,13 +4,13 @@
  * External dependencies
  */
 import React from 'react';
-import Pill from '../pill';
 
 /**
  * Internal dependencies
  */
-import transactionStatusMapping, { TransactionStatus } from './mappings';
 import { formatStringValue } from 'utils';
+import Pill from '../pill';
+import transactionStatusMapping, { TransactionStatus } from './mappings';
 
 interface TransactionStatusPillProps {
 	status: TransactionStatus;

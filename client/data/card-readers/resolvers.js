@@ -9,8 +9,8 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { NAMESPACE } from '../constants';
 import {
 	updateErrorForCardReaderStats,
 	updateCardReaderStats,

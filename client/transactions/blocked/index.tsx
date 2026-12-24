@@ -28,18 +28,18 @@ import {
 	useFraudOutcomeTransactions,
 	useFraudOutcomeTransactionsSummary,
 } from 'wcpay/data/transactions';
-import Page from '../../components/page';
 import { recordEvent } from 'tracks';
+import { formatExplicitCurrency } from 'multi-currency/interface/functions';
+import { getFraudOutcomeTransactionsExport } from 'wcpay/data/transactions/resolvers';
+import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
+import Page from '../../components/page';
 import {
 	Column,
 	getBlockedListColumns,
 	getBlockedListColumnsStructure,
 } from './columns';
-import { formatExplicitCurrency } from 'multi-currency/interface/functions';
 import autocompleter from '../fraud-protection/autocompleter';
 import DownloadButton from '../../components/download-button';
-import { getFraudOutcomeTransactionsExport } from 'wcpay/data/transactions/resolvers';
-import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
 
 export const BlockedList = (): JSX.Element => {
 	const [ isDownloading, setIsDownloading ] = useState( false );

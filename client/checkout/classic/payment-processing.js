@@ -2,7 +2,6 @@
  * Internal dependencies
  */
 import { getUPEConfig } from 'wcpay/utils/checkout';
-import { getAppearance, getFontRulesFromPage } from '../upe-styles';
 import {
 	getCachedAppearance,
 	setCachedAppearance,
@@ -21,6 +20,14 @@ import {
 	isLinkEnabled,
 } from 'wcpay/checkout/utils/upe';
 import { validateElements } from 'wcpay/checkout/utils/validate-elements';
+import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
+import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
+import {
+	getPaymentDetailsLoadingMessage,
+	isStripeJsWaitError,
+} from 'wcpay/checkout/utils/stripe-js-load';
+import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
+import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
 import {
 	appendFraudPreventionTokenInputToForm,
 	appendPaymentMethodIdToForm,
@@ -29,14 +36,7 @@ import {
 	getUpeSettings,
 	isUsingSavedPaymentMethod,
 } from './upe-utils';
-import { PAYMENT_METHOD_ERROR } from 'wcpay/checkout/constants';
-import { SHORTCODE_BILLING_ADDRESS_FIELDS } from './constants';
-import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
-import {
-	getPaymentDetailsLoadingMessage,
-	isStripeJsWaitError,
-} from 'wcpay/checkout/utils/stripe-js-load';
-import { isStripeJsReady } from 'wcpay/checkout/utils/verify-stripe-origin';
+import { getAppearance, getFontRulesFromPage } from '../upe-styles';
 import {
 	announceWhenFieldsLoad,
 	clearStripeJsSlowNotice,

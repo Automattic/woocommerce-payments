@@ -10,7 +10,6 @@ import moment from 'moment';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
 import type { Query } from '@woocommerce/navigation';
 import type {
 	CachedDeposits,
@@ -19,6 +18,7 @@ import type {
 } from 'wcpay/types/deposits';
 import type { Transaction } from 'wcpay/data/transactions';
 import type * as AccountOverview from 'wcpay/types/account-overview';
+import { STORE_NAME } from './store';
 
 export const useDeposit = (
 	id: string

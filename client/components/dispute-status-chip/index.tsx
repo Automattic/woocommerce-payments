@@ -9,11 +9,11 @@ import { __, sprintf } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import Chip from '../chip';
-import displayStatus from './mappings';
 import { formatStringValue } from 'utils';
 import { isAwaitingResponse } from 'wcpay/disputes/utils';
 import type { DisputeStatus } from 'wcpay/types/disputes';
+import displayStatus from './mappings';
+import Chip from '../chip';
 
 interface Props {
 	status: DisputeStatus | string;

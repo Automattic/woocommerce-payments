@@ -10,9 +10,9 @@ import {
 import React from 'react';
 
 /** Internal dependencies */
-import FeesBreakdown from '../';
 import { TimelineFeeBreakdown, TimelineItem } from 'wcpay/data/timeline/types';
 import { overrideProperty } from 'jest-utils/browser-state';
+import FeesBreakdown from '../';
 
 const normalize = getDefaultNormalizer();
 // The legacy subpath declaration exposes the chained matcher signature.

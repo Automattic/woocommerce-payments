@@ -7,8 +7,8 @@ import { recordUserEvent } from 'tracks';
 /**
  * Internal dependencies
  */
-import { replaceProperties } from '../../__fixtures__/properties';
 import { overrideProperty } from 'jest-utils/browser-state';
+import { replaceProperties } from '../../__fixtures__/properties';
 
 const ENABLED_METHODS = [ 'payment_request', 'amazon_pay' ];
 

@@ -16,27 +16,27 @@ import { parseInt } from 'lodash';
  */
 import type { DepositsTableHeader } from 'wcpay/types/deposits';
 import { useDeposits, useDepositsSummary } from 'wcpay/data/deposits';
-import { displayType, depositStatusLabels } from '../strings';
 import {
 	formatExplicitCurrency,
 	formatExportAmount,
 } from 'multi-currency/interface/functions';
 import DetailsLink, { getDetailsURL } from 'components/details-link';
 import ClickableCell from 'components/clickable-cell';
-import Page from '../../components/page';
-import DepositsFilters from '../filters';
 import DownloadButton from 'components/download-button';
 import {
 	getPayoutsCSVRequestURL,
 	payoutsDownloadEndpoint,
 } from 'wcpay/data/deposits/resolvers';
-import { applyThousandSeparator } from '../../utils/index.js';
 import DepositStatusChip from 'components/deposit-status-chip';
 import { useReportExport } from 'wcpay/hooks/use-report-export';
 
 import './style.scss';
 import { formatDateTimeFromString } from 'wcpay/utils/date-time';
 import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
+import Page from '../../components/page';
+import DepositsFilters from '../filters';
+import { applyThousandSeparator } from '../../utils/index.js';
+import { displayType, depositStatusLabels } from '../strings';
 
 const getColumns = ( sortByDate?: boolean ): DepositsTableHeader[] => [
 	{

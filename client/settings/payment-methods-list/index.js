@@ -16,9 +16,9 @@ import {
 	useUnselectedPaymentMethod,
 } from 'wcpay/data/settings';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
+import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import PaymentMethod from './payment-method';
 import methodsConfiguration from '../../payment-methods-map';
-import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 import ConfirmPaymentMethodActivationModal from './activation-modal';
 
 const PaymentMethodsList = ( { methodIds } ) => {

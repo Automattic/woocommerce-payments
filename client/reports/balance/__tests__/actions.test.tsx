@@ -66,11 +66,11 @@ jest.mock( 'wcpay/utils/date-time', () => ( {
  * Internal dependencies
  */
 import balanceSummaryFixture from 'wcpay/data/reports/fixtures/balance-summary';
-import { BalanceActions } from '../actions';
 import {
 	captureExpectedConsoleError,
 	overrideWindowMethod,
 } from 'jest-utils/browser-state';
+import { BalanceActions } from '../actions';
 
 const mockDownloadCSVFile = downloadCSVFile as jest.MockedFunction<
 	typeof downloadCSVFile

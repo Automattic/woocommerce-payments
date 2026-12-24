@@ -11,11 +11,11 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
  * Internal dependencies
  */
 import { setupUserWithFakeTimers } from 'jest-utils/user-event-timers';
+import WCPayAPI from 'wcpay/checkout/api';
+import request from 'wcpay/checkout/utils/request';
 import { WoopayExpressCheckoutButton } from '../woopay-express-checkout-button';
 import WooPayFirstPartyAuth from '../woopay-first-party-auth';
 import { INJECTED_STATE } from '../../connect/connect-utils';
-import WCPayAPI from 'wcpay/checkout/api';
-import request from 'wcpay/checkout/utils/request';
 
 jest.unmock( 'tracks' );
 

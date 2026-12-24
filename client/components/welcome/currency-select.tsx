@@ -10,8 +10,8 @@ import { decodeEntities } from '@wordpress/html-entities';
  */
 import { useSelectedCurrency } from 'overview/hooks';
 import { getCurrency } from 'multi-currency/interface/functions';
-import InlineLabelSelect from '../inline-label-select';
 import { recordEvent } from 'tracks';
+import InlineLabelSelect from '../inline-label-select';
 
 /**
  * Returns an select option object for a currency select control.

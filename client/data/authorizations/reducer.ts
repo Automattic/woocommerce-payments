@@ -3,7 +3,6 @@
 /**
  * Internal dependencies
  */
-import TYPES from './action-types';
 import { getResourceId } from 'utils/data';
 import {
 	AuthorizationsState,
@@ -14,6 +13,7 @@ import {
 	UpdateAuthorizationsAction,
 	UpdateAuthorizationsSummaryAction,
 } from 'wcpay/types/authorizations';
+import TYPES from './action-types';
 
 const defaultState = { summary: {}, byId: {}, isRequesting: false };
 

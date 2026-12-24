@@ -9,11 +9,11 @@ import { addQueryArgs } from '@wordpress/url';
 /**
  * Internal dependencies
  */
-import type { TaskItemProps } from '../types';
 import UpdateBusinessDetailsModal from 'wcpay/overview/modal/update-business-details';
 import { recordEvent } from 'wcpay/tracks';
 import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
 import { getAdminUrl } from 'utils';
+import type { TaskItemProps } from '../types';
 
 let modalRoot: Root | undefined;
 

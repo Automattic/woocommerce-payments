@@ -6,7 +6,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import Transactions from '..';
 import {
 	useGetSavingError,
 	useAccountStatementDescriptor,
@@ -20,6 +19,7 @@ import {
 	useStripeBilling,
 } from 'wcpay/data/settings';
 import { select } from '@wordpress/data';
+import Transactions from '..';
 
 jest.mock( '@wordpress/data', () => ( {
 	select: jest.fn(),

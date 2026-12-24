@@ -16,12 +16,12 @@ import {
 	useSettings,
 	useGetSettings,
 } from 'wcpay/data/settings';
-import FraudProtectionHelpText from './fp-help-text';
-import BasicFraudProtectionModal from './fp-modal';
 import { getAdminUrl } from 'wcpay/utils';
-import { ProtectionLevel } from '../advanced-settings/constants';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { recordEvent } from 'tracks';
+import FraudProtectionHelpText from './fp-help-text';
+import BasicFraudProtectionModal from './fp-modal';
+import { ProtectionLevel } from '../advanced-settings/constants';
 import './styles.scss';
 
 const ProtectionLevels: React.FC = () => {

@@ -3,8 +3,8 @@
 /**
  * Internal dependencies
  */
-import { ProtectionLevel } from '../../settings/fraud-protection/advanced-settings/constants';
 import { getDefaultBorderRadius } from 'wcpay/utils/express-checkout';
+import { ProtectionLevel } from '../../settings/fraud-protection/advanced-settings/constants';
 
 const EMPTY_OBJ = {};
 const EMPTY_ARR = [];

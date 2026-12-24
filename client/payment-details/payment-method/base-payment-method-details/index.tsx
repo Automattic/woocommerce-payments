@@ -7,9 +7,9 @@ import React from 'react';
 /**
  * Internal dependencies.
  */
-import Detail from '../detail';
 import { PaymentMethodDetails } from 'wcpay/payment-details/types';
 import { Charge } from 'wcpay/types/charges';
+import Detail from '../detail';
 
 /**
  * Extracts and formats payment method details from a charge.

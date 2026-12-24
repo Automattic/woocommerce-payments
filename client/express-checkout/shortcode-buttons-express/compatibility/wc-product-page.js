@@ -1,14 +1,12 @@
 /* global jQuery */
 /**
- * Internal dependencies
- */
-import expressCheckoutButtonUi from '../button-ui';
-import debounce from '../debounce';
-
-/**
  * External dependencies
  */
 import { addFilter, doAction } from '@wordpress/hooks';
+
+/**
+ * Internal dependencies
+ */
 import { getExpressCheckoutData } from 'wcpay/express-checkout/utils';
 import {
 	isIAPIBlock,
@@ -16,6 +14,8 @@ import {
 	getClassicVariationAttributes,
 	getIAPIVariationSelectorGroups,
 } from 'wcpay/utils/wc-product-page-selectors';
+import debounce from '../debounce';
+import expressCheckoutButtonUi from '../button-ui';
 
 jQuery( ( $ ) => {
 	// Classic shortcode: WooCommerce updates the add to cart button on

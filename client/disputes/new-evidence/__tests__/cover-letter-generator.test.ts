@@ -6,6 +6,7 @@
  * Internal dependencies
  */
 import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
+import type { DisputeReason } from 'wcpay/types/disputes';
 import {
 	formatMerchantAddress,
 	formatDeliveryDate,
@@ -22,7 +23,6 @@ import type {
 	AccountDetails,
 	CoverLetterData,
 } from '../types';
-import type { DisputeReason } from 'wcpay/types/disputes';
 import PAYMENT_METHOD_IDS from '../../../constants/payment-method';
 
 jest.mock( 'wcpay/utils/date-time', () => ( {

@@ -23,6 +23,11 @@ import ErrorBoundary from 'wcpay/components/error-boundary';
 import FormBusyState from 'wcpay/components/form-busy-state';
 import { getAdminUrl, isVersionGreaterOrEqual } from 'wcpay/utils';
 import SettingsLayout from 'wcpay/settings/settings-layout';
+import './style.scss';
+
+import { recordEvent } from 'tracks';
+import useConfirmNavigation from 'wcpay/utils/use-confirm-navigation';
+import SettingsSection from 'wcpay/settings/settings-section';
 import AVSMismatchRuleCard from './cards/avs-mismatch';
 import CVCVerificationRuleCard from './cards/cvc-verification';
 import InternationalIPAddressRuleCard from './cards/international-ip-address';
@@ -36,14 +41,9 @@ import OrderItemsThresholdRuleCard, {
 } from './cards/order-items-threshold';
 import ShopperIPSourceSection from './sections/shopper-ip-source';
 import FraudPreventionSettingsContext from './context';
-import './style.scss';
-
 import { ProtectionLevel } from './constants';
 import { readRuleset, syncAvsFailureFlag, writeRuleset } from './utils';
-import { recordEvent } from 'tracks';
 import { ProtectionSettingsUI } from '../interfaces';
-import useConfirmNavigation from 'wcpay/utils/use-confirm-navigation';
-import SettingsSection from 'wcpay/settings/settings-section';
 
 const observerEventMapping: Record< string, string > = {
 	'shopper-ip-source': 'wcpay_fraud_protection_shopper_ip_source_viewed',

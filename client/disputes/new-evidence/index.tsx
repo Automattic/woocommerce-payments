@@ -28,29 +28,12 @@ import { formatExplicitCurrency } from 'multi-currency/interface/functions';
 import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
 import { getBankName } from 'utils/charge';
 import { encodePathSegment } from 'utils/path-segment';
-import {
-	generateCoverLetter,
-	getBusinessDetails,
-	isSameCoverLetterIgnoringDate,
-} from './cover-letter-generator';
 import { useDisputeEvidence } from 'wcpay/data/disputes';
 import { useGetSettings, useSettings } from 'wcpay/data/settings';
 // The only dispatch made through this store handle invalidates getPaymentIntent,
 // which now lives in the payment-intents store.
 import { store as paymentIntentsStore } from 'wcpay/data/payment-intents';
-import CustomerDetails from './customer-details';
-import { getErrorMessage } from './utils';
-import ProductDetails from './product-details';
-import RecommendedDocuments from './recommended-documents';
 import InlineNotice from 'components/inline-notice';
-import ShippingDetails from './shipping-details';
-import CoverLetter from './cover-letter';
-import { resolveProductType } from './resolve-product-type';
-import {
-	resolveEvidenceStatuses,
-	refundStatuses,
-	duplicateStatuses,
-} from './resolve-evidence-status';
 import {
 	Button,
 	ExternalLink,
@@ -69,6 +52,23 @@ import {
 } from 'wcpay/components/accordion';
 import Page from 'wcpay/components/page';
 import { createInterpolateElement } from '@wordpress/element';
+import CustomerDetails from './customer-details';
+import { getErrorMessage } from './utils';
+import ProductDetails from './product-details';
+import RecommendedDocuments from './recommended-documents';
+import ShippingDetails from './shipping-details';
+import CoverLetter from './cover-letter';
+import { resolveProductType } from './resolve-product-type';
+import {
+	resolveEvidenceStatuses,
+	refundStatuses,
+	duplicateStatuses,
+} from './resolve-evidence-status';
+import {
+	generateCoverLetter,
+	getBusinessDetails,
+	isSameCoverLetterIgnoringDate,
+} from './cover-letter-generator';
 import {
 	DOCUMENT_FIELD_KEYS,
 	getRecommendedDocumentFields,

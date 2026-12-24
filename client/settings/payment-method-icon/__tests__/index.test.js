@@ -7,8 +7,8 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import PaymentMethodIcon from '..';
 import paymentMethodsMap from 'wcpay/payment-methods-map';
+import PaymentMethodIcon from '..';
 
 describe( 'PaymentMethodIcon', () => {
 	it( 'renders BECS payment method icon', () => {

@@ -8,8 +8,8 @@ import { Modal, Button } from '@wordpress/components';
  * Internal dependencies
  */
 import './style.scss';
-import strings from './strings';
 import { saveOption } from 'wcpay/data/settings/actions';
+import strings from './strings';
 
 /**
  * A modal component displayed when a live account is successfully connected.

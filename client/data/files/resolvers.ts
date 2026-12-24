@@ -10,11 +10,11 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
-import { NAMESPACE } from '../constants';
 import { encodePathSegment } from 'utils/path-segment';
+import { ApiError } from 'wcpay/types/errors';
+import { NAMESPACE } from '../constants';
 import { updateFiles, updateErrorForFiles } from './actions';
 import { File } from './types';
-import { ApiError } from 'wcpay/types/errors';
 
 /**
  * Retrieve a single file from the files API.

@@ -9,8 +9,8 @@ import { render, screen } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { getFeesFields } from '../fields';
 import type { ReportsFee } from 'wcpay/data/reports/hooks';
+import { getFeesFields } from '../fields';
 
 jest.mock( 'wcpay/components/details-link', () => ( {
 	getDetailsURL: jest.fn(

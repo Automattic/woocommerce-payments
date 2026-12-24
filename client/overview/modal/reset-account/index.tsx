@@ -8,8 +8,8 @@ import { Button, CardDivider, Modal } from '@wordpress/components';
  * Internal dependencies
  */
 import './style.scss';
-import strings from './strings';
 import { isInTestModeOnboarding } from 'utils';
+import strings from './strings';
 
 interface Props {
 	isVisible: boolean;

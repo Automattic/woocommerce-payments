@@ -6,9 +6,9 @@ import domReady from '@wordpress/dom-ready';
 /**
  * Internal dependencies
  */
-import { MerchantEvent, ShopperEvent } from './event';
 import { getConfig } from 'wcpay/utils/checkout';
 import { getExpressCheckoutConfig } from 'wcpay/utils/express-checkout';
+import { MerchantEvent, ShopperEvent } from './event';
 
 /**
  * Checks if site tracking is enabled.

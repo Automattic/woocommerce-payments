@@ -6,6 +6,7 @@ import $ from 'jquery';
 /**
  * Internal dependencies
  */
+import { getUPEConfig } from 'wcpay/utils/checkout';
 import {
 	generateCheckoutEventNames,
 	getUpeSettings,
@@ -17,7 +18,6 @@ import {
 	isBillingInformationMissing,
 	removePaymentMethodFromForm,
 } from '../upe-utils';
-import { getUPEConfig } from 'wcpay/utils/checkout';
 
 jest.mock( 'wcpay/utils/checkout' );
 

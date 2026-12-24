@@ -14,6 +14,11 @@ import type {
  */
 import { recordUserEvent } from 'tracks';
 import type WCPayAPI from 'wcpay/checkout/api';
+import {
+	settleTimeout,
+	stripeJsSlowLoadMs,
+	settleWithin,
+} from 'wcpay/checkout/utils/stripe-js-load';
 import type { SetupFutureUsage } from '.';
 import { resolveSetupFutureUsage } from './subscriptions';
 import {
@@ -26,11 +31,6 @@ import {
 	type WalletAvailability,
 } from './remembered-wallet-availability';
 import { transformPrice } from '../transformers/wc-to-stripe';
-import {
-	settleTimeout,
-	stripeJsSlowLoadMs,
-	settleWithin,
-} from 'wcpay/checkout/utils/stripe-js-load';
 
 interface CartTotals {
 	total_price: string;

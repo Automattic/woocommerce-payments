@@ -63,16 +63,7 @@ import CaptureAuthorizationButton from 'wcpay/components/capture-authorization-b
 import './style.scss';
 import { Charge, ChargeDispute } from 'wcpay/types/charges';
 import { recordEvent } from 'tracks';
-import WCPaySettingsContext from '../../settings/wcpay-settings-context';
-import { FraudOutcome } from '../../types/fraud-outcome';
-import CancelAuthorizationButton from '../../components/cancel-authorization-button';
-import { PaymentIntent } from '../../types/payment-intents';
 import MissingOrderNotice from 'wcpay/payment-details/summary/missing-order-notice';
-import DisputeAwaitingResponseDetails from '../dispute-details/dispute-awaiting-response-details';
-import DisputeResolutionFooter from '../dispute-details/dispute-resolution-footer';
-import DisputeRecommendationsCard from '../dispute-recommendations';
-import { getDisputeRecommendations } from '../dispute-recommendations/utils';
-import { recordOutcomeViewOnce } from '../dispute-outcome/tracks';
 import { resolveProductType } from 'wcpay/disputes/new-evidence/resolve-product-type';
 import ErrorBoundary from 'components/error-boundary';
 import RefundModal from 'wcpay/payment-details/summary/refund-modal';
@@ -80,6 +71,15 @@ import {
 	formatDateTimeFromString,
 	formatDateTimeFromTimestamp,
 } from 'wcpay/utils/date-time';
+import WCPaySettingsContext from '../../settings/wcpay-settings-context';
+import { FraudOutcome } from '../../types/fraud-outcome';
+import CancelAuthorizationButton from '../../components/cancel-authorization-button';
+import { PaymentIntent } from '../../types/payment-intents';
+import DisputeAwaitingResponseDetails from '../dispute-details/dispute-awaiting-response-details';
+import DisputeResolutionFooter from '../dispute-details/dispute-resolution-footer';
+import DisputeRecommendationsCard from '../dispute-recommendations';
+import { getDisputeRecommendations } from '../dispute-recommendations/utils';
+import { recordOutcomeViewOnce } from '../dispute-outcome/tracks';
 
 declare const window: any;
 

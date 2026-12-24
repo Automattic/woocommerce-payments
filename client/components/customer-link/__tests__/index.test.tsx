@@ -8,8 +8,8 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import CustomerLink from '../';
 import { ChargeBillingDetails } from 'wcpay/types/charges';
+import CustomerLink from '../';
 
 function renderCustomer( customer: ChargeBillingDetails, order: OrderDetails ) {
 	return render(

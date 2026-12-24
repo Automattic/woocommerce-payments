@@ -11,22 +11,22 @@ import { Flex, ExternalLink } from '@wordpress/components';
  */
 import { CardBody } from 'wcpay/components/card';
 import type * as AccountOverview from 'wcpay/types/account-overview';
-import BalanceBlock from './balance-block';
 import HelpOutlineIcon from 'gridicons/dist/help-outline';
-import InlineNotice from '../inline-notice';
 import InstantPayoutButton from 'wcpay/deposits/instant-payouts';
 import OverviewCard from 'wcpay/components/overview-card';
 import SendMoneyIcon from 'assets/images/icons/send-money.svg?asset';
-import {
-	TotalBalanceTooltip,
-	AvailableBalanceTooltip,
-} from './balance-tooltip';
-import { fundLabelStrings } from './strings';
-import { ClickTooltip } from '../tooltip';
 import { formatCurrency } from 'multi-currency/interface/functions';
 import { useAllDepositsOverviews } from 'wcpay/data/deposits';
 import { useSelectedCurrency } from 'wcpay/overview/hooks';
 import { saveOption } from 'wcpay/data/settings/actions';
+import { ClickTooltip } from '../tooltip';
+import { fundLabelStrings } from './strings';
+import {
+	TotalBalanceTooltip,
+	AvailableBalanceTooltip,
+} from './balance-tooltip';
+import InlineNotice from '../inline-notice';
+import BalanceBlock from './balance-block';
 import './style.scss';
 
 const useInstantDepositNoticeState = () => {

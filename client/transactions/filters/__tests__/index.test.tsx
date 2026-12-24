@@ -10,8 +10,6 @@ import { getHistory, getQuery } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { TransactionsFilters } from '../';
-import { getAdvancedFilters } from '../config';
 import {
 	setupUserWithFakeTimers,
 	cleanupUserWithFakeTimers,
@@ -20,6 +18,8 @@ import { Transaction } from 'wcpay/data/transactions';
 import PAYMENT_METHOD_IDS, {
 	PAYMENT_METHOD_BRANDS,
 } from 'wcpay/constants/payment-method';
+import { getAdvancedFilters } from '../config';
+import { TransactionsFilters } from '../';
 
 // TODO: this is a bit of a hack as we're mocking an old version of WC, we should relook at this.
 jest.mock( 'wcpay/utils/wc-settings', () => ( {

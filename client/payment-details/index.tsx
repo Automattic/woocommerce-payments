@@ -7,11 +7,11 @@ import { getQuery, updateQueryString } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
+import { recordEvent } from 'tracks';
 import PaymentCardReaderChargeDetails from './readers';
 import { PaymentDetailsProps } from './types';
 import PaymentOrderDetails from './order-details';
 import PaymentChargeDetails from './charge-details';
-import { recordEvent } from 'tracks';
 
 const PaymentDetails: React.FC< PaymentDetailsProps > = ( { query } ) => {
 	const {

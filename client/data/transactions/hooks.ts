@@ -10,11 +10,11 @@ import type { Query } from '@woocommerce/navigation';
 /**
  * Internal dependencies
  */
-import { STORE_NAME } from './store';
 import type { DepositStatus } from 'wcpay/types/deposits';
 import PAYMENT_METHOD_IDS, {
 	PAYMENT_METHOD_BRANDS,
 } from 'wcpay/constants/payment-method';
+import { STORE_NAME } from './store';
 
 export type TransactionType =
 	| 'charge'

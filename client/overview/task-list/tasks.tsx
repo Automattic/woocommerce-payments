@@ -7,16 +7,16 @@
 /**
  * Internal dependencies.
  */
+import type { ActiveEarlyFraudWarning } from 'wcpay/data/early-fraud-warnings/types';
+import { CachedDispute, DisputesSummaryData } from 'wcpay/types/disputes';
+import { isInTestModeOnboarding } from 'wcpay/utils';
 import strings from './strings';
 import { getDisputeResolutionTask } from './tasks/dispute-task';
 import { getEarlyFraudWarningTasks } from './tasks/early-fraud-warning-task';
-import type { ActiveEarlyFraudWarning } from 'wcpay/data/early-fraud-warnings/types';
 import { getReconnectWpcomTask } from './tasks/reconnect-task';
 import { getUpdateBusinessDetailsTask } from './tasks/update-business-details-task';
-import { CachedDispute, DisputesSummaryData } from 'wcpay/types/disputes';
 import { TaskItemProps } from './types';
 import { getGoLiveTask } from './tasks/go-live-task';
-import { isInTestModeOnboarding } from 'wcpay/utils';
 
 // Requirements we don't want to show to the user because they are too generic/not useful. These refer to Stripe error codes.
 const requirementBlacklist = [ 'invalid_value_other' ];

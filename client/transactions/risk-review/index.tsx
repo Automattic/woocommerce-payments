@@ -28,19 +28,19 @@ import {
 	useFraudOutcomeTransactions,
 	useFraudOutcomeTransactionsSummary,
 } from 'wcpay/data/transactions';
-import Page from '../../components/page';
 import { recordEvent } from 'tracks';
+import './style.scss';
+import { formatExplicitCurrency } from 'multi-currency/interface/functions';
+import { getFraudOutcomeTransactionsExport } from 'wcpay/data/transactions/resolvers';
+import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
+import Page from '../../components/page';
 import {
 	Column,
 	getRiskReviewListColumns,
 	getRiskReviewListColumnsStructure,
 } from './columns';
-import './style.scss';
-import { formatExplicitCurrency } from 'multi-currency/interface/functions';
 import autocompleter from '../fraud-protection/autocompleter';
 import DownloadButton from '../../components/download-button';
-import { getFraudOutcomeTransactionsExport } from 'wcpay/data/transactions/resolvers';
-import { usePersistedColumnVisibility } from 'wcpay/hooks/use-persisted-table-column-visibility';
 
 export const RiskReviewList = (): JSX.Element => {
 	const [ isDownloading, setIsDownloading ] = useState( false );

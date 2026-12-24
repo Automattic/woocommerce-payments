@@ -8,10 +8,10 @@ import { Button, Modal, Notice } from '@wordpress/components';
 /**
  * Internal dependencies
  */
-import strings from './strings';
 import './index.scss';
 import { recordEvent } from 'wcpay/tracks';
 import { formatDateTimeFromTimestamp } from 'wcpay/utils/date-time';
+import strings from './strings';
 
 interface Props {
 	errorMessages: Array< string >;

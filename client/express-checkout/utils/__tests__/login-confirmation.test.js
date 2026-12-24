@@ -1,8 +1,8 @@
 /**
  * Internal dependencies
  */
-import { displayLoginConfirmation } from '../login-confirmation';
 import { redirectTo } from 'wcpay/utils/navigation';
+import { displayLoginConfirmation } from '../login-confirmation';
 
 // jsdom marks `window.location` unforgeable, so the redirect is asserted
 // through the `redirectTo` helper instead of the location itself.

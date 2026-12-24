@@ -10,11 +10,11 @@ import React from 'react';
 /**
  * Internal dependencies
  */
-import PaymentDetailsPage from '..';
-import DisputeNotice from '../dispute-details/dispute-notice';
 import { overrideProperty } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
 import type { Dispute } from 'wcpay/types/disputes';
+import DisputeNotice from '../dispute-details/dispute-notice';
+import PaymentDetailsPage from '..';
 
 // Workaround for mocking @wordpress/data.
 // See https://github.com/WordPress/gutenberg/issues/15031

@@ -21,13 +21,13 @@ import {
 	setupUserWithFakeTimers,
 	cleanupUserWithFakeTimers,
 } from 'jest-utils/user-event-timers';
-import { TransactionsList } from '..';
 import {
 	useTransactions,
 	useTransactionsSummary,
 } from 'wcpay/data/transactions';
 import type { Transaction } from 'wcpay/data/transactions/hooks';
 import { overrideWindowMethod } from 'jest-utils/browser-state';
+import { TransactionsList } from '..';
 
 jest.mock( '@woocommerce/data', () => {
 	const actualModule = jest.requireActual( '@woocommerce/data' );

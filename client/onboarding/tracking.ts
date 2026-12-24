@@ -8,9 +8,9 @@ import { useEffect } from 'react';
  */
 
 import { useStepperContext } from 'components/stepper';
+import { recordEvent } from 'tracks';
 import { useOnboardingContext } from './context';
 import { OnboardingFields } from './types';
-import { recordEvent } from 'tracks';
 
 const trackedSteps: Set< string > = new Set();
 let startTime: number;

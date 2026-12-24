@@ -12,8 +12,6 @@ import interpolateComponents from '@automattic/interpolate-components';
 import { Card } from 'wcpay/components/card';
 import { SelectControl, ExternalLink } from '@wordpress/components';
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
-import WCPaySettingsContext from '../wcpay-settings-context';
-import CardBody from '../card-body';
 import { useAllDepositsOverviews } from 'wcpay/data/deposits';
 import {
 	store as settingsStore,
@@ -28,6 +26,8 @@ import './style.scss';
 import { recordEvent } from 'tracks';
 import InlineNotice from 'components/inline-notice';
 import { DepositFailureNotice } from 'components/deposits-overview/deposit-notices';
+import CardBody from '../card-body';
+import WCPaySettingsContext from '../wcpay-settings-context';
 
 const daysOfWeek = [
 	{ label: __( 'Monday', 'woocommerce-payments' ), value: 'monday' },

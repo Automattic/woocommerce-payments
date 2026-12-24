@@ -7,8 +7,8 @@ import { waitFor } from '@testing-library/react';
 /**
  * Internal dependencies
  */
-import { initializeBnplSiteMessaging } from '../stripe-element';
 import request from 'wcpay/checkout/utils/request';
+import { initializeBnplSiteMessaging } from '../stripe-element';
 
 jest.mock( '../stripe-element', () => ( {
 	initializeBnplSiteMessaging: jest.fn(),

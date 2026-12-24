@@ -9,8 +9,6 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import PaymentRequestSettings from '../payment-request-settings';
-import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
 import {
 	usePaymentRequestEnabledSettings,
 	usePaymentRequestLocations,
@@ -21,6 +19,8 @@ import {
 	useExpressCheckoutInPaymentMethodsEnabledSettings,
 } from 'wcpay/data/settings';
 import WCPaySettingsContext from 'wcpay/settings/wcpay-settings-context';
+import PaymentRequestSettings from '../payment-request-settings';
+import ExpressCheckoutButtonsPreview from '../express-checkout-buttons-preview';
 
 jest.mock( 'wcpay/data/settings', () => ( {
 	usePaymentRequestEnabledSettings: jest.fn(),

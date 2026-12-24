@@ -11,9 +11,9 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import OverviewPage from '../';
 import { overrideProperty } from 'jest-utils/browser-state';
 import preserveWordPressAnnouncements from 'jest-utils/preserve-wordpress-announcements';
+import OverviewPage from '../';
 
 const settingsMock = {
 	enabled_payment_method_ids: [ 'foo', 'bar' ],

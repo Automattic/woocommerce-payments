@@ -9,6 +9,10 @@ import { __ } from '@wordpress/i18n';
  * Internal dependencies
  */
 import './index.scss';
+import FormBusyState from 'wcpay/components/form-busy-state';
+import { useSettings } from 'wcpay/data/settings';
+import { WooIcon } from 'wcpay/payment-methods-icons';
+import methodsConfiguration from 'wcpay/payment-methods-map';
 import SettingsSection from '../settings-section';
 import PaymentRequestSettings from './payment-request-settings';
 import WooPaySettings from './woopay-settings';
@@ -17,10 +21,6 @@ import SettingsLayout from '../settings-layout';
 import LoadableSettingsSection from '../loadable-settings-section';
 import SaveSettingsSection from '../save-settings-section';
 import ErrorBoundary from '../../components/error-boundary';
-import FormBusyState from 'wcpay/components/form-busy-state';
-import { useSettings } from 'wcpay/data/settings';
-import { WooIcon } from 'wcpay/payment-methods-icons';
-import methodsConfiguration from 'wcpay/payment-methods-map';
 
 const methods = {
 	woopay: {

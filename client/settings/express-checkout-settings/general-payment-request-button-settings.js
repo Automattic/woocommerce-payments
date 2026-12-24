@@ -16,16 +16,16 @@ import {
 	// eslint-disable-next-line @wordpress/no-unsafe-wp-apis
 	__experimentalNumberControl as NumberControl,
 } from '@wordpress/components';
-import CardBody from '../card-body';
-import ExpressCheckoutButtonsPreview from './express-checkout-buttons-preview';
 import interpolateComponents from '@automattic/interpolate-components';
-import ExpressCheckoutSettingsNotices from './express-checkout-settings-notices';
 import {
 	usePaymentRequestButtonType,
 	usePaymentRequestButtonSize,
 	usePaymentRequestButtonTheme,
 	usePaymentRequestButtonBorderRadius,
 } from 'wcpay/data/settings';
+import CardBody from '../card-body';
+import ExpressCheckoutButtonsPreview from './express-checkout-buttons-preview';
+import ExpressCheckoutSettingsNotices from './express-checkout-settings-notices';
 
 const makeButtonSizeText = ( string ) =>
 	interpolateComponents( {

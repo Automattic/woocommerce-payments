@@ -10,8 +10,8 @@ import userEvent from '@testing-library/user-event';
 /**
  * Internal dependencies
  */
-import MissingOrderNotice from '..';
 import { Charge } from 'wcpay/types/charges';
+import MissingOrderNotice from '..';
 
 describe( 'MissingOrderNotice', () => {
 	test( 'offers a refund until the orderless charge is refunded', async () => {
