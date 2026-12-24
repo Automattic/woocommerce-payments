@@ -31,6 +31,8 @@ let entityRecordState: {
 	save: jest.Mock;
 };
 const mockInvalidateResolution = jest.fn();
+const mockResolveGetEntityRecord = jest.fn();
+const mockResolveGetViewConfig = jest.fn();
 const mockNavigate = jest.fn();
 
 jest.mock( '@wordpress/a11y', () => ( {
@@ -90,6 +92,12 @@ jest.mock( '@wordpress/core-data', () => ( {
 } ) );
 jest.mock( '@wordpress/data', () => ( {
 	useDispatch: () => ( { invalidateResolution: mockInvalidateResolution } ),
+	useRegistry: () => ( {
+		resolveSelect: () => ( {
+			getEntityRecord: mockResolveGetEntityRecord,
+			getViewConfig: mockResolveGetViewConfig,
+		} ),
+	} ),
 	useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
 		callback( () => ( {
 			hasFinishedResolution: () => hasFinishedResolution,
@@ -160,6 +168,8 @@ describe( 'SubPageStage', () => {
 		isSavingRecord = false;
 		isFormValid = true;
 		mockInvalidateResolution.mockReset();
+		mockResolveGetEntityRecord.mockReset().mockResolvedValue( savedRecord );
+		mockResolveGetViewConfig.mockReset().mockResolvedValue( undefined );
 		mockNavigate.mockReset();
 		( speak as jest.Mock ).mockReset();
 		entityRecordState = {
@@ -277,7 +287,7 @@ describe( 'SubPageStage', () => {
 		const { container } = render( <Stage /> );
 
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Save changes' } )
+			await screen.findByRole( 'button', { name: 'Save changes' } )
 		);
 
 		await waitFor( () => {
@@ -309,7 +319,7 @@ describe( 'SubPageStage', () => {
 		render( <Stage /> );
 
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Save changes' } )
+			await screen.findByRole( 'button', { name: 'Save changes' } )
 		);
 
 		await waitFor( () => {
@@ -328,14 +338,14 @@ describe( 'SubPageStage', () => {
 		render( <Stage /> );
 
 		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Discard changes' } )
+			await screen.findByRole( 'button', { name: 'Discard changes' } )
 		);
 
 		expect( entityRecordState.edit ).toHaveBeenCalledWith( savedRecord );
 		expect( speak ).toHaveBeenCalledWith( 'Changes discarded.', 'polite' );
 	} );
 
-	it( 'focuses the page region on arrival and restores focus after cancelling the discard dialog', async () => {
+	it( 'focuses the page region on arrival and returns focus to the breadcrumb link after cancelling the discard dialog', async () => {
 		makeReady( true );
 		const { container } = render( <Stage /> );
 		const contentRegion = container.querySelector(
@@ -344,9 +354,16 @@ describe( 'SubPageStage', () => {
 
 		expect( contentRegion ).toHaveFocus();
 
-		await userEvent.click(
-			screen.getByRole( 'link', { name: 'WooPayments settings' } )
+		await waitFor( () =>
+			expect(
+				screen.getByRole( 'button', { name: 'Save changes' } )
+			).toBeInTheDocument()
 		);
+
+		const mainPageLink = screen.getByRole( 'link', {
+			name: 'WooPayments settings',
+		} );
+		await userEvent.click( mainPageLink );
 		await userEvent.click(
 			screen.getByRole( 'button', { name: 'Keep editing' } )
 		);
@@ -356,7 +373,7 @@ describe( 'SubPageStage', () => {
 				screen.queryByRole( 'alertdialog' )
 			).not.toBeInTheDocument();
 		} );
-		expect( contentRegion ).toHaveFocus();
+		expect( mainPageLink ).toHaveFocus();
 	} );
 
 	it( 'surfaces a getViewConfig error instead of loading forever and retries on reopen', async () => {
@@ -376,9 +393,14 @@ describe( 'SubPageStage', () => {
 			'getViewConfig',
 			[ 'woo_settings_payments', 'woopayments/woopay', undefined ]
 		);
+		expect( mockResolveGetViewConfig ).toHaveBeenCalledWith(
+			'woo_settings_payments',
+			'woopayments/woopay',
+			undefined
+		);
 	} );
 
-	it( 'keeps the form loading during a reopen reload until the record resolves again', () => {
+	it( 'keeps the form loading during a reopen reload until the record resolves again', async () => {
 		fieldsLoaded = true;
 		formConfig = { fields: [] };
 		hasFinishedResolution = true;
@@ -389,6 +411,13 @@ describe( 'SubPageStage', () => {
 			edit: jest.fn(),
 			save: jest.fn().mockResolvedValue( undefined ),
 		};
+		let resolveReload: ( value?: unknown ) => void = () => undefined;
+		mockResolveGetEntityRecord.mockImplementation(
+			() =>
+				new Promise( ( resolve ) => {
+					resolveReload = resolve;
+				} )
+		);
 		mockInvalidateResolution.mockImplementation( ( selector ) => {
 			if ( selector === 'getEntityRecord' ) {
 				hasFinishedResolution = false;
@@ -401,16 +430,24 @@ describe( 'SubPageStage', () => {
 			'getEntityRecord',
 			[ 'woo_settings_payments', 'woopayments/woopay', 'woopayments' ]
 		);
+		expect( mockResolveGetEntityRecord ).toHaveBeenCalledWith(
+			'woo_settings_payments',
+			'woopayments/woopay',
+			'woopayments'
+		);
 		expect( screen.getByText( 'Loading settings…' ) ).toBeInTheDocument();
 		expect(
 			screen.queryByRole( 'button', { name: 'Save changes' } )
 		).not.toBeInTheDocument();
 
 		hasFinishedResolution = true;
+		resolveReload( savedRecord );
 		rerender( <Stage /> );
-		expect(
-			screen.getByRole( 'button', { name: 'Save changes' } )
-		).toBeInTheDocument();
+		await waitFor( () =>
+			expect(
+				screen.getByRole( 'button', { name: 'Save changes' } )
+			).toBeInTheDocument()
+		);
 	} );
 
 	it( 'does not open the discard dialog or navigate while a save is running', async () => {
@@ -439,7 +476,7 @@ describe( 'SubPageStage', () => {
 		const { rerender } = render( <Stage /> );
 
 		expect(
-			screen.getByRole( 'button', { name: 'Save changes' } )
+			await screen.findByRole( 'button', { name: 'Save changes' } )
 		).toHaveAttribute( 'aria-disabled', 'true' );
 		expect(
 			screen.getByRole( 'button', { name: 'Discard changes' } )
@@ -479,7 +516,7 @@ describe( 'SubPageStage', () => {
 		expect( entityRecordState.edit ).not.toHaveBeenCalled();
 	} );
 
-	it( 'invalidates the shared record when reopening an already-loaded sub-page', () => {
+	it( 'invalidates the shared record and triggers a reload when reopening an already-loaded sub-page', async () => {
 		hasFinishedResolution = true;
 		makeReady( false );
 		render( <Stage /> );
@@ -488,5 +525,11 @@ describe( 'SubPageStage', () => {
 			'getEntityRecord',
 			[ 'woo_settings_payments', 'woopayments/woopay', 'woopayments' ]
 		);
+		expect( mockResolveGetEntityRecord ).toHaveBeenCalledWith(
+			'woo_settings_payments',
+			'woopayments/woopay',
+			'woopayments'
+		);
+		await screen.findByRole( 'button', { name: 'Save changes' } );
 	} );
 } );

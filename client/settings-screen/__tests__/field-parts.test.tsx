@@ -600,10 +600,10 @@ describe( 'TestAccountNotice', () => {
 	} );
 } );
 describe( 'account_statement_descriptor validation', () => {
-	const validate = ( value: string ) =>
-		getFieldParts().account_statement_descriptor.isValid?.custom?.( {
-			account_statement_descriptor: value,
-		} );
+	const validate = ( value: unknown ) =>
+		getFieldParts().account_statement_descriptor.isValid?.custom?.(
+			value === undefined ? {} : { account_statement_descriptor: value }
+		);
 
 	it.each( [
 		'ABCD',
@@ -621,12 +621,17 @@ describe( 'account_statement_descriptor validation', () => {
 		);
 	} );
 
-	it.each( [ 'ABCDE', '   ABCDE   ', 'A'.repeat( 22 ), 'WCPAY TEST STORE' ] )(
-		'accepts valid descriptor %p',
-		( value ) => {
-			expect( validate( value ) ).toBeNull();
-		}
-	);
+	it.each( [
+		'',
+		'   ',
+		undefined,
+		'ABCDE',
+		'   ABCDE   ',
+		'A'.repeat( 22 ),
+		'WCPAY TEST STORE',
+	] )( 'accepts valid or unset descriptor %p', ( value ) => {
+		expect( validate( value ) ).toBeNull();
+	} );
 } );
 
 describe( 'payout_bank_account visibility', () => {

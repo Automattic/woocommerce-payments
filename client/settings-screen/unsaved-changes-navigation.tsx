@@ -62,8 +62,8 @@ const getClickedAnchor = (
 };
 
 /**
- * Prompts before navigation or tab close when the current page has unsaved edits, following
- * Gutenberg's Save & Submit "Unsaved changes on exit" pattern.
+ * Prompts before in-app or external link navigation when the current page has unsaved edits,
+ * following Gutenberg's Save & Submit "Unsaved changes on exit" pattern.
  */
 export const useUnsavedChangesNavigation = ( {
 	hasEdits,

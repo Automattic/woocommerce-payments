@@ -1,19 +1,13 @@
 /**
  * External dependencies
  */
-import React, {
-	useCallback,
-	useEffect,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { speak } from '@wordpress/a11y';
 import { Breadcrumbs, Page } from '@wordpress/admin-ui';
 import { Spinner, VisuallyHidden } from '@wordpress/components';
 import { useViewportMatch } from '@wordpress/compose';
 import { useEntityRecord } from '@wordpress/core-data';
-import { useDispatch, useSelect } from '@wordpress/data';
+import { useDispatch, useRegistry, useSelect } from '@wordpress/data';
 import { store as editorStore } from '@wordpress/editor';
 import { __ } from '@wordpress/i18n';
 import { useNavigate, useParams } from '@wordpress/route';
@@ -82,19 +76,9 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 		[]
 	);
+	const [ isReloading, setIsReloading ] = useState( wasLoaded );
 	const { invalidateResolution } = useDispatch( 'core' );
-	useLayoutEffect( () => {
-		if ( wasLoaded ) {
-			invalidateResolution( 'getEntityRecord', [ kind, name, recordId ] );
-		}
-		if ( hadViewConfigError ) {
-			invalidateResolution( 'getViewConfig', [ kind, name, undefined ] );
-			invalidateResolution( 'getViewConfig', [ kind, name ] );
-		}
-		// Only when the page opens, before paint so Save cannot race with the reopen reload.
-		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [] );
-
+	const registry = useRegistry();
 	const { record, editedRecord, hasEdits, edit, save } =
 		useEntityRecord< Settings >( kind, name, recordId );
 	const navigate = useNavigate();
@@ -137,6 +121,45 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		},
 		[ kind, name, recordId ]
 	);
+	useEffect( () => {
+		let cancelled = false;
+		const coreResolveSelect = (
+			registry as unknown as {
+				resolveSelect?: ( store: string ) => {
+					getEntityRecord?: (
+						...args: string[]
+					) => Promise< unknown >;
+					getViewConfig?: (
+						...args: ( string | undefined )[]
+					) => Promise< unknown >;
+				};
+			}
+		 ).resolveSelect?.( 'core' );
+		if ( wasLoaded ) {
+			invalidateResolution( 'getEntityRecord', [ kind, name, recordId ] );
+			Promise.resolve(
+				coreResolveSelect?.getEntityRecord?.( kind, name, recordId )
+			)
+				.catch( () => undefined )
+				.finally( () => {
+					if ( ! cancelled ) {
+						setIsReloading( false );
+					}
+				} );
+		}
+		if ( hadViewConfigError ) {
+			invalidateResolution( 'getViewConfig', [ kind, name, undefined ] );
+			invalidateResolution( 'getViewConfig', [ kind, name ] );
+			Promise.resolve(
+				coreResolveSelect?.getViewConfig?.( kind, name, undefined )
+			).catch( () => undefined );
+		}
+		return () => {
+			cancelled = true;
+		};
+		// Only when the page opens, after subscriptions attach so reload starts reliably on Back/reopen.
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [] );
 	// The record is `false` until it loads. Validate without fields until then, so their getters never read it.
 	const data = ( editedRecord as Settings | false ) || undefined;
 	const { validity, isValid } = useFormValidity(
@@ -188,13 +211,17 @@ function SubPageForm( { page }: { page: SubPage } ) {
 		hasEdits: () => hasEdits,
 		isSaving: () => isSaving,
 		onDiscard: discardChanges,
-		onCancel: () => contentRef.current?.focus(),
 		navigate,
 		guardExternalLinks: true,
 	} );
 	const hasLoadError = !! loadError;
 	const isReady =
-		! hasLoadError && hasRecord && !! data && !! form && hasFields;
+		! isReloading &&
+		! hasLoadError &&
+		hasRecord &&
+		!! data &&
+		!! form &&
+		hasFields;
 	// Notice.List announces only the notices added after it mounts, so notices wait for the list.
 	// A load error that is already cached when the page opens is then announced too.
 	const [ hasNoticeList, setHasNoticeList ] = useState( false );
