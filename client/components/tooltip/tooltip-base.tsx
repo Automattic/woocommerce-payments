@@ -1,7 +1,13 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useRef, useState, memo } from 'react';
+import React, {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	memo,
+} from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { debounce, noop } from 'lodash';
@@ -147,33 +153,17 @@ type TooltipPortalProps = {
 
 const TooltipPortal: React.FC< React.PropsWithChildren< TooltipPortalProps > > =
 	memo( ( { children, parentElement } ) => {
-		// Null-guarded, one-shot ref init: the portal container element must
-		// be created and appended on the first render tick so `createPortal`
-		// can read it synchronously (the pin test
-		// `shows the tooltip synchronously on the render after isVisible flips
-		// to true` guards this). Lifting the node into state would require a
-		// second render (first render returns null → one-frame delay on first
-		// show), so we accept the lint carve-out instead of weakening the
-		// invariant. See WOOPMNT-6292.
-		const node = useRef< HTMLElement | null >( null );
-		if ( node.current == null ) {
-			node.current = document.createElement( 'div' );
-			// eslint-disable-next-line react-hooks/refs
-			parentElement.appendChild( node.current );
-		}
+		// Keep the portal mounted when the trigger becomes available after mount.
+		const [ node ] = useState( () => document.createElement( 'div' ) );
 
-		// on component unmount, clear any reference to the created node
-		useEffect( () => {
+		useLayoutEffect( () => {
+			parentElement.appendChild( node );
 			return () => {
-				if ( node.current ) {
-					parentElement.removeChild( node.current );
-					node.current = null;
-				}
+				node.remove();
 			};
-		}, [ parentElement ] );
+		}, [ node, parentElement ] );
 
-		// eslint-disable-next-line react-hooks/refs
-		return createPortal( children, node.current );
+		return createPortal( children, node );
 	} );
 
 type TooltipBaseProps = {
