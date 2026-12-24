@@ -215,6 +215,49 @@ describe( 'StoreLogoControl', () => {
 			woopay_store_logo: 'file_uploaded',
 		} );
 	} );
+
+	it( 'disables logo upload while the WooPay sub-page is saving', () => {
+		const originalConfig = ( global as Record< string, unknown > )
+			.wcpaySettingsScreenConfig;
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+		};
+		const registry = createRegistry();
+		registry.registerStore( 'core', {
+			reducer: ( state = { saving: true } ) => state,
+			selectors: {
+				isSavingEntityRecord: (
+					state: { saving: boolean },
+					kind: string,
+					name: string,
+					recordId: string
+				) =>
+					state.saving &&
+					kind === 'woo_settings_payments' &&
+					name === 'woopayments/woopay' &&
+					recordId === 'woopayments',
+			},
+		} );
+
+		try {
+			render(
+				<RegistryProvider value={ registry }>
+					<StoreLogoControl
+						data={ { woopay_store_logo: 'file_existing' } }
+						onChange={ jest.fn() }
+					/>
+				</RegistryProvider>
+			);
+
+			expect( mockFileUpload ).toHaveBeenCalledWith(
+				expect.objectContaining( { disabled: true } )
+			);
+		} finally {
+			( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+				originalConfig;
+		}
+	} );
 } );
 
 describe( 'WooPayCheckoutPreview', () => {

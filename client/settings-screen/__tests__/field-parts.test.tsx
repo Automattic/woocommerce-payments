@@ -70,6 +70,22 @@ describe( 'expressCheckoutLocation', () => {
 			} )
 		).toBe( false );
 		expect(
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					woopay_on_cart: true,
+					express_checkout_cart_methods: [],
+				},
+			} )
+		).toBe( true );
+		expect( getFieldParts() ).toEqual(
+			expect.objectContaining( {
+				woopay_on_product: expect.any( Object ),
+				payment_request_on_cart: expect.any( Object ),
+				amazon_pay_on_checkout: expect.any( Object ),
+			} )
+		);
+		expect(
 			woopayCart.isDisabled?.( {
 				item: {
 					is_woopay_enabled: true,

@@ -947,7 +947,7 @@ class SettingsScreenService {
 			foreach ( $methods as $method ) {
 				$param_key = "{$method}_on_{$location}";
 				if ( array_key_exists( $param_key, $params ) ) {
-					$updates[ $method ] = (bool) $params[ $param_key ];
+					$updates[ $method ] = rest_sanitize_boolean( $params[ $param_key ] );
 					unset( $params[ $param_key ] );
 				}
 			}

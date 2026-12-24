@@ -183,6 +183,7 @@ describe( 'WooPayFileUpload', () => {
 		expect(
 			screen.getByRole( 'button', { name: 'Replace' } )
 		).toBeInTheDocument();
+		expect( updateFileID ).not.toHaveBeenCalled();
 
 		const validFile = new File( [ new Uint8Array( 100 ) ], 'bad.png', {
 			type: 'image/png',

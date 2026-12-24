@@ -506,7 +506,12 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 	}
 
 	public function test_woopay_subpage_omits_button_style_when_woopay_express_checkout_is_disabled(): void {
-		$original_flag = get_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+		$original_cache = WC_Payments::get_database_cache()->get( \WCPay\Database_Cache::ACCOUNT_KEY, true );
+		$original_flag  = get_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+		WC_Payments::get_database_cache()->add(
+			\WCPay\Database_Cache::ACCOUNT_KEY,
+			[ 'platform_checkout_eligible' => true ]
+		);
 		update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '0' );
 
 		try {
@@ -524,51 +529,94 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			} else {
 				update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, $original_flag );
 			}
+			if ( null === $original_cache ) {
+				WC_Payments::get_database_cache()->delete( \WCPay\Database_Cache::ACCOUNT_KEY );
+			} else {
+				WC_Payments::get_database_cache()->add( \WCPay\Database_Cache::ACCOUNT_KEY, $original_cache );
+			}
 		}
 	}
 
 	public function test_save_merges_per_method_express_location_booleans_without_overwriting_other_methods(): void {
-		$gateway = WC_Payments::get_gateway();
-		$gateway->update_option( 'express_checkout_product_methods', [ 'woopay', 'amazon_pay' ] );
-		$gateway->update_option( 'express_checkout_cart_methods', [ 'woopay' ] );
-		$gateway->update_option( 'express_checkout_checkout_methods', [ 'woopay', 'amazon_pay' ] );
+		$gateway           = WC_Payments::get_gateway();
+		$original_product  = $gateway->get_option( 'express_checkout_product_methods' );
+		$original_cart     = $gateway->get_option( 'express_checkout_cart_methods' );
+		$original_checkout = $gateway->get_option( 'express_checkout_checkout_methods' );
 
-		$this->stub_settings_route(
-			static function ( $request ) use ( $gateway ) {
-				foreach ( [ 'product', 'cart', 'checkout' ] as $location ) {
-					$key = "express_checkout_{$location}_methods";
-					if ( $request->has_param( $key ) ) {
-						$gateway->update_option( $key, $request->get_param( $key ) );
+		try {
+			$gateway->update_option( 'express_checkout_product_methods', [ 'woopay', 'amazon_pay' ] );
+			$gateway->update_option( 'express_checkout_cart_methods', [ 'woopay' ] );
+			$gateway->update_option( 'express_checkout_checkout_methods', [ 'woopay', 'amazon_pay' ] );
+
+			$this->stub_settings_route(
+				static function ( $request ) use ( $gateway ) {
+					foreach ( [ 'product', 'cart', 'checkout' ] as $location ) {
+						$key = "express_checkout_{$location}_methods";
+						if ( $request->has_param( $key ) ) {
+							$gateway->update_option( $key, $request->get_param( $key ) );
+						}
 					}
-				}
-				return new WP_REST_Response(
-					[
-						'express_checkout_product_methods' => $gateway->get_option( 'express_checkout_product_methods', [] ),
-						'express_checkout_cart_methods'    => $gateway->get_option( 'express_checkout_cart_methods', [] ),
-						'express_checkout_checkout_methods' => $gateway->get_option( 'express_checkout_checkout_methods', [] ),
-					]
-				);
-			},
-			[ 'GET', 'POST' ]
-		);
+					return new WP_REST_Response(
+						[
+							'express_checkout_product_methods'  => $gateway->get_option( 'express_checkout_product_methods', [] ),
+							'express_checkout_cart_methods'     => $gateway->get_option( 'express_checkout_cart_methods', [] ),
+							'express_checkout_checkout_methods' => $gateway->get_option( 'express_checkout_checkout_methods', [] ),
+						]
+					);
+				},
+				[ 'GET', 'POST' ]
+			);
 
-		// Sub-page 1 disables Amazon Pay on product page.
-		$amazon_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
-		$amazon_save->set_body_params( [ 'amazon_pay_on_product' => false ] );
-		$amazon_response = rest_do_request( $amazon_save );
-		$this->assertSame( 200, $amazon_response->get_status() );
-		$this->assertSame( [ 'woopay' ], $amazon_response->get_data()['express_checkout_product_methods'] );
-		$this->assertFalse( $amazon_response->get_data()['amazon_pay_on_product'] );
-		$this->assertTrue( $amazon_response->get_data()['woopay_on_product'] );
+			// Sub-page 1 disables Amazon Pay on product page (string 'false' must sanitize to false) and enables it on cart.
+			$amazon_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
+			$amazon_save->set_body_params(
+				[
+					'amazon_pay_on_product' => 'false',
+					'amazon_pay_on_cart'    => true,
+				]
+			);
+			$amazon_response = rest_do_request( $amazon_save );
+			$this->assertSame( 200, $amazon_response->get_status() );
+			$this->assertSame( [ 'woopay' ], $amazon_response->get_data()['express_checkout_product_methods'] );
+			$this->assertSame( [ 'woopay', 'amazon_pay' ], $amazon_response->get_data()['express_checkout_cart_methods'] );
+			$this->assertFalse( $amazon_response->get_data()['amazon_pay_on_product'] );
+			$this->assertTrue( $amazon_response->get_data()['amazon_pay_on_cart'] );
+			$this->assertTrue( $amazon_response->get_data()['woopay_on_product'] );
 
-		// Sub-page 2 (even from a stale tab) disables WooPay on product page without bringing Amazon Pay back.
-		$woopay_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
-		$woopay_save->set_body_params( [ 'woopay_on_product' => false ] );
-		$woopay_response = rest_do_request( $woopay_save );
-		$this->assertSame( 200, $woopay_response->get_status() );
-		$this->assertSame( [], $woopay_response->get_data()['express_checkout_product_methods'] );
-		$this->assertFalse( $woopay_response->get_data()['amazon_pay_on_product'] );
-		$this->assertFalse( $woopay_response->get_data()['woopay_on_product'] );
+			// Sub-page 2 disables WooPay on product and checkout without reverting Amazon Pay on product or cart.
+			$woopay_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
+			$woopay_save->set_body_params(
+				[
+					'woopay_on_product'  => false,
+					'woopay_on_checkout' => false,
+				]
+			);
+			$woopay_response = rest_do_request( $woopay_save );
+			$this->assertSame( 200, $woopay_response->get_status() );
+			$this->assertSame( [], $woopay_response->get_data()['express_checkout_product_methods'] );
+			$this->assertSame( [ 'woopay', 'amazon_pay' ], $woopay_response->get_data()['express_checkout_cart_methods'] );
+			$this->assertSame( [ 'amazon_pay' ], $woopay_response->get_data()['express_checkout_checkout_methods'] );
+			$this->assertFalse( $woopay_response->get_data()['amazon_pay_on_product'] );
+			$this->assertFalse( $woopay_response->get_data()['woopay_on_product'] );
+			$this->assertFalse( $woopay_response->get_data()['woopay_on_checkout'] );
+			$this->assertTrue( $woopay_response->get_data()['amazon_pay_on_checkout'] );
+
+			// Sending both an explicit location list and a per-method boolean merges onto the provided list.
+			$combined_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
+			$combined_save->set_body_params(
+				[
+					'express_checkout_cart_methods' => [ 'woopay' ],
+					'payment_request_on_cart'       => true,
+				]
+			);
+			$combined_response = rest_do_request( $combined_save );
+			$this->assertSame( 200, $combined_response->get_status() );
+			$this->assertSame( [ 'woopay', 'payment_request' ], $combined_response->get_data()['express_checkout_cart_methods'] );
+		} finally {
+			$gateway->update_option( 'express_checkout_product_methods', $original_product );
+			$gateway->update_option( 'express_checkout_cart_methods', $original_cart );
+			$gateway->update_option( 'express_checkout_checkout_methods', $original_checkout );
+		}
 	}
 
 	public function test_view_config_makes_every_card_collapsible(): void {
