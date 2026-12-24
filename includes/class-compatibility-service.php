@@ -91,7 +91,7 @@ class Compatibility_Service {
 		$wc_checkout_permalink = $this->get_permalink_for_page_id( 'checkout' );
 
 		return [
-			'woopayments_version'    => WCPAY_VERSION_NUMBER,
+			'woopayments_version'    => WC_Payments::get_code_version(),
 			'woocommerce_version'    => WC_VERSION,
 			'woocommerce_permalinks' => $wc_permalinks,
 			'woocommerce_shop'       => $wc_shop_permalink,

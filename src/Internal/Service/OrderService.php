@@ -8,6 +8,7 @@
 namespace WCPay\Internal\Service;
 
 use WC_Order;
+use WC_Payments;
 use WC_Payments_Order_Service;
 use WCPay\Constants\Payment_Type;
 use WCPay\Exceptions\Order_Not_Found_Exception;
@@ -97,7 +98,7 @@ class OrderService {
 			'order_key'            => $order->get_order_key(),
 			'payment_type'         => $payment_type,
 			'checkout_type'        => $order->get_created_via(),
-			'client_version'       => WCPAY_VERSION_NUMBER,
+			'client_version'       => WC_Payments::get_code_version(),
 			'subscription_payment' => 'no',
 		];
 

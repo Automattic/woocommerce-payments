@@ -15,6 +15,8 @@
 
 namespace WCPay;
 
+use WC_Payments;
+
 /**
  * This class provides an interface to the Explat A/B tests.
  *
@@ -225,7 +227,7 @@ class Experimental_Abtest {
 			$url,
 			[
 				'timeout'    => 3,
-				'user-agent' => 'WooPayments/' . WCPAY_VERSION_NUMBER,
+				'user-agent' => 'WooPayments/' . WC_Payments::get_code_version(),
 			]
 		);
 
