@@ -121,7 +121,6 @@ function SubPageForm( { page }: { page: SubPage } ) {
 	const registry = useRegistry();
 	const { record, editedRecord, hasEdits, edit, save } =
 		useEntityRecord< Settings >( kind, name, recordId );
-	const registry = useRegistry();
 	const navigate = useNavigate();
 	const isNarrow = useViewportMatch( 'medium', '<' );
 	const { form } = useViewConfig( { kind, name } );

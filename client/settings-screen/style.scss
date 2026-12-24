@@ -214,11 +214,8 @@
 }
 
 // The existing rule cards, in the order of the designs: title, how the filter protects, then its controls and notices.
-.wcpay-settings-screen__fraud-rules-fieldset {
-	border: 0;
-	margin: 0;
-	padding: 0;
-	min-inline-size: 0;
+.wcpay-settings-screen__account-avs-notice {
+	margin-block-end: 16px;
 }
 
 .wcpay-settings-screen__fraud-rules {

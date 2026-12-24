@@ -276,12 +276,14 @@ const getRuleBlockStatus = ( outcome: string ) => {
 };
 
 export const readRuleset = (
-	rulesetConfig: FraudProtectionRule[] | string
+	rulesetConfig: FraudProtectionRule[] | string,
+	declineOnAVSFailure?: boolean
 ): ProtectionSettingsUI => {
 	const { isFRTReviewFeatureActive } = wcpaySettings.featureFlags;
 	const isAVSChecksEnabled =
-		wcpaySettings?.accountStatus?.fraudProtection?.declineOnAVSFailure ||
-		false;
+		declineOnAVSFailure ??
+		( wcpaySettings?.accountStatus?.fraudProtection?.declineOnAVSFailure ||
+			false );
 
 	const defaultEnableConfig = {
 		enabled: false,

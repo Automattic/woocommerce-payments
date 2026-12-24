@@ -108,6 +108,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				'is_debug_log_enabled'                 => true,
 				'deposit_schedule_monthly_anchor'      => 15,
 				'payment_request_button_border_radius' => 8,
+				'decline_on_avs_failure'               => false,
 				'id'                                   => 'woopayments',
 			],
 			$response->get_data()
@@ -173,11 +174,54 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			[
 				'is_debug_log_enabled'            => true,
 				'deposit_schedule_monthly_anchor' => 15,
+				'decline_on_avs_failure'          => false,
 				'id'                              => 'woopayments',
 			],
 			$response->get_data()
 		);
 		$this->assertTrue( (bool) get_option( 'wcpay_settings_screen_test' ) );
+	}
+
+	public function test_record_includes_decline_on_avs_failure_from_account_cache(): void {
+		$original_cache = WC_Payments::get_database_cache()->get( \WCPay\Database_Cache::ACCOUNT_KEY, true );
+		$this->stub_settings_route(
+			static fn() => new WP_REST_Response( [ 'current_protection_level' => 'basic' ] ),
+			'GET'
+		);
+
+		try {
+			WC_Payments::get_database_cache()->add(
+				\WCPay\Database_Cache::ACCOUNT_KEY,
+				[
+					'fraud_mitigation_settings' => [
+						'avs_check_enabled' => true,
+					],
+				]
+			);
+
+			$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+			$this->assertSame( 200, $response->get_status() );
+			$this->assertTrue( $response->get_data()['decline_on_avs_failure'] );
+
+			WC_Payments::get_database_cache()->add(
+				\WCPay\Database_Cache::ACCOUNT_KEY,
+				[
+					'fraud_mitigation_settings' => [
+						'avs_check_enabled' => false,
+					],
+				]
+			);
+
+			$cleared_response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+			$this->assertSame( 200, $cleared_response->get_status() );
+			$this->assertFalse( $cleared_response->get_data()['decline_on_avs_failure'] );
+		} finally {
+			if ( null === $original_cache ) {
+				WC_Payments::get_database_cache()->delete( \WCPay\Database_Cache::ACCOUNT_KEY );
+			} else {
+				WC_Payments::get_database_cache()->add( \WCPay\Database_Cache::ACCOUNT_KEY, $original_cache );
+			}
+		}
 	}
 
 	public function test_save_returns_real_controller_validation_errors_with_readable_messages(): void {

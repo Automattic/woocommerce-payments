@@ -8,6 +8,7 @@ import { __ } from '@wordpress/i18n';
 /**
  * Internal dependencies
  */
+import FormBusyState from 'wcpay/components/form-busy-state';
 import InlineNotice from 'wcpay/components/inline-notice';
 import { recordEvent } from 'wcpay/tracks';
 import { getCurrentEntityName, getEntityTuple } from './settings-registry';
@@ -47,6 +48,7 @@ type InvalidDraftRule = {
 	key: typeof invalidDraftRuleKey;
 	outcome: string;
 	check: null;
+	uiSettings?: ProtectionSettingsUI;
 };
 
 type RulesetEntry = FraudProtectionRule | InvalidDraftRule;
@@ -58,6 +60,21 @@ const isInvalidDraftRule = ( rule: RulesetEntry ): rule is InvalidDraftRule =>
 const getRuleset = ( item: Settings ) =>
 	item.advanced_fraud_protection_settings as Ruleset;
 
+const getDeclineOnAVSFailure = (
+	savedRecord?: Settings,
+	editedData?: Settings
+): boolean => {
+	if ( typeof savedRecord?.decline_on_avs_failure === 'boolean' ) {
+		return savedRecord.decline_on_avs_failure;
+	}
+	if ( typeof editedData?.decline_on_avs_failure === 'boolean' ) {
+		return editedData.decline_on_avs_failure;
+	}
+	return Boolean(
+		wcpaySettings?.accountStatus?.fraudProtection?.declineOnAVSFailure
+	);
+};
+
 const serializeRuleset = ( ruleset: Ruleset ): string => {
 	if ( ! Array.isArray( ruleset ) ) {
 		return JSON.stringify( ruleset );
@@ -67,31 +84,47 @@ const serializeRuleset = ( ruleset: Ruleset ): string => {
 	);
 };
 
-const useIsSavingSubPage = (): boolean =>
+const useFraudSubPageRecord = (): {
+	savedRecord: Settings | undefined;
+	isSaving: boolean;
+} =>
 	useSelect( ( select ) => {
 		const core = select( 'core' ) as
-			| { isSavingEntityRecord?: ( ...args: string[] ) => boolean }
+			| {
+					getEntityRecord?: (
+						...args: string[]
+					) => Settings | undefined;
+					isSavingEntityRecord?: ( ...args: string[] ) => boolean;
+			  }
 			| undefined;
-		return Boolean(
-			core?.isSavingEntityRecord?.(
-				...getEntityTuple( getCurrentEntityName() )
-			)
-		);
+		const tuple = getEntityTuple( getCurrentEntityName() );
+		return {
+			savedRecord: core?.getEntityRecord?.( ...tuple ),
+			isSaving: Boolean( core?.isSavingEntityRecord?.( ...tuple ) ),
+		};
 	}, [] );
 
 /**
  * Reads the rules being edited, which can include a threshold rule without limits yet.
  * The existing reader expects every rule to have a check, as only valid rules are saved.
  */
-export const readEditedRuleset = ( ruleset: Ruleset ): ProtectionSettingsUI => {
+export const readEditedRuleset = (
+	ruleset: Ruleset,
+	declineOnAVSFailure?: boolean
+): ProtectionSettingsUI => {
 	if ( ! Array.isArray( ruleset ) ) {
-		return readRuleset( ruleset );
+		return readRuleset( ruleset, declineOnAVSFailure );
+	}
+	const invalidDraft = ruleset.find( isInvalidDraftRule );
+	if ( invalidDraft?.uiSettings ) {
+		return invalidDraft.uiSettings;
 	}
 	const rules = ruleset.filter(
 		( rule ): rule is FraudProtectionRule => ! isInvalidDraftRule( rule )
 	);
 	const settings = readRuleset(
-		rules.filter( ( rule ) => rule.check !== null )
+		rules.filter( ( rule ) => rule.check !== null ),
+		declineOnAVSFailure
 	);
 	rules
 		.filter( ( rule ) => rule.check === null )
@@ -107,9 +140,16 @@ export const readEditedRuleset = ( ruleset: Ruleset ): ProtectionSettingsUI => {
 	return settings;
 };
 
-const serializeNormalizedRuleset = ( ruleset: Ruleset ): string =>
+const serializeNormalizedRuleset = (
+	ruleset: Ruleset,
+	declineOnAVSFailure = false
+): string =>
 	Array.isArray( ruleset )
-		? serializeRuleset( writeRuleset( readEditedRuleset( ruleset ) ) )
+		? serializeRuleset(
+				writeRuleset(
+					readEditedRuleset( ruleset, declineOnAVSFailure )
+				)
+			)
 		: JSON.stringify( ruleset );
 
 /** Validates the live UI draft before `writeRuleset()` converts or truncates values. */
@@ -217,7 +257,7 @@ export const afterSaveFraudRules = (
 
 /** The existing Shopper IP source section, editing `fraud_prevention_proxy_support` independently of the ruleset. */
 export const ShopperIPSource = ( { data, onChange }: EditProps ) => {
-	const isSaving = useIsSavingSubPage();
+	const { isSaving } = useFraudSubPageRecord();
 	const proxySupportUI = data.fraud_prevention_proxy_support !== false;
 	const proxySupportDisabled =
 		data.advanced_fraud_protection_settings === 'error' || isSaving;
@@ -251,32 +291,51 @@ export const ShopperIPSource = ( { data, onChange }: EditProps ) => {
 
 /** The existing rule cards, editing the ruleset in the settings entity. */
 export const FraudRules = ( { data, onChange }: EditProps ) => {
-	const isSaving = useIsSavingSubPage();
+	const { savedRecord, isSaving } = useFraudSubPageRecord();
 	const ruleset = getRuleset( data );
-	const [ settings, setSettings ] = useState( () =>
-		readEditedRuleset( ruleset )
-	);
-	const [ savedBaseline, setSavedBaseline ] = useState( () => ( {
+	const declineOnAVSFailure = getDeclineOnAVSFailure( savedRecord, data );
+	const [ fallbackBaseline ] = useState( () => ( {
 		ruleset,
-		serialized: serializeNormalizedRuleset( ruleset ),
 		level: data.current_protection_level,
 	} ) );
+	const baselineRuleset =
+		( savedRecord?.advanced_fraud_protection_settings as
+			Ruleset | undefined ) ?? fallbackBaseline.ruleset;
+	const baselineLevel =
+		savedRecord?.current_protection_level ?? fallbackBaseline.level;
+	const baselineSerialized = serializeNormalizedRuleset(
+		baselineRuleset,
+		false
+	);
+
+	const [ settings, setSettings ] = useState( () =>
+		readEditedRuleset( ruleset, declineOnAVSFailure )
+	);
 	const [ resetCount, setResetCount ] = useState( 0 );
 
 	// Keeps the edits as typed while our own `onChange` propagates, and resets only when the
-	// incoming `ruleset` prop changes to a value we didn't just emit (such as on Discard or Save).
+	// incoming `ruleset` prop or saved AVS flag changes externally (such as on Discard or Save).
 	const [ prevPropRuleset, setPrevPropRuleset ] = useState( ruleset );
+	const [ prevDeclineOnAvs, setPrevDeclineOnAvs ] =
+		useState( declineOnAVSFailure );
 	const [ emittedRuleset, setEmittedRuleset ] = useState( ruleset );
+	const hasExternalRulesetChange =
+		ruleset !== prevPropRuleset && ruleset !== emittedRuleset;
+	const hasExternalAvsChange =
+		declineOnAVSFailure !== prevDeclineOnAvs && ruleset === baselineRuleset;
 	if ( ruleset !== prevPropRuleset ) {
 		setPrevPropRuleset( ruleset );
-		if ( ruleset !== emittedRuleset ) {
-			setEmittedRuleset( ruleset );
-			setSettings( readEditedRuleset( ruleset ) );
-			setSavedBaseline( {
-				ruleset,
-				serialized: serializeNormalizedRuleset( ruleset ),
-				level: data.current_protection_level,
-			} );
+	}
+	if ( declineOnAVSFailure !== prevDeclineOnAvs ) {
+		setPrevDeclineOnAvs( declineOnAVSFailure );
+	}
+	if ( hasExternalRulesetChange || hasExternalAvsChange ) {
+		const rulesChangedContent =
+			serializeNormalizedRuleset( ruleset, false ) !==
+			serializeNormalizedRuleset( emittedRuleset, false );
+		setEmittedRuleset( ruleset );
+		setSettings( readEditedRuleset( ruleset, declineOnAVSFailure ) );
+		if ( hasExternalRulesetChange && rulesChangedContent ) {
 			setResetCount( ( count ) => count + 1 );
 		}
 	}
@@ -293,6 +352,13 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 		);
 	}
 
+	const isAccountLevelAvsOnly =
+		declineOnAVSFailure &&
+		Array.isArray( baselineRuleset ) &&
+		! baselineRuleset.some(
+			( rule ) => rule.key === Rules.RULE_AVS_VERIFICATION
+		);
+
 	const setProtectionSettingsUI = (
 		action: React.SetStateAction< ProtectionSettingsUI >
 	) => {
@@ -305,19 +371,19 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 		const nextRuleset = edits.advanced_fraud_protection_settings as Ruleset;
 
 		// Preserve the saved ruleset reference and protection level when a valid edit returns
-		// to the saved rules (e.g. toggling AVS on then off on an empty Advanced or preset store).
+		// to the saved rules (e.g. toggling a rule on then off on an empty Advanced or preset store).
 		if (
 			draftError === null &&
-			Array.isArray( savedBaseline.ruleset ) &&
-			serializeRuleset( nextRuleset ) === savedBaseline.serialized
+			Array.isArray( baselineRuleset ) &&
+			serializeRuleset( nextRuleset ) === baselineSerialized
 		) {
 			edits = {
-				advanced_fraud_protection_settings: savedBaseline.ruleset,
-				current_protection_level: savedBaseline.level,
+				advanced_fraud_protection_settings: baselineRuleset,
+				current_protection_level: baselineLevel,
 			};
 		} else if ( draftError !== null && Array.isArray( nextRuleset ) ) {
-			// Embed the pre-conversion error in the un-saveable draft so `useFormValidity`'s
-			// `deepmerge` cloning and `fastDeepEqual` skip check still see the invalid state.
+			// Embed the pre-conversion error and UI draft in the un-saveable draft so `useFormValidity`'s
+			// cloning still sees the invalid state and remounts restore the invalid input values.
 			edits = {
 				...edits,
 				advanced_fraud_protection_settings: [
@@ -326,6 +392,7 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 						key: invalidDraftRuleKey,
 						outcome: draftError,
 						check: null,
+						uiSettings: next,
 					},
 				],
 			};
@@ -350,18 +417,29 @@ export const FraudRules = ( { data, onChange }: EditProps ) => {
 			} }
 		>
 			<RuleCardInfoNoticesContext.Provider value={ true }>
-				<fieldset
-					disabled={ isSaving }
-					className="wcpay-settings-screen__fraud-rules wcpay-settings-screen__fraud-rules-fieldset"
-				>
-					<AVSMismatchRuleCard />
-					<InternationalIPAddressRuleCard />
-					<IPAddressMismatchRuleCard />
-					<AddressMismatchRuleCard />
-					<PurchasePriceThresholdRuleCard key={ resetCount } />
-					<OrderItemsThresholdRuleCard />
-					<CVCVerificationRuleCard />
-				</fieldset>
+				<FormBusyState isBusy={ isSaving }>
+					<div className="wcpay-settings-screen__fraud-rules">
+						{ isAccountLevelAvsOnly && (
+							<InlineNotice
+								status="info"
+								isDismissible={ false }
+								className="wcpay-settings-screen__account-avs-notice"
+							>
+								{ __(
+									'AVS Mismatch protection is currently enabled at the account level. Save an Advanced protection rule change to manage it here.',
+									'woocommerce-payments'
+								) }
+							</InlineNotice>
+						) }
+						<AVSMismatchRuleCard />
+						<InternationalIPAddressRuleCard />
+						<IPAddressMismatchRuleCard />
+						<AddressMismatchRuleCard />
+						<PurchasePriceThresholdRuleCard key={ resetCount } />
+						<OrderItemsThresholdRuleCard />
+						<CVCVerificationRuleCard />
+					</div>
+				</FormBusyState>
 			</RuleCardInfoNoticesContext.Provider>
 		</FraudPreventionSettingsContext.Provider>
 	);

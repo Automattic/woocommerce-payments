@@ -368,7 +368,7 @@ describe( 'FraudRules', () => {
 		} );
 	} );
 
-	it( 'disables rule inputs and ignores toggles while the fraud-protection entity is saving', async () => {
+	it( 'marks rules busy without disabling inputs and ignores toggles while the fraud-protection entity is saving', async () => {
 		const originalPath = window.location.pathname + window.location.search;
 		window.history.replaceState(
 			{},
@@ -380,18 +380,24 @@ describe( 'FraudRules', () => {
 		registry.registerStore( 'core', {
 			reducer: () => ( {} ),
 			selectors: {
+				getEntityRecord: () => ( {
+					advanced_fraud_protection_settings: [],
+					current_protection_level: 'basic',
+					decline_on_avs_failure: false,
+				} ),
 				isSavingEntityRecord,
 			},
 		} );
 		const onChange = jest.fn();
 
 		try {
-			render(
+			const { container } = render(
 				<RegistryProvider value={ registry }>
 					<FraudRules
 						data={ {
 							advanced_fraud_protection_settings: [],
 							current_protection_level: 'basic',
+							decline_on_avs_failure: false,
 						} }
 						onChange={ onChange }
 					/>
@@ -404,14 +410,256 @@ describe( 'FraudRules', () => {
 				'woopayments/fraud-protection',
 				'woopayments'
 			);
+			expect(
+				container.querySelector( '.wcpay-form-busy-state' )
+			).toHaveAttribute( 'aria-busy', 'true' );
 			const avsToggle = screen.getByLabelText(
 				'Enable AVS Mismatch filter'
 			);
-			expect( avsToggle ).toBeDisabled();
+			// Uses FormBusyState instead of `disabled` so saving does not drop focus to body.
+			expect( avsToggle ).not.toBeDisabled();
 			await userEvent.click( avsToggle );
 
 			expect( onChange ).not.toHaveBeenCalled();
 			expect( avsToggle ).not.toBeChecked();
+		} finally {
+			window.history.replaceState( {}, '', originalPath );
+		}
+	} );
+
+	it( 'uses savedRecord decline_on_avs_failure so Cmd+S or server updates keep AVS off even when wcpaySettings global is stale', () => {
+		const previousWcpaySettings = ( global as Record< string, unknown > )
+			.wcpaySettings;
+		const originalPath = window.location.pathname + window.location.search;
+		window.history.replaceState(
+			{},
+			'',
+			'/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection'
+		);
+		// Stale page-load global says AVS is on, while the saved settings record says false.
+		( global as Record< string, unknown > ).wcpaySettings = {
+			...wcpaySettings,
+			accountStatus: {
+				fraudProtection: { declineOnAVSFailure: true },
+			},
+		};
+		const savedPriceRule = {
+			key: 'purchase_price_threshold',
+			outcome: 'block',
+			check: {
+				key: 'order_total',
+				operator: 'less_than',
+				value: '5000|USD',
+			},
+		};
+		const savedRecord = {
+			advanced_fraud_protection_settings: [ savedPriceRule ],
+			current_protection_level: 'advanced',
+			decline_on_avs_failure: false,
+		};
+		const registry = createRegistry();
+		registry.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEntityRecord: () => savedRecord,
+				isSavingEntityRecord: () => false,
+			},
+		} );
+
+		try {
+			render(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ savedRecord } onChange={ jest.fn() } />
+				</RegistryProvider>
+			);
+
+			expect(
+				screen.getByLabelText( 'Enable AVS Mismatch filter' )
+			).not.toBeChecked();
+			expect(
+				screen.queryByText( /enabled at the account level/ )
+			).not.toBeInTheDocument();
+		} finally {
+			( global as Record< string, unknown > ).wcpaySettings =
+				previousWcpaySettings;
+			window.history.replaceState( {}, '', originalPath );
+		}
+	} );
+
+	it( 'shows an account-level AVS notice and keeps focus when retyping a saved price after turning AVS off', async () => {
+		const originalPath = window.location.pathname + window.location.search;
+		window.history.replaceState(
+			{},
+			'',
+			'/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection'
+		);
+		const savedPriceRule = {
+			key: 'purchase_price_threshold',
+			outcome: 'block',
+			check: {
+				key: 'order_total',
+				operator: 'less_than',
+				value: '5000|USD',
+			},
+		};
+		const savedRecord = {
+			advanced_fraud_protection_settings: [ savedPriceRule ],
+			current_protection_level: 'advanced',
+			decline_on_avs_failure: true,
+		};
+		const registry = createRegistry();
+		registry.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEntityRecord: () => savedRecord,
+				isSavingEntityRecord: () => false,
+			},
+		} );
+
+		let latestData: Record< string, unknown > = savedRecord;
+		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
+			latestData = { ...latestData, ...edits };
+		} );
+
+		try {
+			const { rerender } = render(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+
+			expect(
+				screen.getByText(
+					/AVS Mismatch protection is currently enabled at the account level/,
+					{ selector: '.wcpay-inline-notice__content' }
+				)
+			).toBeInTheDocument();
+			const avsToggle = screen.getByLabelText(
+				'Enable AVS Mismatch filter'
+			);
+			expect( avsToggle ).toBeChecked();
+
+			// Turn AVS off, then delete '0' and retype '0' in the minimum purchase price (50 -> 5 -> 50).
+			await userEvent.click( avsToggle );
+			rerender(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+			expect( avsToggle ).not.toBeChecked();
+
+			const minInput = getPriceInput( 'Minimum purchase price' );
+			await userEvent.click( minInput );
+			await userEvent.keyboard( '{Backspace}' );
+			rerender(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+			await userEvent.keyboard( '0' );
+			rerender(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+
+			// AVS stays off and the input keeps focus instead of remounting.
+			expect(
+				screen.getByLabelText( 'Enable AVS Mismatch filter' )
+			).not.toBeChecked();
+			expect( getPriceInput( 'Minimum purchase price' ) ).toHaveFocus();
+		} finally {
+			window.history.replaceState( {}, '', originalPath );
+		}
+	} );
+
+	it( 'derives baseline from savedRecord and restores invalid draft inputs after unmount/remount (Forward/Back)', async () => {
+		const originalPath = window.location.pathname + window.location.search;
+		window.history.replaceState(
+			{},
+			'',
+			'/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Ffraud-protection'
+		);
+		const savedStandardRules = [ avsRule ];
+		const savedRecord = {
+			advanced_fraud_protection_settings: savedStandardRules,
+			current_protection_level: 'standard',
+			decline_on_avs_failure: true,
+		};
+		const registry = createRegistry();
+		registry.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEntityRecord: () => savedRecord,
+				isSavingEntityRecord: () => false,
+			},
+		} );
+
+		let latestData: Record< string, unknown > = savedRecord;
+		const onChange = jest.fn( ( edits: Record< string, unknown > ) => {
+			latestData = { ...latestData, ...edits };
+		} );
+
+		try {
+			// Turn Address Mismatch on, unmount (Back), remount with dirty data, then turn it off.
+			const firstMount = render(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+			await userEvent.click(
+				screen.getByLabelText( 'Enable Address Mismatch filter' )
+			);
+			firstMount.unmount();
+
+			const secondMount = render(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+			await userEvent.click(
+				screen.getByLabelText( 'Enable Address Mismatch filter' )
+			);
+
+			// Baseline came from savedRecord so reverting restores Standard instead of storing Advanced.
+			expect( onChange ).toHaveBeenLastCalledWith( {
+				advanced_fraud_protection_settings: savedStandardRules,
+				current_protection_level: 'standard',
+			} );
+
+			// Enter invalid Order Items range (min=2, max=0), unmount (Forward), remount (Back).
+			await userEvent.click(
+				screen.getByLabelText( 'Enable Order Items Threshold filter' )
+			);
+			secondMount.rerender(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+			await userEvent.type(
+				screen.getByLabelText( 'Minimum items per order' ),
+				'2'
+			);
+			secondMount.rerender(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+			await userEvent.type(
+				screen.getByLabelText( 'Maximum items per order' ),
+				'0'
+			);
+			secondMount.unmount();
+
+			// Remount restores the invalid '0' value so the UI matches the error and can be corrected.
+			render(
+				<RegistryProvider value={ registry }>
+					<FraudRules data={ latestData } onChange={ onChange } />
+				</RegistryProvider>
+			);
+			expect(
+				screen.getByLabelText( 'Maximum items per order' )
+			).toHaveValue( 0 );
 		} finally {
 			window.history.replaceState( {}, '', originalPath );
 		}

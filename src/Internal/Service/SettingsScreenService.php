@@ -15,6 +15,7 @@ use WC_Payments_Account;
 use WC_Payments_Features;
 use WC_Payments_Utils;
 use WCPay\Constants\Country_Code;
+use WCPay\Database_Cache;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -1058,6 +1059,8 @@ class SettingsScreenService {
 				}
 			}
 		}
+		$account_data                   = WC_Payments::get_database_cache()->get( Database_Cache::ACCOUNT_KEY, true );
+		$data['decline_on_avs_failure'] = is_array( $account_data ) && ! empty( $account_data['fraud_mitigation_settings']['avs_check_enabled'] );
 		$response->set_data( array_merge( $data, [ 'id' => self::SCREEN_ID ] ) );
 		return $response;
 	}
