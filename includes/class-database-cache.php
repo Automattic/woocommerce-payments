@@ -507,6 +507,14 @@ class Database_Cache implements MultiCurrencyCacheInterface {
 					? $this->get_errored_ttl( $cache_contents['consecutive_errors'] ?? 0 )
 					: MONTH_IN_SECONDS;
 				break;
+			case self::ACTIVE_DISPUTES_KEY:
+			case self::RECOMMENDED_PAYMENT_METHODS:
+				// Back off quickly on errors so a payments-service outage does not hide
+				// active disputes or recommended payment methods for a day after it recovers.
+				$ttl = $errored
+					? $this->get_errored_ttl( $cache_contents['consecutive_errors'] ?? 0 )
+					: DAY_IN_SECONDS;
+				break;
 			case self::ADDRESS_AUTOCOMPLETE_JWT_KEY:
 				if ( $errored ) {
 					// Retry quickly after a transient failure so address autocomplete recovers promptly.

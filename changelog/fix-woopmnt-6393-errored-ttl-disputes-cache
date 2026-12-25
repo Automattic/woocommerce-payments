@@ -1,0 +1,4 @@
+Significance: patch
+Type: fix
+
+Retry fetching active disputes and recommended payment methods within minutes after a failed request, instead of waiting a day.
