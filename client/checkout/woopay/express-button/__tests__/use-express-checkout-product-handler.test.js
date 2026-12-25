@@ -6,24 +6,29 @@ import { renderHook } from '@testing-library/react';
 /**
  * Internal dependencies
  */
+import { showErrorMessage } from '../utils';
 import useExpressCheckoutProductHandler from '../use-express-checkout-product-handler';
 
+jest.mock( '../utils', () => ( {
+	showErrorMessage: jest.fn(),
+} ) );
+
+const TEST_CONTEXT = 'product';
+
 let productForm;
-let alert;
 
 beforeEach( () => {
-	alert = jest.spyOn( window, 'alert' ).mockImplementation( () => {} );
+	showErrorMessage.mockClear();
 } );
 
 afterEach( () => {
 	productForm?.remove();
 	productForm = undefined;
-	alert.mockRestore();
 } );
 
 const getProductData = () => {
 	const { result } = renderHook( () =>
-		useExpressCheckoutProductHandler( {} )
+		useExpressCheckoutProductHandler( {}, TEST_CONTEXT )
 	);
 	return result.current.getProductData();
 };
@@ -65,12 +70,13 @@ describe( 'validateGiftCardFields', () => {
 		expect( result ).toMatchObject( { product_id: '123', quantity: 1 } );
 	} );
 
-	it( 'returns false when required gift card field is empty', () => {
+	it( 'returns false and shows inline notice when required gift card field is empty', () => {
 		setupDomWithGiftCardForm( { wc_gc_giftcard_to: '' } );
 		const result = getProductData();
 		expect( result ).toBe( false );
-		expect( window.alert ).toHaveBeenCalledWith(
-			'Please fill out all required fields'
+		expect( showErrorMessage ).toHaveBeenCalledWith(
+			TEST_CONTEXT,
+			'Please fill out all required fields.'
 		);
 	} );
 
@@ -88,15 +94,16 @@ describe( 'validateGiftCardFields', () => {
 		} );
 	} );
 
-	it( 'returns false when single recipient email is invalid', () => {
+	it( 'returns false and shows inline notice when single recipient email is invalid', () => {
 		setupDomWithGiftCardForm( {
 			wc_gc_giftcard_to: 'notanemail',
 			wc_gc_giftcard_from: 'Sender',
 		} );
 		const result = getProductData();
 		expect( result ).toBe( false );
-		expect( window.alert ).toHaveBeenCalledWith(
-			'Please type only valid emails'
+		expect( showErrorMessage ).toHaveBeenCalledWith(
+			TEST_CONTEXT,
+			'Please enter a valid email address.'
 		);
 	} );
 
@@ -112,14 +119,15 @@ describe( 'validateGiftCardFields', () => {
 		} );
 	} );
 
-	it( 'returns false when one of multiple recipient emails is invalid', () => {
+	it( 'returns false and shows inline notice when one of multiple recipient emails is invalid', () => {
 		setupDomWithGiftCardForm( {
 			wc_gc_giftcard_to_multiple: 'a@example.com,notanemail',
 		} );
 		const result = getProductData();
 		expect( result ).toBe( false );
-		expect( window.alert ).toHaveBeenCalledWith(
-			'Please type only valid emails'
+		expect( showErrorMessage ).toHaveBeenCalledWith(
+			TEST_CONTEXT,
+			'Please enter valid email addresses.'
 		);
 	} );
 
@@ -135,25 +143,27 @@ describe( 'validateGiftCardFields', () => {
 		} );
 	} );
 
-	it( 'returns false for trailing comma in multiple recipients', () => {
+	it( 'returns false and shows inline notice for trailing comma in multiple recipients', () => {
 		setupDomWithGiftCardForm( {
 			wc_gc_giftcard_to_multiple: 'a@example.com,',
 		} );
 		const result = getProductData();
 		expect( result ).toBe( false );
-		expect( window.alert ).toHaveBeenCalledWith(
-			'Please type only valid emails'
+		expect( showErrorMessage ).toHaveBeenCalledWith(
+			TEST_CONTEXT,
+			'Please enter valid email addresses.'
 		);
 	} );
 
-	it( 'returns false for empty segment in multiple recipients', () => {
+	it( 'returns false and shows inline notice for empty segment in multiple recipients', () => {
 		setupDomWithGiftCardForm( {
 			wc_gc_giftcard_to_multiple: 'a@example.com,,b@example.com',
 		} );
 		const result = getProductData();
 		expect( result ).toBe( false );
-		expect( window.alert ).toHaveBeenCalledWith(
-			'Please type only valid emails'
+		expect( showErrorMessage ).toHaveBeenCalledWith(
+			TEST_CONTEXT,
+			'Please enter valid email addresses.'
 		);
 	} );
 } );
