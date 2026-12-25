@@ -3,7 +3,7 @@
  */
 import { getConfig } from 'wcpay/utils/checkout';
 import { buildAjaxURL } from 'wcpay/utils/express-checkout';
-import { getAppearance, getFontRulesFromPage } from 'wcpay/checkout/upe-styles';
+import { getAppearance, getFontRulesFromPage } from 'wcpay/checkout/styles';
 import { getAppearanceType } from 'wcpay/checkout/utils';
 import { isShortcodeCheckout } from 'wcpay/checkout/woopay/utils';
 

@@ -22,7 +22,7 @@ jest.mock(
 		}
 );
 jest.mock( 'wcpay/checkout/utils/request', () => jest.fn() );
-jest.mock( 'wcpay/checkout/upe-styles', () => ( {
+jest.mock( 'wcpay/checkout/styles', () => ( {
 	getAppearance: () => ( {} ),
 	getFontRulesFromPage: () => [],
 } ) );

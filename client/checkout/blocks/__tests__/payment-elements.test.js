@@ -18,7 +18,7 @@ import {
 	isAppearanceValid,
 	setCachedAppearance,
 } from 'wcpay/utils/appearance-cache';
-import { getAppearance } from 'wcpay/checkout/upe-styles';
+import { getAppearance } from 'wcpay/checkout/styles';
 import { registerPlaceOrderCheck } from '../guard-place-order';
 
 jest.mock( '@wordpress/a11y', () => ( {
@@ -48,7 +48,7 @@ jest.mock( 'wcpay/utils/appearance-cache', () => ( {
 	isAppearanceValid: jest.fn( () => true ),
 } ) );
 
-jest.mock( 'wcpay/checkout/upe-styles', () => ( {
+jest.mock( 'wcpay/checkout/styles', () => ( {
 	getAppearance: jest.fn(),
 	getFontRulesFromPage: jest.fn( () => [] ),
 } ) );

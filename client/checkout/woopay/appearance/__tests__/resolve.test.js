@@ -2,13 +2,13 @@
  * Internal dependencies
  */
 import { getConfig } from 'wcpay/utils/checkout';
-import { getAppearance } from 'checkout/upe-styles';
+import { getAppearance } from 'checkout/styles';
 
 jest.mock( 'wcpay/utils/checkout', () => ( {
 	getConfig: jest.fn(),
 } ) );
-jest.mock( 'checkout/upe-styles', () => ( {
-	...jest.requireActual( 'checkout/upe-styles' ),
+jest.mock( 'checkout/styles', () => ( {
+	...jest.requireActual( 'checkout/styles' ),
 	getAppearance: jest.fn(),
 } ) );
 
