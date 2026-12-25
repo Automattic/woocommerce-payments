@@ -6,7 +6,7 @@ import apiFetch from '@wordpress/api-fetch';
 import { createRegistry, RegistryProvider } from '@wordpress/data';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useFormValidity } from '@wordpress/dataviews';
+import { useFormValidity } from '@wordpress/dataviews/wp';
 
 /**
  * Internal dependencies
