@@ -15,7 +15,18 @@ import { DepositFailureNotice } from 'wcpay/components/deposits-overview/deposit
 import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
 import { AccountDetails } from './account-details';
 import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
-import { PaymentMethods } from './existing-controls';
+import {
+	ButtonPreview,
+	ButtonStyleNotices,
+	PaymentMethods,
+} from './existing-controls';
+import {
+	BorderRadiusControl,
+	isWooPayGlobalThemeSupportEligible,
+	StoreLogoControl,
+	WooPayCheckoutPreview,
+	WooPayGlobalThemeSupportControl,
+} from './express-checkout-controls';
 import {
 	AccountCommunicationsEmailField,
 	getAccountCommunicationsEmailError,
@@ -55,6 +66,80 @@ export type FieldParts = {
 	getValue?: ( args: { item: Settings } ) => unknown;
 	setValue?: ( args: { item: Settings; value: unknown } ) => Settings;
 };
+
+const expressCheckoutMethods = [
+	'woopay',
+	'payment_request',
+	'amazon_pay',
+] as const;
+
+type ExpressCheckoutMethod = ( typeof expressCheckoutMethods )[ number ];
+
+const isExpressMethodEnabled = ( method: string, item: Settings ): boolean => {
+	if ( method === 'woopay' ) {
+		return item.is_woopay_enabled === true;
+	}
+	if ( method === 'payment_request' ) {
+		return item.is_payment_request_enabled === true;
+	}
+	if ( method === 'amazon_pay' ) {
+		return (
+			Array.isArray( item.enabled_payment_method_ids ) &&
+			item.enabled_payment_method_ids.includes( 'amazon_pay' )
+		);
+	}
+	return false;
+};
+
+const isLockedInPaymentMethodsList = (
+	method: string,
+	item: Settings
+): boolean =>
+	( method === 'payment_request' || method === 'amazon_pay' ) &&
+	item.is_express_checkout_in_payment_methods_enabled === true;
+
+/**
+ * Shows an express checkout at one location, submitting a per-method boolean so saving one
+ * sub-page cannot overwrite another sub-page's placement changes in the shared location list.
+ */
+export const expressCheckoutLocation = (
+	method: string,
+	location: string
+): FieldParts => {
+	const fieldKey = `${ method }_on_${ location }`;
+	const listKey = `express_checkout_${ location }_methods`;
+	const methods = ( item: Settings ) =>
+		Array.isArray( item[ listKey ] ) ? ( item[ listKey ] as string[] ) : [];
+	return {
+		isDisabled: ( { item } ) =>
+			! isExpressMethodEnabled( method, item ) ||
+			isLockedInPaymentMethodsList( method, item ),
+		getValue: ( { item } ) => {
+			if ( isLockedInPaymentMethodsList( method, item ) ) {
+				return location === 'checkout';
+			}
+			if ( ! isExpressMethodEnabled( method, item ) ) {
+				return false;
+			}
+			return typeof item[ fieldKey ] === 'boolean'
+				? Boolean( item[ fieldKey ] )
+				: methods( item ).includes( method );
+		},
+		setValue: ( { value } ) => ( {
+			[ fieldKey ]: Boolean( value ),
+		} ),
+	};
+};
+
+const getExpressCheckoutLocations = (): Record< string, FieldParts > =>
+	Object.fromEntries(
+		expressCheckoutMethods.flatMap( ( method ) =>
+			[ 'product', 'cart', 'checkout' ].map( ( location ) => [
+				`${ method }_on_${ location }`,
+				expressCheckoutLocation( method, location ),
+			] )
+		)
+	);
 
 const isDevMode = ( { item }: { item: Settings } ) =>
 	item.is_dev_mode_enabled === true;
@@ -387,8 +472,188 @@ const getCardDescriptions = (): Record< string, FieldParts > => ( {
 	},
 } );
 
+const getExpressCheckoutParts = (): Record< string, FieldParts > => {
+	const methodNames: Record< ExpressCheckoutMethod, string > = {
+		woopay: __( 'WooPay', 'woocommerce-payments' ),
+		payment_request: __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
+		amazon_pay: __( 'Amazon Pay', 'woocommerce-payments' ),
+	};
+	const cardDescriptions = Object.fromEntries(
+		expressCheckoutMethods.flatMap( ( method ) => [
+			[
+				`${ method }_placement_description`,
+				{
+					render: ( { item }: { item: Settings } ) => {
+						const methodName = methodNames[ method ];
+						const baseText = sprintf(
+							/* translators: %s: express checkout name, such as WooPay. */
+							__(
+								'Choose where %s buttons appear in your store.',
+								'woocommerce-payments'
+							),
+							methodName
+						);
+						let disabledNote = '';
+						if ( ! isExpressMethodEnabled( method, item ) ) {
+							disabledNote = ` ${ sprintf(
+								/* translators: %s: express checkout name, such as WooPay. */
+								__(
+									'Enable %s in WooPayments settings to change where buttons appear.',
+									'woocommerce-payments'
+								),
+								methodName
+							) }`;
+						} else if (
+							isLockedInPaymentMethodsList( method, item )
+						) {
+							disabledNote = ` ${ sprintf(
+								/* translators: %s: express checkout name, such as Apple Pay / Google Pay. */
+								__(
+									'%s is shown in the payment methods list at checkout, so button placement cannot be changed here.',
+									'woocommerce-payments'
+								),
+								methodName
+							) }`;
+						}
+						return (
+							<CardDescription
+								text={ `${ baseText }${ disabledNote }` }
+							/>
+						);
+					},
+				},
+			],
+			[
+				`${ method }_button_style_description`,
+				{
+					render: () => (
+						<>
+							<CardDescription
+								text={ sprintf(
+									/* translators: %s: express checkout name, such as WooPay. */
+									__(
+										'Configure the display of %s buttons on your store.',
+										'woocommerce-payments'
+									),
+									methodNames[ method ]
+								) }
+							/>
+							<ButtonStyleNotices
+								currentMethod={
+									method === 'payment_request'
+										? 'google/apple'
+										: method
+								}
+							/>
+						</>
+					),
+				},
+			],
+		] )
+	);
+
+	const storePages =
+		typeof wcSettings !== 'undefined' ? wcSettings.storePages : undefined;
+
+	return {
+		...cardDescriptions,
+		payment_request_button_type: {
+			description: __(
+				'Select a button label that fits best with the flow of purchase or payment experience on your store.',
+				'woocommerce-payments'
+			),
+		},
+		payment_request_button_size: {
+			elements: [
+				{
+					value: 'small',
+					label: __( 'Small (40 px)', 'woocommerce-payments' ),
+				},
+				{
+					value: 'medium',
+					label: __( 'Medium (48 px)', 'woocommerce-payments' ),
+				},
+				{
+					value: 'large',
+					label: __( 'Large (55 px)', 'woocommerce-payments' ),
+				},
+			],
+		},
+		payment_request_button_theme: {
+			elements: [
+				{
+					value: 'dark',
+					label: __( 'Dark', 'woocommerce-payments' ),
+					description: __(
+						'Recommended for white or light-colored backgrounds with high contrast.',
+						'woocommerce-payments'
+					),
+				},
+				{
+					value: 'light',
+					label: __( 'Light', 'woocommerce-payments' ),
+					description: __(
+						'Recommended for dark or colored backgrounds with high contrast.',
+						'woocommerce-payments'
+					),
+				},
+				{
+					value: 'light-outline',
+					label: __( 'Outline', 'woocommerce-payments' ),
+					description: __(
+						'Recommended for white or light-colored backgrounds with insufficient contrast.',
+						'woocommerce-payments'
+					),
+				},
+			],
+		},
+		payment_request_button_border_radius: {
+			Edit: BorderRadiusControl,
+		},
+		button_preview: {
+			render: ButtonPreview,
+		},
+		woopay_store_logo: {
+			Edit: StoreLogoControl,
+		},
+		is_woopay_global_theme_support_enabled: {
+			Edit: WooPayGlobalThemeSupportControl,
+			isVisible: isWooPayGlobalThemeSupportEligible,
+		},
+		woopay_custom_message: {
+			description: interpolateComponents( {
+				mixedString: __(
+					'Override the default {{privacyLink}}privacy policy{{/privacyLink}} and {{termsLink}}terms of service{{/termsLink}}, or add custom text to WooPay checkout. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
+					'woocommerce-payments'
+				),
+				components: {
+					privacyLink: storePages?.privacy?.permalink ? (
+						<Link href={ storePages.privacy.permalink } />
+					) : (
+						<span />
+					),
+					termsLink: storePages?.terms?.permalink ? (
+						<Link href={ storePages.terms.permalink } />
+					) : (
+						<span />
+					),
+					learnMoreLink: (
+						// @ts-expect-error: children is provided when interpolating the component
+						<ExternalLink href="https://woocommerce.com/document/woopay-merchant-documentation/#checkout-appearance" />
+					),
+				},
+			} ),
+		},
+		woopay_checkout_preview: {
+			render: WooPayCheckoutPreview,
+		},
+	};
+};
+
 export const getFieldParts = (): Record< string, FieldParts > => ( {
 	...getCardDescriptions(),
+	...getExpressCheckoutParts(),
+	...getExpressCheckoutLocations(),
 	is_test_mode_enabled: {
 		getValue: ( { item } ) => isTestModeActive( item ),
 		isDisabled: ( { item } ) => isTestModeLocked( item ),

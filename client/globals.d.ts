@@ -143,6 +143,11 @@ declare global {
 		dateFormat: string;
 		timeFormat: string;
 		formattedStoreAddress: string;
+		isSettingsScreenEnabled?: boolean;
+		paymentMethodSettingsUrls?: Record< string, string >;
+		woopayAppearance?: unknown;
+		woopayFontRules?: unknown;
+		isWooPayGlobalThemeSupportEligible?: boolean | string;
 	};
 
 	const wooPaymentsPaymentMethodDefinitions: Record<
@@ -232,6 +237,10 @@ declare global {
 			userLocale: string;
 		};
 		siteTitle: string;
+		storePages?: {
+			privacy?: { permalink?: string };
+			terms?: { permalink?: string };
+		};
 		wcVersion: string;
 	};
 

@@ -3,6 +3,7 @@
  */
 import React, { useState } from 'react';
 import apiFetch from '@wordpress/api-fetch';
+import { createRegistry, RegistryProvider } from '@wordpress/data';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useFormValidity } from '@wordpress/dataviews';
@@ -10,7 +11,7 @@ import { useFormValidity } from '@wordpress/dataviews';
 /**
  * Internal dependencies
  */
-import { getFieldParts } from '../field-parts';
+import { expressCheckoutLocation, getFieldParts } from '../field-parts';
 import TestAccountNotice from '../test-account-notice';
 import { recordEvent } from 'wcpay/tracks';
 
@@ -46,6 +47,267 @@ jest.mock(
 			);
 		}
 );
+
+describe( 'expressCheckoutLocation', () => {
+	const woopayCart = expressCheckoutLocation( 'woopay', 'cart' );
+
+	it( 'mirrors enabled state, keeps WooPay editable when express checkouts are in payment methods, and emits per-method booleans', () => {
+		expect(
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					express_checkout_cart_methods: [ 'woopay' ],
+				},
+			} )
+		).toBe( true );
+		expect(
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					woopay_on_cart: false,
+					express_checkout_cart_methods: [ 'woopay' ],
+				},
+			} )
+		).toBe( false );
+		expect(
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					woopay_on_cart: true,
+					express_checkout_cart_methods: [],
+				},
+			} )
+		).toBe( true );
+		expect( getFieldParts() ).toEqual(
+			expect.objectContaining( {
+				woopay_on_product: expect.any( Object ),
+				payment_request_on_cart: expect.any( Object ),
+				amazon_pay_on_checkout: expect.any( Object ),
+			} )
+		);
+		expect(
+			woopayCart.isDisabled?.( {
+				item: {
+					is_woopay_enabled: true,
+					is_express_checkout_in_payment_methods_enabled: true,
+				},
+			} )
+		).toBe( false );
+		expect(
+			woopayCart.setValue?.( {
+				item: {
+					express_checkout_cart_methods: [ 'woopay', 'amazon_pay' ],
+				},
+				value: false,
+			} )
+		).toEqual( { woopay_on_cart: false } );
+		expect(
+			woopayCart.setValue?.( {
+				item: {},
+				value: true,
+			} )
+		).toEqual( { woopay_on_cart: true } );
+
+		// Disabled and shown off when WooPay itself is off, even if stored in the list.
+		expect(
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: false,
+					woopay_on_cart: true,
+					express_checkout_cart_methods: [ 'woopay' ],
+				},
+			} )
+		).toBe( false );
+		expect(
+			woopayCart.isDisabled?.( {
+				item: { is_woopay_enabled: false },
+			} )
+		).toBe( true );
+		expect( woopayCart.getValue?.( { item: {} } ) ).toBe( false );
+	} );
+
+	it.each( [
+		[
+			'payment_request',
+			{ is_payment_request_enabled: true },
+			{ is_payment_request_enabled: false },
+		],
+		[
+			'amazon_pay',
+			{ enabled_payment_method_ids: [ 'card', 'amazon_pay' ] },
+			{ enabled_payment_method_ids: [ 'card' ] },
+		],
+	] )(
+		'locks %s locations when disabled or when express checkout in payment methods is on',
+		( method, enabledItem, disabledItem ) => {
+			const product = expressCheckoutLocation( method, 'product' );
+			const cart = expressCheckoutLocation( method, 'cart' );
+			const checkout = expressCheckoutLocation( method, 'checkout' );
+			const allStored = {
+				express_checkout_product_methods: [ method ],
+				express_checkout_cart_methods: [ method ],
+				express_checkout_checkout_methods: [],
+			};
+
+			expect(
+				product.isDisabled?.( {
+					item: { ...disabledItem, ...allStored },
+				} )
+			).toBe( true );
+			expect(
+				product.getValue?.( {
+					item: { ...disabledItem, ...allStored },
+				} )
+			).toBe( false );
+
+			const inPaymentMethods = {
+				...enabledItem,
+				...allStored,
+				is_express_checkout_in_payment_methods_enabled: true,
+			};
+			expect( product.isDisabled?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+			expect( product.getValue?.( { item: inPaymentMethods } ) ).toBe(
+				false
+			);
+			expect( cart.isDisabled?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+			expect( cart.getValue?.( { item: inPaymentMethods } ) ).toBe(
+				false
+			);
+			expect( checkout.isDisabled?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+			expect( checkout.getValue?.( { item: inPaymentMethods } ) ).toBe(
+				true
+			);
+
+			// Enabled and unlocked: reads stored location lists and stays editable.
+			const enabledUnlocked = {
+				...enabledItem,
+				...allStored,
+				is_express_checkout_in_payment_methods_enabled: false,
+			};
+			expect( product.isDisabled?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
+			expect( product.getValue?.( { item: enabledUnlocked } ) ).toBe(
+				true
+			);
+			expect( cart.isDisabled?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
+			expect( cart.getValue?.( { item: enabledUnlocked } ) ).toBe( true );
+			expect( checkout.isDisabled?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
+			expect( checkout.getValue?.( { item: enabledUnlocked } ) ).toBe(
+				false
+			);
+		}
+	);
+
+	it.each( [
+		[
+			'amazon_pay_placement_description',
+			{ enabled_payment_method_ids: [ 'card' ] },
+			'Choose where Amazon Pay buttons appear in your store. Enable Amazon Pay in WooPayments settings to change where buttons appear.',
+		],
+		[
+			'payment_request_placement_description',
+			{
+				is_payment_request_enabled: true,
+				is_express_checkout_in_payment_methods_enabled: true,
+			},
+			'Choose where Apple Pay / Google Pay buttons appear in your store. Apple Pay / Google Pay is shown in the payment methods list at checkout, so button placement cannot be changed here.',
+		],
+		[
+			'woopay_placement_description',
+			{ is_woopay_enabled: true },
+			'Choose where WooPay buttons appear in your store.',
+		],
+	] )( 'explains placement state in %s', ( fieldId, item, expectedText ) => {
+		const Description = getFieldParts()[ fieldId ]
+			.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+		render( <Description item={ item } /> );
+		expect( screen.getByText( expectedText ) ).toBeInTheDocument();
+	} );
+
+	it( 'maps payment_request_button_style_description to google/apple so Apple Pay / Google Pay excludes itself from shared notices', () => {
+		const originalConfig = ( global as Record< string, unknown > )
+			.wcpaySettingsScreenConfig;
+		const originalWcpaySettings = ( global as Record< string, unknown > )
+			.wcpaySettings;
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+		};
+		( global as Record< string, unknown > ).wcpaySettings = {
+			featureFlags: { woopay: true, amazonPay: true },
+		};
+		const parent = createRegistry();
+		parent.registerStore( 'core', {
+			reducer: () => ( {} ),
+			selectors: {
+				getEditedEntityRecord: () => ( {
+					id: 'woopayments',
+					is_woopay_enabled: true,
+					is_payment_request_enabled: true,
+					enabled_payment_method_ids: [ 'card' ],
+					available_payment_method_ids: [ 'card' ],
+				} ),
+				hasEditsForEntityRecord: () => false,
+				isSavingEntityRecord: () => false,
+				getLastEntitySaveError: () => undefined,
+			},
+		} );
+		const Description = getFieldParts()
+			.payment_request_button_style_description
+			.render as React.ComponentType< {
+			item: Record< string, unknown >;
+		} >;
+
+		try {
+			render(
+				<RegistryProvider value={ parent }>
+					<Description item={ {} } />
+				</RegistryProvider>
+			);
+
+			expect(
+				screen.getByText(
+					'These settings will also apply to the WooPay button on your store.',
+					{ selector: '.wcpay-inline-notice__content' }
+				)
+			).toBeInTheDocument();
+		} finally {
+			( global as Record< string, unknown > ).wcpaySettingsScreenConfig =
+				originalConfig;
+			( global as Record< string, unknown > ).wcpaySettings =
+				originalWcpaySettings;
+		}
+	} );
+
+	it( 'handles missing or non-array location lists when reading', () => {
+		expect(
+			woopayCart.getValue?.( {
+				item: {
+					is_woopay_enabled: true,
+					express_checkout_cart_methods: 'invalid',
+				},
+			} )
+		).toBe( false );
+		expect(
+			woopayCart.getValue?.( {
+				item: { is_woopay_enabled: true },
+			} )
+		).toBe( false );
+	} );
+} );
 
 describe( 'payout schedule notice', () => {
 	const unlocked = {

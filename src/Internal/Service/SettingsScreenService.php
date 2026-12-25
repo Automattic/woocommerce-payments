@@ -12,6 +12,7 @@ use Automattic\WooCommerce\Internal\Admin\Screens\Settings\SettingsScreen;
 use WC_Payment_Gateway_WCPay;
 use WC_Payments;
 use WC_Payments_Account;
+use WC_Payments_Features;
 use WC_Payments_Utils;
 use WCPay\Constants\Country_Code;
 use WP_REST_Request;
@@ -63,6 +64,21 @@ class SettingsScreenService {
 	];
 
 	/**
+	 * Express checkout methods with their own customisation sub-page, keyed by the classic `method` argument.
+	 * Each sub-page is an entity named `woopayments/{path}`.
+	 */
+	const EXPRESS_SUBPAGES = [
+		'woopay'          => 'woopay',
+		'payment_request' => 'apple-pay-google-pay',
+		'amazon_pay'      => 'amazon-pay',
+	];
+
+	/**
+	 * Storefront locations for express checkout placement toggles.
+	 */
+	private const EXPRESS_LOCATIONS = [ 'product', 'cart', 'checkout' ];
+
+	/**
 	 * WooCommerce feature flag gating the experimental admin screens.
 	 */
 	const WC_FEATURE_FLAG = 'experimental-admin-screens';
@@ -85,6 +101,7 @@ class SettingsScreenService {
 	 */
 	private const INTEGER_FIELDS = [
 		'deposit_schedule_monthly_anchor',
+		'payment_request_button_border_radius',
 	];
 
 	/**
@@ -128,6 +145,14 @@ class SettingsScreenService {
 		add_action( 'rest_api_init', [ $this, 'register_routes' ] );
 		add_action( 'wp_entity_fields_api_init', [ $this, 'register_entity_fields' ] );
 		add_filter( 'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::SCREEN_ID, [ $this, 'get_view_config' ] );
+		foreach ( self::EXPRESS_SUBPAGES as $path ) {
+			add_filter(
+				'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::get_subpage_name( $path ),
+				[ $this, 'get_subpage_view_config' ],
+				10,
+				2
+			);
+		}
 		// wp-build fires this while it enqueues the screen's scripts, only on the screen.
 		add_action( self::PAGE_SLUG . '_init', [ $this, 'enqueue_scripts' ] );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_classic_settings' ], 15 );
@@ -135,7 +160,7 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Exposes settings screen availability to WooPayments admin scripts.
+	 * Exposes settings screen availability and sub-page URLs to WooPayments admin scripts.
 	 *
 	 * @param mixed $settings Localized `wcpaySettings` value.
 	 * @return mixed
@@ -145,7 +170,16 @@ class SettingsScreenService {
 			return $settings;
 		}
 
-		$settings['isSettingsScreenEnabled'] = self::is_screen_available();
+		$is_available                        = self::is_screen_available();
+		$settings['isSettingsScreenEnabled'] = $is_available;
+		if ( $is_available ) {
+			$methods                               = array_keys( self::EXPRESS_SUBPAGES );
+			$settings['paymentMethodSettingsUrls'] = array_combine(
+				$methods,
+				array_map( [ self::class, 'get_url_for_method' ], $methods )
+			);
+		}
+
 		return $settings;
 	}
 
@@ -168,6 +202,20 @@ class SettingsScreenService {
 	}
 
 	/**
+	 * Gets the settings screen URL for the main page or an express checkout sub-page.
+	 *
+	 * @param string $method Optional classic `method` query parameter (e.g. `woopay`).
+	 * @return string
+	 */
+	public static function get_url_for_method( string $method = '' ): string {
+		if ( isset( self::EXPRESS_SUBPAGES[ $method ] ) ) {
+			return self::get_page_url( self::get_subpage_name( self::EXPRESS_SUBPAGES[ $method ] ) );
+		}
+
+		return self::get_page_url( self::SCREEN_ID );
+	}
+
+	/**
 	 * Resolves a classic WooPayments settings admin request to its new settings screen URL, or `null` if it does not match.
 	 *
 	 * @param array $query_params Unslashed query parameters (`$_GET`).
@@ -186,11 +234,11 @@ class SettingsScreenService {
 			return null;
 		}
 
-		if ( '' !== $param( 'method' ) || ! empty( $query_params['wcpay_subscription_disabled'] ) ) {
+		if ( ! empty( $query_params['wcpay_subscription_disabled'] ) ) {
 			return null;
 		}
 
-		return self::get_page_url( self::SCREEN_ID );
+		return self::get_url_for_method( $param( 'method' ) );
 	}
 
 	/**
@@ -229,18 +277,26 @@ class SettingsScreenService {
 	}
 
 	/**
-	 * Gets the settings entities: the main page, with its title and fields.
+	 * Gets the settings entities: the main page and its sub-pages, with their titles and fields.
 	 *
 	 * @return array<int, array{name: string, label: string, fields: array[]}>
 	 */
 	public function get_entities(): array {
-		return [
+		$entities = [
 			[
 				'name'   => self::SCREEN_ID,
 				'label'  => __( 'WooPayments settings', 'woocommerce-payments' ),
 				'fields' => $this->get_fields(),
 			],
 		];
+		foreach ( $this->get_express_subpage_definitions() as $method => $definition ) {
+			$entities[] = [
+				'name'   => self::get_subpage_name( $definition['path'] ),
+				'label'  => $definition['title'],
+				'fields' => $this->get_subpage_fields( $method ),
+			];
+		}
+		return $entities;
 	}
 
 	/**
@@ -279,6 +335,7 @@ class SettingsScreenService {
 		} else {
 			$params = $request->get_params();
 			unset( $params['id'] );
+			$params = $this->merge_express_location_params( $params );
 
 			$save = new WP_REST_Request( 'POST', '/wc/v3/payments/settings' );
 			$save->set_body_params( $params );
@@ -317,13 +374,6 @@ class SettingsScreenService {
 				'label' => $label,
 			];
 		};
-		$select   = fn( string $id, string $label, array $options ): array => [
-			'id'       => $id,
-			'type'     => 'text',
-			'label'    => $label,
-			'Edit'     => 'select',
-			'elements' => $this->format_select_elements( $options ),
-		];
 
 		$intervals = [
 			'daily'   => __( 'Daily', 'woocommerce-payments' ),
@@ -349,16 +399,14 @@ class SettingsScreenService {
 					'label' => __( 'Connection status', 'woocommerce-payments' ),
 				],
 				$text( 'account_communications_email', __( 'Notification email address', 'woocommerce-payments' ), 'email' ),
-				array_merge(
-					$select(
-						'current_protection_level',
-						__( 'Set your payment risk level', 'woocommerce-payments' ),
-						[
-							'basic'    => __( 'Basic', 'woocommerce-payments' ),
-							'advanced' => __( 'Advanced', 'woocommerce-payments' ),
-						]
-					),
-					[ 'Edit' => 'radio' ]
+				$this->select_field(
+					'current_protection_level',
+					__( 'Set your payment risk level', 'woocommerce-payments' ),
+					[
+						'basic'    => __( 'Basic', 'woocommerce-payments' ),
+						'advanced' => __( 'Advanced', 'woocommerce-payments' ),
+					],
+					'radio'
 				),
 				[
 					'id'    => 'enabled_payment_method_ids',
@@ -384,8 +432,8 @@ class SettingsScreenService {
 						'isValid'     => [ 'required' => true ],
 					]
 				),
-				$select( 'deposit_schedule_interval', __( 'Frequency', 'woocommerce-payments' ), $intervals ),
-				$select(
+				$this->select_field( 'deposit_schedule_interval', __( 'Frequency', 'woocommerce-payments' ), $intervals ),
+				$this->select_field(
 					'deposit_schedule_weekly_anchor',
 					__( 'Day', 'woocommerce-payments' ),
 					[
@@ -497,13 +545,7 @@ class SettingsScreenService {
 		}
 
 		if ( file_exists( WCPAY_ABSPATH . 'dist/settings-screen.js' ) ) {
-			$entities = array_map(
-				static fn( array $entity ): array => [
-					'name'  => $entity['name'],
-					'label' => $entity['label'],
-				],
-				$this->get_entities()
-			);
+			$entities = $this->get_entity_metadata();
 
 			$account_country      = $this->get_account_country();
 			$countries            = WC()->countries->get_countries();
@@ -550,6 +592,147 @@ class SettingsScreenService {
 				'all'
 			);
 		}
+	}
+
+	/**
+	 * Gets the fields of an express checkout's customisation sub-page.
+	 *
+	 * Each method's placement is stored as the method's ID in the express checkout location lists, so the
+	 * script module maps the `{method}_on_{location}` toggles to those lists. The button style is shared by
+	 * all express checkout buttons, as on the classic page.
+	 *
+	 * @param string $method The express checkout method, a key of `EXPRESS_SUBPAGES`.
+	 * @return array[]
+	 */
+	public function get_subpage_fields( string $method ): array {
+		$definitions = $this->get_express_subpage_definitions();
+		if ( ! isset( $definitions[ $method ] ) ) {
+			return [];
+		}
+		$definition = $definitions[ $method ];
+
+		$fields = [ $this->read_only_field( "{$method}_placement_description" ) ];
+		foreach ( [
+			'product'  => __( 'Show on product page', 'woocommerce-payments' ),
+			'cart'     => __( 'Show on cart page', 'woocommerce-payments' ),
+			'checkout' => __( 'Show on checkout page', 'woocommerce-payments' ),
+		] as $location => $label ) {
+			$fields[] = [
+				'id'    => "{$method}_on_{$location}",
+				'type'  => 'boolean',
+				'label' => $label,
+				'Edit'  => 'toggle',
+			];
+		}
+
+		if ( $definition['has_appearance'] ) {
+			$fields[] = [
+				'id'    => 'woopay_store_logo',
+				'type'  => 'text',
+				'label' => __( 'Checkout logo', 'woocommerce-payments' ),
+			];
+			$fields[] = [
+				'id'    => 'is_woopay_global_theme_support_enabled',
+				'type'  => 'boolean',
+				'label' => __( 'Enable global theme support', 'woocommerce-payments' ),
+				'Edit'  => 'checkbox',
+			];
+			$fields[] = [
+				'id'    => 'woopay_custom_message',
+				'type'  => 'text',
+				'label' => __( 'Checkout policies', 'woocommerce-payments' ),
+				'Edit'  => 'textarea',
+			];
+			$fields[] = $this->read_only_field( 'woopay_checkout_preview' );
+		}
+
+		if ( 'none' !== $definition['button_style'] ) {
+			$fields[] = $this->read_only_field( "{$method}_button_style_description" );
+			if ( 'full' === $definition['button_style'] ) {
+				$fields[] = $this->select_field(
+					'payment_request_button_type',
+					__( 'Button label', 'woocommerce-payments' ),
+					[
+						'default' => __( 'Only icon', 'woocommerce-payments' ),
+						'buy'     => __( 'Buy with', 'woocommerce-payments' ),
+						'donate'  => __( 'Donate with', 'woocommerce-payments' ),
+						'book'    => __( 'Book with', 'woocommerce-payments' ),
+					]
+				);
+				$fields[] = [
+					'id'    => 'payment_request_button_size',
+					'type'  => 'text',
+					'label' => __( 'Button size', 'woocommerce-payments' ),
+					'Edit'  => 'radio',
+				];
+				$fields[] = [
+					'id'    => 'payment_request_button_theme',
+					'type'  => 'text',
+					'label' => __( 'Theme', 'woocommerce-payments' ),
+					'Edit'  => 'radio',
+				];
+				$fields[] = [
+					'id'    => 'payment_request_button_border_radius',
+					'type'  => 'integer',
+					'label' => __( 'Corner radius', 'woocommerce-payments' ),
+				];
+			} else {
+				$fields[] = [
+					'id'    => 'payment_request_button_size',
+					'type'  => 'text',
+					'label' => __( 'Button size', 'woocommerce-payments' ),
+					'Edit'  => 'radio',
+				];
+			}
+			$fields[] = $this->read_only_field( 'button_preview' );
+		}
+
+		return $fields;
+	}
+
+	/**
+	 * Lays out an express checkout's customisation sub-page as cards, in the order of the designs.
+	 *
+	 * Accepts either a method key (direct calls) or the entity metadata array passed as the second
+	 * argument to WordPress's `get_entity_view_config_*` filter.
+	 *
+	 * @param mixed             $config           The View Config container.
+	 * @param string|array|null $method_or_entity Express checkout method key or WordPress entity array.
+	 * @return mixed
+	 */
+	public function get_subpage_view_config( $config, $method_or_entity = null ) {
+		$method = null;
+		if ( is_string( $method_or_entity ) ) {
+			$method = $method_or_entity;
+		} elseif ( is_array( $method_or_entity ) && isset( $method_or_entity['name'] ) && is_string( $method_or_entity['name'] ) ) {
+			$prefix = self::SCREEN_ID . '/';
+			if ( 0 === strpos( $method_or_entity['name'], $prefix ) ) {
+				$path   = substr( $method_or_entity['name'], strlen( $prefix ) );
+				$found  = array_search( $path, self::EXPRESS_SUBPAGES, true );
+				$method = is_string( $found ) ? $found : null;
+			}
+		}
+
+		$definitions = $this->get_express_subpage_definitions();
+		if ( null === $method || ! isset( $definitions[ $method ] ) ) {
+			return $config;
+		}
+		$definition = $definitions[ $method ];
+
+		$cards = [
+			$this->collapsible_card( 'placement', __( 'Button placement', 'woocommerce-payments' ), [ $this->unlabelled_field( "{$method}_placement_description" ), "{$method}_on_product", "{$method}_on_cart", "{$method}_on_checkout" ] ),
+		];
+		if ( $definition['has_appearance'] ) {
+			$cards[] = $this->collapsible_card( 'appearance', __( 'Checkout appearance', 'woocommerce-payments' ), [ 'woopay_store_logo', $this->unlabelled_field( 'is_woopay_global_theme_support_enabled' ), 'woopay_custom_message', $this->unlabelled_field( 'woopay_checkout_preview' ) ] );
+		}
+		if ( 'none' !== $definition['button_style'] ) {
+			$button_style_fields = 'full' === $definition['button_style']
+				? [ $this->unlabelled_field( "{$method}_button_style_description" ), 'payment_request_button_type', 'payment_request_button_size', 'payment_request_button_theme', 'payment_request_button_border_radius', $this->unlabelled_field( 'button_preview' ) ]
+				: [ $this->unlabelled_field( "{$method}_button_style_description" ), 'payment_request_button_size', $this->unlabelled_field( 'button_preview' ) ];
+			$cards[]             = $this->collapsible_card( 'button-style', __( 'Button style', 'woocommerce-payments' ), $button_style_fields );
+		}
+
+		return $this->merge_form_config( $config, $cards );
 	}
 
 	/**
@@ -604,6 +787,84 @@ class SettingsScreenService {
 			wp_set_script_module_translations( $id, 'woocommerce-payments' );
 		}
 		return $asset['dependencies'];
+	}
+
+	/**
+	 * Gets the name of a sub-page's entity. WooPayments' own route shows it at `/settings/payments/{name}`, below the main page.
+	 *
+	 * @param string $path The sub-page's path, such as `woopay`.
+	 * @return string
+	 */
+	private static function get_subpage_name( string $path ): string {
+		return self::SCREEN_ID . '/' . $path;
+	}
+
+	/**
+	 * Gets the entity names and labels without building their full field lists.
+	 *
+	 * @return array<int, array{name: string, label: string}>
+	 */
+	private function get_entity_metadata(): array {
+		$entities = [
+			[
+				'name'  => self::SCREEN_ID,
+				'label' => __( 'WooPayments settings', 'woocommerce-payments' ),
+			],
+		];
+		foreach ( $this->get_express_subpage_definitions() as $definition ) {
+			$entities[] = [
+				'name'  => self::get_subpage_name( $definition['path'] ),
+				'label' => $definition['title'],
+			];
+		}
+		return $entities;
+	}
+
+	/**
+	 * Single source of truth for the express checkout customisation sub-pages, keyed by classic method ID.
+	 *
+	 * @return array<string, array{path: string, title: string, has_appearance: bool, button_style: string}>
+	 */
+	private function get_express_subpage_definitions(): array {
+		return [
+			'woopay'          => [
+				'path'           => self::EXPRESS_SUBPAGES['woopay'],
+				'title'          => __( 'WooPay', 'woocommerce-payments' ),
+				'has_appearance' => true,
+				'button_style'   => WC_Payments_Features::is_woopay_express_checkout_enabled() ? 'full' : 'none',
+			],
+			'payment_request' => [
+				'path'           => self::EXPRESS_SUBPAGES['payment_request'],
+				'title'          => __( 'Apple Pay / Google Pay', 'woocommerce-payments' ),
+				'has_appearance' => false,
+				'button_style'   => 'full',
+			],
+			'amazon_pay'      => [
+				'path'           => self::EXPRESS_SUBPAGES['amazon_pay'],
+				'title'          => __( 'Amazon Pay', 'woocommerce-payments' ),
+				'has_appearance' => false,
+				'button_style'   => 'size_only',
+			],
+		];
+	}
+
+	/**
+	 * Builds a select or radio entity field with formatted options.
+	 *
+	 * @param string                $id      Field ID.
+	 * @param string                $label   Field label.
+	 * @param array<string, string> $options Value-to-label map.
+	 * @param string                $edit    Control type (`select` or `radio`).
+	 * @return array
+	 */
+	private function select_field( string $id, string $label, array $options, string $edit = 'select' ): array {
+		return [
+			'id'       => $id,
+			'type'     => 'text',
+			'label'    => $label,
+			'Edit'     => $edit,
+			'elements' => $this->format_select_elements( $options ),
+		];
 	}
 
 	/**
@@ -672,6 +933,53 @@ class SettingsScreenService {
 	}
 
 	/**
+	 * Merges per-method express checkout placement booleans (`{method}_on_{location}`) into the
+	 * stored `express_checkout_{location}_methods` lists so saving one sub-page cannot overwrite
+	 * another sub-page's concurrent placement changes.
+	 *
+	 * @param array<string, mixed> $params Request parameters.
+	 * @return array<string, mixed>
+	 */
+	private function merge_express_location_params( array $params ): array {
+		$methods = array_keys( self::EXPRESS_SUBPAGES );
+		foreach ( self::EXPRESS_LOCATIONS as $location ) {
+			$updates = [];
+			foreach ( $methods as $method ) {
+				$param_key = "{$method}_on_{$location}";
+				if ( array_key_exists( $param_key, $params ) ) {
+					$updates[ $method ] = rest_sanitize_boolean( $params[ $param_key ] );
+					unset( $params[ $param_key ] );
+				}
+			}
+			if ( empty( $updates ) ) {
+				continue;
+			}
+
+			$list_key = "express_checkout_{$location}_methods";
+			$current  = isset( $params[ $list_key ] ) && is_array( $params[ $list_key ] )
+				? $params[ $list_key ]
+				: WC_Payments::get_gateway()->get_option( $list_key, [] );
+			$current  = is_array( $current ) ? array_values( array_filter( $current, 'is_string' ) ) : [];
+
+			foreach ( $updates as $method => $enabled ) {
+				$current = array_values(
+					array_filter(
+						$current,
+						static fn( string $entry ): bool => $entry !== $method
+					)
+				);
+				if ( $enabled ) {
+					$current[] = $method;
+				}
+			}
+
+			$params[ $list_key ] = $current;
+		}
+
+		return $params;
+	}
+
+	/**
 	 * Formats a settings response as the pages' record in place, preserving status and headers.
 	 *
 	 * @param WP_REST_Response $response Response from the delegated settings route.
@@ -686,6 +994,14 @@ class SettingsScreenService {
 		foreach ( self::INTEGER_FIELDS as $field ) {
 			if ( isset( $data[ $field ] ) && rest_is_integer( $data[ $field ] ) ) {
 				$data[ $field ] = (int) $data[ $field ];
+			}
+		}
+		foreach ( self::EXPRESS_LOCATIONS as $location ) {
+			$list_key = "express_checkout_{$location}_methods";
+			if ( isset( $data[ $list_key ] ) && is_array( $data[ $list_key ] ) ) {
+				foreach ( array_keys( self::EXPRESS_SUBPAGES ) as $method ) {
+					$data[ "{$method}_on_{$location}" ] = in_array( $method, $data[ $list_key ], true );
+				}
 			}
 		}
 		$response->set_data( array_merge( $data, [ 'id' => self::SCREEN_ID ] ) );

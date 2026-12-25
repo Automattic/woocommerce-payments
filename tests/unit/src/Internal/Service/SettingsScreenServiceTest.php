@@ -52,6 +52,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 						[
 							'is_debug_log_enabled' => (bool) get_option( 'wcpay_settings_screen_test', false ),
 							'deposit_schedule_monthly_anchor' => '15',
+							'payment_request_button_border_radius' => '8',
 						]
 					),
 				],
@@ -81,6 +82,18 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		parent::tear_down();
 	}
 
+	public function test_entities_are_the_main_page_and_its_sub_pages(): void {
+		$this->assertSame(
+			[
+				'woopayments'                      => 'WooPayments settings',
+				'woopayments/woopay'               => 'WooPay',
+				'woopayments/apple-pay-google-pay' => 'Apple Pay / Google Pay',
+				'woopayments/amazon-pay'           => 'Amazon Pay',
+			],
+			array_column( $this->sut->get_entities(), 'label', 'name' )
+		);
+	}
+
 	public function test_read_returns_settings_as_the_shared_record(): void {
 		update_option( 'wcpay_settings_screen_test', true );
 
@@ -91,9 +104,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 200, $response->get_status() );
 		$this->assertSame(
 			[
-				'is_debug_log_enabled'            => true,
-				'deposit_schedule_monthly_anchor' => 15,
-				'id'                              => 'woopayments',
+				'is_debug_log_enabled'                 => true,
+				'deposit_schedule_monthly_anchor'      => 15,
+				'payment_request_button_border_radius' => 8,
+				'id'                                   => 'woopayments',
 			],
 			$response->get_data()
 		);
@@ -348,8 +362,16 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertSame( 'wcpay_test_error', $save_response->get_data()['code'] );
 	}
 
-	public function test_view_config_places_every_field_in_expected_top_level_or_card_slot(): void {
-		$config = $this->sut->get_view_config( $this->create_config() );
+	/**
+	 * @testWith [null]
+	 *           ["woopay"]
+	 *           ["payment_request"]
+	 *           ["amazon_pay"]
+	 */
+	public function test_view_config_places_every_field_in_expected_top_level_or_card_slot( ?string $method ): void {
+		$config = null === $method
+			? $this->sut->get_view_config( $this->create_config() )
+			: $this->sut->get_subpage_view_config( $this->create_config(), $method );
 		$top    = [];
 		$cards  = [];
 		foreach ( $config->merged['form']['fields'] as $entry ) {
@@ -360,12 +382,241 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			}
 		}
 
-		$this->assertSame( [ 'test_account_notice', 'account_status_notice' ], $top );
+		$this->assertSame( null === $method ? [ 'test_account_notice', 'account_status_notice' ] : [], $top );
 		$all       = array_merge( $top, $cards );
-		$field_ids = array_column( $this->sut->get_fields(), 'id' );
+		$field_ids = array_column(
+			null === $method ? $this->sut->get_fields() : $this->sut->get_subpage_fields( $method ),
+			'id'
+		);
+
+		$this->assertNotEmpty( $field_ids );
 		sort( $all );
 		sort( $field_ids );
 		$this->assertSame( $field_ids, $all );
+	}
+
+	public function test_subpage_helpers_ignore_unknown_methods_and_filters(): void {
+		$this->assertSame( [], $this->sut->get_subpage_fields( 'unknown' ) );
+		$config = $this->create_config();
+		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config, 'unknown' ) );
+		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config, [ 'name' => 'woopayments/unknown' ] ) );
+		$this->assertSame( $config, $this->sut->get_subpage_view_config( $config ) );
+	}
+
+	/**
+	 * @dataProvider provide_subpage_expected_fields
+	 */
+	public function test_subpage_fields_match_expected_layout( string $method, array $expected_cards ): void {
+		$original_cache = WC_Payments::get_database_cache()->get( \WCPay\Database_Cache::ACCOUNT_KEY, true );
+		$original_flag  = get_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+		WC_Payments::get_database_cache()->add(
+			\WCPay\Database_Cache::ACCOUNT_KEY,
+			[ 'platform_checkout_eligible' => true ]
+		);
+		update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '1' );
+
+		try {
+			$expected_fields = array_merge( ...array_values( $expected_cards ) );
+			$field_ids       = array_column( $this->sut->get_subpage_fields( $method ), 'id' );
+			$this->assertSame( $expected_fields, $field_ids );
+
+			$config       = $this->sut->get_subpage_view_config( $this->create_config(), $method );
+			$actual_cards = [];
+			foreach ( $config->merged['form']['fields'] as $card ) {
+				$actual_cards[ $card['id'] ] = $this->collect_field_ids( $card['children'] ?? [] );
+			}
+			$this->assertSame( $expected_cards, $actual_cards );
+		} finally {
+			if ( false === $original_flag ) {
+				delete_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+			} else {
+				update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, $original_flag );
+			}
+			if ( null === $original_cache ) {
+				WC_Payments::get_database_cache()->delete( \WCPay\Database_Cache::ACCOUNT_KEY );
+			} else {
+				WC_Payments::get_database_cache()->add( \WCPay\Database_Cache::ACCOUNT_KEY, $original_cache );
+			}
+		}
+	}
+
+	public function provide_subpage_expected_fields(): array {
+		return [
+			'woopay'          => [
+				'woopay',
+				[
+					'placement'    => [
+						'woopay_placement_description',
+						'woopay_on_product',
+						'woopay_on_cart',
+						'woopay_on_checkout',
+					],
+					'appearance'   => [
+						'woopay_store_logo',
+						'is_woopay_global_theme_support_enabled',
+						'woopay_custom_message',
+						'woopay_checkout_preview',
+					],
+					'button-style' => [
+						'woopay_button_style_description',
+						'payment_request_button_type',
+						'payment_request_button_size',
+						'payment_request_button_theme',
+						'payment_request_button_border_radius',
+						'button_preview',
+					],
+				],
+			],
+			'payment_request' => [
+				'payment_request',
+				[
+					'placement'    => [
+						'payment_request_placement_description',
+						'payment_request_on_product',
+						'payment_request_on_cart',
+						'payment_request_on_checkout',
+					],
+					'button-style' => [
+						'payment_request_button_style_description',
+						'payment_request_button_type',
+						'payment_request_button_size',
+						'payment_request_button_theme',
+						'payment_request_button_border_radius',
+						'button_preview',
+					],
+				],
+			],
+			'amazon_pay'      => [
+				'amazon_pay',
+				[
+					'placement'    => [
+						'amazon_pay_placement_description',
+						'amazon_pay_on_product',
+						'amazon_pay_on_cart',
+						'amazon_pay_on_checkout',
+					],
+					'button-style' => [
+						'amazon_pay_button_style_description',
+						'payment_request_button_size',
+						'button_preview',
+					],
+				],
+			],
+		];
+	}
+
+	public function test_woopay_subpage_omits_button_style_when_woopay_express_checkout_is_disabled(): void {
+		$original_cache = WC_Payments::get_database_cache()->get( \WCPay\Database_Cache::ACCOUNT_KEY, true );
+		$original_flag  = get_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+		WC_Payments::get_database_cache()->add(
+			\WCPay\Database_Cache::ACCOUNT_KEY,
+			[ 'platform_checkout_eligible' => true ]
+		);
+		update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, '0' );
+
+		try {
+			$field_ids = array_column( $this->sut->get_subpage_fields( 'woopay' ), 'id' );
+			$this->assertNotContains( 'woopay_button_style_description', $field_ids );
+			$this->assertNotContains( 'payment_request_button_type', $field_ids );
+			$this->assertNotContains( 'button_preview', $field_ids );
+
+			$config   = $this->sut->get_subpage_view_config( $this->create_config(), 'woopay' );
+			$card_ids = array_column( $config->merged['form']['fields'], 'id' );
+			$this->assertSame( [ 'placement', 'appearance' ], $card_ids );
+		} finally {
+			if ( false === $original_flag ) {
+				delete_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME );
+			} else {
+				update_option( \WC_Payments_Features::WOOPAY_EXPRESS_CHECKOUT_FLAG_NAME, $original_flag );
+			}
+			if ( null === $original_cache ) {
+				WC_Payments::get_database_cache()->delete( \WCPay\Database_Cache::ACCOUNT_KEY );
+			} else {
+				WC_Payments::get_database_cache()->add( \WCPay\Database_Cache::ACCOUNT_KEY, $original_cache );
+			}
+		}
+	}
+
+	public function test_save_merges_per_method_express_location_booleans_without_overwriting_other_methods(): void {
+		$gateway           = WC_Payments::get_gateway();
+		$original_product  = $gateway->get_option( 'express_checkout_product_methods' );
+		$original_cart     = $gateway->get_option( 'express_checkout_cart_methods' );
+		$original_checkout = $gateway->get_option( 'express_checkout_checkout_methods' );
+
+		try {
+			$gateway->update_option( 'express_checkout_product_methods', [ 'woopay', 'amazon_pay' ] );
+			$gateway->update_option( 'express_checkout_cart_methods', [ 'woopay' ] );
+			$gateway->update_option( 'express_checkout_checkout_methods', [ 'woopay', 'amazon_pay' ] );
+
+			$this->stub_settings_route(
+				static function ( $request ) use ( $gateway ) {
+					foreach ( [ 'product', 'cart', 'checkout' ] as $location ) {
+						$key = "express_checkout_{$location}_methods";
+						if ( $request->has_param( $key ) ) {
+							$gateway->update_option( $key, $request->get_param( $key ) );
+						}
+					}
+					return new WP_REST_Response(
+						[
+							'express_checkout_product_methods'  => $gateway->get_option( 'express_checkout_product_methods', [] ),
+							'express_checkout_cart_methods'     => $gateway->get_option( 'express_checkout_cart_methods', [] ),
+							'express_checkout_checkout_methods' => $gateway->get_option( 'express_checkout_checkout_methods', [] ),
+						]
+					);
+				},
+				[ 'GET', 'POST' ]
+			);
+
+			// Sub-page 1 disables Amazon Pay on product page (string 'false' must sanitize to false) and enables it on cart.
+			$amazon_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
+			$amazon_save->set_body_params(
+				[
+					'amazon_pay_on_product' => 'false',
+					'amazon_pay_on_cart'    => true,
+				]
+			);
+			$amazon_response = rest_do_request( $amazon_save );
+			$this->assertSame( 200, $amazon_response->get_status() );
+			$this->assertSame( [ 'woopay' ], $amazon_response->get_data()['express_checkout_product_methods'] );
+			$this->assertSame( [ 'woopay', 'amazon_pay' ], $amazon_response->get_data()['express_checkout_cart_methods'] );
+			$this->assertFalse( $amazon_response->get_data()['amazon_pay_on_product'] );
+			$this->assertTrue( $amazon_response->get_data()['amazon_pay_on_cart'] );
+			$this->assertTrue( $amazon_response->get_data()['woopay_on_product'] );
+
+			// Sub-page 2 disables WooPay on product and checkout without reverting Amazon Pay on product or cart.
+			$woopay_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
+			$woopay_save->set_body_params(
+				[
+					'woopay_on_product'  => false,
+					'woopay_on_checkout' => false,
+				]
+			);
+			$woopay_response = rest_do_request( $woopay_save );
+			$this->assertSame( 200, $woopay_response->get_status() );
+			$this->assertSame( [], $woopay_response->get_data()['express_checkout_product_methods'] );
+			$this->assertSame( [ 'woopay', 'amazon_pay' ], $woopay_response->get_data()['express_checkout_cart_methods'] );
+			$this->assertSame( [ 'amazon_pay' ], $woopay_response->get_data()['express_checkout_checkout_methods'] );
+			$this->assertFalse( $woopay_response->get_data()['amazon_pay_on_product'] );
+			$this->assertFalse( $woopay_response->get_data()['woopay_on_product'] );
+			$this->assertFalse( $woopay_response->get_data()['woopay_on_checkout'] );
+			$this->assertTrue( $woopay_response->get_data()['amazon_pay_on_checkout'] );
+
+			// Sending both an explicit location list and a per-method boolean merges onto the provided list.
+			$combined_save = new WP_REST_Request( 'PUT', '/wc/v3/payments/settings-dataform/woopayments' );
+			$combined_save->set_body_params(
+				[
+					'express_checkout_cart_methods' => [ 'woopay' ],
+					'payment_request_on_cart'       => true,
+				]
+			);
+			$combined_response = rest_do_request( $combined_save );
+			$this->assertSame( 200, $combined_response->get_status() );
+			$this->assertSame( [ 'woopay', 'payment_request' ], $combined_response->get_data()['express_checkout_cart_methods'] );
+		} finally {
+			$gateway->update_option( 'express_checkout_product_methods', $original_product );
+			$gateway->update_option( 'express_checkout_cart_methods', $original_cart );
+			$gateway->update_option( 'express_checkout_checkout_methods', $original_checkout );
+		}
 	}
 
 	public function test_view_config_makes_every_card_collapsible(): void {
@@ -439,6 +690,23 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		$this->assertNotFalse( has_action( 'wc-settings-screen-wp-admin_init', [ $service_enabled, 'enqueue_scripts' ] ) );
 		$this->assertSame( 15, has_action( 'admin_init', [ $service_enabled, 'maybe_redirect_classic_settings' ] ) );
 		$this->assertNotFalse( has_filter( 'wcpay_js_settings', [ $service_enabled, 'add_js_settings' ] ) );
+
+		foreach ( SettingsScreenService::EXPRESS_SUBPAGES as $method => $path ) {
+			$entity_name = 'woopayments/' . $path;
+			$hook        = 'get_entity_view_config_woo_settings_payments_' . $entity_name;
+			$this->assertNotFalse( has_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] ) );
+			$filtered = apply_filters(
+				$hook,
+				$this->create_config(),
+				[
+					'kind' => 'woo_settings_payments',
+					'name' => $entity_name,
+				]
+			);
+			$expected = array_column( $service_enabled->get_subpage_fields( $method ), 'id' );
+			$this->assertSame( $expected, $this->collect_field_ids( $filtered->merged['form']['fields'] ), "Filter {$hook} should populate cards for {$method}." );
+			remove_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] );
+		}
 	}
 
 	public function test_register_entity_fields_registers_with_and_without_built_module(): void {
@@ -523,7 +791,6 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					$this->assertSame( 'wcpay-settings-screen', $action_handle );
 					$this->assertTrue( wp_script_is( 'wcpay-settings-screen', 'enqueued' ) );
 					$this->assertTrue( wp_style_is( 'wcpay-settings-screen', 'enqueued' ) );
-
 					$localized = wp_scripts()->get_data( 'wcpay-settings-screen', 'data' );
 					$this->assertIsString( $localized );
 					// Decode the localized JSON so assertions work on WP 6.0, which escapes slashes; can simplify once the WP floor rises.
@@ -532,8 +799,29 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					$this->assertIsArray( $config );
 					$this->assertSame( 'woo_settings_payments', $config['kind'] ?? null );
 					$this->assertSame( 'woopayments', $config['recordId'] ?? null );
-					$this->assertStringContainsString( '/payments/payouts', $config['payoutsUrl'] ?? '' );
-					$this->assertStringContainsString( '/payments/overview', $config['overviewUrl'] ?? '' );
+					$this->assertStringContainsString( '/payments/payouts', (string) ( $config['payoutsUrl'] ?? '' ) );
+					$this->assertStringContainsString( '/payments/overview', (string) ( $config['overviewUrl'] ?? '' ) );
+					$this->assertSame(
+						[
+							[
+								'name'  => 'woopayments',
+								'label' => 'WooPayments settings',
+							],
+							[
+								'name'  => 'woopayments/woopay',
+								'label' => 'WooPay',
+							],
+							[
+								'name'  => 'woopayments/apple-pay-google-pay',
+								'label' => 'Apple Pay / Google Pay',
+							],
+							[
+								'name'  => 'woopayments/amazon-pay',
+								'label' => 'Amazon Pay',
+							],
+						],
+						$config['entities'] ?? null
+					);
 				}
 			);
 		} finally {
@@ -563,14 +851,41 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				],
 				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
-			'method param not redirected'   => [
+			'WooPay customize'              => [
 				[
 					'page'    => 'wc-settings',
 					'tab'     => 'checkout',
 					'section' => 'woocommerce_payments',
 					'method'  => 'woopay',
 				],
-				null,
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			],
+			'Apple Pay / Google Pay'        => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'payment_request',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
+			],
+			'Amazon Pay customize'          => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'amazon_pay',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
+			],
+			'unknown method falls back'     => [
+				[
+					'page'    => 'wc-settings',
+					'tab'     => 'checkout',
+					'section' => 'woocommerce_payments',
+					'method'  => 'other',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
 			'subscription disabled notice'  => [
 				[
@@ -695,7 +1010,17 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 		try {
 			set_current_screen( 'front' );
 			$this->assertTrue( SettingsScreenService::is_screen_available() );
-			$this->assertSame( [ 'isSettingsScreenEnabled' => true ], $this->sut->add_js_settings( [] ) );
+			$this->assertSame(
+				[
+					'isSettingsScreenEnabled'   => true,
+					'paymentMethodSettingsUrls' => [
+						'woopay'          => admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay' ),
+						'payment_request' => admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay' ),
+						'amazon_pay'      => admin_url( 'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay' ),
+					],
+				],
+				$this->sut->add_js_settings( [] )
+			);
 
 			set_current_screen( 'dashboard' );
 			if ( ! function_exists( 'woocommerce_routes_wc_settings_screen_wp_admin_render_page' ) ) {
