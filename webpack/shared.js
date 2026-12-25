@@ -6,6 +6,14 @@ const MiniCssExtractPlugin = require( 'mini-css-extract-plugin' );
 const WooCommerceDependencyExtractionWebpackPlugin = require( '@woocommerce/dependency-extraction-webpack-plugin' );
 const WebpackRTLPlugin = require( './webpack-rtl-plugin' );
 
+// `@wordpress/ui` needs these two. WordPress has the `wp-theme` script only from 7.0, and it does not load a script
+// with a missing dependency, so the payments admin would stay blank on older versions. The `wp-private-apis` script
+// of those versions is there, but it throws for the names of the two newer packages.
+const bundledForOlderWordPress = [
+	'@wordpress/theme',
+	'@wordpress/private-apis',
+];
+
 module.exports = {
 	cache: {
 		type: 'filesystem',
@@ -203,9 +211,7 @@ module.exports = {
 					// host DataViews version.
 					return null;
 				}
-			},
-			requestToHandle( request ) {
-				if ( request.startsWith( '@wordpress/dataviews' ) ) {
+				if ( bundledForOlderWordPress.includes( request ) ) {
 					return null;
 				}
 			},
