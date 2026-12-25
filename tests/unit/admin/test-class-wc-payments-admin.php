@@ -43,7 +43,10 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 	/**
 	 * The HPOS order edit screen, where the order actions script is enqueued.
 	 */
-	const ORDER_EDIT_SCREEN_ID = 'woocommerce_page_wc-orders';
+	const ORDER_EDIT_SCREEN_ID   = 'woocommerce_page_wc-orders';
+	const SETTINGS_SCREEN_HANDLE = 'wcpay-settings-screen-test';
+	const TEST_PUBLISHABLE_KEY   = 'pk_test_settings_screen';
+	const TEST_STRIPE_ACCOUNT_ID = 'acct_test_settings_screen';
 
 	/**
 	 * An order paid in US dollars on an account that settles in Hong Kong dollars, which WooCommerce also shows as "$".
@@ -1168,6 +1171,54 @@ class WC_Payments_Admin_Test extends WCPAY_UnitTestCase {
 			wp_dequeue_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
 			wp_deregister_script( 'WCPAY_ADMIN_ORDER_ACTIONS' );
 			wp_deregister_style( 'WCPAY_ADMIN_ORDER_ACTIONS' );
+		}
+	}
+
+	public function test_settings_screen_register_scripts_attaches_definitions_globals_and_styles(): void {
+		$this->mock_account->method( 'get_publishable_key' )->willReturn( self::TEST_PUBLISHABLE_KEY );
+		$this->mock_account->method( 'get_stripe_account_id' )->willReturn( self::TEST_STRIPE_ACCOUNT_ID );
+
+		remove_all_actions( 'wcpay_settings_screen_register_scripts' );
+		$this->payments_admin->init_hooks();
+
+		wp_register_script( self::SETTINGS_SCREEN_HANDLE, 'https://example.com/settings-screen.js', [], '1.0', true );
+		wp_register_style( 'WCPAY_ADMIN_SETTINGS', 'https://example.com/settings.css', [], '1.0' );
+
+		try {
+			do_action( 'wcpay_settings_screen_register_scripts', self::SETTINGS_SCREEN_HANDLE );
+
+			$before = wp_scripts()->get_data( self::SETTINGS_SCREEN_HANDLE, 'before' );
+			$this->assertIsArray( $before );
+			$this->assertStringContainsString( 'window.wooPaymentsPaymentMethodDefinitions', implode( "\n", $before ) );
+
+			$settings = $this->get_localized_object( self::SETTINGS_SCREEN_HANDLE, 'wcpaySettings' );
+			$this->assertIsArray( $settings );
+
+			$express_params = $this->get_localized_object( self::SETTINGS_SCREEN_HANDLE, 'wcpayExpressCheckoutParams' );
+			$this->assertIsArray( $express_params );
+			$this->assertSame( 'pk_test_settings_screen', $express_params['stripe']['publishableKey'] );
+			$this->assertSame( 'acct_test_settings_screen', $express_params['stripe']['accountId'] );
+
+			$this->assertTrue( wp_style_is( 'WCPAY_ADMIN_SETTINGS', 'enqueued' ) );
+		} finally {
+			remove_all_actions( 'wcpay_settings_screen_register_scripts' );
+			wp_dequeue_script( self::SETTINGS_SCREEN_HANDLE );
+			wp_deregister_script( self::SETTINGS_SCREEN_HANDLE );
+			wp_dequeue_style( 'WCPAY_ADMIN_SETTINGS' );
+			wp_deregister_style( 'WCPAY_ADMIN_SETTINGS' );
+		}
+	}
+
+	public function test_settings_screen_register_scripts_ignores_unregistered_handle(): void {
+		$this->mock_account->expects( $this->never() )->method( 'get_publishable_key' );
+		wp_register_style( 'WCPAY_ADMIN_SETTINGS', 'https://example.com/settings.css', [], '1.0' );
+
+		try {
+			$this->payments_admin->add_settings_screen_data( 'unregistered-handle' );
+			$this->assertFalse( wp_style_is( 'WCPAY_ADMIN_SETTINGS', 'enqueued' ) );
+		} finally {
+			wp_dequeue_style( 'WCPAY_ADMIN_SETTINGS' );
+			wp_deregister_style( 'WCPAY_ADMIN_SETTINGS' );
 		}
 	}
 

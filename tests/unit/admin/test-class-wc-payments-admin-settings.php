@@ -734,6 +734,88 @@ class WC_Payments_Admin_Settings_Test extends WCPAY_UnitTestCase {
 	}
 
 	/**
+	 * @dataProvider provider_get_settings_url
+	 */
+	public function test_get_settings_url( bool $feature_enabled, array $query_args, string $expected_path ): void {
+		if ( $feature_enabled && ! function_exists( 'wp_register_entity_fields' ) ) {
+			$this->markTestSkipped( 'Requires WordPress Entity Fields API.' );
+		}
+
+		require_once WCPAY_ABSPATH . 'tests/fixtures/settings-screen/settings-screen-stub.php';
+
+		$feature_filter = $feature_enabled
+			? static fn( array $features ) => array_merge( $features, [ 'experimental-admin-screens' ] )
+			: static fn() => [];
+		add_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
+
+		try {
+			set_current_screen( 'front' );
+			$this->assertSame(
+				admin_url( $expected_path ),
+				WC_Payments_Admin_Settings::get_settings_url( $query_args )
+			);
+			$this->assertSame(
+				admin_url(
+					add_query_arg(
+						array_merge(
+							[
+								'page'    => 'wc-settings',
+								'tab'     => 'checkout',
+								'section' => 'woocommerce_payments',
+							],
+							$query_args
+						),
+						'admin.php'
+					)
+				),
+				WC_Payments_Admin_Settings::get_classic_settings_url( $query_args )
+			);
+		} finally {
+			remove_filter( 'woocommerce_admin_features', $feature_filter, PHP_INT_MAX );
+		}
+	}
+
+	public function provider_get_settings_url(): array {
+		return [
+			'flag off returns classic URL'                 => [
+				false,
+				[],
+				'admin.php?page=wc-settings&tab=checkout&section=woocommerce_payments',
+			],
+			'flag on with no args returns new URL'         => [
+				true,
+				[],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
+			],
+			'flag on with args preserves args'             => [
+				true,
+				[ 'from' => 'overview' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments&from=overview',
+			],
+			'flag on with woopay method returns woopay sub-page' => [
+				true,
+				[ 'method' => 'woopay' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/woopay',
+			],
+			'flag on with payment_request method returns apple/google sub-page' => [
+				true,
+				[ 'method' => 'payment_request' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/apple-pay-google-pay',
+			],
+			'flag on with amazon_pay method returns amazon pay sub-page' => [
+				true,
+				[ 'method' => 'amazon_pay' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/amazon-pay',
+			],
+			'flag on with unknown method returns main URL' => [
+				true,
+				[ 'method' => 'other' ],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
+			],
+		];
+	}
+
+	/**
 	 * Runs the admin redirect with the query for this case.
 	 *
 	 * @param array $query Settings request query.

@@ -23,6 +23,7 @@ import {
 } from 'wcpay/data/settings';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import WCPaySettingsContext from '../../wcpay-settings-context';
+import { PaymentMethodItemToggleContext } from 'wcpay/components/payment-method-item';
 import { upeCapabilityStatuses } from 'wcpay/settings/constants';
 
 jest.mock( 'wcpay/data/settings', () => ( {
@@ -546,6 +547,58 @@ describe( 'ExpressCheckout', () => {
 					{ ignore: '.a11y-speak-region' }
 				)
 			).not.toBeInTheDocument();
+		} );
+	} );
+
+	describe( 'square icons', () => {
+		const renderWithToggleContext = ( isModern ) => {
+			useGetAvailablePaymentMethodIds.mockReturnValue( [
+				'card',
+				'link',
+				'amazon_pay',
+			] );
+			useEnabledPaymentMethodIds.mockReturnValue( [ [ 'card' ] ] );
+
+			return render(
+				<WCPaySettingsContext.Provider
+					value={ {
+						accountStatus: {},
+						featureFlags: { woopay: true, amazonPay: true },
+					} }
+				>
+					<PaymentMethodItemToggleContext.Provider value={ isModern }>
+						<ExpressCheckout />
+					</PaymentMethodItemToggleContext.Provider>
+				</WCPaySettingsContext.Provider>
+			);
+		};
+
+		it( 'renders classic icons when PaymentMethodItemToggleContext is false', () => {
+			renderWithToggleContext( false );
+
+			expect(
+				screen.getByRole( 'img', { name: 'WooPay' } )
+			).toHaveAttribute( 'src', 'assets/images/payment-methods/woo.svg' );
+			expect(
+				screen.getByRole( 'img', { name: 'Amazon Pay' } )
+			).toHaveAttribute( 'src', 'assets/images/icon-amazon_pay.svg' );
+		} );
+
+		it( 'renders square icons when PaymentMethodItemToggleContext is true', () => {
+			renderWithToggleContext( true );
+
+			expect(
+				screen.getByRole( 'img', { name: 'WooPay' } )
+			).toHaveAttribute(
+				'src',
+				'assets/images/payment-methods-square/woopay.svg'
+			);
+			expect(
+				screen.getByRole( 'img', { name: 'Amazon Pay' } )
+			).toHaveAttribute(
+				'src',
+				'assets/images/payment-methods-square/amazon-pay.svg'
+			);
 		} );
 	} );
 } );

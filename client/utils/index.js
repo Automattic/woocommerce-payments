@@ -197,12 +197,25 @@ export const getOverviewUrl = ( urlParams, from ) => {
 	return getAdminUrl( params );
 };
 
+const isSettingsScreenEnabled = () =>
+	Boolean(
+		( typeof wcpaySettings !== 'undefined' &&
+			wcpaySettings?.isSettingsScreenEnabled ) ||
+		window.wcpaySettingsScreen
+	);
+
 /**
  * Returns the URL to the WooPayments settings.
  *
  * @return {string} URL to the WooPayments settings menu.
  */
 export const getPaymentSettingsUrl = () => {
+	if ( isSettingsScreenEnabled() ) {
+		return getAdminUrl( {
+			page: 'wc-settings-screen-wp-admin',
+			p: '/settings/payments/woopayments',
+		} );
+	}
 	return getAdminUrl( {
 		page: 'wc-settings',
 		tab: 'checkout',
@@ -218,6 +231,13 @@ export const getPaymentSettingsUrl = () => {
  * @return {string} URL to the payment method's settings page.
  */
 export const getPaymentMethodSettingsUrl = ( method ) => {
+	if ( isSettingsScreenEnabled() ) {
+		const url =
+			typeof wcpaySettings !== 'undefined'
+				? wcpaySettings?.paymentMethodSettingsUrls?.[ method ]
+				: undefined;
+		return url || getPaymentSettingsUrl();
+	}
 	return getAdminUrl( {
 		page: 'wc-settings',
 		tab: 'checkout',
