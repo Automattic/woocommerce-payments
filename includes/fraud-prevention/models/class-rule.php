@@ -108,6 +108,7 @@ class Rule {
 	 */
 	public static function validate_array( array $data ) {
 		if ( ! isset( $data['key'], $data['check'], $data['outcome'] )
+			|| ! is_string( $data['key'] )
 			|| ! is_array( $data['check'] )
 			|| empty( $data['check'] )
 			|| ! in_array(

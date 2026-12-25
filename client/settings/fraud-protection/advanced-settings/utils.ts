@@ -276,12 +276,14 @@ const getRuleBlockStatus = ( outcome: string ) => {
 };
 
 export const readRuleset = (
-	rulesetConfig: FraudProtectionRule[] | string
+	rulesetConfig: FraudProtectionRule[] | string,
+	declineOnAVSFailure?: boolean
 ): ProtectionSettingsUI => {
 	const { isFRTReviewFeatureActive } = wcpaySettings.featureFlags;
 	const isAVSChecksEnabled =
-		wcpaySettings?.accountStatus?.fraudProtection?.declineOnAVSFailure ||
-		false;
+		declineOnAVSFailure ??
+		( wcpaySettings?.accountStatus?.fraudProtection?.declineOnAVSFailure ||
+			false );
 
 	const defaultEnableConfig = {
 		enabled: false,
@@ -383,4 +385,17 @@ export const readRuleset = (
 	}
 
 	return Object.assign( {}, defaultUIConfig, parsedUIConfig );
+};
+
+/**
+ * Syncs the cached AVS failure flag after saving fraud protection rules until the account cache refreshes.
+ * Only updates when `declineOnAVSFailure` is already true, matching the classic settings page.
+ */
+export const syncAvsFailureFlag = ( settings: FraudProtectionRule[] ): void => {
+	if ( wcpaySettings?.accountStatus?.fraudProtection?.declineOnAVSFailure ) {
+		wcpaySettings.accountStatus.fraudProtection.declineOnAVSFailure =
+			settings.some(
+				( setting ) => setting.key === Rules.RULE_AVS_VERIFICATION
+			);
+	}
 };
