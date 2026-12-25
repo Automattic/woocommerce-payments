@@ -89,6 +89,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				'woopayments/woopay'               => 'WooPay',
 				'woopayments/apple-pay-google-pay' => 'Apple Pay / Google Pay',
 				'woopayments/amazon-pay'           => 'Amazon Pay',
+				'woopayments/fraud-protection'     => 'Advanced fraud protection',
 			],
 			array_column( $this->sut->get_entities(), 'label', 'name' )
 		);
@@ -107,6 +108,7 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				'is_debug_log_enabled'                 => true,
 				'deposit_schedule_monthly_anchor'      => 15,
 				'payment_request_button_border_radius' => 8,
+				'decline_on_avs_failure'               => false,
 				'id'                                   => 'woopayments',
 			],
 			$response->get_data()
@@ -172,11 +174,54 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			[
 				'is_debug_log_enabled'            => true,
 				'deposit_schedule_monthly_anchor' => 15,
+				'decline_on_avs_failure'          => false,
 				'id'                              => 'woopayments',
 			],
 			$response->get_data()
 		);
 		$this->assertTrue( (bool) get_option( 'wcpay_settings_screen_test' ) );
+	}
+
+	public function test_record_includes_decline_on_avs_failure_from_account_cache(): void {
+		$original_cache = WC_Payments::get_database_cache()->get( \WCPay\Database_Cache::ACCOUNT_KEY, true );
+		$this->stub_settings_route(
+			static fn() => new WP_REST_Response( [ 'current_protection_level' => 'basic' ] ),
+			'GET'
+		);
+
+		try {
+			WC_Payments::get_database_cache()->add(
+				\WCPay\Database_Cache::ACCOUNT_KEY,
+				[
+					'fraud_mitigation_settings' => [
+						'avs_check_enabled' => true,
+					],
+				]
+			);
+
+			$response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+			$this->assertSame( 200, $response->get_status() );
+			$this->assertTrue( $response->get_data()['decline_on_avs_failure'] );
+
+			WC_Payments::get_database_cache()->add(
+				\WCPay\Database_Cache::ACCOUNT_KEY,
+				[
+					'fraud_mitigation_settings' => [
+						'avs_check_enabled' => false,
+					],
+				]
+			);
+
+			$cleared_response = rest_do_request( new WP_REST_Request( 'GET', '/wc/v3/payments/settings-dataform/woopayments' ) );
+			$this->assertSame( 200, $cleared_response->get_status() );
+			$this->assertFalse( $cleared_response->get_data()['decline_on_avs_failure'] );
+		} finally {
+			if ( null === $original_cache ) {
+				WC_Payments::get_database_cache()->delete( \WCPay\Database_Cache::ACCOUNT_KEY );
+			} else {
+				WC_Payments::get_database_cache()->add( \WCPay\Database_Cache::ACCOUNT_KEY, $original_cache );
+			}
+		}
 	}
 
 	public function test_save_returns_real_controller_validation_errors_with_readable_messages(): void {
@@ -707,6 +752,15 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			$this->assertSame( $expected, $this->collect_field_ids( $filtered->merged['form']['fields'] ), "Filter {$hook} should populate cards for {$method}." );
 			remove_filter( $hook, [ $service_enabled, 'get_subpage_view_config' ] );
 		}
+
+		$fraud_hook = 'get_entity_view_config_woo_settings_payments_woopayments/fraud-protection';
+		$this->assertNotFalse( has_filter( $fraud_hook, [ $service_enabled, 'get_fraud_protection_view_config' ] ) );
+		$fraud_filtered = apply_filters( $fraud_hook, $this->create_config() );
+		$this->assertSame(
+			[ 'fraud_prevention_proxy_support', 'advanced_fraud_protection_settings' ],
+			$this->collect_field_ids( $fraud_filtered->merged['form']['fields'] )
+		);
+		remove_filter( $fraud_hook, [ $service_enabled, 'get_fraud_protection_view_config' ] );
 	}
 
 	public function test_register_entity_fields_registers_with_and_without_built_module(): void {
@@ -819,6 +873,10 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 								'name'  => 'woopayments/amazon-pay',
 								'label' => 'Amazon Pay',
 							],
+							[
+								'name'  => 'woopayments/fraud-protection',
+								'label' => 'Advanced fraud protection',
+							],
 						],
 						$config['entities'] ?? null
 					);
@@ -830,6 +888,14 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 			wp_dequeue_style( 'wcpay-settings-screen' );
 			wp_deregister_style( 'wcpay-settings-screen' );
 		}
+	}
+
+	public function test_fraud_protection_view_config_places_every_field(): void {
+		$config    = $this->sut->get_fraud_protection_view_config( $this->create_config() );
+		$in_form   = $this->collect_field_ids( $config->merged['form']['fields'] );
+		$field_ids = array_column( $this->sut->get_fraud_protection_fields(), 'id' );
+		$this->assertSame( [ 'fraud_prevention_proxy_support', 'advanced_fraud_protection_settings' ], $field_ids );
+		$this->assertSame( $field_ids, $in_form );
 	}
 
 	/**
@@ -904,6 +970,13 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 				],
 				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments',
 			],
+			'advanced fraud protection'     => [
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/fraud-protection',
+				],
+				'admin.php?page=wc-settings-screen-wp-admin&p=/settings/payments/woopayments/fraud-protection',
+			],
 			'payments list is not captured' => [
 				[
 					'page' => 'wc-settings',
@@ -916,6 +989,13 @@ class SettingsScreenServiceTest extends WCPAY_UnitTestCase {
 					'page'    => 'wc-settings',
 					'tab'     => 'checkout',
 					'section' => 'bacs',
+				],
+				null,
+			],
+			'other wc-admin path ignored'   => [
+				[
+					'page' => 'wc-admin',
+					'path' => '/payments/overview',
 				],
 				null,
 			],

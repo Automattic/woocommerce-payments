@@ -1,7 +1,7 @@
 /**
  * External dependencies
  */
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
 	Button,
 	ExternalLink,
@@ -21,6 +21,7 @@ import InlineNotice from 'wcpay/components/inline-notice';
 import methodsConfiguration from 'wcpay/payment-methods-map';
 import PAYMENT_METHOD_IDS from 'wcpay/constants/payment-method';
 import { isEmail } from 'wcpay/utils/email-validation';
+import { syncAvsFailureFlag } from '../settings/fraud-protection/advanced-settings/utils';
 import { getEntityTuple } from './settings-registry';
 import { EditProps, Settings } from './shared';
 
@@ -545,6 +546,17 @@ export const ProtectionLevelField = ( { data, onChange }: EditProps ) => {
 		typeof savedRecord?.current_protection_level === 'string'
 			? savedRecord.current_protection_level
 			: undefined;
+	const prevSavedLevelRef = useRef< string | undefined >( savedLevel );
+	useEffect( () => {
+		if (
+			prevSavedLevelRef.current !== undefined &&
+			savedLevel !== prevSavedLevelRef.current &&
+			savedLevel === 'basic'
+		) {
+			syncAvsFailureFlag( [] );
+		}
+		prevSavedLevelRef.current = savedLevel;
+	}, [ savedLevel ] );
 	const isError = data.advanced_fraud_protection_settings === 'error';
 	const hasRules =
 		Array.isArray( data.advanced_fraud_protection_settings ) &&

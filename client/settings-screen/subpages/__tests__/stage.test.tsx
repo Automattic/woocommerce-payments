@@ -9,6 +9,7 @@ import { speak } from '@wordpress/a11y';
 /**
  * Internal dependencies
  */
+import { beforeSaveFraudRules } from '../../fraud-rules';
 import { stage as Stage } from '../stage';
 
 const loadError = new Error( 'The WooPay settings could not load.' );
@@ -23,6 +24,9 @@ let formConfig: { fields: string[] } | undefined;
 let hasFinishedResolution = false;
 let isSavingRecord = false;
 let isFormValid = true;
+let formValidity: Record< string, unknown > | undefined;
+let currentSubpage = 'woopay';
+let pendingEntityEdits: Record< string, unknown > = {};
 let entityRecordState: {
 	record: Record< string, unknown > | false;
 	editedRecord: Record< string, unknown > | false;
@@ -97,6 +101,10 @@ jest.mock( '@wordpress/data', () => ( {
 			getEntityRecord: mockResolveGetEntityRecord,
 			getViewConfig: mockResolveGetViewConfig,
 		} ),
+		select: () => ( {
+			getEntityRecordNonTransientEdits: () => pendingEntityEdits,
+			getEntityRecordEdits: () => pendingEntityEdits,
+		} ),
 	} ),
 	useSelect: ( callback: ( select: () => unknown ) => unknown ) =>
 		callback( () => ( {
@@ -112,7 +120,7 @@ jest.mock( '@wordpress/editor', () => ( { store: 'core/editor' } ), {
 } );
 jest.mock( '@wordpress/route', () => ( {
 	useNavigate: () => mockNavigate,
-	useParams: () => ( { subpage: 'woopay' } ),
+	useParams: () => ( { subpage: currentSubpage } ),
 } ) );
 jest.mock( '@wordpress/views', () => ( {
 	useViewConfig: () => ( { form: formConfig } ),
@@ -132,7 +140,7 @@ jest.mock( 'dataviews-settings-screen', () => ( {
 			</button>
 		</div>
 	),
-	useFormValidity: () => ( { validity: undefined, isValid: isFormValid } ),
+	useFormValidity: () => ( { validity: formValidity, isValid: isFormValid } ),
 } ) );
 jest.mock( '../entity-fields', () => ( {
 	getEntityFieldsState: () => ( {
@@ -167,6 +175,9 @@ describe( 'SubPageStage', () => {
 		hasFinishedResolution = false;
 		isSavingRecord = false;
 		isFormValid = true;
+		formValidity = undefined;
+		currentSubpage = 'woopay';
+		pendingEntityEdits = {};
 		mockInvalidateResolution.mockReset();
 		mockResolveGetEntityRecord.mockReset().mockResolvedValue( savedRecord );
 		mockResolveGetViewConfig.mockReset().mockResolvedValue( undefined );
@@ -185,6 +196,10 @@ describe( 'SubPageStage', () => {
 			entities: [
 				{ name: 'woopayments', label: 'WooPayments settings' },
 				{ name: 'woopayments/woopay', label: 'WooPay' },
+				{
+					name: 'woopayments/fraud-protection',
+					label: 'Advanced fraud protection',
+				},
 			],
 		};
 	} );
@@ -531,5 +546,120 @@ describe( 'SubPageStage', () => {
 			'woopayments'
 		);
 		await screen.findByRole( 'button', { name: 'Save changes' } );
+	} );
+
+	it( 'runs beforeSave before save() so AVS declineOnAVSFailure stays off on reload and rolls back on failure', async () => {
+		const originalScreen = window.wcpaySettingsScreen;
+		const originalWcpaySettings = ( global as Record< string, unknown > )
+			.wcpaySettings;
+		currentSubpage = 'fraud-protection';
+		makeReady( true );
+		const editedData = {
+			advanced_fraud_protection_settings: [],
+			current_protection_level: 'basic',
+		};
+		entityRecordState.editedRecord = editedData;
+		pendingEntityEdits = { advanced_fraud_protection_settings: [] };
+
+		let avsFlagDuringSave: boolean | undefined;
+		entityRecordState.save = jest.fn( async () => {
+			avsFlagDuringSave =
+				wcpaySettings.accountStatus.fraudProtection
+					?.declineOnAVSFailure;
+		} );
+
+		const fraudProtection = { declineOnAVSFailure: true };
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				fraudProtection,
+			},
+		};
+		const afterSave = jest.fn();
+		const fraudEntityName = 'woopayments/fraud-protection';
+		window.wcpaySettingsScreen = {
+			fieldParts: {},
+			beforeSave: {
+				[ fraudEntityName ]: beforeSaveFraudRules,
+			},
+			afterSave: {
+				[ fraudEntityName ]: afterSave,
+			},
+		};
+
+		try {
+			const { rerender } = render( <Stage /> );
+
+			await userEvent.click(
+				await screen.findByRole( 'button', { name: 'Save changes' } )
+			);
+
+			await waitFor( () => {
+				expect( afterSave ).toHaveBeenCalledWith(
+					editedData,
+					pendingEntityEdits
+				);
+			} );
+			// The flag was updated BEFORE save() resolved so reloading cards sees false.
+			expect( avsFlagDuringSave ).toBe( false );
+			expect( fraudProtection.declineOnAVSFailure ).toBe( false );
+
+			// Verify rollback restores declineOnAVSFailure and skips afterSave when save() rejects.
+			afterSave.mockClear();
+			fraudProtection.declineOnAVSFailure = true;
+			entityRecordState.save = jest
+				.fn()
+				.mockRejectedValue( new Error( 'Save failed.' ) );
+			rerender( <Stage /> );
+
+			await userEvent.click(
+				await screen.findByRole( 'button', { name: 'Save changes' } )
+			);
+
+			await waitFor( () => {
+				expect( screen.getByRole( 'alert' ) ).toHaveTextContent(
+					'Save failed.'
+				);
+			} );
+			expect( afterSave ).not.toHaveBeenCalled();
+			expect(
+				wcpaySettings.accountStatus.fraudProtection?.declineOnAVSFailure
+			).toBe( true );
+		} finally {
+			window.wcpaySettingsScreen = originalScreen;
+			( global as Record< string, unknown > ).wcpaySettings =
+				originalWcpaySettings;
+		}
+	} );
+
+	it( 'surfaces top-level and card-nested validation errors only when Save is blocked on dirty edits', async () => {
+		makeReady( false );
+		isFormValid = false;
+		formValidity = {
+			'button-style': {
+				children: {
+					payment_request_button_border_radius: {
+						custom: {
+							type: 'invalid',
+							message: 'Corner radius must be between 0 and 30.',
+						},
+					},
+				},
+			},
+		};
+
+		const { rerender } = render( <Stage /> );
+		expect(
+			screen.queryByText( 'Corner radius must be between 0 and 30.' )
+		).not.toBeInTheDocument();
+
+		makeReady( true );
+		rerender( <Stage /> );
+
+		await waitFor( () => {
+			expect(
+				screen.getAllByText( 'Corner radius must be between 0 and 30.' )
+					.length
+			).toBeGreaterThan( 0 );
+		} );
 	} );
 } );

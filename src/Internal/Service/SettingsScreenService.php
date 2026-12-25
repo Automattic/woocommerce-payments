@@ -15,6 +15,7 @@ use WC_Payments_Account;
 use WC_Payments_Features;
 use WC_Payments_Utils;
 use WCPay\Constants\Country_Code;
+use WCPay\Database_Cache;
 use WP_REST_Request;
 use WP_REST_Response;
 
@@ -77,6 +78,11 @@ class SettingsScreenService {
 	 * Storefront locations for express checkout placement toggles.
 	 */
 	private const EXPRESS_LOCATIONS = [ 'product', 'cart', 'checkout' ];
+
+	/**
+	 * Path of the advanced fraud protection sub-page, the entity `woopayments/fraud-protection`.
+	 */
+	const FRAUD_PROTECTION_SUBPAGE = 'fraud-protection';
 
 	/**
 	 * WooCommerce feature flag gating the experimental admin screens.
@@ -153,6 +159,7 @@ class SettingsScreenService {
 				2
 			);
 		}
+		add_filter( 'get_entity_view_config_' . self::ENTITY_KIND . '_' . self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ), [ $this, 'get_fraud_protection_view_config' ] );
 		// wp-build fires this while it enqueues the screen's scripts, only on the screen.
 		add_action( self::PAGE_SLUG . '_init', [ $this, 'enqueue_scripts' ] );
 		add_action( 'admin_init', [ $this, 'maybe_redirect_classic_settings' ], 15 );
@@ -223,8 +230,15 @@ class SettingsScreenService {
 	 */
 	public static function resolve_classic_redirect_url( array $query_params ): ?string {
 		$param = static fn( string $key ): string => isset( $query_params[ $key ] ) && is_string( $query_params[ $key ] ) ? $query_params[ $key ] : '';
+		$page  = $param( 'page' );
 
-		if ( 'wc-settings' !== $param( 'page' ) || 'checkout' !== $param( 'tab' ) ) {
+		if ( 'wc-admin' === $page ) {
+			return '/payments/fraud-protection' === $param( 'path' )
+				? self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) )
+				: null;
+		}
+
+		if ( 'wc-settings' !== $page || 'checkout' !== $param( 'tab' ) ) {
 			return null;
 		}
 
@@ -296,6 +310,11 @@ class SettingsScreenService {
 				'fields' => $this->get_subpage_fields( $method ),
 			];
 		}
+		$entities[] = [
+			'name'   => self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ),
+			'label'  => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+			'fields' => $this->get_fraud_protection_fields(),
+		];
 		return $entities;
 	}
 
@@ -564,7 +583,7 @@ class SettingsScreenService {
 					'baseURL'            => '/wc/v3' . self::REST_ROUTE,
 					'recordId'           => self::SCREEN_ID,
 					'entities'           => $entities,
-					'fraudRulesUrl'      => admin_url( 'admin.php?page=wc-admin&path=/payments/fraud-protection' ),
+					'fraudRulesUrl'      => self::get_page_url( self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ) ),
 					'payoutsUrl'         => admin_url( 'admin.php?page=wc-admin&path=/payments/payouts' ),
 					'overviewUrl'        => WC_Payments_Account::get_overview_page_url(),
 					'logsUrl'            => admin_url( 'admin.php?page=wc-status&tab=logs' ),
@@ -736,6 +755,38 @@ class SettingsScreenService {
 	}
 
 	/**
+	 * Gets the fields of the advanced fraud protection sub-page.
+	 *
+	 * Shopper IP source and the rules are separate fields so changing proxy support saves
+	 * independently without re-sending the ruleset.
+	 *
+	 * @return array[]
+	 */
+	public function get_fraud_protection_fields(): array {
+		return [
+			[
+				'id'    => 'fraud_prevention_proxy_support',
+				'type'  => 'boolean',
+				'label' => __( 'Shopper IP source', 'woocommerce-payments' ),
+			],
+			[
+				'id'    => 'advanced_fraud_protection_settings',
+				'label' => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+			],
+		];
+	}
+
+	/**
+	 * Lays out the advanced fraud protection sub-page. The rule cards are the fields' own cards.
+	 *
+	 * @param mixed $config The View Config container.
+	 * @return mixed
+	 */
+	public function get_fraud_protection_view_config( $config ) {
+		return $this->merge_form_config( $config, [ 'fraud_prevention_proxy_support', 'advanced_fraud_protection_settings' ], 'none' );
+	}
+
+	/**
 	 * Adds the sub-pages to the screen as WooPayments' own route, `/settings/payments/woopayments/{path}`.
 	 *
 	 * WooCommerce shows one page per entity and leaves sub-pages to plugins. The route's script modules
@@ -817,6 +868,10 @@ class SettingsScreenService {
 				'label' => $definition['title'],
 			];
 		}
+		$entities[] = [
+			'name'  => self::get_subpage_name( self::FRAUD_PROTECTION_SUBPAGE ),
+			'label' => __( 'Advanced fraud protection', 'woocommerce-payments' ),
+		];
 		return $entities;
 	}
 
@@ -1004,6 +1059,8 @@ class SettingsScreenService {
 				}
 			}
 		}
+		$account_data                   = WC_Payments::get_database_cache()->get( Database_Cache::ACCOUNT_KEY, true );
+		$data['decline_on_avs_failure'] = is_array( $account_data ) && ! empty( $account_data['fraud_mitigation_settings']['avs_check_enabled'] );
 		$response->set_data( array_merge( $data, [ 'id' => self::SCREEN_ID ] ) );
 		return $response;
 	}
