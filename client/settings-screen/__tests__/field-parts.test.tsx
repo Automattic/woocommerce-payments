@@ -599,3 +599,65 @@ describe( 'TestAccountNotice', () => {
 		).not.toBeNull();
 	} );
 } );
+describe( 'account_statement_descriptor validation', () => {
+	const validate = ( value: unknown ) =>
+		getFieldParts().account_statement_descriptor.isValid?.custom?.(
+			value === undefined ? {} : { account_statement_descriptor: value }
+		);
+
+	it.each( [
+		'ABCD',
+		'   ABCD   ',
+		'A'.repeat( 23 ),
+		'123456',
+		'STORE *TEST',
+		'STORE "TEST"',
+		"STORE 'TEST'",
+		'STORE <TEST',
+		'STORE >TEST',
+	] )( 'rejects invalid descriptor %p', ( value ) => {
+		expect( validate( value ) ).toContain(
+			'Customer bank statement is invalid.'
+		);
+	} );
+
+	it.each( [
+		'',
+		'   ',
+		undefined,
+		'ABCDE',
+		'   ABCDE   ',
+		'A'.repeat( 22 ),
+		'WCPAY TEST STORE',
+	] )( 'accepts valid or unset descriptor %p', ( value ) => {
+		expect( validate( value ) ).toBeNull();
+	} );
+} );
+
+describe( 'payout_bank_account visibility', () => {
+	const originalSettings = ( global as Record< string, unknown > )
+		.wcpaySettings;
+
+	afterEach( () => {
+		( global as Record< string, unknown > ).wcpaySettings =
+			originalSettings;
+	} );
+
+	it( 'shows the bank account block only when accountLink is present', () => {
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {},
+		};
+		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
+			false
+		);
+
+		( global as Record< string, unknown > ).wcpaySettings = {
+			accountStatus: {
+				accountLink: 'https://dashboard.stripe.com/express',
+			},
+		};
+		expect( getFieldParts().payout_bank_account.isVisible?.( {} ) ).toBe(
+			true
+		);
+	} );
+} );

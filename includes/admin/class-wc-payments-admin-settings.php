@@ -5,6 +5,8 @@
  * @package WooCommerce\Payments\Admin
  */
 
+use WCPay\Internal\Service\SettingsScreenService;
+
 /**
  * WC_Payments_Admin_Settings class.
  */
@@ -327,6 +329,21 @@ class WC_Payments_Admin_Settings {
 	}
 
 	/**
+	 * Returns the classic WooCommerce settings URL for this gateway.
+	 *
+	 * Use this for URLs persisted outside the current request (such as stored admin notes) so they
+	 * remain valid if the experimental settings screen flag is turned off later; when the flag is on,
+	 * visits redirect to the experimental screen at click time.
+	 *
+	 * @param array $query_args Optional additional query args to append to the URL.
+	 *
+	 * @return string Classic URL of the configuration screen for this gateway.
+	 */
+	public static function get_classic_settings_url( $query_args = [] ) {
+		return admin_url( add_query_arg( array_merge( self::$settings_url_params, $query_args ), 'admin.php' ) ); // nosemgrep: audit.php.wp.security.xss.query-arg -- constant string is passed in.
+	}
+
+	/**
 	 * Returns the URL of the configuration screen for this gateway, for use in internal links.
 	 *
 	 * @param array $query_args Optional additional query args to append to the URL.
@@ -334,6 +351,11 @@ class WC_Payments_Admin_Settings {
 	 * @return string URL of the configuration screen for this gateway
 	 */
 	public static function get_settings_url( $query_args = [] ) {
-		return admin_url( add_query_arg( array_merge( self::$settings_url_params, $query_args ), 'admin.php' ) ); // nosemgrep: audit.php.wp.security.xss.query-arg -- constant string is passed in.
+		if ( SettingsScreenService::is_screen_available() && empty( $query_args['method'] ) ) {
+			$url = SettingsScreenService::get_page_url( SettingsScreenService::SCREEN_ID );
+			return ! empty( $query_args ) ? add_query_arg( $query_args, $url ) : $url; // nosemgrep: audit.php.wp.security.xss.query-arg -- constant base URL is used.
+		}
+
+		return self::get_classic_settings_url( $query_args );
 	}
 }

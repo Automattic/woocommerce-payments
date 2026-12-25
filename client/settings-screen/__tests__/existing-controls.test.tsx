@@ -35,7 +35,14 @@ jest.mock( 'wcpay/settings/buy-now-pay-later-section', () => ( {
 
 jest.mock( 'wcpay/settings/express-checkout', () => ( {
 	ExpressCheckoutControl: () => (
-		<div data-testid="express-checkout-control">Express methods</div>
+		<div data-testid="express-checkout-control">
+			Express methods
+			<a
+				href={ `${ window.location.origin }/wp-admin/admin.php?page=wc-settings-screen-wp-admin&p=%2Fsettings%2Fpayments%2Fwoopayments%2Fwoopay` }
+			>
+				Customize WooPay
+			</a>
+		</div>
 	),
 } ) );
 
@@ -62,7 +69,7 @@ describe( 'PaymentMethods', () => {
 			originalConfig;
 	} );
 
-	it( 'switches between payment method tabs and forwards edits through onChange', async () => {
+	it( 'switches between payment method tabs, forwards edits through onChange, and guards express checkout sub-page links', async () => {
 		const parent = createRegistry();
 		(
 			parent as unknown as { register: ( store: unknown ) => void }
@@ -99,30 +106,48 @@ describe( 'PaymentMethods', () => {
 			'woopayments',
 		] );
 
-		const onChange = jest.fn();
-		render(
-			<RegistryProvider value={ parent }>
-				<PaymentMethods data={ {} } onChange={ onChange } />
-			</RegistryProvider>
-		);
+		const mockNavigate = jest.fn();
+		const originalScreen = window.wcpaySettingsScreen;
+		window.wcpaySettingsScreen = {
+			fieldParts: {},
+			useNavigate: () => mockNavigate,
+		};
 
-		await userEvent.click(
-			screen.getByRole( 'button', { name: 'Toggle checkout method' } )
-		);
-		expect( onChange ).toHaveBeenCalledWith( {
-			enabled_payment_method_ids: [ 'card', 'klarna' ],
-		} );
+		try {
+			const onChange = jest.fn();
+			render(
+				<RegistryProvider value={ parent }>
+					<PaymentMethods data={ {} } onChange={ onChange } />
+				</RegistryProvider>
+			);
 
-		await userEvent.click(
-			screen.getByRole( 'tab', { name: 'Buy now, pay later' } )
-		);
-		expect( screen.getByTestId( 'bnpl-control' ) ).toBeInTheDocument();
+			await userEvent.click(
+				screen.getByRole( 'button', { name: 'Toggle checkout method' } )
+			);
+			expect( onChange ).toHaveBeenCalledWith( {
+				enabled_payment_method_ids: [ 'card', 'klarna' ],
+			} );
 
-		await userEvent.click(
-			screen.getByRole( 'tab', { name: 'Express checkouts' } )
-		);
-		expect(
-			screen.getByTestId( 'express-checkout-control' )
-		).toBeInTheDocument();
+			await userEvent.click(
+				screen.getByRole( 'tab', { name: 'Buy now, pay later' } )
+			);
+			expect( screen.getByTestId( 'bnpl-control' ) ).toBeInTheDocument();
+
+			await userEvent.click(
+				screen.getByRole( 'tab', { name: 'Express checkouts' } )
+			);
+			expect(
+				screen.getByTestId( 'express-checkout-control' )
+			).toBeInTheDocument();
+
+			await userEvent.click(
+				screen.getByRole( 'link', { name: 'Customize WooPay' } )
+			);
+			expect( mockNavigate ).toHaveBeenCalledWith( {
+				to: '/settings/payments/woopayments/woopay',
+			} );
+		} finally {
+			window.wcpaySettingsScreen = originalScreen;
+		}
 	} );
 } );

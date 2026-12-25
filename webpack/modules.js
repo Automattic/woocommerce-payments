@@ -13,7 +13,10 @@ const OUTPUT_DIR = 'settings-screen-modules';
 // Packages WordPress provides as script modules.
 const SCRIPT_MODULES = [ '@wordpress/a11y', '@wordpress/route' ];
 
-// Packages the settings screen bundles, so the sub-pages use the same versions.
+// Packages the settings screen bundles, so the sub-pages bundle them too. `@wordpress/admin-ui` and
+// `dataviews-settings-screen` follow the versions the screen uses, and bring their own `@wordpress/ui`.
+// Our direct `@wordpress/ui` can be newer: from 0.26 its class names change with its CSS, so copies of
+// different versions on one page do not restyle each other's components.
 const BUNDLED = [
 	'@wordpress/admin-ui',
 	'@wordpress/dataviews',
@@ -59,6 +62,8 @@ module.exports = ( mode ) => ( {
 	cache: mode === 'production' ? false : { type: 'filesystem' },
 	entry: {
 		'settings-screen-fields': './client/settings-screen/entity-fields.ts',
+		'settings-screen-route': './client/settings-screen/subpages/route.ts',
+		'settings-screen-stage': './client/settings-screen/subpages/stage.tsx',
 	},
 	experiments: { outputModule: true },
 	output: {
