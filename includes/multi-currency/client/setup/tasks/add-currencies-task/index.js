@@ -103,10 +103,8 @@ const AddCurrenciesTask = () => {
 	const [ isSaving, setSaving ] = useState( false );
 	const { isActive, setCompleted } = useContext( WizardTaskContext );
 
-	const {
-		enabledCurrencies,
-		submitEnabledCurrenciesUpdate,
-	} = useEnabledCurrencies();
+	const { enabledCurrencies, submitEnabledCurrenciesUpdate } =
+		useEnabledCurrencies();
 
 	const availableCurrencies = useAvailableCurrencies();
 	const defaultCurrency = useDefaultCurrency();
@@ -133,6 +131,7 @@ const AddCurrenciesTask = () => {
 			// recommended currencies. To prevent that, only set the selected currencies
 			// if the task is active.
 			if ( isActive ) {
+				// eslint-disable-next-line react-hooks/set-state-in-effect -- Selects the recommendations when the currencies arrive.
 				setSelectedCurrencyCodes( visibleRecommendedCurrencyCodes );
 			}
 		},
@@ -162,7 +161,7 @@ const AddCurrenciesTask = () => {
 	const filteredCurrencyCodes = ! searchText
 		? visibleCurrencyCodes.filter(
 				( code ) => ! recommendedCurrencyCodes.includes( code )
-		  )
+			)
 		: visibleCurrencyCodes.filter( ( code ) => {
 				const { symbol, name } = availableCurrencies[ code ];
 				return (
@@ -170,7 +169,7 @@ const AddCurrenciesTask = () => {
 						.toLocaleLowerCase()
 						.indexOf( searchText.toLocaleLowerCase() ) > -1
 				);
-		  } );
+			} );
 
 	const displayCurrencyCheckbox = ( code, testId = '' ) =>
 		availableCurrencyCodes.length && (
