@@ -42,8 +42,6 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	placeholder,
 	searchable,
 }: GroupedSelectControlProps< ItemType > ): JSX.Element => {
-	const searchRef = useRef< HTMLInputElement >( null );
-	const toggleButtonRef = useRef< HTMLButtonElement >( null );
 	const restoreFocusRef = useRef( false );
 	const instanceId = useId();
 	const previousStateRef = useRef<
@@ -79,6 +77,7 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	const getGroupHeadingId = ( groupKey: string ) =>
 		`${ instanceId }-group-${ groupKey }`;
 	const labelId = `${ instanceId }-label`;
+	const toggleButtonId = `${ instanceId }-toggle`;
 	const menuId = `${ instanceId }-menu`;
 	const getItemId = ( index: number ) => `${ instanceId }-item-${ index }`;
 
@@ -94,6 +93,7 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	} = useSelect( {
 		items: selectableItems,
 		labelId,
+		toggleButtonId,
 		menuId,
 		getItemId,
 		itemToString: ( item ) => item?.name || '',
@@ -143,9 +143,9 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	useEffect( () => {
 		if ( ! isOpen && restoreFocusRef.current ) {
 			restoreFocusRef.current = false;
-			toggleButtonRef.current?.focus();
+			document.getElementById( toggleButtonId )?.focus();
 		}
-	}, [ isOpen ] );
+	}, [ isOpen, toggleButtonId ] );
 
 	const handleSearch = ( {
 		target,
@@ -197,10 +197,15 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 	const menuProps = getMenuProps( {
 		className: 'wcpay-component-grouped-select-control__list',
 		'aria-hidden': ! isOpen,
-		onFocus: () => searchRef.current?.focus(),
-		onBlur: ( event: any ) => {
-			if ( event.relatedTarget === searchRef.current ) {
-				event.nativeEvent.preventDownshiftDefault = true;
+		onFocus: ( event: React.FocusEvent< HTMLUListElement > ) => {
+			event.currentTarget.querySelector( 'input' )?.focus();
+		},
+		onBlur: ( event: React.FocusEvent< HTMLUListElement > ) => {
+			const search = event.currentTarget.querySelector( 'input' );
+			if ( search && event.relatedTarget === search ) {
+				Object.assign( event.nativeEvent, {
+					preventDownshiftDefault: true,
+				} );
 			}
 		},
 		onKeyDown: ( event: any ) => {
@@ -231,7 +236,6 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 			</label>
 			<button
 				{ ...getToggleButtonProps( {
-					ref: toggleButtonRef,
 					type: 'button',
 					className: clsx(
 						'components-text-control__input wcpay-component-grouped-select-control__button',
@@ -257,7 +261,6 @@ const GroupedSelectControl = < ItemType extends ListItem >( {
 							// Downshift only marks it on the unfocused menu.
 							<input
 								className="wcpay-component-grouped-select-control__search"
-								ref={ searchRef }
 								type="text"
 								role="combobox"
 								aria-labelledby={ labelId }

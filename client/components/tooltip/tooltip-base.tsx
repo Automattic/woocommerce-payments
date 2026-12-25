@@ -1,7 +1,13 @@
 /**
  * External dependencies
  */
-import React, { useEffect, useRef, useState, memo } from 'react';
+import React, {
+	useEffect,
+	useLayoutEffect,
+	useRef,
+	useState,
+	memo,
+} from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { debounce, noop } from 'lodash';
@@ -48,15 +54,18 @@ const useHideDelay = (
 	}: UseHideDelayProps
 ) => {
 	const [ isVisible, setIsVisible ] = useState( isVisibleProp );
-	// not using state for this, we don't need to cause a re-render
+	// not using state for these, we don't need to cause a re-render
 	const hasMountedRef = useRef( false );
 	const onHideCallbackRef = useRef( onHide );
-	const wasVisiblePropRef = useRef( isVisibleProp );
-
-	// Render-time mirror of the prop → state for the show transition, so the
-	// tooltip appears synchronously without a cascading effect render.
-	if ( wasVisiblePropRef.current !== isVisibleProp ) {
-		wasVisiblePropRef.current = isVisibleProp;
+	// Render-time mirror of the prop → state for the show transition. The
+	// previous value lives in state (not a ref) so react-hooks/refs stays
+	// happy; the render-time setState still single-passes without committing,
+	// keeping the "tooltip appears synchronously" invariant covered by the
+	// `shows the tooltip synchronously on the render after isVisible flips to
+	// true` pin test in __tests__/tooltip-base.test.tsx.
+	const [ wasVisibleProp, setWasVisibleProp ] = useState( isVisibleProp );
+	if ( wasVisibleProp !== isVisibleProp ) {
+		setWasVisibleProp( isVisibleProp );
 		if ( isVisibleProp && ! isVisible ) {
 			setIsVisible( true );
 		}
@@ -144,23 +153,17 @@ type TooltipPortalProps = {
 
 const TooltipPortal: React.FC< React.PropsWithChildren< TooltipPortalProps > > =
 	memo( ( { children, parentElement } ) => {
-		const node = useRef< HTMLElement | null >( null );
-		if ( ! node.current ) {
-			node.current = document.createElement( 'div' );
-			parentElement.appendChild( node.current );
-		}
+		// Keep the portal mounted when the trigger becomes available after mount.
+		const [ node ] = useState( () => document.createElement( 'div' ) );
 
-		// on component unmount, clear any reference to the created node
-		useEffect( () => {
+		useLayoutEffect( () => {
+			parentElement.appendChild( node );
 			return () => {
-				if ( node.current ) {
-					parentElement.removeChild( node.current );
-					node.current = null;
-				}
+				node.remove();
 			};
-		}, [ parentElement ] );
+		}, [ node, parentElement ] );
 
-		return createPortal( children, node.current );
+		return createPortal( children, node );
 	} );
 
 type TooltipBaseProps = {
