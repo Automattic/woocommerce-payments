@@ -662,4 +662,23 @@ describe( 'SubPageStage', () => {
 			).toBeGreaterThan( 0 );
 		} );
 	} );
+
+	it( 'announces that the settings are loading in a status region', () => {
+		fieldsError = undefined;
+		( global as Record< string, unknown > ).wcpaySettingsScreenConfig = {
+			kind: 'woo_settings_payments',
+			recordId: 'woopayments',
+			entities: [ { name: 'woopayments/woopay', label: 'WooPay' } ],
+		};
+
+		render( <Stage /> );
+
+		expect(
+			screen
+				.getAllByRole( 'status' )
+				.some(
+					( region ) => region.textContent === 'Loading settings…'
+				)
+		).toBe( true );
+	} );
 } );

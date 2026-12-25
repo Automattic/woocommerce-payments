@@ -2,8 +2,7 @@
  * External dependencies
  */
 import React from 'react';
-import { ExternalLink } from '@wordpress/components';
-import { Text } from '@wordpress/ui';
+import { Link, Text } from '@wordpress/ui';
 
 export const CardDescription = ( {
 	text,
@@ -21,7 +20,9 @@ export const CardDescription = ( {
 		{ link && (
 			<>
 				{ ' ' }
-				<ExternalLink href={ link.href }>{ link.label }</ExternalLink>
+				<Link href={ link.href } openInNewTab>
+					{ link.label }
+				</Link>
 			</>
 		) }
 	</Text>
