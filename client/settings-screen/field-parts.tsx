@@ -1,0 +1,547 @@
+/**
+ * External dependencies
+ */
+import React, { useEffect, useState } from 'react';
+import apiFetch from '@wordpress/api-fetch';
+import { Button, ExternalLink } from '@wordpress/components';
+import { Link } from '@wordpress/ui';
+import { __, sprintf } from '@wordpress/i18n';
+import interpolateComponents from '@automattic/interpolate-components';
+
+/**
+ * Internal dependencies
+ */
+import { DepositFailureNotice } from 'wcpay/components/deposits-overview/deposit-notices';
+import { getDepositMonthlyAnchorLabel } from 'wcpay/deposits/utils';
+import { AccountDetails } from './account-details';
+import { ConnectionDetails, ConnectionStatusBadge } from './connection-details';
+import { PaymentMethods } from './existing-controls';
+import {
+	AccountCommunicationsEmailField,
+	getAccountCommunicationsEmailError,
+	ManualCaptureField,
+	ProtectionLevelField,
+	StripeBillingField,
+} from './main-page-controls';
+import {
+	CardDescription,
+	EditProps,
+	Settings,
+	isTestAccount,
+	isTestModeActive,
+	isTestModeLocked,
+} from './shared';
+import TestAccountNotice from './test-account-notice';
+import InlineNotice from 'wcpay/components/inline-notice';
+
+/** The parts of a field that PHP can't describe. They're merged into the field registered with the Fields API. */
+export type FieldParts = {
+	description?: React.ReactNode;
+	elements?: {
+		value: string | number;
+		label: string;
+		description?: string;
+	}[];
+	// eslint-disable-next-line @typescript-eslint/naming-convention -- DataForm field property.
+	Edit?: React.ComponentType< EditProps >;
+	isVisible?: ( item: Settings ) => boolean;
+	isDisabled?: ( args: { item: Settings } ) => boolean;
+	isValid?: {
+		elements?: boolean;
+		custom?: ( item: Settings ) => string | null;
+	};
+	render?: React.ComponentType< { item: Settings } >;
+	getValue?: ( args: { item: Settings } ) => unknown;
+	setValue?: ( args: { item: Settings; value: unknown } ) => Settings;
+};
+
+const isDevMode = ( { item }: { item: Settings } ) =>
+	item.is_dev_mode_enabled === true;
+
+const isJapaneseAccount = ( item: Settings ) => item.account_country === 'JP';
+
+const isPayoutScheduleLocked = ( { item }: { item: Settings } ) =>
+	item.deposit_status !== 'enabled' ||
+	item.deposit_restrictions === 'schedule_restricted' ||
+	item.deposit_completed_waiting_period !== true;
+
+const validWeeklyAnchors = new Set( [
+	'monday',
+	'tuesday',
+	'wednesday',
+	'thursday',
+	'friday',
+] );
+
+const validMonthlyAnchors = new Set( [
+	...Array.from( { length: 28 }, ( unused, index ) => index + 1 ),
+	31,
+] );
+
+const withLearnMoreLink = ( mixedString: string, href: string ) =>
+	interpolateComponents( {
+		mixedString,
+		components: {
+			learnMoreLink: (
+				// @ts-expect-error: children is provided when interpolating the component
+				<ExternalLink href={ href } />
+			),
+		},
+	} );
+
+type AccountStatusNoticeConfig = {
+	status: 'warning' | 'error';
+	title: string;
+	message: string;
+};
+
+const accountStatusNoticeKeys = new Set( [
+	'rejected',
+	'under_review',
+	'restricted',
+	'restricted_soon',
+] );
+
+const getAccountStatusKey = (): string | null => {
+	const accountStatus = wcpaySettings.accountStatus?.status;
+	if ( typeof accountStatus !== 'string' ) {
+		return null;
+	}
+	return accountStatus.startsWith( 'rejected' ) ? 'rejected' : accountStatus;
+};
+
+const getAccountStatusNotice = (): AccountStatusNoticeConfig | null => {
+	const key = getAccountStatusKey();
+	if ( ! key ) {
+		return null;
+	}
+	const notices: Record< string, AccountStatusNoticeConfig > = {
+		rejected: {
+			status: 'error',
+			title: __(
+				'Your account has been rejected',
+				'woocommerce-payments'
+			),
+			message: __(
+				'Your WooPayments account application was not approved, so payments and payouts are disabled.',
+				'woocommerce-payments'
+			),
+		},
+		under_review: {
+			status: 'warning',
+			title: __( 'Your account is under review', 'woocommerce-payments' ),
+			message: __(
+				'Payments and payouts are paused while your account is being reviewed.',
+				'woocommerce-payments'
+			),
+		},
+		restricted: {
+			status: 'error',
+			title: __( 'Your account is restricted', 'woocommerce-payments' ),
+			message: __(
+				'Payments or payouts are currently restricted. Update your account details to restore full access.',
+				'woocommerce-payments'
+			),
+		},
+		restricted_soon: {
+			status: 'warning',
+			title: __(
+				'Action required to keep your account active',
+				'woocommerce-payments'
+			),
+			message: __(
+				'Additional information is needed to prevent restrictions on your payments and payouts.',
+				'woocommerce-payments'
+			),
+		},
+	};
+	return notices[ key ] ?? null;
+};
+
+const AccountStatusNotice = () => {
+	const notice = getAccountStatusNotice();
+	if ( ! notice ) {
+		return null;
+	}
+	const overviewUrl = wcpaySettingsScreenConfig.overviewUrl;
+	return (
+		<InlineNotice
+			status={ notice.status }
+			isDismissible={ false }
+			icon
+			className="wcpay-settings-screen__test-account-notice"
+		>
+			<strong>{ notice.title }</strong>
+			<p>{ notice.message }</p>
+			{ overviewUrl && (
+				<Button variant="secondary" size="compact" href={ overviewUrl }>
+					{ __( 'View payments overview', 'woocommerce-payments' ) }
+				</Button>
+			) }
+		</InlineNotice>
+	);
+};
+
+const getPayoutScheduleDescription = (
+	delayDays: unknown,
+	interval: unknown
+): string => {
+	const templates: Record< string, string > = {
+		daily:
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received, and payouts will occur every business day.',
+				'woocommerce-payments'
+			),
+		weekly:
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received, and payouts that fall on a holiday will initiate on the next business day.',
+				'woocommerce-payments'
+			),
+		monthly:
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received, and payouts scheduled on a weekend will be sent on the next business day.',
+				'woocommerce-payments'
+			),
+	};
+	return sprintf(
+		templates[ String( interval ) ] ??
+			/* translators: %s: number of business days. */
+			__(
+				'Funds are available for payout %s business days after they’re received.',
+				'woocommerce-payments'
+			),
+		String( delayDays ?? '' )
+	);
+};
+
+const PayoutScheduleNotice = ( { item }: { item: Settings } ) => (
+	<InlineNotice status="warning" isDismissible={ false } icon>
+		{ item.deposit_status !== 'enabled' ||
+		item.deposit_restrictions === 'schedule_restricted'
+			? __(
+					'Payout scheduling is currently unavailable for your store.',
+					'woocommerce-payments'
+				)
+			: __(
+					'Payout scheduling becomes available after the standard 7-day waiting period for new accounts is complete.',
+					'woocommerce-payments'
+				) }{ ' ' }
+		<ExternalLink href="https://woocommerce.com/document/woopayments/payouts/payout-schedule/">
+			{ __(
+				'Learn more about payout schedules',
+				'woocommerce-payments'
+			) }
+		</ExternalLink>
+	</InlineNotice>
+);
+
+const PayoutBankAccount = () => {
+	const accountLink = wcpaySettings.accountStatus?.accountLink;
+	const [ hasErroredExternalAccount, setHasErroredExternalAccount ] =
+		useState( false );
+
+	useEffect( () => {
+		if ( ! accountLink ) {
+			return;
+		}
+		let cancelled = false;
+		apiFetch< {
+			account?: {
+				default_external_accounts?: { status?: string }[];
+			};
+		} >( { path: '/wc/v3/payments/deposits/overview-all' } )
+			.then( ( overviews ) => {
+				if ( cancelled ) {
+					return;
+				}
+				setHasErroredExternalAccount(
+					overviews?.account?.default_external_accounts?.some(
+						( externalAccount ) =>
+							externalAccount.status === 'errored'
+					) ?? false
+				);
+			} )
+			.catch( () => undefined );
+		return () => {
+			cancelled = true;
+		};
+	}, [ accountLink ] );
+
+	return (
+		<div className="wcpay-settings-screen__bank-account">
+			<p className="wcpay-settings-screen__bank-account-title">
+				{ __( 'Manage your bank account', 'woocommerce-payments' ) }
+			</p>
+			{ hasErroredExternalAccount ? (
+				<DepositFailureNotice updateAccountLink={ accountLink } />
+			) : (
+				<CardDescription
+					text={ __(
+						'Manage and update your bank account information to receive payouts.',
+						'woocommerce-payments'
+					) }
+					link={
+						accountLink
+							? {
+									href: accountLink,
+									label: __(
+										'Manage in Stripe',
+										'woocommerce-payments'
+									),
+								}
+							: undefined
+					}
+				/>
+			) }
+		</div>
+	);
+};
+
+const getCardDescriptions = (): Record< string, FieldParts > => ( {
+	fraud_protection_description: {
+		render: () => (
+			<CardDescription
+				text={ __(
+					'Help avoid unauthorized transactions and disputes by setting your fraud protection level.',
+					'woocommerce-payments'
+				) }
+				link={ {
+					href: 'https://woocommerce.com/document/woopayments/fraud-and-disputes/fraud-protection/',
+					label: __(
+						'Learn more about fraud protection',
+						'woocommerce-payments'
+					),
+				} }
+			/>
+		),
+	},
+	payouts_description: {
+		render: ( { item } ) => (
+			<CardDescription
+				text={ getPayoutScheduleDescription(
+					item.deposit_delay_days,
+					item.deposit_schedule_interval
+				) }
+				link={ {
+					href: 'https://woocommerce.com/document/woopayments/payouts/payout-schedule/',
+					label: __(
+						'Learn more about payout schedules',
+						'woocommerce-payments'
+					),
+				} }
+			/>
+		),
+	},
+	payout_bank_account: {
+		render: PayoutBankAccount,
+	},
+	transactions_description: {
+		render: () => (
+			<CardDescription
+				text={ __(
+					"Update your store's configuration to ensure smooth transactions.",
+					'woocommerce-payments'
+				) }
+				link={ {
+					href: 'https://woocommerce.com/document/woopayments/',
+					label: __(
+						'View our documentation',
+						'woocommerce-payments'
+					),
+				} }
+			/>
+		),
+	},
+	customer_facing_details_description: {
+		render: () => (
+			<CardDescription
+				text={ __(
+					'Update the details your customers see on their bank statement and when they reach out for support.',
+					'woocommerce-payments'
+				) }
+			/>
+		),
+	},
+} );
+
+export const getFieldParts = (): Record< string, FieldParts > => ( {
+	...getCardDescriptions(),
+	is_test_mode_enabled: {
+		getValue: ( { item } ) => isTestModeActive( item ),
+		isDisabled: ( { item } ) => isTestModeLocked( item ),
+		render: ConnectionStatusBadge,
+		Edit: ConnectionDetails,
+	},
+	account_details_summary: {
+		render: AccountDetails,
+	},
+	account_communications_email: {
+		Edit: AccountCommunicationsEmailField,
+		isValid: { custom: getAccountCommunicationsEmailError },
+	},
+	test_account_notice: {
+		render: TestAccountNotice,
+		isVisible: ( item ) =>
+			isTestAccount( item ) && item.is_dev_mode_enabled !== true,
+	},
+	account_status_notice: {
+		render: AccountStatusNotice,
+		isVisible: ( item ) => {
+			const key = getAccountStatusKey();
+			return (
+				! isTestAccount( item ) &&
+				key !== null &&
+				accountStatusNoticeKeys.has( key )
+			);
+		},
+	},
+	fraud_protection_error: {
+		render: () => (
+			<InlineNotice status="error" isDismissible={ false } icon>
+				{ __(
+					'There was an error retrieving your fraud protection settings. Please refresh the page to try again.',
+					'woocommerce-payments'
+				) }
+			</InlineNotice>
+		),
+		isVisible: ( item ) =>
+			item.advanced_fraud_protection_settings === 'error',
+	},
+	payout_schedule_notice: {
+		render: PayoutScheduleNotice,
+		isVisible: ( item ) => isPayoutScheduleLocked( { item } ),
+	},
+	current_protection_level: {
+		Edit: ProtectionLevelField,
+		// Legacy stores saved on `standard` or `high` must still be able to save unrelated settings.
+		isValid: { elements: false },
+		isDisabled: ( { item } ) =>
+			item.advanced_fraud_protection_settings === 'error',
+	},
+	fraud_rules_link: {
+		render: () => (
+			<Button
+				variant="secondary"
+				className="wcpay-settings-screen__fraud-rules-link"
+				href={ wcpaySettingsScreenConfig.fraudRulesUrl }
+				aria-label={ __(
+					'Configure advanced fraud protection rules',
+					'woocommerce-payments'
+				) }
+			>
+				{ __( 'Configure', 'woocommerce-payments' ) }
+			</Button>
+		),
+		isVisible: ( item ) =>
+			item.current_protection_level === 'advanced' &&
+			item.advanced_fraud_protection_settings !== 'error',
+	},
+	enabled_payment_method_ids: {
+		Edit: PaymentMethods,
+	},
+	is_manual_capture_enabled: {
+		Edit: ManualCaptureField,
+		isDisabled: ( { item } ) =>
+			item.is_manual_capture_enabled !== true &&
+			item.is_stripe_billing_enabled === true,
+	},
+	account_statement_descriptor_kanji: {
+		isVisible: isJapaneseAccount,
+	},
+	account_statement_descriptor_kana: {
+		isVisible: isJapaneseAccount,
+	},
+	deposit_schedule_interval: {
+		// Hide the select when the account has no schedule.
+		isVisible: ( item ) => Boolean( item.deposit_schedule_interval ),
+		isDisabled: isPayoutScheduleLocked,
+		// Accounts with a `manual` payout schedule are outside the selectable options and must not block saving.
+		isValid: { elements: false },
+		setValue: ( { item, value } ) => {
+			const edits: Settings = { deposit_schedule_interval: value };
+			if (
+				value === 'weekly' &&
+				! validWeeklyAnchors.has(
+					String( item.deposit_schedule_weekly_anchor ?? '' )
+				)
+			) {
+				edits.deposit_schedule_weekly_anchor = 'monday';
+			}
+			if (
+				value === 'monthly' &&
+				! validMonthlyAnchors.has(
+					Number( item.deposit_schedule_monthly_anchor )
+				)
+			) {
+				edits.deposit_schedule_monthly_anchor = 1;
+			}
+			return edits;
+		},
+	},
+	deposit_schedule_weekly_anchor: {
+		isVisible: ( item ) => item.deposit_schedule_interval === 'weekly',
+		isDisabled: isPayoutScheduleLocked,
+		// Platform-set values outside the selectable options (e.g. weekend days) must not block saving.
+		isValid: { elements: false },
+	},
+	deposit_schedule_monthly_anchor: {
+		elements: [ ...validMonthlyAnchors ].map( ( anchor ) => ( {
+			value: anchor,
+			label: getDepositMonthlyAnchorLabel( { monthlyAnchor: anchor } ),
+		} ) ),
+		setValue: ( { value } ) => ( {
+			deposit_schedule_monthly_anchor: Number( value ),
+		} ),
+		isVisible: ( item ) => item.deposit_schedule_interval === 'monthly',
+		isDisabled: isPayoutScheduleLocked,
+		// Platform-set values outside the selectable options must not block saving.
+		isValid: { elements: false },
+	},
+	is_multi_currency_enabled: {
+		description: withLearnMoreLink(
+			__(
+				'Allow customers to shop and pay in multiple currencies. {{learnMoreLink}}Learn more{{/learnMoreLink}}',
+				'woocommerce-payments'
+			),
+			'https://woocommerce.com/document/woopayments/currencies/multi-currency-setup/'
+		),
+	},
+	is_stripe_billing_enabled: {
+		Edit: StripeBillingField,
+		isVisible: () =>
+			Boolean(
+				wcpaySettings.isSubscriptionsActive &&
+				wcpaySettings.isStripeBillingEligible
+			),
+		isDisabled: ( { item } ) =>
+			item.is_stripe_billing_enabled !== true &&
+			item.is_manual_capture_enabled === true,
+	},
+	is_debug_log_enabled: {
+		...( typeof wcpaySettingsScreenConfig !== 'undefined' &&
+		wcpaySettingsScreenConfig.logsUrl
+			? {
+					description: interpolateComponents( {
+						mixedString: __(
+							'When enabled, payment errors are logged in {{logsLink}}WooCommerce Status Logs{{/logsLink}}.',
+							'woocommerce-payments'
+						),
+						components: {
+							logsLink: (
+								<Link
+									href={ wcpaySettingsScreenConfig.logsUrl }
+								/>
+							),
+						},
+					} ),
+				}
+			: {} ),
+		getValue: ( { item } ) =>
+			item.is_dev_mode_enabled === true ||
+			item.is_debug_log_enabled === true,
+		isDisabled: isDevMode,
+	},
+} );
